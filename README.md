@@ -1,10 +1,7 @@
-<p align="center">
-  <a href="https://radiusbrowser.com">
-    <img src="./radius/assets/app-icons/cobalt.png" width="84" height="84" alt="Radius Browser" />
-  </a>
-</p>
-
-<h1 align="center">Radius Browser</h1>
+<h1 align="center">
+  <a href="https://radiusbrowser.com"><img src="./radius/assets/app-icons/cobalt.png" width="56" height="56" alt="" align="absmiddle" /></a>
+  Radius Browser
+</h1>
 
 <p align="center">The super app for work.</p>
 
@@ -13,7 +10,6 @@
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat" alt="MIT License" /></a>
   <a href="https://discord.gg/tJ5JAryCWK"><img src="https://img.shields.io/badge/Discord-5865F2?style=flat&logo=discord&logoColor=white" alt="Discord" /></a>
   <a href="https://x.com/radius_browser"><img src="https://img.shields.io/badge/X-000000?style=flat&logo=x&logoColor=white" alt="X" /></a>
-  <a href="https://radiusbrowser.com/docs"><img src="https://img.shields.io/badge/Docs-radiusbrowser.com-2563EB?style=flat" alt="Docs" /></a>
   <a href="https://radiusbrowser.com/download/latest/darwin/arm64"><img src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%7C%20Intel-0071E3?style=flat&logo=apple&logoColor=white" alt="Download for macOS" /></a>
 </p>
 
@@ -21,11 +17,17 @@
   <strong><a href="https://radiusbrowser.com/download/latest/darwin/arm64">Download Radius</a></strong> &nbsp;&middot;&nbsp; <strong><a href="https://radiusbrowser.com/docs">Read the docs &rarr;</a></strong>
 </p>
 
-Radius pairs Chromium with a native Swift and AppKit macOS shell, an embedded Ghostty terminal, isolated Git worktrees, and built-in support for Claude Code, Codex, Cursor, and Pi — so your browser, terminals, diffs, and agents live in one window.
+<p align="center">
+  <a href="https://radiusbrowser.com">
+    <img src="./.github/assets/readme-hero.gif" width="880" alt="Radius Browser: an agent checks Sentry and GitHub, then updates the incident notes" />
+  </a>
+</p>
+
+Radius pairs Chromium with a native Swift and AppKit macOS shell, an embedded Ghostty terminal, isolated Git worktrees, and built-in support for Claude Code, Codex, Cursor, and Antigravity — so your browser, terminals, diffs, and agents live in one window.
 
 ## Highlights
 
-- **Bring your own agents.** Connect the **Claude Code**, **Codex**, **Cursor**, or **Pi** accounts and API keys you already use.
+- **Bring your own agents.** Connect the **Claude Code**, **Codex**, **Cursor**, or **Antigravity** accounts and API keys you already use.
 - **Native macOS shell.** Vertical tabs, Spaces, split panes, omnibox, and settings built with Swift and AppKit.
 - **Live browser context.** Put your `localhost` app beside a coding agent so it can inspect the DOM, click through flows, read console and network errors, and verify its own changes.
 - **Git worktrees & diff viewer.** Run parallel agent sessions in isolated Git worktrees and review diffs inline.
