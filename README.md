@@ -1,9 +1,3 @@
-<p align="center">
-  <a href="https://radiusbrowser.com">
-    <img src="./.github/assets/readme-hero.gif" width="880" alt="Radius Browser: an agent checks Sentry and GitHub, then updates the incident notes" />
-  </a>
-</p>
-
 <h1 align="center">
   <a href="https://radiusbrowser.com"><img src="./.github/assets/readme-icon.png" width="56" height="61" alt="" align="absmiddle" /></a>
   Radius
@@ -23,6 +17,12 @@
 
 <p align="center">
   <strong><a href="https://radiusbrowser.com/download/latest/darwin/arm64">Download Radius</a></strong> &nbsp;&middot;&nbsp; <strong><a href="https://radiusbrowser.com/docs">Read the docs &rarr;</a></strong>
+</p>
+
+<p align="center">
+  <a href="https://radiusbrowser.com">
+    <img src="./.github/assets/readme-hero.gif" width="880" alt="Radius Browser: an agent checks Sentry and GitHub, then updates the incident notes" />
+  </a>
 </p>
 
 Radius pairs Chromium with a native Swift and AppKit macOS shell, an embedded Ghostty terminal, isolated Git worktrees, and built-in support for Claude Code, Codex, Cursor, and Antigravity — so your browser, terminals, diffs, and agents live in one window.
