@@ -32,33 +32,24 @@ Radius pairs Chromium with a native Swift and AppKit macOS shell, an embedded Gh
 - **Live browser context.** Put your `localhost` app beside a coding agent so it can inspect the DOM, click through flows, read console and network errors, and verify its own changes.
 - **Git worktrees & diff viewer.** Run parallel agent sessions in isolated Git worktrees and review diffs inline.
 - **Embedded Ghostty terminal.** Open terminal panes alongside any tab or split.
-- **Scriptable with `radius`.** Drive windows, Spaces, tabs, splits, and chats from the terminal with [`@sandbox-technologies/radius-cli`](./packages/radius-cli).
 
-## Install
+## Installation
 
-### Desktop App (macOS)
+### curl (macOS):
 
 ```bash
 curl -fsSL https://radiusbrowser.com/install.sh | sh
 ```
 
-Or with Homebrew:
+### Homebrew (macOS):
 
 ```bash
 brew install --cask sandbox-technologies/tap/radius
 ```
 
-Or download directly for [Apple Silicon](https://radiusbrowser.com/download/latest/darwin/arm64) or [Intel](https://radiusbrowser.com/download/latest/darwin/x64).
+### Direct download (macOS):
 
-### CLI (`radius`)
-
-```bash
-npm install -g @sandbox-technologies/radius-cli
-# or run without installing:
-npx @sandbox-technologies/radius-cli --help
-```
-
-See the [CLI documentation](./docs/introduction.mdx) for commands and examples.
+Download for [Apple Silicon](https://radiusbrowser.com/download/latest/darwin/arm64) or [Intel](https://radiusbrowser.com/download/latest/darwin/x64).
 
 ## Shortcuts
 
