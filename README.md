@@ -53,6 +53,8 @@ Download for [Apple Silicon](https://radiusbrowser.com/download/latest/darwin/ar
 
 ## Shortcuts
 
+<div align="center">
+
 | Shortcut | Action |
 | --- | --- |
 | `Cmd+T` | New tab |
@@ -82,6 +84,8 @@ Download for [Apple Silicon](https://radiusbrowser.com/download/latest/darwin/ar
 | `Cmd+Opt+I` | Toggle Developer Tools |
 | `Cmd+,` | Settings |
 | `Cmd+Shift+/` | All keyboard shortcuts |
+
+</div>
 
 All shortcuts can be customized in **Settings → Shortcuts** or `config.toml`.
 
