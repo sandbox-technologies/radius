@@ -210,8 +210,10 @@ static CGFloat RadiusNuxUnboxingRevealProgress(NSTimeInterval time, NSTimeInterv
 
   if (amount > 0) image = [[image imageByClampingToExtent] imageByApplyingGaussianBlurWithSigma:amount * self.backingScale];
   NSColor* background = [NSColor.windowBackgroundColor colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
-  CIColor* color = [[CIColor alloc] initWithRed:background.redComponent green:background.greenComponent
-                                           blue:background.blueComponent alpha:0.72];
+  CIColor* color = [[CIColor alloc] initWithRed:background.redComponent
+                                          green:background.greenComponent
+                                           blue:background.blueComponent
+                                          alpha:0.72];
   image = [[CIImage imageWithColor:color] imageByCompositingOverImage:image];
   CGImageRef result = [self.imageContext createCGImage:image fromRect:imageRect];
   if (result) self.frost.contents = CFBridgingRelease(result);
@@ -223,15 +225,16 @@ static CGFloat RadiusNuxUnboxingRevealProgress(NSTimeInterval time, NSTimeInterv
   // Give the fullscreen image and the image in the real window the same
   // origin and scale. Extend the edge pixels to fill the rest of the display.
   NSRect output = NSMakeRect((NSMinX(bounds) - NSMinX(target)) * self.backingScale,
-                             (NSMaxY(target) - NSMaxY(bounds)) * self.backingScale,
-                             NSWidth(bounds) * self.backingScale,
-                             NSHeight(bounds) * self.backingScale);
+    (NSMaxY(target) - NSMaxY(bounds)) * self.backingScale,
+    NSWidth(bounds) * self.backingScale,
+    NSHeight(bounds) * self.backingScale);
   CIImage* extended = [image imageByClampingToExtent];
-  NSArray<NSNumber*>* radii = amount > 0 ? @[@0, @(amount * 0.4), @(amount)] : @[@0];
+  NSArray<NSNumber*>* radii = amount > 0 ? @[ @0, @(amount * 0.4), @(amount) ] : @[ @0 ];
   NSMutableArray* frames = [NSMutableArray arrayWithCapacity:radii.count];
   for (NSNumber* radius in radii) {
     CIImage* frame = radius.doubleValue > 0
-      ? [extended imageByApplyingGaussianBlurWithSigma:radius.doubleValue * self.backingScale] : extended;
+                       ? [extended imageByApplyingGaussianBlurWithSigma:radius.doubleValue * self.backingScale]
+                       : extended;
     CGImageRef fullImage = [self.imageContext createCGImage:frame fromRect:output];
     if (!fullImage) return;
     [frames addObject:CFBridgingRelease(fullImage)];
@@ -257,12 +260,12 @@ static CGFloat RadiusNuxUnboxingRevealProgress(NSTimeInterval time, NSTimeInterv
   } else {
     if (!self.revealMask) {
       self.revealMask = [CAGradientLayer layer];
-      self.revealMask.colors = @[(id)NSColor.clearColor.CGColor, (id)NSColor.whiteColor.CGColor];
+      self.revealMask.colors = @[ (id)NSColor.clearColor.CGColor, (id)NSColor.whiteColor.CGColor ];
     }
     CGFloat width = NSWidth(self.frost.bounds);
     CGFloat height = NSHeight(self.frost.bounds);
     self.revealMask.frame = self.frost.bounds;
-    self.revealMask.locations = @[@0, @1];
+    self.revealMask.locations = @[ @0, @1 ];
     if (style == RadiusNuxUnboxingRevealCurtain) {
       CGFloat edge = (width + 64) * progress - 32;
       self.revealMask.type = kCAGradientLayerAxial;
@@ -273,7 +276,7 @@ static CGFloat RadiusNuxUnboxingRevealProgress(NSTimeInterval time, NSTimeInterv
       self.revealMask.type = kCAGradientLayerRadial;
       self.revealMask.startPoint = CGPointMake(0.5, 0.5);
       self.revealMask.endPoint = CGPointMake(0.5 + radius / width, 0.5 + radius / height);
-      self.revealMask.locations = @[@(radius > 32 ? 1 - 32 / radius : 0), @1];
+      self.revealMask.locations = @[ @(radius > 32 ? 1 - 32 / radius : 0), @1 ];
     }
     self.frost.mask = self.revealMask;
     self.frost.opacity = 1;
@@ -286,7 +289,8 @@ static CGFloat RadiusNuxUnboxingRevealProgress(NSTimeInterval time, NSTimeInterv
   if (!self.reduceMotion && (self.time > 0 || playing)) {
     NSTimeInterval lineStart = line * RadiusNuxIntroBeatDuration;
     NSTimeInterval lineEnd = line == RadiusNuxUnboxingLines().count - 1
-      ? RadiusNuxUnboxingHeadlineEnd() : lineStart + RadiusNuxIntroBeatDuration;
+                               ? RadiusNuxUnboxingHeadlineEnd()
+                               : lineStart + RadiusNuxIntroBeatDuration;
     CGFloat incoming = 1 - RadiusNuxUnboxingUnit((self.time - lineStart) / RadiusNuxIntroPixelateInDuration);
     CGFloat outgoing = 1 - RadiusNuxUnboxingUnit((lineEnd - self.time) / RadiusNuxIntroPixelateOutDuration);
     strength = MAX(incoming * incoming, outgoing * outgoing);

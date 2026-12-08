@@ -1,6 +1,6 @@
-import { BrowserWindow, app, ipcMain, type WebContents } from 'electron'
+import { BrowserWindow, app, ipcMain as electronIpcMain, type IpcMain, type WebContents } from 'electron'
 
-import { chatTurnService } from '@main/lib/chat/chat-turn-service'
+import { getChatTurnService } from '@main/lib/chat/chat-turn-runtime'
 import { updateRadiusWorktreeBranch } from '@main/features/worktrees/worktree-service'
 import {
   PROJECT_GIT_CHECKOUT_BRANCH_CHANNEL,
@@ -69,10 +69,13 @@ import {
 } from './project-git-change-service.ts'
 import { appendUtf8File } from '../encoding/safe-utf8.ts'
 
-const TURN_DIFF_DATA_SOURCE: TurnDiffDataSource = {
-  getConversationIdForTurn: (turnId) => chatTurnService.getConversationIdForTurn(turnId),
-  getFileChangesForTurn: (turnId, projectPath) => chatTurnService.getFileChangesForTurn(turnId, projectPath),
-  getFileChangeSummariesForTurn: (turnId, projectPath) => chatTurnService.getFileChangeSummariesForTurn(turnId, projectPath),
+async function turnDiffDataSource(): Promise<TurnDiffDataSource> {
+  const chatTurnService = await getChatTurnService()
+  return {
+    getConversationIdForTurn: (turnId) => chatTurnService.getConversationIdForTurn(turnId),
+    getFileChangesForTurn: (turnId, projectPath) => chatTurnService.getFileChangesForTurn(turnId, projectPath),
+    getFileChangeSummariesForTurn: (turnId, projectPath) => chatTurnService.getFileChangeSummariesForTurn(turnId, projectPath),
+  }
 }
 
 const watchIdsByWebContentsId = new Map<number, Set<string>>()
@@ -96,7 +99,7 @@ function logDiffRestoreDebug(event: string, details: Record<string, unknown> = {
   console.info('[project-git:diff-restore-main]', event, details)
 }
 
-export function registerProjectGitHandlers(): void {
+export function registerProjectGitHandlers(ipcMain: Pick<IpcMain, 'handle' | 'on'> = electronIpcMain): void {
   registerChangeBroadcaster()
 
   // Dev-only height instrumentation sink: the renderer streams expected vs
@@ -179,23 +182,23 @@ export function registerProjectGitHandlers(): void {
   )
   ipcMain.handle(
     PROJECT_GIT_TURN_DIFF_ENUMERATE_CHANNEL,
-    (_event, request: ProjectGitTurnDiffEnumerateRequest): Promise<ProjectGitTurnDiffEnumerateResponse> =>
+    async (_event, request: ProjectGitTurnDiffEnumerateRequest): Promise<ProjectGitTurnDiffEnumerateResponse> =>
       enumerateTurnDiff(
         request?.projectPath ?? '',
         request?.conversationId ?? '',
         request?.turnId ?? '',
-        TURN_DIFF_DATA_SOURCE,
+        await turnDiffDataSource(),
       ),
   )
   ipcMain.handle(
     PROJECT_GIT_TURN_DIFF_FILES_CHANNEL,
-    (_event, request: ProjectGitTurnDiffFilesRequest): Promise<ProjectGitTurnDiffFilesResponse> =>
+    async (_event, request: ProjectGitTurnDiffFilesRequest): Promise<ProjectGitTurnDiffFilesResponse> =>
       readTurnDiffFiles(
         request?.projectPath ?? '',
         request?.conversationId ?? '',
         request?.turnId ?? '',
         Array.isArray(request?.files) ? request.files : [],
-        TURN_DIFF_DATA_SOURCE,
+        await turnDiffDataSource(),
       ),
   )
   ipcMain.handle(

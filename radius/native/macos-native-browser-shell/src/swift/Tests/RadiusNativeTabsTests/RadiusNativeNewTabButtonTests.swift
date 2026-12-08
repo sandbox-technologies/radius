@@ -383,9 +383,12 @@ final class RadiusNativeNewTabButtonTests: XCTestCase {
       XCTAssertEqual(background.layer?.backgroundColor?.alpha, 0)
 
       try show("hide")
+      let hoverWindow = try XCTUnwrap(window as? RadiusNativeHoverTestWindow)
+      hoverWindow.simulatedPointer = button.convert(.init(x: button.bounds.midX, y: button.bounds.midY), to: nil)
       button.mouseEntered(with: try hoverEvent(for: button))
       XCTAssertTrue(controller.hideOmnibox(promptId: "hide"))
       XCTAssertEqual(background.layer?.backgroundColor?.alpha, 0.5, "Dismissal retains only genuine hover")
+      hoverWindow.simulatedPointer = .init(x: -100, y: -100)
       button.mouseExited(with: try hoverEvent(for: button, entered: false))
       XCTAssertEqual(background.layer?.backgroundColor?.alpha, 0)
       try show("detach")

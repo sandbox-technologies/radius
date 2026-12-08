@@ -1,5 +1,5 @@
 {
-  "protocolVersion": 56,
+  "protocolVersion": 57,
   "revision": 17,
   "nativeRevision": 13,
   "nativeLayoutRevision": 5,
@@ -44,6 +44,7 @@
   "accentColor": "#7c5cff",
   "dark": true,
   "privateWindow": false,
+  "pagePopup": false,
   "chatTextColor": "#F5F5F5",
   "sidebarCollapsed": false,
   "activeTabId": 11,
@@ -378,7 +379,8 @@
       "managed": true,
       "projectId": "project-contract",
       "workspaceKind": "project",
-      "emptyGroupOrderIndex": 3
+      "emptyGroupOrderIndex": 3,
+      "nativeOrderIndex": 4
     }
   ],
   "tabSections": [

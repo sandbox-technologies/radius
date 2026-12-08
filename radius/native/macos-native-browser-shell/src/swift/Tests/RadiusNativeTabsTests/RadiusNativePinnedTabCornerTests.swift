@@ -12,7 +12,7 @@ final class RadiusNativePinnedTabCornerTests: XCTestCase {
       frame: .init(x: 20, y: 20, width: width, height: 40))
   }
 
-  func testPinnedBorderUsesTheRoundedSurfaceForStandaloneAndExternallyManagedRows() throws {
+  func testPinnedFillUsesTheRoundedSurfaceWithoutAnOutlineForStandaloneAndExternallyManagedRows() throws {
     for dark in [false, true] { for external in [false, true] { for width: CGFloat in [56, 311] {
       let host = Canvas(frame: .init(x: 0, y: 0, width: 360, height: 80))
       host.wantsLayer = true
@@ -30,7 +30,7 @@ final class RadiusNativePinnedTabCornerTests: XCTestCase {
         surface.layoutSubtreeIfNeeded()
         XCTAssertEqual(row.layer?.borderWidth, 0, "The square hit-target layer must never paint a border")
         XCTAssertNil(row.layer?.borderColor)
-        XCTAssertEqual(surface.layer?.borderWidth, pinned && !active ? 1 : 0)
+        XCTAssertEqual(surface.layer?.borderWidth, 0, "Pinned tiles use neutral fill without an outline")
         XCTAssertEqual(surface.layer?.cornerRadius,
           CGFloat(pinned ? RadiusNativeTabMetrics.radiusDefaults.pinnedTileCornerRadius
             : RadiusNativeTabMetrics.radiusDefaults.rowCornerRadius))

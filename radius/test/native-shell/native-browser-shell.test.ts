@@ -20,6 +20,7 @@ import { sanitizeNativeBrowserShellState } from '../../src/shared/native-shell/s
 import {
   NATIVE_BROWSER_SHELL_PROTOCOL_VERSION,
   type NativeBrowserShellIntent,
+  type NativeBrowserShellGeometry,
 } from '../../src/shared/native-shell/contracts.ts'
 
 test('pending group naming reaches the native projection without changing emoji-only names', () => {
@@ -706,13 +707,16 @@ test('native geometry controller fences stale layouts and releases a replaced vi
     browserCardFrame: { x: 246, y: 6, width: 948, height: 788 },
     toolbarFrame: { x: 246, y: 6, width: 948, height: 38 },
     addressBarFrame: { x: 252, y: 9, width: 936, height: 31 },
+    omniboxActivationFrame: null,
+    splitControlFrame: null,
+    tearOutTargetLayout: null,
     bookmarksFrame: null,
     viewportRect: { x: 246, y: 44, width: 948, height: 750 },
     splitViewports: [],
     viewportVisibilityAuthoritative: true,
     managedViewportTargetWebContentsIds: [2],
     visibleViewportTargetWebContentsIds: [2],
-  } as const
+  } satisfies NativeBrowserShellGeometry
 
   assert.equal(controller.receive(geometry, state), 'applied')
   assert.deepEqual(batches.at(-1), [{
@@ -845,7 +849,7 @@ test('native geometry controller applies a complete split viewport set with focu
     viewportVisibilityAuthoritative: true,
     managedViewportTargetWebContentsIds: [2, 3],
     visibleViewportTargetWebContentsIds: [2, 3],
-  } as const
+  } satisfies NativeBrowserShellGeometry
 
   assert.equal(controller.receive(geometry, state), 'applied')
   assert.deepEqual(batches.at(-1), [
@@ -922,7 +926,7 @@ test('native geometry controller retries one atomic split viewport batch when th
     viewportVisibilityAuthoritative: true,
     managedViewportTargetWebContentsIds: [2, 3],
     visibleViewportTargetWebContentsIds: [2, 3],
-  } as const
+  } satisfies NativeBrowserShellGeometry
 
   assert.equal(controller.receive(geometry, state), 'pending')
   assert.deepEqual(readyReceipts, [], 'rejected native binding is not focus readiness')
@@ -1004,7 +1008,7 @@ test('native viewport visibility follows AppKit identity and survives hidden and
     viewportVisibilityAuthoritative: true,
     managedViewportTargetWebContentsIds: [2, 3],
     visibleViewportTargetWebContentsIds: [],
-  } as const
+  } satisfies NativeBrowserShellGeometry
 
   assert.equal(controller.receive(hiddenGeometry, hiddenState), 'applied')
   assert.deepEqual(batches.at(-1)?.map(({ webContentsHandleId, visible }) => ({
@@ -1031,7 +1035,7 @@ test('native viewport visibility follows AppKit identity and survives hidden and
     splitViewports: [],
     managedViewportTargetWebContentsIds: [2, 3],
     visibleViewportTargetWebContentsIds: [3],
-  } as const
+  } satisfies NativeBrowserShellGeometry
   assert.equal(controller.receive(fullscreenGeometry, fullscreenState), 'applied')
   assert.deepEqual(batches.at(-1), [
     {
@@ -1050,6 +1054,17 @@ test('native viewport visibility follows AppKit identity and survives hidden and
 
   controller.release()
   assert.deepEqual(batches.at(-1), [])
+})
+
+test('compact main renderer geometry never reserves a hidden sidebar before AppKit layout arrives', () => {
+  const calls: Array<Record<string, number> | null> = []
+  const controller = new NativeBrowserShellMainRendererGeometryController({
+    setMainWebContentsViewBoundsOverride: rect => { calls.push(rect); return true },
+  })
+  const { state } = nativeShellTestState()
+  controller.applyState({ ...state, pagePopup: true, sidebarCollapsed: false },
+    { x: 0, y: 0, width: 420, height: 528 })
+  assert.deepEqual(calls.at(-1), { x: 0, y: 0, width: 420, height: 528 })
 })
 
 test('native main renderer geometry reserves AppKit sidebar space without a DOM spacer', () => {
@@ -1091,12 +1106,14 @@ test('native main renderer geometry reserves AppKit sidebar space without a DOM 
     addressBarFrame: null,
     omniboxActivationFrame: null,
     bookmarksFrame: null,
+    splitControlFrame: null,
+    tearOutTargetLayout: null,
     viewportRect: null,
     splitViewports: [],
     viewportVisibilityAuthoritative: false,
     managedViewportTargetWebContentsIds: [],
     visibleViewportTargetWebContentsIds: [],
-  } as const
+  } satisfies NativeBrowserShellGeometry
   assert.equal(controller.receive(geometry, state), 'applied')
   assert.deepEqual(calls.at(-1), { x: 248, y: 0, width: 952, height: 800 })
   assert.equal(controller.receive(geometry, state), 'ignored')
@@ -2965,7 +2982,8 @@ test('focused split toolbar actions target only the identity-fenced active pane'
     actions,
     effects,
     intent: {
-      ...intents[0],
+      ...envelope,
+      action: 'focus-address',
       commandId: 'focused-address-stale',
       tabId: 3,
     },

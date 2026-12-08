@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto'
 
 import { net } from 'electron'
 
-import { createWorkOS } from '@workos-inc/node'
+import { createWorkOSClientLoader } from './client-loader'
 
 import type {
   BrowserShellWorkOSAuthOAuthProvider,
@@ -65,13 +65,13 @@ export function isWorkOSAuthConfigured(): boolean {
   return Boolean(CLIENT_ID && BACKEND_BASE_URL)
 }
 
-const workos = CLIENT_ID ? createWorkOS({ clientId: CLIENT_ID }) : null
+const getWorkOSClient = CLIENT_ID ? createWorkOSClientLoader(CLIENT_ID) : null
 
-function requireWorkOSClient(): ReturnType<typeof createWorkOS> {
-  if (!workos || !CLIENT_ID || !BACKEND_BASE_URL) {
+async function requireWorkOSClient() {
+  if (!getWorkOSClient || !CLIENT_ID || !BACKEND_BASE_URL) {
     throw new Error(WORKOS_AUTH_DISABLED_ERROR)
   }
-  return workos
+  return getWorkOSClient()
 }
 const workOSAuthStore = new SecureJsonStore<WorkOSAuthStoreSchema>({
   fileName: 'workos-auth-session.json',
@@ -543,7 +543,7 @@ type WorkOSAuthSignInUrlRequest = BrowserShellWorkOSAuthSignInRequest & {
 }
 
 export async function getSignInUrl(request: WorkOSAuthSignInUrlRequest = {}): Promise<string> {
-  const client = requireWorkOSClient()
+  const client = await requireWorkOSClient()
   const startedAt = Date.now()
   const { codeVerifier, codeChallenge } = await client.pkce.generate()
   const state = randomState()
@@ -748,7 +748,7 @@ async function handleCallbackImpl(code: string, state: string | null): Promise<B
       loginHint: pkce.loginHint,
       providerRetryCount: providerRetryCount + 1,
     })
-    const retryExternalUrl = getLogoutUrl(brokerSessionId, retryAuthorizationUrl)
+    const retryExternalUrl = await getLogoutUrl(brokerSessionId, retryAuthorizationUrl)
     authDebug('callback:authentication-method-mismatch:retry', {
       provider: pkce.provider,
       authenticationMethod: auth.authenticationMethod,
@@ -1061,7 +1061,8 @@ export async function clearSession(): Promise<void> {
   await workOSAuthStore.clear()
 }
 
-export function getLogoutUrl(sessionId: string, returnTo?: string): string {
-  if (!workos) return returnTo ?? ''
+export async function getLogoutUrl(sessionId: string, returnTo?: string): Promise<string> {
+  if (!getWorkOSClient) return returnTo ?? ''
+  const workos = await getWorkOSClient()
   return workos.userManagement.getLogoutUrl({ sessionId, returnTo })
 }

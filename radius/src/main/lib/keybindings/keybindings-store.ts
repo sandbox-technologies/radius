@@ -1,6 +1,7 @@
 import {
   BROWSER_SHORTCUTS,
   buildConflictList,
+  createShortcutConflictResolver,
   formatShortcutForDisplay,
   getDefaultConflictPolicy,
   getDefaultShortcutAccelerator,
@@ -212,6 +213,7 @@ export function getEffectiveShortcutEntries(
   const store = readStore(config)
   const effectiveAccelerators = getEffectiveAccelerators(store, platform, definitions)
   const entries: BrowserShortcutSnapshotEntry[] = []
+  const conflictsFor = createShortcutConflictResolver(effectiveAccelerators, platform)
 
   for (const shortcut of definitions) {
     if (!isShortcutEnabledOnPlatform(shortcut, platform)) continue
@@ -243,7 +245,7 @@ export function getEffectiveShortcutEntries(
       scope: shortcut.scope,
       target: shortcut.target,
       menu: shortcut.menu,
-      conflicts: buildConflictList(shortcut.id, accelerator, effectiveAccelerators, platform),
+      conflicts: conflictsFor(shortcut.id, accelerator),
       registration: status,
     })
   }

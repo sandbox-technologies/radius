@@ -227,10 +227,6 @@ import type {
   AgentHarnessReleaseSessionRequest,
   AgentHarnessReleaseSessionResponse,
 } from '@shared/browser-harness/agent-harness-contracts'
-import type {
-  AgentTabsCommand,
-  AgentTabsResponse,
-} from '@shared/tabs/agent-tabs'
 import type { BrowserShellProfilesApi } from '@shared/profiles/contracts'
 import type { SettingsWindowShowOptions } from '@shared/settings/contracts'
 import type { OpenUrlInTabRequest } from '@shared/tabs/open-url-in-tab'
@@ -591,6 +587,7 @@ declare global {
     readonly VITE_RADIUS_TAB_FLICKER_DEBUG?: string
     readonly VITE_RADIUS_TAB_FLICKER_DEBUG_URL?: string
     readonly VITE_RADIUS_NATIVE_SHELL?: string
+    readonly VITE_RADIUS_NATIVE_SPLIT_CONTROL?: string
     readonly VITE_RADIUS_VERBOSE_CONTENTVIEW_FOCUS_DEBUG?: string
     readonly VITE_DISABLE_RENDERER_INSTANT_TAB_PREVIEW?: string
     readonly VITE_RADIUS_PROJECT_GROUP_ORDER_DEBUG?: string
@@ -890,6 +887,7 @@ declare global {
   }
 
   interface BrowserShellBenchmarkBridge {
+    duplicateTab(tabId: number): Promise<number | null>
     snapshot: () => BrowserShellBenchmarkTabSnapshot[]
     extensionActionToolbarSnapshot: (tabId: number) => {
       actions: readonly BrowserShellExtensionActionMetadata[]
@@ -936,6 +934,8 @@ declare global {
       request: BrowserShellBenchmarkOpenTabSetRequest,
     ) => Promise<BrowserShellBenchmarkOpenTabSetResponse>
     openBlankTabs: (count: number) => Promise<BrowserShellBenchmarkTabSnapshot[]>
+    addTab: (url?: string) => Promise<number | null>
+    addTabToRight: (tabId: number) => Promise<number | null>
     runShortcut: (id: BrowserShortcutId, count?: number) => Promise<BrowserShellBenchmarkTabSnapshot[]>
     focusTab: (tabId: number, options?: {
       forceFocus?: boolean
@@ -974,8 +974,8 @@ declare global {
       pinnedGroupIndex?: number
       projectId?: string
       workspaceKind?: BrowserShellWorkspaceKind
-    }) => string
-    addTabToGroup: (tabId: number, groupId: string, tabIndex?: number) => Promise<boolean>
+    }) => string | null | Promise<string | null>
+    addTabToGroup: (tabId: number, groupId: string, tabIndex?: number, options?: { pinned?: boolean }) => Promise<boolean>
     addTabToGroupRight: (groupId: string) => Promise<number | null>
     addTabToGroupRightFromUi: (groupId: string) => Promise<number | null>
     seedChatConversation: (request: {
@@ -1001,6 +1001,9 @@ declare global {
       },
     ) => Promise<{ acceptedRevision: number } | null>
     ungroupTab: (tabId: number) => Promise<void>
+    setTabPinned: (tabId: number, pinned: boolean, options?: import('@shared/tabs/tab-pin-command').TabPinOptions) => Promise<void>
+    setTabMuted: (tabId: number, muted: boolean) => Promise<boolean>
+    loadAddress: (url: string, options?: { tabId?: number | null; navigationMode?: 'push' | 'replace'; focus?: 'chat-composer' | 'page' | 'preserve' }) => Promise<string | null>
     reorderTabGroup: (groupId: string, newIndex: number) => Promise<void>
     workspaceModelParity: () => {
       mismatches: string[]
@@ -1019,6 +1022,10 @@ declare global {
     splitActiveWithNewTabs: (count: number) => Promise<BrowserShellBenchmarkSplitResponse>
     focusSplitCell: (cellId: string) => Promise<BrowserShellBenchmarkSplitResponse>
     closeTabs: (tabIds: number[]) => Promise<BrowserShellBenchmarkTabSnapshot[]>
+    closeTabBatch: (tabIds: number[], expectedRevision?: number) => Promise<BrowserShellElectronWebContentsCloseTabsResult | null>
+    closeOtherTabs: (tabId: number) => Promise<void>
+    closeTabsToRight: (tabId: number) => Promise<void>
+    closeSplitCell: (cellId: string) => Promise<boolean>
     closeActiveTabs: (count: number) => Promise<BrowserShellBenchmarkTabSnapshot[]>
     probeNewTabFocus: (typingText?: string) => Promise<BrowserShellBenchmarkNewTabFocusResult>
     stressCloseActiveTabs: (count: number) => Promise<BrowserShellBenchmarkCloseStressResult>
@@ -1702,6 +1709,7 @@ declare global {
   }
 
   interface ElectronWebContentsNamespace {
+    projectCurrentWindowSnapshot(model: import('@shared/browser-runtime/window-session').BrowserWindowModel): BrowserShellElectronWebContentsCurrentWindowSnapshot
     createViewport(): ElectronWebContentsViewport
     create(options: {
       url?: string
@@ -2556,6 +2564,7 @@ declare global {
       onSidebarOverlayIntent: (
         callback: (event: SidebarOverlayIntentEvent) => void,
       ) => () => void
+      windowSession: import('../shared/browser-runtime/window-session').WindowSessionTransport
       showNativeBrowserShell: (state: NativeBrowserShellState) => Promise<boolean>
       updateNativeBrowserShell: (state: NativeBrowserShellState) => Promise<boolean>
       acknowledgeNativeBrowserShellCommand: (result: NativeBrowserShellCommandResult) => Promise<boolean>
@@ -2748,8 +2757,8 @@ declare global {
 
       agentTabs: {
         control: (request: import('@shared/tabs/agent-tabs').AgentTabUserControlRequest) => Promise<import('@shared/tabs/agent-tabs').AgentTabUserControlResponse>
-        onCommand: (
-          handler: (command: AgentTabsCommand) => Promise<AgentTabsResponse> | AgentTabsResponse,
+        subscribe: (
+          handler: (snapshot: import('@shared/tabs/agent-tabs-ownership-store').AgentTabsOwnershipSnapshot) => void,
         ) => () => void
       }
 
@@ -2791,6 +2800,7 @@ declare global {
       generateChatTitle: (request: GenerateChatTitleRequest) => Promise<GenerateChatTitleResponse>
       generateTabGroupMetadata: (request: GenerateTabGroupMetadataRequest) => Promise<GenerateTabGroupMetadataResponse>
       cancelTabGroupMetadata: (requestId: string) => void
+      localGroupTitles: import('./browser-runtime/group-title-provider').LocalGroupTitleProviderPort
 
       chatTurnStart: (request: BrowserShellChatTurnStartRequest) => Promise<BrowserShellChatTurnStartResponse>
       chatTurnContinue: (request: BrowserShellChatTurnContinueRequest) => Promise<BrowserShellChatTurnContinueResponse>

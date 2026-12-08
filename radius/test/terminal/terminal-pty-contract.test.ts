@@ -48,6 +48,20 @@ const shortcutsPath = join(
   '../../src/shared/shortcuts/contracts.ts',
 )
 
+test('terminal resize publishes buffered old-grid output before the new grid', async () => {
+  const source = await readFile(sessionPath, 'utf8')
+  const resize = source.slice(source.indexOf('  resize(request:'), source.indexOf('  stop():'))
+  assert.match(resize, /this\.outputBatcher\.flush\(\)[\s\S]*this\.pty\.resize\(cols, rows\)[\s\S]*this\.snapshot\.cols = cols[\s\S]*publishToTerminalSubscribers/)
+})
+
+test('resize replies cannot roll a view back over its ordered state subscription', async () => {
+  const source = await readFile(join(import.meta.dirname, '../../src/renderer/features/terminal/use-terminal-views.ts'), 'utf8')
+  const replies = [...source.matchAll(/window\.browserShell\.terminal\.resize\([^\n]+\.then\([\s\S]*?\}\)\.catch/g)]
+  assert.equal(replies.length, 2, 'cover focus and layout resize replies')
+  for (const reply of replies) assert.doesNotMatch(reply[0], /applyRetainedViewSnapshot/)
+  assert.match(source, /terminal\.onState\([\s\S]*applyRetainedViewSnapshot\(currentView, next\)/)
+})
+
 test('terminal service uses node-pty instead of child_process pipes', async () => {
   const source = await readFile(servicePath, 'utf8')
   const sessionSource = await readFile(sessionPath, 'utf8')
@@ -338,6 +352,30 @@ test('zsh terminal integration is idempotent and has no detachable cwd helper', 
   const preexecLine = result.stdout.split('\n').find((line) => line.includes('preexec_functions=')) ?? ''
   assert.equal(precmdLine.match(/__radius_emit_command_end/g)?.length, 1)
   assert.equal(preexecLine.match(/__radius_emit_command_start/g)?.length, 1)
+})
+
+test('zsh marks prompts for redraw without duplicating markers or changing visible text', {
+  skip: zshProbe.status !== 0,
+}, () => {
+  const integration = createCwdIntegrationCommand('/bin/zsh')!
+  const result = spawnSync('zsh', ['-dfc', [
+    "PS1='custom %n > '",
+    integration.trimEnd(),
+    integration.trimEnd(),
+    '__radius_emit_command_end',
+    'print -r -- "PROMPT=$PS1"',
+    '__radius_emit_command_start echo',
+    "PS1='replacement > '; __radius_emit_command_end",
+    'print -r -- "REPLACEMENT=$PS1"',
+    "unsetopt promptpercent; PS1='literal > '; __radius_emit_command_end",
+    'print -r -- "LITERAL=$PS1"',
+  ].join('\n')], { encoding: 'utf8' })
+  assert.equal(result.status, 0, result.stderr)
+  const mark = '%{\x1b]133;A\x07%}'
+  assert(result.stdout.includes(`PROMPT=${mark}custom %n > \n`))
+  assert(result.stdout.includes(`REPLACEMENT=${mark}replacement > \n`))
+  assert(result.stdout.includes('LITERAL=literal > \n'))
+  assert(result.stdout.includes('\x1b]133;C\x07'))
 })
 
 test('bash terminal integration is idempotent and has no detachable cwd helper', {

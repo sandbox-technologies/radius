@@ -5,7 +5,9 @@ import XCTest
 /// Deterministic focus without activating a window on the user's desktop.
 @MainActor final class RadiusNativeHoverTestWindow: NSWindow {
   var reportsKey = true
+  var simulatedPointer: NSPoint?
   override var isKeyWindow: Bool { reportsKey }
+  override var mouseLocationOutsideOfEventStream: NSPoint { simulatedPointer ?? super.mouseLocationOutsideOfEventStream }
 }
 
 @MainActor

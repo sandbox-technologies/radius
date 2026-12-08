@@ -32,6 +32,7 @@ import { useInspectorScreenshotData } from '../host/use-inspector-screenshot-dat
 import { useRenderableFavicon } from '@renderer/shared/hooks/use-renderable-favicon'
 import { ComputerUseApplicationIcon } from './computer-use-application-icon'
 import { preloadApplicationIcons } from './application-icon-cache'
+import { createWorktreeLinkResolver } from './worktree-link-resolver'
 import { resolveMarkdownImageSource } from './markdown-image-source'
 import {
   faviconSourceForBrowserActivityTarget,
@@ -247,6 +248,10 @@ export function BrowserShellToolHostProvider({
     return resolveMarkdownImageSource(src, workspacePath, window.browserShell?.readTextFile)
   }, [workspacePath])
 
+  const resolveIsWorktree = React.useMemo(
+    () => createWorktreeLinkResolver(request => window.browserShell.readTextFile(request)),
+    [],
+  )
   const fileLinkFromMarkdownHref = React.useCallback<NonNullable<ToolHostContextValue['fileLinkFromMarkdownHref']>>((
     href,
     normalizedHref,
@@ -260,8 +265,9 @@ export function BrowserShellToolHostProvider({
     return {
       filePath: fileReference.filePath,
       line: fileReference.line,
+      resolveIsWorktree,
     }
-  }, [workspacePath])
+  }, [resolveIsWorktree, workspacePath])
 
   const openMarkdownFileHref = React.useCallback<NonNullable<ToolHostContextValue['openMarkdownFileHref']>>((href) => {
     return openLinkHref(href)

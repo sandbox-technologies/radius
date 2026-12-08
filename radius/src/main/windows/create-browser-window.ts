@@ -4,6 +4,8 @@ import {
   type Rectangle,
 } from 'electron'
 import { join } from 'path'
+import { pathToFileURL } from 'node:url'
+import { isWindowSessionDocument } from '@shared/browser-runtime/trusted-document'
 import { is } from '@electron-toolkit/utils'
 import {
   assertBrowserTabSessionRestoreSupport,
@@ -39,6 +41,7 @@ import {
 } from '@main/windows/render-process-recovery'
 import {
   TAB_SESSION_INITIAL_ARGUMENT,
+  tabSessionPresentation,
   TAB_SESSION_INITIAL_ARGUMENT_MAX_BYTES,
   type BrowserShellTabSessionSnapshot,
   type BrowserShellTabSessionRestorePolicy,
@@ -56,7 +59,7 @@ interface CreateBrowserWindowOptions {
   restoreContentPolicy?: BrowserShellTabSessionRestorePolicy
   tabSessionWindowId?: string
   onClosed?: (windowId: number, details: { tabSessionWindowId: string | null }) => void
-  beforeLoad?: (window: BrowserWindow) => void
+  beforeLoad?: (window: BrowserWindow, nativeReady: () => void) => void
   beforeShow?: (window: BrowserWindow) => Promise<void>
   /** The native surface is independent of the profile-owned runtime. */
   presentationWindow?: (window: BrowserWindow) => BrowserWindow
@@ -181,7 +184,7 @@ export function buildWindowOptions(
 
 function initialTabSessionArguments(snapshot: BrowserShellTabSessionSnapshot | null): string[] {
   if (!snapshot) return []
-  const payload = JSON.stringify(snapshot)
+  const payload = JSON.stringify(tabSessionPresentation(snapshot))
   if (Buffer.byteLength(payload, 'utf8') > TAB_SESSION_INITIAL_ARGUMENT_MAX_BYTES) return []
   const encoded = Buffer
     .from(payload, 'utf8')
@@ -198,6 +201,11 @@ function resolveRendererLoadTarget(): RendererLoadTarget {
   }
 
   return { type: 'file', value: join(__dirname, '../renderer/index.html') }
+}
+
+export function isBrowserWindowHostDocument(url: string): boolean {
+  const target = resolveRendererLoadTarget()
+  return isWindowSessionDocument(target.type === 'url' ? target.value : pathToFileURL(target.value).href, url)
 }
 
 function requestRendererLoad(
@@ -805,7 +813,7 @@ export function createBrowserWindow(options: CreateBrowserWindowOptions = {}): B
     profileId,
     hasBeforeLoad: Boolean(beforeLoad),
   })
-  beforeLoad?.(window)
+  beforeLoad?.(window, () => showWindowAfterReady('native-window-session-ready'))
   // beforeLoad establishes the native presentation lease. Restored geometry
   // belongs to that surface, never a hidden Space runtime's own NSWindow.
   const host = presentationWindow()

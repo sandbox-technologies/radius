@@ -96,7 +96,10 @@ final class RadiusTabReorderHapticTests: XCTestCase {
       XCTAssertEqual(ticks, 1, "Repeated samples in the same insertion slot stay silent")
       source.mouseDragged(with: event(.leftMouseDragged, press))
       XCTAssertEqual(ticks, 2, "Moving back across a boundary produces a new tick")
-      source.mouseDragged(with: event(.leftMouseDragged, CGPoint(x: 650, y: press.y)))
+      // Beyond the window, not merely over content (which is now a distinct
+      // pane-insertion destination with its own accepted-placement feedback).
+      source.mouseDragged(with: event(.leftMouseDragged,
+        CGPoint(x: window.contentView!.bounds.maxX + 60, y: press.y)))
       XCTAssertEqual(ticks, 2, "Tear-out owns its own feedback")
       source.mouseDragged(with: event(.leftMouseDragged, press))
       XCTAssertEqual(ticks, 2, "Docking must not add another reorder tick")

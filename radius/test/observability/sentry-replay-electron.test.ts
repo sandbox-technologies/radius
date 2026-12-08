@@ -28,7 +28,7 @@ test('feedback links to a recent captured error, preserves explicit links, and e
   assert.equal(event.contexts.feedback.associated_event_id, undefined)
 })
 
-test('Electron Replay captures masked layout and linked feedback without private content or debugger use', { skip: electronBinarySkipReason() }, () => {
+for (const deferred of [false, true]) test(`Electron Replay captures masked layout and linked feedback without private content or debugger use (deferred=${deferred})`, { skip: electronBinarySkipReason() }, () => {
   const root = mkdtempSync(join(tmpdir(), 'radius-sentry-replay-'))
   try {
     buildSync({ stdin: { contents: `import * as Sentry from '@sentry/electron/renderer';
@@ -36,7 +36,9 @@ test('Electron Replay captures masked layout and linked feedback without private
       import { createFeedbackCorrelation } from './src/renderer/lib/observability/feedback-correlation';
       const correlation=createFeedbackCorrelation();
       const replay=Sentry.replayIntegration({...privateReplayOptions,useCompression:false,minReplayDuration:0,flushMinDelay:0,stickySession:false});
-      Sentry.init({defaultIntegrations:false,replaysSessionSampleRate:1,integrations:[replay],beforeSend:e=>{if(e.event_id&&e.exception)correlation.remember(e.event_id);return e;}});
+      Sentry.init({defaultIntegrations:false,replaysSessionSampleRate:1,integrations:${deferred ? '[]' : '[replay]'},beforeSend:e=>{if(e.event_id&&e.exception)correlation.remember(e.event_id);return e;}});
+      if (${deferred}) Sentry.captureException(new Error('early error before replay'));
+      window.startFixtureReplay=()=>{if (${deferred}) Sentry.addIntegration(replay);};
       Sentry.getClient().on('beforeSendFeedback',correlation.attach);
       window.finishFixture=async()=>{
         console.log('PRIVATE_CONSOLE');
@@ -55,6 +57,7 @@ test('Electron Replay captures masked layout and linked feedback without private
       app.whenReady().then(async()=>{
         const win=new BrowserWindow({show:false,webPreferences:{contextIsolation:true,nodeIntegration:false}});
         await win.loadFile(${JSON.stringify(join(root, 'page.html'))});
+        await win.webContents.executeJavaScript('window.startFixtureReplay()');
         await new Promise(r=>setTimeout(r,300));
         await win.webContents.executeJavaScript('window.finishFixture()');
         await new Promise(r=>setTimeout(r,300));await Sentry.flush(5000);
@@ -63,7 +66,9 @@ test('Electron Replay captures masked layout and linked feedback without private
         assert.ok(recordings.includes('replay-layout-fixture'),'No DOM replay captured: '+JSON.stringify(items.map(i=>i[0])));
         assert.doesNotMatch(recordings,/PRIVATE_/);
         const feedback=items.find(i=>i[0].type==='feedback');
-        const error=items.find(i=>i[0].type==='event'&&i[1].exception);
+        const errors=items.filter(i=>i[0].type==='event'&&i[1].exception);
+        const error=errors.find(i=>i[1].exception.values.some(v=>v.value==='fixture error'));
+        if (${deferred}) assert.ok(errors.some(i=>i[1].exception.values.some(v=>v.value==='early error before replay')),'Early error reporting was lost');
         assert.ok(feedback,'No feedback delivered');assert.ok(error,'No error delivered');
         assert.equal(feedback[1].contexts.feedback.associated_event_id,error[1].event_id);
         assert.equal(win.webContents.debugger.isAttached(),false);
@@ -72,7 +77,7 @@ test('Electron Replay captures masked layout and linked feedback without private
       }).catch(e=>{console.error(e);app.exit(1)});`
     writeFileSync(join(root, 'main.cjs'), script)
     const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE
-    const result = spawnSync(require('electron'), [join(root, 'main.cjs')], { cwd: process.cwd(), env, encoding: 'utf8', timeout: 25_000 })
+    const result = spawnSync(require('electron'), [join(root, 'main.cjs'), '--use-mock-keychain'], { cwd: process.cwd(), env, encoding: 'utf8', timeout: 25_000, killSignal: 'SIGKILL' })
     assert.equal(result.status, 0, result.stdout + result.stderr)
     assert.match(result.stdout, /"maskedReplay":true/)
   } finally { rmSync(root, { recursive: true, force: true }) }

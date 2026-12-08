@@ -4,8 +4,8 @@ import test from 'node:test'
 import vm from 'node:vm'
 import ts from 'typescript'
 
-// Exercise the actual startup effect's early branch, including its one-shot
-// guard. Service behavior and the complete app are covered independently.
+// Exercise the standalone (non-main-owned) startup effect's early branch,
+// including its one-shot guard. Managed cached attachment has separate coverage.
 const source = readFileSync(new URL('../../src/renderer/features/tabs/hooks/use-contentview-runtime.ts', import.meta.url), 'utf8')
 const tree = ts.createSourceFile('runtime.ts', source, ts.ScriptTarget.Latest, true)
 let callback: ts.ArrowFunction | undefined
@@ -28,6 +28,7 @@ function fixture(managedCount: number, hasLayout: boolean, adoptionAvailable = t
   const ref = { current: false }
   const context = {
     enabled: true, webContentsReady: true,
+    isMainOwnedWindow: () => false,
     window: { browserShell: { hasPendingTabTearOut: () => false } },
     rendererTabContentRuntimeService: {
       isTearOutSourceClosePending: () => false,

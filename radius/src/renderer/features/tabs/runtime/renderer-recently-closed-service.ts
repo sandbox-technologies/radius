@@ -2,6 +2,7 @@ import {
   isNewtabUrl,
   toUserFacingInternalPageUrl,
 } from '@shared/internal-pages/urls'
+import { getMainWindowClient, isMainOwnedWindow } from '@renderer/browser-runtime/window-session'
 import type {
   BrowserShellRecentlyClosedEntryRemoveRequest,
   BrowserShellRecentlyClosedEntryRestoreEvent,
@@ -182,6 +183,10 @@ export class RendererRecentlyClosedService {
   readonly restoreEntry = async (
     target?: BrowserShellRecentlyClosedEntryRemoveRequest,
   ): Promise<boolean> => {
+    if (isMainOwnedWindow()) {
+      const result = await getMainWindowClient().execute({ type: 'capability', capability: 'recently-closed', command: 'restore', argument: target })
+      return (result as { restored: boolean }).restored
+    }
     const binding = this.binding
     const owner = this.owner
     if (!binding || !owner || binding.offTheRecord || this.restoreInFlight) return false

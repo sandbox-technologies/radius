@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { agentTabsOwnershipStore as store } from '../../src/renderer/features/tabs/agent-tabs/agent-tabs-ownership-store'
+import { agentTabsOwnershipStore as projection } from '../../src/renderer/features/tabs/agent-tabs/agent-tabs-ownership-store'
+import { AgentTabsOwnershipStore } from '../../src/shared/tabs/agent-tabs-ownership-store'
 import { controlAgentTab } from '../../src/renderer/features/tabs/agent-tabs/agent-tab-user-control'
+
+const store = new AgentTabsOwnershipStore()
+store.subscribe(() => projection.accept(store.snapshot(new Set([71, 72, 73]))))
 
 test('page controls target the presented owner and reject stale clicks after ownership changes', async () => {
   const lease = { requestId: 'request-one', turnId: 'turn-one', token: 'private-token' }

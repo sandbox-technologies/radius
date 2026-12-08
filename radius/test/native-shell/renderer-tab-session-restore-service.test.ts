@@ -6,12 +6,90 @@ import type { TabGroup } from '../../src/renderer/features/tabs/groups/tab-group
 import {
   RendererTabSessionRestoreService,
   type RendererNativeTabSessionRestoreResult,
+  type RendererTabSessionRestoreRuntimeBinding,
 } from '../../src/renderer/features/tabs/runtime/renderer-tab-session-restore-service.ts'
 import type {
   WebContentsHandle,
   WebContentsObservedState,
 } from '../../src/renderer/features/tabs/runtime/tab-manager.ts'
 import type { WorkspaceSnapshot } from '../../src/renderer/features/tabs/workspace/tab-workspace-model.ts'
+
+function managedProjectionFixture(empty = false) {
+  const service = new RendererTabSessionRestoreService(), owner = {}
+  const handles = [handle(11, 7), handle(12, 7)]
+  let native = nativeRestoreResult(handles, handles).snapshot
+  native.states[0] = { ...native.states[0], title: 'Current native title', metadata: { native: true } }
+  if (empty) native = { ...native, ids: [], activeTabId: null, handles: [], states: [], groups: [],
+    layout: { slots: [], activeSlotId: null, focusedCellId: null } }
+  const adopted: unknown[] = [], folded: unknown[] = []
+  let committed = 0, current = workspaceSnapshot({ groups: [{
+    id: 'removed-project', name: 'Stale UI group', tabIds: [], createdAt: 1, collapsed: false,
+    managed: true, kind: 'project-chat', projectId: 'removed-project',
+  }] })
+  const forbidden = (): never => { throw Error('Managed projection called a legacy native read or mutation') }
+  const binding: RendererTabSessionRestoreRuntimeBinding = {
+    nativeProjectionSnapshot: () => native,
+    tabManager: { adopt: (candidate, options) => adopted.push({ id: candidate.id, ...options }),
+      batch: operation => operation(), foldNativeSnapshotOrder: ids => { folded.push([...ids]); return true },
+      list: () => [], open: forbidden, allowChromeHistory: true, allowChromeSettings: true, allowChromeWebUI: true,
+      browserName: 'Radius', browserLogo: '' },
+    workspaceModel: { getLatest: () => current, publishCoherent: () => {},
+      restoreCommittedSnapshot: (snapshot, projection) => {
+        current = workspaceSnapshot({ orderedTabIds: snapshot.ids, activeTabId: projection.activeTabId,
+          groups: projection.groups, splits: projection.splits, nativeRevision: snapshot.revision })
+        return true
+      } },
+    getCurrentWindowSnapshot: forbidden, applyNativeTransaction: forbidden, restoreNativeSession: forbidden,
+    getContentViewKeybindingsPreloadPath: forbidden, getContentWebPreferences: forbidden, getNewtabPresentationSeed: forbidden,
+    warmFavicons: () => {}, onCommitted: () => { committed++ },
+  }
+  service.bind(owner, binding)
+  return { service, owner, binding, native, adopted, folded, committed: () => committed, projection: () => current }
+}
+
+test('managed late attachment projects only native state, ignoring stale saved props and handle order', () => {
+  const f = managedProjectionFixture()
+  const saved = { version: 3 as const, activeTabId: 'old', tabs: [{ id: 'old', url: 'https://stale.test', metadata: { stale: true } }], groups: [] }
+  const before = JSON.stringify(f.native)
+  const outcome = f.service.adoptPrecreated([handle(999)], saved)!
+  assert.equal(outcome.persistedSnapshot, null)
+  assert.equal(outcome.createdTabId, null)
+  assert.equal(outcome.activeTabId, f.native.activeTabId)
+  assert.deepEqual(outcome.restoredTabIds, [11, 12])
+  assert.deepEqual(f.folded, [[11, 12]])
+  assert.deepEqual(f.adopted, f.native.states.map(state => ({ id: state.id, initialObservedState: state, seedFromNative: false })))
+  assert.deepEqual(f.projection().splits, f.native.layout)
+  assert.deepEqual(f.projection().groups.map(group => group.id), ['restored-group'])
+  assert.equal(JSON.stringify(f.native), before)
+  assert.equal(f.committed(), 1)
+})
+
+test('an empty managed session never permits renderer creation, restore, or saved-group resurrection', async () => {
+  const f = managedProjectionFixture(true)
+  const saved = { version: 3 as const, activeTabId: 'old', tabs: [{ id: 'old', url: 'https://stale.test' }], groups: [] }
+  const outcome = f.service.adoptPrecreated([], saved)!
+  assert.deepEqual(outcome.restoredTabIds, [])
+  assert.deepEqual(f.projection().groups, [])
+  assert.equal(outcome.activeTabId, null)
+  assert.equal(outcome.createdTabId, null)
+  assert.throws(() => f.service.bootstrapEmptyWindow({ initialUrl: 'about:blank', offTheRecord: false }), /main window session/)
+  await assert.rejects(f.service.restore(saved), /main window session/)
+  assert.deepEqual(f.adopted, [])
+  assert.equal(f.committed(), 1)
+})
+
+test('invalid or detached managed projections cannot reach legacy restore repairs', () => {
+  const f = managedProjectionFixture()
+  f.native.membershipComplete = false
+  assert.throws(() => f.service.adoptPrecreated([]), /complete native projection/)
+  assert.deepEqual(f.adopted, [])
+  f.native.membershipComplete = true
+  f.native.states = []
+  assert.throws(() => f.service.adoptPrecreated([]), /inconsistent native identities/)
+  assert.deepEqual(f.adopted, [])
+  f.service.release(f.owner)
+  assert.equal(f.service.adoptPrecreated([]), null)
+})
 
 function handle(id: number, groupId = -1): WebContentsHandle {
   return {
@@ -839,7 +917,7 @@ function startupConflictHarness() {
     groups: [], activeTabId: 'a' }
   const transactions: BrowserShellElectronWebContentsTabTransaction[] = []
   const adopted: Array<{ id: number; seedFromNative?: boolean }> = []
-  let beforeApply = (_attempt: number) => {}
+  let beforeApply: (attempt: number) => void = () => {}
   let published = 0
   let reads = 0
   let current = workspaceSnapshot()

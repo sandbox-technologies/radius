@@ -159,3 +159,16 @@ export function getCodexBridgeThreadStore(): CodexBridgeThreadStore {
   defaultStore ??= new CodexBridgeThreadStore()
   return defaultStore
 }
+
+/** Harness bookkeeping, not execution. Selecting a fresh conversation's Mac
+ * must not load the Codex runner or initialize an app-server. The store itself
+ * is still opened only on demand. Existing threads retain their location. */
+export function setInitialCodexLocation(conversationId: string, hostName: string | null, cwd?: string): boolean {
+  const store = getCodexBridgeThreadStore()
+  if (store.getCodexThreadId(conversationId)) return false
+  store.setLocation(
+    conversationId,
+    hostName && cwd ? { host: hostName, cwd, rolloutPath: '', homeRolloutPath: null } : null,
+  )
+  return true
+}

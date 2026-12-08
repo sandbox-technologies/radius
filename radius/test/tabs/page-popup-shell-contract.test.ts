@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { electronSourceTest as test } from '../helpers/electron-source'
-import { resolveElectronSourcePath } from '../helpers/electron-source.ts'
 
 const radiusRoot = resolve(import.meta.dirname, '../..')
 const electronSrcRoot = process.env.INSPECTOR_ELECTRON_SRC_ROOT?.trim() || null
@@ -53,7 +52,9 @@ test('page popups and new-window targets are created as standalone windows', () 
     mainSource,
     /nativePromotionSucceeded = promoteDetachedPagePopupTarget\([\s\S]*?installPagePopupMonitors\(createdWindow\)/,
   )
-  assert.match(mainSource, /if \(!nativePromotionSucceeded\) \{\s*queuePendingTabAdoption\(createdWindow, pendingAdoption\)/)
+  assert.match(mainSource, /if \(!nativePromotionSucceeded && !nativeOnly\) \{\s*queuePendingTabAdoption\(createdWindow, pendingAdoption\)/)
+  assert.match(mainSource, /if \(nativeOnly && !nativePromotionSucceeded\) \{[\s\S]*?return \{ opened: false, error: 'native-promotion-failed' \}/)
+  assert.match(mainSource, /createPrivateBrowsingWindowForProfile\(privateProfile, \{ show: true \}, createOptions\)/)
   assert.doesNotMatch(mainSource, /const showFallback = setTimeout/)
   assert.match(mainSource, /title: popupTitle/)
   assert.match(mainSource, /windowFeatures: request\.windowFeatures/)

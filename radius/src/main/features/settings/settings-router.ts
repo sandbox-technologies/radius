@@ -25,29 +25,26 @@ import type {
 import { applyTrafficLightPositionForLayout } from '@main/windows/browser-window-options'
 import { createMacNativeSettingsBridge } from './native-settings-bridge'
 import type { AppearanceSnapshot } from '@shared/appearance/contracts'
+import type { ProfileSettingsActions } from './settings-runtime-core'
 import { setAppearancePreference } from '@main/features/appearance/appearance-controller'
 
 import { MacNativeSettingsPresenter } from './settings-presenter'
 import { buildSettingsImportPane } from './settings-snapshot-builder'
 import { getNativeSettingsPreferences, updateNativeSettingsPreferences } from './settings-preferences-store'
-import { recordChatLastUsedRuntime } from '@shared/chat/last-used-runtime'
 import { getRadiusConfig } from './radius-config'
 import { setConfiguredContentBlocking } from './content-blocking-config'
-import { getSettingsPreferencesPayload } from './settings-preferences-payload'
+import {
+  broadcastSettingsPreferences,
+  setNativeDefaultChatModel,
+  setNativeDefaultChatEffort,
+  setNativeDefaultChatPermissions,
+} from './settings-preference-actions'
 import {
   cacheHarnessModelCatalog,
   clearCachedHarnessModelCatalog,
   scheduleHarnessModelCatalogRefresh,
 } from './harness-model-catalog-cache'
-import {
-  writeRadiusChatPermissions,
-  writeRadiusDeclaredChatDefaults,
-} from './radius-settings-toml'
-import {
-  isAgentPermissionSetting,
-  type AgentPermissionSetting,
-} from '@shared/chat/agent-permission-settings'
-import { isPiCodexIntelligenceLevel } from '@shared/pi/codex-runtime-settings'
+import { isAgentPermissionSetting } from '@shared/chat/agent-permission-settings'
 import {
   setNativeChatAgentConnectState,
   setNativeHarnessSetupLaneConnectState,
@@ -138,23 +135,7 @@ let activeNativeActionPreservesSettingsFocus = false
 let piConfigRefreshTimer: NodeJS.Timeout | null = null
 let piConfigWatcher: chokidar.FSWatcher | null = null
 let radiusDialogIcon: NativeImage | null | undefined
-let profileSettingsHandlers: {
-  getFocusedProfileId: () => string | null
-  openProfileWindow: (profileId: string) => void
-  openUrlInProfile: (profileId: string, url: string) => Promise<void> | void
-  createProfile: (name: string, sourceWindowId?: number) => Promise<string | null> | string | null
-  renameProfile: (profileId: string, name: string) => Promise<string | null> | string | null
-  deleteProfile: (profileId: string) => Promise<string | null> | string | null
-  setDefaultProfile: (profileId: string) => Promise<string | null> | string | null
-  setProfileColor: (profileId: string, color: string) => Promise<string | null> | string | null
-  importChromeProfile: () => Promise<void> | void
-  onSpacesChanged?: () => void
-  onSpaceLookPreview?: () => void
-  setSpaceProfile?: (spaceId: string, profileId: string) => Promise<void>
-  deleteSpace?: (spaceId: string) => Promise<void>
-  openSpace?: (spaceId: string, sourceWindowId?: number) => Promise<void>
-  onPreferencesChanged?: (updates: Record<string, unknown>) => void
-} | null = null
+let profileSettingsHandlers: ProfileSettingsActions | null = null
 
 const PI_CONFIG_REFRESH_DEBOUNCE_MS = 150
 const SETTINGS_AGENT_AUTH_OWNER = 'settings' satisfies AgentAuthFlowOwner
@@ -759,56 +740,7 @@ export async function connectAgentHarnessFromChat(
   }
 }
 
-/**
- * Remember an explicit composer pick so the next new chat starts on it:
- * per project when the chat has one, otherwise for chats outside projects.
- */
-export function recordNativeChatRuntimeUse(projectPath: string | null, selection: unknown): void {
-  const current = getNativeSettingsPreferences().chatLastUsedRuntime
-  const next = recordChatLastUsedRuntime(current, projectPath, selection)
-  if (next === current) return
-  updateNativeSettingsPreferences({ chatLastUsedRuntime: next })
-  broadcastSettingsPreferences()
-}
-
-/** An explicitly declared default must take effect, so it replaces the remembered pick it would lose to. */
-function alignLastUsedRuntimeWithDeclaredDefault(patch: { model?: string; intelligenceLevel?: string }): void {
-  const current = getNativeSettingsPreferences().chatLastUsedRuntime
-  if (!current.global) return
-  const { global: remembered, ...rest } = current
-  updateNativeSettingsPreferences({
-    chatLastUsedRuntime: patch.model
-      // A different model invalidates the remembered credential, effort and speed.
-      ? rest
-      : { ...rest, global: { ...remembered, intelligenceLevel: patch.intelligenceLevel } },
-  })
-}
-
-export function setNativeDefaultChatModel(model: string): void {
-  const trimmed = model.trim()
-  if (!trimmed) return
-  writeRadiusDeclaredChatDefaults({ model: trimmed })
-  alignLastUsedRuntimeWithDeclaredDefault({ model: trimmed })
-  broadcastSettingsPreferences()
-  scheduleMacPresenterRefresh({ harnessAuthMode: 'cached' })
-}
-
-export function setNativeDefaultChatEffort(effort: string): void {
-  if (!isPiCodexIntelligenceLevel(effort)) return
-  writeRadiusDeclaredChatDefaults({ intelligenceLevel: effort })
-  alignLastUsedRuntimeWithDeclaredDefault({ intelligenceLevel: effort })
-  broadcastSettingsPreferences()
-  scheduleMacPresenterRefresh({ harnessAuthMode: 'cached' })
-}
-
-export function setNativeDefaultChatPermissions(setting: AgentPermissionSetting): void {
-  if (!isAgentPermissionSetting(setting)) return
-  writeRadiusChatPermissions(setting)
-  broadcastSettingsPreferences()
-  // Permission defaults are already persisted synchronously. Rebuild the
-  // visible Settings controls from that value without waiting for unrelated
-  // harness auth probes; MacNativeSettingsPresenter performs the slow auth
-  // reconciliation after this cached snapshot has reached AppKit.
+export function refreshSettingsPreferences(): void {
   scheduleMacPresenterRefresh({ harnessAuthMode: 'cached' })
 }
 
@@ -1428,14 +1360,6 @@ export function updateNativeSettingsAppearance(snapshot: AppearanceSnapshot): bo
   return createMacNativeSettingsBridge().updateAppearance(snapshot)
 }
 
-function broadcastSettingsPreferences(): void {
-  const preferences = getSettingsPreferencesPayload()
-  for (const window of BrowserWindow.getAllWindows()) {
-    if (window.isDestroyed()) continue
-    window.webContents.send('settings-preferences-updated', preferences)
-  }
-}
-
 export async function setSpaceProfileFromMenu(spaceId: string, profileId: string): Promise<void> {
   await handleMacNativeAction({ type: 'set-space-profile', spaceId, profileId })
 }
@@ -1462,7 +1386,7 @@ export function openSettingsWindow(options?: SettingsWindowShowOptions): unknown
 }
 
 export function refreshSettingsWindow(options?: SettingsWindowShowOptions): unknown {
-  if (process.platform !== 'darwin') {
+  if (process.platform !== 'darwin' || !macPresenter) {
     return undefined
   }
 
@@ -1535,22 +1459,6 @@ export async function shutdownSettingsRouter(): Promise<void> {
   await stopPiConfigRefreshWatcher()
 }
 
-export function configureProfileSettingsActions(handlers: {
-  getFocusedProfileId: () => string | null
-  openProfileWindow: (profileId: string) => void
-  openUrlInProfile: (profileId: string, url: string) => Promise<void> | void
-  createProfile: (name: string, sourceWindowId?: number) => Promise<string | null> | string | null
-  renameProfile: (profileId: string, name: string) => Promise<string | null> | string | null
-  deleteProfile: (profileId: string) => Promise<string | null> | string | null
-  setDefaultProfile: (profileId: string) => Promise<string | null> | string | null
-  setProfileColor: (profileId: string, color: string) => Promise<string | null> | string | null
-  importChromeProfile: () => Promise<void> | void
-  onSpacesChanged?: () => void
-  onSpaceLookPreview?: () => void
-  setSpaceProfile?: (spaceId: string, profileId: string) => Promise<void>
-  deleteSpace?: (spaceId: string) => Promise<void>
-  openSpace?: (spaceId: string, sourceWindowId?: number) => Promise<void>
-  onPreferencesChanged?: (updates: Record<string, unknown>) => void
-}): void {
+export function configureProfileSettingsActions(handlers: ProfileSettingsActions): void {
   profileSettingsHandlers = handlers
 }

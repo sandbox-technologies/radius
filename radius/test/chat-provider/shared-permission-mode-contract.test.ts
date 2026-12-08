@@ -146,8 +146,12 @@ test('new tab permission choices persist through the shared Settings default', a
   )
   assert.match(
     settingsRouterSource,
-    /function setNativeDefaultChatPermissions\([\s\S]*writeRadiusChatPermissions\(setting\)[\s\S]*broadcastSettingsPreferences\(\)[\s\S]*scheduleMacPresenterRefresh\(\{ harnessAuthMode: 'cached' \}\)/,
+    /setNativeDefaultChatPermissions\(action.permissions\)/,
   )
+  assert.match(await readSource('src/main/features/settings/settings-preference-actions.ts'),
+    /function setNativeDefaultChatPermissions\([\s\S]*writeRadiusChatPermissions\(setting\)[\s\S]*broadcastSettingsPreferences\(\)[\s\S]*refreshSettingsPreferences\(\)/)
+  assert.match(settingsRouterSource,
+    /function refreshSettingsPreferences\(\)[\s\S]*scheduleMacPresenterRefresh\(\{ harnessAuthMode: 'cached' \}\)/)
   assert.match(
     settingsRouterSource,
     /requestedHarnessAuthMode === 'cached'[\s\S]*macRefreshHarnessAuthMode = requestedHarnessAuthMode/,
@@ -201,8 +205,10 @@ test('thinking picks stay local while explicit Settings defaults retain their pe
   )
   assert.match(
     settingsRouterSource,
-    /function setNativeDefaultChatEffort\([\s\S]*writeRadiusDeclaredChatDefaults\(\{ intelligenceLevel: effort \}\)[\s\S]*broadcastSettingsPreferences\(\)[\s\S]*scheduleMacPresenterRefresh\(\{ harnessAuthMode: 'cached' \}\)/,
+    /setNativeDefaultChatEffort\(action.effort\)/,
   )
+  assert.match(await readSource('src/main/features/settings/settings-preference-actions.ts'),
+    /function setNativeDefaultChatEffort\([\s\S]*writeRadiusDeclaredChatDefaults\(\{ intelligenceLevel: effort \}\)[\s\S]*broadcastSettingsPreferences\(\)[\s\S]*refreshSettingsPreferences\(\)/)
 })
 
 test('start-surface permission choices update defaults while conversation choices stay scoped', async () => {

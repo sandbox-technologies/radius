@@ -127,7 +127,6 @@ public struct RadiusNativeOmniboxRowPresentation: Equatable, Sendable {
   ) -> String {
     if suggestion.isCommandAction {
       switch suggestion.actionId {
-      case "tabs.search": return "rectangle.stack"
       case "tabs.search.select", "tabs.search.restore-tab": return "globe"
       case "tabs.search.restore-tabGroup": return "rectangle.stack"
       case "tabs.search.restore-window": return "macwindow"

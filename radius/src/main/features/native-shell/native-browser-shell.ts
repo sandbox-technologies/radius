@@ -28,6 +28,8 @@ import { NativeAgentControlFocusController } from './agent-control-focus'
 import { NativeShellReadiness, type NativeShellAttachRefusal } from './native-shell-readiness'
 import { NativeSpaceCommandRouter } from './native-space-command-router'
 import { NativeUpdateCommandRouter } from './native-update-command-router'
+import { NativeTabActivationRouter } from './native-tab-activation-router'
+import { restoreNativeComposerFocus } from './native-composer-focus'
 import { getNativeSidebarUpdatePresentation, type NativeSidebarUpdatePresentation } from '@shared/updates/native-update-presentation'
 import type { BrowserShellUpdateActionResult, BrowserShellUpdateState } from '@shared/updates/contracts'
 import { NativeBrowserShellPaneResizeController } from './native-browser-shell-pane-resize'
@@ -44,6 +46,7 @@ import {
   NATIVE_BROWSER_SHELL_VIEWPORT_DIAGNOSTICS_CHANNEL,
   NATIVE_BROWSER_SHELL_VIEWPORTS_READY_EVENT,
   type NativeBrowserShellCommandResult,
+  type NativeBrowserShellIntent,
   type NativeBrowserShellGeometry,
   type NativeBrowserShellRect,
   type NativeBrowserShellState,
@@ -104,7 +107,50 @@ type NativeBrowserShellOwner = {
 }
 
 const owners = new Map<string, NativeBrowserShellOwner>()
+
+/** Main session selection does not wait for a host document or React cell.
+ * Its input handoff is completed by the owning AppKit viewport publication. */
+export function requestNativeBrowserShellSelectionFocus(window: BrowserWindow,
+  tabId: number | null, authorize: () => boolean, complete: () => void, removedHandleId?: number): void {
+  const owner = [...owners.values()].find(candidate => candidate.sourceWindow === window)
+  if (!owner || owner.sender.isDestroyed() || window.isDestroyed()) throw Error('Native viewport focus owner is unavailable')
+  owner.viewportFocus.requestFocus(tabId, authorize, complete, removedHandleId)
+}
+
+/** Trusted in-process adapter. A document may enrich presentation, never own it. */
+export interface MainNativeShellAdapter {
+  present(state: NativeBrowserShellState): boolean
+  detach(shellId?: string): boolean
+  acknowledge(result: NativeBrowserShellCommandResult): boolean
+}
+export interface MainNativeShellPort {
+  show(sender: WebContents, state: NativeBrowserShellState, intent: (value: NativeBrowserShellIntent) => void): boolean
+  update(sender: WebContents, state: NativeBrowserShellState): boolean
+  hide(sender: WebContents, shellId: string): boolean
+  acknowledge(result: NativeBrowserShellCommandResult): boolean
+  showContextMenu(sender: WebContents, shellId: string,
+    request: import('./native-browser-shell-bridge').NativeBrowserShellContextMenuRequest):
+      import('@shared/tabs/tab-context-menu').TabContextMenuShowResponse | null
+}
+let mainShellPort: MainNativeShellPort | null = null
+export function getMainNativeShellPort(): MainNativeShellPort {
+  if (!mainShellPort) throw Error('Native browser shell handlers must be registered before windows are created')
+  return mainShellPort
+}
 const presentationListeners = new Map<number, Set<() => void>>()
+const viewportPresentedListeners = new Map<number, Set<(tabId: number) => void>>()
+
+/** Reuse the geometry controller's frame receipt; a second native wait would
+ * cancel its transition/focus fence for the same tab. */
+export function subscribeNativeBrowserShellViewportPresented(sender: WebContents, listener: (tabId: number) => void): () => void {
+  const listeners = viewportPresentedListeners.get(sender.id) ?? new Set<(tabId: number) => void>()
+  viewportPresentedListeners.set(sender.id, listeners)
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+    if (listeners.size === 0) viewportPresentedListeners.delete(sender.id)
+  }
+}
 
 export function subscribeNativeBrowserShellPresentation(sender: WebContents, listener: () => void): () => void {
   const listeners = presentationListeners.get(sender.id) ?? new Set<() => void>()
@@ -370,11 +416,10 @@ function createViewportGeometryController(
     focusBrowserTabViewport: (webContentsId) => (
       window.focusBrowserTabViewport?.(webContentsId) === true
     ),
-    waitForBrowserTabViewportPresentation: waitForPresentation ? async (id) => {
-      const contents = window.getBrowserTabs().find(tab => tab.webContents?.id === id)?.webContents
-      if (!contents || contents.isDestroyed()) return false
-      return waitForPresentation(id)
-    } : undefined,
+    // Native validates the holder, owning window, visible viewport, contents
+    // lifetime and presentation revision. Re-enumerating every browser tab here
+    // is redundant and confuses a holder ID with a WebContents ID.
+    waitForBrowserTabViewportPresentation: waitForPresentation,
   }, onViewportsReady, onViewportPresented)
 }
 
@@ -601,6 +646,7 @@ export function requestNativeBrowserShellSplitMenu(sender: WebContents): boolean
 }
 
 export function registerNativeBrowserShellHandlers(options: {
+  windowAdapterForSender?: (sender: WebContents) => MainNativeShellAdapter | null
   spacesForSender?: (sender: WebContents) => NativeBrowserShellState['spaces']
   spaceSwipeHaptics?: () => boolean
   animatePaneInsertion?: () => boolean
@@ -716,7 +762,8 @@ export function registerNativeBrowserShellHandlers(options: {
     return hide ? bridge.hide(shellId) : owner !== undefined
   }
 
-  const attachNativeBrowserShell = (event: IpcMainInvokeEvent, rawState: NativeBrowserShellState): boolean => {
+  const attachNativeBrowserShell = (event: Pick<IpcMainInvokeEvent, 'sender'>, rawState: NativeBrowserShellState,
+    mainIntent?: (intent: NativeBrowserShellIntent) => void): boolean => {
       const sourceWindow = BrowserWindow.fromWebContents(event.sender)
       const diagnostic = (phase: string) => recordStartupReadiness(phase, {
         windowId: sourceWindow?.id, webContentsId: event.sender.id,
@@ -758,6 +805,9 @@ export function registerNativeBrowserShellHandlers(options: {
         if (currentOwner?.viewportGeometry !== viewportGeometry || currentOwner.sender !== event.sender
           || event.sender.isDestroyed()) return
         bridge.acknowledgeViewportPresentation(state.shellId, sequence, id)
+        for (const listener of viewportPresentedListeners.get(event.sender.id) ?? []) {
+          try { listener(id) } catch (error) { console.warn('[native-shell] viewport receipt listener failed', error) }
+        }
       })
       if (!mainRendererGeometry || !viewportGeometry) return refuse('geometry-unavailable')
       const sender = event.sender
@@ -809,7 +859,7 @@ export function registerNativeBrowserShellHandlers(options: {
       }
       owners.set(state.shellId, owner)
       sender.once('destroyed', onDestroyed)
-      if (typeof sender.on === 'function') {
+      if (!mainIntent && typeof sender.on === 'function') {
         sender.on('did-start-navigation', onNavigation)
         owner.onNavigation = onNavigation
       }
@@ -831,12 +881,38 @@ export function registerNativeBrowserShellHandlers(options: {
         run: options.updates.run,
         acknowledge: result => { bridge.acknowledgeCommand(state.shellId, result) },
       }) : null
+      const tabActivation = new NativeTabActivationRouter({
+        current: () => owners.get(state.shellId) === owner && !sender.isDestroyed()
+          && !nativeSourceWindow.isDestroyed() ? owner.state : null,
+        activate: (handleId) => {
+          const tab = (nativeSourceWindow as NativeViewportFocusTarget).getBrowserTabs()
+            .find((candidate) => candidate.webContentsHandleId === handleId)
+          if (!tab) return false
+          // BrowserWindow mutations use browser-tab identity, not holder IDs.
+          const accepted = nativeSourceWindow.setBrowserTabHighlighted(tab.id, true)
+          if (accepted?.id !== tab.id || accepted.focused !== true) return false
+          nativeSourceWindow.focusBrowserTabViewport?.(handleId)
+          const page = nativeSourceWindow.getBrowserTab(tab.id)?.webContents
+          if (page) restoreNativeComposerFocus(page, () => !nativeSourceWindow.isDestroyed()
+            && nativeSourceWindow.getBrowserTab(tab.id)?.focused === true)
+          return true
+        },
+        acknowledge: (result) => { bridge.acknowledgeCommand(state.shellId, result) },
+      })
       const shown = bridge.show(
         state.shellId,
         profileSpaceHost(sourceWindow).getNativeWindowHandle(),
         state,
         (intent) => {
           if (owners.get(state.shellId) === owner && !sender.isDestroyed()) {
+            // A main-owned window already has a native selection command. The
+            // legacy highlighted setter publishes intermediate selection state
+            // without its final layout/revision receipt, which can settle drag
+            // restoration before a pane drop is safe to commit.
+            if (intent.action === 'activate-tab' && !mainIntent) {
+              tabActivation.dispatch(intent)
+              return
+            }
             if (intent.action === 'open-space-context-menu') {
               if (!sourceWindow.isDestroyed() && owner.state.spaces?.some(space => space.id === intent.spaceId)) {
                 options.openSpaceMenu?.(sourceWindow, intent.spaceId, intent.anchorRect)
@@ -851,7 +927,8 @@ export function registerNativeBrowserShellHandlers(options: {
               void spaceCommands.dispatch(intent)
               return
             }
-            sender.send(NATIVE_BROWSER_SHELL_INTENT_EVENT, intent)
+            if (mainIntent) mainIntent(intent)
+            else sender.send(NATIVE_BROWSER_SHELL_INTENT_EVENT, intent)
           }
         },
         (geometry) => {
@@ -910,6 +987,8 @@ export function registerNativeBrowserShellHandlers(options: {
   }
   ipcMain.handle(NATIVE_BROWSER_SHELL_SHOW_CHANNEL, (event, rawState: NativeBrowserShellState): boolean => {
     try {
+      const adapter = options.windowAdapterForSender?.(event.sender)
+      if (adapter) return adapter.present(sanitizeNativeBrowserShellState(rawState))
       return attachNativeBrowserShell(event, rawState)
     } catch (error) {
       shellReadiness.markRefused(event.sender, 'threw')
@@ -917,9 +996,7 @@ export function registerNativeBrowserShellHandlers(options: {
     }
   })
 
-  ipcMain.handle(
-    NATIVE_BROWSER_SHELL_UPDATE_CHANNEL,
-    (event, rawState: NativeBrowserShellState): boolean => {
+  const updateNativeBrowserShell = (event: Pick<IpcMainInvokeEvent, 'sender'>, rawState: NativeBrowserShellState): boolean => {
       const state = projectSpaces(sanitizeNativeBrowserShellState(rawState), event.sender)
       if (!state.shellId) return false
       const owner = owners.get(state.shellId)
@@ -984,14 +1061,28 @@ export function registerNativeBrowserShellHandlers(options: {
         }))
       })
       return owner.creationPresentation.submit(state)
-    },
-  )
+  }
+  ipcMain.handle(NATIVE_BROWSER_SHELL_UPDATE_CHANNEL, (event, rawState: NativeBrowserShellState) => {
+    const adapter = options.windowAdapterForSender?.(event.sender)
+    return adapter ? adapter.present(sanitizeNativeBrowserShellState(rawState)) : updateNativeBrowserShell(event, rawState)
+  })
+
+  mainShellPort = {
+    show: (sender, state, intent) => attachNativeBrowserShell({ sender }, state, intent),
+    update: (sender, state) => updateNativeBrowserShell({ sender }, state),
+    hide: (sender, shellId) => owners.get(shellId)?.sender === sender && releaseOwner(shellId, true),
+    acknowledge: result => bridge.acknowledgeCommand(result.shellId, result),
+    showContextMenu: (sender, shellId, request) => owners.get(shellId)?.sender === sender
+      && !sender.isDestroyed() ? bridge.showContextMenu(shellId, request) : null,
+  }
 
   ipcMain.handle(
     NATIVE_BROWSER_SHELL_COMMAND_RESULT_CHANNEL,
     (event, rawResult: NativeBrowserShellCommandResult): boolean => {
       const result = sanitizeNativeBrowserShellCommandResult(rawResult)
       if (!result) return false
+      const adapter = options.windowAdapterForSender?.(event.sender)
+      if (adapter) return adapter.acknowledge(result)
       const owner = owners.get(result.shellId)
       if (
         !owner ||
@@ -1003,6 +1094,8 @@ export function registerNativeBrowserShellHandlers(options: {
   )
 
   ipcMain.handle(NATIVE_BROWSER_SHELL_HIDE_CHANNEL, (event, rawShellId: string): boolean => {
+    const adapter = options.windowAdapterForSender?.(event.sender)
+    if (adapter) return adapter.detach(String(rawShellId ?? '').slice(0, 256))
     const shellId = String(rawShellId ?? '').slice(0, 256)
     if (!shellId || owners.get(shellId)?.sender !== event.sender) return false
     return releaseOwner(shellId, true)

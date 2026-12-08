@@ -1,4 +1,3 @@
-import { startHistoryImports } from './features/settings/import-data/history-runtime'
 // Must be the first import: installs `error` listeners on stdout/stderr
 // before anything else can log, so a Ctrl+C teardown that closes the
 // parent pipe doesn't surface as an EPIPE uncaught exception popup.
@@ -44,6 +43,8 @@ import { registerRadiusWebUiSchemeBeforeReady } from '@main/features/radius-webu
 import { startRadiusAutomationServer, stopRadiusAutomationServer } from '@main/features/automation/automation-server'
 import { replyToChatPermission } from '@main/lib/chat/chat-permission-reply'
 import { localElectronDisabledBlinkFeatures } from '@main/lib/local-electron-blink-workarounds'
+import { metadataForNativeTabCreation } from './browser-runtime/tab-creation-policy'
+import { focusSelectedSpaceTab } from './features/profiles/window-manager/focus-selected-space-tab'
 
 // Before app readiness or session creation: direct dev launches must not read
 // real Keychain items created by earlier ad-hoc reproduction builds.
@@ -740,9 +741,11 @@ import {
 import {
   parseNewtabPresentationSeed,
   withNewtabPresentationSeed,
+  stripNewtabPresentationSeedFromUrl,
   type NewtabPresentationSeed,
 } from '@shared/internal-pages/newtab-presentation-seed'
-import { RADIUS_CORE_EXTENSION_ID } from '@shared/radius-core-surfaces'
+import { RADIUS_CORE_EXTENSION_ID, parseRadiusCoreSurfaceUrl } from '@shared/radius-core-surfaces'
+import { browserShellMetadataWithTabExtras, browserShellTabExtrasFromMetadata } from '@shared/tabs/tab-extras'
 import {
   EXTENSION_CONFIRM_INSTALL_CHANNEL,
   EXTENSION_GET_BROWSER_DISPLAY_NAME_CHANNEL,
@@ -776,6 +779,7 @@ import {
   dispatchBrowserShortcut,
   registerBrowserShortcuts,
   runBrowserShortcut,
+  type BrowserShortcutDispatchOptions,
 } from '@main/lib/browser-shortcuts'
 import {
   WINDOW_CONTROLS_GET_FULLSCREEN_STATE_CHANNEL,
@@ -783,8 +787,8 @@ import {
 } from '@shared/window-controls/contracts'
 import { createAppIconController } from '@main/features/appearance/app-icon-controller'
 import { keepRadiusInDock, scheduleMacOSDockRepair } from '@main/lib/macos-dock-integration'
-import { browserSync } from '@main/features/sync/sync-service'
-import { refreshSyncSettingsWindow } from '@main/features/settings/settings-router'
+import { browserSyncLifecycle as browserSync } from '@main/features/sync/sync-lifecycle'
+import { refreshSyncSettingsWindow } from '@main/features/settings/settings-runtime'
 import { registerBookmarkHandlers } from '@main/features/bookmarks/bookmarks'
 import { registerDownloadsHandlers } from '@main/features/downloads/downloads'
 import { registerDownloadsForAllProfiles } from '@main/features/downloads/session'
@@ -803,12 +807,9 @@ import { registerAuthDialogHandlers } from '@main/features/auth/auth-dialogs'
 import { registerJavaScriptDialogHandlers } from '@main/features/dialogs/javascript-dialogs'
 import { registerDialogPlaygroundHandlers } from '@main/features/dialogs/dialog-playground'
 import { confirmInstallPwa, confirmOpenPwaAppWindow } from '@main/features/pwa/pwa-dialogs'
-import {
-  registerChatHistoryHandlers,
-  SqliteChatConversationIndexStore,
-  SqliteChatHistoryStore,
-} from '@main/lib/chat/chat-history'
-import { openAgentChatDatabase } from '@main/lib/chat/chat-sqlite'
+import { registerChatStorageHistoryHandlers } from '@main/lib/chat/chat-history-ipc'
+import { chatStorage, closeChatStorage } from '@main/lib/chat/chat-storage-runtime'
+import { createRecentChatMenuCache } from '@main/lib/chat/recent-chat-menu-cache'
 import {
   createChatFileAttachmentsFromPaths,
   createChatImageAttachmentsFromPaths,
@@ -818,15 +819,15 @@ import { registerTabGroupMetadataHandlers } from '@main/lib/tabs/tab-group-metad
 import { registerLiveBrowserTabIdsHandler } from '@main/windows/live-browser-tab-ids'
 import { flushSessionsStorage, liveWindowSessions, registerDurableStateFlushHandler } from '@main/lib/storage/durable-state-flush'
 import { registerChatApplicationIconHandlers } from '@main/lib/chat/application-icons'
-import { registerProjectGitHandlers } from '@main/lib/project-git/project-git-ipc'
+import { registerProjectGitHandlers, stopProjectGitIpc } from '@main/lib/project-git/lazy-project-git-ipc'
 import {
   closeAllProjectGitChangeWatches,
   closeProjectGitChangeWatches,
   hasActiveProjectGitChangeWatch,
 } from '@main/lib/project-git/project-git-change-service'
-import { registerTerminalHandlers } from '@main/lib/terminal/terminal-ipc'
-import { browserShellTerminalService } from '@main/lib/terminal/terminal-service'
-import { registerWorktreeHandlers } from '@main/features/worktrees/worktree-ipc'
+import { registerTerminalHandlers, stopLoadedTerminalRuntime, terminalWorkspaceActivityOwner } from '@main/lib/terminal/lazy-terminal-ipc'
+import { registerWorktreeHandlers, stopWorktreeIpc } from '@main/features/worktrees/lazy-worktree-ipc'
+import { registerWorktreeNotifications } from '@main/features/worktrees/worktree-notifications'
 import { browserShellWorktreeTabService, registerWorktreeTabGuards } from '@main/features/worktrees/worktree-tab-service'
 import { browserShellWorktreeSetupService } from '@main/features/worktrees/worktree-setup-service'
 import {
@@ -846,22 +847,13 @@ import { broadcastRecentWorkspacesChanged } from '@main/features/workspaces/rece
 import {
   applyReplayEnvAtStartup,
   getReplayController,
-  installReplayRuntimeBindings,
   registerReplayIpc,
-} from '@main/lib/replay'
+} from '@main/lib/replay/replay-controller'
+import { installReplayRuntimeBindings } from '@main/lib/replay/replay-runtime-bindings'
 import { registerSkillsHandlers } from '@main/lib/skills/skills-ipc'
 import { installContentFetchIpcBridge } from '@main/lib/content-fetch/ipc-bridge'
 import { setTelemetrySink } from '@main/lib/content-fetch/telemetry'
-// Side-effect imports — registering extractors / integrations / PDF
-// extractor with the content-fetch controller. Order doesn't matter:
-// the controller resolves by URL match priority.
-import '@main/lib/content-fetch/extractors/index'
-import '@main/lib/content-fetch/integrations/index'
-import '@main/lib/content-fetch/fetchers/index'
-import '@main/lib/content-fetch/pdf/pdf-extractor'
-import { installPDFJSBackend } from '@main/lib/content-fetch/pdf/pdfjs-backend'
-import { installTesseractOCRBackend } from '@main/lib/content-fetch/pdf/tesseract-ocr-backend'
-import { installContentFetchCachePersistence } from '@main/lib/content-fetch/cache-bootstrap'
+import { installContentFetchRuntime, closeContentFetchRuntime } from '@main/lib/content-fetch/content-fetch-runtime'
 import {
   emitAgentAuthChanged,
   onAgentAuthChanged,
@@ -1015,11 +1007,11 @@ import {
   CHAT_CONVERSATION_OPEN_FROM_HISTORY_EVENT,
   type ChatConversationOpenFromHistoryRequest,
 } from '@shared/chat/history-contracts'
-import { chatTurnService } from '@main/lib/chat/chat-turn-service'
+import { chatTurnService } from '@main/lib/chat/chat-turn-runtime'
 import { registerChatVisualizationHandlers } from '@main/lib/chat/chat-visualization-ipc'
-import { claudeCodeSessionManager } from '@main/lib/claude-code/session-manager'
+import { claudeSessionRuntime, closeAllClaudeCodeSessions } from '@main/lib/claude-code/session-runtime'
 import { createBrowserShellFilePreviewUrl } from '@main/lib/files/file-preview-stream'
-import { prewarmPi, resetIdlePiSessions, hasActivePiRuns } from '@main/lib/pi/pi-runner'
+import { prewarmPi, resetIdlePiSessions, hasActivePiRuns, stopPiPrewarming } from '@main/lib/pi/pi-runtime-lifecycle'
 import { registerDisplayMediaForAllProfiles } from '@main/features/profiles/session/display-media'
 import { registerWebAuthnAccountSelectionForAllProfiles } from '@main/features/profiles/session/webauthn-accounts'
 import { registerDevToolsHandlers } from '@main/features/devtools/devtools'
@@ -1056,7 +1048,7 @@ import { registerOmnibarOverlayHandlers } from '@main/features/navigation/omniba
 import { registerProtocolHandlerPickerDialogHandlers } from '@main/features/navigation/protocol-handler-picker-dialog'
 import { registerRepostFormDialogHandlers } from '@main/features/navigation/repost-form-dialog'
 import { registerChooserHandlers } from '@main/features/permissions/choosers'
-import { pickProjectDirectory, registerAddProjectHandlers } from '@main/features/workspaces/add-project-ipc'
+import { pickProjectDirectory, registerAddProjectHandlers, stopAddProjectIpc } from '@main/features/workspaces/lazy-add-project-ipc'
 import { registerFileDialogHandlers } from '@main/features/permissions/file-dialogs'
 import { registerPermissionsHandlers } from '@main/features/permissions/permissions'
 import { registerPasswordSavePromptHandlers } from '@main/features/passwords/password-save-prompt'
@@ -1080,7 +1072,9 @@ import { registerSidebarOverlayHandlers } from '@main/features/sidebar/sidebar-o
 import {
   getNativeBrowserShellIdForWebContents,
   registerNativeBrowserShellHandlers,
+  subscribeNativeBrowserShellViewportPresented,
   requestNativeBrowserShellSidebarToggle,
+  requestNativeBrowserShellSelectionFocus,
   requestNativeBrowserShellSplitMenu,
   transitionNativeBrowserShellSpace,
   waitForNativeBrowserShell,
@@ -1093,6 +1087,8 @@ import { registerTabSearchHandlers } from '@main/features/tabs/tab-search'
 import {
   recordRecentlyClosedTab,
   recordRecentlyClosedWindow,
+  closeUndoLedgerStorage,
+  nativeRecentlyClosedStore,
   registerRecentlyClosedTabHandlers,
 } from '@main/features/tabs/recently-closed-store'
 import { registerSavedTabGroupHandlers } from '@main/features/tabs/saved-tab-groups-store'
@@ -1103,9 +1099,22 @@ import {
   readTabSessionWindows,
   readTabSessionProfile,
   writeTabSessionProfileSnapshot,
+  tabSessionWindowWriteContext,
   registerTabSessionHandlers,
   removeTabSessionWindow,
 } from '@main/features/tabs/tab-session-store'
+import { NativeWindowSessionPersistence } from '@main/features/tabs/native-window-session-persistence'
+import { createProfileSessionWriter } from '@main/features/tabs/profile-session-writer'
+import { undoLedgerStorage } from '@main/features/tabs/recently-closed-storage-runtime'
+import type { NativeSessionCapture } from '@main/features/tabs/native-session-snapshot'
+import { NativeAgentTabsService } from '@main/features/browser-harness/agent-tabs/native-agent-tabs-service'
+import { agentTabsController } from '@main/features/browser-harness/agent-tabs/agent-tabs-controller'
+import { nativeAgentTabOwnership, registerNativeAgentTabsWindow } from '@main/features/browser-harness/agent-tabs/native-agent-tabs-registry'
+import { registerNativePopupWindowRouting } from '@main/browser-runtime/native-popup-routing'
+import { onWindowClosed } from '@main/browser-runtime/window-lifetime'
+import { resolvePinnedTabCloseShortcutTarget } from '@shared/tabs/pinned-tab-close-shortcut'
+import { MAIN_WINDOW_ACTION_IDS, windowSelectionForShortcut } from '@shared/actions/window-command-ids'
+import { registerAgentTabsProjectionIpc } from '@main/features/browser-harness/agent-tabs/agent-tabs-projection-ipc'
 import {
   clearUpdateRestartRestoreIntent,
   consumeUpdateRestartRestoreIntent,
@@ -1114,7 +1123,7 @@ import {
 import { registerTooltipHandlers } from '@main/features/tooltip/tooltip'
 import { registerTranslationHandlers } from '@main/features/translation/translation-offers'
 import { registerBrowserHarnessFeature } from '@main/features/browser-harness/register-browser-harness-feature'
-import { registerCloudVmHandlers } from '@main/features/cloud-agents/cloud-vm-controller'
+import { registerCloudVmHandlers, warmCloudVmRuntime, stopCloudVmRuntime } from '@main/features/cloud-agents/lazy-cloud-vm-runtime'
 import { browserSessions } from '@main/features/browser-harness/session/index'
 import { closeNativeBrowserSurfaceForWindow } from '@main/features/browser-surfaces/native-surface-coordinator'
 import { cleanupTabSwitcherSessionsForWindow, registerTabSwitcherHandlers } from '@main/features/tabs/tab-switcher'
@@ -1125,7 +1134,10 @@ import {
   windowActivationSuppressed,
 } from '@main/windows/agent-window-mode'
 import { createBrowserShellWindowOpenHandler } from '@main/windows/browser-shell-window-open-policy'
-import { createBrowserWindow } from '@main/windows/create-browser-window'
+import { createBrowserWindow, isBrowserWindowHostDocument } from '@main/windows/create-browser-window'
+import { RadiusWindowRuntime } from '@main/browser-runtime/radius-window-runtime'
+import { WindowTransferService, requireNativeTransferWindow, type WindowTransferOwner } from '@main/browser-runtime/window-transfers'
+import { registerWindowSessionIpc } from '@main/browser-runtime/window-session-ipc'
 import { createPresentationWindow } from '@main/windows/create-presentation-window'
 import { flushBrowserSessionsBeforeQuit } from '@main/windows/browser-session-quit'
 import { AppQuitLifecycle, quitConfirmationSkipped, observeWindowQuitCancellation } from '@main/windows/app-quit-lifecycle'
@@ -1149,13 +1161,17 @@ import {
   setSpaceProfileFromMenu,
   openSettingsWindow,
   refreshSettingsWindow,
+  shutdownSettingsRouter,
+  updateNativeSettingsAppearance,
+} from '@main/features/settings/settings-runtime'
+import {
   setNativeDefaultChatEffort,
   setNativeDefaultChatPermissions,
   setNativeDefaultChatModel,
   recordNativeChatRuntimeUse,
-  shutdownSettingsRouter,
-  updateNativeSettingsAppearance,
-} from '@main/features/settings/settings-router'
+  observeSettingsPreferenceChanges,
+  notifySettingsPreferenceChanges,
+} from '@main/features/settings/settings-preference-actions'
 import { agentPermissionSettingFromPermissionMode } from '@shared/chat/agent-permission-settings'
 import { isPiCodexIntelligenceLevel } from '@shared/pi/codex-runtime-settings'
 import {
@@ -1205,14 +1221,11 @@ import {
   setKeybindingOverride,
 } from '@main/lib/keybindings/keybindings-store'
 import { ensureDefaultProfile } from '@main/features/profiles/bootstrap/ensure-default-profile'
-import { importCookiesToProfile } from '@main/features/profiles/import/browser-secret-import'
-import { getChromiumCookiePathForProfile } from '@main/features/profiles/import/browser-import-discovery'
 import {
   createProfile,
   enableChromeInternalPagesForAllProfiles,
   prepareProfileBuiltIns,
 } from '@main/features/profiles/import/create-or-import-profile'
-import { runBrowserImportWizardWithOutcome } from '@main/features/profiles/import/browser-import-dialog'
 import { runSettingsBrowserImport } from '@main/features/settings/import-data/browser-session'
 import { nuxImportResultMessage } from '@main/features/nux/nux-import-outcome'
 import { discoverBrowserImportsInBackground } from '@main/features/profiles/import/browser-import-discovery-background'
@@ -1249,8 +1262,9 @@ import {
   installBackingWindowExposureGuard,
 } from '@main/features/profiles/window-manager/profile-space-presentation'
 import { hasNativeBrowserShellMounted, presentNativeBrowserShellSpace, rehostNativeBrowserShell } from '@main/features/native-shell/native-browser-shell'
+import { restoreNativeComposerFocus } from '@main/features/native-shell/native-composer-focus'
 import { getSpaceRegistry } from '@main/features/profiles/registry/space-store'
-import { getProfileColorDefinition } from '@shared/profiles/palette'
+import { getProfileColorDefinition, resolveProfileColor } from '@shared/profiles/palette'
 import type { BrowserShellSpace, CreateSpaceInput } from '@shared/profiles/spaces'
 import { spaceIdForProfileSelection, spaceForInitialBrowserWindow } from '@main/features/profiles/window-manager/profile-space-selection'
 import { createProfileSpaceShortcutHandlers } from '@main/features/profiles/window-manager/profile-space-shortcuts'
@@ -1266,6 +1280,7 @@ import {
   setBrowserShellDevUpdateButtonOverride,
   showBrowserShellDevUpdateProgressWindowPreview,
   setupBrowserShellAutoUpdater,
+  startBrowserShellAutoUpdater,
   refreshAutomaticUpdateSettings,
 } from '@main/lib/updates/update-controller'
 import { initSentryMain } from '@main/lib/observability/sentry-runtime'
@@ -1286,6 +1301,9 @@ import { getNativeAppearanceForWindow } from '@main/lib/native-appearance'
 
 const BROWSER_SHELL_APP_NAME = 'Radius'
 app.setName(BROWSER_SHELL_APP_NAME)
+// Install only the cheap admission boundary before any asynchronous startup
+// work can request extraction; implementations still wait for actual use.
+installContentFetchRuntime()
 
 const DEFAULT_CHAT_CHROME_TITLE = 'New Chat'
 const NEW_TAB_SHORTCUT_REFILL_SETTLE_MS = 24
@@ -1610,7 +1628,7 @@ function closeNativeActiveTabForShortcut(window: BrowserWindow): boolean {
     window.webContents.send(NATIVE_ACTIVE_TAB_CLOSE_COMMITTED_EVENT, payload)
   }
   if (shouldPersist && !isPrintPreviewUrl(activeTab.url)) {
-    recordRecentlyClosedTab(
+    void recordRecentlyClosedTab(
       profileId,
       nativeCloseShortcutRecentlyClosedRequest(
         window,
@@ -1618,7 +1636,7 @@ function closeNativeActiveTabForShortcut(window: BrowserWindow): boolean {
         orderedTabs,
         restoreToken,
       ),
-    )
+    ).catch(error => console.error('[native-undo] failed to persist accepted shortcut close', error))
   }
   return true
 }
@@ -1777,11 +1795,8 @@ configureProfileSpacePresentation({
     return presentNativeBrowserShellSpace(source.webContents, target.webContents, to < from ? -1 : 1)
   },
   focus: target => {
-    const tab = target.getBrowserTabs().find(tab => tab.active)
-    const handleId = (tab as (typeof tab & { webContentsHandleId?: number }))?.webContentsHandleId
-    if (typeof handleId !== 'number') return
     try {
-      target.focusBrowserTabViewport(handleId, { preserveWindowActivation: true })
+      focusSelectedSpaceTab(target)
     } catch (error) { console.warn('[spaces] Could not focus the selected Space', error) }
   },
 }, {
@@ -1789,7 +1804,7 @@ configureProfileSpacePresentation({
   hide: window => window.hide(),
   show: window => showWindowRespectingActivationMode(window),
   ready: async window => {
-    await waitForSpaceWindow(window)
+    if (!browserWindowRuntimes.get(window.id)?.adapter) await waitForSpaceWindow(window)
     await waitForNativeBrowserShell(window.webContents)
   },
   selected: (window, persistSelection) => { profileSpaces.activate(window, { persistSelection }) },
@@ -1816,6 +1831,7 @@ const profileSpaces = createProfileSpaces({
   spaceId: window => spaceForWindow(window)?.id ?? null,
   hasSpace: id => Boolean(spaceRegistry.get(id)),
   ready: window => waitForNativeBrowserSpace(window.webContents),
+  documentIndependent: window => Boolean(browserWindowRuntimes.get(window.id)?.adapter),
   prepareTransition: (source, target) => {
     refreshNativeProfileSpaces()
     const spaces = spaceRegistry.list()
@@ -1918,7 +1934,10 @@ function beginBrowserSpaceCreation(source: BrowserWindow): void {
   refreshNativeProfileSpaces()
 }
 const pwaWindowContexts = new Map<number, Exclude<PwaWindowContext, { mode: 'browser' }>>()
-let applicationMenuChatConversationIndex: SqliteChatConversationIndexStore | null = null
+let chatMenuStarted = false
+let historyImportsStarted = false
+const recentChatMenu = createRecentChatMenuCache(() => chatStorage.listRecent(45), refreshApplicationMenu,
+  error => console.warn('[browser-shell:chat-history] failed to refresh recent chats', error))
 let refreshExtensionActionSessionListeners: RefreshExtensionActionSessionListeners = () => {}
 let refreshNewtabOverrideSessionListeners: () => void = () => {}
 let appQuitRequested = false
@@ -2310,6 +2329,16 @@ type WarmNewtabRendererState = {
 }
 
 const warmNewtabStateByShellWebContentsId = new Map<number, WarmNewtabRendererState>()
+const nativeWindowNewtabServices = new Map<number, {
+  surface: import('./browser-runtime/window-warm-surface').WindowWarmSurface
+  policy: ReturnType<typeof import('./browser-runtime/window-newtab-policy').createWindowNewtabPolicy>
+}>()
+observeSettingsPreferenceChanges(payload => {
+  for (const service of nativeWindowNewtabServices.values()) {
+    service.policy.update(payload)
+    service.surface.refresh()
+  }
+})
 const warmNewtabCleanupInstalledShellWebContentsIds = new Set<number>()
 
 function ensureWarmNewtabRendererStateCleanup(sender: WebContents): void {
@@ -2332,6 +2361,8 @@ function ensureWarmNewtabRendererStateCleanup(sender: WebContents): void {
 function registerWarmNewtabSurfaceHandlers(): void {
   ipcMain.on(WARM_NEWTAB_AVAILABILITY_CHANNEL, (event, payload: WarmNewtabAvailabilityPayload) => {
     const sender = event.sender
+    const window = BrowserWindow.fromWebContents(sender)
+    if (window && browserWindowRuntimes.has(window.id)) return
     const existing = warmNewtabStateByShellWebContentsId.get(sender.id)
     const presentationSeed = parseNewtabPresentationSeed(payload?.presentationSeed)
       ?? existing?.presentationSeed
@@ -2349,6 +2380,18 @@ function registerWarmNewtabSurfaceHandlers(): void {
   ipcMain.on(
     WARM_NEWTAB_STAGE_PRESENTATION_SEED_CHANNEL,
     (event, payload: WarmNewtabStagePresentationSeedPayload) => {
+      const window = BrowserWindow.fromWebContents(event.sender)
+      const service = window && nativeWindowNewtabServices.get(window.id)
+      if (service) {
+        service.policy.update(getSettingsPreferencesPayload())
+        service.surface.refresh()
+        event.returnValue = true
+        return
+      }
+      if (window && browserWindowRuntimes.has(window.id)) {
+        event.returnValue = false
+        return
+      }
       const presentationSeed = parseNewtabPresentationSeed(payload?.presentationSeed)
       if (!presentationSeed) {
         event.returnValue = false
@@ -2379,6 +2422,12 @@ let newTabShortcutBurstSequence = 0
 function tryPromoteWarmNewtabSurfaceForShortcut(window: BrowserWindow): boolean {
   if (isWarmNewtabSurfaceDisabled()) return false
   if (window.isDestroyed()) return false
+  const managed = nativeWindowNewtabServices.get(window.id)
+  if (managed) return managed.surface.promote({
+    currentWindowCauseJson: newTabShortcutCauseJson(newTabShortcutCause('main.shortcut.tabs.new')),
+    highlighted: true,
+  })
+  if (browserWindowRuntimes.has(window.id)) return false
   const shellWebContents = window.webContents
   const state = warmNewtabStateByShellWebContentsId.get(shellWebContents.id)
   if (state?.ready !== true || !state.webContentsId) return false
@@ -2419,7 +2468,9 @@ function tryPromoteWarmNewtabSurfaceForShortcut(window: BrowserWindow): boolean 
   return false
 }
 
-function newtabPresentationSeedForWindow(window: BrowserWindow): NewtabPresentationSeed | null {
+function newtabPresentationSeedForWindow(window: BrowserWindow, scope?: import('./browser-runtime/split-url-policy').NewtabSeedScope): NewtabPresentationSeed | null {
+  const managed = nativeWindowNewtabServices.get(window.id)
+  if (managed) return managed.policy.seed(scope)
   return warmNewtabStateByShellWebContentsId.get(window.webContents.id)?.presentationSeed ?? null
 }
 
@@ -2633,6 +2684,7 @@ function settlePendingNewTabShortcutBurst(windowId: number): void {
   pendingNewTabShortcutBurstsByWindowId.delete(windowId)
   const window = BrowserWindow.fromId(windowId)
   if (!window || window.isDestroyed()) return
+  nativeWindowNewtabServices.get(window.id)?.surface.release(pending.warmRefillHoldId)
   window.webContents.send(
     WARM_NEWTAB_BURST_SETTLED_CHANNEL,
     { requestId: pending.warmRefillHoldId } satisfies WarmNewtabBurstSettledPayload,
@@ -2660,6 +2712,7 @@ function scheduleNativeBlankBrowserTabShortcut(window: BrowserWindow): void {
       warmRefillHoldId,
     }
     pendingNewTabShortcutBurstsByWindowId.set(window.id, pending)
+    nativeWindowNewtabServices.get(window.id)?.surface.hold(warmRefillHoldId)
     window.webContents.send(
       WARM_NEWTAB_BURST_STARTED_CHANNEL,
       { requestId: warmRefillHoldId } satisfies WarmNewtabBurstStartedPayload,
@@ -2788,6 +2841,7 @@ async function loadIncognitoOptInExtensionsForPrivateProfile(
 
 let publishNativeProfileSpaces = () => {}
 function refreshNativeProfileSpaces(): void {
+  for (const runtime of browserWindowRuntimes.values()) runtime.refreshPresentation()
   publishNativeProfileSpaces()
   if (appQuitRequested) return
   const surfaces = new Set(BrowserWindow.getAllWindows().filter(window =>
@@ -3141,6 +3195,7 @@ function showNativeNuxAgentAfterAuth(
 
 function broadcastSettingsPreferencesUpdated(): void {
   const payload = getSettingsPreferencesPayload()
+  notifySettingsPreferenceChanges(payload)
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) {
       window.webContents.send('settings-preferences-updated', payload)
@@ -4472,7 +4527,8 @@ async function playStartupNativeNux(
   startupNativeNuxGettingStartedSeeded = false
   startupNativeNuxPreparation = null
   nativeNuxAnalytics.start()
-  // Retain the metadata-only discovery started at app readiness.
+  // Only an actual onboarding session speculates on source-browser discovery.
+  // Returning browser startup must not create this optional utility process.
   if (!authOnly) nativeNuxBrowserImportDiscovery.prewarm()
   return new Promise<boolean>((resolve) => {
     let settled = false
@@ -4719,17 +4775,7 @@ function refreshApplicationMenu(): void {
       return profileRegistry.listProfiles().filter(profile => usedProfiles.has(profile.id))
     },
     getFocusedProfileId: () => profileWindowManager.getFocusedWindowProfileId(),
-    listRecentChats: () => {
-      if (!applicationMenuChatConversationIndex) return []
-      try {
-        return applicationMenuChatConversationIndex.listRecent(45)
-      } catch (error) {
-        console.warn('[browser-shell:chat-history] failed to read recent chats for app menu', {
-          error: error instanceof Error ? error.message : String(error),
-        })
-        return []
-      }
-    },
+    listRecentChats: recentChatMenu.get,
     openRecentChat: openRecentChatFromApplicationMenu,
     dev: {
       showDevMenu: !app.isPackaged,
@@ -4849,6 +4895,600 @@ function installLastBrowserSurfaceCloseHandler(window: BrowserWindow): void {
   })
 }
 
+const browserWindowRuntimes = new Map<number, RadiusWindowRuntime>()
+const nativeWindowPersistence = new Map<number, NativeWindowSessionPersistence>()
+const persistNativeWindow = createProfileSessionWriter(undoLedgerStorage)
+
+function startNativeWindowPersistence(window: BrowserWindow, profileId: string): void {
+  const native = window as BrowserWindow & import('./browser-runtime/electron-window-driver').NativeSessionWindow & {
+    captureBrowserTabSession(): Promise<NativeSessionCapture>
+    isBrowserTabSessionCaptureCurrent(capture: Pick<NativeSessionCapture, 'windowId' | 'modelRevision' | 'layoutRevision' | 'presentationRevision'>): boolean
+  }
+  const writeContext = () => {
+    const profile = profileRegistry.getProfile(profileId)
+    return {
+      ...tabSessionWindowWriteContext(profileId, window),
+      skipPreparedEmpty: unpersistedSpaceWindows.has(window.id),
+      newtabOverride: profile ? withProfileNewtabOverride(profile)?.newtabOverride?.url ?? undefined : undefined,
+    }
+  }
+  const persistence = new NativeWindowSessionPersistence({
+    capture: () => native.captureBrowserTabSession(),
+    policy: () => {
+      if (window.isDestroyed() || profileWindowManager.getWindowProfileId(window.id) !== profileId
+        || !profileIdShouldPersistBrowserState(profileId) || !shouldPersistWindowTabSession(window)) {
+        throw new Error('Native session persistence policy is unavailable')
+      }
+      return { revision: nativeAgentTabOwnership.getVersion(), excludedBrowserTabIds: nativeAgentTabOwnership.ownedTabIds() }
+    },
+    persist: async (capture, excluded, current) => {
+      const context = writeContext()
+      const fingerprint = JSON.stringify(context)
+      const { windowId, modelRevision, layoutRevision, presentationRevision } = capture
+      const fence = { windowId, modelRevision, layoutRevision, presentationRevision }
+      const result = await persistNativeWindow({ ...context, capture, excludedTabIds: [...excluded] }, () =>
+        current() && native.isBrowserTabSessionCaptureCurrent(fence) && JSON.stringify(writeContext()) === fingerprint)
+      if (result === 'written' && !window.isDestroyed()
+        && profileWindowManager.getWindowProfileId(window.id) === profileId) didPersistWindowTabSession(window)
+      return result
+    },
+    observe: (changed, closed) => {
+      native.on('browser-tab-model-changed', changed)
+      window.on('resize', changed)
+      window.on('move', changed)
+      const offClosed = onWindowClosed(window, closed)
+      const off = nativeAgentTabOwnership.subscribe(changed)
+      return () => {
+        off()
+        native.removeListener('browser-tab-model-changed', changed)
+        window.removeListener('resize', changed)
+        window.removeListener('move', changed)
+        offClosed()
+      }
+    },
+    schedule: callback => setTimeout(callback, 350),
+    cancel: timer => clearTimeout(timer as ReturnType<typeof setTimeout>),
+    yield: () => new Promise(resolve => setImmediate(resolve)),
+    report: error => console.error('[browser-shell] Native session persistence failed', error),
+  })
+  nativeWindowPersistence.set(window.id, persistence)
+  onWindowClosed(window, () => { nativeWindowPersistence.delete(window.id); persistence.dispose() })
+  persistence.start()
+}
+
+function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: string,
+  chromeStyle: BrowserWindowChromeStyle, nativeReady: () => void, initialUrl?: string): void {
+  const nativeWindow = createdWindow as BrowserWindow & import('./browser-runtime/electron-window-driver').NativeSessionWindow
+  const currentProfile = () => {
+    const value = resolveBrowserShellProfileForWindow(createdWindow)
+    if (!value) throw Error('Browser window has no profile')
+    return value
+  }
+  const confirmBeforeUnload = async (_tabId: number, isReload: boolean) => {
+    if (createdWindow.isDestroyed()) return false
+    const result = await dialog.showMessageBox(profileSpaceHost(createdWindow), {
+      type: 'warning', message: isReload ? 'Reload this page?' : 'Leave this page?',
+      detail: 'Changes you made may not be saved.', buttons: ['Stay', isReload ? 'Reload' : 'Leave'],
+      defaultId: 0, cancelId: 0, noLink: true,
+    })
+    return !createdWindow.isDestroyed() && result.response === 1
+  }
+  let undo: Promise<import('./features/tabs/native-recently-closed-service').NativeRecentlyClosedService> | undefined
+  const loadUndo = () => undo ??= import('./features/tabs/native-recently-closed-service').then(({ NativeRecentlyClosedService, requireNativeUndoWindow }) =>
+    new NativeRecentlyClosedService({
+      window: requireNativeUndoWindow(createdWindow),
+      policy: () => ({ profileId: currentProfile().id, persistent: profileIdShouldPersistBrowserState(currentProfile().id),
+        excludedTabIds: nativeAgentTabOwnership.ownedTabIds() }),
+      authorization: () => runtime.captureAuthorization(), store: nativeRecentlyClosedStore,
+      restoreOptions: () => ({ preloadPath: getContentViewKeybindingsPreloadPath(), allowPopups: true,
+        allowChromeHistory: currentProfile().allowChromeHistory !== false,
+        allowChromeSettings: currentProfile().allowChromeSettings !== false,
+        allowChromeWebUI: currentProfile().allowChromeWebUI !== false,
+        webPreferences: radiusContentWebPreferencesForNewTab(createdWindow) }),
+      confirmBeforeUnload, restoreWindow: entry => Boolean(restoreRecentlyClosedWindowEntry(currentProfile().id, entry)),
+      changed: refreshApplicationMenu, report: error => console.error('[native-undo]', error),
+    }))
+  const newTabOptions: import('./browser-runtime/electron-window-driver').WindowSessionPolicy['newTabOptions'] = (requestedUrl, placement, model) => {
+      const profile = currentProfile()
+      const url = requestedUrl ?? withNewtabPresentationSeed(
+        resolveInternalPageAlias(withProfileNewtabOverride(profile)?.newtabOverride?.url ?? NEWTAB_URL),
+        newtabPresentationSeedForWindow(createdWindow))
+      const baseMetadata = metadataWithRadiusCoreSurfaceInstanceForInternalPageUrl(undefined, url)
+      const metadata = placement ? metadataForNativeTabCreation(
+        model ?? (nativeWindow as import('./browser-runtime/electron-window-driver').NativeSessionWindow).getBrowserTabModelSnapshot(),
+        placement, baseMetadata) : baseMetadata
+      return { active: true, highlighted: true, resultMode: 'details', url,
+        partition: profile.partition, preloadPath: getContentViewKeybindingsPreloadPath(),
+        allowChromeHistory: profile.allowChromeHistory !== false,
+        allowChromeSettings: profile.allowChromeSettings !== false,
+        allowChromeWebUI: profile.allowChromeWebUI !== false, allowPopups: true, autoDiscardable: true,
+        metadata,
+        webPreferences: radiusContentWebPreferencesForNewTab(createdWindow) }
+  }
+  const loadWindowNewtabServices = async (): Promise<void> => {
+    if (appQuitRequested || createdWindow.isDestroyed()) throw Error('New-tab window retired')
+    const authorized = runtime.captureAuthorization()
+    if (!authorized()) throw Error('New-tab window is not authorized')
+    if (nativeWindowNewtabServices.has(createdWindow.id)) return
+    const [{ WindowWarmSurface, requireNativeWarmSurfaceWindow }, { createWindowNewtabPolicy }, { prepareWindowCreationUrl }] = await Promise.all([
+      import('./browser-runtime/window-warm-surface'), import('./browser-runtime/window-newtab-policy'),
+      import('./browser-runtime/split-url-policy'),
+    ])
+    if (appQuitRequested || createdWindow.isDestroyed() || !authorized()) throw Error('New-tab window retired')
+    // Different creation capabilities can demand policy concurrently. Imports
+    // share their promise, and this synchronous commit creates one owner.
+    if (nativeWindowNewtabServices.has(createdWindow.id)) return
+    const policy = createWindowNewtabPolicy(currentProfile, getSettingsPreferencesPayload())
+    const target = () => resolveInternalPageAlias(withProfileNewtabOverride(currentProfile())?.newtabOverride?.url ?? NEWTAB_URL)
+    const surface = new WindowWarmSurface({
+      window: requireNativeWarmSurfaceWindow(nativeWindow),
+      enabled: () => !isWarmNewtabSurfaceDisabled() && parseRadiusCoreSurfaceUrl(target())?.surfaceName === 'chat',
+      authorized: () => !appQuitRequested && runtime.isAuthorized(), target, seed: policy.seed,
+      ...(process.platform === 'darwin' ? {
+        observePresentation: (presented: () => void) => subscribeNativeBrowserShellViewportPresented(createdWindow.webContents, id => {
+          if (!createdWindow.isDestroyed() && nativeWindow.getBrowserTab(id)?.focused === true) presented()
+        }),
+      } : {}),
+      options: url => {
+        const snapshot = (nativeWindow as import('./browser-runtime/electron-window-driver').NativeSessionWindow).getBrowserTabModelSnapshot()
+        const prepared = prepareWindowCreationUrl(snapshot, undefined, url,
+          undefined, currentProfile().id, policy.seed())
+        const options = newTabOptions(prepared.url)
+        return { ...options, metadata: browserShellMetadataWithTabExtras(options.metadata,
+          browserShellTabExtrasFromMetadata(prepared.metadata), false) }
+      },
+    })
+    nativeWindowNewtabServices.set(createdWindow.id, { surface, policy })
+    onWindowClosed(createdWindow, () => { surface.dispose(); nativeWindowNewtabServices.delete(createdWindow.id) })
+    const burst = pendingNewTabShortcutBurstsByWindowId.get(createdWindow.id)
+    if (burst) surface.hold(burst.warmRefillHoldId)
+    surface.refresh()
+  }
+  const groupNameProgress = new Map<string, { loading: boolean; generation: number }>()
+  const requestWindowSelectionFocus =
+    (tabId: number, focus: 'default' | 'content' | 'preserve', removedHandleId?: number) => {
+      const current = runtime.captureAuthorization()
+      const complete = () => {
+        if (focus === 'content' || !current() || createdWindow.isDestroyed()) return
+        const tab = nativeWindow.getBrowserTab(tabId) as { webContents?: WebContents } | null
+        if (tab?.webContents) restoreNativeComposerFocus(tab.webContents,
+          () => current() && !createdWindow.isDestroyed() && nativeWindow.getBrowserTab(tabId)?.focused === true, true)
+      }
+      if (process.platform === 'darwin') {
+        requestNativeBrowserShellSelectionFocus(createdWindow, focus === 'preserve' ? null : tabId, current, complete, removedHandleId)
+      } else if (focus !== 'preserve' && current() && nativeWindow.focusBrowserTabViewport(tabId)) complete()
+    }
+  const runtime = new RadiusWindowRuntime(createdWindow, {
+    nativeChrome: process.platform === 'darwin',
+    authorizationChanged: () => { nativeWindowNewtabServices.get(createdWindow.id)?.surface.refresh() },
+    requestFocus: requestWindowSelectionFocus,
+    requestCloseFocus: (tabId, removedHandleId) => requestWindowSelectionFocus(tabId, 'default', removedHandleId),
+    didActivate: (tabId, focus) => {
+      if (focus === 'content' || !runtime.isAuthorized() || createdWindow.isDestroyed()) return
+      const tab = nativeWindow.getBrowserTab(tabId) as { webContents?: WebContents } | null
+      if (tab?.webContents) restoreNativeComposerFocus(tab.webContents,
+        () => runtime.isAuthorized() && !createdWindow.isDestroyed()
+          && nativeWindow.getBrowserTab(tabId)?.focused === true, true)
+    },
+    initializeEmptyWindow: chromeStyle === 'browser' && !hasPendingTabTearOut(createdWindow.id),
+    initialUrl: initialUrl ? resolveInternalPageAlias(initialUrl) : undefined,
+    lastTabDisposition: chromeStyle === 'page-popup' ? 'close-window' : 'none',
+    readyCapabilities: chromeStyle === 'browser' ? ['omnibox'] : [],
+    capabilities: [{ descriptor: { id: 'recently-closed', title: 'Recently closed',
+      commands: [{ id: 'restore', title: 'Reopen closed tab or window' }] }, load: loadUndo },
+      { descriptor: { id: 'omnibox', title: 'Navigation', commands: [
+        { id: 'new-tab', title: 'New tab' }, { id: 'focus-address', title: 'Edit address' },
+        { id: 'focus-split', title: 'Choose split destination' },
+        { id: 'actions', title: 'Actions' }, { id: 'search-tabs', title: 'Search tabs' },
+        { id: 'files', title: 'Open file picker' }, { id: 'perform-action', title: 'Run action' },
+      ] }, load: async () => {
+        const [{ createWindowOmnibox }, { mainOmnibarPresenter }, { createWindowFind }, { WindowOmniboxFavicons }] = await Promise.all([
+          import('./browser-runtime/window-omnibox'), import('./features/navigation/omnibar-overlay'),
+          import('./browser-runtime/window-find'),
+          import('./browser-runtime/window-omnibox-favicons'),
+        ])
+        let emptySource: WebContents | undefined
+        let emptyPartition: string | undefined
+        const contentsFor = (id: number) => {
+          const tab = nativeWindow.getBrowserTab(id) as { webContents?: WebContents } | null
+          if (!tab?.webContents || tab.webContents.isDestroyed()) throw Error('Native omnibox target is unavailable')
+          return tab.webContents
+        }
+        const find = createWindowFind(createdWindow, contentsFor,
+          id => runtime.isAuthorized() && runtime.session.getSnapshot().model.activeTabId === id,
+          changed => runtime.session.subscribe(changed))
+        const favicons = new WindowOmniboxFavicons(() => {
+          const profile = currentProfile()
+          return { key: JSON.stringify([profile.id, profile.partition, profile.offTheRecord]), authorized: runtime.captureAuthorization() }
+        }, value => runtime.session.getSnapshot().model.states.find(tab => tab.url === value)?.favicons?.[0])
+        const presenter = mainOmnibarPresenter(createdWindow)
+        const service = createWindowOmnibox({
+          ...presenter,
+          show: (...args) => {
+            // A newer chrome-input intent supersedes an earlier selection's
+            // pending viewport handoff, even when the selected tab is unchanged.
+            if (process.platform === 'darwin') requestNativeBrowserShellSelectionFocus(createdWindow, null, () => false, () => {})
+            return presenter.show(...args)
+          },
+          read: () => runtime.session.getSnapshot().model,
+          readForCommand: () => (nativeWindow as import('./browser-runtime/electron-window-driver').NativeSessionWindow).getBrowserTabModelSnapshot(),
+          profile: currentProfile, authorize: () => runtime.captureAuthorization(),
+          observe: changed => runtime.session.subscribe(changed),
+          execute: command => runtime.session.execute(command),
+          source: tabId => {
+            let contents: WebContents
+            if (tabId !== null) contents = contentsFor(tabId)
+            else {
+              const partition = currentProfile().partition
+              if (!partition) throw Error('Autocomplete requires a browsing profile')
+              if (!emptySource || emptySource.isDestroyed() || partition !== emptyPartition) {
+                if (emptySource && !emptySource.isDestroyed()) emptySource.close()
+                emptySource = (webContentsModule as typeof webContentsModule & {
+                  create(options: { session: Electron.Session }): WebContents
+                }).create({ session: session.fromPartition(partition) })
+                emptyPartition = partition
+              }
+              contents = emptySource
+            }
+            return { id: contents.id, get isDestroyed() { return contents.isDestroyed() },
+              omnibox: (contents as WebContents & { omnibox: import('@shared/navigation/omnibox/chromium-session-service').OmniboxContentSource['omnibox'] }).omnibox }
+          },
+          focus: id => { if (!nativeWindow.focusBrowserTabViewport(id)) throw Error('Native focus target is unavailable') },
+          find: (id, query) => find.show(id, query),
+          favicons,
+          report: error => console.error('[main-omnibox]', error),
+          actions: {
+            settings: () => ({ configuration: getRadiusConfig().read().actions ?? {}, bindings: getBrowserKeybindingsSnapshot() }),
+            observe: onKeybindingsChanged, listFiles: listBrowserShellWorkspaceFiles,
+            recentlyClosed: async () => {
+              const profile = currentProfile(), authorized = runtime.captureAuthorization()
+              if (!authorized() || profile.offTheRecord) return []
+              const [{ listRecentlyClosedTabs }, { recentlyClosedSearchEntries }] = await Promise.all([
+                import('./features/tabs/recently-closed-store'), import('@shared/navigation/omnibox/tab-search'),
+              ])
+              if (!authorized()) return []
+              const snapshot = await listRecentlyClosedTabs(profile.id, { maxEntries: 14 })
+              return authorized() ? recentlyClosedSearchEntries(snapshot) : []
+            },
+            mainCommands: ['app.open-settings', 'help.shortcuts', 'app.open-config', 'sidebar.toggle'],
+            runMainCommand: (id, targetTabId) => runBrowserShortcut(id, { targetWindow: createdWindow, targetTabId, source: 'menu' }),
+            profileCount: () => profileRegistry.listProfiles().length,
+            spaceCount: () => spaceRegistry.project(spaceForWindow(createdWindow)?.id ?? null).length,
+          },
+        })
+        return { execute: (command: string, argument?: unknown) => {
+          // Native observers may still be queued after a just-committed close
+          // or transfer. Publish that state before AppKit checks the target.
+          runtime.session.synchronize()
+          if (command === 'perform-action') return service.performAction(argument)
+          return service.execute(command, argument)
+        },
+          dispose: () => { service.dispose(); find.dispose(); if (emptySource && !emptySource.isDestroyed()) emptySource.close() } }
+      } },
+      { descriptor: { id: 'tabs', title: 'Tabs', commands: [{ id: 'clear', title: 'Clear unpinned tabs' }] },
+        load: async () => {
+          const { NativeClearTabsService, requireNativeClearTabsWindow } = await import('./features/tabs/native-clear-tabs-service')
+          return new NativeClearTabsService(requireNativeClearTabsWindow(createdWindow), command => runtime.session.execute(command))
+        } },
+      { descriptor: { id: 'splits', title: 'Split panes', commands: [
+        { id: 'show', title: 'Split with tab' }, { id: 'split', title: 'Split existing tabs' }, { id: 'drop', title: 'Drop split pane' },
+        { id: 'open', title: 'New split pane' }, { id: 'open-url', title: 'Open URL in split' }, { id: 'move', title: 'Move split pane' },
+        { id: 'open-picker', title: 'Choose new split pane' },
+        { id: 'separate', title: 'Separate split pane' },
+      ] }, load: async () => {
+        await loadWindowNewtabServices()
+        const [{ WindowSplitService }, { mainSplitWithTabPresenter }, { windowSplitUrlCreator }] = await Promise.all([
+          import('./browser-runtime/window-splits'), import('./features/tabs/split-with-tab'), import('./browser-runtime/window-split-url'),
+        ])
+        const splitWindow = nativeWindow as import('./browser-runtime/electron-window-driver').NativeSessionWindow
+        return new WindowSplitService({ ...mainSplitWithTabPresenter(createdWindow),
+          openUrl: windowSplitUrlCreator(splitWindow, { newTabOptions, confirmBeforeUnload, requestFocus: requestWindowSelectionFocus },
+            () => currentProfile().id, scope => newtabPresentationSeedForWindow(createdWindow, scope)),
+          read: () => splitWindow.getBrowserTabModelSnapshot(),
+          authorize: () => runtime.captureAuthorization(),
+          observe: changed => runtime.session.subscribe(changed),
+          execute: command => runtime.session.execute(command),
+        })
+      } },
+      { descriptor: { id: 'tear-out', title: 'Native tab dragging', commands: [{ id: 'intent', title: 'Drag native tab' }] },
+        load: async () => {
+          const [{ WindowTearOutService }, { getMainTabTearOutPreviewPort }] = await Promise.all([
+            import('./browser-runtime/window-tear-out'), import('./features/tabs/tab-tearout'),
+          ])
+          return new WindowTearOutService({
+            read: () => (nativeWindow as import('./browser-runtime/electron-window-driver').NativeSessionWindow).getBrowserTabModelSnapshot(),
+            authorize: () => runtime.captureAuthorization(), preview: getMainTabTearOutPreviewPort(createdWindow),
+          })
+        } },
+      { descriptor: { id: 'transfers', title: 'Window transfers', commands: [
+        { id: 'transfer', title: 'Move tabs to another window' }, { id: 'receive', title: 'Receive native tabs' },
+      ] }, load: async () => {
+        const { WindowTransferService } = await import('./browser-runtime/window-transfers')
+        const owner = (window: BrowserWindow): import('./browser-runtime/window-transfers').WindowTransferOwner | null => {
+          const activeRuntime = browserWindowRuntimes.get(window.id)
+          if (!activeRuntime || window.isDestroyed()) return null
+          const native = requireNativeTransferWindow(window)
+          return { id: window.id, profileId: () => profileWindowManager.getWindowProfileId(window.id) ?? '',
+            read: () => native.getBrowserTabModelSnapshot(), authorize: () => activeRuntime.captureAuthorization(),
+            transfer: command => native.transferBrowserTabs(command) }
+        }
+        const source = owner(createdWindow)
+        if (!source) throw Error('The native transfer source is unavailable')
+        return new WindowTransferService({ source,
+          target: id => { const window = BrowserWindow.fromId(id); return window ? owner(window) : null },
+          excludedTabIds: () => new Set(nativeAgentTabOwnership.ownedTabIds()),
+        })
+      } },
+      { descriptor: { id: 'tab-creation', title: 'Tab creation', commands: [{ id: 'open', title: 'Open tab' }] }, load: async () => {
+        await loadWindowNewtabServices()
+        const { WindowTabCreationService } = await import('./browser-runtime/window-tab-creation')
+        return new WindowTabCreationService({ window: nativeWindow, policy: { newTabOptions, confirmBeforeUnload },
+          authorize: () => runtime.captureAuthorization(), profileId: () => currentProfile().id,
+          seed: scope => newtabPresentationSeedForWindow(createdWindow, scope),
+          promoteWarm: url => {
+            const service = nativeWindowNewtabServices.get(createdWindow.id)
+            if (!service) return null
+            const target = resolveInternalPageAlias(withProfileNewtabOverride(currentProfile())?.newtabOverride?.url ?? NEWTAB_URL)
+            if (stripNewtabPresentationSeedFromUrl(resolveInternalPageAlias(url)) !== stripNewtabPresentationSeedFromUrl(target)) return null
+            return service.surface.promoteTab({ highlighted: true })
+          },
+          workspace: async request => (await import('./browser-runtime/window-workspace-policy')).resolveWindowWorkspace(request),
+          focus: async (tabId, mode) => {
+            if (mode === 'address') {
+              const openAddress = () => runtime.session.execute({ type: 'capability', capability: 'omnibox', command: 'focus-address',
+                argument: { tabId, requireActive: true } })
+              if (process.platform === 'darwin') {
+                // Creation can be committed while its seeded chat document is
+                // still preparing the first frame. AppKit's toolbar must own
+                // that tab before its revision-fenced editor can open. Reuse
+                // the native input handoff so newer input cancels this request.
+                runtime.session.synchronize()
+                requestNativeBrowserShellSelectionFocus(createdWindow, tabId, runtime.captureAuthorization(), () => {
+                  void openAddress().catch(error => console.error('[main-tab-creation] Address handoff failed', error))
+                })
+              } else await openAddress()
+            }
+            else await runtime.session.execute({ type: 'select', target: { kind: 'tab', tabId },
+              focus: mode === 'page' ? 'content' : mode === 'preserve' ? 'preserve' : 'default' })
+          },
+          report: error => console.error('[main-tab-creation] Focus handoff failed after creation', error),
+        })
+      } },
+      { descriptor: { id: 'tab-metadata', title: 'Tab annotations', commands: [
+        { id: 'set-title', title: 'Set tab title' }, { id: 'sync-context', title: 'Update tab context' },
+      ] }, load: async () => {
+        const { WindowTabMetadataService } = await import('./browser-runtime/window-tab-metadata')
+        const window = nativeWindow as import('./browser-runtime/electron-window-driver').NativeSessionWindow
+        return new WindowTabMetadataService({ read: () => window.getBrowserTabModelSnapshot(),
+          authorize: () => runtime.captureAuthorization(), profileId: () => currentProfile().id,
+          transaction: plan => window.applyBrowserTabModelTransaction(plan) })
+      } },
+      { descriptor: { id: 'group-creation', title: 'Grouped tabs', commands: [
+        { id: 'open', title: 'Open tab in group' },
+      ] }, load: async () => {
+        await loadWindowNewtabServices()
+        const [{ WindowGroupCreationService }, { nativeGroupProject }, { workspaceTabExtras }] = await Promise.all([
+          import('./browser-runtime/window-group-creation'), import('./browser-runtime/tab-creation-policy'),
+          import('@shared/tabs/workspace-tab-descriptor'),
+        ])
+        return new WindowGroupCreationService({ window: nativeWindow, policy: { newTabOptions, confirmBeforeUnload },
+          authorize: () => runtime.captureAuthorization(), profileId: () => currentProfile().id,
+          seed: scope => newtabPresentationSeedForWindow(createdWindow, scope),
+          excludedTabIds: () => new Set(nativeAgentTabOwnership.ownedTabIds()),
+          workspace: (group, model) => {
+            const scope = nativeGroupProject(model, group)
+            if (group.workspaceKind !== 'worktree') return scope
+            if (!scope) throw Error('The native worktree group has no canonical workspace')
+            return import('./features/worktrees/worktree-service').then(({ listRadiusWorktrees }) => {
+              const records = listRadiusWorktrees().worktrees.filter(record => record.rootPath === scope.projectPath)
+              if (records.length !== 1) throw Error('The native worktree group has no unique durable workspace')
+              return workspaceTabExtras(records[0])
+            })
+          },
+          // Creation already selected the exact native tab. Request its input
+          // handoff without another selection command/session publication.
+          focus: async tabId => { requestWindowSelectionFocus(tabId, 'default') },
+          report: error => console.error('[main-group-creation] Focus handoff failed after creation', error),
+        })
+      } },
+      { descriptor: { id: 'workspace-detachment', title: 'Detach workspace', commands: [{ id: 'detach', title: 'Detach workspace' }] }, load: async () => {
+        const { WindowWorkspaceDetachmentService } = await import('./browser-runtime/window-workspace-detachment')
+        const workspaceWindow = nativeWindow as import('./browser-runtime/electron-window-driver').NativeSessionWindow
+        return new WindowWorkspaceDetachmentService({
+          read: () => workspaceWindow.getBrowserTabModelSnapshot(), authorize: () => runtime.captureAuthorization(),
+          profileId: () => currentProfile().id, excludedTabIds: () => new Set(nativeAgentTabOwnership.ownedTabIds()),
+          transaction: plan => workspaceWindow.applyBrowserTabModelTransaction(plan),
+        })
+      } },
+      { descriptor: { id: 'workspace-creation', title: 'Open workspace', commands: [{ id: 'open', title: 'Open workspace' }] }, load: async () => {
+        await loadWindowNewtabServices()
+        const [{ WindowWorkspaceCreationService }, { resolveWindowWorkspace }, recent] = await Promise.all([
+          import('./browser-runtime/window-workspace-creation'), import('./browser-runtime/window-workspace-policy'),
+          import('./features/workspaces/recent-workspaces-service'),
+        ])
+        return new WindowWorkspaceCreationService({
+          window: nativeWindow, policy: { newTabOptions, confirmBeforeUnload },
+          authorize: () => runtime.captureAuthorization(), profileId: () => currentProfile().id,
+          seed: scope => newtabPresentationSeedForWindow(createdWindow, scope),
+          excludedTabIds: () => new Set(nativeAgentTabOwnership.ownedTabIds()),
+          workspace: resolveWindowWorkspace,
+          focus: async tabId => { await runtime.session.execute({ type: 'select', target: { kind: 'tab', tabId } }) },
+          record: workspace => { recent.recordRecentWorkspaceOpen({ path: workspace.rootPath, name: workspace.label,
+            kind: workspace.kind, workspaceId: workspace.workspaceId, sourceProjectPath: workspace.sourceProjectPath }) },
+        })
+      } },
+      { descriptor: { id: 'worktree-creation', title: 'Create worktree', commands: [{ id: 'create', title: 'Create worktree' }] }, load: async () => {
+        const [{ WindowWorktreeCreationService }, { WindowWorktreeLifecycle }, { createWindowWorktree },
+          worktrees, { resolveWindowWorkspace }, { browserShellWorktreeSetupService }] = await Promise.all([
+          import('./browser-runtime/window-worktree-creation'), import('./browser-runtime/window-worktree-lifecycle'),
+          import('./features/worktrees/worktree-ipc'), import('./features/worktrees/worktree-service'),
+          import('./browser-runtime/window-workspace-policy'), import('./features/worktrees/worktree-setup-service'),
+        ])
+        const window = nativeWindow as import('./browser-runtime/electron-window-driver').NativeSessionWindow
+        const lifecycle = new WindowWorktreeLifecycle({
+          read: () => window.getBrowserTabModelSnapshot(), excludedTabIds: () => new Set(nativeAgentTabOwnership.ownedTabIds()),
+          transaction: plan => window.applyBrowserTabModelTransaction(plan),
+        })
+        return new WindowWorktreeCreationService({
+          read: () => window.getBrowserTabModelSnapshot(), authorize: () => runtime.captureAuthorization(),
+          profileId: () => currentProfile().id, lifecycle,
+          resolveSource: async rootPath => {
+            const workspace = await resolveWindowWorkspace({ rootPath, label: '' })
+            if (workspace.worktreeStatus === 'deleting') throw Error('The source workspace is being deleted')
+            return { rootPath: workspace.rootPath, label: workspace.label }
+          },
+          list: () => worktrees.listRadiusWorktrees().worktrees,
+          create: (request, prompt, authorized, prepared) => createWindowWorktree(createdWindow, request, prompt, authorized, prepared,
+            { openUrlInTab: sendOpenUrlInTab }),
+          open: async (command, argument) => await runtime.session.execute({ type: 'capability', capability: 'workspace-creation',
+            command, argument }) as Awaited<ReturnType<import('./browser-runtime/window-workspace-creation').WindowWorkspaceCreationService['execute']>>,
+          close: async owner => {
+            const target = lifecycle.target(owner)
+            if (target?.group.nativeGroupId) await runtime.session.execute({ type: 'close-group', groupId: target.group.nativeGroupId })
+          },
+          setup: async request => {
+            const { encodeWindowId } = await import('@sandbox-technologies/radius-cli/protocol')
+            const { getWorktreeCreationDebugScenario } = await import('./features/worktrees/worktree-debug-state')
+            return browserShellWorktreeSetupService.run({ ...request,
+              debugForceFailure: !app.isPackaged && getWorktreeCreationDebugScenario() === 'fail-setup',
+              automationContext: { ...request.automationContext, windowId: encodeWindowId(createdWindow.id) } })
+          },
+        })
+      } },
+      { descriptor: { id: 'workspace-attachment', title: 'Workspace tabs', commands: [{ id: 'attach', title: 'Attach workspace' }] }, load: async () => {
+        const [{ WindowWorkspaceAttachmentService }, { resolveWindowWorkspace }, recent] = await Promise.all([
+          import('./browser-runtime/window-workspace-attachment'), import('./browser-runtime/window-workspace-policy'),
+          import('./features/workspaces/recent-workspaces-service'),
+        ])
+        const workspaceWindow = nativeWindow as import('./browser-runtime/electron-window-driver').NativeSessionWindow
+        return new WindowWorkspaceAttachmentService({
+          read: () => workspaceWindow.getBrowserTabModelSnapshot(), authorize: () => runtime.captureAuthorization(),
+          profileId: () => currentProfile().id, excludedTabIds: () => new Set(nativeAgentTabOwnership.ownedTabIds()),
+          workspace: resolveWindowWorkspace,
+          transaction: plan => workspaceWindow.applyBrowserTabModelTransaction(plan),
+          record: workspace => { recent.recordRecentWorkspaceOpen({ path: workspace.rootPath, name: workspace.label,
+            kind: workspace.kind, workspaceId: workspace.workspaceId, sourceProjectPath: workspace.sourceProjectPath }) },
+        })
+      } },
+      { descriptor: { id: 'tab-moves', title: 'Tab placement', commands: [
+        { id: 'move', title: 'Move tab collections' }, { id: 'move-group', title: 'Move group' },
+      ] }, load: async () => {
+        const { WindowTabMoveService } = await import('./browser-runtime/window-tab-moves')
+        const moveWindow = nativeWindow as import('./browser-runtime/electron-window-driver').NativeSessionWindow
+        return new WindowTabMoveService({
+          read: () => moveWindow.getBrowserTabModelSnapshot(), authorize: () => runtime.isAuthorized(),
+          excludedTabIds: () => new Set(nativeAgentTabOwnership.ownedTabIds()),
+          transaction: plan => moveWindow.applyBrowserTabModelTransaction(plan),
+        })
+      } },
+      { descriptor: { id: 'tab-groups', title: 'Tab groups', commands: [
+        { id: 'create', title: 'Create group' }, { id: 'rename', title: 'Rename group' },
+        { id: 'ungroup', title: 'Ungroup tabs' }, { id: 'set-pinned', title: 'Pin group' },
+        { id: 'ungroup-tab', title: 'Remove tab collection from group' },
+        { id: 'join', title: 'Move tab collection into group' },
+        { id: 'pin-tab', title: 'Pin or place a tab collection' },
+      ] }, load: async () => {
+        const { WindowGroupService } = await import('./browser-runtime/window-groups')
+        const [{ WindowGroupTitles }, { nativeGroupTitleGenerator }] = await Promise.all([
+          import('./browser-runtime/window-group-titles'), import('./browser-runtime/window-group-title-generation'),
+        ])
+        const groupWindow = nativeWindow as import('./browser-runtime/electron-window-driver').NativeSessionWindow
+        const titles = new WindowGroupTitles({
+          read: () => groupWindow.getBrowserTabModelSnapshot(),
+          subscribe: listener => runtime.session.subscribe(() => listener()),
+          authorize: () => runtime.captureAuthorization(),
+          privateWindow: () => currentProfile().offTheRecord === true,
+          excludedTabIds: () => new Set(nativeAgentTabOwnership.ownedTabIds()),
+          transaction: plan => groupWindow.applyBrowserTabModelTransaction(plan),
+          generate: nativeGroupTitleGenerator(createdWindow, () => runtime.captureAuthorization()),
+          progress: (id, loading, generation) => {
+            groupNameProgress.set(id, { loading, generation })
+            queueMicrotask(() => { if (!createdWindow.isDestroyed()) runtime.refreshPresentation() })
+          },
+        })
+        return new WindowGroupService({
+          titles,
+          read: () => groupWindow.getBrowserTabModelSnapshot(),
+          authorize: () => runtime.captureAuthorization(),
+          excludedTabIds: () => new Set(nativeAgentTabOwnership.ownedTabIds()),
+          transaction: plan => groupWindow.applyBrowserTabModelTransaction(plan),
+          ungroup: id => groupWindow.deleteBrowserTabGroup?.(id) === true,
+          renameWorktree: async (group, name, authorized) => {
+            const [{ renameRadiusWorktree }, { nativeGroupProject, nativeProductGroups }] = await Promise.all([
+              import('./features/worktrees/worktree-service'), import('./browser-runtime/tab-creation-policy'),
+            ])
+            if (!authorized()) throw Error('Worktree rename is no longer authorized')
+            const currentModel = groupWindow.getBrowserTabModelSnapshot()
+            const current = nativeProductGroups(currentModel).find(item => item.nativeGroupId === group.nativeGroupId)
+            if (!current || current.id !== group.id || current.projectId !== group.projectId || current.workspaceKind !== 'worktree') {
+              throw Error('The original worktree group changed')
+            }
+            const owned = new Set(nativeAgentTabOwnership.ownedTabIds())
+            if (current.tabIds.some(id => owned.has(id))) throw Error('The worktree group became agent-owned')
+            const project = nativeGroupProject(currentModel, current)
+            if (!project) throw Error('The native worktree group has no canonical workspace identity')
+            const response = renameRadiusWorktree({ rootPath: project.projectPath, label: name })
+            if (!response.success) throw Error(response.error)
+            return response.workspace
+          },
+        })
+      } }],
+    closeTab: async (tabId, authorized, recordRecentlyClosed) => (await loadUndo()).close(tabId, authorized, recordRecentlyClosed),
+    closeTabs: async (tabIds, authorized, expectedRevision, expectedModelRevision, expectedLayoutRevision, expectedGroupMetadata, closeGroupId) => (await loadUndo()).closeTabs(tabIds, authorized, expectedRevision, expectedModelRevision, expectedLayoutRevision, expectedGroupMetadata, closeGroupId),
+    authorize: async () => (await getWorkOSAuthSession({ rejectIfUnavailable: true })).authenticated === true,
+    presentation: () => {
+      const profile = currentProfile()
+      return { shellId: `browser-window:${createdWindow.id}`, profileName: profile.name,
+        groupNameProgress,
+        accentColor: resolveProfileColor(profile).hex,
+        dark: profile.offTheRecord === true || nativeTheme.shouldUseDarkColors,
+        privateWindow: profile.offTheRecord === true, pagePopup: chromeStyle === 'page-popup' }
+    },
+    newTabOptions,
+    confirmBeforeUnload,
+    ready: () => {
+      if (process.platform === 'darwin') nativeReady()
+      // Prewarming is an explicit opt-in. Without it, even the model catalog
+      // waits for a creation capability instead of loading at native startup.
+      if (!isWarmNewtabSurfaceDisabled()) setImmediate(() => {
+        void loadWindowNewtabServices().catch(error => console.error('[warm-newtab] Deferred window service failed', error))
+      })
+      setImmediate(() => { if (!appQuitRequested) browserSync.start() })
+      setImmediate(() => { if (!appQuitRequested) void warmCloudVmRuntime() })
+      if (!historyImportsStarted) {
+        historyImportsStarted = true
+        setImmediate(() => {
+          if (appQuitRequested) return
+          void import('./features/settings/import-data/history-runtime').then(module => {
+            if (!appQuitRequested) module.startHistoryImports()
+          }).catch(error => console.error('[imports] Deferred history startup failed', error))
+        })
+      }
+      if (!chatMenuStarted) {
+        chatMenuStarted = true
+        // Window/session readiness does not await menu hydration. A single
+        // worker owns the database/schema work, off the browser's UI thread.
+        setImmediate(() => { void recentChatMenu.refresh() })
+      }
+    },
+  })
+  browserWindowRuntimes.set(createdWindow.id, runtime)
+  onWindowClosed(createdWindow, () => { void undo?.then(service => service.dispose(), () => {}) })
+  const agents = new NativeAgentTabsService({
+    read: () => (nativeWindow as import('./browser-runtime/electron-window-driver').NativeSessionWindow).getBrowserTabModelSnapshot(), execute: command => runtime.session.execute(command),
+    transaction: plan => nativeWindow.applyBrowserTabModelTransaction(plan),
+  }, nativeAgentTabOwnership)
+  registerNativeAgentTabsWindow(nativeWindow, agents)
+  registerNativePopupWindowRouting(nativeWindow, request => runtime.isAuthorized()
+    ? openPagePopupWindow(createdWindow, request, true)
+    : { opened: false, error: 'window-session-not-authorized' })
+  const releaseAgents = agentTabsController.registerWindow(createdWindow.webContents, agents,
+    () => !createdWindow.isDestroyed() && isBrowserWindowHostDocument(createdWindow.webContents.getURL()))
+  onWindowClosed(createdWindow, releaseAgents)
+  if (profileIdShouldPersistBrowserState(profileId) && chromeStyle !== 'page-popup') startNativeWindowPersistence(createdWindow, profileId)
+  onWindowClosed(createdWindow, () => browserWindowRuntimes.delete(createdWindow.id))
+}
+
 function createManagedWindow(options: CreateManagedWindowOptions = {}): BrowserWindow {
   let retainSessionOnClose = () => false
   const profileId = resolveProfileId(options.profileId)
@@ -4873,7 +5513,7 @@ function createManagedWindow(options: CreateManagedWindowOptions = {}): BrowserW
     beforeShow: options.prewarmSpace ? undefined : window => profileSpaces.prepareAllSpaces(window),
     presentationWindow: profileSpaceHost,
     tabSessionWindowId: options.tabSessionWindowId,
-    beforeLoad: (createdWindow) => {
+    beforeLoad: (createdWindow, nativeReady) => {
       retainSessionOnClose = observeWindowSessionRetention(createdWindow,
         () => appQuitRequested || updateRestartWindowCloseGuarded)
       installBrowserShellWindowOpenRouting(createdWindow, profileId)
@@ -4897,6 +5537,7 @@ function createManagedWindow(options: CreateManagedWindowOptions = {}): BrowserW
         reportBackingOrderRefused({ windowId: createdWindow.id, hostWindowId }, refusal)
       })
       options.beforeLoad?.(createdWindow)
+      startBrowserWindowRuntime(createdWindow, profileId, options.chromeStyle ?? 'browser', nativeReady)
     },
     onClosed: (windowId, details) => {
       const presentation = forgetProfileSpacePresentation(windowId)
@@ -4909,7 +5550,8 @@ function createManagedWindow(options: CreateManagedWindowOptions = {}): BrowserW
         if (spaceId) getSpaceSessionRouter().forget({ profileId: closedProfileId, spaceId, sessionId: details.tabSessionWindowId })
         const closedWindow = removeTabSessionWindow(closedProfileId, details.tabSessionWindowId)
         if (closedWindow && (!spaceId || !deletingSpaceIds.has(spaceId))) {
-          recordRecentlyClosedWindow(closedProfileId, { window: closedWindow })
+          void recordRecentlyClosedWindow(closedProfileId, { window: closedWindow })
+            .catch(error => console.error('[native-undo] failed to persist closed window', error))
         }
       }
       cleanupTabTearOutState(windowId)
@@ -5048,8 +5690,29 @@ function registerExtensionWindowCreateHandlers(): void {
       createWindow: createAndRegisterManagedWindow,
       defaultUrl,
       getWindowsForProfile: (profileId) => profileWindowManager.getWindowsForProfile(profileId),
-      queuePendingAdoption: (window, pending) => {
-        queuePendingTabAdoption(window as BrowserWindow, pending)
+      transferTab: (window, adoption) => {
+        const source = BrowserWindow.fromId(adoption.sourceWindowId), target = window as BrowserWindow
+        const runtime = source && browserWindowRuntimes.get(source.id)
+        if (!source || source.isDestroyed() || !runtime || target.isDestroyed()) throw Error('The extension transfer owner is unavailable')
+        const authorized = runtime.captureAuthorization()
+        // windows.create is a synchronous, source-profile-authorized operation.
+        // The new empty destination has no UI authority yet; its own runtime
+        // still performs the normal asynchronous auth gate before enabling UI.
+        const owner = (value: BrowserWindow): WindowTransferOwner => {
+          const native = requireNativeTransferWindow(value)
+          return { id: value.id, profileId: () => profileWindowManager.getWindowProfileId(value.id) ?? '',
+            read: () => native.getBrowserTabModelSnapshot(),
+            authorize: () => () => authorized() && !source.isDestroyed() && !target.isDestroyed(),
+            transfer: command => native.transferBrowserTabs(command) }
+        }
+        const from = owner(source), to = owner(target)
+        if (to.read().ids.length !== 0) throw Error('The extension transfer destination must be empty')
+        const service = new WindowTransferService({ source: from, target: id => id === to.id ? to : null,
+          excludedTabIds: () => new Set(nativeAgentTabOwnership.ownedTabIds()) })
+        try {
+          service.commit('transfer', { targetWindowId: to.id, tabIds: [adoption.webContentsId], activeTabId: adoption.webContentsId,
+            expectedRevision: from.read().revision, expectedTargetRevision: to.read().revision })
+        } finally { service.dispose() }
       },
     }))
   }
@@ -5201,6 +5864,12 @@ function openProfileWindow(profileId: string): OpenProfileWindowResult {
 
 function sendOpenUrlInTab(window: BrowserWindow, request: OpenUrlInTabRequest): void {
   if (window.isDestroyed()) return
+  const runtime = browserWindowRuntimes.get(window.id)
+  if (runtime) {
+    void runtime.executeWhenReady({type:'open',url:resolveInternalPageAlias(request.url),active:request.active ?? true})
+      .catch(error => console.error('[browser-shell] Native open URL failed', error))
+    return
+  }
   if (window.webContents.isLoading()) {
     window.webContents.once('did-finish-load', () => {
       if (window.isDestroyed()) return
@@ -5954,7 +6623,13 @@ function promoteDetachedPagePopupTarget(
 function openPagePopupWindow(
   sourceWindow: BrowserWindow | null,
   request: BrowserShellOpenPagePopupWindowRequest,
+  nativeOnly = false,
 ): BrowserShellOpenPagePopupWindowResponse {
+  const managedRuntime = sourceWindow && browserWindowRuntimes.get(sourceWindow.id)
+  if (managedRuntime) {
+    if (!managedRuntime.isAuthorized()) return { opened: false, error: 'unauthorized-native-popup' }
+    nativeOnly = true
+  }
   const webContentsId = Number(request?.webContentsId)
   const sourceTabId = Number(request?.sourceTabId)
   const url = typeof request?.url === 'string' ? request.url : ''
@@ -5997,7 +6672,7 @@ function openPagePopupWindow(
       targetWebContentsId: webContentsId,
     })
   }
-  const popupWindow = createAndRegisterManagedWindow({
+  const createOptions: CreateManagedWindowOptions = {
     bounds: browserWindowPresentation ? undefined : popupBounds,
     chromeStyle: browserWindowPresentation ? 'browser' : 'page-popup',
     profileId: sourceProfileId ?? undefined,
@@ -6024,12 +6699,22 @@ function openPagePopupWindow(
         browserWindowPresentation ? 'browser-window' : 'page-popup',
       )
       installPagePopupMonitors(createdWindow)
-      if (!nativePromotionSucceeded) {
+      if (!nativePromotionSucceeded && !nativeOnly) {
         queuePendingTabAdoption(createdWindow, pendingAdoption)
         pendingAdoptionQueued = true
       }
     },
-  })
+  }
+  const privateProfile = sourceProfileId ? getPrivateBrowsingProfile(sourceProfileId) : null
+  const popupWindow = privateProfile
+    ? createPrivateBrowsingWindowForProfile(privateProfile, { show: true }, createOptions)
+    : createAndRegisterManagedWindow(createOptions)
+  if (nativeOnly && !nativePromotionSucceeded) {
+    // Roll back only this newly created empty destination. The original target
+    // stays under the fork's pending-handoff policy; never create a URL clone.
+    popupWindow.destroy()
+    return { opened: false, error: 'native-promotion-failed' }
+  }
   if (!nativePromotionSucceeded && !pendingAdoptionQueued) {
     queuePendingTabAdoption(popupWindow, pendingAdoption)
   }
@@ -6148,17 +6833,25 @@ function openUrlInProfile(profileId: string, url: string): Promise<void> {
 function createPrivateBrowsingWindowForProfile(
   profile: BrowserShellProfileRecord,
   request: BrowserShellOpenPrivateWindowRequest = {},
+  options: Pick<CreateManagedWindowOptions, 'bounds' | 'chromeStyle' | 'beforeLoad'> = {},
 ): BrowserWindow {
   let registered = false
+  const targetUrl = typeof request.url === 'string' && request.url.trim()
+    ? request.url.trim()
+    : undefined
   const window = createBrowserWindow({
+    bounds: options.bounds,
+    chromeStyle: options.chromeStyle,
     partition: profile.partition,
     profileId: profile.id,
     show: request.show !== false,
-    beforeLoad: (createdWindow) => {
+    beforeLoad: (createdWindow, nativeReady) => {
       installBrowserShellWindowOpenRouting(createdWindow, profile.id)
       profileWindowManager.registerWindow(profile.id, createdWindow)
       registerPrivateBrowsingWindow(createdWindow, profile)
       registered = true
+      options.beforeLoad?.(createdWindow)
+      startBrowserWindowRuntime(createdWindow, profile.id, options.chromeStyle ?? 'browser', nativeReady, targetUrl)
     },
     onClosed: (windowId) => {
       unregisterPrivateBrowsingWindow(windowId)
@@ -6172,12 +6865,6 @@ function createPrivateBrowsingWindowForProfile(
   if (!registered) {
     profileWindowManager.registerWindow(profile.id, window)
     registerPrivateBrowsingWindow(window, profile)
-  }
-  const targetUrl = typeof request.url === 'string' && request.url.trim()
-    ? request.url.trim()
-    : ''
-  if (targetUrl) {
-    sendOpenUrlInTab(window, { url: targetUrl })
   }
   refreshApplicationMenu()
   return window
@@ -6483,6 +7170,15 @@ async function restoreInitialBrowserWindows(
 
 function requestTabSessionFlush(window: BrowserWindow): Promise<{ result: TabSessionFlushResult; declineReason?: string }> {
   if (window.isDestroyed() || window.webContents.isDestroyed()) return Promise.resolve({ result: 'closed' })
+  if (browserWindowRuntimes.has(window.id)) {
+    const persistence = nativeWindowPersistence.get(window.id)
+    if (!persistence) return Promise.resolve({ result: 'declined', declineReason: 'native-policy-unavailable' })
+    return persistence.flush().then(() => ({ result: 'flushed' as const }), error => {
+      console.error('[browser-shell] Final native session capture failed', error)
+      return { result: 'declined' as const, declineReason: 'native-capture-failed' }
+    })
+  }
+  // Explicit unmanaged window kinds retain their own persistence lifecycle.
   const contents = window.webContents
   const requestId = `update-restart-${window.id}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
 
@@ -6840,6 +7536,7 @@ function registerSettingsHandlers(): void {
   ipcMain.handle('browser-shell:settings:update-preferences', async (_event, updates) => {
     const result = await applySettingsPreferenceUpdates(updates)
     const payload = getSettingsPreferencesPayload()
+    notifySettingsPreferenceChanges(payload)
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) {
         window.webContents.send('settings-preferences-updated', payload)
@@ -7242,6 +7939,10 @@ async function runHarnessChromeCookieSeedIfRequested(): Promise<boolean> {
   const sentinelPath = join(app.getPath('userData'), '.harness-chrome-import.json')
   try {
     const defaultProfile = ensureDefaultProfile(profileRegistry)
+    const [{ importCookiesToProfile }, { getChromiumCookiePathForProfile }] = await Promise.all([
+      import('./features/profiles/import/browser-secret-import'),
+      import('./features/profiles/import/browser-import-discovery'),
+    ])
     const cookieDbPath = getChromiumCookiePathForProfile(chromeProfilePath)
     if (!cookieDbPath) throw new Error(`No Chrome cookie DB found under ${chromeProfilePath}`)
     const result = await importCookiesToProfile({
@@ -7286,9 +7987,6 @@ app.on('session-created', (browserSession) => {
 })
 
 app.whenReady().then(async () => {
-  // Metadata-only speculative discovery. Password/Keychain access still waits
-  // for the user's explicit Import action in the wizard.
-  nativeNuxBrowserImportDiscovery.prewarm()
   // Resolve interrupted import state before extensions, menus, background
   // imports or any ordinary window-creation route can publish browser state.
   const { recoverSettingsSpaceImports } = await import('./features/settings/import-data/space-import-recovery')
@@ -7322,9 +8020,9 @@ app.whenReady().then(async () => {
   setWorkspaceActivityOwners({
     tabs: browserShellWorktreeTabService,
     setup: browserShellWorktreeSetupService,
-    terminal: browserShellTerminalService,
+    terminal: terminalWorkspaceActivityOwner,
     chat: chatTurnService,
-    claude: claudeCodeSessionManager,
+    claude: claudeSessionRuntime,
     projectGit: {
       hasActiveProjectGitChangeWatch,
       closeProjectGitChangeWatches,
@@ -7350,7 +8048,6 @@ app.whenReady().then(async () => {
     broadcastSettingsPreferencesUpdated()
     broadcastProfilesUpdated()
   })
-  startHistoryImports()
   // Browser data of Profiles deleted in an earlier run; their sessions were
   // still open then. Nothing in the current registry is ever touched.
   void removeQueuedProfileStorage(app.getPath('userData'), profileRegistry.listProfiles())
@@ -7449,6 +8146,7 @@ app.whenReady().then(async () => {
   onBrowserShellUpdateStateChanged(syncApplicationUpdateMenu)
   initializeGeneralRuntimeSettings()
   setupBrowserShellAutoUpdater({
+    deferStartup: true,
     canInstallAutomatically: () => !hasActivePiRuns() && !appQuitRequested && !deletingSpaceIds.size
       && !downloadService.list().some(download => download.status === 'progressing'),
     beforeInstall: async targetVersion => {
@@ -7615,7 +8313,13 @@ app.whenReady().then(async () => {
         await runSettingsBrowserImport({
           bridge: createMacNativeSettingsBridge(),
           assets: nativeNuxAssets(),
-          runWizard: options => runBrowserImportWizardWithOutcome({ ...options, forceChromeAccess: devForceChromeImportAccess }),
+          runWizard: async options => {
+            const { runBrowserImportWizardWithOutcome } = await import('./features/profiles/import/browser-import-dialog')
+            // The inexpensive coordinator already owns the settings surface.
+            // A late implementation load cannot reopen a closed import UI.
+            if (appQuitRequested || options.isCurrent?.() === false) throw Error('This browser import is no longer active.')
+            return runBrowserImportWizardWithOutcome({ ...options, forceChromeAccess: devForceChromeImportAccess })
+          },
           reportOutcome: async outcome => {
             await duringNativeModal(() => dialog.showMessageBox({ type: outcome.status === 'completed' ? 'info' : 'warning', ...nuxImportResultMessage(outcome, 'settings') }))
           },
@@ -7642,6 +8346,7 @@ app.whenReady().then(async () => {
     openAuthWindow: openWorkOSAuthPagePopup,
     onChanged: () => {
       browserSync.accountChanged()
+      for (const runtime of browserWindowRuntimes.values()) void runtime.refreshAuthorization()
       workOSAuthDebug('main:on-changed:start', {
         startupNativeNuxInProgress,
         windows: workOSAuthPopupWindowSnapshot(),
@@ -7749,6 +8454,37 @@ app.whenReady().then(async () => {
       }
       return window
     },
+    async (source, target, pending) => {
+      const sourceRuntime = browserWindowRuntimes.get(source.id), targetRuntime = browserWindowRuntimes.get(target.id)
+      if (!sourceRuntime || !targetRuntime) throw Error('Both transfer windows require main-owned sessions')
+      const sourceAllowed = sourceRuntime.captureAuthorization()
+      if (!sourceAllowed()) throw Error('The source transfer is not authorized')
+      const ids = (pending.group?.tabs ?? pending.tabs ?? (pending.tab ? [pending.tab] : [])).map(tab => tab.webContentsId)
+      const nativeSource = source as BrowserWindow & import('./browser-runtime/electron-window-driver').NativeSessionWindow
+      const nativeTarget = target as BrowserWindow & import('./browser-runtime/electron-window-driver').NativeSessionWindow
+      const model = nativeSource.getBrowserTabModelSnapshot()
+      const activeTabId = model.activeTabId !== null && ids.includes(model.activeTabId) ? model.activeTabId : ids[0]
+      const targetRevision = nativeTarget.getBrowserTabModelSnapshot().revision
+      const targetAllowed = await targetRuntime.whenAuthorized()
+      const owner = (window: BrowserWindow, authorized: () => boolean): WindowTransferOwner => {
+        const native = requireNativeTransferWindow(window)
+        return { id: window.id, profileId: () => profileWindowManager.getWindowProfileId(window.id) ?? '',
+          read: () => native.getBrowserTabModelSnapshot(), authorize: () => authorized,
+          transfer: command => native.transferBrowserTabs(command) }
+      }
+      const service = new WindowTransferService({ source: owner(source, sourceAllowed),
+        target: id => id === target.id ? owner(target, targetAllowed) : null,
+        excludedTabIds: () => new Set(nativeAgentTabOwnership.ownedTabIds()) })
+      let result: { nativeCommitted: boolean; tabIds: number[]; revision: number; sourceRevision: number }
+      try {
+        result = service.commit('transfer', { targetWindowId: target.id, tabIds: ids, activeTabId,
+          expectedRevision: pending.sourceRevision ?? model.revision,
+          expectedTargetRevision: targetRevision,
+          ...(pending.insertionIndex === undefined ? {} : { index: pending.insertionIndex }) }) as typeof result
+      } finally { service.dispose() }
+      if (result.nativeCommitted !== true) throw Error('The native transfer returned no ownership receipt')
+      return { tabIds: result.tabIds, revision: result.revision, sourceRevision: result.sourceRevision }
+    },
   )
   registerPagePopupHandlers()
   setIsBrowserShellWindow((windowId) => profileWindowManager.getWindowProfileId(windowId) !== null)
@@ -7777,6 +8513,8 @@ app.whenReady().then(async () => {
       shouldPersistWindow: shouldPersistWindowTabSession,
       shouldSkipWindowSnapshot: shouldSkipPreparedSpaceSnapshot,
       didPersistWindow: didPersistWindowTabSession,
+      saveNativeWindow: window => browserWindowRuntimes.has(window.id)
+        ? flushTabSessionForWindow(window) : undefined,
     },
   )
   registerRecentlyClosedTabHandlers(
@@ -7785,7 +8523,16 @@ app.whenReady().then(async () => {
       onChanged: () => {
         refreshApplicationMenu()
       },
-      restoreWindow: restoreRecentlyClosedWindowEntry,
+      shouldPersistProfile: profileIdShouldPersistBrowserState,
+      restoreWindow: async (window, id) => {
+        const runtime = browserWindowRuntimes.get(window.id)
+        if (!runtime) throw Error('The main window session is unavailable')
+        // Renderer requests must already be authorized. Do not queue a
+        // profile-specific entry across startup/authentication or retargeting.
+        return await runtime.session.execute({ type: 'capability', capability: 'recently-closed',
+          command: 'restore', argument: { id, type: 'window' } }) as { restored: boolean; entryId?: string }
+      },
+      captureAuthorization: window => browserWindowRuntimes.get(window.id)?.captureAuthorization() ?? (() => false),
     },
   )
   registerSavedTabGroupHandlers(
@@ -7806,7 +8553,20 @@ app.whenReady().then(async () => {
   registerNavigationHistoryMenuHandlers()
   registerSiteMenuHandlers()
   registerSidebarOverlayHandlers()
+  registerWindowSessionIpc((window, url) => {
+    const runtime = browserWindowRuntimes.get(window.id)
+    if (runtime && !isBrowserWindowHostDocument(url)) throw Error('Untrusted window session document')
+    return runtime?.session ?? null
+  })
+  registerAgentTabsProjectionIpc((window, url) => browserWindowRuntimes.has(window.id) && isBrowserWindowHostDocument(url))
   publishNativeProfileSpaces = registerNativeBrowserShellHandlers({
+    windowAdapterForSender: sender => {
+      const window = BrowserWindow.fromWebContents(sender)
+      if (window && browserWindowRuntimes.has(window.id) && !isBrowserWindowHostDocument(sender.getURL())) {
+        throw Error('Untrusted native shell presentation document')
+      }
+      return window ? browserWindowRuntimes.get(window.id)?.adapter ?? null : null
+    },
     reorderSpaces: async (_source, spaceIds) => {
       spaceRegistry.reorderVisible(spaceIds)
       refreshNativeProfileSpaces()
@@ -7919,11 +8679,7 @@ app.whenReady().then(async () => {
   })
   registerBookmarkHandlers()
   browserSync.subscribe(refreshSyncSettingsWindow)
-  browserSync.start()
-  const chatDatabase = openAgentChatDatabase()
-  registerChatVisualizationHandlers(chatDatabase)
-  const chatConversationIndex = new SqliteChatConversationIndexStore(chatDatabase)
-  applicationMenuChatConversationIndex = chatConversationIndex
+  registerChatVisualizationHandlers(chatStorage)
   // Chat history saves fire frequently during an active turn, and each one
   // would otherwise rebuild the entire native menu via Menu.setApplicationMenu.
   // The menu's visible content doesn't change between saves within a turn, so
@@ -7933,16 +8689,10 @@ app.whenReady().then(async () => {
     if (conversationMenuRefreshTimer) clearTimeout(conversationMenuRefreshTimer)
     conversationMenuRefreshTimer = setTimeout(() => {
       conversationMenuRefreshTimer = null
-      refreshApplicationMenu()
+      void recentChatMenu.refresh()
     }, 300)
   }
-  registerChatHistoryHandlers(
-    new SqliteChatHistoryStore(chatDatabase, chatConversationIndex),
-    {
-      conversationIndex: chatConversationIndex,
-      onConversationIndexChanged: refreshApplicationMenuDebounced,
-    },
-  )
+  registerChatStorageHistoryHandlers(chatStorage, refreshApplicationMenuDebounced)
   registerChatTitleHandlers()
   const disposeTabGroupMetadata = registerTabGroupMetadataHandlers()
   app.once('will-quit', disposeTabGroupMetadata)
@@ -7955,7 +8705,13 @@ app.whenReady().then(async () => {
   registerProjectGitHandlers()
   registerProjectSettingsHandlers()
   registerWorktreeHandlers({ openUrlInTab: sendOpenUrlInTab })
-  registerWorktreeTabGuards()
+  registerWorktreeNotifications()
+  app.once('will-quit', stopWorktreeIpc)
+  registerWorktreeTabGuards({ closeManagedWindow: (window, request) => {
+    if (!browserWindowRuntimes.has(window.id)) return null
+    return import('./browser-runtime/window-worktree-close').then(({ closeNativeWorktreeTabs }) =>
+      closeNativeWorktreeTabs(window as BrowserWindow & import('./browser-runtime/electron-window-driver').NativeSessionWindow, request))
+  } })
   registerRecentWorkspaceHandlers()
   // Re-broadcast recent workspaces whenever a worktree is marked deleting,
   // removed, or restored as failed, since those transitions change the merged
@@ -7964,11 +8720,12 @@ app.whenReady().then(async () => {
   registerTerminalHandlers()
   registerBrowserHarnessFeature((request) => chatTurnService.cancelTurn(request))
   registerCloudVmHandlers()
+  app.once('will-quit', stopCloudVmRuntime)
   startupDebug('main:feature-ipc-registered')
   installContentFetchIpcBridge()
-  installPDFJSBackend()
-  installTesseractOCRBackend()
-  installContentFetchCachePersistence()
+  // Current attached-page reads use the separate memory-only tab cache. The
+  // retired persistent cache has no production reader; do not open its SQLite
+  // database at startup or begin persisting attached page text again.
   installReplayRuntimeBindings()
   registerReplayIpc()
   // Rebuild the application menu whenever the replay state changes so
@@ -8031,6 +8788,7 @@ app.whenReady().then(async () => {
     (event): Promise<BrowserShellPickProjectDirectoryResponse> => pickProjectDirectory(event.sender),
   )
   registerAddProjectHandlers()
+  app.once('will-quit', stopAddProjectIpc)
   ipcMain.handle(
     CHAT_PICK_FILES_CHANNEL,
     async (event): Promise<BrowserShellPickFilesResponse> => {
@@ -8095,13 +8853,13 @@ app.whenReady().then(async () => {
   )
   ipcMain.handle(
     CHAT_TURN_CONTINUE_CHANNEL,
-    (_event, request: BrowserShellChatTurnContinueRequest): BrowserShellChatTurnContinueResponse => {
+    async (_event, request: BrowserShellChatTurnContinueRequest): Promise<BrowserShellChatTurnContinueResponse> => {
       const startedAt = Date.now()
       recordChatSendDebugEvent('main-ipc:chat-turn-continue-received', {
         turnId: request.turnId,
       })
       try {
-        const response = chatTurnService.continueTurn(request)
+        const response = await chatTurnService.continueTurn(request)
         recordChatSendDebugEvent('main-ipc:chat-turn-continue-response', {
           turnId: request.turnId,
           ok: response.ok,
@@ -8121,9 +8879,9 @@ app.whenReady().then(async () => {
   )
   ipcMain.handle(
     CHAT_TURN_RESUME_CHANNEL,
-    (event, request: BrowserShellChatTurnResumeRequest): BrowserShellChatTurnResumeResponse => {
+    async (event, request: BrowserShellChatTurnResumeRequest): Promise<BrowserShellChatTurnResumeResponse> => {
       try {
-        const response = chatTurnService.resumeTurn(request, event.sender)
+        const response = await chatTurnService.resumeTurn(request, event.sender)
         if (!response.ok || response.events.length > 0 || response.end) {
           recordChatSendDebugEvent('main-ipc:chat-turn-resume-response', {
             turnId: request.turnId,
@@ -8151,9 +8909,9 @@ app.whenReady().then(async () => {
   )
   ipcMain.handle(
     CHAT_TURN_SUBSCRIBE_CHANNEL,
-    (event, request: BrowserShellChatTurnSubscribeRequest) => {
+    async (event, request: BrowserShellChatTurnSubscribeRequest) => {
       try {
-        return chatTurnService.subscribeTurn(request, event.sender)
+        return await chatTurnService.subscribeTurn(request, event.sender)
       } catch (err) {
         return { ok: false, active: false, error: err instanceof Error ? err.message : String(err) }
       }
@@ -8167,9 +8925,9 @@ app.whenReady().then(async () => {
   )
   ipcMain.handle(
     CHAT_TURN_CONTROL_ATTACH_CHANNEL,
-    (event, request: BrowserShellChatTurnControlAttachRequest) => {
+    async (event, request: BrowserShellChatTurnControlAttachRequest) => {
       try {
-        return chatTurnService.attachBrowserControl(request, event.sender)
+        return await chatTurnService.attachBrowserControl(request, event.sender)
       } catch (err) {
         return { ok: false, active: false, error: err instanceof Error ? err.message : String(err) }
       }
@@ -8183,9 +8941,9 @@ app.whenReady().then(async () => {
   )
   ipcMain.handle(
     CHAT_TURN_ACTIVE_FOR_CONVERSATION_CHANNEL,
-    (_event, request: BrowserShellChatTurnActiveForConversationRequest) => {
+    async (_event, request: BrowserShellChatTurnActiveForConversationRequest) => {
       try {
-        return chatTurnService.activeTurnForConversation(request)
+        return await chatTurnService.activeTurnForConversation(request)
       } catch (err) {
         return { ok: false, turnId: null, error: err instanceof Error ? err.message : String(err) }
       }
@@ -8260,9 +9018,12 @@ app.whenReady().then(async () => {
           } finally { client.close() }
         })
         if (response.detail) {
-          const parentBusy = chatTurnService.activeTurnForConversation({ conversationId: request.conversationId }).turnId
+          const parentBusy = (await chatTurnService.activeTurnForConversation({ conversationId: request.conversationId })).turnId
           if (parentBusy || response.detail.status === 'running') response.detail.messaging = { supported: false, reason: 'Wait for the parent and child turns to finish before sending.' }
-          else if (response.detail.threadId.startsWith('claude:')) response.detail.messaging = claudeCodeSessionManager.subagentMessagingCapability(request.conversationId, response.detail.threadId)
+          else if (response.detail.threadId.startsWith('claude:')) {
+            const threadId = response.detail.threadId
+            response.detail.messaging = await claudeSessionRuntime.run(value => value.subagentMessagingCapability(request.conversationId, threadId))
+          }
           else {
             const { getCodexBridgeThreadStore } = await import('./lib/codex/thread-map.ts')
             const { codexSubagentMessagingCapability } = await import('./lib/codex/subagent-messaging.ts')
@@ -8285,8 +9046,8 @@ app.whenReady().then(async () => {
       const store = new SubagentStore()
       const committed = store.read(request.conversationId, request.threadId).detail?.userMessages?.find(message => message.id === request.clientMessageId)
       if (committed) return committed.text === request.text ? { ok: true } : { ok: false, error: 'This message id was already used for different text.' }
-      if (chatTurnService.activeTurnForConversation({ conversationId: request.conversationId }).turnId) return { ok: false, error: 'Wait for the parent turn to finish before sending.' }
-      if (request.threadId.startsWith('claude:')) return await claudeCodeSessionManager.sendSubagentMessage(request)
+      if ((await chatTurnService.activeTurnForConversation({ conversationId: request.conversationId })).turnId) return { ok: false, error: 'Wait for the parent turn to finish before sending.' }
+      if (request.threadId.startsWith('claude:')) return await claudeSessionRuntime.run(value => value.sendSubagentMessage(request))
       const { getCodexBridgeThreadStore } = await import('./lib/codex/thread-map.ts')
       const { sendCodexSubagentMessage } = await import('./lib/codex/subagent-messaging.ts')
       return await sendCodexSubagentMessage(request, getCodexBridgeThreadStore().getCodexThreadId(request.conversationId), store)
@@ -8298,11 +9059,10 @@ app.whenReady().then(async () => {
       try {
         const conversationId = request?.conversationId?.trim() ?? ''
         if (!conversationId) return { ok: false, conversationId: '', tasks: [], error: 'Missing conversation id.' }
-        const { claudeCodeSessionManager } = await import('./lib/claude-code/session-manager.ts')
         return {
           ok: true,
           conversationId,
-          tasks: claudeCodeSessionManager.getBackgroundTasks(conversationId),
+          tasks: claudeSessionRuntime.peek()?.getBackgroundTasks(conversationId) ?? [],
         }
       } catch (err) {
         return {
@@ -8324,29 +9084,24 @@ app.whenReady().then(async () => {
         // Background-task registries are a Claude Code concept today; the
         // session manager answers 'unreachable' for conversations it does not
         // own, which is also the honest answer for other providers.
-        const { claudeCodeSessionManager } = await import('./lib/claude-code/session-manager.ts')
-        return { status: await claudeCodeSessionManager.stopBackgroundTask(conversationId, taskId) }
+        return { status: await claudeSessionRuntime.ifStarted(value => value.stopBackgroundTask(conversationId, taskId), 'unreachable' as const) }
       } catch (err) {
         return { status: 'unreachable', error: err instanceof Error ? err.message : String(err) }
       }
     },
   )
-  void import('./lib/claude-code/session-manager.ts').then(({ claudeCodeSessionManager }) => {
-    claudeCodeSessionManager.subscribeBackgroundTasks((snapshot) => {
-      for (const window of BrowserWindow.getAllWindows()) {
-        if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
-          window.webContents.send(CHAT_BACKGROUND_TASKS_CHANGED_EVENT, snapshot)
-        }
+  claudeSessionRuntime.subscribeBackgroundTasks((snapshot) => {
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
+        window.webContents.send(CHAT_BACKGROUND_TASKS_CHANGED_EVENT, snapshot)
       }
-    })
-  }).catch((error) => {
-    console.warn('[claude-code] failed to subscribe to background task changes:', error)
+    }
   })
   ipcMain.handle(
     CHAT_BLOB_GET_CHANNEL,
-    (_event, request: BrowserShellChatBlobGetRequest): BrowserShellChatBlobGetResponse => {
+    async (_event, request: BrowserShellChatBlobGetRequest): Promise<BrowserShellChatBlobGetResponse> => {
       try {
-        const blob = chatTurnService.readChatBlob(request?.refId ?? '')
+        const blob = await chatTurnService.readChatBlob(request?.refId ?? '')
         if (!blob) return { ok: false, error: 'Blob not found.' }
         return { ok: true, mimeType: blob.mimeType, base64: blob.base64 }
       } catch (err) {
@@ -8428,11 +9183,11 @@ app.whenReady().then(async () => {
       if (!conversationId || (mode !== 'default' && mode !== 'ask' && mode !== 'auto-approve' && mode !== 'bypass')) {
         return false
       }
-      return await claudeCodeSessionManager.setLivePermissionMode(conversationId, mode)
+      return await claudeSessionRuntime.ifStarted(value => value.setLivePermissionMode(conversationId, mode), false)
     },
   )
-  ipcMain.handle(CHAT_QUESTION_RESOLVE_CHANNEL, (_event, payload: BrowserShellQuestionResolvePayload) => {
-    return chatTurnService.resolveAsyncQuestion(payload)
+  ipcMain.handle(CHAT_QUESTION_RESOLVE_CHANNEL, async (_event, payload: BrowserShellQuestionResolvePayload) => {
+    return await chatTurnService.resolveAsyncQuestion(payload)
       ? { ok: true }
       : { ok: false, error: 'This question is no longer available.' }
   })
@@ -8441,7 +9196,7 @@ app.whenReady().then(async () => {
     async (_event, payload: BrowserShellPlanReplyPayload): Promise<BrowserShellPlanReplyResponse> => {
       try {
         const response = await respondToRuntimeManagedAgentPlan(payload)
-        if (!chatTurnService.recordPlanResolved(payload, response)) {
+        if (!await chatTurnService.recordPlanResolved(payload, response)) {
           return { ok: false, error: 'This plan is no longer awaiting a response.' }
         }
         return response
@@ -8468,6 +9223,27 @@ app.whenReady().then(async () => {
   })
   registerTooltipHandlers()
   registerBrowserShortcuts({
+    resolveMainHandler: id => {
+      if (!MAIN_WINDOW_ACTION_IDS.includes(id) && !getRadiusConfig().read().actions?.custom?.some(action => action.id === id)) return undefined
+      return options => {
+        const window = focusedBrowserShellWindowForShortcut(options)
+        if (!window) return
+        const runtime = browserWindowRuntimes.get(window.id)
+        if (!runtime || isBrowserTabShortcutTerminalFocused(window.id)) {
+          dispatchBrowserShortcut(id, { ...options, targetWindow: window }); return
+        }
+        const selection = windowSelectionForShortcut(id)
+        if (selection) {
+          void runtime.executeWhenReady({ type: 'select', target: selection })
+            .catch(error => console.error('[main-selection]', error))
+          return
+        }
+        runtime.session.synchronize()
+        void runtime.executeWhenReady({ type: 'capability', capability: 'omnibox', command: 'perform-action',
+          argument: { actionId: id, tabId: runtime.session.getSnapshot().model.activeTabId } })
+          .catch(error => console.error('[main-actions]', error))
+      }
+    },
     mainHandlers: {
       'dev-tools.toggle-rampart-preview': (options) => {
         const window = focusedBrowserShellWindowForShortcut(options)
@@ -8491,6 +9267,12 @@ app.whenReady().then(async () => {
       'tabs.new': (options) => {
         const window = focusedBrowserShellWindowForShortcut(options)
         if (!window) return
+        const runtime = browserWindowRuntimes.get(window.id)
+        if (runtime && !isBrowserTabShortcutTerminalFocused(window.id)) {
+          void runtime.executeWhenReady({ type: 'capability', capability: 'omnibox', command: 'new-tab' })
+            .catch(error => console.error('[main-omnibox]', error))
+          return
+        }
         // AppKit windows open the command palette without creating a tab.
         // Keep this before both the menu and warm-newtab fast paths; the
         // renderer also preserves a focused terminal's local Cmd+T behavior.
@@ -8513,9 +9295,36 @@ app.whenReady().then(async () => {
         }
         scheduleNativeBlankBrowserTabShortcut(window)
       },
+      'address-bar.focus': (options) => {
+        const window = focusedBrowserShellWindowForShortcut(options)
+        if (!window) return
+        const runtime = browserWindowRuntimes.get(window.id)
+        if (!runtime) { dispatchBrowserShortcut('address-bar.focus', { source: options.source, targetWindow: window }); return }
+        void runtime.executeWhenReady({ type: 'capability', capability: 'omnibox', command: 'focus-address' })
+          .catch(error => console.error('[main-omnibox]', error))
+      },
+      ...Object.fromEntries((['actions.open', 'tabs.search'] as const).map(id => [id, (options: BrowserShortcutDispatchOptions) => {
+        const window = focusedBrowserShellWindowForShortcut(options)
+        if (!window) return
+        const runtime = browserWindowRuntimes.get(window.id)
+        if (!runtime) { dispatchBrowserShortcut(id, { source: options.source, targetWindow: window }); return }
+        void runtime.executeWhenReady({ type: 'capability', capability: 'omnibox', command: id === 'actions.open' ? 'actions' : 'search-tabs' })
+          .catch(error => console.error('[main-omnibox]', error))
+      }])),
       'tabs.close': (options) => {
         const window = focusedBrowserShellWindowForShortcut(options)
         if (!window) return
+        const runtime = browserWindowRuntimes.get(window.id)
+        if (runtime && !isBrowserTabShortcutTerminalFocused(window.id)) {
+          const model = runtime.session.getSnapshot().model, tabId = model.activeTabId
+          if (tabId === null) return
+          const pinned = new Set(model.states.filter(tab => tab.pinned).map(tab => tab.id))
+          const target = resolvePinnedTabCloseShortcutTarget({ tabId, pinned: pinned.has(tabId) },
+            model.ids.map(tabId => ({ tabId, pinned: pinned.has(tabId) })), model.layout)
+          if (target !== null) void runtime.executeWhenReady(target === undefined
+            ? { type: 'close', tabId } : { type: 'activate', tabId: target }).catch(error => console.error('[native-close]', error))
+          return
+        }
         if (
           isBrowserTabShortcutTerminalFocused(window.id) ||
           !closeNativeActiveTabForShortcut(window)
@@ -8525,6 +9334,14 @@ app.whenReady().then(async () => {
             targetWindow: window,
           })
         }
+      },
+      'tabs.reopen-closed': (options) => {
+        const window = focusedBrowserShellWindowForShortcut(options)
+        if (!window) return
+        const runtime = browserWindowRuntimes.get(window.id)
+        if (!runtime) { dispatchBrowserShortcut('tabs.reopen-closed', { source: options.source, targetWindow: window }); return }
+        void runtime.executeWhenReady({ type: 'capability', capability: 'recently-closed', command: 'restore' })
+          .catch(error => console.error('[native-undo]', error))
       },
       'tabs.split': (options) => {
         const window = focusedBrowserShellWindowForShortcut(options)
@@ -8548,14 +9365,16 @@ app.whenReady().then(async () => {
           targetWindow: window,
         })
       },
-      'app.open-settings': () => {
-        openSettingsWindow({ profileId: profileWindowManager.getFocusedWindowProfileId() ?? undefined })
+      'app.open-settings': (options) => {
+        const window = focusedBrowserShellWindowForShortcut(options)
+        openSettingsWindow({ profileId: window ? profileWindowManager.getWindowProfileId(window.id) ?? undefined : undefined })
       },
-      'help.shortcuts': () => {
+      'help.shortcuts': (options) => {
+        const window = focusedBrowserShellWindowForShortcut(options)
         openSettingsWindow({
           section: 'shortcuts',
           shortcutReference: true,
-          profileId: profileWindowManager.getFocusedWindowProfileId() ?? undefined,
+          profileId: window ? profileWindowManager.getWindowProfileId(window.id) ?? undefined : undefined,
         })
       },
       'app.new-incognito-window': () => {
@@ -8588,6 +9407,7 @@ app.whenReady().then(async () => {
     scheduleStartupAgentRuntimeProvisioning('initial-window-restore-complete')
     scheduleMacOSDockRepair()
   }
+  startBrowserShellAutoUpdater()
   app.on('activate', () => {
     startupDebug('main:app-activate', {
       windowCount: BrowserWindow.getAllWindows().length,
@@ -8682,20 +9502,24 @@ async function prepareAppQuit(): Promise<void> {
 
 async function runAppQuitCleanup(): Promise<void> {
   quitDiagnostics.setPhase('cleaning')
+  stopPiPrewarming()
+  recentChatMenu.stop()
   quitDiagnostics.step('browser-sync', () => browserSync.stop())
-  quitDiagnostics.step('terminals', () => browserShellTerminalService.stopAll())
+  await quitDiagnostics.step('terminals', () => stopLoadedTerminalRuntime())
   quitDiagnostics.step('project-settings-watchers', () => shutdownProjectSettingsWatchers())
   const cleanup = Promise.allSettled([
+    quitDiagnostics.step('chat-storage', closeChatStorage),
+    quitDiagnostics.step('recently-closed-storage', closeUndoLedgerStorage),
+    quitDiagnostics.step('content-extraction', closeContentFetchRuntime),
     quitDiagnostics.step('automation-server', () => Promise.resolve().then(() => stopRadiusAutomationServer())),
     quitDiagnostics.step('worktree-setup', () => browserShellWorktreeSetupService.stopAll()),
     quitDiagnostics.step('worktree-deletions', () => waitForActiveWorktreeDeletions()),
     quitDiagnostics.step('settings-router', () => shutdownSettingsRouter()),
-    quitDiagnostics.step('git-watchers', () => closeAllProjectGitChangeWatches()),
+    quitDiagnostics.step('git-watchers', () => { stopProjectGitIpc(); return closeAllProjectGitChangeWatches() }),
     // Detach the browser harness's CDP sessions; Electron tears down the pages.
     quitDiagnostics.step('browser-harness', () => browserSessions.disposeAll('quit')),
     // Persistent Claude Code SDK sessions (and their background tasks) die with the app.
-    quitDiagnostics.step('claude-sessions', () => import('@main/lib/claude-code/session-manager.ts')
-      .then(({ closeAllClaudeCodeSessions }) => closeAllClaudeCodeSessions())),
+    quitDiagnostics.step('claude-sessions', closeAllClaudeCodeSessions),
     quitDiagnostics.step('antigravity-sessions', () => import('@main/lib/antigravity/runner.ts')
       .then(({ closeAllAntigravitySessions }) => closeAllAntigravitySessions())),
     // Let chat turns that are already being reported to the backend land.

@@ -2,6 +2,7 @@ import type { NewtabPresentationSeed } from '@shared/internal-pages/newtab-prese
 import type { BrowserShellTabSessionSnapshot } from '@shared/tabs/tab-session'
 import {
   mergeNativeAndProductTabGroups,
+  buildTabGroupsFromNativeSnapshots,
   nativeMetadataForGroup,
   restoreTabLayoutFromSnapshot,
   restoreTabGroupsFromSnapshot,
@@ -39,6 +40,9 @@ export type RendererNativeTabSessionRestoreResult = {
 }
 
 export interface RendererTabSessionRestoreRuntimeBinding {
+  /** Managed windows attach only a cached main-session projection. Presence
+   * disables every renderer restore/bootstrap/reconciliation mutation. */
+  nativeProjectionSnapshot?: () => BrowserShellElectronWebContentsCurrentWindowSnapshot
   tabManager: Pick<TabManager, 'adopt' | 'batch' | 'foldNativeSnapshotOrder' | 'list' | 'open'> & {
     readonly partition?: string
     readonly allowChromeHistory: boolean
@@ -234,6 +238,7 @@ export class RendererTabSessionRestoreService {
   ): Promise<RendererTabSessionRestoreOutcome | null> => {
     const binding = this.binding
     const owner = this.owner
+    if (binding?.nativeProjectionSnapshot) throw Error('Managed tab restoration belongs to the main window session')
     if (!binding || !owner || this.restoreInFlight) return null
     this.restoreInFlight = true
     try {
@@ -348,7 +353,9 @@ export class RendererTabSessionRestoreService {
   ): RendererStartupTabSessionAdoptionOutcome | null => {
     const binding = this.binding
     const owner = this.owner
-    if (!binding || !owner || handles.length === 0) return null
+    if (!binding || !owner) return null
+    if (binding.nativeProjectionSnapshot) return this.adoptManagedProjection(owner, binding)
+    if (handles.length === 0) return null
 
     const snapshot = persistedSnapshot
       ? resolvePersistedSnapshotLoadUrls(
@@ -468,6 +475,49 @@ export class RendererTabSessionRestoreService {
     return outcome
   }
 
+  private adoptManagedProjection(owner: object, binding: RendererTabSessionRestoreRuntimeBinding): RendererStartupTabSessionAdoptionOutcome | null {
+    const read = binding.nativeProjectionSnapshot
+    if (!read) throw Error('The main window session projection is unavailable')
+    const native = read()
+    if (this.currentBinding(owner) !== binding) return null
+    if (!native.membershipComplete || !native.validation?.valid || !Array.isArray(native.layout?.slots)) {
+      throw Error('The main window session must provide a complete native projection')
+    }
+    const states = new Map(native.states.map(state => [state.id, state]))
+    if (native.ids.some(id => !states.has(id))
+      || native.activeTabId !== null && !native.ids.includes(native.activeTabId)) {
+      throw Error('The main window session projection has inconsistent native identities')
+    }
+    // Only native metadata may describe a group at late attachment. Neither
+    // stale saved props nor a former renderer generation can resurrect one.
+    const groups = buildTabGroupsFromNativeSnapshots(native.ids.map(tabId => ({
+      tabId, groupId: states.get(tabId)?.groupId ?? -1,
+    })), native.groups, [], { includePreservedEmptyProjectGroups: true })
+    const splits = cloneTabSlotsState(native.layout as TabSlotsState)
+    binding.tabManager.batch(() => {
+      for (const handle of native.handles) {
+        const state = states.get(handle.id)
+        if (state && native.ids.includes(handle.id) && !handle.isDestroyed) {
+          binding.tabManager.adopt(handle, { initialObservedState: state, seedFromNative: false })
+        }
+      }
+      binding.tabManager.foldNativeSnapshotOrder(native.ids, native.handles)
+    })
+    binding.workspaceModel.restoreCommittedSnapshot(native, {
+      activeTabId: native.activeTabId, groups, splits,
+      cause: { source: 'native', label: 'workspace.main-session.attach' },
+    })
+    binding.workspaceModel.publishCoherent()
+    binding.warmFavicons(faviconTabsFromNativeSnapshot(native.handles, native.states), native.handles)
+    const outcome: RendererStartupTabSessionAdoptionOutcome = {
+      activeTabId: native.activeTabId, createdTabId: null, kind: 'startup-adoption',
+      restoredTabIds: [...native.ids], snapshot: binding.workspaceModel.getLatest(),
+      nativeSnapshot: native, persistedSnapshot: null,
+    }
+    this.currentBinding(owner)?.onCommitted(outcome)
+    return outcome
+  }
+
   readonly bootstrapEmptyWindow = (options: {
     initialUrl: string
     offTheRecord: boolean
@@ -476,6 +526,7 @@ export class RendererTabSessionRestoreService {
     const binding = this.binding
     const owner = this.owner
     if (!binding || !owner) return null
+    if (binding.nativeProjectionSnapshot) throw Error('Managed startup belongs to the main window session')
 
     const persistedSnapshot = options.persistedSnapshot
       ? resolvePersistedSnapshotLoadUrls(

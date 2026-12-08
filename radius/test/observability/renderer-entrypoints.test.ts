@@ -73,8 +73,10 @@ test('every Radius-owned renderer entrypoint initializes Sentry before rendering
       "import { initSentryRenderer } from '@renderer/lib/observability/sentry-runtime'",
       `${relativePath} must import Sentry first`,
     )
+    const initCall = relativePath === 'internal-pages/chat/main.tsx'
+      ? 'initSentryRenderer({ deferReplay: true })' : 'initSentryRenderer()'
     assert.ok(
-      source.indexOf('initSentryRenderer()') < source.indexOf('createRoot('),
+      source.indexOf(initCall) >= 0 && source.indexOf(initCall) < source.indexOf('createRoot('),
       `${relativePath} must initialize Sentry before createRoot`,
     )
     assert.match(

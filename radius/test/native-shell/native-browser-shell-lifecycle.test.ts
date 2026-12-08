@@ -20,6 +20,8 @@ import * as pageWindowDrag from '../../src/main/features/window/page-window-drag
 import * as shellReadiness from '../../src/main/features/native-shell/native-shell-readiness'
 import * as spaceCommandRouter from '../../src/main/features/native-shell/native-space-command-router'
 import * as updateCommandRouter from '../../src/main/features/native-shell/native-update-command-router'
+import * as tabActivation from '../../src/main/features/native-shell/native-tab-activation-router'
+import * as composerFocus from '../../src/main/features/native-shell/native-composer-focus'
 import * as updatePresentation from '../../src/shared/updates/native-update-presentation'
 import * as paneResize from '../../src/main/features/native-shell/native-browser-shell-pane-resize'
 import * as agentControlFocus from '../../src/main/features/native-shell/agent-control-focus'
@@ -151,6 +153,8 @@ function setup(showSucceeds = true, spacesForSender?: () => contracts.NativeBrow
     './native-shell-readiness': shellReadiness,
     './native-space-command-router': spaceCommandRouter,
     './native-update-command-router': updateCommandRouter,
+    './native-tab-activation-router': tabActivation,
+    './native-composer-focus': composerFocus,
     '@shared/updates/native-update-presentation': updatePresentation,
     './native-browser-shell-pane-resize': paneResize,
     './agent-control-focus': agentControlFocus,
@@ -209,6 +213,9 @@ function setup(showSucceeds = true, spacesForSender?: () => contracts.NativeBrow
       sourceNativeLayoutRevision: 0, action: 'run-app-update', updateAction: 'download-update' }),
     update: (spaces: contracts.NativeBrowserShellSpace[]) => handlers.get(contracts.NATIVE_BROWSER_SHELL_UPDATE_CHANNEL)!({ sender }, { shellId: 'lifecycle-test', spaces }),
     show: () => handlers.get(contracts.NATIVE_BROWSER_SHELL_SHOW_CHANNEL)!({ sender }, { shellId: 'lifecycle-test' }),
+    showMain: (intent: (value: contracts.NativeBrowserShellIntent) => void) => exports.getMainNativeShellPort().show(
+      sender as unknown as Electron.WebContents, sanitize.sanitizeNativeBrowserShellState({ shellId: 'lifecycle-test' }), intent),
+    emitIntent: (intent: contracts.NativeBrowserShellIntent) => intentListener?.(intent),
     hide: () => handlers.get(contracts.NATIVE_BROWSER_SHELL_HIDE_CHANNEL)!({ sender }, 'lifecycle-test'),
     owner: () => exports.getNativeBrowserShellIdForWebContents(sender as unknown as Electron.WebContents),
     ready: () => exports.waitForNativeBrowserShell(sender as unknown as Electron.WebContents),
@@ -223,6 +230,19 @@ function setup(showSucceeds = true, spacesForSender?: () => contracts.NativeBrow
     destroy: () => { destroyed = true; sender.emit('destroyed') },
   }
 }
+
+test('main-owned tab presses use the window session selection path, not the legacy highlighted setter', () => {
+  const fixture = setup(), intents: contracts.NativeBrowserShellIntent[] = []
+  assert.equal(fixture.showMain(intent => intents.push(intent)), true)
+  const intent: contracts.NativeBrowserShellIntent = { protocolVersion: contracts.NATIVE_BROWSER_SHELL_PROTOCOL_VERSION,
+    commandId: 'drag-restore', shellId: 'lifecycle-test', sourceRevision: 0, sourceNativeRevision: 0,
+    sourceNativeLayoutRevision: 0, action: 'activate-tab', tabId: 11 }
+  fixture.emitIntent(intent)
+  assert.deepEqual(intents, [intent])
+  assert.deepEqual(fixture.acknowledged, [], 'the session supplies the committed native revision receipt')
+  assert(!fixture.forwarded.some(value => Array.isArray(value) && value[0] === contracts.NATIVE_BROWSER_SHELL_INTENT_EVENT))
+  fixture.destroy()
+})
 
 test('pane miniature privacy invalidation clears displayed pixels and releases its listener', () => {
   const fixture = setup()

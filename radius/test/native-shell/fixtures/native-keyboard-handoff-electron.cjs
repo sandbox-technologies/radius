@@ -1,6 +1,6 @@
 /* global require, process, setTimeout, clearTimeout */
 /* eslint-disable @typescript-eslint/no-require-imports -- Electron main-process fixture is CommonJS. */
-const { app, BrowserWindow } = require('electron')
+const { app, BrowserWindow, screen } = require('electron')
 const assert = require('node:assert/strict')
 const { readFileSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
@@ -38,6 +38,14 @@ app.whenReady().then(async () => {
     browserTabSessionWindow: { version: 3, groups: [], activeTabId: 'a',
       tabs: ['a', 'b', ...Array.from({ length: 9 }, (_, i) => `extra-${i}`)].map(id => ({ id, url: page(id) })) }, browserTabSessionOptions: { maxTabs: 11 } })
   try {
+    // A hidden NSWindow cannot prove a visible-document focus receipt. Place
+    // and show only this fixture on the exact leased display, without activation.
+    const display = screen.getAllDisplays().find(d => d.id === Number(process.env.CODEX_VIRTUAL_DISPLAY_ID))
+    assert(display, 'Visible focus acceptance requires an owned display')
+    w.setBounds({ x: display.bounds.x + 40, y: display.bounds.y + 40, width: 800, height: 600 })
+    const bounds = w.getBounds(), d = display.bounds
+    assert(bounds.x >= d.x && bounds.y >= d.y && bounds.x + bounds.width <= d.x + d.width && bounds.y + bounds.height <= d.y + d.height)
+    report.isolatedDisplayId = display.id
     await w.loadURL('data:text/html,<input id="host">')
     await waitFor(() => w.getBrowserTabs().length === 11 && w.getBrowserTabs().every(t => t.webContents && !t.loading), 'restored pages')
     const tabs = w.getBrowserTabs().slice(0, 2)
@@ -47,6 +55,9 @@ app.whenReady().then(async () => {
       visible: true, bounds: { x: index * 400, y: 0, width: 400, height: 600 } })))
     for (const tab of tabs) await waitFor(() => tab.webContents.executeJavaScript('Array.isArray(window.keys)'), 'page fixture ready')
     await w.webContents.executeJavaScript(`(() => {
+      // This fixture constructs an unmanaged Electron window; main-owned
+      // product navigation is exercised by headless-radius-electron instead.
+      const isMainOwnedWindow=()=>false;
       const React={useCallback:callback=>callback,useEffect:effect=>effect()};const manager={list:()=>window.webContents.getAll({adopt:true}),observedState:handle=>handle};
       const managerRef={current:manager},activeTabIdRef={current:null},tabSlotsRef={current:{}};
       const pendingActiveGuestFocusRequestRef={current:null},activeGuestFocusRequestIdRef={current:0},activeGuestFocusAttemptRequestIdRef={current:null};
@@ -175,6 +186,9 @@ app.whenReady().then(async () => {
     for (const tab of tabs) await tab.webContents.loadURL(page('restored-input-fixture'))
     async function seedInput(tab, inputId) {
       assert.equal(w.focusBrowserTabViewport(tab.webContentsHandleId), true)
+      // Native focus delivery is asynchronous. Do not seed a caret while the
+      // prior focus event is still able to restore the document's old input.
+      await waitFor(() => tab.webContents.executeJavaScript('document.hasFocus()'), 'seed native page focus')
       await tab.webContents.executeJavaScript(`(() => {
         const input=document.getElementById(${JSON.stringify(inputId)});input.focus();
         if(input.tagName==='TEXTAREA'){input.value='abcdef';input.setSelectionRange(2,2)}
@@ -200,6 +214,8 @@ app.whenReady().then(async () => {
       await verifyInput(target,inputId,'switch')
     }
     const numberedTabs = w.getBrowserTabs()
+    w.showInactive()
+    report.hiddenWindowsOnly = false
     for (const tab of numberedTabs) await tab.webContents.loadURL(page('numbered-input-fixture'))
     for (const delayedViewport of [false, true]) for (let i = 0; i < 9; i++) {
       const slot = i === 8 ? 'last' : i

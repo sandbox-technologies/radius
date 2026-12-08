@@ -5,6 +5,23 @@ import {
   NativeBrowserShellRendererBootstrap,
 } from '../../src/renderer/features/native-shell/native-browser-shell-renderer-bootstrap.ts'
 import type { PwaWindowContext } from '../../src/shared/pwa/contracts.ts'
+import { RendererNativeBrowserShellModeStore } from '../../src/renderer/features/native-shell/native-browser-shell-mode.ts'
+
+test('a late popup renderer configures compact native mode before publishing its context', async () => {
+  const mode = new RendererNativeBrowserShellModeStore()
+  const context: PwaWindowContext = { mode: 'page-popup', title: 'Sign in', url: 'https://example.test/auth' }
+  const bootstrap = new NativeBrowserShellRendererBootstrap({
+    getWindowFullscreenState: async () => false, getWindowContext: async () => context,
+    onWindowFullscreenChanged: () => () => {}, platform: 'darwin',
+  }, mode, { resolve: resolved => {
+    assert.equal(resolved.mode, 'page-popup')
+    assert.equal(mode.getSnapshot().mode, 'native')
+    assert.equal(mode.getSnapshot().nativeSplitControlEnabled, false)
+    return true
+  } }, { setFullscreen: () => false }, () => {})
+  await bootstrap.initialize()
+  bootstrap.dispose()
+})
 
 test('renderer bootstrap resolves window kind and native policy before publishing context', async () => {
   const events: string[] = []

@@ -100,6 +100,7 @@ public struct RadiusNativeTabGroup: Codable, Equatable, Identifiable, Sendable {
   public let projectId: String?
   public let workspaceKind: String?
   public let emptyGroupOrderIndex: Int?
+  public let nativeOrderIndex: Int?
 
   public init(
     id: String,
@@ -113,6 +114,7 @@ public struct RadiusNativeTabGroup: Codable, Equatable, Identifiable, Sendable {
     projectId: String? = nil,
     workspaceKind: String? = nil,
     emptyGroupOrderIndex: Int? = nil,
+    nativeOrderIndex: Int? = nil,
     nameLoading: Bool = false,
     nameGeneration: Int? = nil
   ) {
@@ -129,6 +131,7 @@ public struct RadiusNativeTabGroup: Codable, Equatable, Identifiable, Sendable {
     self.projectId = projectId
     self.workspaceKind = workspaceKind
     self.emptyGroupOrderIndex = emptyGroupOrderIndex
+    self.nativeOrderIndex = nativeOrderIndex
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -145,6 +148,7 @@ public struct RadiusNativeTabGroup: Codable, Equatable, Identifiable, Sendable {
     case projectId
     case workspaceKind
     case emptyGroupOrderIndex
+    case nativeOrderIndex
   }
 
   public init(from decoder: Decoder) throws {
@@ -162,6 +166,7 @@ public struct RadiusNativeTabGroup: Codable, Equatable, Identifiable, Sendable {
     projectId = try values.decodeIfPresent(String.self, forKey: .projectId)
     workspaceKind = try values.decodeIfPresent(String.self, forKey: .workspaceKind)
     emptyGroupOrderIndex = try values.decodeIfPresent(Int.self, forKey: .emptyGroupOrderIndex)
+    nativeOrderIndex = try values.decodeIfPresent(Int.self, forKey: .nativeOrderIndex)
   }
 }
 
@@ -495,6 +500,7 @@ public struct RadiusNativeBrowserShellState: Codable, Equatable, Sendable {
   public let accentColor: String
   public let dark: Bool
   public let privateWindow: Bool
+  public let pagePopup: Bool
   public let chatTextColor: String?
   public let sidebarCollapsed: Bool
   public let activeTabId: Int?
@@ -537,6 +543,7 @@ public struct RadiusNativeBrowserShellState: Codable, Equatable, Sendable {
     case accentColor
     case dark
     case privateWindow
+    case pagePopup
     case chatTextColor
     case sidebarCollapsed
     case activeTabId
@@ -575,6 +582,7 @@ public struct RadiusNativeBrowserShellState: Codable, Equatable, Sendable {
     accentColor: String = "#7c5cff",
     dark: Bool = false,
     privateWindow: Bool = false,
+    pagePopup: Bool = false,
     chatTextColor: String? = nil,
     sidebarCollapsed: Bool = false,
     activeTabId: Int? = nil,
@@ -612,6 +620,7 @@ public struct RadiusNativeBrowserShellState: Codable, Equatable, Sendable {
     self.accentColor = accentColor
     self.dark = dark
     self.privateWindow = privateWindow
+    self.pagePopup = pagePopup
     self.chatTextColor = chatTextColor
     self.sidebarCollapsed = sidebarCollapsed
     self.activeTabId = activeTabId
@@ -665,6 +674,7 @@ public struct RadiusNativeBrowserShellState: Codable, Equatable, Sendable {
     accentColor = try values.decodeIfPresent(String.self, forKey: .accentColor) ?? "#7c5cff"
     dark = try values.decodeIfPresent(Bool.self, forKey: .dark) ?? false
     privateWindow = try values.decodeIfPresent(Bool.self, forKey: .privateWindow) ?? false
+    pagePopup = try values.decodeIfPresent(Bool.self, forKey: .pagePopup) ?? false
     chatTextColor = try values.decodeIfPresent(String.self, forKey: .chatTextColor)
     sidebarCollapsed = try values.decodeIfPresent(Bool.self, forKey: .sidebarCollapsed) ?? false
     activeTabId = try values.decodeIfPresent(Int.self, forKey: .activeTabId)
@@ -743,6 +753,7 @@ public struct RadiusNativeBrowserShellState: Codable, Equatable, Sendable {
     try values.encode(accentColor, forKey: .accentColor)
     try values.encode(dark, forKey: .dark)
     try values.encode(privateWindow, forKey: .privateWindow)
+    try values.encode(pagePopup, forKey: .pagePopup)
     try values.encodeIfPresent(chatTextColor, forKey: .chatTextColor)
     try values.encode(sidebarCollapsed, forKey: .sidebarCollapsed)
     if let activeTabId {

@@ -192,27 +192,29 @@ async function chooseProjectPlace(sender: WebContents): Promise<AddProjectChoice
   }
 }
 
+export async function chooseProject(sender: WebContents): Promise<BrowserShellChooseProjectResponse> {
+  const choice = await chooseProjectPlace(sender)
+  if (choice.kind === 'cancel' || sender.isDestroyed()) return { success: false, path: null }
+  const named = 'name' in choice && choice.name ? choice.name : null
+  if (choice.kind === 'new') return { success: true, path: createFolderForNewProject(choice.name), label: choice.name }
+  if (choice.kind === 'local') {
+    // Chosen on the card; where the card could not be shown, the picker is all there is.
+    if (!choice.path) return await pickProjectDirectory(sender)
+    return { success: true, path: choice.path, ...(named ? { label: named } : {}) }
+  }
+  const resolvedHost = findRemoteHost(choice.host)
+  // File Cloud Mac stand-in folders under their immutable VM ID so adding/renaming
+  // sibling Cloud Macs never breaks saved project references, while displaying the clean name.
+  const storedProject = { host: resolvedHost?.cloudVmId ?? choice.host, cwd: choice.cwd }
+  const displayHost = resolvedHost?.displayName ?? resolvedHost?.name ?? choice.host
+  // A project on another Mac says so beside whatever it is called.
+  return {
+    success: true,
+    path: ensureRemoteProjectFolder(storedProject),
+    label: named ? `${named} (${displayHost})` : remoteProjectLabel({ host: displayHost, cwd: choice.cwd }),
+  }
+}
+
 export function registerAddProjectHandlers(): void {
-  ipcMain.handle(ADD_PROJECT_CHOOSE_CHANNEL, async (event): Promise<BrowserShellChooseProjectResponse> => {
-    const choice = await chooseProjectPlace(event.sender)
-    if (choice.kind === 'cancel' || event.sender.isDestroyed()) return { success: false, path: null }
-    const named = 'name' in choice && choice.name ? choice.name : null
-    if (choice.kind === 'new') return { success: true, path: createFolderForNewProject(choice.name), label: choice.name }
-    if (choice.kind === 'local') {
-      // Chosen on the card; where the card could not be shown, the picker is all there is.
-      if (!choice.path) return await pickProjectDirectory(event.sender)
-      return { success: true, path: choice.path, ...(named ? { label: named } : {}) }
-    }
-    const resolvedHost = findRemoteHost(choice.host)
-    // File Cloud Mac stand-in folders under their immutable VM ID so adding/renaming
-    // sibling Cloud Macs never breaks saved project references, while displaying the clean name.
-    const storedProject = { host: resolvedHost?.cloudVmId ?? choice.host, cwd: choice.cwd }
-    const displayHost = resolvedHost?.displayName ?? resolvedHost?.name ?? choice.host
-    // A project on another Mac says so beside whatever it is called.
-    return {
-      success: true,
-      path: ensureRemoteProjectFolder(storedProject),
-      label: named ? `${named} (${displayHost})` : remoteProjectLabel({ host: displayHost, cwd: choice.cwd }),
-    }
-  })
+  ipcMain.handle(ADD_PROJECT_CHOOSE_CHANNEL, event => chooseProject(event.sender))
 }

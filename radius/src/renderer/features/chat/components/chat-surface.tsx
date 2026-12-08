@@ -128,7 +128,7 @@ import { useLatestRef } from '@renderer/shared/hooks/use-latest-ref'
 import {
   useTabsBar,
   useTabsFrameActions,
-} from '@renderer/features/tabs/context/tabs-context'
+} from '@renderer/features/tabs/context/tabs-context-state'
 import { setProjectGitDiffTabStatsFromFiles } from '@renderer/features/tabs/state/project-git-diff-tab-stats-store'
 import {
   DEFAULT_CHAT_CHROME_TITLE,

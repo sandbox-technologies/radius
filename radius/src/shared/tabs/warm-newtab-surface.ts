@@ -1,20 +1,22 @@
 /**
  * Warm newtab surface protocol — opt-in Cmd+T experiment.
  *
- * The shell renderer keeps ONE hidden, detached, already-navigated chat
+ * The window session keeps ONE hidden, detached, already-navigated chat
  * surface per window (the singleton "warm surface"). The main-process Cmd+T
  * handler promotes the exact prepared WebContents directly through the
  * BrowserWindow native API:
  *
- *   shell --('newtab:adopt' {adoptId})--> hidden chat page (while hidden)
+ *   window --('newtab:adopt' {adoptId})--> hidden chat page (while hidden)
  *   page: reset composer/conversation/scroll synchronously, then
- *   page --('newtab:adopt-ack' {adoptId})--> shell
- *   shell --(availability {ready, webContentsId})--> main
+ *   page --('newtab:adopt-ack' {adoptId})--> window
  *   main: atomically promote + activate the exact detached WebContents,
- *   native mutation ACK: shell attaches/projects/focuses the promoted tab,
- *   shell --('newtab:adopt-commit' {adoptId, browserTabId})--> page
+ *   window --('newtab:adopt-commit' {adoptId, browserTabId})--> page
  *   page: re-announce chat:command {type:'ready'} so the freshly installed
  *   chat bridge delivers identity/snapshot, then focus the editor.
+ *
+ * Managed windows use native document-fenced messaging and survive host
+ * renderer reloads. The availability channels below remain only for legacy
+ * unmanaged shells; managed windows ignore renderer-owned warm identities.
  *
  * The page ACK timeout belongs to hidden preparation, never the Cmd+T hot
  * path. Native promotion failure falls back synchronously to exactly one

@@ -70,8 +70,10 @@ test('normal windows configure the persistent restore partition without an initi
 
 test('Radius projects project identity and tab extras through native WebContents metadata', () => {
   const metadataSync = readRadiusSource('src/renderer/features/tabs/runtime/renderer-tab-metadata-sync-service.ts')
-  const tabExtras = readRadiusSource('src/renderer/features/tabs/state/tab-extras-store.ts')
+  const tabExtras = readRadiusSource('src/shared/tabs/tab-extras.ts')
+  const adapter = readRadiusSource('src/renderer/features/tabs/state/tab-extras-store.ts')
 
+  assert.match(adapter, /export \* from '@shared\/tabs\/tab-extras'/)
   assert.match(metadataSync, /resolveBrowserShellTabExtrasSync/)
   assert.match(metadataSync, /handle\.setMetadata\?\.\(metadata\)/)
   assert.match(tabExtras, /electronPersistentTab/)
@@ -82,9 +84,10 @@ test('Radius projects project identity and tab extras through native WebContents
 
 test('the deferred sidebar context exposes project attachment actions', () => {
   const tabsContext = readRadiusSource('src/renderer/features/tabs/context/tabs-context.tsx')
+  const tabsContextState = readRadiusSource('src/renderer/features/tabs/context/tabs-context-state.ts')
 
   assert.match(
-    tabsContext,
+    tabsContextState,
     /type TabsBarContextProps = Pick<[\s\S]*?\| 'attachProjectToBrowserTabAndGroup'/,
   )
   assert.match(

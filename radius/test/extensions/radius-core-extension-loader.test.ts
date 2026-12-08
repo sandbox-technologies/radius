@@ -133,7 +133,7 @@ test('private browsing windows preload Radius core before creating the first tab
     mainSource.indexOf('function openPwaAppWindow'),
   )
 
-  assert.match(mainSource, /import \{ RADIUS_CORE_EXTENSION_ID \} from '@shared\/radius-core-surfaces'/)
+  assert.match(mainSource, /import \{[^}]*\bRADIUS_CORE_EXTENSION_ID\b[^}]*\} from '@shared\/radius-core-surfaces'/)
   assert.match(mainSource, /function privateAllowedExtensionIdsForIncognitoWindow[\s\S]*RADIUS_CORE_EXTENSION_ID/)
   assert.match(mainSource, /function incognitoOptInExtensionIdsForPrivateLoad[\s\S]*extensionId !== RADIUS_CORE_EXTENSION_ID/)
   assert.match(privateWindowSource, /const incognitoOptInExtensionIds = readIncognitoOptInExtensionIds\(sourceProfile\)/)

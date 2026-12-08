@@ -20,6 +20,7 @@ import { performPDFOCR, getOCRBackend } from './pdf-ocr-extractor.ts'
 import { downloadPDF } from './pdf-web-content-loader.ts'
 import { loadPDFFromPath } from './pdf-file-loader.ts'
 import { tabContextDebugLog } from '../debug-log.ts'
+import { runContentFetch } from '../content-fetch-admission.ts'
 
 export type PDFExtractionMethod = 'native-pdfjs' | 'ocr'
 
@@ -54,6 +55,10 @@ export async function extractFromPDFBytes(
   bytes: Uint8Array,
   options: PDFExtractionOptions = {},
 ): Promise<PDFExtractionResult> {
+  return runContentFetch(() => extractFromPDFBytesReady(bytes, options))
+}
+
+async function extractFromPDFBytesReady(bytes: Uint8Array, options: PDFExtractionOptions): Promise<PDFExtractionResult> {
   const enableOCR = options.enableOCR ?? true
   const textBackend = getPDFTextBackend()
   if (!textBackend.available) {
@@ -110,11 +115,15 @@ export async function extractFromPDFBytes(
 }
 
 export async function extractFromPDFUrl(url: string, options: PDFExtractionOptions = {}): Promise<PDFExtractionResult> {
-  const downloaded = await downloadPDF(url)
-  return await extractFromPDFBytes(downloaded.bytes, options)
+  return runContentFetch(async () => {
+    const downloaded = await downloadPDF(url)
+    return extractFromPDFBytesReady(downloaded.bytes, options)
+  })
 }
 
 export async function extractFromPDFPath(filePath: string, options: PDFExtractionOptions = {}): Promise<PDFExtractionResult> {
-  const loaded = await loadPDFFromPath(filePath)
-  return await extractFromPDFBytes(loaded.bytes, options)
+  return runContentFetch(async () => {
+    const loaded = await loadPDFFromPath(filePath)
+    return extractFromPDFBytesReady(loaded.bytes, options)
+  })
 }

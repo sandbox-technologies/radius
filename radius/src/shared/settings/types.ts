@@ -682,7 +682,7 @@ export type BookmarkBarVisibilityPreference = 'always' | 'newtab' | 'never'
 
 /**
  * What plain Enter does in the composer while an agent turn is running:
- * `queue` holds the message for the next turn (default), `steer` delivers it
+ * `queue` holds the message for the next turn, `steer` (default) delivers it
  * into the running turn. ⌘Enter always does the opposite of this setting.
  */
 export type ChatEnterDuringTurnPreference = 'queue' | 'steer'

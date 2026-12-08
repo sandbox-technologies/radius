@@ -16,6 +16,7 @@ import {
   type ClaudeCodeSessionManagerHooks,
 } from '../../src/main/lib/claude-code/session-manager.ts'
 import { FakeSdkClient } from './fake-sdk-client.ts'
+import { createClaudeSessionRuntime } from '../../src/main/lib/claude-code/session-runtime-core.ts'
 import { ClaudeCodeRemoteSessions } from '../../src/main/lib/claude-code/remote-sessions.ts'
 import { ensureRemoteProjectFolder } from '../../src/main/lib/remote-macs/remote-project.ts'
 import { ClaudeCodeSessionStore } from '../../src/main/lib/claude-code/session-map.ts'
@@ -127,6 +128,31 @@ function turnOpts(request: BrowserShellChatStartRequest, sink: RuntimeAgentTurnS
     sink,
   }
 }
+
+test('demand-loaded runtime drives the real session manager and preserves background events and quit cleanup', async (t) => {
+  const { manager, clients } = managerWithFakes()
+  let loads = 0
+  const runtime = createClaudeSessionRuntime(async () => { loads++; return manager })
+  t.after(() => runtime.closeAll())
+  const tasks: string[][] = []
+  runtime.subscribeBackgroundTasks(snapshot => tasks.push(snapshot.tasks.map(task => task.taskId)))
+  assert.equal(loads, 0)
+  const request = startRequest({ conversationId: 'lazy-real-manager' })
+  const recorder = recordingSink()
+  runtime.recordConversationActivity(request.conversationId)
+  const done = runtime.startTurn(turnOpts(request, recorder.sink))
+  await waitUntil(() => clients[0]?.sent.length === 1)
+  assert.equal(loads, 1)
+  clients[0].push({ type: 'system', subtype: 'task_started', task_id: 'background', task_type: 'local_bash', description: 'Fixture task' })
+  await waitUntil(() => tasks.some(ids => ids.includes('background')))
+  clients[0].push({ type: 'result', subtype: 'success', is_error: false, result: 'done', num_turns: 1 })
+  await done
+  assert.deepEqual(recorder.ends, [{ ok: true, reason: undefined }])
+  assert.deepEqual(runtime.peek()?.getBackgroundTasks(request.conversationId).map(task => task.taskId), ['background'])
+  await runtime.closeAll()
+  assert.equal(clients[0].closed, true)
+  assert.deepEqual(tasks.at(-1), [])
+})
 
 test('runtime diagnostics distinguish received, normalized and delivered frames, including suppressed notices', async (t) => {
   const { manager, clients, clientOptions } = managerWithFakes()

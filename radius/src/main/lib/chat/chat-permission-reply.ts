@@ -5,7 +5,7 @@ import type {
   BrowserShellPermissionReplyResponse,
 } from '@shared/chat/contracts'
 
-import { chatTurnService } from './chat-turn-service'
+import { chatTurnService } from './chat-turn-runtime'
 
 /**
  * Delivers one answer to a permission prompt and journals it. Every way of
@@ -15,17 +15,17 @@ import { chatTurnService } from './chat-turn-service'
 export async function replyToChatPermission(
   payload: BrowserShellPermissionReplyPayload,
 ): Promise<BrowserShellPermissionReplyResponse> {
-  const provider = chatTurnService.pendingPermissionProvider(payload.requestId, payload.permissionId)
-  if (!provider) {
-    return { ok: false, error: 'This request is no longer awaiting a response.' }
-  }
   try {
+    const provider = await chatTurnService.pendingPermissionProvider(payload.requestId, payload.permissionId)
+    if (!provider) {
+      return { ok: false, error: 'This request is no longer awaiting a response.' }
+    }
     const handledByHarness = await respondToRuntimeManagedAgentPermission(provider, payload)
     const handledLocally = handledByHarness ? false : resolvePermissionReply(payload)
     if (!handledByHarness && !handledLocally) {
       return { ok: false, error: 'The agent did not accept this response. Please try again.' }
     }
-    if (!chatTurnService.recordPermissionResolved(payload)) {
+    if (!await chatTurnService.recordPermissionResolved(payload)) {
       return { ok: false, error: 'The request closed before its response could be recorded.' }
     }
     return { ok: true }

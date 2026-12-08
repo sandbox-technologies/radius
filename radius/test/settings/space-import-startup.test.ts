@@ -48,11 +48,16 @@ test('startup reconciles before restore, background imports, extension and menu 
   const restore = startup.indexOf('await restoreStartupNuxOrInitialBrowserWindows(')
   assert.ok(recovery >= 0 && restore > recovery)
   assert.match(startup.slice(recovery, restore), /if \(!continueAfterImportRecovery\)[\s\S]*app\.quit\(\)[\s\S]*return/)
-  for (const route of ['startHistoryImports()', 'registerExtensionWindowCreateHandlers()',
+  for (const route of ['registerExtensionWindowCreateHandlers()',
     'loadRadiusCoreExtensionForProfiles(', 'loadPersistedExtensionsForAllProfiles()',
     'loadStartupExtensionsForProfiles(', 'refreshApplicationMenu()']) {
     assert.ok(startup.indexOf(route) > recovery, `${route} must remain behind import recovery`)
   }
+  // Imports now start from the usable native window callback, not directly
+  // from the app-ready body. Function declaration order is not execution order.
+  const runtime = main.slice(main.indexOf('function startBrowserWindowRuntime('), main.indexOf('function sendOpenUrlInTab('))
+  assert.match(runtime, /ready: \(\) => \{[\s\S]*nativeReady\(\)[\s\S]*if \(!historyImportsStarted\)[\s\S]*setImmediate\([\s\S]*import\('\.\/features\/settings\/import-data\/history-runtime'\)[\s\S]*module\.startHistoryImports\(\)/)
+  assert.equal(main.match(/module\.startHistoryImports\(\)/g)?.length, 1)
   const refusal = startup.slice(startup.indexOf('if (!continueAfterImportRecovery)'), startup.indexOf('initializeContentBlockingForSkippedOnboarding('))
   assert.doesNotMatch(refusal, /completeStartupTabRestore/,
     'Early refusal cannot invoke the not-yet-initialized later restore barrier')

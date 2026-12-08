@@ -1,4 +1,4 @@
-import { BrowserWindow, ipcMain, type WebContents } from 'electron'
+import { BrowserWindow, ipcMain as defaultIpcMain, type WebContents } from 'electron'
 import { encodeWindowId } from '@sandbox-technologies/radius-cli/protocol'
 import { radiusAutomationEnvironment } from '@main/features/automation/automation-server'
 import { radiusCliTerminalEnvironment } from '@main/features/cli/radius-cli-paths'
@@ -44,8 +44,12 @@ function isTerminalEventChannel(channel: string): boolean {
     channel.startsWith('browser-shell:terminal:state:')
 }
 
-export function registerTerminalHandlers(): void {
-  const ownersBySender = new Map<number, { owners: Map<string, string>; dispose: () => void }>()
+export function registerTerminalHandlers(
+  ipcMain: Pick<typeof defaultIpcMain, 'handle' | 'on'> = defaultIpcMain,
+): void {
+  // A view can start its replacement PTY before the previous start/stop settles.
+  // Track each (view, session) lease; one late stop must not forget another PTY.
+  const ownersBySender = new Map<number, { owners: Map<string, Set<string>>; dispose: () => void }>()
   const ownerFor = (sender: WebContents, ownerId: string | undefined): string | undefined => {
     if (ownerId === undefined) return undefined
     if (typeof ownerId !== 'string' || ownerId.length === 0 || ownerId.length > 200) throw new Error('Invalid terminal owner')
@@ -60,7 +64,9 @@ export function registerTerminalHandlers(): void {
         if (!current) return
         ownersBySender.delete(sender.id)
         current.dispose()
-        for (const [owner, id] of current.owners) browserShellTerminalService.stop(id, owner)
+        for (const [owner, ids] of current.owners) {
+          for (const id of ids) browserShellTerminalService.stop(id, owner)
+        }
       }
       entry = {
         owners: new Map(),
@@ -77,13 +83,17 @@ export function registerTerminalHandlers(): void {
       // navigations leave the current document and its terminal leases alive.
       sender.once('did-navigate', release)
     }
-    entry.owners.set(ownerId, terminalId)
+    const ids = entry.owners.get(ownerId) ?? new Set<string>()
+    ids.add(terminalId)
+    entry.owners.set(ownerId, ids)
   }
-  const forgetOwner = (sender: WebContents, ownerId: string | undefined) => {
-    if (!ownerId) return
+  const forgetOwner = (sender: WebContents, ownerId: string | undefined, terminalId: string | undefined) => {
+    if (!ownerId || !terminalId) return
     const entry = ownersBySender.get(sender.id)
     if (!entry) return
-    entry.owners.delete(ownerId)
+    const ids = entry.owners.get(ownerId)
+    ids?.delete(terminalId)
+    if (!ids?.size) entry.owners.delete(ownerId)
     if (entry.owners.size === 0) {
       ownersBySender.delete(sender.id)
       entry.dispose()
@@ -160,16 +170,18 @@ export function registerTerminalHandlers(): void {
     TERMINAL_STOP_CHANNEL,
     (event, request: BrowserShellTerminalStopRequest): BrowserShellTerminalActionResponse => {
       const ownerId = ownerFor(event.sender, request.ownerId)
-      forgetOwner(event.sender, ownerId)
-      return browserShellTerminalService.stop(request.terminalId, ownerId)
+      const result = browserShellTerminalService.stop(request.terminalId, ownerId)
+      if (result.success) forgetOwner(event.sender, ownerId, request.terminalId)
+      return result
     },
   )
   ipcMain.handle(
     TERMINAL_STOP_SESSION_CHANNEL,
     (event, request: BrowserShellTerminalStopSessionRequest): BrowserShellTerminalActionResponse => {
       const ownerId = ownerFor(event.sender, request.ownerId)
-      forgetOwner(event.sender, ownerId)
-      return browserShellTerminalService.stopSession({ ...request, ownerId })
+      const result = browserShellTerminalService.stopSession({ ...request, ownerId })
+      if (result.success) forgetOwner(event.sender, ownerId, result.snapshot?.id)
+      return result
     },
   )
   ipcMain.handle(

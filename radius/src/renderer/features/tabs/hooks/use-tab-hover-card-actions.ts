@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { executeMainWindowSplit, isMainOwnedWindow } from '@renderer/browser-runtime/window-session'
 
 import { isBookmarkableUrl } from '@renderer/features/bookmarks/lib/url'
 import type { BrowserTab } from '@renderer/features/tabs/hooks/use-contentview-runtime'
@@ -109,6 +110,11 @@ export function useTabHoverCardActions() {
 
   const showSplitMenu = React.useCallback(
     async (event: TabHoverCardActionEvent) => {
+      if (isMainOwnedWindow()) {
+        await executeMainWindowSplit('show', { tabId: event.tabId, anchorRect: event.anchorRect,
+          coordinateSpace: event.anchorCoordinateSpace, placement: event.splitMenuPlacement })
+        return
+      }
       if (splitMenuPromptIdRef.current) return
       const liveTabs = tabsRef.current
       const sourceTab = liveTabs.find((tab) => tab.tabId === event.tabId)

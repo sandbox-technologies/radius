@@ -18,7 +18,7 @@ import type { BrowserShellOpenPrivateWindowResponse } from '@shared/private-brow
 import type { SettingsWindowShowOptions } from '@shared/settings/contracts'
 
 import { discoverBrowserImportsInBackground } from '@main/features/profiles/import/browser-import-discovery-background'
-import { runBrowserImport } from '@main/features/profiles/import/browser-import-orchestrator'
+import { runBrowserImportForDocument } from '@main/features/profiles/import/lazy-browser-import'
 import {
   consumePendingImportedTabs,
   createProfile,
@@ -118,22 +118,25 @@ export function registerProfileIpc(deps: RegisterProfileIpcDeps): void {
     return discoverBrowserImportsInBackground()
   })
 
-  ipcMain.handle(PROFILE_IMPORT_BROWSER_CHANNEL, async (_event, input: ImportBrowserProfileInput): Promise<BrowserShellProfileRecord> => {
-    const result = await runBrowserImport({ profiles: [input] })
+  ipcMain.handle(PROFILE_IMPORT_BROWSER_CHANNEL, async (event, input: ImportBrowserProfileInput): Promise<BrowserShellProfileRecord> => {
+    owningWindow(event.sender)
+    const result = await runBrowserImportForDocument(event, { profiles: [input] })
     deps.onProfilesChanged?.()
     const profile = result.profiles[0]?.profile
     if (!profile) throw new Error(`Browser import needs attention. Import reference: ${result.operationId ?? 'unavailable'}. ${result.warnings.join(' ')}`)
     return profile
   })
 
-  ipcMain.handle(PROFILE_IMPORT_BROWSER_RUN_CHANNEL, async (_event, input: BrowserImportRunInput): Promise<BrowserImportRunResult> => {
-    const result = await runBrowserImport(input)
+  ipcMain.handle(PROFILE_IMPORT_BROWSER_RUN_CHANNEL, async (event, input: BrowserImportRunInput): Promise<BrowserImportRunResult> => {
+    owningWindow(event.sender)
+    const result = await runBrowserImportForDocument(event, input)
     deps.onProfilesChanged?.()
     return result
   })
 
-  ipcMain.handle(PROFILE_IMPORT_CHANNEL, async (_event, input: ImportChromeProfileInput): Promise<BrowserShellProfileRecord> => {
-    const result = await runBrowserImport({ profiles: [{ sourceBrowser: 'chrome', sourceProfilePath: input.chromeProfilePath,
+  ipcMain.handle(PROFILE_IMPORT_CHANNEL, async (event, input: ImportChromeProfileInput): Promise<BrowserShellProfileRecord> => {
+    owningWindow(event.sender)
+    const result = await runBrowserImportForDocument(event, { profiles: [{ sourceBrowser: 'chrome', sourceProfilePath: input.chromeProfilePath,
       name: input.name, avatar: input.avatar, importOptions: input.importOptions,
     }] })
     deps.onProfilesChanged?.()

@@ -64,7 +64,7 @@ import { CODEX_BRIDGE_DEFAULT_RUNTIME_MODEL_ID } from '@shared/codex/codex-bridg
 import { CLAUDE_CODE_DEFAULT_RUNTIME_MODEL_ID } from '@shared/claude-code/claude-code-runtime'
 import { CURSOR_AGENT_DEFAULT_RUNTIME_MODEL_ID } from '@shared/cursor/cursor-agent-runtime'
 
-import { lookupMovedLocalCwdForChat, resolveCwdForChat } from '@main/lib/chat/chat-cwd'
+import { resolveRuntimeCwd } from './chat-turn-cwd'
 import {
   getProjectSettingsEnvironment,
   getProjectSettingsSnapshot,
@@ -88,7 +88,7 @@ import {
 } from '@main/features/browser-harness/rpc/browser-harness-control-lease'
 import { agentTabsController } from '@main/features/browser-harness/agent-tabs/agent-tabs-controller'
 import { resolveBrowserControlDetachOutcome } from '@main/lib/chat/browser-control-detach-policy'
-import { browserHarnessRpcServer } from '@main/features/browser-harness/rpc/browser-harness-rpc-server.ts'
+import { ensureBrowserHarnessRpcStarted } from '@main/features/browser-harness/rpc/browser-harness-runtime'
 import { radiusAutomationEnvironment } from '@main/features/automation/automation-server.ts'
 import { decodeTabId, encodeTabId, encodeWindowId } from '@sandbox-technologies/radius-cli/protocol'
 import {
@@ -175,7 +175,7 @@ import {
   persistChatTurnCompletedHistory,
   persistChatTurnStartedHistory,
 } from './chat-turn-history-sync'
-import { claudeCodeSessionManager } from '../claude-code/session-manager'
+import { claudeSessionRuntime } from '../claude-code/session-runtime'
 import {
   CHAT_TURN_VIEWPORT_PROJECTION_SCHEMA_VERSION,
   ChatTurnViewportProjector,
@@ -478,20 +478,6 @@ function trackPendingPermissionEvent(active: ActiveTurn, event: CanonicalRadiusA
   }
 }
 
-function resolveRuntimeCwd(request: Pick<BrowserShellChatTurnStartRequest, 'context' | 'sessionId' | 'chatTitle'>): string {
-  const movedLocalCwd = lookupMovedLocalCwdForChat(request.sessionId)
-    ?? (request.context.identity.conversationId
-      ? lookupMovedLocalCwdForChat(request.context.identity.conversationId)
-      : null)
-  if (movedLocalCwd) return movedLocalCwd
-  const identity = request.context.identity
-  const projectPath = identity.projectPath?.trim()
-  if (projectPath) return projectPath
-  const cwdPath = identity.cwdPath?.trim()
-  if (cwdPath) return cwdPath
-  return resolveCwdForChat(request.sessionId, request.chatTitle)
-}
-
 function turnStatusFromEnd(payload: BrowserShellChatEndPayload): Exclude<ChatTurnStatus, 'running'> {
   if (payload.ok) return 'completed'
   if (payload.reason === 'aborted') return 'cancelled'
@@ -702,11 +688,11 @@ export class ChatTurnService {
     if (source === 'claude-code') {
       // A newer host request supersedes an in-flight retry even before its
       // runtime is attached (for example, while the surface is subscribing).
-      claudeCodeSessionManager.recordConversationActivity(request.conversationId)
+      claudeSessionRuntime.recordConversationActivity(request.conversationId)
     }
     if (source === 'claude-code' && request.request.restartPolicy === 'replace-active') {
       try {
-        await claudeCodeSessionManager.prepareRefusalRetry(request)
+        await claudeSessionRuntime.run(value => value.prepareRefusalRetry(request))
       } catch (error) {
         return { ok: false, requestId: request.requestId, error: error instanceof Error ? error.message : String(error) }
       }
@@ -1883,7 +1869,7 @@ export class ChatTurnService {
     mark('secrets-resolved')
     // External-process harnesses (codex, cursor) execute browser tools over the RPC
     // server; the in-process browser-harness service is unreachable from the worker.
-    const browserHarnessRpc = await browserHarnessRpcServer.ensureStarted()
+    const browserHarnessRpc = await ensureBrowserHarnessRpcStarted()
     mark('rpc-started')
     let radiusProductSkills: RadiusProductSkillRuntimeContext | undefined
     if (extension.rawAdapter === 'codex' || extension.rawAdapter === 'claude-code') {

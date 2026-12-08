@@ -1,427 +1,177 @@
-import { BrowserWindow, ipcMain, session, type Session } from 'electron'
+import { BrowserWindow, ipcMain, session, type IpcMainInvokeEvent } from 'electron'
 import { getProfileRegistry } from '@main/features/profiles/registry/profile-registry'
+import { NATIVE_BROWSER_RECENTLY_CLOSED_GET_CHANNEL } from '@shared/native-browser/contracts'
 import {
-  RECENTLY_CLOSED_TABS_CLEAR_CHANNEL,
-  RECENTLY_CLOSED_ENTRIES_REMOVE_CHANNEL,
-  RECENTLY_CLOSED_TAB_GROUPS_RECORD_CHANNEL,
-  RECENTLY_CLOSED_TABS_LIST_CHANNEL,
-  RECENTLY_CLOSED_TABS_RECORD_CHANNEL,
-  RECENTLY_CLOSED_WINDOWS_RESTORE_CHANNEL,
-  normalizeBrowserShellRecentlyClosedTabGroupEntry,
-  normalizeBrowserShellRecentlyClosedTabEntry,
-  normalizeBrowserShellRecentlyClosedTabsSnapshot,
+  RECENTLY_CLOSED_TABS_CLEAR_CHANNEL, RECENTLY_CLOSED_ENTRIES_REMOVE_CHANNEL,
+  RECENTLY_CLOSED_TAB_GROUPS_RECORD_CHANNEL, RECENTLY_CLOSED_TABS_LIST_CHANNEL,
+  RECENTLY_CLOSED_TABS_RECORD_CHANNEL, RECENTLY_CLOSED_WINDOWS_RESTORE_CHANNEL,
+  normalizeBrowserShellRecentlyClosedTabGroupEntry, normalizeBrowserShellRecentlyClosedTabEntry,
   normalizeBrowserShellRecentlyClosedWindowEntry,
-  type BrowserShellRecentlyClosedEntryRemoveRequest,
-  type BrowserShellRecentlyClosedEntryType,
-  type BrowserShellRecentlyClosedTabGroupEntry,
-  type BrowserShellRecentlyClosedTabGroupRecordRequest,
-  type BrowserShellRecentlyClosedTabEntry,
-  type BrowserShellRecentlyClosedTabRecordRequest,
-  type BrowserShellRecentlyClosedTabsListRequest,
-  type BrowserShellRecentlyClosedTabsSnapshot,
-  type BrowserShellRecentlyClosedWindowEntry,
-  type BrowserShellRecentlyClosedWindowRecordRequest,
-  type BrowserShellRecentlyClosedWindowRestoreRequest,
+  type BrowserShellRecentlyClosedEntryRemoveRequest, type BrowserShellRecentlyClosedEntryType,
+  type BrowserShellRecentlyClosedTabGroupRecordRequest, type BrowserShellRecentlyClosedTabRecordRequest,
+  type BrowserShellRecentlyClosedTabsListRequest, type BrowserShellRecentlyClosedTabsSnapshot,
+  type BrowserShellRecentlyClosedWindowRecordRequest, type BrowserShellRecentlyClosedWindowRestoreRequest,
   type BrowserShellRecentlyClosedWindowRestoreResponse,
 } from '@shared/tabs/recently-closed'
+import { undoLedgerStorage } from './recently-closed-storage-runtime'
+import { presentUndoGroup, presentUndoTab } from './recently-closed-storage-presentation'
+export { closeUndoLedgerStorage } from './recently-closed-storage-runtime'
 
 type ResolveProfileId = (windowId: number) => string | null
-type RestoreClosedWindow = (
-  profileId: string | null,
-  entry: BrowserShellRecentlyClosedWindowEntry
-) => { windowId: number } | null
 type RegisterRecentlyClosedTabHandlersOptions = {
   onChanged?: (profileId: string | null) => void
-  restoreWindow?: RestoreClosedWindow
+  restoreWindow?: (window: BrowserWindow, entryId: string) => Promise<BrowserShellRecentlyClosedWindowRestoreResponse>
   shouldPersistProfile?: (profileId: string | null) => boolean
+  captureAuthorization?: (window: BrowserWindow) => () => boolean
 }
-type BrowserProfileSession = Session & {
-  getBrowserRecentlyClosedEntries?: (
-    request?: BrowserShellRecentlyClosedTabsListRequest,
-  ) => BrowserShellRecentlyClosedTabsSnapshot
-  setBrowserRecentlyClosedEntries?: (
-    snapshot: BrowserShellRecentlyClosedTabsSnapshot,
-  ) => void
-  recordBrowserRecentlyClosedTab?: (
-    entry: BrowserShellRecentlyClosedTabEntry,
-  ) => BrowserShellRecentlyClosedTabsSnapshot
-  recordBrowserRecentlyClosedTabGroup?: (
-    entry: BrowserShellRecentlyClosedTabGroupEntry,
-  ) => BrowserShellRecentlyClosedTabsSnapshot
-  recordBrowserRecentlyClosedWindow?: (
-    entry: BrowserShellRecentlyClosedWindowEntry,
-  ) => BrowserShellRecentlyClosedTabsSnapshot
-  removeBrowserRecentlyClosedEntry?: (
-    entryId: string,
-    options?: { type?: 'tab' | 'tabGroup' | 'window' },
-  ) => BrowserShellRecentlyClosedTabsSnapshot
-  clearBrowserRecentlyClosedEntries?: () => void
-}
+const emptySnapshot = (): BrowserShellRecentlyClosedTabsSnapshot => ({ version: 1, tabs: [], tabGroups: [], windows: [] })
 
-const MAX_RECENTLY_CLOSED_TABS = 100
-const MAX_RECENTLY_CLOSED_TAB_GROUPS = 50
-const MAX_RECENTLY_CLOSED_WINDOWS = 50
-
-function profileSessionFor(profileId: string | null): BrowserProfileSession | null {
+/** Resolve once on main. A queued operation must never follow a new default
+ * profile or renderer-supplied path while the storage worker is busy. */
+function storagePathFor(profileId: string | null): string {
   const registry = getProfileRegistry()
-  const resolvedProfileId =
-    profileId && profileId.trim() ? profileId : registry.getDefaultProfileId()
-  const profile = resolvedProfileId ? registry.getProfile(resolvedProfileId) : null
-  return profile ? session.fromPartition(profile.partition) as BrowserProfileSession : null
+  const id = profileId || registry.getDefaultProfileId()
+  const profile = id ? registry.getProfile(id) : null
+  if (!profile || profile.offTheRecord) throw Error('Persistent undo profile is unavailable')
+  const native = session.fromPartition(profile.partition)
+  if (!native.isPersistent() || !native.storagePath) throw Error('Undo requires a persistent content Session')
+  return native.storagePath
 }
 
-function emptySnapshot(): BrowserShellRecentlyClosedTabsSnapshot {
+/** Native capture/restore still own browser state. Only the application ledger's
+ * disk I/O and complete-file JSON work live on the lazy, single-writer worker. */
+export function nativeRecentlyClosedStore(profileId: string): import('./native-recently-closed-service').NativeUndoStore {
+  if (!profileId) throw Error('Native undo profile is unavailable')
+  const path = storagePathFor(profileId)
   return {
-    version: 1,
-    tabs: [],
-    tabGroups: [],
-    windows: [],
+    lookup: target => undoLedgerStorage.lookup(path, target),
+    record: entry => undoLedgerStorage.record(path, [{ type: 'tab', entry }]),
+    recordBatch: entries => undoLedgerStorage.record(path, entries.map(entry => ({ type: 'tab', entry }))),
+    recordGroup: entry => undoLedgerStorage.record(path, [{ type: 'tabGroup', entry }]),
+    remove: async target => { await undoLedgerStorage.remove(path, target) },
   }
 }
 
-function readSnapshot(
-  profileId: string | null,
-  request: BrowserShellRecentlyClosedTabsListRequest = {},
-): BrowserShellRecentlyClosedTabsSnapshot {
-  const profileSession = profileSessionFor(profileId)
-  if (!profileSession?.getBrowserRecentlyClosedEntries) {
-    console.error('[browser-shell] native recently closed read API is unavailable')
-    return emptySnapshot()
-  }
-  try {
-    return normalizeBrowserShellRecentlyClosedTabsSnapshot(
-      profileSession.getBrowserRecentlyClosedEntries(request),
-      request,
-    ) ?? emptySnapshot()
-  } catch (error) {
-    console.warn('[browser-shell] failed to load recently closed tabs through session API', error)
-    return emptySnapshot()
-  }
+function createId(type: string, closedAt: number): string {
+  return `closed-${type}-${closedAt.toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 }
 
-function writeSnapshot(
-  profileId: string | null,
-  snapshot: BrowserShellRecentlyClosedTabsSnapshot,
-): BrowserShellRecentlyClosedTabsSnapshot | null {
-  const normalized = normalizeBrowserShellRecentlyClosedTabsSnapshot(snapshot, {
-    maxTabs: MAX_RECENTLY_CLOSED_TABS,
-    maxEntries: MAX_RECENTLY_CLOSED_TAB_GROUPS,
-    maxWindows: MAX_RECENTLY_CLOSED_WINDOWS,
-  }) ?? emptySnapshot()
-  const profileSession = profileSessionFor(profileId)
-  if (!profileSession?.setBrowserRecentlyClosedEntries) {
-    console.error('[browser-shell] native recently closed write API is unavailable')
-    return null
-  }
-  try {
-    profileSession.setBrowserRecentlyClosedEntries(normalized)
-    return normalized
-  } catch (error) {
-    console.warn('[browser-shell] failed to save recently closed tabs through session API', error)
-    return null
-  }
-}
-
-function createRecentlyClosedTabId(closedAt: number): string {
-  return `closed-tab-${closedAt.toString(36)}-${Math.random().toString(36).slice(2, 10)}`
-}
-
-function createRecentlyClosedWindowId(closedAt: number): string {
-  return `closed-window-${closedAt.toString(36)}-${Math.random().toString(36).slice(2, 10)}`
-}
-
-function createRecentlyClosedTabGroupId(closedAt: number): string {
-  return `closed-tab-group-${closedAt.toString(36)}-${Math.random().toString(36).slice(2, 10)}`
-}
-
-export function recordRecentlyClosedTab(
-  profileId: string | null,
-  request: BrowserShellRecentlyClosedTabRecordRequest,
-): BrowserShellRecentlyClosedTabEntry | null {
+export async function recordRecentlyClosedTab(profileId: string | null, request: BrowserShellRecentlyClosedTabRecordRequest) {
   const closedAt = Date.now()
   const entry = normalizeBrowserShellRecentlyClosedTabEntry({
-    ...request,
-    id: request.id || createRecentlyClosedTabId(closedAt),
-    closedAt: request.closedAt ?? closedAt,
+    ...request, id: request.id || createId('tab', closedAt), closedAt: request.closedAt ?? closedAt,
   })
   if (!entry) return null
-
-  const current = readSnapshot(profileId)
-  const profileSession = profileSessionFor(profileId)
-  if (profileSession?.recordBrowserRecentlyClosedTab) {
-    try {
-      profileSession.recordBrowserRecentlyClosedTab(entry)
-      return entry
-    } catch (error) {
-      console.warn('[browser-shell] failed to record recently closed tab through session API', error)
-    }
-  }
-  const written = writeSnapshot(profileId, {
-    version: 1,
-    tabs: [
-      entry,
-      ...current.tabs.filter((candidate) => candidate.id !== entry.id),
-    ],
-    tabGroups: current.tabGroups,
-    windows: current.windows,
-  })
-  return written ? entry : null
+  // Dispatch before the first await, including window-close/quit callbacks.
+  await undoLedgerStorage.record(storagePathFor(profileId), [{ type: 'tab', entry }])
+  return presentUndoTab(entry)
 }
 
-export function recordRecentlyClosedTabGroup(
-  profileId: string | null,
-  request: BrowserShellRecentlyClosedTabGroupRecordRequest,
-): BrowserShellRecentlyClosedTabGroupEntry | null {
-  const closedAt = Date.now()
-  const tabEntries = request.tabs
-    .map((tab, index) => normalizeBrowserShellRecentlyClosedTabEntry({
-      ...tab,
-      id: tab.id || `${createRecentlyClosedTabGroupId(closedAt)}-tab-${index}`,
-      closedAt: tab.closedAt ?? closedAt,
-      groupId: tab.groupId ?? request.groupId,
-    }))
-    .filter((entry): entry is BrowserShellRecentlyClosedTabEntry => Boolean(entry))
+export async function recordRecentlyClosedTabGroup(profileId: string | null, request: BrowserShellRecentlyClosedTabGroupRecordRequest) {
+  const closedAt = Date.now(), id = request.id || createId('tab-group', closedAt)
   const entry = normalizeBrowserShellRecentlyClosedTabGroupEntry({
-    ...request,
-    id: request.id || createRecentlyClosedTabGroupId(closedAt),
-    closedAt: request.closedAt ?? closedAt,
-    tabs: tabEntries,
+    ...request, id, closedAt: request.closedAt ?? closedAt,
+    tabs: request.tabs.map((tab, index) => ({
+      ...tab, id: tab.id || `${id}-tab-${index}`, closedAt: tab.closedAt ?? closedAt,
+      groupId: tab.groupId ?? request.groupId,
+    })),
   })
   if (!entry) return null
-
-  const current = readSnapshot(profileId)
-  const profileSession = profileSessionFor(profileId)
-  if (profileSession?.recordBrowserRecentlyClosedTabGroup) {
-    try {
-      profileSession.recordBrowserRecentlyClosedTabGroup(entry)
-      return entry
-    } catch (error) {
-      console.warn('[browser-shell] failed to record recently closed tab group through session API', error)
-    }
-  }
-  const written = writeSnapshot(profileId, {
-    version: 1,
-    tabs: current.tabs,
-    tabGroups: [
-      entry,
-      ...current.tabGroups.filter((candidate) => candidate.id !== entry.id),
-    ],
-    windows: current.windows,
-  })
-  return written ? entry : null
+  await undoLedgerStorage.record(storagePathFor(profileId), [{ type: 'tabGroup', entry }])
+  return presentUndoGroup(entry)
 }
 
-export function recordRecentlyClosedWindow(
-  profileId: string | null,
-  request: BrowserShellRecentlyClosedWindowRecordRequest,
-): BrowserShellRecentlyClosedWindowEntry | null {
+export async function recordRecentlyClosedWindow(profileId: string | null, request: BrowserShellRecentlyClosedWindowRecordRequest) {
   const closedAt = Date.now()
   const entry = normalizeBrowserShellRecentlyClosedWindowEntry({
-    ...request,
-    id: request.id || createRecentlyClosedWindowId(closedAt),
-    closedAt: request.closedAt ?? closedAt,
+    ...request, id: request.id || createId('window', closedAt), closedAt: request.closedAt ?? closedAt,
   })
   if (!entry) return null
+  await undoLedgerStorage.record(storagePathFor(profileId), [{ type: 'window', entry }])
+  return entry
+}
 
-  const current = readSnapshot(profileId)
-  const profileSession = profileSessionFor(profileId)
-  if (profileSession?.recordBrowserRecentlyClosedWindow) {
-    try {
-      profileSession.recordBrowserRecentlyClosedWindow(entry)
-      return entry
-    } catch (error) {
-      console.warn('[browser-shell] failed to record recently closed window through session API', error)
-    }
+export function listRecentlyClosedTabs(profileId: string | null, request: BrowserShellRecentlyClosedTabsListRequest = {}) {
+  return undoLedgerStorage.list(storagePathFor(profileId), request)
+}
+export function removeRecentlyClosedEntry(profileId: string | null, id: string, type?: BrowserShellRecentlyClosedEntryType) {
+  return undoLedgerStorage.remove(storagePathFor(profileId), { id, ...(type ? { type } : {}) })
+}
+export function clearRecentlyClosedTabs(profileId: string | null) {
+  return undoLedgerStorage.clear(storagePathFor(profileId))
+}
+
+export function registerRecentlyClosedTabHandlers(resolveProfileId: ResolveProfileId, options: RegisterRecentlyClosedTabHandlersOptions = {}): void {
+  const eligible = (profileId: string | null) => {
+    const profile = profileId ? getProfileRegistry().getProfile(profileId) : null
+    return Boolean(profile && !profile.offTheRecord && (options.shouldPersistProfile?.(profileId) ?? true))
   }
-  const written = writeSnapshot(profileId, {
-    version: 1,
-    tabs: current.tabs,
-    tabGroups: current.tabGroups,
-    windows: [
-      entry,
-      ...current.windows.filter((candidate) => candidate.id !== entry.id),
-    ],
-  })
-  return written ? entry : null
-}
-
-export function listRecentlyClosedTabs(
-  profileId: string | null,
-  request: BrowserShellRecentlyClosedTabsListRequest = {},
-): BrowserShellRecentlyClosedTabsSnapshot {
-  const options = typeof request.maxEntries === 'number'
-    ? { maxTabs: request.maxEntries }
-    : {}
-  return normalizeBrowserShellRecentlyClosedTabsSnapshot(readSnapshot(profileId, request), options) ?? emptySnapshot()
-}
-
-export function readRecentlyClosedWindow(
-  profileId: string | null,
-  entryId: string,
-): BrowserShellRecentlyClosedWindowEntry | null {
-  if (!entryId.trim()) return null
-  return readSnapshot(profileId).windows.find((entry) => entry.id === entryId) ?? null
-}
-
-function recentlyClosedEntryExists(
-  snapshot: BrowserShellRecentlyClosedTabsSnapshot,
-  entryId: string,
-  type?: BrowserShellRecentlyClosedEntryType,
-): boolean {
-  if (type === 'tab') return snapshot.tabs.some((entry) => entry.id === entryId)
-  if (type === 'tabGroup') return snapshot.tabGroups.some((entry) => entry.id === entryId)
-  if (type === 'window') return snapshot.windows.some((entry) => entry.id === entryId)
-  return snapshot.tabs.some((entry) => entry.id === entryId) ||
-    snapshot.tabGroups.some((entry) => entry.id === entryId) ||
-    snapshot.windows.some((entry) => entry.id === entryId)
-}
-
-function removeRecentlyClosedEntryFromSnapshot(
-  snapshot: BrowserShellRecentlyClosedTabsSnapshot,
-  entryId: string,
-  type?: BrowserShellRecentlyClosedEntryType,
-): BrowserShellRecentlyClosedTabsSnapshot {
-  return {
-    version: 1,
-    tabs: type && type !== 'tab'
-      ? snapshot.tabs
-      : snapshot.tabs.filter((entry) => entry.id !== entryId),
-    tabGroups: type && type !== 'tabGroup'
-      ? snapshot.tabGroups
-      : snapshot.tabGroups.filter((entry) => entry.id !== entryId),
-    windows: type && type !== 'window'
-      ? snapshot.windows
-      : snapshot.windows.filter((entry) => entry.id !== entryId),
-  }
-}
-
-export function removeRecentlyClosedEntry(
-  profileId: string | null,
-  entryId: string,
-  type?: BrowserShellRecentlyClosedEntryType,
-): BrowserShellRecentlyClosedTabsSnapshot {
-  if (!entryId.trim()) return readSnapshot(profileId)
-  const current = readSnapshot(profileId)
-  if (!recentlyClosedEntryExists(current, entryId, type)) return current
-
-  const profileSession = profileSessionFor(profileId)
-  if (profileSession?.removeBrowserRecentlyClosedEntry) {
-    try {
-      const snapshot = profileSession.removeBrowserRecentlyClosedEntry(entryId, type ? { type } : undefined)
-      return normalizeBrowserShellRecentlyClosedTabsSnapshot(snapshot, {
-        maxTabs: MAX_RECENTLY_CLOSED_TABS,
-        maxEntries: MAX_RECENTLY_CLOSED_TAB_GROUPS,
-        maxWindows: MAX_RECENTLY_CLOSED_WINDOWS,
-      }) ?? emptySnapshot()
-    } catch (error) {
-      console.warn('[browser-shell] failed to remove recently closed entry through session API', error)
-    }
-  }
-  return writeSnapshot(profileId, removeRecentlyClosedEntryFromSnapshot(current, entryId, type)) ?? current
-}
-
-export function removeRecentlyClosedWindow(
-  profileId: string | null,
-  entryId: string,
-): BrowserShellRecentlyClosedWindowEntry | null {
-  if (!entryId.trim()) return null
-  const current = readSnapshot(profileId)
-  const removed = current.windows.find((entry) => entry.id === entryId) ?? null
-  if (!removed) return null
-  removeRecentlyClosedEntry(profileId, entryId, 'window')
-  return removed
-}
-
-export function clearRecentlyClosedTabs(profileId: string | null): BrowserShellRecentlyClosedTabsSnapshot {
-  const profileSession = profileSessionFor(profileId)
-  if (profileSession?.clearBrowserRecentlyClosedEntries) {
-    try {
-      profileSession.clearBrowserRecentlyClosedEntries()
-      return emptySnapshot()
-    } catch (error) {
-      console.warn('[browser-shell] failed to clear recently closed tabs through session API', error)
-    }
-  }
-  return writeSnapshot(profileId, emptySnapshot()) ?? readSnapshot(profileId)
-}
-
-export function registerRecentlyClosedTabHandlers(
-  resolveProfileId: ResolveProfileId,
-  options: RegisterRecentlyClosedTabHandlersOptions = {},
-): void {
-  const shouldPersistProfile = options.shouldPersistProfile ?? (() => true)
-  ipcMain.handle(RECENTLY_CLOSED_TABS_RECORD_CHANNEL, (event, request: unknown) => {
+  const scope = (event: IpcMainInvokeEvent) => {
     const window = BrowserWindow.fromWebContents(event.sender)
-    const profileId = window ? resolveProfileId(window.id) : null
-    if (!shouldPersistProfile(profileId)) return null
-    const entry = recordRecentlyClosedTab(profileId, request as BrowserShellRecentlyClosedTabRecordRequest)
-    if (entry) options.onChanged?.(profileId)
+    if (!window || window.isDestroyed() || event.senderFrame !== event.sender.mainFrame) throw Error('Undo requires its owning window document')
+    const profileId = resolveProfileId(window.id), frame = event.senderFrame
+    if (!eligible(profileId)) return null
+    const authorized = options.captureAuthorization?.(window) ?? (() => false)
+    if (!authorized()) throw Error('Undo window is not authorized')
+    const path = storagePathFor(profileId)
+    return { window, profileId, check: () => {
+      if (!authorized() || window.isDestroyed() || event.sender.isDestroyed() || frame !== event.sender.mainFrame
+        || resolveProfileId(window.id) !== profileId || !eligible(profileId) || storagePathFor(profileId) !== path) {
+        throw Error('Undo window or profile changed during storage operation')
+      }
+    } }
+  }
+  ipcMain.handle(RECENTLY_CLOSED_TABS_RECORD_CHANNEL, async (event, request: unknown) => {
+    const owner = scope(event)
+    if (!owner) return null
+    const entry = await recordRecentlyClosedTab(owner.profileId, request as BrowserShellRecentlyClosedTabRecordRequest)
+    owner.check()
+    if (entry) options.onChanged?.(owner.profileId)
     return entry
   })
-  ipcMain.handle(RECENTLY_CLOSED_TAB_GROUPS_RECORD_CHANNEL, (event, request: unknown) => {
-    const window = BrowserWindow.fromWebContents(event.sender)
-    const profileId = window ? resolveProfileId(window.id) : null
-    if (!shouldPersistProfile(profileId)) return null
-    const entry = recordRecentlyClosedTabGroup(profileId, request as BrowserShellRecentlyClosedTabGroupRecordRequest)
-    if (entry) options.onChanged?.(profileId)
+  ipcMain.handle(RECENTLY_CLOSED_TAB_GROUPS_RECORD_CHANNEL, async (event, request: unknown) => {
+    const owner = scope(event)
+    if (!owner) return null
+    const entry = await recordRecentlyClosedTabGroup(owner.profileId, request as BrowserShellRecentlyClosedTabGroupRecordRequest)
+    owner.check()
+    if (entry) options.onChanged?.(owner.profileId)
     return entry
   })
-  ipcMain.handle(RECENTLY_CLOSED_TABS_LIST_CHANNEL, (event, request: unknown) => {
-    const window = BrowserWindow.fromWebContents(event.sender)
-    const profileId = window ? resolveProfileId(window.id) : null
-    if (!shouldPersistProfile(profileId)) return emptySnapshot()
-    return listRecentlyClosedTabs(profileId, request as BrowserShellRecentlyClosedTabsListRequest)
-  })
-  ipcMain.handle(RECENTLY_CLOSED_TABS_CLEAR_CHANNEL, (event) => {
-    const window = BrowserWindow.fromWebContents(event.sender)
-    const profileId = window ? resolveProfileId(window.id) : null
-    if (!shouldPersistProfile(profileId)) return emptySnapshot()
-    const snapshot = clearRecentlyClosedTabs(profileId)
-    options.onChanged?.(profileId)
+  const list = async (event: IpcMainInvokeEvent, request: unknown) => {
+    const owner = scope(event)
+    if (!owner) return emptySnapshot()
+    const snapshot = await listRecentlyClosedTabs(owner.profileId, request as BrowserShellRecentlyClosedTabsListRequest)
+    owner.check()
+    return snapshot
+  }
+  ipcMain.handle(RECENTLY_CLOSED_TABS_LIST_CHANNEL, list)
+  ipcMain.handle(NATIVE_BROWSER_RECENTLY_CLOSED_GET_CHANNEL, list)
+  ipcMain.handle(RECENTLY_CLOSED_TABS_CLEAR_CHANNEL, async event => {
+    const owner = scope(event)
+    if (!owner) return emptySnapshot()
+    const snapshot = await clearRecentlyClosedTabs(owner.profileId)
+    owner.check()
+    options.onChanged?.(owner.profileId)
     return snapshot
   })
-  ipcMain.handle(RECENTLY_CLOSED_ENTRIES_REMOVE_CHANNEL, (event, request: unknown) => {
-    const window = BrowserWindow.fromWebContents(event.sender)
-    const profileId = window ? resolveProfileId(window.id) : null
-    if (!shouldPersistProfile(profileId)) return emptySnapshot()
-    const entryId = typeof (request as BrowserShellRecentlyClosedEntryRemoveRequest | null)?.id === 'string'
-      ? (request as BrowserShellRecentlyClosedEntryRemoveRequest).id
-      : ''
-    const type = (request as BrowserShellRecentlyClosedEntryRemoveRequest | null)?.type
-    const snapshot = removeRecentlyClosedEntry(
-      profileId,
-      entryId,
-      type === 'tab' || type === 'tabGroup' || type === 'window' ? type : undefined,
-    )
-    options.onChanged?.(profileId)
+  ipcMain.handle(RECENTLY_CLOSED_ENTRIES_REMOVE_CHANNEL, async (event, request: unknown) => {
+    const owner = scope(event)
+    if (!owner) return emptySnapshot()
+    const { id, type } = (request ?? {}) as BrowserShellRecentlyClosedEntryRemoveRequest
+    const snapshot = await removeRecentlyClosedEntry(owner.profileId, id, type)
+    owner.check()
+    options.onChanged?.(owner.profileId)
     return snapshot
   })
-  ipcMain.handle(RECENTLY_CLOSED_WINDOWS_RESTORE_CHANNEL, (event, request: unknown) => {
-    const window = BrowserWindow.fromWebContents(event.sender)
-    const profileId = window ? resolveProfileId(window.id) : null
-    if (!shouldPersistProfile(profileId)) {
-      return { restored: false } satisfies BrowserShellRecentlyClosedWindowRestoreResponse
-    }
-    const entryId = typeof (request as BrowserShellRecentlyClosedWindowRestoreRequest | null)?.id === 'string'
-      ? (request as BrowserShellRecentlyClosedWindowRestoreRequest).id
-      : ''
-    const entry = readRecentlyClosedWindow(profileId, entryId)
-    if (!entry || !options.restoreWindow) {
-      return { restored: false } satisfies BrowserShellRecentlyClosedWindowRestoreResponse
-    }
-    const result = options.restoreWindow(profileId, entry)
-    if (!result) {
-      return {
-        restored: false,
-        entryId: entry.id,
-      } satisfies BrowserShellRecentlyClosedWindowRestoreResponse
-    }
-    removeRecentlyClosedWindow(profileId, entry.id)
-    options.onChanged?.(profileId)
-    return {
-      restored: true,
-      entryId: entry.id,
-      windowId: result.windowId,
-    } satisfies BrowserShellRecentlyClosedWindowRestoreResponse
+  ipcMain.handle(RECENTLY_CLOSED_WINDOWS_RESTORE_CHANNEL, async (event, request: unknown) => {
+    const owner = scope(event)
+    const id = (request as BrowserShellRecentlyClosedWindowRestoreRequest | null)?.id
+    if (!owner || typeof id !== 'string' || !id.trim() || !options.restoreWindow) return { restored: false }
+    // Use the same main session capability as Cmd+Shift+T: one shared restore
+    // reservation, authorization fence and durable consumption, not a second
+    // read/create-window/remove orchestration in this legacy IPC adapter.
+    const result = await options.restoreWindow(owner.window, id)
+    owner.check()
+    return result
   })
 }

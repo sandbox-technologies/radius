@@ -1,89 +1,48 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import vm from 'node:vm'
-import ts from 'typescript'
-import {
-  getBrowserFocusIntent,
-  isCurrentBrowserFocusIntent,
-  requestBrowserFocus,
-} from '@renderer/features/navigation/lib/browser-focus-intent'
-import type { BrowserFocusIntent } from '@shared/tabs/browser-focus-intent'
+import { getBrowserFocusIntent, requestBrowserFocus } from '@renderer/features/navigation/lib/browser-focus-intent'
+import { RendererOmniboxSessionLifecycleService, type RendererOmniboxSessionOwner } from '@renderer/features/navigation/services/renderer-omnibox-session-lifecycle'
 
-const source = readFileSync(new URL('../../src/renderer/features/navigation/components/address-bar.tsx', import.meta.url), 'utf8')
-const start = source.indexOf('  const restorePageAfterNativeOmnibar = useCallback(')
-const end = source.indexOf('\n  const retargetOpenBlankNewtabOmnibar', start)
-assert.ok(start >= 0 && end > start)
-const callbackSource = ts.transpileModule(source.slice(start, end), {
-  compilerOptions: { target: ts.ScriptTarget.ES2022 },
-}).outputText
-
-function prepareRestoration() {
+// Exercise the extracted owner rather than evaluating a callback that no longer
+// exists in the React address bar. Main-prompt fencing has its own companion suite.
+function prepareRestoration(hideOverlay = async () => true) {
   let focusCalls = 0
   const tasks: Array<() => void> = []
-  const element = {
-    isConnected: true,
-    getBoundWebContentsId: () => 42,
-    focusGuest: () => { focusCalls += 1; return true },
-  }
-  const suspension = { element, webContentsId: 42 }
-  const suspendedContentViewRef = { current: suspension as typeof suspension | null }
-  const context = vm.createContext({
-    useCallback: (callback: unknown) => callback,
-    suspendedContentViewRef,
-    nativeOmnibarOpenRef: { current: false },
-    isCurrentBrowserFocusIntent,
-    requestBrowserFocus,
-    getContentViewElement: () => element,
-    window: { setTimeout: (callback: () => void) => tasks.push(callback) },
-    recordBenchmarkEvent() {},
-  })
-  vm.runInContext(callbackSource, context)
-  return {
-    suspension,
-    suspendedContentViewRef,
-    focusCalls: () => focusCalls,
-    restore(intent: BrowserFocusIntent | null) {
-      context.intent = intent
-      vm.runInContext('restorePageAfterNativeOmnibar(42, intent)', context)
-    },
-    flush() { for (const callback of tasks.splice(0)) callback() },
-  }
+  const element = { isConnected: true, getBoundWebContentsId: () => 42, blur() {}, focus() {},
+    focusGuest: () => { focusCalls++; return true } }
+  const owner = (): RendererOmniboxSessionOwner => ({ token: {}, tabId: 42, webContentsId: 42,
+    getContentViewElement: () => element, blurAddressInput() {}, notifyFocusChanged() {}, onCleanup() {} })
+  const service = new RendererOmniboxSessionLifecycleService({ hideOverlay, schedule: callback => tasks.push(callback),
+    reportError: (_message, error) => { throw error } })
+  return { service, owner, focusCalls: () => focusCalls, flush: () => { for (const callback of tasks.splice(0)) callback() } }
 }
 
 test('late omnibar hide completion preserves the replacement session suspension', async () => {
-  const runtime = prepareRestoration()
-  const oldIntent = requestBrowserFocus(42, 'address-bar')
-  let finishHide: () => void = () => {}
-  const hidden = new Promise<void>((resolve) => { finishHide = resolve })
-  const oldCompletion = hidden.then(() => runtime.restore(oldIntent))
-  const replacementIntent = requestBrowserFocus(42, 'address-bar')
-  const replacementSuspension = { ...runtime.suspension }
-  runtime.suspendedContentViewRef.current = replacementSuspension
-
-  finishHide()
-  await oldCompletion
-  assert.equal(runtime.suspendedContentViewRef.current, replacementSuspension)
-  assert.equal(getBrowserFocusIntent(), replacementIntent)
+  let finishHide!: (value: boolean) => void
+  const runtime = prepareRestoration(() => new Promise(resolve => { finishHide = resolve }))
+  runtime.service.begin(runtime.owner())
+  const pending = runtime.service.hide('dismiss')
+  const replacement = runtime.service.begin(runtime.owner()), intent = getBrowserFocusIntent()
+  finishHide(true); await pending; runtime.flush()
+  assert.equal(runtime.service.currentPromptId(), replacement.promptId)
+  assert.equal(getBrowserFocusIntent(), intent)
   assert.equal(runtime.focusCalls(), 0)
-
-  runtime.restore(replacementIntent)
-  runtime.flush()
-  assert.equal(runtime.suspendedContentViewRef.current, null)
+  runtime.service.finish(replacement.promptId); runtime.flush()
   assert.equal(runtime.focusCalls(), 1)
 })
 
-test('cleanup without an intent cannot consume another session suspension', () => {
-  const runtime = prepareRestoration()
-  runtime.restore(null)
+test('cleanup without the matching prompt cannot consume another session suspension', () => {
+  const runtime = prepareRestoration(), current = runtime.service.begin(runtime.owner())
+  assert.equal(runtime.service.finish('not-the-current-prompt'), false)
   runtime.flush()
-  assert.equal(runtime.suspendedContentViewRef.current, runtime.suspension)
+  assert.equal(runtime.service.currentPromptId(), current.promptId)
   assert.equal(runtime.focusCalls(), 0)
+  runtime.service.finish(current.promptId, false)
 })
 
 test('a newer search still cancels a scheduled guest restoration', () => {
-  const runtime = prepareRestoration()
-  runtime.restore(requestBrowserFocus(42, 'address-bar'))
+  const runtime = prepareRestoration(), current = runtime.service.begin(runtime.owner())
+  runtime.service.finish(current.promptId)
   const replacementIntent = requestBrowserFocus(42, 'address-bar')
   runtime.flush()
   assert.equal(getBrowserFocusIntent(), replacementIntent)

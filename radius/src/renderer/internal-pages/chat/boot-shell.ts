@@ -333,7 +333,7 @@ function startScreenMarkup(projectAttachment?: NewtabTabSnapshot['projectAttachm
   // enter animation on the boot-shell hydration path the same way.
   return (
     `<div class="internal-chat-start-screen internal-chat-start-screen--settled">`
-    + `<div class="internal-chat-start-greeting">${RADIUS_LOGO_MARK_SVG}<h1>${greeting}</h1></div>`
+    + `<div class="internal-chat-start-greeting">${projectLabel ? '' : RADIUS_LOGO_MARK_SVG}<h1>${greeting}</h1></div>`
     + `</div>`
   )
 }

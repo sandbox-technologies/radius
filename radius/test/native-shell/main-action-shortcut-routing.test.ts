@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import vm from 'node:vm'
+import test from 'node:test'
+import ts from 'typescript'
+import { MAIN_WINDOW_ACTION_IDS, windowSelectionForShortcut } from '../../src/shared/actions/window-command-ids'
+
+const source = ts.createSourceFile('main.ts', readFileSync(new URL('../../src/main/index.ts', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true)
+let resolver: ts.Expression | undefined
+function visit(node: ts.Node) {
+  if (ts.isCallExpression(node) && node.expression.getText(source) === 'registerBrowserShortcuts') {
+    const registration = node.arguments[0] as ts.ObjectLiteralExpression
+    resolver = (registration.properties.find(property => property.name?.getText(source) === 'resolveMainHandler') as ts.PropertyAssignment)?.initializer
+  }
+  ts.forEachChild(node, visit)
+}
+visit(source); assert(resolver)
+const executable = ts.transpileModule('(' + resolver.getText(source) + ')', { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+
+for (const managed of [true, false]) for (const terminal of [true, false]) {
+  test(`configured/native Action shortcuts: managed=${managed}, terminal=${terminal}`, async () => {
+    const owner = { id: 7 }, calls: unknown[] = []
+    let custom = true
+    const resolve = vm.runInNewContext(executable, { MAIN_WINDOW_ACTION_IDS, windowSelectionForShortcut,
+      getRadiusConfig: () => ({ read: () => ({ actions: { custom: custom ? [{ id: 'custom.docs' }] : [] } }) }),
+      focusedBrowserShellWindowForShortcut: (options: { targetWindow: unknown }) => options.targetWindow,
+      browserWindowRuntimes: new Map(managed ? [[7, { session: { synchronize: () => calls.push('sync'), getSnapshot: () => ({ model: { activeTabId: 11 } }) },
+        executeWhenReady: async (command: unknown) => calls.push(JSON.parse(JSON.stringify(command))) }]] : []),
+      isBrowserTabShortcutTerminalFocused: () => terminal,
+      dispatchBrowserShortcut: (id: string, options: { targetWindow: unknown }) => { assert.equal(options.targetWindow, owner); calls.push(['renderer', id]) },
+      console,
+    })
+    for (const id of ['custom.docs', 'tabs.split-right', 'chat.new']) {
+      calls.length = 0
+      resolve(id)({ targetWindow: owner, source: 'keyboard' })
+      await new Promise(resolve => setImmediate(resolve))
+      assert.deepEqual(calls, managed && !terminal ? ['sync', { type: 'capability', capability: 'omnibox', command: 'perform-action',
+        argument: { actionId: id, tabId: 11 } }] : [['renderer', id]])
+    }
+    for (const id of ['tabs.next', 'tabs.previous', 'tabs.select-1', 'tabs.select-9'] as const) {
+      calls.length = 0
+      resolve(id)({ targetWindow: owner, source: 'keyboard' })
+      await new Promise(resolve => setImmediate(resolve))
+      assert.deepEqual(calls, managed && !terminal
+        ? [{ type: 'select', target: windowSelectionForShortcut(id) }]
+        : [['renderer', id]], 'managed selection must not load the palette or wait for a renderer')
+    }
+    assert.equal(resolve('chat.attach-project'), undefined)
+    custom = false
+    assert.equal(resolve('custom.docs'), undefined, 'Removed custom bindings cannot keep a stale main handler')
+  })
+}

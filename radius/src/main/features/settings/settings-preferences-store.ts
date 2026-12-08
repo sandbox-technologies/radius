@@ -113,7 +113,7 @@ function parseBookmarkBarVisibilityPreference(value: unknown): BookmarkBarVisibi
 }
 
 function parseEnterDuringTurnPreference(value: unknown): ChatEnterDuringTurnPreference {
-  return value === 'steer' ? 'steer' : 'queue'
+  return value === 'queue' ? 'queue' : 'steer'
 }
 
 function parsePreferredEditor(value: unknown): PreferredEditor {
@@ -171,7 +171,7 @@ const DEFAULT_SETTINGS_PREFERENCES: NativeSettingsPreferences = {
   claudeCodeLendSignIn: false,
   staleResumeWarningDismissedProviders: [],
   hideReasoningEvents: true,
-  enterDuringTurn: 'queue',
+  enterDuringTurn: 'steer',
   disableExtensionNewtabOverrides: true,
   bookmarkBarVisibility: 'newtab',
   arrowKeysMoveElement: true,

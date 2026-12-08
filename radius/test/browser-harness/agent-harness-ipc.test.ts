@@ -24,7 +24,7 @@ test('agent harness IPC is gated and returns browser RPC config with a synthetic
   assert.match(contracts, /AGENT_HARNESS_CREATE_SESSION_CHANNEL/)
   assert.match(contracts, /AGENT_HARNESS_RELEASE_SESSION_CHANNEL/)
   assert.match(ipc, /process\.env\.INSPECTOR_AGENT_HARNESS === '1'/)
-  assert.match(ipc, /browserHarnessRpcServer\.ensureStarted\(\)/)
+  assert.match(ipc, /ensureBrowserHarnessRpcStarted\(\)/)
   assert.match(ipc, /createBrowserHarnessControlLease/)
   assert.match(ipc, /refreshBrowserHarnessControlLease/)
   assert.match(ipc, /SYNTHETIC_LEASE_REFRESH_MS/)

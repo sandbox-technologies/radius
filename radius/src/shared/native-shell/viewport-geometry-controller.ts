@@ -119,7 +119,7 @@ export function nativeBrowserShellMainRendererBoundsForState(
   state: NativeBrowserShellState,
   windowContentBounds: NativeBrowserShellRect,
 ): NativeBrowserShellRect {
-  const leadingInset = state.contentFullscreen || state.sidebarCollapsed
+  const leadingInset = state.contentFullscreen || state.sidebarCollapsed || state.pagePopup
     ? 0
     : Math.max(state.sidebarMinimumWidth, state.sidebarWidth)
   return normalizedRendererBounds(windowContentBounds, leadingInset)
@@ -287,7 +287,14 @@ export class NativeBrowserShellViewportGeometryController {
     }
 
     let desired: NativeBrowserShellViewportIdentity[]
-    if (fullscreenWebContentsId !== null) {
+    if (expectedVisibleIds.length === 0 && geometry.splitViewports.length === 0 && !geometry.viewportRect) {
+      // The Space form removes split views from AppKit's layout. Its hidden
+      // geometry legitimately has no pane rectangles. Keep native ownership
+      // and the last bounds, but hide every managed viewport. Requiring visible
+      // rectangles here deadlocks create: it waits for the source to be ready
+      // while the form only restores those rectangles after create completes.
+      desired = []
+    } else if (fullscreenWebContentsId !== null) {
       if (
         geometry.targetWebContentsId !== fullscreenWebContentsId
         || !geometry.enabled

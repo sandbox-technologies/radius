@@ -218,11 +218,25 @@ final class NativeBrowserClientTests: XCTestCase {
   func testMissingRuntimeExportFailsWithoutFallback() async throws {
     try await MainActor.run {
       let fake = FakeBrowser()
-      XCTAssertThrowsError(try NativeBrowserClient(nativeContentView: fake.nativeView)) {
+      XCTAssertThrowsError(try NativeBrowserClient(nativeContentView: fake.nativeView, getAPI: nil)) {
         XCTAssertEqual($0 as? NativeBrowserClientError, .missingCapability)
       }
       XCTAssertEqual(fake.opened, 0)
     }
+  }
+
+  @MainActor
+  func testPresentRuntimeExportRejectingTheABIDoesNotOpenOrFallback() throws {
+    let fake = FakeBrowser()
+    let rejectingAPI: ElectronNativeBrowserGetAPIFn = { version, size in
+      XCTAssertEqual(version, UInt32(ELECTRON_NATIVE_BROWSER_ABI_V1))
+      XCTAssertEqual(size, UInt32(NativeBrowserClient.minimumAPISize))
+      return nil
+    }
+    XCTAssertThrowsError(try NativeBrowserClient(nativeContentView: fake.nativeView, getAPI: rejectingAPI)) {
+      XCTAssertEqual($0 as? NativeBrowserClientError, .invalidABI)
+    }
+    XCTAssertEqual(fake.opened, 0)
   }
 
   func testRejectsIncompatibleProviderBeforeOpening() async throws {

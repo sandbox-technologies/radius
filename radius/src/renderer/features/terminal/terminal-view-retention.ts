@@ -99,7 +99,7 @@ export function writeToRetainedTerminalSession(
     return
   }
   void window.browserShell.terminal.write({ terminalId, data, ownerId: view.ownerId, response }).then((result) => {
-    if (!result.success && getRetainedTerminalView(view.retainKey) === view) view.terminal.writeln(`\r\n${result.error}`)
+    if (!result.success && isRetainedTerminalSession(view, terminalId)) view.terminal.writeln(`\r\n${result.error}`)
   }).catch((err) => {
     console.warn('[terminal] write failed', err)
   })
@@ -116,6 +116,11 @@ export function getRetainedTerminalView(retainKey: string): RetainedTerminalView
   return retainedViews.get(retainKey) ?? null
 }
 
+/** A retained emulator may outlive its PTY; replies must match both lifetimes. */
+export function isRetainedTerminalSession(view: RetainedTerminalView, terminalId: string): boolean {
+  return getRetainedTerminalView(view.retainKey) === view && view.snapshot?.id === terminalId
+}
+
 /**
  * Record the latest session snapshot on the view and notify the
  * currently mounted surface (if any). Detached views keep absorbing
@@ -130,7 +135,9 @@ export function applyRetainedViewSnapshot(
   // emulator to that authoritative grid; a smaller non-controlling host clips
   // it until focused, rather than interpreting cursor-addressed output at a
   // different width. lastSize still records this view's desired fitted size.
-  if (next && view.opened && (view.terminal.cols !== next.cols || view.terminal.rows !== next.rows)) {
+  // cols/rows describe the parsed grid, not a resize still queued behind output.
+  // Always enqueue the authoritative target; Terminal deduplicates at execution.
+  if (next && view.opened) {
     view.terminal.resize(next.cols, next.rows)
   }
   view.host.dataset.terminalColumns = String(view.terminal.cols)
@@ -163,6 +170,10 @@ export function acquireRetainedTerminalView(
   host.style.height = '100%'
   host.style.display = 'flex'
   host.style.flexDirection = 'column'
+  terminal.onResize(({ cols, rows }) => {
+    host.dataset.terminalColumns = String(cols)
+    host.dataset.terminalRows = String(rows)
+  })
   const screen = document.createElement('div')
   screen.className = 'terminal-screen'
   screen.style.cssText = 'position:relative;flex:1;min-height:0;overflow:hidden'

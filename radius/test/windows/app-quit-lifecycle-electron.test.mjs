@@ -9,7 +9,7 @@ import process from 'node:process'
 import console from 'node:console'
 import { setTimeout, clearTimeout } from 'node:timers'
 
-test('real Electron quit cancellation preserves services and recovers a retained profile', {
+for (const documentRace of [false, true]) test(`real Electron ${documentRace ? 'navigation-race' : 'user-veto'} quit cancellation preserves services and recovers a retained profile`, {
   skip: !process.env.RADIUS_ELECTRON_EXEC_PATH || !process.env.CODEX_VIRTUAL_DISPLAY_ID,
   timeout: 35000,
 }, async () => {
@@ -20,7 +20,7 @@ test('real Electron quit cancellation preserves services and recovers a retained
   await esbuild.build({ entryPoints: [join(import.meta.dirname, 'fixtures/app-quit-lifecycle-electron.ts')],
     outfile: join(dir, 'main.cjs'), bundle: true, platform: 'node', format: 'cjs',
     alias: { '@sentry/electron/main': sentryMain }, external: ['electron', sentryMain] })
-  const env = { ...process.env, RADIUS_QUIT_TEST_DIR: dir }
+  const env = { ...process.env, RADIUS_QUIT_TEST_DIR: dir, RADIUS_QUIT_DOCUMENT_RACE: documentRace ? '1' : '0' }
   delete env.ELECTRON_RUN_AS_NODE
   delete env.ELECTRON_EARLY_REGISTER_SCHEMES
   const child = spawn(env.RADIUS_ELECTRON_EXEC_PATH, [join(dir, 'main.cjs'), '--use-mock-keychain',
@@ -41,6 +41,8 @@ test('real Electron quit cancellation preserves services and recovers a retained
   assert.equal(code, 0, JSON.stringify(result))
   assert.equal(result.passed, true)
   assert.equal(result.cancelledWithServicesRunning, true)
+  assert.equal(result.documentRace, documentRace)
+  assert.equal(result.documentChangeCancelled, documentRace)
   assert.equal(result.survivingProfileVisible, true)
   assert.equal(result.cleanupCount, 1)
   assert(result.quitDiagnosticEvents > 0)

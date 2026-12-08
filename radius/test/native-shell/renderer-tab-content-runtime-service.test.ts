@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { startWindowSession } from '../../src/renderer/browser-runtime/window-session'
+import type { BrowserWindowCommand } from '@inspector/browser-runtime'
 import type { BrowserFocusIntent } from '../../src/shared/tabs/browser-focus-intent.ts'
 
 import {
@@ -648,6 +650,10 @@ test('runtime service routes native close commands through the close lifecycle s
   )
   const owner = {}
   const legacyCalls: string[] = []
+  const workspace = workspaceModel()
+  const groupWorkspace = { ...workspace.getLatest(), groups: [
+    { id: 'group-41', name: 'Group', tabIds: [41, 42], collapsed: false, createdAt: 0 },
+  ] }
   const source = new NativeBrowserShellTabsSource(sourceSnapshot({
     nativeRevision: 7,
     closeTabs: async () => {
@@ -670,7 +676,7 @@ test('runtime service routes native close commands through the close lifecycle s
     sourceSnapshot: source.getSnapshot(),
     splitLifecycle: splitLifecycle(),
     tabManager: tabManager(),
-    workspaceModel: workspaceModel(),
+    workspaceModel: workspaceModel({ getLatest: () => groupWorkspace }),
   })
 
   assert.equal(await source.getSnapshot().closeTabs([41, 42], {
@@ -678,9 +684,9 @@ test('runtime service routes native close commands through the close lifecycle s
   }), closeResult)
   assert.deepEqual(await source.getSnapshot().removeTab(41), { closed: true })
   await source.getSnapshot().closeOtherTabs(41)
-  await source.getSnapshot().closeTabsOutsideGroup([41, 42])
+  await source.getSnapshot().closeTabsOutsideGroup('group-41')
   await source.getSnapshot().closeTabsToRight(41)
-  await source.getSnapshot().closeTabsToRightOfGroup([41, 42])
+  await source.getSnapshot().closeTabsToRightOfGroup('group-41')
   source.getSnapshot().deleteTabGroup('group-41')
   await Promise.resolve()
 
@@ -1311,4 +1317,137 @@ test('runtime service derives project and tab-product adapters from the live sou
   assert.equal(service.release(owner), true)
   assert.equal(readProjectContext?.(), null)
   assert.equal(tabProductBinding?.setNativeTitleOverride(41, 'Ignored'), false)
+})
+
+test('managed content navigation and closes use main; released adapters cannot dispatch retained callbacks', async () => {
+  const commands: BrowserWindowCommand[] = []
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  let unload = () => {}
+  let forbidRead = false
+  let closeReceipt: unknown = { closed: false, reason: 'beforeunload-cancelled' }
+  let rejectMute = false
+  let rejectJoin = false
+  let rejectTitle = false
+  const batchReceipt = { closedTabIds: [42], blockedTabIds: [43], ids: [43], activeTabId: 43,
+    acceptedRevision: 8, acceptedLayoutRevision: 4,
+    results: { 42: { closed: true }, 43: { closed: false, reason: 'beforeunload-cancelled' } } }
+  const product = new RendererTabProductService()
+  const service = new RendererTabContentRuntimeService(new NativeBrowserShellTabsBridgeStore(),
+    new RendererProjectCommandService(), product, {
+      bind: () => () => {}, release: () => true,
+      requestCloseTab: () => { assert.fail('Managed close reached renderer lifecycle') },
+      closeTabs: () => { assert.fail('Managed batch close reached renderer lifecycle') },
+    } as unknown as RendererTabCloseService)
+  let loads = 0
+  const owner = {}, snapshot = sourceSnapshot({ activeTabId: 41, loadAddress: async url => { loads++; return url } })
+  const source = new NativeBrowserShellTabsSource(snapshot)
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: {
+    webContents: {}, addEventListener(event: string, callback: () => void) { if (event === 'unload') unload = callback },
+    removeEventListener() {},
+    browserShell: { windowSession: {
+      connect: async () => ({ revision: 1, model: { revision: 7, layoutRevision: 3, activeTabId: 42, ids: [42, 43],
+        states: [{ id: 42, loading: true }, { id: 43 }], groups: [], layout: { slots: [], activeSlotId: null, focusedCellId: null } } }),
+      subscribe: () => () => {}, disconnect: async () => {},
+      command: async (_token: string, command: BrowserWindowCommand) => {
+        commands.push(command)
+        if (command.type === 'close') return closeReceipt
+        if (command.type === 'close-tabs') return batchReceipt
+        if (command.type === 'set-muted') {
+          if (rejectMute) throw Error('Native mute rejected')
+          return { tabId: command.tabId, accepted: true }
+        }
+        if (command.type === 'capability' && command.command === 'set-title') {
+          if (rejectTitle) throw Error('Native title rejected')
+          return { tabId: 42, accepted: true }
+        }
+        if (command.type === 'capability' && command.command === 'ungroup-tab') return { clearedEditingGroupId: null }
+        if (command.type === 'capability' && command.command === 'pin-tab') return { tabId: 42, accepted: true }
+        if (command.type === 'capability' && command.command === 'join') {
+          if (rejectJoin) throw Error('Native membership rejected')
+          return { tabId: 42, groupId: 'owned-group', accepted: true, clearedEditingGroupId: null }
+        }
+        return { accepted: true }
+      },
+    } },
+  } })
+  try {
+    await startWindowSession()
+    service.update(owner, {
+      canCreateTabs: true, closeLifecycle: closeLifecycle(), recentlyClosed: recentlyClosed(),
+      sidebarDragLifecycle: sidebarDragLifecycle(), tearOutLifecycle: tearOutLifecycle(),
+      tearOutAdoptionLifecycle: tearOutAdoptionLifecycle(), tabSessionRestore: tabSessionRestore(),
+      splitLifecycle: splitLifecycle(), source, sourceSnapshot: snapshot, workspaceModel: workspaceModel({
+        addTabToGroup: () => assert.fail('Managed membership reached the renderer workspace'),
+      }),
+      tabManager: tabManager([], { list: () => {
+        if (forbidRead) throw Error('Managed navigation consulted renderer handles')
+        return []
+      } }),
+    })
+    forbidRead = true
+    const retained = source.getSnapshot()
+    assert.equal(await retained.loadAddress('https://example.test/'), 'https://example.test/')
+    assert.equal(loads, 1)
+    retained.goBack()
+    retained.goForward({ tabId: 43 })
+    retained.reload({ bypassCache: true })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(commands, [{ type: 'navigate-active', action: 'back' }, { type: 'forward', tabId: 43 },
+      { type: 'navigate-active', action: 'reload-or-stop', ignoreCache: true }])
+    assert.deepEqual(await retained.removeTab(43), closeReceipt, 'native beforeunload cancellation is not repaired locally')
+    closeReceipt = { closed: true }
+    assert.deepEqual(await retained.removeTab(42), closeReceipt)
+    assert.equal(await retained.closeTabs([42, 43]), batchReceipt, 'do not supply the stale adapter revision')
+    assert.equal(await retained.closeTabs([42, 43], { expectedRevision: 7 }), batchReceipt)
+    await assert.rejects(retained.closeTabs([42], { nextActiveTabId: 43 }), /successor belongs to the native model/)
+    assert.deepEqual(commands.slice(3), [{ type: 'close', tabId: 43 }, { type: 'close', tabId: 42 },
+      { type: 'close-tabs', tabIds: [42, 43] }, { type: 'close-tabs', tabIds: [42, 43], expectedRevision: 7 }])
+    assert.equal(retained.activeTabId, 41, 'commands never stage native acceptance as optimistic renderer state')
+    assert.equal(await retained.setTabMuted(42, true), true)
+    rejectMute = true
+    assert.equal(await retained.setTabMuted(42, false), false)
+    retained.setTabGroupPinned('owned-group', true)
+    retained.ungroupTabGroup('owned-group')
+    retained.ungroupTab(42)
+    retained.setTabPinned(42, true, { index: 1 })
+    const joined = retained.addTabToGroup(42, 'owned-group', 0, { pinned: true })
+    assert(joined instanceof Promise, 'the native menu must receive the command completion promise')
+    await joined
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(commands.slice(7), [
+      { type: 'set-muted', tabId: 42, value: true }, { type: 'set-muted', tabId: 42, value: false },
+      { type: 'capability', capability: 'tab-groups', command: 'set-pinned', argument: { groupId: 'owned-group', pinned: true, expectedRevision: 7 } },
+      { type: 'capability', capability: 'tab-groups', command: 'ungroup', argument: { groupId: 'owned-group', expectedRevision: 7 } },
+      { type: 'capability', capability: 'tab-groups', command: 'ungroup-tab', argument: { tabId: 42 } },
+      { type: 'capability', capability: 'tab-groups', command: 'pin-tab', argument: { tabId: 42, pinned: true, options: { index: 1 } } },
+      { type: 'capability', capability: 'tab-groups', command: 'join', argument: { tabId: 42, groupId: 'owned-group', tabIndex: 0, pinned: true, expectedRevision: 7 } },
+    ])
+    rejectJoin = true
+    await assert.rejects(Promise.resolve(retained.addTabToGroup(42, 'owned-group')), /Native membership rejected/)
+    assert.equal(await product.setTabTitleOverride(42, ' Saved '), true)
+    assert.deepEqual(commands.at(-1), { type: 'capability', capability: 'tab-metadata', command: 'set-title', argument: { tabId: 42, title: 'Saved' } })
+    rejectTitle = true
+    assert.equal(await product.setTabTitleOverride(42, null), false)
+    forbidRead = false
+    service.release(owner)
+    assert.equal(await product.setTabTitleOverride(42, 'Released'), false)
+    retained.goBack(); retained.goForward(); retained.reload()
+    assert.equal(await retained.loadAddress('https://example.test/stale'), null)
+    assert.equal(loads, 1, 'released URL callback cannot reach the retained hook')
+    assert.deepEqual(await retained.removeTab(42), { closed: false, reason: 'runtime-unbound' })
+    assert.equal(await retained.closeTabs([42]), null)
+    assert.equal(await retained.setTabMuted(42, true), false)
+    retained.setTabGroupPinned('owned-group', true)
+    retained.ungroupTabGroup('owned-group')
+    retained.ungroupTab(42)
+    retained.setTabPinned(42, true)
+    retained.addTabToGroup(42, 'owned-group')
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(commands.length, 17)
+  } finally {
+    service.release(owner)
+    unload()
+    if (previous) Object.defineProperty(globalThis, 'window', previous)
+    else Reflect.deleteProperty(globalThis, 'window')
+  }
 })

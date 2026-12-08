@@ -7,7 +7,7 @@ app:
   sources:
     include:
       - radius/**
-      - packages/{brand,brand-icons,chat-agents,chat-core,chat-ui,contracts,ghostty-terminal,logger,observability,profile-extractor,radius-cli,ui}/**
+      - packages/{brand,brand-icons,browser-runtime,chat-agents,chat-core,chat-ui,contracts,ghostty-terminal,logger,observability,profile-extractor,radius-cli,ui}/**
       - patches/**
       - package.json
       - pnpm-lock.yaml

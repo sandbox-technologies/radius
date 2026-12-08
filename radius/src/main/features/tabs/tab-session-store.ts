@@ -3,6 +3,7 @@ import { existsSync, unlinkSync } from 'fs'
 import { join } from 'path'
 import {
   TAB_SESSION_LOAD_CHANNEL,
+  tabSessionPresentation,
   TAB_SESSION_SAVE_CHANNEL,
   browserShellProfileTabSessionSnapshotForNativeRestore,
   browserShellTabSessionSnapshotForNativeRestore,
@@ -31,6 +32,8 @@ type RegisterTabSessionHandlersOptions = {
   shouldPersistWindow?: (window: BrowserWindow) => boolean
   shouldSkipWindowSnapshot?: (window: BrowserWindow, snapshot: BrowserShellTabSessionSnapshot) => boolean
   didPersistWindow?: (window: BrowserWindow) => void
+  /** Managed windows ignore renderer payloads and drain the native owner. */
+  saveNativeWindow?: (window: BrowserWindow) => Promise<boolean> | undefined
 }
 type BrowserProfileSession = Session & {
   getBrowserTabSession?: () => unknown
@@ -470,6 +473,29 @@ function writeSnapshot(
   })
 }
 
+/** Trusted main-process entry; callers own profile/privacy and exclusion policy. */
+export function tabSessionWindowWriteContext(profileId: string, window: BrowserWindow) {
+  if (window.isDestroyed()) throw Error('Session window is closed')
+  const native = profileSessionFor(profileId)
+  if (!native?.isPersistent() || !native.storagePath) throw Error('Session requires a persistent content profile')
+  return {
+    storagePath: native.storagePath,
+    sessionId: getOrCreateWindowSessionId(window, profileId),
+    windowState: captureWindowState(window),
+    active: activeProfileSpaceWindow(window) === window && profileSpaceHost(window).isFocused(),
+  }
+}
+
+/** Trusted main-process entry; callers own profile/privacy and exclusion policy. */
+export function writeTabSessionWindowSnapshot(
+  profileId: string,
+  window: BrowserWindow,
+  snapshot: BrowserShellTabSessionSnapshot,
+): boolean {
+  if (window.isDestroyed()) return false
+  return writeSnapshot(profileId, snapshot, window)
+}
+
 export function registerTabSessionHandlers(
   resolveProfileId: ResolveProfileId,
   options: RegisterTabSessionHandlersOptions = {},
@@ -482,12 +508,16 @@ export function registerTabSessionHandlers(
     if (!shouldPersistProfile(profileId)) return null
     if (window && !shouldPersistWindow(window)) return null
     const windowSessionId = window ? getOrCreateWindowSessionId(window, profileId) : null
-    return readTabSessionSnapshot(profileId, windowSessionId)
+    return tabSessionPresentation(readTabSessionSnapshot(profileId, windowSessionId))
   })
   ipcMain.handle(TAB_SESSION_SAVE_CHANNEL, (event, snapshot: unknown) => {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    if (window) {
+      const native = options.saveNativeWindow?.(window)
+      if (native !== undefined) return native
+    }
     const normalized = normalizeSnapshot(snapshot)
     if (!normalized) return false
-    const window = BrowserWindow.fromWebContents(event.sender)
     const profileId = window ? resolveProfileId(window.id) : null
     if (!shouldPersistProfile(profileId)) return false
     if (window && !shouldPersistWindow(window)) return false

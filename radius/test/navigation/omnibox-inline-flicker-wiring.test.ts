@@ -36,19 +36,20 @@ test('main process forwards defaultMatchChanged to the native bridge', () => {
   )
 })
 
-test('renderer uses the out-of-order batch gate and forwards the signal', () => {
-  const addressBar = read('src/renderer/features/navigation/components/address-bar.tsx')
-  assert.match(addressBar, /createOmniboxBatchGate/)
-  assert.match(addressBar, /omniboxBatchGateRef\.current\.noteReceived\(resultInput, resultSeq\)/)
+test('shared coordinator uses the out-of-order batch gate and forwards the native signal', () => {
+  const controller = read('src/shared/navigation/omnibox/session-controller.ts')
+  const query = read('src/shared/navigation/omnibox/query-state-service.ts')
+  assert.match(query, /private batchGate = createOmniboxBatchGate\(\)/)
+  assert.match(controller, /this\.dependencies\.queryState\.noteBatchReceived\(input, resultSeq\)/)
   assert.match(
-    addressBar,
-    /if \(!omniboxBatchGateRef\.current\.shouldApply\(resultInput, resultSeq\)\) \{/,
+    controller,
+    /if \(!this\.dependencies\.queryState\.shouldApplyBatch\(input, resultSeq\)\) \{/,
   )
-  assert.match(addressBar, /omniboxBatchGateRef\.current\.reset\(\)/)
-  assert.match(addressBar, /defaultMatchChanged: event\.result\.defaultMatchChanged !== false/)
-  assert.match(addressBar, /resultSeq: resultSeq \?\? undefined/)
-  assert.match(addressBar, /sessionId,/)
-  assert.match(addressBar, /done: event\.result\.done === true/)
+  assert.match(query, /this\.batchGate\.reset\(\)/)
+  assert.match(controller, /defaultMatchChanged: result\.defaultMatchChanged !== false/)
+  assert.match(controller, /resultSeq: resultSeq \?\? undefined/)
+  assert.match(controller, /sessionId,/)
+  assert.match(controller, /done: result\.done === true/)
 })
 
 test('native overlay consumes the signal and applies inline stickiness', () => {
@@ -64,20 +65,21 @@ test('native overlay consumes the signal and applies inline stickiness', () => {
 })
 
 test('Radius uses Chrome desktop row count and NTP page context', () => {
-  const addressBar = read('src/renderer/features/navigation/components/address-bar.tsx')
+  const controller = read('src/shared/navigation/omnibox/session-controller.ts')
+  const mapper = read('src/shared/navigation/omnibox/result-mapper.ts')
   const main = read('src/main/features/navigation/omnibar-overlay.ts')
   const native = read('native/macos-omnibar-overlay/src/omnibar_overlay_bridge.mm')
 
-  assert.match(addressBar, /MAX_OMNIBAR_SUGGESTION_ROWS = 8/)
+  assert.match(mapper, /MAX_NATIVE_OMNIBOX_SUGGESTION_ROWS = 8/)
   assert.match(main, /MAX_OMNIBAR_SUGGESTION_ROWS = 8/)
   assert.match(native, /kOmnibarMaxVisibleSuggestions = 8/)
-  assert.match(addressBar, /function omniboxCurrentPageUrl\([\s\S]*isNewtabUrl\(rawUrl\)[\s\S]*isChatPageUrl\(rawUrl\)/)
-  assert.match(addressBar, /startZeroSuggestPrefetch\(\{ currentUrl: omniboxCurrentPageUrl\(url\) \}\)/)
-  assert.match(addressBar, /currentUrl: omniboxCurrentPageUrl\(url\)/)
+  assert.match(controller, /function omniboxCurrentPageUrl\([\s\S]*isNewtabUrl\(rawUrl\)[\s\S]*isChatPageUrl\(rawUrl\)/)
+  assert.match(controller, /startZeroSuggestPrefetch\?\.\(\{\s*currentUrl: omniboxCurrentPageUrl\(rawUrl\)/)
+  assert.match(controller, /currentUrl: omniboxCurrentPageUrl\(active\.currentUrl\)/)
 })
 
 test('Electron forwards result identity and mirrors live sessions to the profile-scoped debug emitter', (t) => {
-  const forkRoot = resolve(repoRoot, '../electron-dev/src/electron')
+  const forkRoot = resolve(process.env.INSPECTOR_ELECTRON_SRC_ROOT ?? resolve(repoRoot, '../electron-dev/src'), 'electron')
   if (!existsSync(forkRoot)) {
     t.skip('Electron fork checkout is unavailable')
     return
@@ -95,6 +97,7 @@ test('Electron forwards result identity and mirrors live sessions to the profile
     resolve(forkRoot, 'shell/renderer/api/electron_api_web_contents_native.cc'),
     'utf8',
   )
+  const converter = readFileSync(resolve(forkRoot, 'shell/common/gin_converters/omnibox_converter.h'), 'utf8')
 
   assert.match(
     mojom,
@@ -102,8 +105,10 @@ test('Electron forwards result identity and mirrors live sessions to the profile
   )
   assert.match(implementation, /EmitResult\(controller, default_match_changed\)/)
   assert.match(implementation, /result->result_seq = result_seq_\+\+;/)
-  assert.match(marshaling, /out\.Set\("defaultMatchChanged", result->default_match_changed\);/)
-  assert.match(marshaling, /out\.Set\("resultSeq", static_cast<int>\(result->result_seq\)\);/)
+  assert.match(marshaling, /shell\/common\/gin_converters\/omnibox_converter\.h/)
+  assert.match(marshaling, /return omnibox_data::OmniboxResultToValue\(result\)/)
+  assert.match(converter, /out\.Set\("defaultMatchChanged", result->default_match_changed\);/)
+  assert.match(converter, /out\.Set\("resultSeq", static_cast<int>\(result->result_seq\)\);/)
   assert.match(implementation, /autocomplete_controller_emitter\.h/)
   assert.match(
     implementation,

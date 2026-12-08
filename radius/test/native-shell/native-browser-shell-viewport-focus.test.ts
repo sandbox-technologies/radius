@@ -22,12 +22,15 @@ function fixture() {
   }))
   const calls: number[] = []
   const failures: unknown[] = []
+  const focused: number[] = []
   let apply = () => true
   let destroyed = false
   let duringActivation = () => {}
   const target: NativeViewportFocusTarget = {
     isDestroyed: () => destroyed,
     getBrowserTabs: () => tabs,
+    getBrowserTab: id => tabs.find(tab => tab.id === id) ?? null,
+    focusBrowserTabViewport: id => { focused.push(id); return true },
     setBrowserTabHighlighted: (id, highlighted) => {
       assert.equal(highlighted, true)
       calls.push(id)
@@ -43,13 +46,87 @@ function fixture() {
     visible: true,
   }))
   controller.setViewports(viewports)
-  return { controller, pages, calls, failures, target, viewports,
+  return { controller, pages, calls, failures, focused, target, viewports,
     getTabs: () => tabs, setTabs: (value: NativeViewportFocusTab[]) => { tabs = value },
     setApply: (value: () => boolean) => { apply = value },
     setDestroyed: () => { destroyed = true },
     setDuringActivation: (value: () => void) => { duringActivation = value },
   }
 }
+
+test('main selection waits for its exact viewport and completes once without activating again', () => {
+  const f = fixture(), completed: string[] = []
+  f.setTabs(f.getTabs().map(tab => ({ ...tab, focused: tab.id === 4 })))
+  f.controller.requestFocus(4, () => true, () => completed.push('focused'))
+  assert.deepEqual(f.focused, [])
+  f.controller.setViewports([{ ...f.viewports[0], webContentsHandleId: 3 }])
+  assert.deepEqual(f.focused, [3])
+  assert.deepEqual(completed, ['focused'])
+  f.controller.setViewports([{ ...f.viewports[0], webContentsHandleId: 3 }])
+  assert.deepEqual(f.focused, [3])
+  assert.deepEqual(f.calls, [], 'a presentation acknowledgement must not activate again')
+})
+
+test('close focus waits for split collapse even when the successor was already visible', () => {
+  const f = fixture()
+  let completed = 0
+  f.controller.requestFocus(2, () => true, () => completed++, 2)
+  assert.deepEqual(f.focused, [], 'old split viewport is not final attachment')
+  f.controller.setViewports(f.viewports)
+  assert.deepEqual(f.focused, [], 'an old geometry echo is not a close commit')
+  f.controller.setViewports([f.viewports[0]])
+  assert.deepEqual(f.focused, [1])
+  assert.equal(completed, 1)
+  f.controller.setViewports([f.viewports[0]])
+  assert.deepEqual(f.focused, [1], 'no repeated focus after geometry echoes')
+})
+
+test('close focus arriving after collapsed layout is applied completes immediately', () => {
+  const f = fixture()
+  f.controller.setViewports([f.viewports[0]])
+  f.controller.requestFocus(2, () => true, () => {}, 2)
+  assert.deepEqual(f.focused, [1])
+})
+
+test('a later preserve intent cancels close focus before split collapse', () => {
+  const f = fixture()
+  f.controller.requestFocus(2, () => true, () => assert.fail('cancelled'), 2)
+  f.controller.requestFocus(null, () => true, () => {})
+  f.controller.setViewports([f.viewports[0]])
+  assert.deepEqual(f.focused, [])
+})
+
+test('a newer selection, preserved focus, revoked authorization or replacement cancels delayed focus', () => {
+  for (const mode of ['selection', 'preserve', 'authorization', 'replacement', 'release', 'destroyed'] as const) {
+    const f = fixture()
+    let authorized = true
+    f.setTabs(f.getTabs().map(tab => ({ ...tab, focused: tab.id === 4 })))
+    f.controller.requestFocus(4, () => authorized, () => assert.fail('stale focus completion'))
+    if (mode === 'selection') f.setTabs(f.getTabs().map(tab => ({ ...tab, focused: tab.id === 2 })))
+    if (mode === 'preserve') f.controller.requestFocus(null, () => true, () => {})
+    if (mode === 'authorization') authorized = false
+    if (mode === 'replacement') f.setTabs(f.getTabs().map(tab => tab.id === 4 ? { ...tab, webContents: new Page() } : tab))
+    if (mode === 'release') f.controller.release()
+    if (mode === 'destroyed') f.setDestroyed()
+    f.controller.setViewports([{ ...f.viewports[0], webContentsHandleId: 3 }])
+    assert.deepEqual(f.focused, [], mode)
+    assert.deepEqual(f.calls, [])
+  }
+})
+
+test('focus handoff tolerates reentrant geometry and checks ownership again before completion', () => {
+  const f = fixture()
+  let completed = 0
+  f.target.focusBrowserTabViewport = id => {
+    f.focused.push(id)
+    f.controller.setViewports(f.viewports)
+    f.setTabs(f.getTabs().map(tab => ({ ...tab, focused: tab.id === 3 })))
+    return true
+  }
+  f.controller.requestFocus(2, () => true, () => { completed++ })
+  assert.deepEqual(f.focused, [1])
+  assert.equal(completed, 0)
+})
 
 test('native viewport focus activates exactly that split pane before the next Cmd+W', () => {
   const f = fixture()
@@ -73,6 +150,38 @@ test('already active focus and geometry-only updates never reactivate or steal f
   for (const page of f.pages.slice(0, 2)) assert.equal(page.listenerCount('focus'), 1)
   f.pages[1].emit('focus')
   assert.deepEqual(f.calls, [3])
+})
+
+test('committed native focus checks only its exact page at high tab counts', () => {
+  const f = fixture()
+  f.setTabs([...f.getTabs(), ...Array.from({ length: 210 }, (_, i) => ({
+    id: 100 + i, webContentsHandleId: 1000 + i, webContents: new Page(), focused: false,
+  }))])
+  let fullReads = 0, targetedReads = 0
+  f.target.getBrowserTabs = () => { fullReads++; return f.getTabs() }
+  f.target.getBrowserTab = id => { targetedReads++; return f.getTabs().find(tab => tab.id === id) ?? null }
+  for (let i = 0; i < 100; i++) f.pages[0].emit('focus')
+  assert.equal(fullReads, 0)
+  assert.equal(targetedReads, 100)
+  assert.deepEqual(f.calls, [])
+  assert.deepEqual(f.failures, [])
+  f.pages[1].emit('focus')
+  assert.equal(fullReads, 1, 'a different pane still validates the full visible/active fence')
+  assert.deepEqual(f.calls, [3])
+})
+
+test('targeted fast path cannot keep a replaced or reidentified page subscription alive', () => {
+  for (const field of ['webContents', 'webContentsHandleId', 'browserSurfaceHosted'] as const) {
+    const f = fixture()
+    const stale = f.pages[0].listeners('focus')[0]
+    f.setTabs(f.getTabs().map(tab => tab.id !== 2 ? tab : { ...tab,
+      ...(field === 'webContents' ? { webContents: new Page() }
+        : field === 'webContentsHandleId' ? { webContentsHandleId: 99 } : { browserSurfaceHosted: true }),
+    }))
+    stale()
+    assert.deepEqual(f.calls, [], field)
+    assert.equal(f.pages[0].listenerCount('focus'), 0, field)
+  }
 })
 
 test('native activation reentrancy cannot reactivate the previous pane', () => {

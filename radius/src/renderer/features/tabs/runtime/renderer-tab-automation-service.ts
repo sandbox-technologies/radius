@@ -1,4 +1,6 @@
 import type { BrowserShellTabExtras } from '../state/tab-extras-store'
+import { isMainOwnedWindow, selectMainWindowTab } from '@renderer/browser-runtime/window-session'
+import { mainAutomationCommands } from '@renderer/browser-runtime/automation-commands'
 import type {
   RadiusAutomationErrorCode,
   RadiusAutomationEventInput,
@@ -71,7 +73,7 @@ async function openProjectChatThroughWindowServices(
     { openAutomationProjectChat },
     { rendererProjectCommandService },
     { workspaceTabDescriptorForProjectPath, workspaceTabExtras },
-    { browserShellMetadataWithTabExtras },
+    { browserShellMetadataWithTabExtras, browserShellTabExtrasFromMetadata },
   ] = await Promise.all([
     import('../automation/renderer-chat-automation'),
     import('./renderer-project-command-service'),
@@ -81,7 +83,8 @@ async function openProjectChatThroughWindowServices(
   const { workspaceModel } = binding
   return await openAutomationProjectChat(request, {
     activateTab: (tabId) => {
-      workspaceModel.activateTab(tabId, { cause: { source: 'radius', label: 'automation.tab.open-project-chat' } })
+      if (isMainOwnedWindow()) return selectMainWindowTab({ kind: 'tab', tabId })
+      return void workspaceModel.activateTab(tabId, { cause: { source: 'radius', label: 'automation.tab.open-project-chat' } })
     },
     attachProject: (tabId, projectPath, label, options) => (
       rendererProjectCommandService.attachProjectToBrowserTabAndGroup(tabId, projectPath, label, options)
@@ -93,10 +96,17 @@ async function openProjectChatThroughWindowServices(
     },
     openTab: (url, options) => binding.openTab(url, options),
     projectTabExtras: (projectPath) => workspaceTabExtras(workspaceTabDescriptorForProjectPath(projectPath)),
-    splitWithNewTab: (anchorTabId, url, options) => workspaceModel.splitWithNewTab(anchorTabId, url, {
-      ...options,
-      cause: { source: 'radius', label: 'automation.tab.open-project-chat-split' },
-    })?.tabId ?? null,
+    splitWithNewTab: (anchorTabId, url, options) => {
+      if (isMainOwnedWindow()) return mainAutomationCommands.openSplit({ tabId: anchorTabId, url,
+        direction: options.direction ?? 'right', activeTab: options.activeTab, expectedRevision: options.expectedRevision,
+        expectedLayoutRevision: workspaceModel.getLatest().nativeLayoutRevision,
+        ...(options.size === undefined ? {} : { size: options.size }),
+        tabExtras: browserShellTabExtrasFromMetadata(options.metadata) ?? undefined,
+      })
+      return workspaceModel.splitWithNewTab(anchorTabId, url, { ...options,
+        cause: { source: 'radius', label: 'automation.tab.open-project-chat-split' },
+      })?.tabId ?? null
+    },
     tabMetadata: (projectPath, groupId) => browserShellMetadataWithTabExtras(
       undefined,
       workspaceTabExtras(workspaceTabDescriptorForProjectPath(projectPath)),
@@ -149,7 +159,7 @@ export class RendererTabAutomationService {
 
   constructor(dependencies: RendererTabAutomationServiceDependencies = {}) {
     this.createAdapter = dependencies.createAdapter ?? ((binding) => (
-      new TabAutomationAdapter(binding)
+      new TabAutomationAdapter({ ...binding, mainOwned: isMainOwnedWindow, mainCommands: mainAutomationCommands })
     ))
     this.getTransport = dependencies.getTransport ?? defaultTransport
     this.now = dependencies.now ?? (() => new Date().toISOString())

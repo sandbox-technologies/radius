@@ -1,4 +1,6 @@
 import { initSentryRenderer } from '@renderer/lib/observability/sentry-runtime'
+import { startSentryReplay } from '@renderer/lib/observability/sentry-runtime'
+import { startChatReplayAfterHandoff } from './replay-startup'
 import { recordChatCreationSeedCheck } from './creation-monitoring'
 import { chatCreationSeed } from './creation-bootstrap'
 import { creationBranchLabel, chatCreationScopeKey } from '@shared/chat/chat-creation-seed'
@@ -363,6 +365,7 @@ const INTERNAL_CHAT_TERMINAL_HEIGHT_PX = 240
 const QUEUED_DRAIN_WATCHDOG_MS = 30_000
 const EMPTY_CHAT_MESSAGES: readonly ChatMessage[] = []
 const CHAT_PAGE_READY_CAPABILITIES = {
+  warmNewtabReset: 1,
   surfaceOwnedTurnHydration: CHAT_PAGE_SURFACE_OWNED_TURN_HYDRATION_VERSION,
 } as const
 const PROJECT_TRIGGER_LABEL_FALLBACK = 'Work in a project'
@@ -577,8 +580,9 @@ function flushChatBootShellErrors(): void {
   })
 }
 
-initSentryRenderer()
+initSentryRenderer({ deferReplay: true })
 flushChatBootShellErrors()
+startChatReplayAfterHandoff(startSentryReplay)
 registerInternalPageThemeBootstrap()
 installRadiusCoreSurfaceBrowserShellShim()
 
@@ -3671,6 +3675,8 @@ function ChatInternalPage({
       const snapshot = readPrelaunchComposerSnapshot()
       const editor = editorRef.current as BrowserShellRichEditorHandle | null
       const bufferedText = snapshot?.text ?? ''
+      const ownsInput = snapshot?.focused === true && pageFocus.canFocus()
+        && !omnibarFocusLeaseRef.current.isActive()
       if (bufferedText) {
         // What the user typed into the (visually empty) boot input wins over
         // any restored draft — that empty input is what they were looking at.
@@ -3685,17 +3691,17 @@ function ChatInternalPage({
         if (caretInsideSingleParagraph) {
           // Plain single-paragraph text maps 1:1 into ProseMirror (+1 for the
           // paragraph open token). Multi-paragraph carets fall back to 'end'.
-          if (!omnibarFocusLeaseRef.current.isActive()) focusPageEditor(editor, selectionStart + 1)
+          if (ownsInput) focusPageEditor(editor, selectionStart + 1)
         } else {
-          if (!omnibarFocusLeaseRef.current.isActive()) focusPageEditor(editor, 'end')
+          if (ownsInput) focusPageEditor(editor, 'end')
         }
       } else {
         // Take focus synchronously before the shell (and its focused
         // textarea) unmounts. A background page finishing hydration must
         // never queue focus that can steal input back from the selected tab.
-        if (!omnibarFocusLeaseRef.current.isActive()) focusPageEditor(editor, 'end')
+        if (ownsInput) focusPageEditor(editor, 'end')
       }
-      if (snapshot?.focused && pageFocus.canFocus()) focusChatInputRef.current()
+      if (ownsInput) focusChatInputRef.current()
       if (snapshot?.submitRequested && bufferedText.trim()) {
         // Enter was pressed pre-hydration; replay the send once the host
         // bridge is up (effect below).
@@ -4650,7 +4656,7 @@ function ChatInternalPage({
       }
     >
       <div className="internal-chat-start-greeting">
-        <RadiusLogoMark className="internal-chat-start-logo" />
+        {!hasAttachedProject && <RadiusLogoMark className="internal-chat-start-logo" />}
         <h1>{hasAttachedProject ? <>What should we build in <button
           ref={greetingProjectTriggerRef}
           type="button"

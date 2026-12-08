@@ -125,6 +125,8 @@ export function createProfileSpaces(deps: {
   create: (spaceId: string, source: BrowserWindow) => BrowserWindow
   selected: (id: string) => void
   ready?: (window: BrowserWindow) => Promise<void>
+  /** Native window sessions can present before their optional host document loads. */
+  documentIndependent?: (window: BrowserWindow) => boolean
   diagnostic?: (phase: string, window: BrowserWindow, source?: BrowserWindow) => void
   beginOperation?: ProfileSpacesHost<BrowserWindow>['beginOperation']
   collection?: ProfileSpacesHost<BrowserWindow>['collection']
@@ -139,7 +141,7 @@ export function createProfileSpaces(deps: {
       let phase = 'space-document'
       deps.diagnostic?.(`${phase}:wait`, window)
       try {
-        await waitForSpaceWindow(window)
+        if (!deps.documentIndependent?.(window)) await waitForSpaceWindow(window)
         deps.diagnostic?.(`${phase}:ready`, window)
         stage = 'native-shell'
         phase = 'space-native-shell'

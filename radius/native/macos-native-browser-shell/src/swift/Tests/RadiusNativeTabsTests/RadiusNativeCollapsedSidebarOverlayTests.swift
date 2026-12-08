@@ -61,7 +61,7 @@ final class RadiusNativeCollapsedSidebarOverlayTests: XCTestCase {
     XCTAssertLessThan(controller.debugSidebarFrameInRoot.minX, 0)
     XCTAssertEqual(controller.debugSidebarOpacity, 0, accuracy: 0.001)
 
-    XCTAssertTrue(controller.openTabSearchFromShortcut(allowCollapsedSidebarReveal: true))
+    XCTAssertTrue(controller.revealCollapsedSidebarOverlay())
     XCTAssertTrue(controller.debugCollapsedSidebarOverlayVisible)
     XCTAssertEqual(controller.debugSidebarFrameInRoot.minX, 6, accuracy: 0.001)
     XCTAssertEqual(controller.debugSidebarOpacity, 1, accuracy: 0.001)
@@ -77,7 +77,7 @@ final class RadiusNativeCollapsedSidebarOverlayTests: XCTestCase {
   }
 
   @MainActor
-  func testShortcutRejectsCollapsedRevealWithoutPermissionAndFullscreenWindows() throws {
+  func testTabSearchIgnoresLegacyRevealPermissionButRejectsFullscreenAndDetachedWindows() throws {
     _ = NSApplication.shared
     let window = NSWindow(
       contentRect: CGRect(x: 80, y: 120, width: 900, height: 700),
@@ -89,6 +89,7 @@ final class RadiusNativeCollapsedSidebarOverlayTests: XCTestCase {
     window.contentView?.addSubview(sourceView)
     let preferences = try makePreferenceStore()
     defer { preferences.cleanup() }
+    var intents: [[String: Any]] = []
     let controller = RadiusNativeBrowserShellController(
       sourceView: sourceView,
       state: RadiusNativeBrowserShellState(
@@ -97,13 +98,22 @@ final class RadiusNativeCollapsedSidebarOverlayTests: XCTestCase {
         activeTabId: 1,
         tabs: [RadiusNativeTab(tabId: 1, title: "One", active: true)]
       ),
-      intentHandler: { _ in },
+      intentHandler: { intents.append($0) },
       sidebarPreferenceStore: preferences.store
     )
     controller.debugSetReducedMotion(true)
     XCTAssertTrue(controller.attach())
-    XCTAssertFalse(controller.openTabSearchFromShortcut(allowCollapsedSidebarReveal: false))
-    XCTAssertFalse(controller.debugCollapsedSidebarOverlayVisible)
+    let hiddenFrame = controller.debugSidebarFrameInRoot
+    for legacyPermission in [false, true] {
+      let count = intents.count
+      XCTAssertTrue(controller.openTabSearchFromShortcut(allowCollapsedSidebarReveal: legacyPermission))
+      XCTAssertEqual(intents.count, count + 1)
+      XCTAssertEqual(intents.last?["action"] as? String, "open-tab-search")
+      XCTAssertFalse(controller.debugCollapsedSidebarOverlayVisible)
+      XCTAssertTrue(controller.debugSidebarCollapsed)
+      XCTAssertEqual(controller.debugSidebarFrameInRoot, hiddenFrame)
+      XCTAssertEqual(controller.debugSidebarOpacity, 0)
+    }
 
     controller.update(
       state: RadiusNativeBrowserShellState(
@@ -115,8 +125,16 @@ final class RadiusNativeCollapsedSidebarOverlayTests: XCTestCase {
       ),
       animated: false
     )
-    XCTAssertFalse(controller.openTabSearchFromShortcut(allowCollapsedSidebarReveal: true))
+    let count = intents.count
+    for legacyPermission in [false, true] {
+      XCTAssertFalse(controller.openTabSearchFromShortcut(allowCollapsedSidebarReveal: legacyPermission))
+    }
+    XCTAssertFalse(controller.revealCollapsedSidebarOverlay())
+    XCTAssertEqual(intents.count, count)
     controller.detach()
+    XCTAssertFalse(controller.openTabSearchFromShortcut(allowCollapsedSidebarReveal: true))
+    XCTAssertFalse(controller.revealCollapsedSidebarOverlay())
+    XCTAssertEqual(intents.count, count)
   }
 
   @MainActor
@@ -159,7 +177,7 @@ final class RadiusNativeCollapsedSidebarOverlayTests: XCTestCase {
   }
 
   @MainActor
-  func testOverlaySearchRequestUsesTheNativeTabSearchIntent() throws {
+  func testCollapsedSearchRequestUsesNativeIntentWithoutRevealingOrResizingSidebar() throws {
     _ = NSApplication.shared
     let window = NSWindow(
       contentRect: CGRect(x: 80, y: 120, width: 900, height: 700),
@@ -172,6 +190,7 @@ final class RadiusNativeCollapsedSidebarOverlayTests: XCTestCase {
     let preferences = try makePreferenceStore()
     defer { preferences.cleanup() }
     var actions: [String] = []
+    var geometries: [RadiusNativeBrowserGeometry] = []
     let controller = RadiusNativeBrowserShellController(
       sourceView: sourceView,
       state: RadiusNativeBrowserShellState(
@@ -183,13 +202,22 @@ final class RadiusNativeCollapsedSidebarOverlayTests: XCTestCase {
       intentHandler: { payload in
         if let action = payload["action"] as? String { actions.append(action) }
       },
+      geometryHandler: { geometries.append($0) },
       sidebarPreferenceStore: preferences.store
     )
     controller.debugSetReducedMotion(true)
     XCTAssertTrue(controller.attach())
+    let geometry = try XCTUnwrap(geometries.last)
+    let frame = controller.debugSidebarFrameInRoot
     XCTAssertTrue(controller.openTabSearchFromShortcut(allowCollapsedSidebarReveal: true))
     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
     XCTAssertEqual(actions, ["open-tab-search"])
+    XCTAssertFalse(controller.debugCollapsedSidebarOverlayVisible)
+    XCTAssertTrue(controller.debugSidebarCollapsed)
+    XCTAssertEqual(controller.debugSidebarFrameInRoot, frame)
+    XCTAssertEqual(controller.debugSidebarOpacity, 0)
+    XCTAssertEqual(geometries.last?.viewportRect, geometry.viewportRect)
+    XCTAssertEqual(geometries.last?.sidebarFrame, geometry.sidebarFrame)
     controller.detach()
   }
 

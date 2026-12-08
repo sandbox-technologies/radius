@@ -1,5 +1,6 @@
 import type { BrowserTab } from '@renderer/features/tabs/runtime/browser-tab-model'
 import { readActionsConfiguration, readOpenFilePickerWorkspaces, readRendererActionCatalog, performRendererAction, startRendererActions, subscribeRendererActionCatalog } from './renderer-actions-service'
+import { getMainWindowClient, isMainOwnedWindow } from '@renderer/browser-runtime/window-session'
 import { ACTIONS_SCOPE } from '@shared/actions/contracts'
 import {
   recordBenchmarkDuration,
@@ -171,7 +172,8 @@ export class RendererOmniboxWindowController {
       const focusedSession = this.focusedSessions.createHost()
       const newEntry: SurfaceEntry = {
         activationSequence: 0,
-        activate: (lease) => this.activate(newEntry, lease),
+        activate: (lease) => isMainOwnedWindow() && !newEntry.splitPicker
+          ? this.activateSurface(owner) : this.activate(newEntry, lease),
         binding,
         focusedSession,
         owner,
@@ -201,10 +203,22 @@ export class RendererOmniboxWindowController {
   }
 
   activateSurface(owner: object): Promise<boolean> {
+    const entry = this.entries.get(owner)
+    if (isMainOwnedWindow()) {
+      if (!entry?.binding.enabled) return Promise.resolve(false)
+      return getMainWindowClient().execute({ type: 'capability', capability: 'omnibox',
+        command: entry.binding.activeTabId === null ? 'new-tab' : 'focus-address',
+        ...(entry.binding.activeTabId === null ? {} : { argument: { tabId: entry.binding.activeTabId } }) }).then(() => true)
+    }
     return this.entries.get(owner)?.focusedSession.activateCurrent() ?? Promise.resolve(false)
   }
 
   async activateActions(initialSubaction?: OmnibarOverlayShowRequest['initialSubaction']): Promise<boolean> {
+    if (isMainOwnedWindow()) {
+      await getMainWindowClient().execute({ type: 'capability', capability: 'omnibox',
+        command: initialSubaction?.id === 'tabs' ? 'search-tabs' : initialSubaction ? 'files' : 'actions' })
+      return true
+    }
     const entry = [...this.entries.values()].filter(entry => entry.binding.enabled && entry.binding.acceptsFocusRequests)
       .sort((a, b) => b.activationSequence - a.activationSequence)[0]
     if (!entry) return false
@@ -220,6 +234,10 @@ export class RendererOmniboxWindowController {
   async activateForNewTab(owner: object, navigate: (url: string) => void): Promise<boolean> {
     const entry = this.entries.get(owner)
     if (!entry?.binding.enabled) return false
+    if (isMainOwnedWindow() && !entry.splitPicker) {
+      await getMainWindowClient().execute({ type: 'capability', capability: 'omnibox', command: 'new-tab' })
+      return true
+    }
     const splitPicker = entry.splitPicker
     entry.focusedSession.invalidateForCancellation()
     entry.focusedSession.releaseSession('new-tab-search')

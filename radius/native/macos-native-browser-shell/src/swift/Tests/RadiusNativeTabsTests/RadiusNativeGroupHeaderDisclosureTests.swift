@@ -69,7 +69,7 @@ final class RadiusNativeGroupHeaderDisclosureTests: XCTestCase {
 
   func testPaintedChevronIsTightlyBesideActualResearchInk() throws {
     try withHeader { header, _ in
-      for title in ["Research", "🧭", "👩🏽‍💻", "Research notes and documentation for the upcoming release"] {
+      for title in ["Research", "🧭 Research", "👩🏽‍💻 Research", "Research notes and documentation for the upcoming release"] {
         for collapsed in [false, true] {
           apply(model(title: title, collapsed: collapsed), to: header, reducedMotion: true)
           let label = try XCTUnwrap(header.subviews.compactMap { $0 as? RadiusNativeTabLabel }.first)
@@ -95,7 +95,7 @@ final class RadiusNativeGroupHeaderDisclosureTests: XCTestCase {
           XCTAssertGreaterThanOrEqual(gap, 3, "Do not touch the painted name")
           // Tail truncation can leave up to one glyph advance after the last
           // ellipsis pixel. Short names have no such layout slack.
-          let truncated = (title as NSString).size(withAttributes: [.font: label.font]).width > label.bounds.width
+          let truncated = (label.stringValue as NSString).size(withAttributes: [.font: label.font]).width > label.bounds.width
           let maximumGap: CGFloat = (truncated ? 13 : 8) + (collapsed ? 2 : 0)
           XCTAssertLessThanOrEqual(gap, maximumGap,
             "Actual \(title) ink gap \(gap)pt must stay close to the name")
@@ -201,7 +201,9 @@ final class RadiusNativeGroupHeaderDisclosureTests: XCTestCase {
         let label = try XCTUnwrap(header.subviews.compactMap { $0 as? RadiusNativeTabLabel }.first)
         let leading = try XCTUnwrap(header.accessibleControls.first)
         let action = try XCTUnwrap(header.accessibleControls.last)
-        let naturalWidth = ceil((title as NSString).size(withAttributes: [.font: label.font]).width)
+        let displayTitle = model(title: title).displayTitle
+        XCTAssertEqual(label.stringValue, displayTitle, "An emoji identity is not duplicated in the text column")
+        let naturalWidth = ceil((displayTitle as NSString).size(withAttributes: [.font: label.font]).width)
         for width: CGFloat in [350, 170, 256] {
           header.frame.size.width = width
           header.layoutSubtreeIfNeeded()

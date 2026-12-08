@@ -25,6 +25,7 @@ function tabIntent(): Extract<NativeBrowserShellIntent, { action: 'open-tab-cont
     shellId: 'native-session-test',
     action: 'open-tab-context-menu',
     tabId: 1,
+    groupId: null,
     anchorRect: { x: 10, y: 20, width: 180, height: 30 },
     point: { x: 30, y: 35 },
   }
@@ -161,6 +162,32 @@ test('New Group with Tab does not turn a generated default into an explicit name
   await service.openTab(tabIntent())
   await new Promise<void>((resolve) => setImmediate(resolve))
   assert.deepEqual(creations, [[1]])
+})
+
+test('membership menu completion waits for main acceptance and propagates rejection', async () => {
+  const calls: string[] = [], actions = makeActions(calls)
+  let resolve!: () => void
+  let entered!: () => void
+  const started = new Promise<void>(done => { entered = done })
+  const pending = new Promise<void>(done => { resolve = done })
+  actions.addTabToGroup = async (tabId, groupId) => {
+    assert.equal(tabId, 1); assert.equal(groupId, 'group-1')
+    entered(); await pending
+  }
+  const service = new NativeBrowserShellContextMenuService(
+    () => actions, makeHost({ action: 'add-tab-to-group', targetGroupId: 'group-1' }, calls),
+    makeHoverCard(calls), makeProjects(calls),
+  )
+  let completed = false
+  const opening = service.openTab(tabIntent()).then(() => { completed = true })
+  await started
+  await new Promise<void>(done => setImmediate(done))
+  assert.equal(completed, false)
+  resolve(); await opening; assert.equal(completed, true)
+  actions.addTabToGroup = async () => { throw Error('native rejected membership') }
+  await assert.rejects(service.openTab(tabIntent()), /native rejected membership/)
+  actions.addTabToGroup = async () => false
+  await assert.rejects(service.openTab(tabIntent()), /membership was rejected/)
 })
 
 test('tab context menu converts coordinates and routes split movement semantically', async () => {
@@ -339,6 +366,7 @@ function sectionHarness(response: Awaited<ReturnType<NativeBrowserShellContextMe
     () => actions, host, makeHoverCard(calls), makeProjects(calls),
   )
   const { groupId: _groupId, ...envelope } = groupIntent()
+  void _groupId // Section intents deliberately exclude the group identity.
   const intent = {
     ...envelope, action: 'open-section-context-menu' as const,
     sectionId: section.id, collapsed: true,

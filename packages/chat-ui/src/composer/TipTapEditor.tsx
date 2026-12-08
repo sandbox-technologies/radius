@@ -232,7 +232,12 @@ export function TipTapEditor({
   React.useEffect(() => {
     if (!editor) return
 
+    // A boot handoff or user edit can replace this document before the queued
+    // props synchronization runs. That edit is newer than these props; do not
+    // briefly erase it (or clobber input typed during hydration) with old state.
+    const documentAtSchedule = editor.state.doc
     const timeoutId = window.setTimeout(() => {
+      if (editor.isDestroyed || editor.state.doc !== documentAtSchedule) return
       if (htmlValue !== undefined) {
         const currentHTML = editor.getHTML()
         if (htmlValue !== currentHTML) {

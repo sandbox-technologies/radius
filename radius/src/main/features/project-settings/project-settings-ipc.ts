@@ -21,7 +21,7 @@ import {
   updateLocalProjectSettings,
 } from './project-settings-service'
 import { resolveSourceProjectPathForWorkspace } from '@main/features/worktrees/worktree-service'
-import { openProjectGitFile } from '@main/lib/project-git/project-git'
+import { openProjectGitFile } from '@main/lib/project-git/open-project-git-file-native'
 import { listAvailableProjectGitOpenFileApps } from '@main/lib/project-git/open-project-git-file'
 
 function sourceProjectPath(projectPath: string): string {

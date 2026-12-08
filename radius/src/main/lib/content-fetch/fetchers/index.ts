@@ -10,8 +10,8 @@
 // selector and a fetcher exist for a URL (github / reddit / linkedin /
 // notion), the fetcher wins.
 //
-// Bootstrap is wired in `src/main/index.ts` next to the existing
-// extractors/integrations imports.
+// Bootstrap is demand-loaded by content-fetch-integrations.ts alongside
+// the existing selector extractors and integration registrations.
 
 import { registerExtractor } from '../content-fetch-controller.ts'
 import { canvasLmsFetcher } from './canvas-lms.ts'

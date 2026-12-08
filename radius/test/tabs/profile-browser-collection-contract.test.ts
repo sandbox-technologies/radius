@@ -1340,7 +1340,8 @@ test('Electron keeps extension tab-util redirect and tri-source tab merge fork-o
     'int32_t BrowserWindow::GetBrowserWindowIdForEmbedder(',
     'void BrowserWindow::EmitPendingBrowserTabsChanged(',
   )
-  assertIncludes(browserWindowEmbedderId, 'return it->second->window()->window_id();')
+  assertIncludes(browserWindowEmbedderId, 'FindBrowserWindowByEmbedder(embedder)')
+  assertIncludes(browserWindowEmbedderId, 'return window->window()->window_id();')
   assertIncludes(browserWindowEmbedderId, 'for (auto* native_window : WindowList::GetWindows())')
   assertIncludes(browserWindowEmbedderId, 'native_window->primary_web_contents_view()')
   assertIncludes(browserWindowEmbedderId, 'inspectable->GetWebContents() == embedder')
@@ -10334,8 +10335,12 @@ test('Electron keeps Chrome unload controller on canonical browser close owners'
   assertIncludes(holderCloseOwner, 'web_contents_->DispatchBeforeUnload(false /* auto_cancel */);')
   assertIncludes(holderCloseOwner, 'WebContentsHasBeforeUnloadHandler(web_contents_.get())')
   assertCodeIncludes(holderCloseOwner, 'if (frozen_) SetFrozen(false);')
-  assertCodeIncludes(holderCloseOwner, 'if (StashForLiveRestoreClose()) return; const int32_t closing_wc_id = wc_id_; Destroy(closing_wc_id);')
-  assertCodeIncludes(holderCloseOwner, 'if (!pending_close_callback_.is_null()) { std::move(callback).Run(false, "close-in-progress"); return; }')
+  assertCodeIncludes(holderCloseOwner, 'if (!AuthorizeNativeClose()) return; if (StashForLiveRestoreClose()) return;')
+  assertIncludes(holderCloseOwner, 'DestroyWithDeferredGuestTeardown(closing_wc_id,')
+  assertIncludes(holderCloseOwner, '!window_close_preflight_callback_.is_null()')
+  assertIncludes(holderCloseOwner, '!pending_close_callback_.is_null()')
+  assertIncludes(holderCloseOwner, 'native_close_phase_ == NativeClosePhase::kCancelling')
+  assertIncludes(holderCloseOwner, 'std::move(callback).Run(false, "close-in-progress");')
   assertNotIncludes(holderCloseOwner, 'UnloadController')
 
   const holderBeforeUnloadOwner = sliceBetween(
@@ -11615,7 +11620,10 @@ test('Electron keeps Chrome focus-after-navigation helper split from contentview
     'void WebContents::Focus()',
     '#if !BUILDFLAG(IS_MAC)',
   )
-  assertIncludes(webContentsApiFocus, 'owner_window()->Focus(true);')
+  assertIncludes(webContentsApiFocus, 'presentation && !presentation->active')
+  assertIncludes(webContentsApiFocus, 'presentation ? presentation->window.get() : owner_window()')
+  assertIncludes(webContentsApiFocus, 'window->Focus(true);')
+  assertIncludes(webContentsApiFocus, '!self || !web_contents() || web_contents()->IsBeingDestroyed()')
   assertIncludes(webContentsApiFocus, 'if (is_guest())')
   assertIncludes(webContentsApiFocus, 'web_contents()->Focus();')
   assertNotIncludes(webContentsApiFocus, 'FocusTabAfterNavigationHelper')
@@ -11630,15 +11638,18 @@ test('Electron keeps Chrome SearchTabHelper split from required native omnibox e
   assertNotIncludes(omniboxImpl, 'SearchTabHelper')
   assertNotIncludes(omniboxImpl, 'SearchIPCRouter')
 
-  const addressBar = readWorkspaceFile(
-    'radius/src/renderer/features/navigation/components/address-bar.tsx',
+  const sessionController = readWorkspaceFile(
+    'radius/src/shared/navigation/omnibox/session-controller.ts',
   )
-  assertIncludes(addressBar, 'rendererOmniboxChromiumSessionService.start({')
+  assertIncludes(sessionController, 'this.dependencies.chromium.start({')
+  assertIncludes(readWorkspaceFile('radius/src/renderer/features/navigation/services/renderer-omnibox-session-controller.ts'),
+    'chromium: rendererOmniboxChromiumSessionService')
   const omniboxSessionService = readWorkspaceFile(
-    'radius/src/renderer/features/navigation/services/renderer-omnibox-chromium-session-service.ts',
+    'radius/src/shared/navigation/omnibox/chromium-session-service.ts',
   )
-  assertIncludes(omniboxSessionService, 'options.target?.ensureEventClientBinding()')
-  assertNotIncludes(omniboxSessionService, 'ensureEventClientBinding?.()')
+  assertIncludes(omniboxSessionService, 'options.target?.ensureEventClientBinding?.()')
+  assertIncludes(readWorkspaceFile('radius/src/renderer/features/navigation/services/renderer-omnibox-chromium-session-service.ts'),
+    'WebContentsHandle & OmniboxContentSource')
 })
 test('Electron keeps Chrome framebust block helper split from contentview popup owners', () => {
   const framebustHelperHeader = readWorkspaceFile(
@@ -13941,7 +13952,11 @@ test('Electron keeps Chrome ThumbnailTabHelper split from contentview preview ow
   )
   assertIncludes(holderLastFramePreviewOwner, 'PreviewCaptureSizeForView(view)')
   assertIncludes(holderLastFramePreviewOwner, 'last_frame_preview_capture_sequence_')
-  assertIncludes(holderLastFramePreviewOwner, 'web_contents_->IncrementCapturerCount(')
+  // Retained previews copy an existing surface. A visibility lease here would
+  // race SetFrozen() and revive a background page during restored startup.
+  assertNotIncludes(holderLastFramePreviewOwner, 'IncrementCapturerCount(')
+  assertIncludes(holderLastFramePreviewOwner, 'ShouldSuppressTextPaintGatePreview()')
+  assertIncludes(holderLastFramePreviewOwner, 'view->IsSurfaceAvailableForCopy()')
   assertIncludes(holderLastFramePreviewOwner, 'view->CopyFromSurface(')
   assertIncludes(holderLastFramePreviewOwner, 'WebContentsHolder::StoreLastFramePreviewPngData')
   assertNotIncludes(holderLastFramePreviewOwner, 'ThumbnailTabHelper')
@@ -14232,8 +14247,9 @@ test('Electron keeps Chrome WebContentsModalDialogManager split through contentv
   assertIncludes(holderModalHost, 'gfx::Size GetMaximumDialogSize() override')
   assertIncludes(holderModalHost, 'observer_list_.AddObserver(observer);')
   assertIncludes(holderModalHost, 'observer_list_.RemoveObserver(observer);')
-  assertIncludes(holderModalHost, 'NativeWindowRelay::FromWebContents(')
-  assertIncludes(holderModalHost, 'native_window->content_view()')
+  assertIncludes(holderModalHost, 'holder_->bound_viewport_->presentation_active()')
+  assertIncludes(holderModalHost, 'holder_->bound_viewport_->GetPresentationContentView()')
+  assertNotIncludes(holderModalHost, 'NativeWindowRelay::FromWebContents(')
   assertNotIncludes(holderModalHost, 'ChromeWebModalDialogManagerDelegate')
 
   const holderConfigureModalManager = sliceBetween(
@@ -17978,7 +17994,9 @@ test('Electron keeps Android language persistence and Chrome client-hints/commer
     'content::ClientHintsControllerDelegate*\nElectronBrowserContext::GetClientHintsControllerDelegate()',
     'void ElectronBrowserContext::NotifyStoragePressure(',
   )
-  assert.match(electronClientHintsDelegate, /{\s*return nullptr;\s*}/)
+  assertIncludes(electronClientHintsDelegate, 'if (!client_hints_controller_delegate_)')
+  assertIncludes(electronClientHintsDelegate, 'std::make_unique<ElectronClientHintsControllerDelegate>(this)')
+  assertIncludes(electronClientHintsDelegate, 'return client_hints_controller_delegate_.get();')
 
   const linkShims = readWorkspaceFile(
     'electron-dev/src/electron/chromium_src/electron_browser_link_shims.cc',
@@ -19313,7 +19331,9 @@ test('Electron keeps Chrome prefs/prefetch/audio/desktop-site/resource helper bl
     'void ContentsViewHost::CanGoBack(CanGoBackCallback callback)',
   )
   assertIncludes(contentViewUserAgentOwner, 'blink::UserAgentOverride ua_override;')
-  assertIncludes(contentViewUserAgentOwner, 'GetUserAgentMetadataForUserAgent(ua)')
+  assertIncludes(contentViewUserAgentOwner, 'ua_override.ua_string_override = IntendedUserAgent();')
+  assertIncludes(contentViewUserAgentOwner, 'GetUserAgentMetadataForUserAgent(ua_override.ua_string_override)')
+  assertIncludes(contentViewUserAgentOwner, 'element_user_agent_.reset()')
   assertIncludes(contentViewUserAgentOwner, 'web_contents_->SetUserAgentOverride(ua_override, false);')
   assertNotIncludes(contentViewUserAgentOwner, 'RequestDesktopSiteWebContentsObserverAndroid')
 
@@ -22716,8 +22736,11 @@ test('Electron keeps Chrome import-data command on Settings compatibility surfac
   assertIncludes(radiusProfileIpc, 'PROFILE_IMPORT_BROWSER_CHANNEL')
   assertIncludes(radiusProfileIpc, 'PROFILE_IMPORT_BROWSER_RUN_CHANNEL')
   assertIncludes(radiusProfileIpc, 'discoverBrowserImportsInBackground()')
-  assertIncludes(radiusProfileIpc, 'importBrowserProfile(input)')
-  assertIncludes(radiusProfileIpc, 'runBrowserImport(input)')
+  assertIncludes(radiusProfileIpc, 'runBrowserImportForDocument(event, { profiles: [input] })')
+  assertIncludes(radiusProfileIpc, 'runBrowserImportForDocument(event, input)')
+  const lazyImport = readWorkspaceFile('radius/src/main/features/profiles/import/lazy-browser-import.ts')
+  assertIncludes(lazyImport, "import('./browser-import-orchestrator')")
+  assertIncludes(lazyImport, 'event.senderFrame !== sender.mainFrame')
 
   const radiusImportDiscovery = readWorkspaceFile(
     'radius/src/main/features/profiles/import/browser-import-discovery.ts',
@@ -22731,7 +22754,7 @@ test('Electron keeps Chrome import-data command on Settings compatibility surfac
   )
   assertIncludes(radiusImportDialog, 'runChromeBrowserImportWizard(')
   assertIncludes(radiusImportDialog, 'runBrowserImportWizard(')
-  assertIncludes(radiusImportDialog, 'const discovered = options.discovered ?? await discoverBrowserImportsInBackground()')
+  assertIncludes(radiusImportDialog, 'let discovered = options.discovered ?? await discoverBrowserImportsInBackground()')
   assertIncludes(radiusImportDialog, 'createMacNativeSettingsBridge()')
   assertIncludes(radiusImportDialog, 'runBrowserImport(')
 })
@@ -27717,13 +27740,13 @@ test('Electron routes Chrome switch-to-tab helper through canonical tab list', (
     'radius/src/renderer/features/navigation/components/address-bar.tsx',
   )
   const resultMapper = readWorkspaceFile(
-    'radius/src/renderer/features/navigation/services/renderer-omnibox-result-mapper.ts',
+    'radius/src/shared/navigation/omnibox/result-mapper.ts',
   )
   const localScopeService = readWorkspaceFile(
-    'radius/src/renderer/features/navigation/services/renderer-omnibox-local-scope-service.ts',
+    'radius/src/shared/navigation/omnibox/local-scope-service.ts',
   )
   const actionService = readWorkspaceFile(
-    'radius/src/renderer/features/navigation/services/renderer-omnibox-action-service.ts',
+    'radius/src/shared/navigation/omnibox/action-service.ts',
   )
   const openTabDetection = sliceBetween(
     resultMapper,
@@ -27748,21 +27771,22 @@ test('Electron routes Chrome switch-to-tab helper through canonical tab list', (
   const nativeActionCommandHandler = sliceBetween(
     actionService,
     'async executeCommand(command: string, ports: {',
-    '\n  }\n}\n\nexport const rendererOmniboxActionService',
+    'export const omniboxActionService',
   )
   assertNotIncludes(nativeActionCommandHandler, 'switch-to-tab')
 
   const selectionSubmitOwner = sliceBetween(
-    addressBar,
-    'const localSubmission = rendererOmniboxLocalScopeService.resolveSubmission({',
-    'if (trimmed === url) {',
+    readWorkspaceFile('radius/src/shared/navigation/omnibox/submission-service.ts'),
+    'const localSubmission = this.localScope.resolveSubmission({',
+    'if (localSubmission.consumeWithoutNavigation)',
   )
+  assertIncludes(addressBar, 'getWindowRendererOmniboxWindowController()')
   assertIncludes(selectionSubmitOwner, 'const openTabTargetId = localSubmission.openTabId')
   assertIncludes(selectionSubmitOwner, 'response.selectedSuggestion?.tabSwitchConfirmed === true')
-  assertIncludes(selectionSubmitOwner, "const disposition = openTabTargetId !== null ? 'switch-to-tab' : 'current-tab'")
-  assertIncludes(selectionSubmitOwner, 'rendererOmniboxActionService.executeSelectionAction({')
-  assertIncludes(selectionSubmitOwner, 'await onSwitchToTab?.(openTabTargetId)')
-  assertIncludes(selectionSubmitOwner, 'omnibox.openSelection(selectionPayload)')
+  assertIncludes(selectionSubmitOwner, "const disposition = openTabTargetId !== null ? 'switch-to-tab' : options.opensNewTab ? 'new-foreground-tab' : 'current-tab'")
+  assertIncludes(selectionSubmitOwner, 'this.actions.executeSelectionAction({')
+  assertIncludes(selectionSubmitOwner, 'await options.ports.switchToTab?.(openTabTargetId)')
+  assertIncludes(selectionSubmitOwner, 'options.api.openSelection(selectionPayload)')
 })
 
 test('Electron keeps Chrome desktop tab matcher split from native omnibox tab matching', () => {
@@ -31223,7 +31247,7 @@ test('Radius TabStripModel migration lanes keep Chromium as the sole live mutati
   assertIncludes(startupRestore, 'getCurrentWindowWebContentsHandles()')
   assertIncludes(startupRestore, 'rendererTabContentRuntimeService.adoptStartupTabSession(')
   assertNotIncludes(startupRestore, 'manager.adopt(handle,')
-  assertIncludes(startupRestore, 'native startup restore invariant failed')
+  assertIncludes(restoreService, 'native startup restore invariant failed')
   assertNotIncludes(startupRestore, 'restoreWindowSession(')
   assertNotIncludes(startupRestore, 'loadPersistedTabGroupsSnapshot')
   assertIncludes(restoreService, 'binding.tabManager.adopt(handle,')

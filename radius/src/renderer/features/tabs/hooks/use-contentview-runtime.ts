@@ -1,5 +1,9 @@
 import * as React from 'react'
+import { enqueueWindowProjection } from '@renderer/browser-runtime/window-projection-queue'
+import { closeMainWindowGroupPeers, closeMainWindowTab, closeMainWindowTabs, editMainWindowGroup, getMainWindowClient, getWindowSession, isMainOwnedWindow, joinMainWindowGroup, loadMainWindowAddress, moveMainWindowGroup, navigateMainWindowTab, openMainWindowGroupTab, openMainWindowTab, pinMainWindowTab, selectMainWindowTab, ungroupMainWindowTab } from '@renderer/browser-runtime/window-session'
+import { createMainWindowTab } from '@renderer/browser-runtime/tab-creation-adapter'
 import { startAutomaticGroupTitles } from '../groups/automatic-group-title'
+import { createMainWindowGroup } from '@renderer/browser-runtime/window-session'
 import { siteContentSettingPattern } from '@shared/site-menu/content-setting-pattern'
 import { getBrowserFocusIntent, isCurrentBrowserFocusIntent, publishBrowserFocusIntent, requestBrowserFocus, subscribeBrowserFocusIntent } from '@renderer/features/navigation/lib/browser-focus-intent'
 import type { BrowserFocusIntent } from '@shared/tabs/browser-focus-intent'
@@ -38,7 +42,6 @@ import type { BrowserShellPermissionMode } from '@shared/chat/contracts'
 import type { PiCodexIntelligenceLevel } from '@shared/pi/codex-runtime-settings'
 import type { WorkspaceTabDescriptor } from '@renderer/features/tabs/lib/workspace-tab-descriptor'
 import { closeWorktreeTabs } from '../lib/close-worktree-tabs'
-import { agentTabsOwnershipStore } from '../agent-tabs/agent-tabs-ownership-store'
 import { worktreeOwnsGroupMetadata, worktreeOwnsProject } from '@shared/worktrees/tab-ownership'
 import { logProjectGroupOrderDebug, summarizeProjectGroupOrder } from '../lib/project-group-order-debug-log'
 
@@ -132,7 +135,6 @@ import {
 import {
   getRendererTabWorkspaceModel,
   type WorkspaceAdjacentActivationOutcome,
-  type WorkspaceProjectAttachmentOutcome,
   type WorkspaceSnapshot,
   type WorkspaceTabSlotActivationOutcome,
 } from '@renderer/features/tabs/workspace/tab-workspace-model'
@@ -1104,7 +1106,8 @@ export function useContentViewRuntime(options: {
   }, [initialUrl, newtabPresentationSeed])
   const devToolsModePreference = useDevToolsModePreference()
   const managerRef = React.useRef<TabManager | null>(null)
-  const tabContentRuntimeOwner = React.useMemo(() => ({}), [])
+  const tabContentRuntimeOwner = React.useMemo(() => isMainOwnedWindow()
+    ? getWindowSession().applicationServicesOwner : {}, [])
   const browserPresentation = React.useMemo(
     () => rendererTabContentRuntimeService.browserPresentationForOwner(
       tabContentRuntimeOwner,
@@ -1123,7 +1126,7 @@ export function useContentViewRuntime(options: {
   const didAttemptRestoreRef = React.useRef(false)
   const workspaceModel = getRendererTabWorkspaceModel()
   React.useEffect(() => {
-    if (!enabled) return
+    if (!enabled || isMainOwnedWindow()) return
     return startAutomaticGroupTitles(workspaceModel, { privateWindow: offTheRecord })
   }, [enabled, offTheRecord, workspaceModel])
   const workspaceModelRef = React.useRef(workspaceModel)
@@ -1205,6 +1208,10 @@ export function useContentViewRuntime(options: {
     [workspaceModel],
   )
   const [editingTabGroupId, setEditingTabGroupId] = React.useState<string | null>(null)
+  React.useEffect(() => {
+    if (isMainOwnedWindow()) setEditingTabGroupId(current =>
+      current && !tabGroups.some(group => group.id === current) ? null : current)
+  }, [tabGroups])
   const [webContentsReady, setWebContentsReady] = React.useState(hasWebContentsNamespace)
   const browser = React.useSyncExternalStore(
     compatibilityTabPresentation
@@ -1276,6 +1283,15 @@ export function useContentViewRuntime(options: {
   const scheduleCompactNativeMutationProjection = React.useCallback(() => {
     compactNativeMutationProjectionPendingRef.current = true
     compactNativeMutationProjectionLastAckAtRef.current = window.performance.now()
+    if (isMainOwnedWindow()) {
+      // A managed window's host can remain hidden indefinitely. Its observer
+      // projection must not wait for a renderer animation frame: that would
+      // also strand every later native snapshot behind the manual fold gate.
+      // The first window-owned task publishes the latest staged tuple; later tasks
+      // from the same burst are no-ops after the pending flag is cleared.
+      enqueueWindowProjection(() => flushCompactNativeMutationProjection('main-session-task'))
+      return
+    }
     if (compactNativeMutationProjectionFrameRef.current !== null) return
     const scheduledAtMs = window.performance.now()
     const publishOnFrame = () => {
@@ -1753,7 +1769,9 @@ export function useContentViewRuntime(options: {
   const hasManagedAnyTabRef = React.useRef(false)
 
   React.useEffect(() => {
-    if (!closeWindowOnLastTab) return
+    // A managed window's last-tab disposition belongs to main, not a UI
+    // observation that can arrive after another tab has already opened.
+    if (isMainOwnedWindow() || !closeWindowOnLastTab) return
     if (managerSnapshot.tabs.length > 0) {
       hasManagedAnyTabRef.current = true
       return
@@ -2252,7 +2270,7 @@ export function useContentViewRuntime(options: {
 
   const setTabDisplayMetadata = rendererTabDisplayMetadataStore.set
 
-  const setTabTitleOverride = React.useCallback((tabId: number, title: string | null | undefined): boolean => {
+  const setTabTitleOverride = React.useCallback((tabId: number, title: string | null | undefined): boolean | Promise<boolean> => {
     return setNativeTabTitleOverride(manager, tabId, title)
   }, [manager])
 
@@ -2381,6 +2399,11 @@ export function useContentViewRuntime(options: {
   // refresh needed by the remaining React surfaces.
   const reorderTabGroup = React.useCallback(
     (groupId: string, newIndex: number, options: ReorderTabGroupOptions = {}) => {
+      if (isMainOwnedWindow()) {
+        void moveMainWindowGroup(groupId, newIndex, options)
+          .catch(error => console.error('[main-tab-groups] Move rejected', error))
+        return
+      }
       const model = workspaceModelRef.current
       if (!model) return
       logSidebarDragDebugAlways('runtime:reorder-tab-group:start', {
@@ -2563,6 +2586,22 @@ export function useContentViewRuntime(options: {
     // Bootstrap once per enabled window, not when closing its last tab leaves
     // it empty and a later settings/presentation change reruns this effect.
     if (didAttemptRestoreRef.current) return
+    if (isMainOwnedWindow()) {
+      // Main has already restored/initialized this native window. Even an
+      // empty authorized snapshot is an observation, not permission for React
+      // to create a replacement or replay persisted state.
+      const native = getWindowSession().getNativeSnapshot()
+      const adopted = rendererTabContentRuntimeService.adoptStartupTabSession(native.handles)
+      if (!adopted) throw Error('[browser-shell] Main session projection adapter was unavailable')
+      didAttemptRestoreRef.current = true
+      const metadataById = new Map(native.states.map(state => [state.id, state.metadata]))
+      onRestoredTabSnapshotEntries?.(native.ids.map(tabId => {
+        const chat = chatRestoreMetadataFromNativeMetadata(metadataById.get(tabId))
+        return chat ? { tabId, chat } : { tabId }
+      }))
+      onRestoreSnapshotConsumed?.()
+      return
+    }
     recordBenchmarkEvent('startupRestore.begin', {
       managedTabCount: manager.size(),
       projectedGroupCount: workspaceModel.getLatest().groups.length,
@@ -2719,6 +2758,11 @@ export function useContentViewRuntime(options: {
     url: string,
     options?: { fullscreen?: boolean },
   ) => {
+    if (isMainOwnedWindow()) {
+      void loadMainWindowAddress(resolveInternalPageAlias(url), { tabId: activeWebContents.id, focus: 'page', fullscreen: options?.fullscreen })
+        .catch(error => console.error('[main-navigation] Internal page navigation rejected', error))
+      return
+    }
     if (options?.fullscreen) {
       promoteTabToFullscreenSlot(activeWebContents.id)
     }
@@ -2740,6 +2784,10 @@ export function useContentViewRuntime(options: {
       ? newtabPresentationSeedWithRuntimePatch(currentPresentationSeed, patch)
       : null
     currentNewtabPresentationSeedRef.current = optimisticPresentationSeed
+    // Managed defaults are accepted and published by main's settings service.
+    // The UI keeps only its optimistic presentation, with no synchronous IPC
+    // or authority over a native hidden surface.
+    if (isMainOwnedWindow()) return
 
     // Cmd+T is owned by main and can run before an asynchronous renderer IPC
     // sent later in this event reaches it. Publish the new seed synchronously
@@ -3555,6 +3603,13 @@ export function useContentViewRuntime(options: {
 
   const loadAddress = React.useCallback(
     async (rawValue: string, options?: BrowserTabActionOptions) => {
+      if (isMainOwnedWindow()) {
+        const target = resolveTargetUrl(rawValue, initialUrl)
+        if (!target) return null
+        const url = withCurrentNewtabPresentation(resolveInternalPageAlias(target), currentNewtabPresentationSeedRef.current)
+        const tabId = await loadMainWindowAddress(url, options)
+        return tabId === null ? null : toUserFacingInternalPageUrl(url)
+      }
       const wc = getTargetWebContents(options)
       if (!wc || wc.isDestroyed) return null
 
@@ -3695,6 +3750,11 @@ export function useContentViewRuntime(options: {
   )
 
   const reload = React.useCallback((opts?: { bypassCache?: boolean } & BrowserTabActionOptions) => {
+    if (isMainOwnedWindow()) {
+      void navigateMainWindowTab('reload-or-stop', opts?.tabId, opts?.bypassCache)
+        .catch(error => console.error('[main-navigation] Reload rejected', error))
+      return
+    }
     const wc = getTargetWebContents(opts)
     if (!wc || wc.isDestroyed) return
     if (wc.loading) {
@@ -3709,11 +3769,21 @@ export function useContentViewRuntime(options: {
   }, [getTargetWebContents])
 
   const goBack = React.useCallback((options?: BrowserTabActionOptions) => {
+    if (isMainOwnedWindow()) {
+      void navigateMainWindowTab('back', options?.tabId)
+        .catch(error => console.error('[main-navigation] Back rejected', error))
+      return
+    }
     const wc = getTargetWebContents(options)
     if (wc && !wc.isDestroyed && wc.canGoBack) wc.goBack()
   }, [getTargetWebContents])
 
   const goForward = React.useCallback((options?: BrowserTabActionOptions) => {
+    if (isMainOwnedWindow()) {
+      void navigateMainWindowTab('forward', options?.tabId)
+        .catch(error => console.error('[main-navigation] Forward rejected', error))
+      return
+    }
     const wc = getTargetWebContents(options)
     if (wc && !wc.isDestroyed && wc.canGoForward) wc.goForward()
   }, [getTargetWebContents])
@@ -3818,6 +3888,21 @@ export function useContentViewRuntime(options: {
         cause?: BrowserShellElectronWebContentsCurrentWindowOperationCause
       } = {},
     ) => {
+      if (isMainOwnedWindow()) {
+        if (options.pinned || options.workspaceGroupId
+          || options.group !== undefined && options.group !== null && options.group !== 'none' && typeof options.group !== 'number'
+          || options.placement !== undefined && (typeof options.placement !== 'object' || !('after' in options.placement))) {
+          throw Error('Tab creation requires a semantic main-session destination')
+        }
+        const after = options.placement && typeof options.placement === 'object' && 'after' in options.placement
+          ? options.placement.after : undefined
+        const tabId = await createMainWindowTab(rawValue, { active: activate, focus: options.focus,
+          ...(after === undefined ? {} : { afterTabId: typeof after === 'number' ? after : after.id }),
+          ...(typeof options.group === 'number' ? { groupId: options.group } : {}),
+          expectedRevision: options.expectedRevision, tabExtras: options.tabExtras })
+        options.onTabCreated?.(tabId)
+        return tabId
+      }
       if (!webContentsReady) return null
       const trimmedRawValue = rawValue?.trim() ?? ''
       const isBlankTabCreation = trimmedRawValue.length === 0
@@ -4261,6 +4346,9 @@ export function useContentViewRuntime(options: {
   const warmNewtabDepsRef = React.useRef({ adoptWarmNewtabSurfaceNow })
   warmNewtabDepsRef.current = { adoptWarmNewtabSurfaceNow }
   React.useEffect(() => {
+    // Managed windows own the keeper in main. Adapter unmount/reload must not
+    // destroy a hidden native surface or revoke its generation/readiness.
+    if (isMainOwnedWindow()) return
     if (!enabled || !webContentsReady || !newtabPresentationSeed) return
     const warmSurfaceApi = window.browserShell?.warmNewtabSurface
     if (!warmSurfaceApi) return
@@ -4349,6 +4437,11 @@ export function useContentViewRuntime(options: {
 
   const switchTab = React.useCallback(
     async (tabId: number, options: BrowserTabSelectionOptions = {}) => {
+      if (isMainOwnedWindow()) {
+        await selectMainWindowTab({ kind: 'tab', tabId,
+          ...(options.focusedCellId ? { cellId: options.focusedCellId } : {}) }, options.focus)
+        return
+      }
       const switchStartedAtMs = window.performance.now()
       let handles = manager.list()
       let targetHandle = handles.find((wc) => wc.id === tabId) ?? null
@@ -4624,6 +4717,11 @@ export function useContentViewRuntime(options: {
   }, [manager, browserPresentation, isLatestWorkspaceTabPinned, scheduleActiveTabNavigationHistoryRefresh, scheduleActiveContentViewFocus, activeContentViewRegistry, stageActiveTabCursor, foldWorkspaceSplits, noteAcceptedNativeLayoutRevision, noteAcceptedNativeTabRevision, reconcileActivatedSlotHandles, tabContentRuntimeOwner])
 
   const switchToAdjacentTabSlot = React.useCallback((direction: -1 | 1) => {
+    if (isMainOwnedWindow()) {
+      void selectMainWindowTab({ kind: direction < 0 ? 'previous' : 'next' })
+        .catch(error => console.warn('[browser-shell] Main slot selection failed', error))
+      return
+    }
     const switchStartedAtMs = window.performance.now()
     const activationOutcome = workspaceModel.activateAdjacentTabSlot(
       direction < 0 ? 'previous' : 'next',
@@ -4638,6 +4736,11 @@ export function useContentViewRuntime(options: {
   }, [commitTabSlotActivation, workspaceModel])
 
   const switchToTabSlot = React.useCallback((target: number | 'last') => {
+    if (isMainOwnedWindow()) {
+      void selectMainWindowTab(target === 'last' ? { kind: 'last' } : { kind: 'index', index: target })
+        .catch(error => console.warn('[browser-shell] Main slot selection failed', error))
+      return
+    }
     const switchStartedAtMs = window.performance.now()
     const activationOutcome = workspaceModel.activateTabSlot(target)
     commitTabSlotActivation(
@@ -4840,210 +4943,27 @@ export function useContentViewRuntime(options: {
     })
   }, [activeContentViewRegistry, cancelActiveAddressBarForTabLifecycle, scheduleActiveContentViewFocus])
 
-  const createTabInNewGroup = React.useCallback(async (
-    rawValue: string,
-    activate: boolean,
-    groupOptions: {
-      name: string
-      kind?: TabGroup['kind']
-      managed?: boolean
-      collapsed?: boolean
-      pinned?: boolean
-      pinnedGroupIndex?: number
-      projectId?: string
-      workspaceKind?: TabGroup['workspaceKind']
-      operationId?: string
-      tabExtras?: BrowserShellTabExtras
-    },
-  ): Promise<{ tabId: number; groupId: string } | null> => {
-    if (!webContentsReady) return null
-    const target = resolveTargetUrl(rawValue.trim(), initialUrl)
-    if (!target) return null
-    const loadTarget = withCurrentNewtabPresentation(
-      resolveInternalPageAlias(target),
-      currentNewtabPresentationSeedRef.current,
-    )
-    const baseMetadata = metadataWithRadiusCoreSurfaceInstanceForInternalPageUrl(undefined, loadTarget)
-    const metadata = browserShellMetadataWithTabExtras(
-      baseMetadata,
-      groupOptions.tabExtras,
-      false,
-    )
-    const initialObservedState = {
-      url: loadTarget,
-      title: DEFAULT_CHAT_CHROME_TITLE,
-      loading: false,
-      loadProgress: 1,
-      canGoBack: false,
-      canGoForward: false,
-      ...(metadata !== undefined ? { metadata } : {}),
-    } satisfies WebContentsObservedState
-    clearAutoLastTabReplacement('tab-created')
 
-    const { tabExtras: _tabExtras, ...workspaceGroupOptions } = groupOptions
-    const focusIntent = activate ? requestBrowserFocus(
-      null,
-      resolveActiveGuestFocusMode(undefined, loadTarget) === 'chat-composer' ? 'chat-composer' : 'page',
-    ) : null
-    const committed = workspaceModel.createTabInNewGroup({
-      createTab: {
-        url: loadTarget,
-        partition: manager.partition,
-        allowPopups: true,
-        allowChromeHistory: manager.allowChromeHistory,
-        allowChromeSettings: manager.allowChromeSettings,
-        allowChromeWebUI: manager.allowChromeWebUI,
-        browserName: manager.browserName,
-        browserLogo: manager.browserLogo,
-        webPreferences: radiusContentWebPreferences(),
-        preloadPath: window.browserShell.getContentViewKeybindingsPreloadPath?.(),
-        active: activate,
-        initialHydration: 'none',
-        initialObservedState,
-        ...(metadata !== undefined ? { metadata } : {}),
-      },
-      ...workspaceGroupOptions,
-    })
-    if (!committed) return null
+  const requestCloseTab = React.useCallback(async (tabId: number): Promise<ElectronWebContentsCloseResult> => {
+    if (!isMainOwnedWindow()) return rendererTabCloseService.requestCloseTab(tabId)
+    return closeMainWindowTab(tabId)
+  }, [])
 
-    const handle = manager.list().find((candidate) => candidate.id === committed.tabId)
-      ?? getWebContentsNamespace().fromId(committed.tabId, { adopt: true })
-    if (handle && !manager.has(handle)) manager.adopt(handle)
-    manager.foldNativeSnapshotOrder(
-      committed.snapshot.orderedTabIds,
-      handle ? [handle] : [],
-    )
-    tabGroupsRef.current = committed.groups as TabGroup[]
-    foldWorkspaceGroups(committed.groups as TabGroup[])
-    noteAcceptedNativeTabRevision(committed.nativeResult.acceptedRevision)
-    noteAcceptedNativeLayoutRevision(committed.nativeResult.acceptedLayoutRevision)
-    if (activate) {
-      activeTabIdRef.current = committed.tabId
-      stageActiveTabCursor(committed.tabId)
-    }
-    foldWorkspaceSplits(committed.snapshot.splits)
-    refreshTabPresentation({}, activate ? committed.tabId : undefined)
-    if (focusIntent) {
-      scheduleGroupedTabFocus({ intent: focusIntent, targetTabId: committed.tabId, targetUrl: loadTarget })
-    }
-    scheduleDeferredTabPresentationRefresh(BACKGROUND_MANAGER_SNAPSHOT_SYNC_MS, {
-      reason: 'create-tab-in-new-group-native-snapshot',
-      syncNativeHighlight: false,
-    })
-    return { tabId: committed.tabId, groupId: committed.groupId }
-  }, [
-    clearAutoLastTabReplacement,
-    foldWorkspaceGroups,
-    foldWorkspaceSplits,
-    initialUrl,
-    manager,
-    refreshTabPresentation,
-    scheduleDeferredTabPresentationRefresh,
-    scheduleGroupedTabFocus,
-    stageActiveTabCursor,
-    noteAcceptedNativeTabRevision,
-    noteAcceptedNativeLayoutRevision,
-    webContentsReady,
-    workspaceModel,
-  ])
-
-  const createTabInExistingGroup = React.useCallback(async (
-    rawValue: string,
-    activate: boolean,
-    groupId: string,
-    operationId?: string,
-    tabExtras?: BrowserShellTabExtras,
-  ): Promise<{ tabId: number; groupId: string } | null> => {
-    if (!webContentsReady) return null
-    const target = resolveTargetUrl(rawValue.trim(), initialUrl)
-    if (!target) return null
-    const loadTarget = withCurrentNewtabPresentation(
-      resolveInternalPageAlias(target),
-      currentNewtabPresentationSeedRef.current,
-    )
-    const baseMetadata = metadataWithRadiusCoreSurfaceInstanceForInternalPageUrl(undefined, loadTarget)
-    const metadata = browserShellMetadataWithTabExtras(baseMetadata, tabExtras, false)
-    const initialObservedState = {
-      url: loadTarget,
-      title: DEFAULT_CHAT_CHROME_TITLE,
-      loading: false,
-      loadProgress: 1,
-      canGoBack: false,
-      canGoForward: false,
-      ...(metadata !== undefined ? { metadata } : {}),
-    } satisfies WebContentsObservedState
-    clearAutoLastTabReplacement('tab-created')
-
-    const focusIntent = activate ? requestBrowserFocus(
-      null,
-      resolveActiveGuestFocusMode(undefined, loadTarget) === 'chat-composer' ? 'chat-composer' : 'page',
-    ) : null
-    const committed = workspaceModel.createTabInExistingGroup({
-      createTab: {
-        url: loadTarget,
-        partition: manager.partition,
-        allowPopups: true,
-        allowChromeHistory: manager.allowChromeHistory,
-        allowChromeSettings: manager.allowChromeSettings,
-        allowChromeWebUI: manager.allowChromeWebUI,
-        browserName: manager.browserName,
-        browserLogo: manager.browserLogo,
-        webPreferences: radiusContentWebPreferences(),
-        preloadPath: window.browserShell.getContentViewKeybindingsPreloadPath?.(),
-        active: activate,
-        initialHydration: 'none',
-        initialObservedState,
-        ...(metadata !== undefined ? { metadata } : {}),
-      },
-      groupId,
-      ...(operationId ? { operationId } : {}),
-    })
-    if (!committed) return null
-
-    const handle = manager.list().find((candidate) => candidate.id === committed.tabId)
-      ?? getWebContentsNamespace().fromId(committed.tabId, { adopt: true })
-    if (handle && !manager.has(handle)) manager.adopt(handle)
-    manager.foldNativeSnapshotOrder(committed.snapshot.orderedTabIds, handle ? [handle] : [])
-    tabGroupsRef.current = committed.groups as TabGroup[]
-    foldWorkspaceGroups(committed.groups as TabGroup[])
-    foldWorkspaceSplits(committed.snapshot.splits)
-    noteAcceptedNativeTabRevision(committed.nativeResult.acceptedRevision)
-    noteAcceptedNativeLayoutRevision(committed.nativeResult.acceptedLayoutRevision)
-    if (activate) {
-      activeTabIdRef.current = committed.tabId
-      stageActiveTabCursor(committed.tabId)
-    }
-    refreshTabPresentation({}, activate ? committed.tabId : undefined)
-    if (focusIntent) {
-      scheduleGroupedTabFocus({ intent: focusIntent, targetTabId: committed.tabId, targetUrl: loadTarget })
-    }
-    scheduleDeferredTabPresentationRefresh(BACKGROUND_MANAGER_SNAPSHOT_SYNC_MS, {
-      reason: 'create-tab-in-existing-group-native-snapshot',
-      syncNativeHighlight: false,
-    })
-    return { tabId: committed.tabId, groupId: committed.groupId }
-  }, [
-    clearAutoLastTabReplacement,
-    foldWorkspaceGroups,
-    foldWorkspaceSplits,
-    initialUrl,
-    manager,
-    refreshTabPresentation,
-    scheduleDeferredTabPresentationRefresh,
-    scheduleGroupedTabFocus,
-    stageActiveTabCursor,
-    noteAcceptedNativeTabRevision,
-    noteAcceptedNativeLayoutRevision,
-    webContentsReady,
-    workspaceModel,
-  ])
-
-  const closeTab = React.useCallback(
-    (tabId: number): Promise<boolean> => rendererTabCloseService.closeTab(tabId),
-    [],
-  )
+  const closeTab = React.useCallback(async (tabId: number): Promise<boolean> =>
+    (await requestCloseTab(tabId)).closed, [requestCloseTab])
 
   const closeActiveTab = React.useCallback(async (): Promise<boolean> => {
+    if (isMainOwnedWindow()) {
+      try {
+        const result = await getMainWindowClient().execute({ type: 'close-active' }) as { closed?: unknown } | null
+        if (typeof result?.closed !== 'boolean') throw Error('Invalid main-owned close receipt')
+        if (result.closed) cancelActiveAddressBarForTabLifecycle('close-active-tab')
+        return result.closed
+      } catch (error) {
+        console.warn('[browser-shell] failed to close active native tab', error)
+        return false
+      }
+    }
     const interactionStartedAtMs = window.performance.now()
     const tabsBeforeClose = manager.list()
     const traceId = beginBenchmarkInteractionTrace('tabs.close-active', {
@@ -5188,18 +5108,21 @@ export function useContentViewRuntime(options: {
   }, [adoptNativeCloseSnapshot, foldWorkspaceGroups, manager, presentAcceptedClose])
 
   const closeTabBatch = React.useCallback(
-    (
+    async (
       tabIds: readonly number[],
       label: string,
       expectedRevision?: number,
       nextActiveTabId?: number,
-    ): Promise<BrowserShellElectronWebContentsCloseTabsResult | null> => (
-      rendererTabCloseService.closeTabs(tabIds, {
+    ): Promise<BrowserShellElectronWebContentsCloseTabsResult | null> => {
+      if (isMainOwnedWindow()) {
+        return closeMainWindowTabs(tabIds, { expectedRevision, nextActiveTabId })
+      }
+      return rendererTabCloseService.closeTabs(tabIds, {
         causeLabel: label,
         ...(expectedRevision !== undefined ? { expectedRevision } : {}),
         ...(nextActiveTabId !== undefined ? { nextActiveTabId } : {}),
       })
-    ),
+    },
     [],
   )
 
@@ -5217,6 +5140,9 @@ export function useContentViewRuntime(options: {
   )
 
   useManagedWebContentsEvent(manager, 'close', (wc) => {
+    // Managed native page-close requests are claimed by the main window
+    // session even when this renderer is detached or its bundle is blocked.
+    if (isMainOwnedWindow()) return
     void rendererTabCloseService.closeTab(wc.id, {
       causeLabel: 'page.window-close',
       recordRecentlyClosed: false,
@@ -5235,27 +5161,43 @@ export function useContentViewRuntime(options: {
   }, [workspaceModel])
 
   const closeOtherTabs = React.useCallback(
-    (tabId: number) => rendererTabCloseService.closeOtherTabs(tabId),
+    async (tabId: number) => {
+      if (isMainOwnedWindow()) {
+        await getMainWindowClient().execute({ type: 'close-other', tabId })
+        return
+      }
+      return rendererTabCloseService.closeOtherTabs(tabId)
+    },
     [],
   )
 
   const closeTabsToRight = React.useCallback(
-    (tabId: number) => rendererTabCloseService.closeTabsToRight(tabId),
+    async (tabId: number) => {
+      if (isMainOwnedWindow()) {
+        await getMainWindowClient().execute({ type: 'close-right', tabId })
+        return
+      }
+      return rendererTabCloseService.closeTabsToRight(tabId)
+    },
     [],
   )
 
   const closeTabsOutsideGroup = React.useCallback(
-    (groupTabIds: readonly number[]) => (
-      rendererTabCloseService.closeTabsOutsideGroup(groupTabIds)
-    ),
-    [],
+    async (groupId: string) => {
+      if (isMainOwnedWindow()) return closeMainWindowGroupPeers(groupId, 'other')
+      const group = workspaceModel.getLatest().groups.find(group => group.id === groupId)
+      if (group) await rendererTabCloseService.closeTabsOutsideGroup(group.tabIds)
+    },
+    [workspaceModel],
   )
 
   const closeTabsToRightOfGroup = React.useCallback(
-    (groupTabIds: readonly number[]) => (
-      rendererTabCloseService.closeTabsToRightOfGroup(groupTabIds)
-    ),
-    [],
+    async (groupId: string) => {
+      if (isMainOwnedWindow()) return closeMainWindowGroupPeers(groupId, 'right')
+      const group = workspaceModel.getLatest().groups.find(group => group.id === groupId)
+      if (group) await rendererTabCloseService.closeTabsToRightOfGroup(group.tabIds)
+    },
+    [workspaceModel],
   )
 
   const presentWorkspaceSplitSnapshot = React.useCallback((
@@ -5483,6 +5425,10 @@ export function useContentViewRuntime(options: {
     workspaceKind?: TabGroup['workspaceKind']
     operationId?: string
   }) => {
+    if (isMainOwnedWindow()) return createMainWindowGroup(tabId, options).catch(error => {
+      console.error('[main-tab-groups] Creation rejected', error)
+      return null
+    })
     const model = workspaceModelRef.current
     if (!model) return null
     logProjectGroupOrderDebug(options?.operationId, 'runtime-command', 'create-group:start', {
@@ -5511,43 +5457,6 @@ export function useContentViewRuntime(options: {
     return committed.groupId
   }, [browserPresentation, refreshTabPresentation])
 
-  const commitProjectAttachment = React.useCallback((input: {
-    expectedRevision?: number
-    group: {
-      name: string
-      pinned: boolean
-      pinnedGroupIndex?: number
-      projectId: string
-      workspaceKind?: TabGroup['workspaceKind']
-    }
-    tabId: number
-    tabMetadata: unknown
-  }): WorkspaceProjectAttachmentOutcome | null => {
-    const model = workspaceModelRef.current
-    if (!model) return null
-    const committed = model.commitProjectAttachment(input)
-    if (!committed) return null
-    tabSlotsRef.current = committed.snapshot.splits
-    tabGroupsRef.current = committed.snapshot.groups
-    refreshTabPresentation({}, undefined, { nativeSnapshot: committed.nativeResult.snapshot })
-    return committed
-  }, [refreshTabPresentation])
-
-  const commitGroupRename = React.useCallback(async (input: {
-    expectedRevision?: number
-    groupId: string
-    name: string
-    operationId: string
-    tabMetadata: readonly { tabId: number; metadata: unknown }[]
-  }) => {
-    const model = workspaceModelRef.current
-    if (!model) return null
-    const committed = await model.commitGroupRename(input)
-    if (!committed) return null
-    tabGroupsRef.current = committed.snapshot.groups
-    refreshTabPresentation({}, undefined, { nativeSnapshot: committed.nativeResult.snapshot })
-    return committed
-  }, [refreshTabPresentation])
 
   // Stage-B write-through (spec §10): the workspace model owns the rename and
   // the command cursor adopts the exact generation it computed.
@@ -5568,12 +5477,22 @@ export function useContentViewRuntime(options: {
   // split-slot expansion, lazy native-group materialization, and the
   // groupTabs+metadata transaction — and folds split order from the accepted
   // native snapshot. Only the legacy editing-state tail remains here.
-  const addTabToGroup = React.useCallback((
+  const addTabToGroup = React.useCallback(async (
     tabId: number,
     groupId: string,
     tabIndex?: number,
     options: { pinned?: boolean } = {},
   ) => {
+    if (isMainOwnedWindow()) {
+      try {
+        const { clearedEditingGroupId } = await joinMainWindowGroup(tabId, groupId, tabIndex, options)
+        if (clearedEditingGroupId) setEditingTabGroupId(current => current === clearedEditingGroupId ? null : current)
+        return true
+      } catch (error) {
+        console.error('[main-tab-groups] Membership rejected', error)
+        return false
+      }
+    }
     const model = workspaceModelRef.current
     if (!model) return false
     logSidebarDragDebug('runtime:add-tab-to-group:start', {
@@ -5611,6 +5530,11 @@ export function useContentViewRuntime(options: {
       tabExtras?: BrowserShellTabExtras
     } = {},
   ): Promise<number | null> => {
+    if (isMainOwnedWindow()) {
+      const tabId = await openMainWindowGroupTab(groupId, rawValue, options.tabExtras)
+      options.onTabCreated?.(tabId)
+      return tabId
+    }
     const currentTabGroups = tabGroupsRef.current
     const group = currentTabGroups.find((candidate) => candidate.id === groupId)
     if (!group) return null
@@ -5731,6 +5655,7 @@ export function useContentViewRuntime(options: {
   }, [activeContentViewRegistry, createActiveTab, foldWorkspaceSplits, latestPinnedTabIds, manager, refreshTabPresentation, scheduleGroupedTabFocus, stageActiveTabCursor, workspaceModel])
 
   const addTab = React.useCallback(async (rawValue?: string): Promise<number | null> => {
+    if (isMainOwnedWindow()) return openMainWindowTab(rawValue)
     const result = await createOrAdoptActiveTab(rawValue, { source: 'runtime.add-tab' })
     return result.tabId
   }, [createOrAdoptActiveTab])
@@ -5739,6 +5664,19 @@ export function useContentViewRuntime(options: {
     const currentTabGroups = tabGroupsRef.current
     const group = currentTabGroups.find((candidate) => candidate.id === groupId)
     if (!group) return
+    if (isMainOwnedWindow()) {
+      const nativeGroupId = resolveLiveNativeTabGroupId(group)
+      if (nativeGroupId === null || nativeGroupId <= 0) {
+        console.warn('[browser-shell] cannot collapse a group without native ownership')
+        return
+      }
+      // Main reads the current native collapsed bit and performs one update.
+      // Observation updates this projection; never predict state, regroup split
+      // partners or manufacture a native group in the UI command path.
+      void getMainWindowClient().execute({ type: 'toggle-group-collapsed', groupId: nativeGroupId })
+        .catch(error => console.warn('[browser-shell] failed to toggle native tab group', error))
+      return
+    }
     const collapsed = !group.collapsed
     const orderedTabIds = manager.list().map((handle) => handle.id)
     const expandedGroupTabIds = expandTabIdsToContainingSplitSlots(tabSlots, group.tabIds, orderedTabIds)
@@ -5820,6 +5758,11 @@ export function useContentViewRuntime(options: {
   // canonical metadata/placement transaction, and committed split-slot
   // projection. The compatibility cursor only adopts that generation.
   const setTabGroupPinned = React.useCallback((groupId: string, pinned: boolean) => {
+    if (isMainOwnedWindow()) {
+      void editMainWindowGroup(groupId, { command: 'set-pinned', pinned })
+        .catch(error => console.error('[main-tab-groups] Pin rejected', error))
+      return
+    }
     const model = workspaceModelRef.current
     if (!model) return
     const committed = model.setGroupPinned(groupId, pinned)
@@ -5834,6 +5777,12 @@ export function useContentViewRuntime(options: {
   // the command cursor adopts the returned reference and keeps only the
   // editing-state UI tail.
   const ungroupTab = React.useCallback((tabId: number) => {
+    if (isMainOwnedWindow()) {
+      void ungroupMainWindowTab(tabId).then(({ clearedEditingGroupId }) => {
+        if (clearedEditingGroupId !== null) setEditingTabGroupId(current => current === clearedEditingGroupId ? null : current)
+      }).catch(error => console.error('[main-tab-groups] Ungroup rejected', error))
+      return
+    }
     const model = workspaceModelRef.current
     if (!model) return
     const sourceGroup = tabGroupsRef.current.find((group) => group.tabIds.includes(tabId))
@@ -5856,6 +5805,12 @@ export function useContentViewRuntime(options: {
   // Stage-B write-through (spec §10): the workspace model owns the dissolve;
   // the command cursor adopts the returned reference and keeps the editing tail.
   const ungroupTabGroup = React.useCallback((groupId: string) => {
+    if (isMainOwnedWindow()) {
+      void editMainWindowGroup(groupId, { command: 'ungroup' }).then(() => {
+        setEditingTabGroupId(current => current === groupId ? null : current)
+      }).catch(error => console.error('[main-tab-groups] Ungroup rejected', error))
+      return
+    }
     const model = workspaceModelRef.current
     if (!model) return
     const committed = model.dissolveGroup(groupId)
@@ -5881,8 +5836,15 @@ export function useContentViewRuntime(options: {
         index?: number | null
         order?: readonly number[]
         preserveOrder?: boolean
+        targetGroup?: { groupId: string; tabIndex?: number }
       } = {},
     ) => {
+      if (isMainOwnedWindow()) {
+        return pinMainWindowTab(tabId, pinned, options).then(() => true, error => {
+          console.error('[main-tab-groups] Pin rejected', error)
+          return false
+        })
+      }
       const model = workspaceModelRef.current
       if (!model) return
       const committed = model.setTabPinned(tabId, pinned, options)
@@ -5894,7 +5856,7 @@ export function useContentViewRuntime(options: {
           nativeSnapshot: committed.nativeResult.snapshot,
         })
       }
-
+      return undefined
     },
     [refreshTabPresentation],
   )
@@ -5904,6 +5866,10 @@ export function useContentViewRuntime(options: {
   }, [manager])
 
   const duplicateTab = React.useCallback(async (tabId: number) => {
+    if (isMainOwnedWindow()) {
+      const result = await getMainWindowClient().execute({ type: 'duplicate', tabId }) as { tabId: number }
+      return result.tabId
+    }
     const source = manager.list().find((candidate) => candidate.id === tabId)
     if (!source || source.isDestroyed) return null
     clearAutoLastTabReplacement('tab-duplicated')
@@ -5943,6 +5909,7 @@ export function useContentViewRuntime(options: {
   }, [manager, clearAutoLastTabReplacement, tabGroups, stageActiveTabCursor, foldWorkspaceSplits, refreshTabPresentation, foldWorkspaceGroups])
 
   const addTabToRight = React.useCallback(async (tabId: number): Promise<number | null> => {
+    if (isMainOwnedWindow()) return openMainWindowTab(undefined, { afterTabId: tabId })
     const source = manager.list().find((candidate) => candidate.id === tabId)
     if (!source) return null
     const createdTabId = await createActiveTab(undefined, {
@@ -5953,7 +5920,7 @@ export function useContentViewRuntime(options: {
   }, [createActiveTab, manager])
 
   React.useEffect(() => {
-    if (!enabled || !webContentsReady) return
+    if (!enabled || !webContentsReady || isMainOwnedWindow()) return
     const closingTabIdsRef = { current: new Set<number>() }
     return window.browserShell.worktrees.onCloseTabs(async (request) => {
       await closeWorktreeTabs(request, {
@@ -6023,7 +5990,6 @@ export function useContentViewRuntime(options: {
           }, { workspaceSnapshot: workspaceModel.getLatest(), reason: 'worktree-close-tabs' })
           manager.foldNativeSnapshotOrder(snapshot.ids, snapshot.handles)
           manager.foldNativeSnapshotStates(snapshot.states)
-          agentTabsOwnershipStore.prune(liveIds)
           setEditingTabGroupId((current) => groups.some((group) => group.id === current) ? current : null)
         },
       })
@@ -6273,7 +6239,7 @@ export function useContentViewRuntime(options: {
     cancelTabTearOutPreview,
     commitTabTearOut,
     duplicateTab,
-    removeTab: rendererTabCloseService.requestCloseTab,
+    removeTab: requestCloseTab,
     closeTabs,
     closeOtherTabs,
     closeTabsOutsideGroup,
@@ -6288,6 +6254,7 @@ export function useContentViewRuntime(options: {
     focusAdjacentSplitPane: rendererTabContentRuntimeService.focusAdjacentSplitPane,
     focusSplitCell,
     closeSplitCell: rendererTabContentRuntimeService.requestCloseSplitCell,
+    setSplitSizes,
     splitTabWithTab,
     splitTabWithNewTab,
     splitTabWithUrl,
@@ -6382,10 +6349,7 @@ export function useContentViewRuntime(options: {
         prepareSnapshotReconcile: prepareNativeWindowSnapshotReconcile,
         revalidateSnapshot: revalidateNativeWindowSnapshot,
       },
-      agentTabs: {
-        materializeTab,
-        subscribePopupOpened,
-      },
+      agentTabs: true,
       automation: {
         manager,
         workspaceModel,
@@ -6715,11 +6679,12 @@ export function useContentViewRuntime(options: {
       tearOutAdoptionLifecycle: {
         browserShell: window.browserShell,
         nativeWindow: {
-          transferTabsIntoCurrentWindow: (tabs, options) => (
-            getWebContentsNamespace().transferTabsIntoCurrentWindow(tabs, options)
-          ),
+          transferTabsIntoCurrentWindow: (tabs, options) => {
+            if (isMainOwnedWindow()) throw Error('Managed tab transfers are owned by main')
+            return getWebContentsNamespace().transferTabsIntoCurrentWindow(tabs, options)
+          },
           getCurrentWindowSnapshot: () => (
-            getWebContentsNamespace().getCurrentWindowSnapshot()
+            isMainOwnedWindow() ? getWindowSession().getNativeSnapshot() : getWebContentsNamespace().getCurrentWindowSnapshot()
           ),
           resolveHandlesById: (ids, knownHandles) => (
             getCurrentWindowWebContentsHandlesById(ids, knownHandles)
@@ -6729,6 +6694,7 @@ export function useContentViewRuntime(options: {
       },
       tabManager: manager,
       tabSessionRestore: {
+        nativeProjectionSnapshot: isMainOwnedWindow() ? () => getWindowSession().getNativeSnapshot() : undefined,
         applyNativeTransaction: (transaction) => (
           getWebContentsNamespace().applyTabTransaction({
             source: 'radius',
@@ -6739,12 +6705,12 @@ export function useContentViewRuntime(options: {
           window.browserShell.getContentViewKeybindingsPreloadPath?.()
         ),
         getContentWebPreferences: radiusContentWebPreferences,
-        getCurrentWindowSnapshot: (anchor) => (
-          getWebContentsNamespace().getCurrentWindowSnapshot(anchor ?? undefined)
-        ),
+        getCurrentWindowSnapshot: (anchor) => isMainOwnedWindow()
+          ? getWindowSession().getNativeSnapshot()
+          : getWebContentsNamespace().getCurrentWindowSnapshot(anchor ?? undefined),
         getNewtabPresentationSeed: () => newtabPresentationSeed,
         onCommitted: (outcome) => {
-          if (outcome.activeTabId !== null) stageActiveTabCursor(outcome.activeTabId)
+          stageActiveTabCursor(outcome.activeTabId)
           noteAcceptedNativeTabRevision(outcome.snapshot.nativeRevision)
           noteAcceptedNativeLayoutRevision(outcome.snapshot.nativeLayoutRevision)
           const nextGroups = outcome.snapshot.groups as TabGroup[]
@@ -6790,10 +6756,17 @@ export function useContentViewRuntime(options: {
       nativeBrowserShellTabsSource,
     )
   })
-  React.useLayoutEffect(() => () => {
-    rendererNewtabSnapshotService.release(tabContentRuntimeOwner)
-    rendererChatInternalPageRuntimeService.release(tabContentRuntimeOwner)
-    rendererTabContentRuntimeService.release(tabContentRuntimeOwner)
+  React.useLayoutEffect(() => {
+    const release = () => {
+      rendererNewtabSnapshotService.release(tabContentRuntimeOwner)
+      rendererChatInternalPageRuntimeService.release(tabContentRuntimeOwner)
+      rendererTabContentRuntimeService.release(tabContentRuntimeOwner)
+    }
+    if (isMainOwnedWindow()) {
+      getWindowSession().retainApplicationServices('radius-content', release)
+      return
+    }
+    return release
   }, [tabContentRuntimeOwner])
 
   return React.useMemo(() => ({
@@ -6831,8 +6804,6 @@ export function useContentViewRuntime(options: {
     addTab,
     createActiveTab,
     createTab,
-    createTabInExistingGroup,
-    createTabInNewGroup,
     addTabToRight,
     duplicateTab,
     switchTab,
@@ -6859,8 +6830,6 @@ export function useContentViewRuntime(options: {
     closeSplitCell,
     setSplitSizes,
     createGroupWithTab,
-    commitGroupRename,
-    commitProjectAttachment,
     addTabToGroup,
     addTabToGroupRight,
     renameTabGroup,
@@ -6930,11 +6899,7 @@ export function useContentViewRuntime(options: {
     commitTabGroupTearOut,
     commitTabTearOut,
     copyCurrentUrl,
-    commitGroupRename,
-    commitProjectAttachment,
     createGroupWithTab,
-    createTabInExistingGroup,
-    createTabInNewGroup,
     createActiveTab,
     createTab,
     deleteTabGroup,

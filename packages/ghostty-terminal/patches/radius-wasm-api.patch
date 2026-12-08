@@ -81,3 +81,28 @@ diff --git a/src/terminal/PageList.zig b/src/terminal/PageList.zig
  
      page.* = .{
          .data = .initBuf(.init(page_buf), layout),
+diff --git a/src/terminal/Screen.zig b/src/terminal/Screen.zig
+--- a/src/terminal/Screen.zig
++++ b/src/terminal/Screen.zig
+@@ -1476,6 +1476,9 @@
+             // that send this currently (zsh) cannot redraw every line.
+             .prompt, .prompt_continuation => {
+                 found = p;
++                // A soft wrap inherits the prompt marker. Keep looking for
++                // the start of that logical prompt, not its last visual row.
++                if (row.wrap_continuation) continue;
+                 break;
+             },
+ 
+@@ -1494,6 +1497,11 @@
+         while (clear_it.next()) |p| {
+             const row = p.rowAndCell().row;
+             p.node.data.clearCells(row, 0, p.node.data.size.cols);
++            // The shell will redraw using the old visual cursor position.
++            // Reflowing cleared soft wraps would move it into command output
++            // before the shell's cursor-up/erase sequence arrives.
++            row.wrap = false;
++            row.wrap_continuation = false;
+         }
+     }
+ }

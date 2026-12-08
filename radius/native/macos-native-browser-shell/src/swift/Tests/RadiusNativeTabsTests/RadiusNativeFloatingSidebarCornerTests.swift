@@ -14,26 +14,28 @@ final class RadiusNativeFloatingSidebarCornerTests: XCTestCase {
         backdrop.update(theme: .init(accentColor: .rgb255(135, 110, 200)), dark: dark)
         let material = try XCTUnwrap(backdrop.subviews.first as? RadiusNativeWindowBackdropView)
         let mask = try XCTUnwrap(material.layer?.mask as? CAShapeLayer)
-        let outline = CGPath(roundedRect: backdrop.bounds, cornerWidth: 12, cornerHeight: 12, transform: nil)
+        let radius = RadiusNativePageCorners.radius
+        XCTAssertEqual(RadiusNativeFloatingSidebarBackdrop.cornerRadius, radius)
+        let outline = CGPath(roundedRect: backdrop.bounds, cornerWidth: radius, cornerHeight: radius, transform: nil)
         XCTAssertEqual(material.frame, backdrop.bounds)
         XCTAssertEqual(mask.path, outline, "The tint mask must not retain square corners")
         XCTAssertEqual(backdrop.layer?.shadowPath, outline)
-        XCTAssertEqual(material.glassView.cornerRadius, 12)
+        XCTAssertEqual(material.glassView.cornerRadius, radius)
         if let fallback = material.glassView.effectView as? NSVisualEffectView {
           let image = try XCTUnwrap(fallback.maskImage, "The fallback material needs its own mask")
-          XCTAssertEqual(image.size, CGSize(width: 25, height: 25))
-          XCTAssertEqual(image.capInsets.top, 12)
-          XCTAssertEqual(image.capInsets.bottom, 12)
-          XCTAssertEqual(image.capInsets.left, 12)
-          XCTAssertEqual(image.capInsets.right, 12)
+          XCTAssertEqual(image.size, CGSize(width: 2 * radius + 1, height: 2 * radius + 1))
+          XCTAssertEqual(image.capInsets.top, radius)
+          XCTAssertEqual(image.capInsets.bottom, radius)
+          XCTAssertEqual(image.capInsets.left, radius)
+          XCTAssertEqual(image.capInsets.right, radius)
         } else if #available(macOS 26.0, *) {
           let glass = try XCTUnwrap(material.glassView.effectView as? NSGlassEffectView)
-          XCTAssertEqual(glass.cornerRadius, 12)
+          XCTAssertEqual(glass.cornerRadius, radius)
         }
         let border = try XCTUnwrap(backdrop.layer?.sublayers?.compactMap { $0 as? CAShapeLayer }.first)
         XCTAssertEqual(border.lineWidth, 0.5)
         XCTAssertEqual(border.path, CGPath(roundedRect: backdrop.bounds.insetBy(dx: 0.25, dy: 0.25),
-          cornerWidth: 11.75, cornerHeight: 11.75, transform: nil))
+          cornerWidth: radius - 0.25, cornerHeight: radius - 0.25, transform: nil))
         XCTAssertFalse(backdrop.layer?.masksToBounds ?? true, "The shadow must remain unclipped")
         XCTAssertNil(backdrop.hitTest(.init(x: 20, y: 20)))
       }

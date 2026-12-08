@@ -97,7 +97,7 @@ it('waits for settings hydration and releases ready targets when their tabs clos
     f.settings.publish({ ...f.settings.getSnapshot(), hydrated: true })
     expect(f.pushGlobal.mock.calls.map(([target]) => target.id).sort()).toEqual([10, 20])
     dispatchNewtabReady({ browserTabId: f.background.id })
-    f.source.publish({ ...f.source.getSnapshot(), tabs: [{ tabId: 10, active: true }] } as NativeBrowserShellTabsSourceSnapshot)
+    f.source.publish({ ...f.source.getSnapshot(), tabs: f.source.getSnapshot().tabs.filter(tab => tab.tabId === 10) })
     f.pushGlobal.mockClear()
     vi.advanceTimersByTime(1500)
     expect(f.pushGlobal.mock.calls.every(([target]) => target.id !== 20)).toBe(true)

@@ -128,7 +128,7 @@ final class RadiusNativeAppUpdateTests: XCTestCase {
     }
   }
 
-  func testFooterPinsUpdateBottomLeftAndSuppressesDownloads() {
+  func testFooterPinsUpdateBottomLeftWithoutSuppressingTrailingDownloads() {
     for width: CGFloat in [180, 220, 260, 320, 360, 600] {
       for downloads in [false, true] {
         let footer = RadiusNativeSpacesLayout.footer(width: width, height: 700,
@@ -140,10 +140,12 @@ final class RadiusNativeAppUpdateTests: XCTestCase {
         XCTAssertFalse(footer.update.intersects(footer.spaces))
         XCTAssertFalse(footer.update.intersects(footer.addSpace))
         if downloads {
-          XCTAssertEqual(footer.downloads.width, 0)
+          XCTAssertEqual(footer.downloads.width, RadiusNativeSpacesLayout.utilityWidth)
+          XCTAssertEqual(footer.addSpace.minX - footer.downloads.maxX, RadiusNativeSpacesLayout.utilityGap)
+          XCTAssertFalse(footer.downloads.intersects(footer.update))
           XCTAssertFalse(footer.downloads.intersects(footer.spaces))
           XCTAssertFalse(footer.downloads.intersects(footer.addSpace))
-        }
+        } else { XCTAssertEqual(footer.downloads.width, 0) }
         XCTAssertFalse(footer.spaces.intersects(footer.addSpace))
       }
     }

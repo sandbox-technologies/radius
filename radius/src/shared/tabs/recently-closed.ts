@@ -34,7 +34,7 @@ function toUserFacingNavigationHistory(
     ...navigationHistory,
     entries: navigationHistory.entries.map((entry) => ({
       ...entry,
-      url: toUserFacingInternalPageUrl(entry.url),
+      url: entry.pageState === undefined ? toUserFacingInternalPageUrl(entry.url) : entry.url,
     })),
   }
 }
@@ -56,6 +56,8 @@ export type BrowserShellRecentlyClosedTabEntry = {
   openerTabIndex?: number
   groupId?: string
   restoreToken?: string
+  /** Opaque native accepted-close capture; never reconstructed from a UI projection. */
+  nativeSessionJSON?: string
 }
 
 export type BrowserShellRecentlyClosedTabRecordRequest =
@@ -66,6 +68,7 @@ export type BrowserShellRecentlyClosedTabRecordRequest =
   }
 
 export type BrowserShellRecentlyClosedTabGroupEntry = {
+  nativeSessionJSON?: string
   id: string
   closedAt: number
   groupId: string
@@ -171,6 +174,8 @@ export function normalizeBrowserShellRecentlyClosedTabEntry(
   const closedAt = finiteNumberValue(record['closedAt'])
   if (!id || !url || typeof closedAt !== 'number') return null
   const title = stringValue(record['title'])
+  const nativeSessionJSON = stringValue(record['nativeSessionJSON'])
+  if (nativeSessionJSON && new TextEncoder().encode(nativeSessionJSON).byteLength > 4 * 1024 * 1024) return null
   const navigationHistory = toUserFacingNavigationHistory(
     normalizeBrowserShellNavigationHistory(record['navigationHistory']),
   )
@@ -196,6 +201,7 @@ export function normalizeBrowserShellRecentlyClosedTabEntry(
     ...(typeof openerTabIndex === 'number' ? { openerTabIndex } : {}),
     ...(groupId ? { groupId } : {}),
     ...(restoreToken ? { restoreToken } : {}),
+    ...(nativeSessionJSON ? { nativeSessionJSON } : {}),
   }
 }
 
@@ -241,11 +247,14 @@ export function normalizeBrowserShellRecentlyClosedTabGroupEntry(
   if (tabs.length === 0) return null
   const title = stringValue(record['title']) ?? `Group (${tabs.length})`
   const color = stringValue(record['color'])
+  const nativeSessionJSON = stringValue(record['nativeSessionJSON'])
+  if (nativeSessionJSON && new TextEncoder().encode(nativeSessionJSON).byteLength > 4 * 1024 * 1024) return null
   return {
     id,
     closedAt,
     groupId,
     title,
+    ...(nativeSessionJSON ? { nativeSessionJSON } : {}),
     ...(color ? { color } : {}),
     ...(record['collapsed'] === true ? { collapsed: true } : {}),
     tabs,

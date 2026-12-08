@@ -62,8 +62,11 @@ function NativeBrowserContentHost() {
 }
 
 function NativeBrowserRuntimeHost({ children }: { children: React.ReactNode }) {
+  const { windowContext } = useBrowserWindowFramePresentation()
   const { currentProfile, runtime } = useBrowserTabRuntime({
     compatibilityTabPresentation: false,
+    closeWindowOnLastTab: windowContext.mode === 'page-popup',
+    initialUrl: windowContext.mode === 'page-popup' ? windowContext.url : undefined,
   })
   useBrowserShellBenchmarkBridge(runtime, {
     enabled: window.browserShell.isTestBridgeEnabled,

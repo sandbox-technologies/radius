@@ -1,111 +1,51 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { AgentTabsOwnershipStore, type AgentTabsOwnershipSnapshot } from '../../src/shared/tabs/agent-tabs-ownership-store'
+import { AgentTabsOwnershipProjection } from '../../src/renderer/features/tabs/agent-tabs/agent-tabs-ownership-store'
+import { RendererAgentTabsBridgeService } from '../../src/renderer/features/tabs/agent-tabs/renderer-agent-tabs-bridge-service'
 
-import type { AgentTabsCommand } from '../../src/shared/tabs/agent-tabs.ts'
-import { AgentTabsOwnershipStore } from '../../src/renderer/features/tabs/agent-tabs/agent-tabs-ownership-store.ts'
-import type { AgentTabsRuntime } from '../../src/renderer/features/tabs/agent-tabs/agent-tabs-renderer-service.ts'
-import {
-  RendererAgentTabsBridgeService,
-} from '../../src/renderer/features/tabs/agent-tabs/renderer-agent-tabs-bridge-service.ts'
-
-function tab(tabId: number) {
-  return {
-    tabId,
-    webContentsId: tabId,
-    browserTabId: tabId,
-    browserWindowId: 1,
-    title: `Tab ${tabId}`,
-    url: `https://example.com/${tabId}`,
-    active: tabId === 1,
-    pinned: false,
-    groupId: -1,
-    favicons: [],
-    mediaCapture: {},
-  } as AgentTabsRuntime['browser']['tabs'][number]
-}
-
-function runtime(
-  tabs: AgentTabsRuntime['browser']['tabs'],
-  subscribePopupOpened: AgentTabsRuntime['subscribePopupOpened'],
-): AgentTabsRuntime {
-  return {
-    browser: { tabs },
-    tabGroups: [],
-    createTab: async () => null,
-    closeTab: async () => {},
-    switchTab: async () => {},
-    getWebContentsById: () => null,
-    materializeTab: async () => null,
-    createGroupWithTab: () => null,
-    addTabToGroup: () => {},
-    setTabPinned: () => {},
-    subscribePopupOpened,
-  }
-}
-
-test('agent-tabs bridge keeps one subscription and reads the latest committed runtime', async () => {
-  let commandHandler: ((command: AgentTabsCommand) => unknown) | null = null
-  let commandSubscriptions = 0
-  let commandReleases = 0
-  let popupSubscriptions = 0
-  let popupReleases = 0
-  const subscribePopupOpened: AgentTabsRuntime['subscribePopupOpened'] = () => {
-    popupSubscriptions += 1
-    return () => { popupReleases += 1 }
-  }
-  const service = new RendererAgentTabsBridgeService({
-    available: () => true,
-    subscribe: (handler) => {
-      commandSubscriptions += 1
-      commandHandler = handler
-      return () => { commandReleases += 1 }
-    },
-  }, new AgentTabsOwnershipStore())
+test('UI subscription projects revisioned main ownership without command or popup handlers', () => {
+  const main = new AgentTabsOwnershipStore()
+  const projection = new AgentTabsOwnershipProjection()
+  let listener!: (value: AgentTabsOwnershipSnapshot) => void
+  let subscriptions = 0
+  let releases = 0
+  const service = new RendererAgentTabsBridgeService({ available: () => true, subscribe: value => {
+    subscriptions++; listener = value; return () => { releases++ }
+  } }, projection)
+  const runtime = { browser: { tabs: [] }, switchTab: async () => {} }
   const owner = {}
-  service.bind(owner, runtime([tab(1)], subscribePopupOpened))
-  const first = await commandHandler?.({ kind: 'list', requestId: 'list-1' } as AgentTabsCommand)
-  assert.deepEqual(
-    (first as { tabs?: Array<{ tabId: string }> }).tabs?.map((entry) => entry.tabId),
-    ['1'],
-  )
-
-  service.bind(owner, runtime([tab(2)], subscribePopupOpened))
-  const second = await commandHandler?.({ kind: 'list', requestId: 'list-2' } as AgentTabsCommand)
-  assert.deepEqual(
-    (second as { tabs?: Array<{ tabId: string }> }).tabs?.map((entry) => entry.tabId),
-    ['2'],
-  )
-  assert.equal(commandSubscriptions, 1)
-  assert.equal(popupSubscriptions, 1)
-
-  const staleHandler = commandHandler
+  service.bind(owner, runtime)
+  main.set(1, { ownership: 'owned' }, 'secret-owner-token')
+  const first = main.snapshot(new Set([1]))
+  listener(first)
+  assert.equal(projection.ownership(1), 'owned')
+  assert.equal(JSON.stringify(first).includes('secret-owner-token'), false)
+  main.deleteOwner('secret-owner-token')
+  listener(main.snapshot(new Set([1])))
+  listener(first)
+  assert.equal(projection.ownership(1), null, 'late initial snapshots cannot resurrect old control')
+  service.bind(owner, runtime)
+  assert.equal(subscriptions, 1)
   assert.equal(service.release({}), false)
   assert.equal(service.release(owner), true)
-  assert.equal(commandReleases, 1)
-  assert.equal(popupReleases, 1)
-  assert.deepEqual(await staleHandler?.({ kind: 'list', requestId: 'stale' } as AgentTabsCommand), {
-    ok: false,
-    requestId: 'stale',
-    error: 'Agent Tabs runtime is unavailable.',
-  })
+  assert.equal(releases, 1)
+  listener({ revision: 999, tabs: first.tabs })
+  assert.equal(projection.ownership(1), null, 'detached adapters ignore queued delivery')
 })
 
-test('agent-tabs bridge replaces popup ownership only for the current owner', () => {
-  const ownership = new AgentTabsOwnershipStore()
-  ownership.set(1, { ownership: 'borrowed' })
-  let popupHandler: ((event: { sourceTabId: number; tabId: number; url: string; disposition: string }) => void) | null = null
-  const tabs = [tab(1), tab(2)]
-  const service = new RendererAgentTabsBridgeService({
-    available: () => true,
-    subscribe: () => () => {},
-  }, ownership)
-  const owner = {}
-  service.bind(owner, runtime(tabs, (listener) => {
-    popupHandler = listener
-    return () => { popupHandler = null }
-  }))
-  popupHandler?.({ sourceTabId: 1, tabId: 2, url: tabs[1]?.url ?? '', disposition: 'new-window' })
-  assert.equal(ownership.ownership(2), 'borrowed')
-  service.release(owner)
-  assert.equal(popupHandler, null)
+test('unmount and a replacement adapter do not release main-owned tabs', () => {
+  const main = new AgentTabsOwnershipStore()
+  main.set(7, { ownership: 'owned' }, 'owner')
+  const projection = new AgentTabsOwnershipProjection()
+  const runtime = { browser: { tabs: [] }, switchTab: async () => {} }
+  const service = new RendererAgentTabsBridgeService({ available: () => true,
+    subscribe: listener => { listener(main.snapshot(new Set([7]))); return () => {} },
+  }, projection)
+  const first = {}
+  service.bind(first, runtime)
+  service.release(first)
+  assert.deepEqual([...main.ownedTabIds()], [7])
+  service.bind({}, runtime)
+  assert.deepEqual([...projection.ownedTabIds()], [7])
 })

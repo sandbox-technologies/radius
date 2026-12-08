@@ -54,7 +54,8 @@ test('pinned Electron delivers errors and logs from default, existing and new pa
       }).catch(error=>{console.error(error);app.exit(1)});`
     writeFileSync(join(root, 'main.cjs'), script)
     const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE
-    const result = spawnSync(require('electron'), [join(root, 'main.cjs')], { cwd: process.cwd(), env, encoding: 'utf8', timeout: 30_000 })
+    const result = spawnSync(require('electron'), [join(root, 'main.cjs'), '--use-mock-keychain', '--disable-background-networking'],
+      { cwd: process.cwd(), env, encoding: 'utf8', timeout: 30_000, killSignal: 'SIGKILL' })
     assert.equal(result.status, 0, result.stdout + result.stderr)
     assert.match(result.stdout, /"partitions":3/)
   } finally { rmSync(root, { recursive: true, force: true }) }

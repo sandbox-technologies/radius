@@ -3,6 +3,25 @@ import test from 'node:test'
 
 import { TerminalReplayBuffer } from '../../src/main/lib/terminal/terminal-replay-buffer.ts'
 
+test('a truncated replay starts at a whole character without changing its absolute cursor', () => {
+  const replay = new TerminalReplayBuffer(4)
+  replay.append('😀END')
+  assert.deepEqual(replay.snapshot(), { cursor: 5, data: 'END' })
+  assert.equal(replay.dataSince(0), 'END')
+  replay.append('!')
+  assert.deepEqual(replay.snapshot(), { cursor: 6, data: 'END!' })
+  assert.equal(replay.dataSince(5), '!')
+})
+
+test('a catch-up cursor can complete a surrogate split across live chunks', () => {
+  const replay = new TerminalReplayBuffer(32)
+  replay.append('A\ud83d')
+  const cursor = replay.snapshot().cursor
+  replay.append('\ude00B')
+  assert.equal(replay.dataSince(1), '😀B')
+  assert.equal(replay.dataSince(cursor), '\ude00B')
+})
+
 test('terminal replay cursor returns output emitted after the start snapshot', () => {
   const replay = new TerminalReplayBuffer(1024)
   replay.append('startup')

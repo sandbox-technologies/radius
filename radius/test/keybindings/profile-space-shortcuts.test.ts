@@ -247,7 +247,7 @@ test('application Window menu exposes both Space commands through the same dispa
   }
   assert.deepEqual(invoked, ids)
   const main = readFileSync(new URL('../../src/main/index.ts', import.meta.url), 'utf8')
-  assert.match(main, /registerBrowserShortcuts\(\{\s*mainHandlers:\s*\{[\s\S]*?\.\.\.createProfileSpaceShortcutHandlers\(/)
+  assert.match(main, /registerBrowserShortcuts\(\{[\s\S]*?mainHandlers:\s*\{[\s\S]*?\.\.\.createProfileSpaceShortcutHandlers\(/)
 })
 
 

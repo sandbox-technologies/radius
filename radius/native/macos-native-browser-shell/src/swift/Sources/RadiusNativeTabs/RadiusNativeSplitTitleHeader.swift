@@ -64,6 +64,7 @@ final class RadiusNativeSplitTitleHeader: NSView {
   let activityView = RadiusNativeChatActivityView()
   var onAction: ((Action) -> Void)?
   var onFocus: (() -> Void)?
+  var onOpenSplitMenu: (() -> Void)?
   var onPaneDragPress: ((NSEvent) -> Bool)? {
     didSet {
       guard (oldValue != nil) != (onPaneDragPress != nil) else { return }
@@ -132,6 +133,18 @@ final class RadiusNativeSplitTitleHeader: NSView {
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
   override var isFlipped: Bool { true }
   override var mouseDownCanMoveWindow: Bool { false }
+
+  @discardableResult
+  func openSplitMenu() -> Bool {
+    guard !isHiddenOrHasHiddenAncestor, window != nil, sidewaysButton.isEnabled,
+      let onOpenSplitMenu else { return false }
+    onOpenSplitMenu()
+    return true
+  }
+
+  override func rightMouseDown(with event: NSEvent) {
+    if !openSplitMenu() { super.rightMouseDown(with: event) }
+  }
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
   override func shouldDelayWindowOrdering(for event: NSEvent) -> Bool { true }
   override func hitTest(_ point: NSPoint) -> NSView? {

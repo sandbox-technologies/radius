@@ -1,0 +1,6 @@
+{
+  "manifest_version": 3,
+  "name": "Native window highlight regression",
+  "version": "1.0",
+  "permissions": ["tabs"]
+}

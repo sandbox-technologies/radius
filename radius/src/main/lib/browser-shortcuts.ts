@@ -84,6 +84,7 @@ export interface ExtensionCommandShortcutProvider {
 let installed = false
 let cloudVmKeyboardCaptureActive = false
 let mainHandlersRef: BrowserShortcutMainHandlers = {}
+let resolveMainHandler: RegisterBrowserShortcutsOptions['resolveMainHandler']
 let extensionCommandShortcutProvider: ExtensionCommandShortcutProvider | null = null
 let unsubscribeKeybindingsChanged: (() => void) | null = null
 let unsubscribeSplitPaneScope: (() => void) | null = null
@@ -155,7 +156,8 @@ function dispatchShortcut(
     })
   }
   if (!shortcut || !platformEnabled) return
-  if (shortcut.target === 'main') {
+  const handler = mainHandlersRef[id] ?? resolveMainHandler?.(id)
+  if (shortcut.target === 'main' || handler) {
     // Capture the owning window before preempting a native popup. Closing it
     // can change focus, and a main handler must not guess another window.
     const targetWindow = options.targetWindow ?? getBrowserShortcutKeyboardScopeWindow() ?? undefined
@@ -163,7 +165,6 @@ function dispatchShortcut(
     if (!applyNativeSurfaceShortcutPolicy(id, activeSurface, options)) {
       return
     }
-    const handler = mainHandlersRef[id]
     if (shouldLogShortcutDebug(id)) {
       logShortcutDebug('dispatchShortcut.main', { id, hasHandler: Boolean(handler) })
     }
@@ -475,12 +476,16 @@ export interface RegisterBrowserShortcutsOptions {
    * feature is being wired up).
    */
   mainHandlers: BrowserShortcutMainHandlers
+  /** Application capabilities may own configured/custom IDs without changing
+   * the portable shortcut declaration or eagerly loading their implementations. */
+  resolveMainHandler?: (id: BrowserShortcutId) => BrowserShortcutMainHandlers[BrowserShortcutId]
 }
 
 export function registerBrowserShortcuts(
   options: RegisterBrowserShortcutsOptions,
 ): void {
   mainHandlersRef = options.mainHandlers
+  resolveMainHandler = options.resolveMainHandler
   if (installed) {
     updateRegistration()
     return

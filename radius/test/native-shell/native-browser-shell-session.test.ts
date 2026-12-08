@@ -104,7 +104,7 @@ function makeState(
 function makeIntent(
   commandId: string,
   revisions: { workspace?: number; native?: number; layout?: number } = {},
-): NativeBrowserShellIntent {
+): NativeBrowserShellIntent & { action: 'new-tab' } {
   return {
     protocolVersion: NATIVE_BROWSER_SHELL_PROTOCOL_VERSION,
     commandId,
@@ -199,7 +199,7 @@ test('both sidebar close routes report every acknowledged rejection in one Sentr
   for (let index = 0; index < 4; index++) {
     transport.emit(index % 2 === 0
       ? { ...makeIntent(`close-${index}`), action: 'close-tab', tabId: 2 }
-      : { ...makeIntent(`close-${index}`), action: 'tab-command', command: 'close', tabId: 2, value: null })
+      : { ...makeIntent(`close-${index}`), action: 'tab-command', command: 'close', tabId: 2 })
     await flushPromises()
   }
   assert.equal(transport.closeFailures.length, 4)
@@ -972,6 +972,25 @@ test('renderer-window controller replaces the session only when shell identity c
   assert.deepEqual(transport.hiddenShellIds, ['native-session-test'])
   assert.equal(transport.unsubscribeCount, 1)
 
+  controller.stop()
+})
+
+test('core-to-Radius adapter handoff keeps the shell and cannot regress its presentation revision', async () => {
+  const transport = new FakeNativeBrowserShellTransport()
+  const controller = new NativeBrowserShellSessionController(transport)
+  const binding = {
+    state: makeState({ revision: 50 }),
+    onIntent: async () => ({ status: 'accepted' as const, acceptedRevision: null, acceptedLayoutRevision: null, message: null }),
+    onUnavailable: () => assert.fail('adapter handoff must not detach the shell'),
+  }
+  controller.update(binding)
+  await flushPromises()
+  controller.update({ ...binding, state: makeState({ revision: 1, profileName: 'Radius services attached' }) })
+  await controller.flush()
+  assert.equal(transport.shownStates.length, 1)
+  assert.equal(transport.updatedStates.at(-1)?.revision, 50)
+  assert.equal(transport.updatedStates.at(-1)?.profileName, 'Radius services attached')
+  assert.deepEqual(transport.hiddenShellIds, [])
   controller.stop()
 })
 

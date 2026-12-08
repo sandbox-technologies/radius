@@ -1,4 +1,5 @@
 import type { ProjectRecord } from '@renderer/features/chat/context/chat-conversations-state'
+import { isMainOwnedWindow, renameMainWindowGroup, openMainWindowWorkspace } from '@renderer/browser-runtime/window-session'
 import { rendererChatShellService } from '@renderer/features/chat/host/renderer-chat-shell-service'
 import { projectIdForRootPath } from '@renderer/features/chat/lib/chat-project-domain'
 import type { TabGroup } from '@renderer/features/tabs/groups/tab-groups'
@@ -37,6 +38,7 @@ import { recentProjectsStore } from '@renderer/features/tabs/state/recent-projec
 import {
   buildAttachedWorkspaceNewtabUrl,
   workspaceTabExtras,
+  workspaceRecordToTabDescriptor,
   type WorkspaceTabDescriptor,
 } from '@renderer/features/tabs/lib/workspace-tab-descriptor'
 import { rendererTabProductService } from './renderer-tab-product-service'
@@ -267,6 +269,14 @@ export class RendererProjectCommandService implements RendererProjectCommandPort
     groupId,
     name,
   ) => {
+    if (isMainOwnedWindow()) {
+      try {
+        const result = await renameMainWindowGroup(groupId, name)
+        return { status: 'completed', value: undefined, ...result }
+      } catch (error) {
+        return { status: 'rejected', message: error instanceof Error ? error.message : String(error) }
+      }
+    }
     const context = this.getContext()
     if (!context) return this.unavailable()
     const group = context.tabGroups.find((candidate) => candidate.id === groupId)
@@ -280,10 +290,18 @@ export class RendererProjectCommandService implements RendererProjectCommandPort
       : { status: 'rejected', message: 'The tab group could not be renamed.' }
   }
 
-  private readonly openWorkspaceTab: RendererProjectWorkspaceContext['openWorkspaceTab'] = async (
+  readonly openWorkspaceTab: RendererProjectWorkspaceContext['openWorkspaceTab'] = async (
     workspace: BrowserShellWorkspaceRecord,
     options?: WorktreeWorkspaceOpenOptions,
   ): Promise<OpenedWorktreeWorkspaceTab | null> => {
+    if (isMainOwnedWindow()) {
+      const receipt = await openMainWindowWorkspace(workspaceRecordToTabDescriptor(workspace), {
+        active: options?.activate ?? !this.getState().preserveActiveStreamingChat,
+        afterGroupIds: options?.projectGroupPlacement?.groupIds,
+      })
+      this.prepareProjectTab(receipt.tabId)
+      return { groupId: receipt.groupId, tabId: receipt.tabId }
+    }
     const context = this.requireContext()
     const placement = this.resolveProjectGroupPlacement(
       context,
@@ -307,7 +325,7 @@ export class RendererProjectCommandService implements RendererProjectCommandPort
       },
     })
     if (attachment.status !== 'completed') return null
-    if (!this.getState().preserveActiveStreamingChat) {
+    if (options?.activate ?? !this.getState().preserveActiveStreamingChat) {
       await context.setActiveTab(tabId)
     }
     return { groupId: attachment.value.groupId, tabId }

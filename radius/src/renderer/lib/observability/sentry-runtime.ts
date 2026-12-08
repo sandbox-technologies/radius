@@ -27,13 +27,30 @@ type FrameworkInit = NonNullable<Parameters<typeof Sentry.init>[1]>
 let initialized = false
 let enabled = false
 let diagnosticsEnabled = false
+let replayStarted = false
 const feedbackCorrelation = createFeedbackCorrelation()
+
+// Passing the entire SDK namespace to callbacks keeps every re-export alive
+// in each renderer bundle. Expose only the operations our adapters use; these
+// are the original SDK functions, with the same client and privacy filters.
+const rendererSdk = {
+  addBreadcrumb: Sentry.addBreadcrumb,
+  captureEvent: Sentry.captureEvent,
+  captureException: Sentry.captureException,
+  captureMessage: Sentry.captureMessage,
+  logger: Sentry.logger,
+  metrics: Sentry.metrics,
+  spanToBaggageHeader: Sentry.spanToBaggageHeader,
+  spanToTraceHeader: Sentry.spanToTraceHeader,
+  startInactiveSpan: Sentry.startInactiveSpan,
+  withActiveSpan: Sentry.withActiveSpan,
+}
 
 function fullDiagnostics(): boolean {
   return diagnosticsEnabled
 }
 
-export function initSentryRenderer(options: { feedback?: boolean } = {}): void {
+export function initSentryRenderer(options: { feedback?: boolean; deferReplay?: boolean } = {}): void {
   if (initialized) return
 
   const metadata = {
@@ -77,7 +94,7 @@ export function initSentryRenderer(options: { feedback?: boolean } = {}): void {
           // pauses its main-side watchdog on the first blur only, so throttled background renderers emit an
           // ANR every few seconds (RADIUS-AA, ~53k events in 7 days). Main-process blocks are covered by
           // main-block-reporter.ts.
-          Sentry.replayIntegration(privateReplayOptions),
+          ...(options.deferReplay ? [] : [Sentry.replayIntegration(privateReplayOptions)]),
           Sentry.feedbackIntegration({ autoInject: options.feedback === true, showName: false, showEmail: false, useSentryUser: { name: '', email: '' }, enableScreenshot: false, buttonLabel: 'Report a problem', formTitle: 'Report a problem' }),
         ],
         replaysSessionSampleRate: 0.005,
@@ -110,13 +127,26 @@ export function initSentryRenderer(options: { feedback?: boolean } = {}): void {
       })
     }
     setDiagnosticReporter((level, component, args) => Sentry.logger[level]('renderer.operational_warning', { component, argumentCount: args.length, ...safeErrorAttributes(args.find(value => value instanceof Error)) }))
-    setChatDeliveryReporter(createChatDeliveryReporter(Sentry))
+    setChatDeliveryReporter(createChatDeliveryReporter(rendererSdk))
     recordChatDeliveryDiagnostic('diagnostics.ready')
     initialized = true
+    replayStarted = !options.deferReplay
   } catch (error) {
     console.warn('[radius:sentry-runtime] Failed to initialize:', error)
     initialized = true
     enabled = false
+  }
+}
+
+/** Error capture is initialized synchronously. Pages with an interactive boot
+ * shell can install the optional DOM recorder after their input handoff. */
+export function startSentryReplay(): void {
+  if (!initialized || !enabled || replayStarted) return
+  replayStarted = true
+  try {
+    Sentry.addIntegration(Sentry.replayIntegration(privateReplayOptions))
+  } catch (error) {
+    console.warn('[radius:sentry-runtime] Failed to start replay:', error)
   }
 }
 
@@ -127,9 +157,9 @@ export function isSentryRendererEnabled(): boolean {
 // Single gated entry point to the Sentry SDK from the renderer. All
 // renderer-side adapters should call `withSentryRenderer` rather than
 // reading the SDK directly, so the enabled-check is consolidated.
-export function withSentryRenderer<T>(fn: (sentry: typeof Sentry) => T): T | undefined {
+export function withSentryRenderer<T>(fn: (sentry: SentryRendererSdk) => T): T | undefined {
   if (!enabled) return undefined
-  return fn(Sentry)
+  return fn(rendererSdk)
 }
 
-export type SentryRendererSdk = typeof Sentry
+export type SentryRendererSdk = typeof rendererSdk

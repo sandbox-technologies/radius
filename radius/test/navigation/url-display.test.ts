@@ -31,7 +31,7 @@ test('address bar URL display decodes readable path text', () => {
   assert.equal(segments.scheme, 'http://')
   assert.equal(segments.host, 'localhost')
   assert.equal(segments.path, '/Sandbox%20OS%20sol/')
-  assert.equal(formatUrlPathForDisplay(segments.path), ' / Sandbox OS radius/')
+  assert.equal(formatUrlPathForDisplay(segments.path), ' / Sandbox OS sol/')
 })
 
 test('address bar URL display formats nested paths as compact breadcrumbs', () => {
@@ -90,7 +90,7 @@ test('address bar URL display treats localhost as a local dev address', () => {
 test('address bar URL display decodes local page URL breadcrumbs', () => {
   assert.equal(
     getUnhoveredAddressText('http://localhost/Release%20Manager%20sol/'),
-    'http://localhost / Release Manager radius/',
+    'http://localhost / Release Manager sol/',
   )
 })
 

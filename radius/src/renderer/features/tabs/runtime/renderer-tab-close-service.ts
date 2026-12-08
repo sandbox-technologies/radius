@@ -2,6 +2,7 @@ import type {
   BrowserShellRecentlyClosedTabGroupRecordRequest,
   BrowserShellRecentlyClosedTabRecordRequest,
 } from '@shared/tabs/recently-closed'
+import { closeMainWindowGroupPeers, isMainOwnedWindow } from '@renderer/browser-runtime/window-session'
 import type { NativeActiveTabCloseCommittedPayload } from '@shared/tabs/native-active-close'
 import type { TabGroup } from '../groups/tab-groups'
 import type { WebContentsHandle } from './tab-manager'
@@ -433,6 +434,7 @@ export class RendererTabCloseService {
     const binding = this.binding
     const owner = this.owner
     if (!binding || !owner) return
+    if (isMainOwnedWindow()) return closeMainWindowGroupPeers(groupId, 'members')
     const workspaceBeforeClose = binding.workspaceModel.getLatest()
     const group = workspaceBeforeClose.groups.find((candidate) => candidate.id === groupId)
     if (!group) {

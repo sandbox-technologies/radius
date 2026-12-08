@@ -22,27 +22,10 @@ import {
 
 export const TAB_GROUPS_STORAGE_KEY = 'browser-shell:tab-groups:v2'
 
-export type TabGroup = {
-  id: string
-  savedGroupId?: string
-  nativeGroupId?: number
-  name: string
-  /** Session-only presentation; excluded from persisted/native metadata. */
-  nameLoading?: boolean
-  /** Successful automatic naming revision; presentation only, never persisted. */
-  nameGeneration?: number
-  tabIds: number[]
-  collapsed: boolean
-  color?: string
-  createdAt: number
-  pinned?: boolean
-  nativeOrderIndex?: number
-  kind?: 'user' | 'project-chat' | 'agent'
-  managed?: boolean
-  projectId?: string
-  workspaceKind?: BrowserShellWorkspaceKind
-  emptyGroupOrderIndex?: number
-}
+import { isProjectFolderTabGroup, type TabGroup } from '@shared/tabs/tab-group-observation'
+export { isProjectFolderTabGroup, type TabGroup } from '@shared/tabs/tab-group-observation'
+import { setTabGroupPinned, orderPinnedTabGroupsBySection, orderTabIdsWithPinnedGroups } from '@shared/tabs/tab-group-policy'
+export { setTabGroupPinned, orderPinnedTabGroupsBySection, orderTabIdsWithPinnedGroups }
 
 export type ReorderTabGroupOptions = {
   pinned?: boolean
@@ -50,18 +33,7 @@ export type ReorderTabGroupOptions = {
   normalGroupOrderIndex?: number
 }
 
-export type PersistedTabChatRestoreMetadata = {
-  conversationId: string
-  scopeId?: string
-  profileId?: string
-  projectPath?: string
-  projectLabel?: string
-  workspaceKind?: BrowserShellWorkspaceKind
-  workspaceId?: string
-  sourceProjectPath?: string
-  browsingSessionId?: string
-  persistenceRootPath?: string
-}
+export { chatRestoreMetadataFromNativeMetadata, tabMetadataWithChatRestore, type PersistedTabChatRestoreMetadata } from '@shared/tabs/chat-restore-metadata'
 
 export type PersistedTabEntry = BrowserShellPersistedTabEntry
 export type PersistedTabGroup = BrowserShellPersistedTabGroup
@@ -120,16 +92,6 @@ export function projectChatGroupId(projectId: string): string {
   return `project-chat:${projectId}`
 }
 
-export function isProjectFolderTabGroup(group: Pick<
-  TabGroup,
-  'kind' | 'projectId'
->): group is Pick<TabGroup, 'kind' | 'projectId'> & { kind: 'project-chat'; projectId: string } {
-  return (
-    group.kind === 'project-chat' &&
-    typeof group.projectId === 'string' &&
-    group.projectId.length > 0
-  )
-}
 
 function normalizeEmptyProjectFolderTabGroup(group: TabGroup): TabGroup {
   const normalized: TabGroup = {
@@ -237,13 +199,6 @@ function metadataWithNativePersistentTabIdentity(
   return root
 }
 
-export function chatRestoreMetadataFromNativeMetadata(
-  metadata: unknown,
-): PersistedTabChatRestoreMetadata | undefined {
-  const radius = recordValue(recordValue(metadata)?.radius)
-  return normalizePersistedTabChatRestoreMetadata(radius?.chat)
-}
-
 /**
  * Durable workspace identity carried by a native group (metadata
  * `radius.group.id`). Null when the group was never stamped (adopted foreign
@@ -281,29 +236,6 @@ function groupMetadataFromNativeMetadata(metadata: unknown): RadiusNativeGroupRe
       ? { emptyGroupOrderIndex: record.emptyGroupOrderIndex }
       : {}),
   }
-}
-
-export function tabMetadataWithChatRestore(
-  metadata: unknown,
-  chat: PersistedTabChatRestoreMetadata | null | undefined,
-): unknown | undefined {
-  const cloned = cloneJsonValue(metadata)
-  const clonedRecord = recordValue(cloned)
-  const base = clonedRecord ? { ...clonedRecord } : {}
-  const existingRadius = recordValue(base.radius)
-  const radius = existingRadius ? { ...existingRadius } : {}
-  const normalized = normalizePersistedTabChatRestoreMetadata(chat)
-  if (normalized) {
-    radius.chat = normalized
-  } else {
-    delete radius.chat
-  }
-  if (Object.keys(radius).length > 0) {
-    base.radius = radius
-  } else {
-    delete base.radius
-  }
-  return Object.keys(base).length > 0 ? base : undefined
 }
 
 export function nativePersistentTabGroupPlacement(
@@ -896,24 +828,6 @@ export function toggleTabGroupCollapsed(
   )
 }
 
-export function setTabGroupPinned(
-  groups: readonly TabGroup[],
-  groupId: string,
-  pinned: boolean,
-): TabGroup[] {
-  return groups.map((group) => {
-    if (group.id !== groupId) return group
-    if (pinned) {
-      const pinnedGroup = { ...group, pinned: true }
-      if (pinnedGroup.tabIds.length > 0) delete pinnedGroup.emptyGroupOrderIndex
-      return pinnedGroup
-    }
-    const unpinnedGroup = { ...group }
-    delete unpinnedGroup.pinned
-    return unpinnedGroup
-  })
-}
-
 export function reorderPinnedTabGroupOrder(
   groups: readonly TabGroup[],
   groupId: string,
@@ -937,52 +851,6 @@ export function reorderPinnedTabGroupOrder(
     if (!group.pinned) return group
     return nextPinnedGroups[pinnedIndex++] ?? group
   })
-}
-
-export function orderPinnedTabGroupsBySection(
-  groups: readonly TabGroup[],
-): TabGroup[] {
-  const pinnedGroups = groups.filter((group) => group.pinned)
-  const projectGroups = pinnedGroups.filter(isProjectFolderTabGroup)
-  const ordinaryGroups = pinnedGroups.filter((group) => !isProjectFolderTabGroup(group))
-  const orderedPinnedGroups = [...projectGroups, ...ordinaryGroups]
-  let pinnedIndex = 0
-  return groups.map((group) =>
-    group.pinned ? orderedPinnedGroups[pinnedIndex++] ?? group : group
-  )
-}
-
-export function orderTabIdsWithPinnedGroups(
-  orderedTabIds: readonly number[],
-  pinnedTabIds: readonly number[],
-  groups: readonly TabGroup[],
-): number[] {
-  const liveTabIds = new Set(orderedTabIds)
-  const seen = new Set<number>()
-  const nextOrder: number[] = []
-
-  const push = (tabId: number) => {
-    if (!liveTabIds.has(tabId) || seen.has(tabId)) return
-    seen.add(tabId)
-    nextOrder.push(tabId)
-  }
-
-  for (const tabId of pinnedTabIds) {
-    push(tabId)
-  }
-
-  const pinnedGroups = orderPinnedTabGroupsBySection(groups).filter((group) => group.pinned)
-  for (const group of pinnedGroups) {
-    for (const tabId of group.tabIds) {
-      push(tabId)
-    }
-  }
-
-  for (const tabId of orderedTabIds) {
-    push(tabId)
-  }
-
-  return nextOrder
 }
 
 export function shouldCommitPinnedTabReorderOnRelease({
@@ -2087,43 +1955,6 @@ export function orderTabIdsForGroupMembershipInsertion(
     targetGroup.tabIds,
     targetGroupTabIndex,
   )
-}
-
-function readNonEmptyString(value: unknown): string | undefined {
-  return typeof value === 'string' && value.trim().length > 0 ? value : undefined
-}
-
-function normalizePersistedTabChatRestoreMetadata(
-  value: unknown,
-): PersistedTabChatRestoreMetadata | undefined {
-  if (!value || typeof value !== 'object') return undefined
-  const record = value as Record<string, unknown>
-  const conversationId = readNonEmptyString(record.conversationId)
-  if (!conversationId) return undefined
-  const scopeId = readNonEmptyString(record.scopeId)
-  const profileId = readNonEmptyString(record.profileId)
-  const projectPath = readNonEmptyString(record.projectPath)
-  const projectLabel = readNonEmptyString(record.projectLabel)
-  const workspaceKind = record.workspaceKind === 'project' || record.workspaceKind === 'worktree'
-    ? record.workspaceKind
-    : undefined
-  const workspaceId = readNonEmptyString(record.workspaceId)
-  const sourceProjectPath = readNonEmptyString(record.sourceProjectPath)
-  const browsingSessionId = readNonEmptyString(record.browsingSessionId)
-  const persistenceRootPath = readNonEmptyString(record.persistenceRootPath)
-
-  return {
-    conversationId,
-    ...(scopeId ? { scopeId } : {}),
-    ...(profileId ? { profileId } : {}),
-    ...(projectPath ? { projectPath } : {}),
-    ...(projectLabel ? { projectLabel } : {}),
-    ...(workspaceKind ? { workspaceKind } : {}),
-    ...(workspaceId ? { workspaceId } : {}),
-    ...(sourceProjectPath ? { sourceProjectPath } : {}),
-    ...(browsingSessionId ? { browsingSessionId } : {}),
-    ...(persistenceRootPath ? { persistenceRootPath } : {}),
-  }
 }
 
 function firstPersistedTabIdInLayoutNode(node: BrowserShellPersistedTabLayoutNode): string {

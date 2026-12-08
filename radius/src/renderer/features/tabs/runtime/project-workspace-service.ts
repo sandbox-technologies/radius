@@ -1,4 +1,5 @@
 import { encodeGroupId, encodeTabId } from '@sandbox-technologies/radius-cli/protocol'
+import { isMainOwnedWindow, createMainWindowWorktree } from '@renderer/browser-runtime/window-session'
 
 import type { ProjectRecord } from '@renderer/features/chat/context/chat-conversations-state'
 import {
@@ -71,6 +72,7 @@ export type WorktreeCreationSource = {
 }
 
 export type WorktreeWorkspaceOpenOptions = {
+  activate?: boolean
   projectGroupPlacement?: {
     groupIds: readonly string[]
   }
@@ -86,6 +88,7 @@ export type CreateWorktreeOptions = {
 } & WorktreeWorkspaceOpenOptions
 
 export interface RendererProjectWorkspaceContext {
+  preserveActiveStreamingChat?: boolean
   onWorktreePreparing?: (result: OpenedWorktreeWorkspaceTab, workspace: BrowserShellWorkspaceRecord | null) => void | Promise<void>
   onWorktreeCreationFailed?: (result: OpenedWorktreeWorkspaceTab, workspace: BrowserShellWorkspaceRecord, failure: Extract<BrowserShellCreateWorktreeResponse, { success: false }>) => void | Promise<void>
   onWorktreeReady?: (result: OpenedWorktreeWorkspaceTab, workspace: BrowserShellWorkspaceRecord) => void | Promise<void>
@@ -170,6 +173,7 @@ export class RendererProjectWorkspaceService {
     source: WorktreeCreationSource,
     options?: CreateWorktreeOptions,
   ): Promise<ProjectWorkspaceCommandResult<CreatedWorktreeCommandValue>> => {
+    if (isMainOwnedWindow()) return this.createOnMain({ rootPath: source.rootPath }, options)
     const sourceProjectPath = normalizeProjectRootPath(source.rootPath)
     if (!sourceProjectPath) {
       return { status: 'rejected', message: 'The project path is invalid.' }
@@ -327,6 +331,7 @@ export class RendererProjectWorkspaceService {
   readonly createFromGroup = async (
     group: TabGroup,
   ): Promise<ProjectWorkspaceCommandResult<CreatedWorktreeCommandValue>> => {
+    if (isMainOwnedWindow()) return this.createOnMain({ groupId: group.id })
     const { projectsById } = this.getContext()
     const project = group.projectId ? projectsById[group.projectId] : null
     if (!project?.rootPath) {
@@ -341,6 +346,28 @@ export class RendererProjectWorkspaceService {
       rootPath: sourceProjectPath,
       label: sourceProject?.label ?? project.label ?? group.name,
     })
+  }
+
+  private async createOnMain(source: { rootPath?: string; groupId?: string }, options?: CreateWorktreeOptions) {
+    const requestId = crypto.randomUUID()
+    this.creatingRoots.set(requestId, source.rootPath ?? source.groupId ?? '')
+    this.setCreatingWorktreeRootPath(source.rootPath ?? null)
+    try {
+      const result = await createMainWindowWorktree({ ...source, promptForName: options?.promptForName,
+        afterGroupIds: options?.projectGroupPlacement?.groupIds,
+        active: options?.activate ?? !this.getContext().preserveActiveStreamingChat,
+        ...(options?.retryWorkspace ? { retry: { tabId: options.retryWorkspace.result.tabId,
+          workspaceId: options.retryWorkspace.workspace.id } } : {}),
+      })
+      if (result.status === 'completed' && result.value.tabId && result.workspace) {
+        options?.onWorkspaceOpened?.({ tabId: result.value.tabId, groupId: result.value.groupId ?? null }, result.workspace)
+      }
+      return result
+    } catch (error) { return { status: 'rejected' as const, message: projectCommandErrorMessage(error) } }
+    finally {
+      this.creatingRoots.delete(requestId)
+      this.setCreatingWorktreeRootPath([...this.creatingRoots.values()].at(-1) ?? null)
+    }
   }
 
   readonly renameGroup = async (

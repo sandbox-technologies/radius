@@ -1,4 +1,5 @@
 import { rendererTabContentRuntimeService } from '../runtime/renderer-tab-content-runtime-service'
+import { isMainOwnedWindow } from '@renderer/browser-runtime/window-session'
 import {
   type CSSProperties,
   type Dispatch,
@@ -2776,9 +2777,9 @@ export const TabsBar = memo(function TabsBar() {
       } else if (result.action === 'stop-media-capture') {
         group.tabIds.forEach((id) => state.stopTabMediaCapture({ tabId: id }))
       } else if (result.action === 'close-other-tabs') {
-        void state.closeTabsOutsideGroup(group.tabIds)
+        void state.closeTabsOutsideGroup(group.id)
       } else if (result.action === 'close-tabs-to-right') {
-        void state.closeTabsToRightOfGroup(group.tabIds)
+        void state.closeTabsToRightOfGroup(group.id)
       } else if (result.action === 'ungroup-group' && !group.managed) {
         state.ungroupTabGroup(group.id)
       } else if ((result.action === 'delete-group' || result.action === 'close-group') && !group.managed) {
@@ -3750,13 +3751,22 @@ export const TabsBar = memo(function TabsBar() {
                 finalPinnedDropIndex ?? Number.MAX_SAFE_INTEGER,
               )
             : undefined
-        setTabPinned(current.tabId, shouldPinTab || shouldReorderPinnedTab, {
-          index: shouldPinTab || shouldReorderPinnedTab ? finalPinnedDropIndex : null,
+        const managedPin = isMainOwnedWindow()
+        const targetGroup = managedPin && shouldCommitReleasedGroupDrop && releasedPendingGroupDrop?.targetGroupId
+          ? { groupId: releasedPendingGroupDrop.targetGroupId,
+              ...(releasedPendingGroupDrop.targetGroupTabIndex == null ? {} : { tabIndex: releasedPendingGroupDrop.targetGroupTabIndex }) }
+          : undefined
+        if (targetGroup) updatePendingGroupDrop(null)
+        const accepted = await setTabPinned(current.tabId, shouldPinTab || shouldReorderPinnedTab, {
+          index: shouldPinTab || shouldReorderPinnedTab ? finalPinnedDropIndex : managedPin ? unpinnedDropIndex : null,
           order: pinnedDropOrder,
+          ...(targetGroup ? { targetGroup } : {}),
         })
-        if (shouldCommitReleasedGroupDrop) {
+        // Main owns pin + final placement/group membership as one commit.
+        // Never race its asynchronous acknowledgement with a renderer repair.
+        if (!managedPin && accepted !== false && shouldCommitReleasedGroupDrop) {
           commitPendingGroupDrop(current.tabId)
-        } else if (shouldUnpinTab && unpinnedDropIndex !== null) {
+        } else if (!managedPin && accepted !== false && shouldUnpinTab && unpinnedDropIndex !== null) {
           reorderHorizontalUnpinnedBlock(current.draggedTabIds, unpinnedDropIndex)
         }
         setPinnedDropPreviewIndex(null)

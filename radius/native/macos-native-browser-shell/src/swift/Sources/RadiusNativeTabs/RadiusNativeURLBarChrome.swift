@@ -6,6 +6,7 @@ import Foundation
 struct RadiusNativeURLBarTheme: Equatable, Sendable {
   var dark: Bool = false
   var privateBrowsing: Bool = false
+  var pagePopup: Bool = false
 
   var primary: RadiusNativeRGBA {
     privateBrowsing ? .rgb255(250, 248, 255) : dark ? .rgb255(245, 245, 245) : .rgb255(23, 23, 23)
@@ -48,6 +49,7 @@ enum RadiusNativeURLBarActionKind: String, CaseIterable, Sendable {
 
 struct RadiusNativeURLBarVisibility: Equatable, Sendable {
   var sidebar = false
+  var pagePopup = false
   var hovered = false
   var focused = false
   var bookmarkPopoverActive = false
@@ -59,11 +61,11 @@ struct RadiusNativeURLBarVisibility: Equatable, Sendable {
   var hidden = false
 
   var actionsVisible: Bool {
-    !hidden && !editorActive && (sidebar || hovered || focused || bookmarkPopoverActive || splitMenuOpen || siteMenuOpen || permissionPending || installAvailable)
+    !hidden && !editorActive && (pagePopup || sidebar || hovered || focused || bookmarkPopoverActive || splitMenuOpen || siteMenuOpen || permissionPending || installAvailable)
   }
   // A menu/pending affordance keeps the controls visible but does not itself
   // paint the URL hover surface. Production specifically retains bookmark hover.
-  var backgroundVisible: Bool { !hidden && !editorActive && (sidebar || hovered || focused || bookmarkPopoverActive) }
+  var backgroundVisible: Bool { !pagePopup && !hidden && !editorActive && (sidebar || hovered || focused || bookmarkPopoverActive) }
   func hintVisible(shortcutsEnabled: Bool, zoomVisible: Bool) -> Bool {
     !hidden && !editorActive && !actionsVisible && shortcutsEnabled && !zoomVisible
   }

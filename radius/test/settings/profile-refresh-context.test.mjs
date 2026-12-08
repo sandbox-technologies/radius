@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import vm from 'node:vm'
+import { URL } from 'node:url'
 import ts from 'typescript'
 
 const text = readFileSync(new URL('../../src/main/features/settings/settings-router.ts', import.meta.url), 'utf8')
@@ -14,10 +15,12 @@ const code = ts.transpileModule(declaration.getText(source).replace('export ', '
 
 function harness(initial = { section: 'privacy', profileId: 'personal', sourceWindowId: 41 }) {
   const refreshes = []
+  const macPresenter = { refresh: options => { refreshes.push(options); return null } }
   const context = {
     process: { platform: 'darwin' }, latestMacOptions: initial,
+    macPresenter,
     createMacNativeSettingsBridge: () => ({ isAvailable: () => true }),
-    getMacPresenter: () => ({ refresh: options => { refreshes.push(options); return null } }),
+    getMacPresenter: () => macPresenter,
     notifyNoElectronSettingsWindow() {},
     startPiConfigRefreshWatcher() {},
   }

@@ -95,9 +95,12 @@ enum RadiusNativeBrowserProjection {
       let children = members[group.id] ?? []
       return RadiusNativeTabGroup(id: id, name: group.title, tabIds: children.map { Int($0.webContentsID) },
         collapsed: group.collapsed, color: colors[Int(group.color)],
-        pinned: !children.isEmpty && children.allSatisfy { $0.flags.contains(.pinned) },
+        // Group section pinning is persisted Radius policy, distinct from
+        // Chromium's individual-tab pinned flag (grouped tabs are unpinned).
+        pinned: annotation?.pinned == true,
         kind: annotation?.kind, managed: annotation?.managed ?? false, projectId: annotation?.projectId,
         workspaceKind: annotation?.workspaceKind, emptyGroupOrderIndex: annotation?.emptyGroupOrderIndex,
+        nativeOrderIndex: annotation?.nativeOrderIndex,
         nameLoading: annotation?.nameLoading == true && annotation?.name == group.title,
         nameGeneration: annotation?.name == group.title ? annotation?.nameGeneration : nil)
     }
@@ -116,8 +119,22 @@ enum RadiusNativeBrowserProjection {
       groups.append(.init(id: group.id, name: group.name, tabIds: [],
         collapsed: group.collapsed, color: group.color, pinned: group.pinned,
         kind: group.kind, managed: group.managed, projectId: group.projectId,
-        workspaceKind: group.workspaceKind, emptyGroupOrderIndex: group.emptyGroupOrderIndex))
+        workspaceKind: group.workspaceKind, emptyGroupOrderIndex: group.emptyGroupOrderIndex,
+        nativeOrderIndex: group.nativeOrderIndex))
     }
+
+    // Pinned headers are an application section, including preserved empty
+    // folders that have no Chromium collection. Keep their native-metadata
+    // presentation order instead of always appending empties after live groups.
+    let headerOrder = Dictionary(uniqueKeysWithValues: base.tabGroups.enumerated().map { ($0.element.id, $0.offset) })
+    groups = groups.enumerated().sorted { left, right in
+      if left.element.pinned != right.element.pinned { return left.element.pinned }
+      if left.element.pinned {
+        return (headerOrder[left.element.id] ?? (base.tabGroups.count + left.offset))
+          < (headerOrder[right.element.id] ?? (base.tabGroups.count + right.offset))
+      }
+      return left.offset < right.offset
+    }.map(\.element)
 
     let layout = observation.layout
     var built: [Int: RadiusNativeTabSlotNode] = [:]

@@ -51,7 +51,12 @@ final class RadiusNativeUXRegressionTests: XCTestCase {
   }
 
   @MainActor func testClearHasVisibleHoverAndReturnsToTransparent() throws {
+    let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 100, height: 100),
+      styleMask: .borderless, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
     let button = RadiusNativeSidebarActionButton(frame: .init(x: 0, y: 0, width: 48, height: 28))
+    window.contentView?.addSubview(button)
     let event = try XCTUnwrap(NSEvent.enterExitEvent(with: .mouseEntered, location: .zero,
       modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
       eventNumber: 1, trackingNumber: 1, userData: nil))
@@ -65,6 +70,7 @@ final class RadiusNativeUXRegressionTests: XCTestCase {
     button.isEnabled = false
     button.mouseEntered(with: event)
     XCTAssertEqual(try XCTUnwrap(button.layer?.backgroundColor).alpha, 0)
+    XCTAssertFalse(window.isVisible, "Hover tests must not move or activate user windows")
   }
 
   func testPageFacingPopoverEdgeRespectsAnchorCoordinates() {

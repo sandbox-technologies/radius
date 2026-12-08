@@ -21,6 +21,7 @@
           "../../src/renderer/features/terminal/terminal-engine.ts",
           "../../src/renderer/features/terminal/terminal-constants.ts",
           "../../src/renderer/features/navigation/services/renderer-omnibox-default-actions.ts",
+          "../../src/shared/navigation/omnibox/default-actions.ts",
           "../../src/shared/shortcuts/contracts.ts",
           "../../tsconfig.web.json",
           "../../assets/settings/nux/project-folder-picker-light.png",

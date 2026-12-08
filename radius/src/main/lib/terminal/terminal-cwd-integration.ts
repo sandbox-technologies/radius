@@ -47,9 +47,12 @@ function shellCommand(lines: string[]): string {
 export function createCwdIntegrationCommand(shellCommandPath: string): string | null {
   const shellName = basename(shellCommandPath)
   if (shellName === 'zsh') {
+    // Put OSC 133 in the prompt itself so SIGWINCH redraws carry the marker,
+    // too. Ghostty can then clear only the live prompt before resize/reflow.
+    // zsh's %{...%} keeps these nonprinting bytes out of its width accounting.
     return shellCommand([
-      '__radius_emit_command_start() { local cmd="${3:-$1}"; cmd="${cmd%%[[:space:]]*}"; cmd="${cmd##*/}"; printf \'\\033]777;radius-command:start;%s\\007\' "${cmd//[^a-zA-Z0-9_.-]/}"; }',
-      '__radius_emit_command_end() { printf \'\\033]777;radius-command:end\\007\'; printf \'\\033]7;file://%s%s\\007\' "${HOST:-localhost}" "$PWD"; }',
+      '__radius_emit_command_start() { local cmd="${3:-$1}"; cmd="${cmd%%[[:space:]]*}"; cmd="${cmd##*/}"; printf \'\\033]133;C\\007\\033]777;radius-command:start;%s\\007\' "${cmd//[^a-zA-Z0-9_.-]/}"; }',
+      '__radius_emit_command_end() { printf \'\\033]777;radius-command:end\\007\'; printf \'\\033]7;file://%s%s\\007\' "${HOST:-localhost}" "$PWD"; local mark=$\'%{\\e]133;A\\a%}\'; if [[ -o promptpercent && $PS1 != *$mark* ]]; then PS1="${mark}${PS1}"; fi; }',
       'unfunction __radius_emit_cwd 2>/dev/null || true',
       'autoload -Uz add-zsh-hook 2>/dev/null',
       'add-zsh-hook -d preexec __radius_emit_command_start 2>/dev/null || true',

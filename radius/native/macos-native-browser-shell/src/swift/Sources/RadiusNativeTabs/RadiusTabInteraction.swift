@@ -227,7 +227,9 @@ public enum RadiusTabDropResolver {
         index = firstTargetIndex + (after ? liveTargetIndices.count : 0)
       } else if let targetGroupId = targetBlock.representative.groupId,
                 let targetGroup = state.tabGroups.first(where: { $0.id == targetGroupId }) {
-        index = targetGroup.emptyGroupOrderIndex ?? remainingTabIds.count
+        if let nativeIndex = targetGroup.nativeOrderIndex {
+          index = state.tabs.prefix(max(0, nativeIndex)).filter { !sourceTabIds.contains($0.tabId) }.count
+        } else { index = targetGroup.emptyGroupOrderIndex ?? remainingTabIds.count }
       } else {
         index = remainingTabIds.count
       }

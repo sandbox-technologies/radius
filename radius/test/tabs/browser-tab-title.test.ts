@@ -1,10 +1,27 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { createRadiusCoreSurfaceManifest } from '../../src/shared/radius-core-surfaces/manifest.ts'
 
 import {
   getBrowserShellWindowTitle,
   getBrowserTabChromeTitle,
+  DEFAULT_CHAT_CHROME_TITLE,
 } from '../../src/renderer/features/tabs/lib/browser-tab-title.ts'
+
+test('fresh chat document and surface declaration agree with the native creation title', () => {
+  const html = readFileSync(new URL('../../src/renderer/internal-pages/chat/index.html', import.meta.url), 'utf8')
+  assert.equal(html.match(/<title>([^<]*)<\/title>/u)?.[1], DEFAULT_CHAT_CHROME_TITLE)
+  assert.equal(createRadiusCoreSurfaceManifest().surfaces.chat.title, DEFAULT_CHAT_CHROME_TITLE)
+})
+
+test('chat conversation and user titles are not replaced with the fresh chat label', () => {
+  const tab = { url: 'radius://chat/?id=saved-chat', title: DEFAULT_CHAT_CHROME_TITLE }
+  for (const title of ['Chat', 'Deployment plan']) {
+    assert.equal(getBrowserTabChromeTitle({ ...tab, displayTitle: title, displayTitleSource: 'chat' }), title)
+    assert.equal(getBrowserTabChromeTitle({ ...tab, displayTitle: title, displayTitleSource: 'user' }), title)
+  }
+})
 
 test('untitled link tabs show the destination until a page title arrives', () => {
   const tab = { url: 'https://www.example.com/article?q=radius#details', title: '' }

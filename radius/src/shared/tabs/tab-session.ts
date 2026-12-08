@@ -9,7 +9,7 @@ const DEFAULT_MAX_TABS = Number.POSITIVE_INFINITY
 const DEFAULT_MAX_GROUPS = Number.POSITIVE_INFINITY
 const DEFAULT_MAX_WINDOWS = 50
 const DEFAULT_MAX_NAVIGATION_ENTRIES = 100
-const DEFAULT_MAX_FAVICONS = 8
+export const MAX_SESSION_FAVICONS = 1000
 
 type NormalizeLimits = {
   maxTabs?: number
@@ -34,6 +34,36 @@ export type BrowserShellPersistedWindowState = {
 export type BrowserShellPersistedNavigationEntry = {
   url: string
   title?: string
+  /** Opaque Chromium state; durable main-process storage only, never UI IPC. */
+  pageState?: string
+  hasPostData?: boolean
+  postId?: string
+}
+
+/** Validate the bounded wire envelope; native verifies the decoded PageState
+ * and its URL before any restore mutation. Never silently discard supplied state. */
+export function persistedNavigationState(value: Record<string, unknown>): Pick<BrowserShellPersistedNavigationEntry, 'pageState' | 'hasPostData' | 'postId'> {
+  if (value.pageState === undefined && value.hasPostData === undefined && value.postId === undefined) return {}
+  if (typeof value.pageState !== 'string' || !value.pageState.length || value.pageState.length > 4 * 1024 * 1024
+    || value.pageState.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(value.pageState)
+    || typeof value.hasPostData !== 'boolean' || typeof value.postId !== 'string'
+    || !/^(0|-?[1-9]\d{0,18})$/.test(value.postId)
+    || BigInt(value.postId) < -9223372036854775808n || BigInt(value.postId) > 9223372036854775807n) {
+    throw Error('Invalid persisted native navigation state')
+  }
+  return { pageState: value.pageState, hasPostData: value.hasPostData, postId: value.postId }
+}
+
+/** Presentation clients need history labels, not form bodies or serialized frames. */
+export function navigationHistoryPresentation(history: BrowserShellPersistedNavigationHistory): BrowserShellPersistedNavigationHistory {
+  return { ...history, entries: history.entries.map(({ url, title }) => ({ url, ...(title === undefined ? {} : { title }) })) }
+}
+
+export function tabSessionPresentation(snapshot: BrowserShellTabSessionSnapshot | null): BrowserShellTabSessionSnapshot | null {
+  if (!snapshot) return null
+  return { ...snapshot, tabs: snapshot.tabs.map(({ sessionKey: _sessionKey, openerSessionKey: _openerSessionKey, ...tab }) => ({ ...tab,
+    ...(tab.navigationHistory ? { navigationHistory: navigationHistoryPresentation(tab.navigationHistory) } : {}),
+  })) }
 }
 
 export type BrowserShellPersistedNavigationHistory = {
@@ -67,6 +97,8 @@ export type BrowserShellPersistedTabEntry = {
   autoDiscardable?: boolean
   restoreDisposition?: BrowserShellTabRestoreDisposition
   openerTabId?: string
+  sessionKey?: string
+  openerSessionKey?: string
   restoreToken?: string
   metadata?: unknown
 }
@@ -229,6 +261,7 @@ export function normalizeBrowserShellNavigationHistory(
       return {
         url,
         ...(title ? { title } : {}),
+        ...persistedNavigationState(entryRecord),
       }
     })
     .filter((entry): entry is BrowserShellPersistedNavigationEntry => Boolean(entry))
@@ -261,13 +294,15 @@ function normalizeTab(
   const title = stringValue(record['title'])
   const favicons = (Array.isArray(record['favicons']) ? record['favicons'] : [])
     .filter((favicon): favicon is string => typeof favicon === 'string' && favicon.length > 0)
-    .slice(0, DEFAULT_MAX_FAVICONS)
+  if (favicons.length > MAX_SESSION_FAVICONS) throw new Error('Browser session favicon limit exceeded')
   const navigationHistory = normalizeBrowserShellNavigationHistory(
     record['navigationHistory'],
     maxNavigationEntries,
   )
   const groupId = stringValue(record['groupId'])
   const openerTabId = stringValue(record['openerTabId'])
+  const sessionKey = stringValue(record['sessionKey'])
+  const openerSessionKey = stringValue(record['openerSessionKey'])
   const restoreToken = stringValue(record['restoreToken'])
   const restoreDisposition =
     record['restoreDisposition'] === 'immediate' ||
@@ -294,6 +329,8 @@ function normalizeTab(
     ...(record['autoDiscardable'] === false ? { autoDiscardable: false } : {}),
     ...(restoreDisposition ? { restoreDisposition } : {}),
     ...(openerTabId ? { openerTabId } : {}),
+    ...(sessionKey ? { sessionKey } : {}),
+    ...(openerSessionKey ? { openerSessionKey } : {}),
     ...(restoreToken ? { restoreToken } : {}),
     ...(metadata !== undefined ? { metadata } : {}),
   }

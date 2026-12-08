@@ -22,7 +22,7 @@ import {
   getPiRuntimeEnv,
   getPiSessionsRoot,
 } from '@main/lib/pi/pi-cli'
-import { browserHarnessRpcServer } from '@main/features/browser-harness/register-browser-harness-feature'
+import { ensureBrowserHarnessRpcStarted } from '@main/features/browser-harness/rpc/browser-harness-runtime'
 import { captureProcessHealthDiagnostic } from '@main/lib/observability/process-health-sentry-adapter'
 import { loadEnabledSkillPaths, onSkillsChanged } from '@main/lib/skills/skills-service'
 import { writeJsonLineToWritable } from '@main/lib/encoding/safe-utf8'
@@ -216,7 +216,7 @@ class RadiusAgentHostManager {
       )
     }
 
-    const browserHarnessRpc = await browserHarnessRpcServer.ensureStarted()
+    const browserHarnessRpc = await ensureBrowserHarnessRpcStarted()
     const skillPaths = await loadEnabledSkillPaths().catch((error) => {
       console.warn('[radius-agent-host] failed to load Pi skill paths:', error)
       return [] as string[]

@@ -23,7 +23,8 @@ test('strict session reads distinguish temporary Keychain failures from confirme
   const module = { exports: {} as { getSession(options?: { rejectIfUnavailable?: boolean }): Promise<BrowserShellWorkOSAuthSession> } }
   const dependencies: Record<string, unknown> = {
     electron: { net: {} },
-    '@workos-inc/node': { createWorkOS: () => ({}) },
+    '@main/lib/observability/operation': {},
+    './client-loader': { createWorkOSClientLoader: () => () => assert.fail('Cached session reads must not load WorkOS') },
     './callback-url': {},
     './protocol': {},
     './debug': { workOSAuthDebug: () => {} },

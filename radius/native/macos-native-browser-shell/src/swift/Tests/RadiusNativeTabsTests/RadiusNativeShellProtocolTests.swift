@@ -5,6 +5,22 @@ import XCTest
 @testable import RadiusNativeTabs
 
 final class RadiusNativeShellProtocolTests: XCTestCase {
+  func testCompactPrivatePresentationSurvivesPreferencesAndOlderWireDefaults() throws {
+    let data = try fixtureData(named: "native-shell-protocol-state.generated.json")
+    var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    object["pagePopup"] = true
+    object["privateWindow"] = true
+    let state = try JSONDecoder().decode(RadiusNativeBrowserShellState.self,
+      from: JSONSerialization.data(withJSONObject: object))
+    let projected = RadiusNativeSidebarPresentationState(sidebarWidth: 290).applying(to: state)
+    XCTAssertTrue(projected.pagePopup)
+    XCTAssertTrue(projected.privateWindow)
+    object.removeValue(forKey: "pagePopup")
+    let legacy = try JSONDecoder().decode(RadiusNativeBrowserShellState.self,
+      from: JSONSerialization.data(withJSONObject: object))
+    XCTAssertFalse(legacy.pagePopup)
+  }
+
   func testGeneratedStateFixtureRoundTripsEveryWireField() throws {
     let data = try fixtureData(named: "native-shell-protocol-state.generated.json")
     let state = try JSONDecoder().decode(RadiusNativeBrowserShellState.self, from: data)
@@ -200,6 +216,7 @@ final class RadiusNativeShellProtocolTests: XCTestCase {
       .openDownloads(anchorRect: rect),
       .runAppUpdate(updateAction: .downloadUpdate),
       .runUpdate,
+      .pageSiteControl(tabId: 11, cellId: "cell-primary", url: "https://example.test", sessionId: "site-menu", command: .refresh),
       .openSplitMenu(tabId: 11, cellId: "cell-primary", anchorRect: rect),
       .splitMenuCommand(
         tabId: 11,

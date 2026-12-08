@@ -55,6 +55,16 @@ test('tab product service normalizes ordinary titles before the Electron commit'
   assert.deepEqual(nativeTitles, ['Renamed Tab'])
 })
 
+test('tab product service propagates async native completion instead of claiming optimistic acceptance', async () => {
+  const service = new RendererTabProductService()
+  let complete: (value: boolean) => void = () => {}
+  service.bindRuntime({}, { getTab: () => tab(), setNativeTitleOverride: () => new Promise<boolean>(resolve => { complete = resolve }) })
+  const result = service.setTabTitleOverride(7, 'Name')
+  assert(result instanceof Promise)
+  complete(false)
+  assert.equal(await result, false)
+})
+
 test('tab product service renames a chat conversation and clears native title metadata', () => {
   const service = new RendererTabProductService()
   const calls: string[] = []

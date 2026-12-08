@@ -236,8 +236,8 @@ function postSubscriptionEvent(
   fanOutInternalPageMessage(wc, RADIUS_CORE_API_EVENT_CHANNEL, event)
 }
 
-function postHostApiReady(wc: RadiusCoreSurfaceHostApiWebContents): void {
-  fanOutInternalPageMessage(wc, RADIUS_CORE_API_READY_CHANNEL, { ready: true })
+function postHostApiReady(wc: RadiusCoreSurfaceHostApiWebContents, hostGeneration: string): void {
+  fanOutInternalPageMessage(wc, RADIUS_CORE_API_READY_CHANNEL, { ready: true, hostGeneration })
 }
 
 function getRadiusCoreSurfaceNameForUrl(rawUrl: string | undefined): RadiusCoreSurfaceName | null {
@@ -467,6 +467,7 @@ function attachRadiusCoreSurfaceHostApiBridgeHandlers(
   if (!onMessage && !canObserveRawIpc) return null
 
   const subscriptions = new Map<string, ActiveRadiusCoreHostApiSubscription>()
+  const hostGeneration = crypto.randomUUID()
   const handledRequestIds = new Set<string>()
   const cleanups: Array<() => void> = []
 
@@ -575,7 +576,7 @@ function attachRadiusCoreSurfaceHostApiBridgeHandlers(
   }
 
   const handleReadyRequest = () => {
-    postHostApiReady(wc)
+    postHostApiReady(wc, hostGeneration)
   }
 
   const handleSubscribePayload = (payload: unknown, pageInfo?: Record<string, unknown>) => {
@@ -668,7 +669,7 @@ function attachRadiusCoreSurfaceHostApiBridgeHandlers(
     cleanups.push(() => wc.removeEventListener?.('ipc-message', onRawIpcMessage))
   }
 
-  postHostApiReady(wc)
+  postHostApiReady(wc, hostGeneration)
 
   return {
     hasPageMessageBridge: Boolean(onMessage),
@@ -745,7 +746,26 @@ export function installRadiusCoreSurfaceHostApiBridge(
 ): () => void {
   const electronPlatformApiCleanup = installElectronContentViewPlatformApiBridge(wc)
   if (electronPlatformApiCleanup) {
+    // The generic Electron adapter clears observers when its document becomes
+    // unready. Publish that lifetime as well as reinstallation after transfer.
+    let hostGeneration = crypto.randomUUID()
+    let ready: boolean | undefined
+    let disposed = false
+    const postReady = () => { if (!disposed) postHostApiReady(wc, hostGeneration) }
+    const cleanupReady = wc.internalPages?.onMessage?.(RADIUS_CORE_API_READY_REQUEST_CHANNEL, postReady)
+    const cleanupState = wc.observeState?.((state) => {
+      if (disposed || typeof state.ready !== 'boolean') return
+      const wasReady = ready
+      ready = state.ready
+      if (ready === false && wasReady !== false) hostGeneration = crypto.randomUUID()
+      if (ready !== false && wasReady === false) postReady()
+    })
+    postReady()
     return () => {
+      if (disposed) return
+      disposed = true
+      cleanupReady?.()
+      cleanupState?.()
       surfaceScopeOverrides.delete(wc)
       electronPlatformApiCleanup()
     }

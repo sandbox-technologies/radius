@@ -444,7 +444,7 @@ final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
     for view in pageActionViews + [navigationGlass] {
       view.layer?.transform = CATransform3DMakeTranslation(creationTranslation, 0, 0)
       if creationPageVisible { view.isHidden = true }
-      view.setAccessibilityHidden(!pageActionsInteractive || view.isHidden)
+      view.setAccessibilityHidden(view === navigationGlass || !pageActionsInteractive || view.isHidden)
     }
   }
 

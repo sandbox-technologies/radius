@@ -280,7 +280,7 @@ const tabNumberSwitchEntries: BrowserShortcutDefinition[] = Array.from(
 )
 
 export const BROWSER_SHORTCUTS: readonly BrowserShortcutDefinition[] = [
-  { id: 'actions.open', label: 'Actions', description: 'Search and run Radius actions.', category: 'radius', accelerator: 'CommandOrControl+Shift+P' },
+  { id: 'actions.open', label: 'Actions', description: 'Search and run Radius actions.', category: 'radius', accelerator: 'CommandOrControl+Shift+P', target: 'main' },
   { id: 'app.open-config', label: 'Open config.toml', description: 'Edit settings, shortcuts and Actions in one file.', category: 'radius', accelerator: null, target: 'main' },
   { id: 'help.contact', label: 'Contact the Team', description: 'Get help with Radius.', category: 'help', accelerator: null },
   {
@@ -348,6 +348,7 @@ export const BROWSER_SHORTCUTS: readonly BrowserShortcutDefinition[] = [
     label: 'Reopen Closed Tab',
     description: 'Restore the most recently closed tab, group, or window.',
     category: 'file',
+    target: 'main',
     menu: { menuId: 'file', order: 25 },
   },
   {
@@ -462,7 +463,7 @@ export const BROWSER_SHORTCUTS: readonly BrowserShortcutDefinition[] = [
     label: 'Search Tabs',
     description: 'Search open and recently closed tabs in the address bar.',
     category: 'tabs',
-    target: 'renderer',
+    target: 'main',
     menu: { menuId: 'view', order: 30 },
   },
   {
@@ -1054,4 +1055,45 @@ export function buildConflictList(
   }
 
   return conflicts
+}
+
+/** One immutable conflict index per keybinding snapshot, never a global cache.
+ * Normalize each candidate once instead of rescanning/parsing the catalog for
+ * every command. Keep the single-command path above for interactive edits.
+ */
+export function createShortcutConflictResolver(
+  effectiveAccelerators: Partial<Record<BrowserShortcutId, string | null>>,
+  platform: NodeJS.Platform = getRuntimePlatform(),
+): (commandId: BrowserShortcutId, accelerator: string | null) => KeybindingConflict[] {
+  const byAccelerator = new Map<string, KeybindingConflict[]>()
+  const add = (accelerator: string | null | undefined, conflict: KeybindingConflict): void => {
+    const normalized = normalizeAcceleratorForCompare(accelerator, platform)
+    if (!normalized) return
+    const bucket = byAccelerator.get(normalized)
+    if (bucket) bucket.push(conflict)
+    else byAccelerator.set(normalized, [conflict])
+  }
+  // Match buildConflictList's catalog, order, and platform semantics exactly.
+  for (const shortcut of BROWSER_SHORTCUTS) {
+    const remappable = isShortcutRemappable(shortcut)
+    add(effectiveAccelerators[shortcut.id], {
+      id: shortcut.id, label: shortcut.label, kind: 'command', remappable,
+      severity: remappable ? 'blocked' : 'warning',
+    })
+  }
+  for (const reference of [
+    ...NATIVE_KEYBINDING_CONFLICTS, ...RESERVED_KEYBINDING_CONFLICTS, ...WEBSITE_KEYBINDING_CONFLICTS,
+  ]) {
+    add(reference.accelerator, {
+      id: reference.id, label: reference.label, kind: reference.kind, remappable: false,
+      severity: reference.kind === 'reserved' ? 'blocked' : 'warning',
+    })
+  }
+  return (commandId, accelerator) => {
+    const normalized = normalizeAcceleratorForCompare(accelerator, platform)
+    if (!normalized) return []
+    return (byAccelerator.get(normalized) ?? [])
+      .filter(conflict => conflict.kind !== 'command' || conflict.id !== commandId)
+      .map(conflict => ({ ...conflict }))
+  }
 }

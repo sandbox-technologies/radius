@@ -12,8 +12,9 @@ assert.ok(start >= 0 && end > start)
 const handoffSource = chatSource.slice(start, end + '\n  }, [focusChatInputRef])'.length)
   .replaceAll(' as BrowserShellRichEditorHandle | null', '')
 
-function prepareHandoff(snapshot: PrelaunchComposerSnapshot | null, controller: PageFocusController, composing = false) {
+function prepareHandoff(snapshot: PrelaunchComposerSnapshot | null, controller: PageFocusController, composing = false, leaseActive = false) {
   let focusCalls = 0
+  let nativeFocusCalls = 0
   let contents = ''
   let dismissed = false
   let settleComposition: (() => void) | null = null
@@ -27,6 +28,8 @@ function prepareHandoff(snapshot: PrelaunchComposerSnapshot | null, controller: 
       setTextSelection() {},
     }, state: { doc: { content: { size: 10 } } } } },
     focusChatInputRef: { current: () => { focusCalls += 1 } },
+    omnibarFocusLeaseRef: { current: { isActive: () => leaseActive } },
+    focusPageEditor: () => { nativeFocusCalls += 1 },
     pageFocus: controller,
     editorHtmlFromText: (text: string) => text,
     dismissPrelaunchBootShell: () => { dismissed = true },
@@ -39,6 +42,7 @@ function prepareHandoff(snapshot: PrelaunchComposerSnapshot | null, controller: 
     flush() { for (const callback of microtasks.splice(0)) callback() },
     settle() { settleComposition?.() },
     result: () => ({ focusCalls, contents, dismissed }),
+    nativeFocusCalls: () => nativeFocusCalls,
   }
 }
 
@@ -47,6 +51,7 @@ test('actual hydration handoff never focuses an empty, unowned boot input', () =
   const handoff = prepareHandoff(null, controller)
   handoff.flush()
   assert.deepEqual(handoff.result(), { focusCalls: 0, contents: '', dismissed: true })
+  assert.equal(handoff.nativeFocusCalls(), 0)
 })
 
 test('actual hydration preserves typed content without stealing focus from search', () => {
@@ -55,6 +60,7 @@ test('actual hydration preserves typed content without stealing focus from searc
   controller.update({ requestId: 1, targetTabId: 42, target: 'address-bar' })
   handoff.flush()
   assert.deepEqual(handoff.result(), { focusCalls: 0, contents: 'typed draft', dismissed: true })
+  assert.equal(handoff.nativeFocusCalls(), 0)
 })
 
 test('actual hydration transfers focus only when the boot composer still owns it', () => {
@@ -62,6 +68,7 @@ test('actual hydration transfers focus only when the boot composer still owns it
   const handoff = prepareHandoff({ text: 'draft', selectionStart: 5, selectionEnd: 5, submitRequested: false, focused: true }, controller)
   handoff.flush()
   assert.equal(handoff.result().focusCalls, 1)
+  assert.equal(handoff.nativeFocusCalls(), 1)
 })
 
 test('IME-delayed hydration cannot override a newer search request', () => {
@@ -71,6 +78,7 @@ test('IME-delayed hydration cannot override a newer search request', () => {
   handoff.settle()
   handoff.flush()
   assert.deepEqual(handoff.result(), { focusCalls: 0, contents: '文字', dismissed: true })
+  assert.equal(handoff.nativeFocusCalls(), 0)
 })
 
 test('typing remains in search across editor readiness and stale Cmd+E delivery', () => {
@@ -91,4 +99,15 @@ test('typing remains in search across editor readiness and stale Cmd+E delivery'
   controller.update({ requestId: 3, targetTabId: 42, target: 'chat-composer' })
   type('intentional chat')
   assert.equal(input.chat, 'intentional chat')
+})
+
+for (const owner of ['blurred', 'omnibar'] as const) test(`hydration retains the latest draft without focusing while ${owner}`, () => {
+  const controller = new PageFocusController(() => owner !== 'blurred')
+  const snapshot = { text: 'before', selectionStart: 6, selectionEnd: 6, submitRequested: false, focused: true }
+  const handoff = prepareHandoff(snapshot, controller, true, owner === 'omnibar')
+  snapshot.text = 'before文字'
+  handoff.settle(); handoff.flush()
+  assert.equal(handoff.result().contents, 'before文字')
+  assert.equal(handoff.result().focusCalls, 0)
+  assert.equal(handoff.nativeFocusCalls(), 0)
 })

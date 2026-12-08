@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { isMainOwnedWindow } from '@renderer/browser-runtime/window-session'
 
 import { rendererExtensionActionToolbarService } from '@renderer/features/browser-extensions/services/renderer-extension-action-toolbar-service'
 import { rendererChatConversationService } from '@renderer/features/chat/host/renderer-chat-conversation-service'
@@ -265,11 +266,13 @@ export function useBrowserShellBenchmarkBridge(
   }: UseBrowserShellBenchmarkBridgeOptions = {},
 ): void {
   const defaultDetachProjectFromBrowserTabAndGroup = React.useCallback((browserTabId: number) => {
+    if (isMainOwnedWindow()) return rendererChatConversationService.detachProjectFromBrowserTab(browserTabId)
     const projectGroup = benchmarkRuntimeSnapshot(runtime).tabGroups.find((group) => (
       isProjectFolderTabGroup(group) && group.tabIds.includes(browserTabId)
     )) ?? null
     rendererChatConversationService.detachProjectFromBrowserTab(browserTabId)
     if (projectGroup) runtime.ungroupTab(browserTabId)
+    return true
   }, [runtime])
   const defaultAddTabToGroupRightFromUi = React.useCallback(async (groupId: string) => {
     const group = benchmarkRuntimeSnapshot(runtime).tabGroups.find((candidate) => (
@@ -586,6 +589,9 @@ export function useBrowserShellBenchmarkBridge(
           mismatches,
           workspaceRevision: snapshot.workspaceRevision,
           pendingWorkspaceRevision: latest.workspaceRevision,
+          pendingNativeRevision: latest.nativeRevision,
+          publicationDeferred: runtime.workspaceModel.isCoherentPublishDeferred(),
+          publicationScheduled: runtime.workspaceModel.isCoherentPublishScheduled(),
           nativeRevision: snapshot.nativeRevision,
           nativeLayoutRevision: snapshot.nativeLayoutRevision,
           modelIds: [...snapshot.orderedTabIds],
@@ -616,15 +622,29 @@ export function useBrowserShellBenchmarkBridge(
         }
       },
 
+      duplicateTab: tabId => runtimeRef.current.duplicateTab(tabId),
+      addTab: url => runtimeRef.current.addTab(url),
+      addTabToRight: tabId => runtimeRef.current.addTabToRight(tabId),
+
       createGroupWithTab: (tabId, options) => (
         runtimeRef.current.createGroupWithTab(tabId, options)
       ),
-
-      addTabToGroup: async (tabId, groupId, tabIndex) => {
-        const added = runtimeRef.current.addTabToGroup(tabId, groupId, tabIndex)
-        await benchmarkSleep(80)
-        return added
+      openWorkspaceTab: async request => {
+        const now = Date.now()
+        const result = await rendererProjectCommandService.openWorkspaceTab({
+          id: request.workspaceId ?? request.projectPath,
+          kind: request.workspaceKind ?? 'project', rootPath: request.projectPath,
+          label: request.projectLabel, sourceProjectPath: request.sourceProjectPath,
+          createdAt: now, updatedAt: now, lastUsedAt: now,
+        }, {
+          ...(request.groupIds ? { projectGroupPlacement: { groupIds: request.groupIds } } : {}),
+          ...(request.activate === undefined ? {} : { activate: request.activate }),
+        })
+        return result ? { ...result, snapshot: benchmarkTabSnapshots(runtimeRef.current) } : null
       },
+
+      addTabToGroup: (tabId, groupId, tabIndex, options) =>
+        runtimeRef.current.addTabToGroup(tabId, groupId, tabIndex, options),
 
       addTabToGroupRight: async (groupId) => {
         const tabId = await runtimeRef.current.addTabToGroupRight(groupId)
@@ -654,6 +674,10 @@ export function useBrowserShellBenchmarkBridge(
         await benchmarkSleep(80)
       },
 
+      setTabPinned: async (tabId, pinned, options) => { await runtimeRef.current.setTabPinned(tabId, pinned, options) },
+      setTabMuted: async (tabId, muted) => runtimeRef.current.setTabMuted(tabId, muted),
+      loadAddress: (url, options) => runtimeRef.current.nativeBrowserShellTabsSource.getSnapshot().loadAddress(url, options),
+
       reorderTabGroup: async (groupId, newIndex) => {
         runtimeRef.current.reorderTabGroup(groupId, newIndex)
         await benchmarkSleep(80)
@@ -676,7 +700,7 @@ export function useBrowserShellBenchmarkBridge(
       },
 
       detachProjectFromNewtab: async (browserTabId) => {
-        detachProjectFromBrowserTabAndGroupRef.current(browserTabId)
+        await detachProjectFromBrowserTabAndGroupRef.current(browserTabId)
         await benchmarkSleep(40)
         return benchmarkTabSnapshots(runtimeRef.current)
       },
@@ -735,6 +759,13 @@ export function useBrowserShellBenchmarkBridge(
         }
         return benchmarkTabSnapshots(runtimeRef.current)
       },
+
+      closeTabBatch: (tabIds, expectedRevision) => runtimeRef.current.closeTabs(tabIds, {
+        causeLabel: 'benchmark.close-batch', ...(expectedRevision === undefined ? {} : { expectedRevision }),
+      }),
+      closeOtherTabs: (tabId) => runtimeRef.current.closeOtherTabs(tabId),
+      closeTabsToRight: (tabId) => runtimeRef.current.closeTabsToRight(tabId),
+      closeSplitCell: (cellId) => runtimeRef.current.closeSplitCell(cellId),
 
       closeActiveTabs: async (count) => {
         const requestedCount = Math.max(0, Math.floor(Number(count) || 0))

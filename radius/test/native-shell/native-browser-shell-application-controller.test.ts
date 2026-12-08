@@ -1478,7 +1478,7 @@ test('application controller owns source subscriptions, snapshot publication, an
   // Clear must preserve engine-selected survivors and treat a user's cancelled
   // beforeunload as a handled command, not as the generic red error toast.
   const clearCalls: Array<{ ids: readonly number[]; options: unknown }> = []
-  let closeReply = {
+  let closeReply: BrowserShellElectronWebContentsCloseTabsResult = {
     acceptedRevision: 8, acceptedLayoutRevision: 6,
     closedTabIds: [44], blockedTabIds: [45],
     results: { 44: { closed: true }, 45: { closed: false, reason: 'beforeunload-cancelled' } },
@@ -1501,11 +1501,16 @@ test('application controller owns source subscriptions, snapshot publication, an
   assert.deepEqual(clearCalls, [{
     ids: [44, 45], options: { causeLabel: 'native-shell.clear-tabs', expectedRevision: 7 },
   }])
+  closeReply = { ...closeReply, closedTabIds: [], blockedTabIds: [44, 45],
+    results: { 44: { closed: false, reason: 'beforeunload-cancelled' }, 45: { closed: false, reason: 'batch-aborted' } } }
+  assert.equal((await controller.dispatch(intent('clear-tabs', {
+    sourceNativeRevision: 7, sourceNativeLayoutRevision: 5,
+  }))).status, 'accepted', 'The unattempted suffix of a user-cancelled batch is not an error toast')
   closeReply = { ...closeReply, results: { 44: { closed: true }, 45: { closed: false, reason: 'tab-state-changed' } } }
   await assert.rejects(controller.dispatch(intent('clear-tabs', {
     sourceNativeRevision: 7, sourceNativeLayoutRevision: 5,
   })), /tab-state-changed/)
-  assert.equal(clearCalls.length, 2, 'Never retry a rejected batch automatically')
+  assert.equal(clearCalls.length, 3, 'Never retry a rejected batch automatically')
 
   const terminalTab = { ...source.getSnapshot().tabs[0], tabId: 44,
     url: 'radius://terminal/?scopeId=test&conversationId=test&terminalInstanceId=test',

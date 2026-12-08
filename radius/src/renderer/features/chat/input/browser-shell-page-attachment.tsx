@@ -6,7 +6,7 @@ import {
   useChatHostActions,
   useChatHostState,
 } from '@renderer/features/chat/host/browser-shell-chat-host'
-import { useTabsBar } from '@renderer/features/tabs/context/tabs-context'
+import { useTabsBar } from '@renderer/features/tabs/context/tabs-context-state'
 
 import { BrowserShellTabFavicon } from './browser-shell-tab-favicon'
 import {

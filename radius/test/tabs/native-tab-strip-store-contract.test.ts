@@ -251,12 +251,24 @@ test('group enumeration merges native live collections with explicit empty proje
     'std::string WebContentsHolder::GetTabGroupMetadataJson(',
   )
 
-  assertIncludes(groups, 'GetSupportedTabStripModelForEmbedder(embedder)')
+  assertIncludes(groups, 'return GetTabGroupsForEmbedder(anchor->native_embedder_web_contents())')
+  assertIncludes(groups, 'WebContentsHolder::GetTabGroupsForEmbedder(content::WebContents* embedder)')
+  assertIncludes(groups, 'PeekNativeWindow(embedder)')
+  assertIncludes(groups, 'browser->GetTabStripModel()')
+  assertIncludes(groups, 'browser->GetSessionID().id()')
   assertIncludes(groups, 'tab_strip_model->GetTabGroupForTab(index)')
   assertIncludes(groups, 'native_group->visual_data()')
-  assertIncludes(groups, 'GetExtensionTabGroupDetailsForBrowserContext(')
+  assertIncludes(groups, 'entry.preserved_empty_window_id == window_id')
+  assertIncludes(groups, 'entry.preserved_empty_browser_context == browser_context')
+  assertIncludes(groups, 'TabGroupSidecarHasPreservedEmptyRecord(entry)')
+  assertIncludes(groups, 'empty_group_ids.erase(holder->group_id())')
+  assertNotIncludes(groups, 'GetExtensionTabGroupDetailsForBrowserContext(')
   assertIncludes(groups, 'Empty Sol project groups are semantic window records')
   assertNotIncludes(groups, 'FirstLiveHolderForTabGroupFromHolderFallback')
+  const service = readWorkspaceFile('electron-dev/src/electron/shell/browser/api/electron_api_web_contents_service.cc')
+  const projection = sliceBetween(service, 'std::string CurrentWindowTabGroupsJson(', 'bool IsProjectGroupOrderTrace(')
+  assertIncludes(projection, 'GetTabGroupsForEmbedder(embedder)')
+  assertNotIncludes(projection, 'GetIdsForEmbedder(')
 })
 
 test('live group mutations require Chromium and empty-project mutations stay sidecar-only', () => {
@@ -331,7 +343,7 @@ test('persistent group identity is one canonical metadata marker', () => {
   const readMarker = sliceBetween(
     holder,
     'std::string PersistentTabGroupIdFromMetadataJson(',
-    'const base::Value::Dict* SolGroupMetadataDict(',
+    'bool MetadataRequestsPreserveWhenEmpty(',
   )
   assertIncludes(readMarker, 'FindDict(kPersistentTabGroupMetadataKey)')
   assertIncludes(readMarker, 'FindString("id")')

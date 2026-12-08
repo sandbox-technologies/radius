@@ -410,7 +410,9 @@ test('typed chat sends are not disabled by image attachment cache state', async 
   assert.match(attachmentSource, /void storeImageAttachment\(attachment\.file, attachment\.metadata\)/)
   assert.doesNotMatch(attachmentSource, /await storeImageAttachment\(attachment\.file, attachment\.metadata\)/)
   assert.doesNotMatch(sendHookSource, /hasPendingAttachments \|\| hasErroredAttachments/)
-  assert.match(chatSurfaceSource, /sendDisabled: false/)
+  // Machine selection can legitimately gate sends; attachment cache state
+  // must not become a second gate on the composer controller.
+  assert.match(chatSurfaceSource, /sendDisabled: machineSelectionBusy,/)
   assert.match(newtabSource, /disabled=\{!hasTyped \|\| isWorktreeUnavailable\}/)
   assert.doesNotMatch(newtabSource, /hasPendingAttachments \|\| hasErroredAttachments/)
 })

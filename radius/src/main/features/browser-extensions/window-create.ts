@@ -45,6 +45,7 @@ export type ExtensionWindowLike = {
   minimize?: () => void
   setFullScreen?: (fullscreen: boolean) => void
   showInactive?: () => void
+  destroy?: () => void
 }
 
 export type ExtensionBrowserTabSnapshot = {
@@ -65,10 +66,7 @@ export type ExtensionWindowCreateDependencies = {
   createWindow: (options?: ExtensionWindowCreateOptions) => ExtensionWindowLike
   defaultUrl: string
   getWindowsForProfile: (profileId: string) => ExtensionWindowLike[]
-  queuePendingAdoption: (
-    window: ExtensionWindowLike,
-    pending: { transferToken: string; insertionIndex?: number },
-  ) => void
+  transferTab: (window: ExtensionWindowLike, source: ExtensionWindowTabAdoption) => void
 }
 
 export function extensionWindowCreateUrls(
@@ -143,13 +141,13 @@ export function createWindowForExtensionRequest(
   }
 
   const urls = tabAdoption
-    ? ['about:blank']
+    ? []
     : extensionWindowCreateUrls(request, dependencies.defaultUrl)
   const browserTabSessionWindow: BrowserShellTabSessionSnapshot = {
     version: 3,
     tabs: urls.map((url, index) => ({ id: `tab-${index}`, url })),
     groups: [],
-    activeTabId: 'tab-0',
+    activeTabId: urls.length ? 'tab-0' : null,
   }
   const window = dependencies.createWindow({
     profileId,
@@ -157,12 +155,15 @@ export function createWindowForExtensionRequest(
     browserTabSessionWindow,
     show: request.focused !== false,
   })
-  applyExtensionWindowState(window, request)
   if (tabAdoption) {
-    dependencies.queuePendingAdoption(window, {
-      transferToken: `wc:${tabAdoption.webContentsId}`,
-    })
+    try { dependencies.transferTab(window, tabAdoption) } catch (error) {
+      // Never destroy a destination after a committed transfer, including when
+      // an observer/presentation callback throws after native ownership moved.
+      if (typeof window.getBrowserTabs === 'function' && window.getBrowserTabs().length === 0) window.destroy?.()
+      return { error: error instanceof Error ? error.message : String(error) }
+    }
   }
+  applyExtensionWindowState(window, request)
   return { windowId: window.id }
 }
 

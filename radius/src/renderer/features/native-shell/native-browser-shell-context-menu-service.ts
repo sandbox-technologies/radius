@@ -250,7 +250,9 @@ export class NativeBrowserShellContextMenuService {
     } else if (result.action === 'new-group-with-tab') {
       actions.createGroupWithTab(intent.tabId)
     } else if (result.action === 'add-tab-to-group' && result.targetGroupId) {
-      actions.addTabToGroup(intent.tabId, result.targetGroupId)
+      if (await actions.addTabToGroup(intent.tabId, result.targetGroupId) === false) {
+        throw Error('Group membership was rejected')
+      }
     } else if (result.action === 'move-tab-to-space' && result.targetSpaceId) {
       await this.moveToSpace({ tabId: intent.tabId }, result.targetSpaceId, intent)
     } else if (result.action === 'move-tab-to-new-window') {
@@ -348,9 +350,9 @@ export class NativeBrowserShellContextMenuService {
     } else if (result.action === 'stop-media-capture') {
       group.tabIds.forEach((tabId) => actions.stopTabMediaCapture({ tabId }))
     } else if (result.action === 'close-other-tabs') {
-      void actions.closeTabsOutsideGroup(group.tabIds)
+      void actions.closeTabsOutsideGroup(group.id)
     } else if (result.action === 'close-tabs-to-right') {
-      void actions.closeTabsToRightOfGroup(group.tabIds)
+      void actions.closeTabsToRightOfGroup(group.id)
     } else if (result.action === 'ungroup-group' && !group.managed) {
       actions.ungroupTabGroup(group.id)
     } else if ((result.action === 'delete-group' || result.action === 'close-group') && !group.managed) {

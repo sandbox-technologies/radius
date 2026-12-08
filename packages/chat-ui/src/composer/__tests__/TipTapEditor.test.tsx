@@ -19,6 +19,7 @@ import { TipTapEditor } from '../TipTapEditor'
 
 const mockEditor = vi.hoisted(() => ({
   isDestroyed: false,
+  state: { doc: {} },
   view: { dom: { isConnected: true, addEventListener: vi.fn(), removeEventListener: vi.fn() } },
   on: vi.fn(),
   off: vi.fn(),
@@ -56,6 +57,10 @@ describe('TipTapEditor', () => {
     mockEditor.commands.setHardBreak.mockClear()
     mockEditor.getHTML.mockClear()
     mockEditor.getText.mockClear()
+    mockEditor.getText.mockReturnValue('')
+    mockEditor.getHTML.mockReturnValue('<p></p>')
+    mockEditor.state.doc = {}
+    mockEditor.isDestroyed = false
     mockEditor.setEditable.mockClear()
     mockEditor.setOptions.mockClear()
   })
@@ -245,6 +250,7 @@ describe('TipTapEditor', () => {
     })
     container.remove()
     vi.restoreAllMocks()
+    vi.useRealTimers()
   })
 
   it('does not report the same editor instance ready again when the callback changes', async () => {
@@ -277,6 +283,34 @@ describe('TipTapEditor', () => {
 
     expect(firstReady).toHaveBeenCalledTimes(1)
     expect(secondReady).not.toHaveBeenCalled()
+  })
+
+  for (const html of [false, true]) it(`does not let queued props erase a newer boot/user edit (html=${html})`, async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    await act(async () => {
+      root.render(<TipTapEditor value="" htmlValue={html ? '' : undefined} onChange={() => {}} />)
+    })
+    // The actual boot handoff runs in a microtask, after mount effects schedule
+    // their initial empty props but before the deferred controlled sync runs.
+    mockEditor.state.doc = {}
+    mockEditor.getText.mockReturnValue('typed before hydration')
+    mockEditor.getHTML.mockReturnValue('<p>typed before hydration</p>')
+    await act(async () => { vi.runAllTimers() })
+    expect(mockEditor.commands.setContent).not.toHaveBeenCalled()
+    // A later deliberate external change still applies, including empty clears.
+    for (const value of ['external draft', '']) {
+      await act(async () => { root.render(<TipTapEditor value={value} htmlValue={html ? value : undefined} onChange={() => {}} />) })
+      await act(async () => { vi.runAllTimers() })
+      expect(mockEditor.commands.setContent).toHaveBeenLastCalledWith(value, { emitUpdate: false })
+    }
+  })
+
+  it('retires deferred content synchronization when its editor is destroyed', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    await act(async () => { root.render(<TipTapEditor value="restored" onChange={() => {}} />) })
+    mockEditor.isDestroyed = true
+    await act(async () => { vi.runAllTimers() })
+    expect(mockEditor.commands.setContent).not.toHaveBeenCalled()
   })
 
   it('does not publish an empty editor when a restored draft mounts or editable state changes', async () => {

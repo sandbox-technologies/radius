@@ -3,9 +3,14 @@ import { withSentryMain } from '@main/lib/observability/sentry-runtime'
 import { resolveActiveScopedVmClaims } from '@main/lib/workos-auth/scoped-vm-session'
 import { mayInstallAutomatically, AUTOMATIC_UPDATE_IDLE_SECONDS } from '@main/features/settings/general-runtime-policy'
 import { app, BrowserWindow, dialog, ipcMain, powerMonitor } from 'electron'
-import electronUpdater from 'electron-updater'
+import { createRequire } from 'node:module'
 
-import type { DesktopUpdateChannel } from '@sandbox-technologies/release-kit/desktop'
+import {
+  normalizeReleaseKitSelectableUpdateChannel,
+  releaseKitChannelLabel,
+  releaseKitSelectableUpdateChannels,
+  type DesktopUpdateChannel,
+} from '@sandbox-technologies/release-kit/desktop'
 import {
   createReleaseKitElectronProductUpdates,
   truncateReleaseKitElectronUpdateDetail,
@@ -34,7 +39,13 @@ import { radiusReleaseKitProduct } from './release-kit-product'
 import { syncUpdateProgressWindow } from './update-progress-window'
 import { getNativeUpdatePresentation, type NativeUpdateAction } from '@shared/updates/native-update-presentation'
 
-const { autoUpdater } = electronUpdater as typeof import('electron-updater')
+let autoUpdater: typeof import('electron-updater')['autoUpdater'] | undefined
+let loadedUpdates: ReturnType<typeof createReleaseKitElectronProductUpdates> | undefined
+let updaterInitialization: 'unloaded' | 'loading' | 'loaded' | 'failed' = 'unloaded'
+let updaterInitializationError: unknown
+let updaterStarted = false
+let updaterDisposed = false
+let automaticTimer: ReturnType<typeof setInterval> | undefined
 
 let registered = false
 const stateListeners = new Set<(state: BrowserShellUpdateState) => void>()
@@ -88,7 +99,7 @@ function logRadiusUpdateDebug(message: string, metadata?: unknown): void {
   console.info(message, metadata)
 }
 
-function withRadiusUpdateState(next: ReleaseKitElectronUpdateState): BrowserShellUpdateState {
+function withRadiusUpdateState(next: ReleaseKitElectronUpdateState): ReleaseKitElectronUpdateState & BrowserShellUpdateState {
   return {
     ...next,
     dev: {
@@ -130,7 +141,7 @@ export function cancelBrowserShellUpdateRestart(): void {
   if (!updateRestartPrepared && !disarmUpdateRestartWindowCloseGuard) return
   // The SDK's state callback clears the restore intent and close guard. Keep
   // explicit cleanup for an already-settled attempt, too.
-  releaseKitUpdates.cancelInstallForWindowClose()
+  loadedUpdates?.cancelInstallForWindowClose()
   if (updateRestartPrepared || disarmUpdateRestartWindowCloseGuard) {
     cancelPreparedBrowserShellUpdate()
   }
@@ -157,7 +168,7 @@ function syncControllerState(next: ReleaseKitElectronUpdateState): BrowserShellU
   ) {
     cancelPreparedBrowserShellUpdate()
   }
-  if (app.isReady()) autoUpdater.autoInstallOnAppQuit = getNativeSettingsPreferences().updateAutomatically
+  if (app.isReady() && autoUpdater) autoUpdater.autoInstallOnAppQuit = getNativeSettingsPreferences().updateAutomatically
   syncUpdateProgressPresentation(state)
   broadcastState(state)
   for (const listener of stateListeners) {
@@ -170,65 +181,99 @@ function syncControllerState(next: ReleaseKitElectronUpdateState): BrowserShellU
   return state
 }
 
-const releaseKitUpdates = createReleaseKitElectronProductUpdates(radiusReleaseKitProduct, {
-  checkIntervalMs: 60 * 60 * 1000,
-  app,
-  autoUpdater,
-  // Without a registered closer the updater closes the windows itself.
-  closeWindowsBeforeInstall: () => closeWindowsBeforeBrowserShellUpdateInstall?.() ?? true,
-  state: {
-    buildMetadata,
-    currentVersion: () => app.getVersion(),
-    getInstallId,
-    platform: process.platform,
-    arch: process.arch,
-  },
-  preferences: {
-    getChannel: () => {
-      const channel = getNativeSettingsPreferenceOverrides().updateChannel
-      logRadiusUpdateDebug('[radius updates debug] preferred channel read', {
-        preferredChannel: channel ?? null,
-        buildReleaseChannel: buildMetadata.releaseChannel,
-        buildReleaseLane: buildMetadata.releaseLane,
-        currentVersion: app.getVersion(),
-      })
-      return channel
-    },
-    setChannel: (channel) => {
-      logRadiusUpdateDebug('[radius updates debug] preferred channel write', {
-        channel,
-        buildReleaseChannel: buildMetadata.releaseChannel,
-        buildReleaseLane: buildMetadata.releaseLane,
-        currentVersion: app.getVersion(),
-      })
-      updateNativeSettingsPreferences({ updateChannel: channel })
-    },
-  },
-  userContext: () => {
-    return {
-      userId: getInstallId(),
-      userEmail: null,
-    }
-  },
-  ui: {
-    onPrompt: (next, options) => {
-      // Optional errors/results are presented by their explicit caller below.
-      // A concurrent Check must not turn a background download failure into a
-      // user-initiated dialog. Forced policy prompts retain their own authority.
-      const forced = next.forced === true || next.status === 'forced-update-required'
-      if (explicitInstallErrors.delete(next)) {
-        maybeShowNativeUpdatePrompt(withRadiusUpdateState(next), { manual: true })
-        return
-      }
-      if (!forced && (options?.manual || downloadRequest || explicitCheckRequests)) return
-      maybeShowNativeUpdatePrompt(withRadiusUpdateState(next), options)
-    },
-  },
-  onState: syncControllerState,
-  logger: console,
-})
+// State and channel reads are part of native chrome boot. Construct the updater
+// only on a command or explicit start after native window restoration.
+// Loading is synchronous so no pending initialization can outlive quit or race
+// restart preparation. Preserve SDK startup/ShipIt cleanup even on disabled builds.
+function getReleaseKitUpdates(): ReturnType<typeof createReleaseKitElectronProductUpdates> {
+  if (updaterDisposed) throw new Error('Updater is disposed')
+  if (updaterInitialization === 'failed') throw updaterInitializationError
+  if (loadedUpdates) return loadedUpdates
+  if (updaterInitialization === 'loading') throw new Error('Reentrant updater initialization')
+  updaterInitialization = 'loading'
+  try {
+    autoUpdater = (createRequire(import.meta.url)('electron-updater') as typeof import('electron-updater')).autoUpdater
+    const updates = createReleaseKitElectronProductUpdates(radiusReleaseKitProduct, {
+      checkIntervalMs: 60 * 60 * 1000,
+      app,
+      autoUpdater,
+      // Without a registered closer the updater closes the windows itself.
+      closeWindowsBeforeInstall: () => closeWindowsBeforeBrowserShellUpdateInstall?.() ?? true,
+      state: {
+        buildMetadata,
+        currentVersion: () => app.getVersion(),
+        getInstallId,
+        platform: process.platform,
+        arch: process.arch,
+      },
+      preferences: {
+        getChannel: () => {
+          const channel = getNativeSettingsPreferenceOverrides().updateChannel
+          logRadiusUpdateDebug('[radius updates debug] preferred channel read', {
+            preferredChannel: channel ?? null,
+            buildReleaseChannel: buildMetadata.releaseChannel,
+            buildReleaseLane: buildMetadata.releaseLane,
+            currentVersion: app.getVersion(),
+          })
+          return channel
+        },
+        setChannel: (channel) => {
+          logRadiusUpdateDebug('[radius updates debug] preferred channel write', {
+            channel,
+            buildReleaseChannel: buildMetadata.releaseChannel,
+            buildReleaseLane: buildMetadata.releaseLane,
+            currentVersion: app.getVersion(),
+          })
+          updateNativeSettingsPreferences({ updateChannel: channel })
+        },
+      },
+      userContext: () => {
+        return {
+          userId: getInstallId(),
+          userEmail: null,
+        }
+      },
+      ui: {
+        onPrompt: (next, options) => {
+          // Optional results belong to their caller; background transfers stay silent.
+          const forced = next.forced === true || next.status === 'forced-update-required'
+          if (explicitInstallErrors.delete(next)) {
+            maybeShowNativeUpdatePrompt(withRadiusUpdateState(next), { manual: true })
+            return
+          }
+          if (!forced && (options?.manual || downloadRequest || explicitCheckRequests)) return
+          maybeShowNativeUpdatePrompt(withRadiusUpdateState(next), options)
+        },
+      },
+      onState: syncControllerState,
+      logger: console,
+    })
+    state = withRadiusUpdateState(updates.getState())
+    loadedUpdates = updates
+    updaterInitialization = 'loaded'
+    return loadedUpdates
+  } catch (error) {
+    updaterInitialization = 'failed'
+    updaterInitializationError = error
+    throw error
+  }
+}
 
-let state: BrowserShellUpdateState = withRadiusUpdateState(releaseKitUpdates.getState())
+const initialChannel = normalizeReleaseKitSelectableUpdateChannel(
+  getNativeSettingsPreferenceOverrides().updateChannel,
+  { appConfig: radiusReleaseKitProduct.appConfig, releaseChannel: buildMetadata.releaseChannel, fallback: buildMetadata.releaseChannel },
+)
+let state = withRadiusUpdateState({
+  status: 'idle',
+  installInProgress: false,
+  currentVersion: app.getVersion(),
+  buildMetadata,
+  updateChecksEnabled: buildMetadata.updateChecksEnabled,
+  channel: initialChannel,
+  requestedChannel: initialChannel,
+  canDownload: false,
+  canInstall: false,
+})
 
 function truncateUpdateDetail(value: string): string {
   return truncateReleaseKitElectronUpdateDetail(value)
@@ -453,9 +498,10 @@ export async function checkForBrowserShellUpdatesManually(options: {
     options,
     state,
   })
+  startBrowserShellAutoUpdater()
   explicitCheckRequests++
   try {
-    const result = toRadiusActionResult(await observeOperation('update.check', () => releaseKitUpdates.checkManually({ showNativePrompt: false })))
+    const result = toRadiusActionResult(await observeOperation('update.check', () => getReleaseKitUpdates().checkManually({ showNativePrompt: false })))
     if (options.showNativePrompt !== false) maybeShowNativeUpdatePrompt(result.state, { manual: true })
     return result
   } finally { explicitCheckRequests-- }
@@ -470,9 +516,10 @@ export async function setBrowserShellUpdateChannel(
     options,
     state,
   })
+  startBrowserShellAutoUpdater()
   explicitCheckRequests++
   try {
-    const result = toRadiusActionResult(await releaseKitUpdates.setChannel(channel, { showNativePrompt: false }))
+    const result = toRadiusActionResult(await getReleaseKitUpdates().setChannel(channel, { showNativePrompt: false }))
     if (options.showNativePrompt !== false) maybeShowNativeUpdatePrompt(result.state, { manual: true })
     return result
   } finally { explicitCheckRequests-- }
@@ -508,7 +555,7 @@ function installPreparedBrowserShellUpdate(userInitiated: boolean): BrowserShell
     if (!disarmUpdateRestartWindowCloseGuard) {
       disarmUpdateRestartWindowCloseGuard = armUpdateRestartWindowCloseGuard?.() ?? null
     }
-    const result = toRadiusActionResult(releaseKitUpdates.install({ onSettled: next => {
+    const result = toRadiusActionResult(getReleaseKitUpdates().install({ onSettled: next => {
       if (installPresentationRequest !== request) return
       installPresentationRequest = null
       if (request.userInitiated && next.error) explicitInstallErrors.add(next)
@@ -530,11 +577,12 @@ export async function downloadBrowserShellUpdate(
   options: { installAfterDownload?: boolean; intent?: 'user' | 'background' } = {},
 ): Promise<BrowserShellUpdateActionResult> {
   const installAfterDownload = options.installAfterDownload !== false
+  startBrowserShellAutoUpdater()
   const userInitiated = options.intent !== 'background'
   if (!downloadRequest) {
     // Set ownership before calling the SDK, which can publish synchronously.
     const request = { userInitiated, result: Promise.resolve().then(async (): Promise<BrowserShellUpdateActionResult> => {
-      const result = toRadiusActionResult(await observeOperation('update.download', () => releaseKitUpdates.download({ installAfterDownload: false })))
+      const result = toRadiusActionResult(await observeOperation('update.download', () => getReleaseKitUpdates().download({ installAfterDownload: false })))
       if (!result.ok && request.userInitiated) maybeShowNativeUpdatePrompt(result.state, { manual: true })
       return result
     }).finally(() => {
@@ -561,6 +609,8 @@ export function installBrowserShellUpdate(options: { automatic?: boolean } = {})
   // Set the single-flight promise before preparing: renderer and native entry
   // points can race while the session flush awaits its acknowledgement.
   updateInstallInFlight = Promise.resolve().then(async () => {
+    startBrowserShellAutoUpdater()
+    const releaseKitUpdates = getReleaseKitUpdates()
     const initial = releaseKitUpdates.getState()
     if (options.automatic && !automaticRestartAllowed(initial)) {
       return { ok: false, state, error: 'Automatic restart deferred while Radius is in use.' }
@@ -619,12 +669,12 @@ export function runBrowserShellNativeUpdateAction(options: {
 }
 
 export function getBrowserShellUpdateChannelOptions() {
-  return releaseKitUpdates.getChannelOptions()
+  return releaseKitSelectableUpdateChannels({ appConfig: radiusReleaseKitProduct.appConfig, releaseChannel: buildMetadata.releaseChannel })
 }
 
 export function getBrowserShellUpdateChannelLabel(channel: string): string {
   if (channel === 'nightly') return 'Early Access'
-  return releaseKitUpdates.getChannelLabel(channel)
+  return getBrowserShellUpdateChannelOptions().find(option => option.id === channel)?.label ?? releaseKitChannelLabel(channel)
 }
 
 export function getBrowserShellDevUpdateButtonOverride(): boolean {
@@ -633,7 +683,7 @@ export function getBrowserShellDevUpdateButtonOverride(): boolean {
 
 export function setBrowserShellDevUpdateButtonOverride(enabled: boolean): BrowserShellUpdateState {
   devForceUpdateButtonVisible = enabled
-  return syncControllerState(releaseKitUpdates.getState())
+  return syncControllerState(loadedUpdates?.getState() ?? state)
 }
 
 export function showBrowserShellDevUpdateProgressWindowPreview(): void {
@@ -698,7 +748,7 @@ let automaticOperationInFlight = false
 let automaticInstallAttempt: string | null = null
 
 export function refreshAutomaticUpdateSettings(): void {
-  autoUpdater.autoInstallOnAppQuit = getNativeSettingsPreferences().updateAutomatically
+  if (autoUpdater) autoUpdater.autoInstallOnAppQuit = getNativeSettingsPreferences().updateAutomatically
   if (!getNativeSettingsPreferences().updateAutomatically) {
     automaticInstallAttempt = null; automaticDownloadAttempt = null
   }
@@ -734,6 +784,9 @@ async function processAutomaticUpdate(): Promise<void> {
 }
 
 export function setupBrowserShellAutoUpdater(options: {
+  /** Register controls now; call start after initial native windows are restored.
+   * An explicit update command can still start the service sooner. */
+  deferStartup?: boolean
   canInstallAutomatically?: () => boolean
   beforeInstall?: (targetVersion?: string) => Promise<boolean | void> | boolean | void
   cancelInstall?: () => void
@@ -750,9 +803,33 @@ export function setupBrowserShellAutoUpdater(options: {
   if (registered) return
   registered = true
   registerUpdateIpc()
-  releaseKitUpdates.start()
+  app.once('will-quit', () => {
+    updaterDisposed = true
+    if (automaticTimer) clearInterval(automaticTimer)
+    loadedUpdates?.stop()
+  })
+  if (!options.deferStartup) startBrowserShellAutoUpdater()
+}
+
+export function startBrowserShellAutoUpdater(): void {
+  if (updaterDisposed) return
+  if (updaterInitialization === 'failed') throw updaterInitializationError
+  if (updaterStarted) return
+  const updates = getReleaseKitUpdates()
+  // State publication can reenter commands. Install the start guard first.
+  updaterStarted = true
+  try {
+    updates.start()
+  } catch (error) {
+    updaterInitialization = 'failed'
+    updaterInitializationError = error
+    throw error
+  }
+  if (updaterDisposed) {
+    updates.stop()
+    return
+  }
   refreshAutomaticUpdateSettings()
-  const automaticTimer = setInterval(() => { void processAutomaticUpdate() }, 30_000)
+  automaticTimer = setInterval(() => { void processAutomaticUpdate() }, 30_000)
   automaticTimer.unref()
-  app.once('will-quit', () => clearInterval(automaticTimer))
 }

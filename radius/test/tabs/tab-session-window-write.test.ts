@@ -23,7 +23,7 @@ import {
 const require = createRequire(import.meta.url)
 const STORE_PATH = 'src/main/features/tabs/tab-session-store.ts'
 
-type SaveHandler = (event: { sender: unknown }, snapshot: unknown) => boolean
+type SaveHandler = (event: { sender: unknown }, snapshot: unknown) => boolean | Promise<boolean>
 
 function windowSession(id: string, tabId: string): BrowserShellProfileWindowSession {
   return {
@@ -43,7 +43,7 @@ function savedProfile(): BrowserShellProfileTabSessionSnapshot {
   }
 }
 
-function setup(t: TestContext, initial: unknown) {
+function setup(t: TestContext, initial: unknown, nativeSave?: () => Promise<boolean>) {
   const root = mkdtempSync(join(tmpdir(), 'radius-tab-session-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
 
@@ -85,7 +85,7 @@ function setup(t: TestContext, initial: unknown) {
   const dependencies: Record<string, unknown> = {
     electron: {
       app: { getPath: () => root },
-      BrowserWindow: { fromWebContents: () => null },
+      BrowserWindow: { fromWebContents: () => nativeSave ? {id:1,isDestroyed:()=>false} : null },
       ipcMain: { handle: (channel: string, handler: SaveHandler) => handlers.set(channel, handler) },
       session: { fromPartition: () => browserSession },
     },
@@ -121,7 +121,7 @@ function setup(t: TestContext, initial: unknown) {
       throw new Error(`Unexpected dependency: ${id}`)
     },
   }, { filename: STORE_PATH })
-  module.exports.registerTabSessionHandlers(() => null)
+  module.exports.registerTabSessionHandlers(() => null, {saveNativeWindow:nativeSave})
 
   const saveWindow = (tabId: string) => handlers.get(TAB_SESSION_SAVE_CHANNEL)!({ sender: null }, {
     version: 3,
@@ -131,8 +131,24 @@ function setup(t: TestContext, initial: unknown) {
   })
   const storedWindowIds = () =>
     tabSession.normalizeBrowserShellProfileTabSessionSnapshot(native.stored)?.windows.map(window => window.id) ?? []
-  return { native, failures, saveWindow, storedWindowIds }
+  const saveRaw = (snapshot: unknown) => handlers.get(TAB_SESSION_SAVE_CHANNEL)!({sender:null}, snapshot)
+  return { native, failures, saveWindow, storedWindowIds, saveRaw }
 }
+
+test('managed windows never write legacy renderer payloads over the native owner', async t => {
+  let drains = 0
+  const store = setup(t, savedProfile(), async () => { drains++; return true })
+  assert.equal(await store.saveRaw({get version() {throw new Error('Renderer payload must not be read')}}), true)
+  assert.equal(drains, 1)
+  assert.equal(store.native.windowWrites, 0)
+})
+
+test('a declined native policy cannot fall back to a renderer snapshot', async t => {
+  const store = setup(t, savedProfile(), async () => false)
+  assert.equal(await store.saveWindow('forbidden'), false)
+  assert.equal(store.native.windowWrites, 0)
+  assert.deepEqual(store.storedWindowIds(), ['window-1', 'space-2'])
+})
 
 test('saving one window keeps the other saved windows of the profile', (t) => {
   const store = setup(t, savedProfile())

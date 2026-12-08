@@ -40,6 +40,9 @@ final class RadiusNativeChromeMaterialTests: XCTestCase {
         XCTAssertEqual(toggle.accessibilityValue() as? String, collapsed ? "Collapsed" : "Expanded")
         let point = controls.convert(.init(x: toggle.frame.midX, y: toggle.frame.midY), to: controls.superview)
         XCTAssertTrue(controls.hitTest(point) === toggle)
+        for button in controls.subviews.compactMap({ $0 as? NSButton }) where !button.isHidden {
+          XCTAssertFalse(button.isAccessibilityHidden(), "Hide decorative material, never its visible controls")
+        }
         for glass in glasses { XCTAssertNil(glass.hitTest(.zero)); XCTAssertTrue(glass.isAccessibilityHidden()) }
         if #available(macOS 26.0, *) {
           let native = try XCTUnwrap(sidebar.effectView as? NSGlassEffectView)

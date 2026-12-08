@@ -110,7 +110,7 @@ static NSImage* RadiusSettingsControlImage(NSImage* image, NSColor* color) {
 - (NSRect)actionBackgroundRect {
   // Inline links retain their full hit target; only their painted feedback is
   // inset to six-point horizontal padding and a compact 24-point height.
-  if (self.glassPill) return NSInsetRect(self.bounds,0.5,0.5);
+  if (self.glassPill) return NSInsetRect(self.bounds, 0.5, 0.5);
   return self.compactInlineBackground ? NSInsetRect(self.bounds,8,4) : self.bounds;
 }
 - (NSRect)actionImageRect {
@@ -339,16 +339,17 @@ static NSImage* RadiusSettingsControlImage(NSImage* image, NSColor* color) {
   NSColor* fill = prominent ? (dark ? NSColor.whiteColor : HexColor(0x171717)) : [NSColor.labelColor colorWithAlphaComponent:alpha];
   if (!self.backgroundless && (!self.plain || pressed || hovered || self.state == NSControlStateValueOn)) {
     [fill setFill];
-    NSRect background=[self actionBackgroundRect];
-    CGFloat radius=self.glassPill?NSHeight(background)/2:self.compactInlineBackground?5:8;
+    NSRect background = [self actionBackgroundRect];
+    CGFloat radius = self.glassPill ? NSHeight(background) / 2 : self.compactInlineBackground ? 5
+                                                                                              : 8;
     [[NSBezierPath bezierPathWithRoundedRect:background xRadius:radius yRadius:radius] fill];
   }
   NSColor* ink = prominent ? (dark ? NSColor.blackColor : NSColor.whiteColor) : self.contentTintColor ?: NSColor.labelColor;
   if (!self.enabled) ink = [ink colorWithAlphaComponent:0.4];
   if (self.onboardingStyle) {
     if (self.enabled && self.window.isKeyWindow && self.window.firstResponder == self) {
-      NSRect focusBounds=NSInsetRect(self.bounds,1,1);
-      CGFloat radius=self.glassPill?NSHeight(focusBounds)/2:7;
+      NSRect focusBounds = NSInsetRect(self.bounds, 1, 1);
+      CGFloat radius = self.glassPill ? NSHeight(focusBounds) / 2 : 7;
       NSBezierPath* focus = [NSBezierPath bezierPathWithRoundedRect:focusBounds xRadius:radius yRadius:radius];
       [[NSColor.labelColor colorWithAlphaComponent:0.28] setStroke]; focus.lineWidth=1; [focus stroke];
     }

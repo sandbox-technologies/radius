@@ -30,8 +30,10 @@ import {
   type PiCodexSpeed,
 } from '@shared/pi/codex-runtime-settings'
 
-import { forgetProvidedTabContext } from '@main/lib/content-fetch/provided-tab-context'
-import { buildBrowserHarnessPromptHint } from '@main/features/browser-harness/register-browser-harness-feature'
+import { activePiRuns as activeRuns, type ActivePiRun as ActiveRun, type PiRun } from './pi-run-state'
+import { resetIdlePiSessions as resetIdleSessions } from './pi-runtime-lifecycle'
+export { hasActivePiRuns, resetIdlePiSessions } from './pi-runtime-lifecycle'
+import { buildBrowserHarnessPromptHint } from '@main/features/browser-harness/rpc/browser-harness-service'
 import { radiusAgentHostManager } from '@main/lib/agent-runtime/host/agent-host-manager'
 import type {
   RadiusAgentHostBrowserHarnessContext,
@@ -54,11 +56,6 @@ import { buildPiPrompt } from './pi-prompt'
 
 function parseRuntimeModelForCurrentDefault(value?: string | null): ParsedPiRuntimeModel {
   return parsePiRuntimeModelForDefaultProvider(value, PI_DEFAULT_INFERENCE_PROVIDER_ID)
-}
-
-type PiRun = {
-  requestId: string
-  aborted: boolean
 }
 
 type PiRuntimeSettings = {
@@ -92,12 +89,6 @@ export type GeneratePiChatTitleOptions = {
   context: BrowserShellChatStartRequest['context']
   userMessage: string
 }
-
-interface ActiveRun {
-  run?: PiRun
-}
-
-const activeRuns = new Map<string, ActiveRun>()
 
 function parsePiRuntimeSettingsFromRuntime(runtime: BrowserShellRuntimeSelection): PiRuntimeSettings {
   const preferences = getNativeSettingsPreferences()
@@ -193,15 +184,6 @@ function toPiImages(
     data: image.base64Data,
     mimeType: image.mimeType,
   }))
-}
-
-/**
- * Agent sessions are dropped along with whatever history they held, so no
- * conversation can be assumed to still have the page content it was given.
- */
-function resetIdleSessions(): void {
-  radiusAgentHostManager.resetIdlePiSessions()
-  forgetProvidedTabContext()
 }
 
 export async function runPiChat(opts: RunOptions): Promise<void> {
@@ -347,12 +329,6 @@ export function abortPiRun(requestId: string): void {
 
 export async function steerPiRun(requestId: string, message: string, images?: RadiusAgentHostImage[]): Promise<void> {
   await radiusAgentHostManager.steerPiTurn(requestId, message, images)
-}
-
-export function hasActivePiRuns(): boolean { return activeRuns.size > 0 }
-
-export function resetIdlePiSessions(): void {
-  resetIdleSessions()
 }
 
 export async function generatePiChatTitle(options: GeneratePiChatTitleOptions): Promise<string | null> {

@@ -6,6 +6,7 @@ import {
 } from '../lib/tab-slots'
 import { evaluateNativeTabLayoutEvent } from '../lib/native-tab-layout'
 import { recordBenchmarkEvent } from '../lib/benchmark-diagnostics'
+import { getWindowSession, isMainOwnedWindow } from '@renderer/browser-runtime/window-session'
 
 export interface RendererNativeTabLayoutReconciliationBinding {
   applyLayout: (layout: TabSlotsState, revision: number) => void
@@ -31,6 +32,14 @@ function defaultSubscribe(
     || typeof window.webContents.onCurrentWindowLayoutChanged !== 'function'
   ) {
     return null
+  }
+  if (isMainOwnedWindow()) {
+    let previous = -1
+    return getWindowSession().subscribeNativeSnapshots(snapshot => {
+      if (snapshot.layoutRevision === previous) return
+      previous = snapshot.layoutRevision
+      listener(snapshot.layout, snapshot.layoutRevision)
+    })
   }
   return window.webContents.onCurrentWindowLayoutChanged(listener)
 }

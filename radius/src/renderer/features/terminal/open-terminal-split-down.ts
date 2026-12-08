@@ -7,6 +7,9 @@ import { tabGroupProjectContext, type TabProject } from '@renderer/features/tabs
 import type { BrowserShellTabExtras } from '@renderer/features/tabs/state/tab-extras-store'
 import type { ProjectRecord } from '@renderer/features/chat/context/chat-conversations-state'
 import { createTerminalRuntimeId } from './terminal-runtime-id'
+import { getMainWindowClient, isMainOwnedWindow } from '@renderer/browser-runtime/window-session'
+import { buildTabGroupsFromNativeSnapshots } from '@renderer/features/tabs/groups/tab-groups'
+import type { BrowserWindowModel } from '@inspector/browser-runtime'
 
 type TerminalSplitTarget = Pick<NativeBrowserShellTabsSourceSnapshot,
   'activeTabId' | 'tabGroups' | 'splitTabWithUrl'> & { tabs: readonly { tabId: number }[] }
@@ -35,7 +38,17 @@ export async function openTerminalSplitDown(
   target: TerminalSplitTarget,
   projects: Partial<TerminalSplitProjects> = {},
   uniqueId: () => string = createTerminalRuntimeId,
+  nativeModel: BrowserWindowModel | null = isMainOwnedWindow() ? getMainWindowClient().getSnapshot().model : null,
 ): Promise<number | null> {
+  // A native click/close can precede React's next render. Resolve the shortcut
+  // and group scope from one current session projection, not the callback's
+  // captured tab. Main still validates the explicit anchor and revision.
+  if (nativeModel) {
+    const tabs = nativeModel.states.map(tab => ({ tabId: tab.id, groupId: tab.groupId ?? -1 }))
+    target = { ...target, activeTabId: nativeModel.activeTabId, tabs,
+      tabGroups: buildTabGroupsFromNativeSnapshots(tabs, nativeModel.groups.map(group => ({ ...group,
+        metadata: JSON.parse(group.metadataJson ?? '{}') as unknown }))) }
+  }
   const anchorTabId = target.activeTabId
   if (anchorTabId === null || !target.tabs.some(tab => tab.tabId === anchorTabId)) return null
   const { readTabExtras, readProject, attachProject } = { ...defaultProjects, ...projects }

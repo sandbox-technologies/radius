@@ -50,7 +50,7 @@ app.whenReady().then(async () => {
   })
   const research = phase === 'seed' ? registry.create({ profileId: 'work', name: 'Prepared', color: 'purple' })
     : registry.list().find(space => space.id !== space.profileId)!
-  const makeSaved = (id: string, count: number, offset: number) => ({ id, updatedAt: offset,
+  const makeSaved = (id: string, count: number, offset: number): Electron.BrowserTabSessionWindow => ({ id, updatedAt: offset,
     tabs: Array.from({ length: count }, (_, i) => ({ id: `${id}-${i}`, browserTabId: offset + i + 1,
       url: `data:text/html,<title>Session ${offset}-${i}</title>`, restoreDisposition: i === 0 ? 'immediate' : 'on-demand',
       ...(count === 99 && i < 90 ? { groupId: `group-${Math.floor(i / 6)}` } : {}),

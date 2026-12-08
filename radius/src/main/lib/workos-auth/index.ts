@@ -504,7 +504,7 @@ export async function verifyWorkOSAuthEmail(
 
 async function signOutWorkOSBrowserSession(sessionId: string): Promise<void> {
   if (!isWorkOSAuthConfigured()) return
-  const url = getLogoutUrl(sessionId)
+  const url = await getLogoutUrl(sessionId)
   if (!url) return
   const parsedUrl = new URL(url)
   authDebug('sign-out:workos-logout:start', {

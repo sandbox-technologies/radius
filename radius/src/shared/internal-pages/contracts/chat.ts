@@ -64,7 +64,7 @@ export interface NewtabGlobalSnapshot {
   permissions?: string
   /**
    * Advanced → Chat "Follow-up behavior": whether plain Enter queues or
-   * steers during a running turn (⌘Enter does the opposite). Absent → queue.
+   * steers during a running turn (⌘Enter does the opposite). Absent → steer.
    */
   enterDuringTurn?: 'queue' | 'steer'
   piRuntimeModelOverrides?: Record<string, unknown>
@@ -275,6 +275,8 @@ export interface ChatPageReadyCapabilities {
    * and must not receive the deprecated `session.agentRuns` snapshot fallback.
    */
   surfaceOwnedTurnHydration?: number
+  /** The mounted editor has installed the hidden reset/commit handlers. */
+  warmNewtabReset?: number
 }
 
 export const CHAT_PAGE_SURFACE_OWNED_TURN_HYDRATION_VERSION = 1

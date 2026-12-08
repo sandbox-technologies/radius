@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import console from 'node:console'
 import process from 'node:process'
-import { spawn } from 'node:child_process'
+import { spawn, execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
@@ -34,8 +34,10 @@ async function connect(url) {
   await new Promise((done, reject) => { socket.once('open', done); socket.once('error', reject) })
   let nextId = 0
   const pending = new Map()
+  const scripts = new Set()
   socket.on('message', data => {
     const response = JSON.parse(String(data))
+    if (response.method === 'Debugger.scriptParsed') scripts.add(response.params.url)
     const request = pending.get(response.id)
     if (!request) return
     pending.delete(response.id)
@@ -53,7 +55,11 @@ async function connect(url) {
     pending.set(id, { resolve: resolveResult, reject, timer })
     socket.send(JSON.stringify({ id, method, params }))
   })
-  return { call, close: () => socket.close(), async evaluate(expression) {
+  return { call, close: () => socket.close(), async scriptURLs() {
+    await call('Debugger.enable')
+    await call('Debugger.disable')
+    return [...scripts]
+  }, async evaluate(expression) {
     const result = await call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
     if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text)
     return result.result.value
@@ -67,6 +73,8 @@ test('built Radius restores an orphaned chat, reloads it, reopens History and su
   await mkdir(outputRoot, { recursive: true })
   const dir = await mkdtemp(join(outputRoot, 'radius-chat-restore-'))
   const home = join(dir, 'radius-home'), userData = join(dir, 'user-data')
+  const isolatedHome = join(dir, 'home')
+  await mkdir(isolatedHome, { recursive: true })
   await mkdir(join(home, 'state'), { recursive: true })
   await mkdir(join(userData, 'agent-runtimes'), { recursive: true })
   await writeFile(join(home, 'config.toml'), '[preferences]\nwarn_before_quitting = false\n')
@@ -74,23 +82,57 @@ test('built Radius restores an orphaned chat, reloads it, reopens History and su
     schemaVersion: 1, agents: { codex: { retention: 'evicted' }, 'claude-code': { retention: 'evicted' } },
   }))
   const seed = spawn(process.execPath, ['--import', 'tsx', '--', join(root, 'test/chat/fixtures/restored-chat-seed.ts'), home],
-    { cwd: root, env: { ...process.env, TSX_TSCONFIG_PATH: join(root, 'tsconfig.test.json') }, stdio: 'pipe' })
+    { cwd: root, env: { ...process.env, HOME: isolatedHome, RADIUS_HOME: home, TSX_TSCONFIG_PATH: join(root, 'tsconfig.test.json') }, stdio: 'pipe' })
   let seedLog = ''
   seed.stderr.on('data', data => { seedLog += data })
   assert.equal(await new Promise((done, reject) => { seed.once('exit', done); seed.once('error', reject) }), 0, seedLog)
-  const electron = process.env.RADIUS_ELECTRON_EXEC_PATH || require('electron')
+  const packaged = process.env.RADIUS_PACKAGED_EXEC_PATH
+  const checkSettings = process.env.RADIUS_CHAT_RESTORE_CHECK_SETTINGS === '1'
+  if (checkSettings) {
+    assert(packaged && process.env.CODEX_VIRTUAL_DISPLAY_ID && process.env.RADIUS_NODE_HEADERS,
+      'Settings package acceptance requires an exact package, owned display and Node headers')
+    execFileSync('/usr/bin/clang++', ['-std=c++17', '-shared', '-fPIC', '-undefined', 'dynamic_lookup', '-fobjc-arc',
+      '-framework', 'AppKit', '-I', process.env.RADIUS_NODE_HEADERS,
+      join(root, 'test/native-shell/fixtures/headless-appkit-probe.mm'), '-o', join(dir, 'settings-input.node')])
+  }
+  const electron = packaged || process.env.RADIUS_ELECTRON_EXEC_PATH || require('electron')
   const port = await freePort(), mainPort = await freePort()
-  const env = { ...process.env, RADIUS_HOME: home, BROWSER_SHELL_USER_DATA_DIR: userData,
+  const env = { ...process.env, HOME: isolatedHome, RADIUS_HOME: home, BROWSER_SHELL_USER_DATA_DIR: userData,
+    CODEX_HOME: join(isolatedHome, 'codex'), CLAUDE_CONFIG_DIR: join(isolatedHome, 'claude'), PI_CODING_AGENT_DIR: join(isolatedHome, 'pi'),
     BROWSER_SHELL_SKIP_STARTUP_NUX: '1', BSHELL_TEST_BRIDGE: '1', RADIUS_AUTH_BYPASS: '1',
     BROWSER_SHELL_SUPPRESS_WINDOW_ACTIVATION: '1', BROWSER_SHELL_KEEP_WINDOWS_HIDDEN: '0',
     ELECTRON_OS_CRYPT_APP_NAME: 'Radius Chat Restore Test',
-    ELECTRON_EARLY_REGISTER_SCHEMES: JSON.stringify([{ scheme: 'radius',
-      privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }]),
   }
   delete env.ELECTRON_RUN_AS_NODE
   delete env.ELECTRON_OVERRIDE_DIST_PATH
+  delete env.ELECTRON_EARLY_REGISTER_SCHEMES
+  if (packaged) {
+    assert(process.env.CODEX_VIRTUAL_DISPLAY_ID, 'Packaged GUI acceptance requires an owned display')
+    // Fabricated isolated fixture, not real authentication or production-login proof.
+    env.RADIUS_SECURE_JSON_STORE_ALLOW_PACKAGED_PLAINTEXT_READ = '1'
+    const expiresAt = Date.now() + 86400000
+    const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url')
+    await writeFile(join(userData, 'workos-auth-session.json'), JSON.stringify({ session: {
+      accessToken: [encode({alg:'none',typ:'JWT'}),encode({exp:Math.floor(expiresAt/1000),sid:'storage-package-test'}),'fixture'].join('.'),
+      refreshToken: 'isolated-fixture', sessionId: 'storage-package-test', expiresAt,
+      user: {id:'storage-package-test',email:'storage@example.test',emailVerified:true,firstName:'Storage',lastName:'Test'},
+    }, pkce:null }))
+  }
+  if (process.env.CODEX_VIRTUAL_DISPLAY_ID) {
+    assert(process.env.RADIUS_ELECTRON_EXEC_PATH && process.env.RADIUS_DISPLAY_RUNNER, 'Exact geometry probe binary and display runner are required')
+    await mkdir(join(dir, 'display-probe-profile'))
+    const geometry = execFileSync(process.env.RADIUS_ELECTRON_EXEC_PATH,
+      [join(root, 'test/native-shell/fixtures/text-suggestion-anchor-radius.cjs'), '--text-anchor-display-probe', '--use-mock-keychain'],
+      { env: { ...env, RADIUS_TEXT_ANCHOR_RUN_DIR: dir }, encoding:'utf8',timeout:10000 })
+    const { textAnchorDisplay: display } = JSON.parse(geometry.split('\n').find(line => line.startsWith('{"textAnchorDisplay":')))
+    const observed = JSON.parse(execFileSync(process.env.RADIUS_DISPLAY_RUNNER, ['--inspect-display', String(display.id)], {encoding:'utf8'}))
+    assert.equal(display.id, Number(process.env.CODEX_VIRTUAL_DISPLAY_ID))
+    assert.deepEqual(display.bounds, observed.bounds)
+    env.BROWSER_SHELL_INITIAL_WINDOW_BOUNDS = [display.bounds.x+40, display.bounds.y+40, 1100, 760].join(',')
+  }
   let child, host, main, page, log = ''
   const stages = []
+  const settingsStages = []
   async function wait(check, label) {
     const until = Date.now() + 45_000
     let lastError
@@ -103,7 +145,7 @@ test('built Radius restores an orphaned chat, reloads it, reopens History and su
   }
   async function targets() { return await (await globalThis.fetch(`http://127.0.0.1:${port}/json/list`)).json() }
   async function launch() {
-    child = spawn(electron, [root, `--remote-debugging-port=${port}`, `--inspect=${mainPort}`,
+    child = spawn(electron, [...(packaged ? [] : [root]), `--remote-debugging-port=${port}`, `--inspect=127.0.0.1:${mainPort}`,
       '--use-mock-keychain', '--disable-background-networking'], { cwd: root, env, stdio: 'pipe' })
     child.stdout.on('data', data => { log += data })
     child.stderr.on('data', data => { log += data })
@@ -113,6 +155,7 @@ test('built Radius restores an orphaned chat, reloads it, reopens History and su
     await wait(() => host.evaluate('Boolean(window.__browserShellBenchmark && window.webContents)'), 'native host ready')
     const mainTarget = await wait(async () => (await (await globalThis.fetch(`http://127.0.0.1:${mainPort}/json/list`)).json())[0], 'main inspector')
     main = await connect(mainTarget.webSocketDebuggerUrl)
+    assert.equal(await main.evaluate("process.getBuiltinModule('module').createRequire(process.execPath)('electron').app.isPackaged"), Boolean(packaged))
   }
   async function verify(label) {
     page?.close()
@@ -126,6 +169,13 @@ test('built Radius restores an orphaned chat, reloads it, reopens History and su
     const ordered = [firstAnswer, ...followUps, finalAnswer].map(value => text.indexOf(value))
     assert.deepEqual([...ordered].sort((a, b) => a - b), ordered, `${label}: follow-ups must precede the final answer`)
     for (const value of [firstAnswer, finalAnswer, ...followUps]) assert.equal(text.split(value).length - 1, 1, `${label}: duplicate ${value}`)
+    const draft = `Restoration input check ${label}`
+    await wait(() => page.evaluate(`(() => {
+      const editor=[...document.querySelectorAll('[contenteditable="true"]')].find(node=>node.getClientRects().length);
+      if(!editor)return false;editor.focus();return true;
+    })()`), `${label} composer`)
+    await page.call('Input.insertText', { text: draft })
+    await wait(() => page.evaluate(`document.activeElement?.textContent?.includes(${JSON.stringify(draft)})`), `${label} accepted composer input`)
     const screenshot = await page.call('Page.captureScreenshot', { format: 'png' })
     await writeFile(join(dir, `${label}.png`), Buffer.from(screenshot.data, 'base64'))
     await writeFile(join(dir, `${label}.txt`), text)
@@ -142,8 +192,36 @@ test('built Radius restores an orphaned chat, reloads it, reopens History and su
       child.once('exit', () => { clearTimeout(timer); done() })
     })
   }
+  async function verifySettings(label) {
+    if (!checkSettings) return
+    const chunk = /\/settings-router-[^/]+\.js$/
+    assert.equal((await main.scriptURLs()).some(url => chunk.test(url)), false, `${label}: Settings must be demand-loaded`)
+    const receipt = await main.evaluate(`(async () => {
+      const require=process.getBuiltinModule('module').createRequire(process.execPath);
+      const {BrowserWindow,ipcMain}=require('electron');
+      const probe=require(${JSON.stringify(join(dir, 'settings-input.node'))});
+      const owner=BrowserWindow.getAllWindows().find(window=>window.isVisible());
+      if(!owner)throw Error('No visible native owner');
+      const inspect=()=>JSON.parse(probe.run(owner.getNativeWindowHandle(),'settings-inspect',''));
+      if(inspect().present)throw Error('Settings was already open');
+      await ipcMain._invokeHandlers.get('browser-shell:settings:open')({sender:owner.webContents},{section:'general',sourceWindowId:owner.id});
+      let shown;
+      for(let i=0;i<200;i++){
+        const value=inspect();if(value.present&&value.pane==='general'){shown=value;break;}
+        await new Promise(r=>setTimeout(r,25));
+      }
+      if(!shown)throw Error('Packaged Settings did not show');
+      probe.run(owner.getNativeWindowHandle(),'settings-close','');
+      if(inspect().present)throw Error('Packaged Settings did not close');
+      probe.run(owner.getNativeWindowHandle(),'key-window','');
+      return {...shown,closed:true};
+    })()`)
+    assert.equal((await main.scriptURLs()).some(url => chunk.test(url)), true, `${label}: packaged router chunk was not evaluated`)
+    settingsStages.push({ label, unloadedBeforeUse: true, loadedAfterUse: true, ...receipt })
+  }
   try {
     await launch()
+    await verifySettings('first-launch')
     const original = await host.evaluate(`window.browserShell.lookupChatConversation({conversationId:${JSON.stringify(chatId)}})`)
     assert.equal(original.scopeId, 'no-project:default:99')
     await host.evaluate(`window.__browserShellBenchmark.openTabSet({activeUrl:${JSON.stringify(chatUrl)},forceNewActive:true})`)
@@ -162,11 +240,13 @@ test('built Radius restores an orphaned chat, reloads it, reopens History and su
     await quit()
     await launch()
     await verify('process-restart')
+    await verifySettings('process-restart')
     await quit()
-    await writeFile(join(dir, 'result.json'), JSON.stringify({ passed: true, stages, electron, root,
-      platform: process.platform, arch: process.arch, node: process.version, originalScope: original.scopeId }, null, 2))
+    await writeFile(join(dir, 'result.json'), JSON.stringify({ passed: true, stages, electron, root, packaged: Boolean(packaged),
+      platform: process.platform, arch: process.arch, node: process.version, originalScope: original.scopeId, composerInput: true,
+      settingsStages }, null, 2))
   } catch (error) {
-    await writeFile(join(dir, 'result.json'), JSON.stringify({ passed: false, stages, error: String(error.stack || error) }, null, 2))
+    await writeFile(join(dir, 'result.json'), JSON.stringify({ passed: false, stages, settingsStages, error: String(error.stack || error) }, null, 2))
     throw error
   } finally {
     page?.close(); host?.close(); main?.close()

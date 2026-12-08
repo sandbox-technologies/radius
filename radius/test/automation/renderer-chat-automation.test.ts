@@ -209,6 +209,20 @@ test('a project chat split needs an anchor in the same project group', async () 
   }
 })
 
+test('project split attachment awaits the main creation receipt and does not retry a rejection', async () => {
+  let finish!: (id: number) => void
+  const gate = new Promise<number>(resolve => { finish = resolve })
+  const { calls, value } = projectChatServices({ splitWithNewTab: () => gate })
+  const pending = openAutomationProjectChat({ ...projectChatRequest, anchorTabId: 7, direction: 'right' }, value)
+  await Promise.resolve(); assert.deepEqual(calls, [])
+  finish(41); assert.equal(await pending, 41)
+  assert.deepEqual(calls, [['attachProject', 41, '/Users/me/code/app', 'app', { workspaceKind: 'project' }]])
+  calls.length = 0
+  value.splitWithNewTab = async () => { throw Error('native rejected') }
+  await assert.rejects(openAutomationProjectChat({ ...projectChatRequest, anchorTabId: 7 }, value), /native rejected/)
+  assert.deepEqual(calls, [])
+})
+
 test('a requested group must exist and belong to the project', async () => {
   await assert.rejects(
     openAutomationProjectChat({ ...projectChatRequest, requestedGroupId: 'missing' }, projectChatServices().value),

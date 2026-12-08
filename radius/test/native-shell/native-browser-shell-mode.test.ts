@@ -89,6 +89,21 @@ test('React remains a compatibility host for unsupported, standalone, and failed
   })
 })
 
+test('compact popups use native chrome without split controls; PWA windows keep their host', () => {
+  const store = new RendererNativeBrowserShellModeStore()
+  store.configure({ isStandaloneWindow: true, pagePopupWindow: true, platform: 'darwin',
+    nativeSplitControlPreference: '1' })
+  assert.equal(store.getSnapshot().mode, 'native')
+  assert.equal(store.getSnapshot().nativeSplitControlEnabled, false)
+  store.configure({ isStandaloneWindow: true, pagePopupWindow: false, platform: 'darwin' })
+  assert.equal(store.getSnapshot().reason, 'standalone-window')
+  store.configure({ isStandaloneWindow: true, pagePopupWindow: true, platform: 'linux' })
+  assert.equal(store.getSnapshot().reason, 'unsupported-platform')
+  store.configure({ isStandaloneWindow: true, pagePopupWindow: true, platform: 'darwin',
+    allowLegacyReactFallback: true, nativeShellPreference: 'react' })
+  assert.equal(store.getSnapshot().reason, 'forced-react')
+})
+
 test('native split control defaults on with the native shell and keeps an explicit fallback', () => {
   assert.equal(resolveNativeSplitControlEnabled(true, '1'), true)
   assert.equal(resolveNativeSplitControlEnabled(true, 'TRUE'), true)

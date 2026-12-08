@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { writeFileSync } from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
-import { app, BrowserWindow, screen } from 'electron'
+import { app, BrowserWindow, screen, type BrowserTab } from 'electron'
 import radiusPackage from '../../../package.json'
 import { appQuitPresentation } from '../../../src/main/windows/app-quit-presentation'
 import { AppQuitLifecycle, observeWindowQuitCancellation } from '../../../src/main/windows/app-quit-lifecycle'
@@ -12,9 +12,17 @@ import { StableProfileSpacePresentation } from '../../../src/main/features/profi
 import { requestProfileWindowClose } from '../../../src/main/features/profiles/window-manager/request-profile-window-close'
 import type { SpacePresentationWindow } from '../../../src/main/features/profiles/window-manager/profile-space-presentation'
 
+// This fixture exercises the companion fork API. The published SDK used by CI
+// can lag its generated local declarations; keep the required shape explicit.
+type QuitFixtureWindow = SpacePresentationWindow & {
+  createBrowserTab(options: { url: string; active: boolean; partition: string }): BrowserTab | null
+}
+
 const dir = process.env.RADIUS_QUIT_TEST_DIR!
+const documentRace = process.env.RADIUS_QUIT_DOCUMENT_RACE === '1'
 const report = { passed: false, cancelledWithServicesRunning: false,
   survivingProfileVisible: false, cleanupCount: 0, preparationCount: 0,
+  documentRace, documentChangeCancelled: false,
   quitDiagnosticEvents: 0, explicitFlushes: 0, transportFlushes: 0, deliveredLogs: 0,
   version: process.versions.electron, error: '' }
 app.setPath('userData', join(dir, 'profile'))
@@ -67,6 +75,7 @@ app.whenReady().then(async () => {
     diagnostics.record('fixture.final-will-quit')
   })
   app.once('quit', () => {
+    if (report.error) return
     try {
       Object.assign(report, sentryFixture.assertDrained())
       diagnostics.finish('exited')
@@ -89,7 +98,7 @@ app.whenReady().then(async () => {
       browserTabSessionWindow: { version: 3, groups: [], activeTabId: name,
         tabs: [{ id: name, url: 'data:text/html,<input id=draft value=retained-draft>' }] },
     }
-    const w = new BrowserWindow(options) as SpacePresentationWindow
+    const w = new BrowserWindow(options) as QuitFixtureWindow
     observeWindowCloseDiagnostics(w, (event, attributes) => diagnostics.windowEvent(event, attributes))
     const bounds = w.getBounds(), d = display!.bounds
     assert(bounds.x >= d.x && bounds.y >= d.y && bounds.x + bounds.width <= d.x + d.width && bounds.y + bounds.height <= d.y + d.height)
@@ -116,11 +125,25 @@ app.whenReady().then(async () => {
   presentation.present(host, source)
   host.showInactive()
   const tab = source.getBrowserTabs()[0]
+  const changing = documentRace ? source.createBrowserTab({
+    url: 'data:text/html,<title>Before navigation</title>', active: true, partition: 'source-guest',
+  }) : null
+  if (documentRace) {
+    assert(changing?.webContents, 'The navigation race needs a real guest')
+    await changing.webContents.executeJavaScript('document.readyState')
+    source.setBrowserTabHighlighted(tab.id, true)
+    source.on('window-close-diagnostic', (_event, detail) => {
+      if (detail.nativeStage === 'guest-document-changed') report.documentChangeCancelled = true
+    })
+  }
   await source.webContents.executeJavaScript(`(async () => {
     window.allowClose = false;
+    window.holdClose = ${documentRace};
     const handle = window.webContents.fromId(${tab.webContentsHandleId}, {adopt:true});
     handle.addEventListener('prompt-request', event => {
-      if (event.kind === 'js-beforeunload') event.respond({accept:window.allowClose});
+      if (event.kind !== 'js-beforeunload') return;
+      if (window.holdClose) window.pendingClose = event;
+      else event.respond({accept:window.allowClose});
     });
     window.handle = handle;
     await handle.whenReady();
@@ -128,15 +151,30 @@ app.whenReady().then(async () => {
   await tab.webContents.executeJavaScript('window.onbeforeunload = () => false; void 0')
   const cancelled = new Promise<void>(resolve => source.once('browser-window-close-cancelled', resolve))
   app.quit()
+  if (documentRace) {
+    // Freeze a real unload vote, commit another guest's navigation, then accept
+    // the original vote. The native document fence must cancel, never discard
+    // the replacement document or treat this as a hung cleanup service.
+    for (let i = 0; i < 100 && !await source.webContents.executeJavaScript('Boolean(window.pendingClose)'); i++) await delay(20)
+    assert(await source.webContents.executeJavaScript('Boolean(window.pendingClose)'), 'Native unload prompt required')
+    assert(changing?.webContents)
+    await changing.webContents.loadURL('data:text/html,<title>Replacement document</title>')
+    await source.webContents.executeJavaScript('window.pendingClose.respond({accept:true});window.pendingClose=null;void 0')
+  }
   await cancelled
   await delay(50)
   assert.equal(quitting, false)
   assert.equal(report.cleanupCount, 0)
   assert.equal(source.isDestroyed(), false)
   assert.equal(await tab.webContents.executeJavaScript('document.querySelector("#draft").value'), 'retained-draft')
+  if (documentRace) {
+    assert(report.documentChangeCancelled, 'Cancellation must be caused by the native document fence')
+    assert(changing?.webContents)
+    assert.equal(await changing.webContents.executeJavaScript('document.title'), 'Replacement document')
+  }
   report.cancelledWithServicesRunning = true
   report.survivingProfileVisible = presentation.host(source).isVisible()
   assert(report.survivingProfileVisible, 'A cancelled quit must not strand the retained profile in a hidden window')
-  await source.webContents.executeJavaScript('window.allowClose = true')
+  await source.webContents.executeJavaScript('window.holdClose = false;window.allowClose = true')
   app.quit()
 }).catch(fail)

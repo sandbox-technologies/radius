@@ -1,36 +1,36 @@
 static BOOL RadiusNuxBeginsGlassSection(BOOL welcome, NSInteger beat) {
-  return welcome || beat==0 || beat==1 || beat==2 || beat==5 || beat==7 || beat==12;
+  return welcome || beat == 0 || beat == 1 || beat == 2 || beat == 5 || beat == 7 || beat == 12;
 }
 
 static Class RadiusNuxTutorialGlassClass(void) {
-  return RadiusNuxLoadExistingPreview()?NSClassFromString(@"RadiusNuxTutorialGlassView"):Nil;
+  return RadiusNuxLoadExistingPreview() ? NSClassFromString(@"RadiusNuxTutorialGlassView") : Nil;
 }
 
 - (BOOL)nuxPrototypingEnabled {
-  if(self.nuxTutorialStandalonePreview)return YES;
-  const char* flag=getenv("RADIUS_NUX_PROTOTYPING");
-  return flag && strcmp(flag,"1")==0 &&
-    !self.browserHost.settingsImport && ![self.configuration[@"authenticationOnly"] boolValue];
+  if (self.nuxTutorialStandalonePreview) return YES;
+  const char* flag = getenv("RADIUS_NUX_PROTOTYPING");
+  return flag && strcmp(flag, "1") == 0 &&
+         !self.browserHost.settingsImport && ![self.configuration[@"authenticationOnly"] boolValue];
 }
 
 - (BOOL)canUseNuxPrototypingTools {
-  if(![self nuxPrototypingEnabled]||!self.panel||self.launchOverlayInProgress||self.nuxConfirmationOverlay)return NO;
-  if([self isGlassTutorialActive])return !self.nuxTutorialAuthRequested;
+  if (![self nuxPrototypingEnabled] || !self.panel || self.launchOverlayInProgress || self.nuxConfirmationOverlay) return NO;
+  if ([self isGlassTutorialActive]) return !self.nuxTutorialAuthRequested;
   return [self.phase isEqual:@"auth"] && !self.authBusy && !self.accountAuthenticated &&
-    !RadiusNuxAuthIsVerificationStep(self.authStep) && !RadiusNuxAuthHandoffReady(self.configuration) &&
-    RadiusNuxTutorialGlassClass()!=Nil;
+         !RadiusNuxAuthIsVerificationStep(self.authStep) && !RadiusNuxAuthHandoffReady(self.configuration) &&
+         RadiusNuxTutorialGlassClass() != Nil;
 }
 
 - (BOOL)handleNuxPrototypingKeyEquivalent:(NSEvent*)event {
-  if(event.type!=NSEventTypeKeyDown||event.isARepeat)return NO;
-  NSEventModifierFlags modifiers=NSEventModifierFlagCommand|NSEventModifierFlagShift|
-    NSEventModifierFlagOption|NSEventModifierFlagControl;
-  if((event.modifierFlags&modifiers)!=NSEventModifierFlagCommand||![self canUseNuxPrototypingTools])return NO;
-  NSString* key=event.charactersIgnoringModifiers.lowercaseString;
-  if([key isEqual:@"t"])[self showNuxKeypressInspector];
-  else if([key isEqual:@"g"])[self showNuxGlassInspector];
-  else if([key isEqual:@"k"])[self showNuxKeycapInspector];
-  else if([key isEqual:@"r"])[self replayNuxPrototypingTutorial];
+  if (event.type != NSEventTypeKeyDown || event.isARepeat) return NO;
+  NSEventModifierFlags modifiers = NSEventModifierFlagCommand | NSEventModifierFlagShift |
+                                   NSEventModifierFlagOption | NSEventModifierFlagControl;
+  if ((event.modifierFlags & modifiers) != NSEventModifierFlagCommand || ![self canUseNuxPrototypingTools]) return NO;
+  NSString* key = event.charactersIgnoringModifiers.lowercaseString;
+  if ([key isEqual:@"t"]) [self showNuxKeypressInspector];
+  else if ([key isEqual:@"g"]) [self showNuxGlassInspector];
+  else if ([key isEqual:@"k"]) [self showNuxKeycapInspector];
+  else if ([key isEqual:@"r"]) [self replayNuxPrototypingTutorial];
   else return NO;
   return YES;
 }
@@ -38,59 +38,62 @@ static Class RadiusNuxTutorialGlassClass(void) {
 - (void)resetNuxPrototypingTutorial {
   [self invalidateTimers];
   [self removeSceneSubviews];
-  self.nuxTutorialStep=0;
+  self.nuxTutorialStep = 0;
   [self renderSplashScene];
 }
 
 - (void)replayNuxPrototypingTutorial {
-  if(![self canUseNuxPrototypingTools])return;
+  if (![self canUseNuxPrototypingTools]) return;
   [self.nuxGlassInspector leavePreview];
-  self.nuxTutorialPaused=NO;
+  self.nuxTutorialPaused = NO;
   [self resetNuxPrototypingTutorial];
   [self.panel makeKeyAndOrderFront:nil];
 }
 
 - (void)showNuxKeypressInspector {
-  if(![self canUseNuxPrototypingTools])return;
-  if(self.nuxGlassInspector.overlay||![self isGlassTutorialActive])[self replayNuxPrototypingTutorial];
-  if(!self.nuxKeypressInspector)self.nuxKeypressInspector=[[RadiusNuxTimingInspector alloc] initWithTutorial:self];
-  self.nuxKeypressInspector.keys.keycapDesign=self.nuxKeycapDesign;
+  if (![self canUseNuxPrototypingTools]) return;
+  if (self.nuxGlassInspector.overlay || ![self isGlassTutorialActive]) [self replayNuxPrototypingTutorial];
+  if (!self.nuxKeypressInspector) self.nuxKeypressInspector = [[RadiusNuxTimingInspector alloc] initWithTutorial:self];
+  self.nuxKeypressInspector.keys.keycapDesign = self.nuxKeycapDesign;
   [self.nuxKeypressInspector show];
 }
 
 - (void)showNuxGlassInspector {
-  if(![self canUseNuxPrototypingTools])return;
-  if(self.nuxGlassInspector.overlay){[self.nuxGlassInspector.panel makeKeyAndOrderFront:nil];return;}
-  if(self.nuxKeypressInspector.panel.visible)[self.nuxKeypressInspector.panel close];
-  if(!self.nuxGlassInspector){
-    self.nuxGlassInspector=[[RadiusNuxGlassInspector alloc] initWithTutorial:self];
-    __weak RadiusNuxWindowController* weakSelf=self;
-    self.nuxGlassInspector.onPlayTutorial=^{[weakSelf replayNuxPrototypingTutorial];};
+  if (![self canUseNuxPrototypingTools]) return;
+  if (self.nuxGlassInspector.overlay) {
+    [self.nuxGlassInspector.panel makeKeyAndOrderFront:nil];
+    return;
   }
-  self.nuxTutorialPaused=YES;
+  if (self.nuxKeypressInspector.panel.visible) [self.nuxKeypressInspector.panel close];
+  if (!self.nuxGlassInspector) {
+    self.nuxGlassInspector = [[RadiusNuxGlassInspector alloc] initWithTutorial:self];
+    __weak RadiusNuxWindowController* weakSelf = self;
+    self.nuxGlassInspector.onPlayTutorial = ^{ [weakSelf replayNuxPrototypingTutorial]; };
+  }
+  self.nuxTutorialPaused = YES;
   [self resetNuxPrototypingTutorial];
   [self.panel makeKeyAndOrderFront:nil];
-  RadiusSettingsOnboardingPage* page=(id)self.currentSceneContainer.subviews.firstObject;
+  RadiusSettingsOnboardingPage* page = (id)self.currentSceneContainer.subviews.firstObject;
   [self.nuxGlassInspector showOverlay:page.tutorialGlass];
 }
 
 - (void)showNuxKeycapInspector {
-  if(![self canUseNuxPrototypingTools])return;
-  if(![self isGlassTutorialActive])[self replayNuxPrototypingTutorial];
-  if(!self.nuxKeycapInspector)self.nuxKeycapInspector=[[RadiusNuxKeycapInspector alloc] initWithTutorial:self];
+  if (![self canUseNuxPrototypingTools]) return;
+  if (![self isGlassTutorialActive]) [self replayNuxPrototypingTutorial];
+  if (!self.nuxKeycapInspector) self.nuxKeycapInspector = [[RadiusNuxKeycapInspector alloc] initWithTutorial:self];
   [self.nuxKeycapInspector show];
 }
 
 - (void)applyNuxKeycapDesign:(RadiusNuxKeycapDesign)design {
-  if(![self canUseNuxPrototypingTools]||![self isGlassTutorialActive])return;
-  self.nuxKeycapDesign=design;
-  self.nuxKeypressInspector.keys.keycapDesign=design;
-  for(NSView* child in self.currentSceneContainer.subviews){
-    if(![child isKindOfClass:RadiusSettingsOnboardingPage.class])continue;
-    RadiusSettingsOnboardingPage* page=(id)child;
-    page.tutorialKeys.keycapDesign=design;
-    if(page.tutorialHeadingKeys.count)
-      [page.tutorialGlass setShortcutImage:RadiusNuxInlineKeycaps(page.tutorialHeadingKeys,design)];
+  if (![self canUseNuxPrototypingTools] || ![self isGlassTutorialActive]) return;
+  self.nuxKeycapDesign = design;
+  self.nuxKeypressInspector.keys.keycapDesign = design;
+  for (NSView* child in self.currentSceneContainer.subviews) {
+    if (![child isKindOfClass:RadiusSettingsOnboardingPage.class]) continue;
+    RadiusSettingsOnboardingPage* page = (id)child;
+    page.tutorialKeys.keycapDesign = design;
+    if (page.tutorialHeadingKeys.count)
+      [page.tutorialGlass setShortcutImage:RadiusNuxInlineKeycaps(page.tutorialHeadingKeys, design)];
     break;
   }
 }
@@ -115,7 +118,7 @@ static Class RadiusNuxTutorialGlassClass(void) {
 }
 
 - (void)showNuxCue:(NSDictionary*)frame onPage:(RadiusSettingsOnboardingPage*)page {
-  NSString* tag=frame[@"shortcutTag"]?:@"";
+  NSString* tag = frame[@"shortcutTag"] ?: @"";
   [page.tutorialKeys showCue:frame];
   [page.tutorialKeycapCaption showText:tag];
   [page layoutTutorialKeycaps];
@@ -123,18 +126,18 @@ static Class RadiusNuxTutorialGlassClass(void) {
 
 - (void)renderSettingsIntroductionForPhase:(NSString*)phase openingGlassVisible:(BOOL)openingGlassVisible {
   [self resetPostcardAnimationState];
-  self.nuxTutorialAuthRequested=NO;
+  self.nuxTutorialAuthRequested = NO;
   BOOL welcome=[phase isEqual:@"splash"];
-  Class glassClass=RadiusNuxTutorialGlassClass();
-  BOOL glassTutorial=glassClass!=Nil;
-  BOOL standalone=self.nuxTutorialStandalonePreview;
-  BOOL tune=[self nuxPrototypingEnabled];
+  Class glassClass = RadiusNuxTutorialGlassClass();
+  BOOL glassTutorial = glassClass != Nil;
+  BOOL standalone = self.nuxTutorialStandalonePreview;
+  BOOL tune = [self nuxPrototypingEnabled];
   NSInteger beat=MAX(0,MIN(12,self.nuxTutorialStep));
-  NSArray* titles=@[@"Search for anything, just like a browser",@"Press Tab to find actions",
-    @"Open your projects",@"Open your projects",@"Open your projects",
-    @"Chat with any page using ⌘⇧E",@"Chat with any page using ⌘⇧E",
-    @"Multiplex libghostty terminals next to your tabs",@"Multiplex libghostty terminals next to your tabs",@"Multiplex libghostty terminals next to your tabs",
-    @"Multiplex libghostty terminals next to your tabs",@"Multiplex libghostty terminals next to your tabs",@"Stay organized with spaces"];
+  NSArray* titles = @[ @"Search for anything, just like a browser", @"Press Tab to find actions",
+    @"Open your projects", @"Open your projects", @"Open your projects",
+    @"Chat with any page using ⌘⇧E", @"Chat with any page using ⌘⇧E",
+    @"Multiplex libghostty terminals next to your tabs", @"Multiplex libghostty terminals next to your tabs", @"Multiplex libghostty terminals next to your tabs",
+    @"Multiplex libghostty terminals next to your tabs", @"Multiplex libghostty terminals next to your tabs", @"Stay organized with spaces" ];
   NSArray* details=@[@"Type what you’re looking for, then open a result.",
     @"Use the command palette to find anything Radius can do.",
     @"Choose a folder to work on your project in Radius.",@"Choose a folder to work on your project in Radius.",@"Find your folder under Projects in the sidebar.",
@@ -155,77 +158,86 @@ static Class RadiusNuxTutorialGlassClass(void) {
     // Reparenting the browser here used to cancel its compositor animations.
     [self invalidateTimers];self.phase=phase;
     [self emitAnalyticsStepViewedIfNeeded:phase];[self updateWindowControlsForPhase:phase animated:NO];
-    if(!glassTutorial){
-      if(!terminalLesson)RadiusOnboardingReplaceWords(page.titleLabel,title);
-      RadiusOnboardingReplaceWords(page.subtitleLabel,detail);
+    if (!glassTutorial) {
+      if (!terminalLesson) RadiusOnboardingReplaceWords(page.titleLabel, title);
+      RadiusOnboardingReplaceWords(page.subtitleLabel, detail);
       [self refreshBottomNavigationState];
     }
   }else{
     page=[self settingsPageForPhase:phase title:title subtitle:detail step:0];
     page.browserFocusedLayout=YES;
     page.tutorialKeys=[[RadiusNuxKeycapStrip alloc]initWithFrame:NSZeroRect];
-    page.tutorialKeycapCaption=[[RadiusNuxKeycapCaption alloc]initWithFrame:NSZeroRect];
-    page.tutorialKeycapCaption.identifier=@"nux-tutorial-keycap-caption";
+    page.tutorialKeycapCaption = [[RadiusNuxKeycapCaption alloc] initWithFrame:NSZeroRect];
+    page.tutorialKeycapCaption.identifier = @"nux-tutorial-keycap-caption";
     [page addSubview:page.tutorialKeycapCaption];
     page.tutorialKeys.identifier=@"nux-tutorial-keycaps";[page addSubview:page.tutorialKeys];[page layout];
     CGFloat width=MIN(960,NSWidth(page.body.bounds)*0.84),height=MAX(0,NSHeight(page.bodyScroll.bounds)-16);
     [page setDocumentHeight:height+16];
     RadiusSettingsNuxBrowserDemo* demo=[[RadiusSettingsNuxBrowserDemo alloc] initWithFrame:RadiusOnboardingCenteredBodyFrame(page,width,height)];
     self.nuxTutorialDemo=demo;demo.autoresizingMask=NSViewNotSizable;
-    [page.body addSubview:demo];page.browserPreview=demo;page.tutorialPalette=demo;
-    page.bodyScroll.hasVerticalScroller=NO;
-    page.bodyScroll.verticalScrollElasticity=NSScrollElasticityNone;
-    page.bodyScroll.horizontalScrollElasticity=NSScrollElasticityNone;
-    if(glassTutorial){
-      page.tutorialGlass=(NSView<RadiusNuxTutorialGlass>*)[[glassClass alloc] initWithFrame:NSZeroRect];
-      [page.tutorialGlass setTutorialHeadingFont:RadiusNuxDisplayFont(48,NSFontWeightMedium)
-        subtitleFont:RadiusNuxSansFont(16,NSFontWeightRegular)];
-      if(page.tutorialGlass)[page addSubview:page.tutorialGlass positioned:NSWindowAbove relativeTo:page.tutorialKeys];
-      if(!standalone){
-        RadiusSettingsActionButton* skip=RadiusOnboardingAction(@"Skip tutorial",self,@selector(skipNuxTutorial:),NO);
-        skip.identifier=@"nux-skip-tutorial";
-        skip.plain=YES;
-        skip.glassPill=YES;
-        skip.accessibilityHelp=@"Continues to Radius sign-in.";
-        page.tutorialSkipButton=skip;
+    [page.body addSubview:demo];
+    page.browserPreview = demo;
+    page.tutorialPalette = demo;
+    page.bodyScroll.hasVerticalScroller = NO;
+    page.bodyScroll.verticalScrollElasticity = NSScrollElasticityNone;
+    page.bodyScroll.horizontalScrollElasticity = NSScrollElasticityNone;
+    if (glassTutorial) {
+      page.tutorialGlass = (NSView<RadiusNuxTutorialGlass>*)[[glassClass alloc] initWithFrame:NSZeroRect];
+      [page.tutorialGlass setTutorialHeadingFont:RadiusNuxDisplayFont(48, NSFontWeightMedium)
+                                    subtitleFont:RadiusNuxSansFont(16, NSFontWeightRegular)];
+      if (page.tutorialGlass) [page addSubview:page.tutorialGlass positioned:NSWindowAbove relativeTo:page.tutorialKeys];
+      if (!standalone) {
+        RadiusSettingsActionButton* skip = RadiusOnboardingAction(@"Skip tutorial", self, @selector(skipNuxTutorial:), NO);
+        skip.identifier = @"nux-skip-tutorial";
+        skip.plain = YES;
+        skip.glassPill = YES;
+        skip.accessibilityHelp = @"Continues to Radius sign-in.";
+        page.tutorialSkipButton = skip;
         [page addSubview:skip positioned:NSWindowAbove relativeTo:page.tutorialGlass];
       }
-      page.titleLabel.hidden=YES;page.subtitleLabel.hidden=YES;page.footer.hidden=YES;
-      self.navigationBackButton=nil;self.navigationForwardButton=nil;
-      page.accessibilityElement=YES;
-      page.accessibilityRole=NSAccessibilityGroupRole;
-      page.accessibilityLabel=@"Onboarding tutorial";
-      __weak RadiusNuxWindowController* weakSelf=self;
-      NSMutableArray* actions=[NSMutableArray arrayWithObject:
-        [[NSAccessibilityCustomAction alloc] initWithName:@"Pause or resume tutorial" handler:^BOOL{
-          RadiusNuxWindowController* owner=weakSelf;
-          if(![owner isGlassTutorialActive]||owner.nuxTutorialAuthRequested)return NO;
-          [owner toggleNuxTutorialPlayback:nil];return YES;
-        }]];
-      if(!standalone)[actions addObject:[[NSAccessibilityCustomAction alloc] initWithName:@"Continue to sign-in" handler:^BOOL{
-        RadiusNuxWindowController* owner=weakSelf;
-        if(![owner isGlassTutorialActive]||owner.nuxTutorialAuthRequested)return NO;
-        [owner skipNuxTutorial:nil];return YES;
-      }]];
-      page.accessibilityCustomActions=actions;
-    }else{
-      [page placePrimaryButton:RadiusOnboardingAction(@"Continue to login",self,@selector(skipNuxTutorial:),YES)
-        secondaryButton:RadiusOnboardingAction(self.nuxTutorialPaused?@"Play":@"Pause",self,@selector(toggleNuxTutorialPlayback:),NO)];
-      page.tutorialSpeedButton=RadiusOnboardingAction(@"1×",self,@selector(cycleNuxTutorialSpeed:),NO);
-      page.tutorialSpeedButton.identifier=@"nux-tutorial-speed";
-      page.tutorialSpeedButton.toolTip=@"Playback speed: 1×, 1.5×, 2×, 3×. Click to cycle.";
+      page.titleLabel.hidden = YES;
+      page.subtitleLabel.hidden = YES;
+      page.footer.hidden = YES;
+      self.navigationBackButton = nil;
+      self.navigationForwardButton = nil;
+      page.accessibilityElement = YES;
+      page.accessibilityRole = NSAccessibilityGroupRole;
+      page.accessibilityLabel = @"Onboarding tutorial";
+      __weak RadiusNuxWindowController* weakSelf = self;
+      NSMutableArray* actions = [NSMutableArray arrayWithObject:
+          [[NSAccessibilityCustomAction alloc] initWithName:@"Pause or resume tutorial"
+                                                    handler:^BOOL {
+                                                      RadiusNuxWindowController* owner = weakSelf;
+                                                      if (![owner isGlassTutorialActive] || owner.nuxTutorialAuthRequested) return NO;
+                                                      [owner toggleNuxTutorialPlayback:nil];
+                                                      return YES;
+                                                    }]];
+      if (!standalone) [actions addObject:[[NSAccessibilityCustomAction alloc] initWithName:@"Continue to sign-in"
+                                                                                    handler:^BOOL {
+                                                                                      RadiusNuxWindowController* owner = weakSelf;
+                                                                                      if (![owner isGlassTutorialActive] || owner.nuxTutorialAuthRequested) return NO;
+                                                                                      [owner skipNuxTutorial:nil];
+                                                                                      return YES;
+                                                                                    }]];
+      page.accessibilityCustomActions = actions;
+    } else {
+      [page placePrimaryButton:RadiusOnboardingAction(@"Continue to login", self, @selector(skipNuxTutorial:), YES)
+               secondaryButton:RadiusOnboardingAction(self.nuxTutorialPaused ? @"Play" : @"Pause", self, @selector(toggleNuxTutorialPlayback:), NO)];
+      page.tutorialSpeedButton = RadiusOnboardingAction(@"1×", self, @selector(cycleNuxTutorialSpeed:), NO);
+      page.tutorialSpeedButton.identifier = @"nux-tutorial-speed";
+      page.tutorialSpeedButton.toolTip = @"Playback speed: 1×, 1.5×, 2×, 3×. Click to cycle.";
       [page.footer addSubview:page.tutorialSpeedButton];
       [self addBottomNavigationToScene:self.currentSceneContainer];
     }
   }
-  if(page.tutorialSkipButton&&!page.tutorialSkipButton.enabled)page.tutorialSkipButton.enabled=YES;
+  if (page.tutorialSkipButton && !page.tutorialSkipButton.enabled) page.tutorialSkipButton.enabled = YES;
   page.brandLabel.hidden=YES;
   if(terminalLesson)RadiusOnboardingTitleWithLogo(page.titleLabel,title,@"libghostty",
     [self imageForAssetKey:@"ghosttyLogoImagePath" fallbackAccountAsset:nil]);
   else page.titleLabel.accessibilityLabel=title;
   page.tutorialKeys.hidesCaption=YES;
-  page.tutorialKeys.keycapDesign=self.nuxKeycapDesign;
-  page.tutorialHeadingKeys=nil;
+  page.tutorialKeys.keycapDesign = self.nuxKeycapDesign;
+  page.tutorialHeadingKeys = nil;
   NSUInteger chapter=beat<2?beat+1:beat<5?3:beat<7?4:beat<12?5:6;
   page.secondaryButton.title=self.nuxTutorialPaused?@"Play":@"Pause";
   page.secondaryButton.accessibilityLabel=page.secondaryButton.title;
@@ -234,42 +246,53 @@ static Class RadiusNuxTutorialGlassClass(void) {
   [page layout];
   page.progress.total=7;page.progress.step=welcome?0:chapter;page.progress.needsDisplay=YES;
   page.progress.accessibilityLabel=[NSString stringWithFormat:@"Tutorial: lesson %lu of 7",(unsigned long)(welcome?0:chapter)+1];
-  RadiusNuxKeyTiming timing=tune?self.nuxTutorialKeyTiming:RadiusNuxDefaultKeyTiming;
-  self.nuxTutorialElapsed=RadiusNuxTutorialStartTime(beat,welcome,timing);
+  RadiusNuxKeyTiming timing = tune ? self.nuxTutorialKeyTiming : RadiusNuxDefaultKeyTiming;
+  self.nuxTutorialElapsed = RadiusNuxTutorialStartTime(beat, welcome, timing);
   self.nuxTutorialPreviewWait=0;
-  BOOL reduced=NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
-  NSDictionary* first=welcome?RadiusNuxCommandPaletteIntroFrame(self.nuxTutorialElapsed,reduced,timing):
-    RadiusNuxTutorialFrame(beat,self.nuxTutorialElapsed,reduced,timing);
-  __block BOOL showingGlass=page.tutorialGlass && RadiusNuxBeginsGlassSection(welcome,beat);
-  RadiusNuxGlassTransition glass=tune?self.nuxTutorialGlassTransition:RadiusNuxDefaultGlassTransition;
+  BOOL reduced = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+  NSDictionary* first = welcome ? RadiusNuxCommandPaletteIntroFrame(self.nuxTutorialElapsed, reduced, timing) : RadiusNuxTutorialFrame(beat, self.nuxTutorialElapsed, reduced, timing);
+  __block BOOL showingGlass = page.tutorialGlass && RadiusNuxBeginsGlassSection(welcome, beat);
+  RadiusNuxGlassTransition glass = tune ? self.nuxTutorialGlassTransition : RadiusNuxDefaultGlassTransition;
   // The unboxing itself introduces the opening lesson. Capture it at the
   // reading frame and start that same hold once the unboxing releases it.
-  __block NSTimeInterval glassElapsed=openingGlassVisible && !reduced ? glass.fadeIn : 0;
-  if(showingGlass){
-    NSString* glassTitle=terminalLesson?@"Run terminals next to your tabs":title;
-    NSString* glassDetail=terminalLesson?@"Open a terminal in your project and add more beside it.":detail;
-    NSString* shortcut=nil;
-    NSArray<NSString*>* keys=nil;
-    if(welcome){shortcut=@"⌘L";keys=@[@"⌘",@"L"];}
-    else if(beat==1){shortcut=@"Tab";keys=@[@"⇥"];}
-    else if(beat==5){shortcut=@"⌘⇧E";keys=@[@"⌘",@"⇧",@"E"];}
-    NSRange range=shortcut?[glassTitle rangeOfString:shortcut]:NSMakeRange(NSNotFound,0);
-    NSString* spokenTitle=!keys||range.location==NSNotFound?glassTitle:
-      [glassTitle stringByReplacingCharactersInRange:range withString:RadiusNuxSpokenShortcut(keys)];
-    NSDictionary* sectionArtwork=@{@0:@"search",@2:@"folder",@7:@"terminal",@12:@"spaces"};
-    [page.tutorialGlass setLessonArtwork:keys?nil:sectionArtwork[@(beat)]];
-    page.tutorialHeadingKeys=keys;
-    [page.tutorialGlass setTitleText:glassTitle subtitleText:glassDetail shortcutRange:range
-      shortcutImage:keys?RadiusNuxInlineKeycaps(keys,page.tutorialKeys.keycapDesign):nil accessibilityTitle:spokenTitle];
-    page.tutorialGlass.alphaValue=glass.opacity(glassElapsed,reduced);
-    page.tutorialGlass.hidden=NO;
-    page.tutorialKeys.hidden=YES;
+  __block NSTimeInterval glassElapsed = openingGlassVisible && !reduced ? glass.fadeIn : 0;
+  if (showingGlass) {
+    NSString* glassTitle = terminalLesson ? @"Run terminals next to your tabs" : title;
+    NSString* glassDetail = terminalLesson ? @"Open a terminal in your project and add more beside it." : detail;
+    NSString* shortcut = nil;
+    NSArray<NSString*>* keys = nil;
+    if (welcome) {
+      shortcut = @"⌘L";
+      keys = @[ @"⌘", @"L" ];
+    } else if (beat == 1) {
+      shortcut = @"Tab";
+      keys = @[ @"⇥" ];
+    } else if (beat == 5) {
+      shortcut = @"⌘⇧E";
+      keys = @[ @"⌘", @"⇧", @"E" ];
+    }
+    NSRange range = shortcut ? [glassTitle rangeOfString:shortcut] : NSMakeRange(NSNotFound, 0);
+    NSString* spokenTitle = !keys || range.location == NSNotFound ? glassTitle : [glassTitle stringByReplacingCharactersInRange:range withString:RadiusNuxSpokenShortcut(keys)];
+    NSDictionary* sectionArtwork = @{@0 : @"search",
+      @2 : @"folder",
+      @7 : @"terminal",
+      @12 : @"spaces"};
+    [page.tutorialGlass setLessonArtwork:keys ? nil : sectionArtwork[@(beat)]];
+    page.tutorialHeadingKeys = keys;
+    [page.tutorialGlass setTitleText:glassTitle
+                        subtitleText:glassDetail
+                       shortcutRange:range
+                       shortcutImage:keys ? RadiusNuxInlineKeycaps(keys, page.tutorialKeys.keycapDesign) : nil
+                  accessibilityTitle:spokenTitle];
+    page.tutorialGlass.alphaValue = glass.opacity(glassElapsed, reduced);
+    page.tutorialGlass.hidden = NO;
+    page.tutorialKeys.hidden = YES;
     [page.tutorialKeycapCaption showText:@""];
-    if(welcome)[self.nuxTutorialDemo applyPlaybackFrame:RadiusNuxCommandPaletteIntroFrame(self.nuxTutorialElapsed,NO)];
-  }else{
-    page.tutorialGlass.hidden=YES;
+    if (welcome) [self.nuxTutorialDemo applyPlaybackFrame:RadiusNuxCommandPaletteIntroFrame(self.nuxTutorialElapsed, NO)];
+  } else {
+    page.tutorialGlass.hidden = YES;
     [self.nuxTutorialDemo applyPlaybackFrame:first];
-    page.tutorialKeys.hidden=NO;
+    page.tutorialKeys.hidden = NO;
     [self showNuxCue:first onPage:page];
   }
   self.nuxTutorialLastTick=CACurrentMediaTime();
@@ -286,24 +309,27 @@ static Class RadiusNuxTutorialGlassClass(void) {
     // Cap stalled frames while honoring the selected narrative speed. Lost
     // wall time isn't instruction time; Pause/Skip still acts immediately.
     double speed=RadiusNuxTutorialSpeed(owner.nuxTutorialSpeedIndex);
-    CFTimeInterval delta=now-owner.nuxTutorialLastTick;owner.nuxTutorialLastTick=now;
+    CFTimeInterval delta = now - owner.nuxTutorialLastTick;
+    owner.nuxTutorialLastTick = now;
     if(![owner nuxTutorialCanPlay])return;
-    if(showingGlass){
-      glassElapsed+=MIN(0.05,MAX(0,delta));
-      BOOL reduced=NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
-      if(glassElapsed<glass.duration(reduced)){
-        page.tutorialGlass.alphaValue=glass.opacity(glassElapsed,reduced);
+    if (showingGlass) {
+      glassElapsed += MIN(0.05, MAX(0, delta));
+      BOOL reduced = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+      if (glassElapsed < glass.duration(reduced)) {
+        page.tutorialGlass.alphaValue = glass.opacity(glassElapsed, reduced);
         return;
       }
-      showingGlass=NO;page.tutorialGlass.hidden=YES;page.tutorialKeys.hidden=NO;
-      RadiusNuxKeyTiming timing=tune?owner.nuxTutorialKeyTiming:RadiusNuxDefaultKeyTiming;
-      owner.nuxTutorialElapsed=RadiusNuxTutorialStartTime(beat,welcome,timing);
-      NSDictionary* frame=welcome?RadiusNuxCommandPaletteIntroFrame(owner.nuxTutorialElapsed,reduced,timing):
-        RadiusNuxTutorialFrame(beat,owner.nuxTutorialElapsed,reduced,timing);
-      [owner.nuxTutorialDemo applyPlaybackFrame:frame];[owner showNuxCue:frame onPage:page];
+      showingGlass = NO;
+      page.tutorialGlass.hidden = YES;
+      page.tutorialKeys.hidden = NO;
+      RadiusNuxKeyTiming timing = tune ? owner.nuxTutorialKeyTiming : RadiusNuxDefaultKeyTiming;
+      owner.nuxTutorialElapsed = RadiusNuxTutorialStartTime(beat, welcome, timing);
+      NSDictionary* frame = welcome ? RadiusNuxCommandPaletteIntroFrame(owner.nuxTutorialElapsed, reduced, timing) : RadiusNuxTutorialFrame(beat, owner.nuxTutorialElapsed, reduced, timing);
+      [owner.nuxTutorialDemo applyPlaybackFrame:frame];
+      [owner showNuxCue:frame onPage:page];
       return;
     }
-    CFTimeInterval elapsed=RadiusNuxPlaybackDelta(delta,speed);
+    CFTimeInterval elapsed = RadiusNuxPlaybackDelta(delta, speed);
     owner.nuxTutorialElapsed+=elapsed;
     const NSTimeInterval beforePrompt=RadiusNuxPromptTypingStart-0.02;
     if(!welcome&&beat==5&&owner.panel.visible&&owner.nuxTutorialElapsed>=beforePrompt&&owner.nuxTutorialElapsed<RadiusNuxPromptTypingStart+0.1&&
@@ -314,10 +340,10 @@ static Class RadiusNuxTutorialGlassClass(void) {
     }
     {
       BOOL reduced=NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
-      RadiusNuxKeyTiming timing=tune?owner.nuxTutorialKeyTiming:RadiusNuxDefaultKeyTiming;
-      NSDictionary* frame=welcome?RadiusNuxCommandPaletteIntroFrame(owner.nuxTutorialElapsed,reduced,timing):
-        RadiusNuxTutorialFrame(beat,owner.nuxTutorialElapsed,reduced,timing);
-      [owner.nuxTutorialDemo applyPlaybackFrame:frame];[owner showNuxCue:frame onPage:page];
+      RadiusNuxKeyTiming timing = tune ? owner.nuxTutorialKeyTiming : RadiusNuxDefaultKeyTiming;
+      NSDictionary* frame = welcome ? RadiusNuxCommandPaletteIntroFrame(owner.nuxTutorialElapsed, reduced, timing) : RadiusNuxTutorialFrame(beat, owner.nuxTutorialElapsed, reduced, timing);
+      [owner.nuxTutorialDemo applyPlaybackFrame:frame];
+      [owner showNuxCue:frame onPage:page];
     }
     if(owner.nuxTutorialElapsed<dwell)return;
     [timer invalidate];owner.nuxTutorialPlaybackTimer=nil;
@@ -326,15 +352,16 @@ static Class RadiusNuxTutorialGlassClass(void) {
   [[NSRunLoop mainRunLoop] addTimer:self.nuxTutorialPlaybackTimer forMode:NSRunLoopCommonModes];
 }
 - (BOOL)isGlassTutorialActive {
-  if(![self.phase isEqual:@"intro"]&&![self.phase isEqual:@"splash"])return NO;
-  for(NSView* child in self.currentSceneContainer.subviews)
-    if([child isKindOfClass:RadiusSettingsOnboardingPage.class])return ((RadiusSettingsOnboardingPage*)child).tutorialGlass!=nil;
+  if (![self.phase isEqual:@"intro"] && ![self.phase isEqual:@"splash"]) return NO;
+  for (NSView* child in self.currentSceneContainer.subviews)
+    if ([child isKindOfClass:RadiusSettingsOnboardingPage.class]) return ((RadiusSettingsOnboardingPage*)child).tutorialGlass != nil;
   return NO;
 }
 static NSPanel* RadiusNuxMakeUnboxingPanel(NSRect screenFrame, NSWindowLevel level) {
   NSPanel* panel = [[NSPanel alloc] initWithContentRect:screenFrame
-    styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
-    backing:NSBackingStoreBuffered defer:NO];
+                                              styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
+                                                backing:NSBackingStoreBuffered
+                                                  defer:NO];
   panel.floatingPanel = NO;
   panel.level = level;
   panel.collectionBehavior = NSWindowCollectionBehaviorTransient | NSWindowCollectionBehaviorIgnoresCycle;
@@ -371,7 +398,7 @@ static NSPanel* RadiusNuxMakeUnboxingPanel(NSRect screenFrame, NSWindowLevel lev
 
   skip.frame = NSMakeRect(0, 0, skipWidth, height);
   sound.frame = NSMakeRect(skipWidth + spacing, 0, soundWidth, height);
-  for (RadiusSettingsActionButton* button in @[skip, sound]) {
+  for (RadiusSettingsActionButton* button in @[ skip, sound ]) {
     button.glassPill = YES;
     [panel.contentView addSubview:button];
     RadiusSettingsUpdateControlBackdrop(button, height / 2);
@@ -392,7 +419,7 @@ static NSPanel* RadiusNuxMakeUnboxingPanel(NSRect screenFrame, NSWindowLevel lev
   button.title = title;
   button.accessibilityLabel = title;
   button.image = [NSImage imageWithSystemSymbolName:enabled ? @"speaker.wave.2" : @"speaker.slash"
-    accessibilityDescription:nil];
+                           accessibilityDescription:nil];
 }
 
 - (void)toggleNuxUnboxingSound:(id)sender {
@@ -468,15 +495,15 @@ static NSPanel* RadiusNuxMakeUnboxingPanel(NSRect screenFrame, NSWindowLevel lev
   NSScreen* screen = window.screen ?: NSScreen.mainScreen;
   NSRect screenFrame = screen.frame;
   BOOL unboxing = [self.configuration[@"showBrandedUnboxing"] boolValue] &&
-    !self.browserHost.settingsImport && !NSIsEmptyRect(screenFrame);
+                  !self.browserHost.settingsImport && !NSIsEmptyRect(screenFrame);
   [self renderSettingsIntroductionForPhase:@"splash" openingGlassVisible:unboxing];
   if (!unboxing || !self.nuxTutorialDemo.prototypeView) return;
   NSView* stage = self.currentSceneContainer;
   NSRect windowRect = [stage convertRect:stage.bounds toView:nil];
   NSRect screenRect = [window convertRectToScreen:windowRect];
   NSRect target = NSMakeRect(NSMinX(screenRect) - NSMinX(screenFrame),
-                             NSMaxY(screenFrame) - NSMaxY(screenRect),
-                             NSWidth(screenRect), NSHeight(screenRect));
+    NSMaxY(screenFrame) - NSMaxY(screenRect),
+    NSWidth(screenRect), NSHeight(screenRect));
   RadiusNuxUnboxingView* cover = [[RadiusNuxUnboxingView alloc]
     initWithFrame:NSMakeRect(0, 0, NSWidth(screenFrame), NSHeight(screenFrame))];
   [cover prepareTakeoverForTarget:target];
@@ -517,47 +544,52 @@ static NSPanel* RadiusNuxMakeUnboxingPanel(NSRect screenFrame, NSWindowLevel lev
 
   __weak RadiusNuxWindowController* weakSelf = self;
   __block CFTimeInterval previousTick = CACurrentMediaTime();
-  self.nuxUnboxingTimer = [NSTimer timerWithTimeInterval:1.0 / 60 repeats:YES block:^(NSTimer* timer) {
-    RadiusNuxWindowController* owner = weakSelf;
-    if (!owner || owner.nuxUnboxingTimer != timer) { [timer invalidate]; return; }
-    CFTimeInterval now = CACurrentMediaTime();
-    // Time spent in another app or in a confirmation does not consume a line.
-    NSTimeInterval delta = MIN(0.05, now - previousTick);
-    previousTick = now;
-    if (!owner.panel.visible || owner.panel.miniaturized || !NSApp.active) {
-      if (owner.nuxUnboxingTakeoverPanel.visible) [owner.nuxUnboxingTakeoverPanel orderOut:nil];
-      if (owner.nuxUnboxingScrimPanel.visible) [owner.nuxUnboxingScrimPanel orderOut:nil];
-      if (owner.nuxUnboxingControlsPanel.visible) [owner.nuxUnboxingControlsPanel orderOut:nil];
-      if (owner.nuxUnboxingCover && owner.panel.level != owner.nuxUnboxingTutorialLevel)
-        owner.panel.level = owner.nuxUnboxingTutorialLevel;
-      owner.nuxUnboxingOutputVolume = {};
-      [owner updateNuxUnboxingSoundPlayback];
-      return;
-    }
-    if (owner.nuxConfirmationOverlay) {
-      if (owner.nuxUnboxingControlsPanel.visible) [owner.nuxUnboxingControlsPanel orderOut:nil];
-      owner.nuxUnboxingOutputVolume = {};
-      [owner updateNuxUnboxingSoundPlayback];
-      return;
-    }
-    if (owner.nuxUnboxingCover && (!owner.nuxUnboxingTakeoverPanel.visible || !owner.nuxUnboxingScrimPanel.visible ||
-        !owner.nuxUnboxingControlsPanel.visible)) {
-      [owner orderNuxUnboxingPanels];
-    }
-    if (RadiusNuxPreviewOutputVolume && owner.nuxUnboxingSound && !owner.nuxUnboxingSoundEnabled &&
-        now - owner.nuxUnboxingVolumeSampleTime >= 0.10) {
-      owner.nuxUnboxingVolumeSampleTime = now;
-      [owner observeNuxUnboxingOutputVolume:RadiusNuxReadOutputVolume()];
-    }
-    owner.nuxUnboxingElapsed += delta;
-    [owner presentNuxUnboxingAtTime:owner.nuxUnboxingElapsed];
-    if (!owner.nuxUnboxingCover &&
-        (!owner.nuxUnboxingSoundEnabled || [owner nuxUnboxingSoundTime] >= owner.nuxUnboxingSound.duration)) {
-      [owner stopNuxUnboxing];
-      return;
-    }
-    [owner updateNuxUnboxingSoundPlayback];
-  }];
+  self.nuxUnboxingTimer = [NSTimer timerWithTimeInterval:1.0 / 60
+                                                 repeats:YES
+                                                   block:^(NSTimer* timer) {
+                                                     RadiusNuxWindowController* owner = weakSelf;
+                                                     if (!owner || owner.nuxUnboxingTimer != timer) {
+                                                       [timer invalidate];
+                                                       return;
+                                                     }
+                                                     CFTimeInterval now = CACurrentMediaTime();
+                                                     // Time spent in another app or in a confirmation does not consume a line.
+                                                     NSTimeInterval delta = MIN(0.05, now - previousTick);
+                                                     previousTick = now;
+                                                     if (!owner.panel.visible || owner.panel.miniaturized || !NSApp.active) {
+                                                       if (owner.nuxUnboxingTakeoverPanel.visible) [owner.nuxUnboxingTakeoverPanel orderOut:nil];
+                                                       if (owner.nuxUnboxingScrimPanel.visible) [owner.nuxUnboxingScrimPanel orderOut:nil];
+                                                       if (owner.nuxUnboxingControlsPanel.visible) [owner.nuxUnboxingControlsPanel orderOut:nil];
+                                                       if (owner.nuxUnboxingCover && owner.panel.level != owner.nuxUnboxingTutorialLevel)
+                                                         owner.panel.level = owner.nuxUnboxingTutorialLevel;
+                                                       owner.nuxUnboxingOutputVolume = {};
+                                                       [owner updateNuxUnboxingSoundPlayback];
+                                                       return;
+                                                     }
+                                                     if (owner.nuxConfirmationOverlay) {
+                                                       if (owner.nuxUnboxingControlsPanel.visible) [owner.nuxUnboxingControlsPanel orderOut:nil];
+                                                       owner.nuxUnboxingOutputVolume = {};
+                                                       [owner updateNuxUnboxingSoundPlayback];
+                                                       return;
+                                                     }
+                                                     if (owner.nuxUnboxingCover && (!owner.nuxUnboxingTakeoverPanel.visible || !owner.nuxUnboxingScrimPanel.visible ||
+                                                                                     !owner.nuxUnboxingControlsPanel.visible)) {
+                                                       [owner orderNuxUnboxingPanels];
+                                                     }
+                                                     if (RadiusNuxPreviewOutputVolume && owner.nuxUnboxingSound && !owner.nuxUnboxingSoundEnabled &&
+                                                         now - owner.nuxUnboxingVolumeSampleTime >= 0.10) {
+                                                       owner.nuxUnboxingVolumeSampleTime = now;
+                                                       [owner observeNuxUnboxingOutputVolume:RadiusNuxReadOutputVolume()];
+                                                     }
+                                                     owner.nuxUnboxingElapsed += delta;
+                                                     [owner presentNuxUnboxingAtTime:owner.nuxUnboxingElapsed];
+                                                     if (!owner.nuxUnboxingCover &&
+                                                         (!owner.nuxUnboxingSoundEnabled || [owner nuxUnboxingSoundTime] >= owner.nuxUnboxingSound.duration)) {
+                                                       [owner stopNuxUnboxing];
+                                                       return;
+                                                     }
+                                                     [owner updateNuxUnboxingSoundPlayback];
+                                                   }];
   [NSRunLoop.mainRunLoop addTimer:self.nuxUnboxingTimer forMode:NSRunLoopCommonModes];
 }
 
@@ -591,20 +623,20 @@ static NSPanel* RadiusNuxMakeUnboxingPanel(NSRect screenFrame, NSWindowLevel lev
   if (elapsed <= revealStart && NSApp.active && !self.nuxUnboxingOwnsPresentation) {
     NSApplicationPresentationOptions current = NSApp.presentationOptions;
     if (!(current & (NSApplicationPresentationHideDock | NSApplicationPresentationHideMenuBar |
-                     NSApplicationPresentationFullScreen))) {
+                      NSApplicationPresentationFullScreen))) {
       self.nuxUnboxingPriorPresentation = current;
       self.nuxUnboxingOwnsPresentation = YES;
       NSApp.presentationOptions = current | NSApplicationPresentationAutoHideDock |
-        NSApplicationPresentationAutoHideMenuBar;
+                                  NSApplicationPresentationAutoHideMenuBar;
     }
   }
 
   CGFloat surroundingsFade = sinceReveal >= 0 ? 1 : reduceMotion ? 0
-    : RadiusNuxUnboxingRevealProgress(elapsed, revealDuration);
+                                                                 : RadiusNuxUnboxingRevealProgress(elapsed, revealDuration);
   CGFloat handoff = RadiusNuxUnboxingUnit(sinceReveal / handoffDuration);
   CGFloat scrim = RadiusNuxLaunchOverlayScrimOpacity *
-    RadiusNuxUnboxingUnit(elapsed / RadiusNuxLaunchOverlayScrimFadeInDuration) *
-    (1 - surroundingsFade);
+                  RadiusNuxUnboxingUnit(elapsed / RadiusNuxLaunchOverlayScrimFadeInDuration) *
+                  (1 - surroundingsFade);
 
   if (sinceWelcome < 0) {
     [cover applyTime:elapsed duration:handoffDuration playing:YES];
@@ -659,7 +691,7 @@ static NSPanel* RadiusNuxMakeUnboxingPanel(NSRect screenFrame, NSWindowLevel lev
 }
 
 - (BOOL)nuxTutorialCanPlay {
-  return !self.nuxUnboxingCover&&!self.nuxTutorialPaused&&!self.nuxGlassInspector.overlay&&self.panel.visible&&NSApp.active;
+  return !self.nuxUnboxingCover && !self.nuxTutorialPaused && !self.nuxGlassInspector.overlay && self.panel.visible && NSApp.active;
 }
 - (void)cycleNuxTutorialSpeed:(NSButton*)sender {
   if(![self.phase isEqual:@"intro"]&&![self.phase isEqual:@"splash"])return;
@@ -679,16 +711,18 @@ static NSPanel* RadiusNuxMakeUnboxingPanel(NSRect screenFrame, NSWindowLevel lev
 }
 - (void)advanceNuxTutorial:(id)sender {
   if(![self.phase isEqual:@"intro"])return;
-  if(self.nuxTutorialStep<12){self.nuxTutorialStep++;[self renderIntroScene];}
-  else if(!self.nuxTutorialStandalonePreview)[self skipNuxTutorial:sender];
+  if (self.nuxTutorialStep < 12) {
+    self.nuxTutorialStep++;
+    [self renderIntroScene];
+  } else if (!self.nuxTutorialStandalonePreview) [self skipNuxTutorial:sender];
 }
 - (void)skipNuxTutorial:(id)sender {
-  if(self.nuxTutorialAuthRequested||(![self.phase isEqual:@"intro"]&&![self.phase isEqual:@"splash"]))return;
-  self.nuxTutorialAuthRequested=YES;
+  if (self.nuxTutorialAuthRequested || (![self.phase isEqual:@"intro"] && ![self.phase isEqual:@"splash"])) return;
+  self.nuxTutorialAuthRequested = YES;
   [self stopNuxUnboxing];
-  NSView* content=self.currentSceneContainer.subviews.firstObject;
-  if([content isKindOfClass:RadiusSettingsOnboardingPage.class])
-    ((RadiusSettingsOnboardingPage*)content).tutorialSkipButton.enabled=NO;
+  NSView* content = self.currentSceneContainer.subviews.firstObject;
+  if ([content isKindOfClass:RadiusSettingsOnboardingPage.class])
+    ((RadiusSettingsOnboardingPage*)content).tutorialSkipButton.enabled = NO;
   [self dismissNuxPrototypingTools];
   [self.nuxTutorialPlaybackTimer invalidate];self.nuxTutorialPlaybackTimer=nil;
   EmitNuxActionPayload(@{@"type":@"start-auth"});
@@ -781,22 +815,21 @@ static NSPanel* RadiusNuxMakeUnboxingPanel(NSRect screenFrame, NSWindowLevel lev
   self.authSignupMode=signup;self.authStep=verification?@"verify-email":@"credentials";
   self.authVerificationEmail=verification?(email?:@""):@"";_authBusy=busy;
   RadiusSettingsOnboardingPage* page=[self settingsPageForPhase:@"auth" title:verification?@"Verify email":RadiusNuxAuthTitleText(signup) subtitle:@"" step:1];
-  page.brandLabel.font=RadiusNuxDisplayFont(14,NSFontWeightMedium);
-  page.brandLabel.maximumNumberOfLines=1;
-  page.brandLabel.cell.wraps=NO;
-  page.brandLabel.cell.usesSingleLineMode=YES;
-  NSImage* logo=[self imageForAssetKey:@"authLogoImagePath" fallbackAccountAsset:nil] ?:
-    [[NSImage alloc] initWithContentsOfFile:RadiusNuxPreviewResourcePath(@"AuthLogomark.png")] ?:
-    SettingsAssetImage(@"auth/logos/logomark-solid.png");
-  if(logo){
-    NSImage* mark=[logo copy];
+  page.brandLabel.font = RadiusNuxDisplayFont(14, NSFontWeightMedium);
+  page.brandLabel.maximumNumberOfLines = 1;
+  page.brandLabel.cell.wraps = NO;
+  page.brandLabel.cell.usesSingleLineMode = YES;
+  NSImage* logo = [self imageForAssetKey:@"authLogoImagePath" fallbackAccountAsset:nil] ?: [[NSImage alloc] initWithContentsOfFile:RadiusNuxPreviewResourcePath(@"AuthLogomark.png")] ?
+                                                                                                                                                                                      : SettingsAssetImage(@"auth/logos/logomark-solid.png");
+  if (logo) {
+    NSImage* mark = [logo copy];
     [mark setTemplate:YES];
-    NSImageView* markView=[NSImageView imageViewWithImage:mark];
-    markView.identifier=@"nux-auth-brand-mark";
-    markView.imageScaling=NSImageScaleProportionallyUpOrDown;
-    markView.contentTintColor=NSColor.labelColor;
-    markView.accessibilityElement=NO;
-    page.brandMark=markView;
+    NSImageView* markView = [NSImageView imageViewWithImage:mark];
+    markView.identifier = @"nux-auth-brand-mark";
+    markView.imageScaling = NSImageScaleProportionallyUpOrDown;
+    markView.contentTintColor = NSColor.labelColor;
+    markView.accessibilityElement = NO;
+    page.brandMark = markView;
     [page addSubview:markView];
   }
   self.authTitleLabel=page.titleLabel;self.authEnvelopeView=nil;

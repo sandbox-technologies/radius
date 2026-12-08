@@ -1,4 +1,5 @@
 import type { TabGroupMembershipTarget } from '../groups/tab-groups'
+import { isMainOwnedWindow, moveMainWindowTabs } from '@renderer/browser-runtime/window-session'
 import { captureSidebarVisualDebugState, logSidebarDragDebug, logSidebarDragDebugAlways } from '../lib/sidebar-drag-debug-log'
 import {
   SidebarNativeTransactionSnapshotGate,
@@ -100,6 +101,17 @@ export class RendererSidebarTabDragService {
     const binding = this.binding
     const owner = this.owner
     if (!binding || !owner) return null
+    if (isMainOwnedWindow()) {
+      // Relinquish the transient preview at release. Native observations can
+      // arrive before the acknowledgement and must never be quarantined or
+      // replaced by a renderer-generated layout/order in a managed window.
+      options.onBeforeAuthoritativeSnapshotFold?.()
+      return moveMainWindowTabs({ tabIds, index: newIndex, targetGroup,
+        expectedRevision: options.expectedRevision, anchorTabId: options.anchorTabId,
+        anchorPosition: options.anchorPosition, targetPinned: options.targetPinned,
+        targetPinnedIndex: options.targetPinnedIndex,
+      })
+    }
     const uniqueTabIds = Array.from(new Set(tabIds))
     const primaryTabId = uniqueTabIds[0]
     if (primaryTabId === undefined) return null

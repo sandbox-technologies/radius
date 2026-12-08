@@ -16,8 +16,10 @@ import { withNativeSettingsUpdateState } from '@shared/updates/native-update-pre
 export class MacNativeSettingsPresenter implements SettingsWindowPresenter {
   private latestOptions: SettingsWindowShowOptions | undefined
   private snapshotGeneration = 0
+  private presentationGeneration = 0
   private latestSnapshot: NativeSettingsSnapshot | undefined
   private pendingCachedRefreshGeneration: number | undefined
+  private opening: Promise<void> | undefined
 
   constructor(
     private readonly deps: {
@@ -29,8 +31,10 @@ export class MacNativeSettingsPresenter implements SettingsWindowPresenter {
   ) {}
 
   show(options?: SettingsWindowShowOptions): null {
-    void this.showAsync(options).catch(() => {
-      this.deps.onBridgeUnavailable?.()
+    const opening = this.showAsync(options)
+    this.opening = opening
+    void opening.finally(() => {
+      if (this.opening === opening) this.opening = undefined
     })
     return null
   }
@@ -48,6 +52,7 @@ export class MacNativeSettingsPresenter implements SettingsWindowPresenter {
 
   private invalidatePendingSnapshots(): void {
     ++this.snapshotGeneration
+    ++this.presentationGeneration
     this.pendingCachedRefreshGeneration = undefined
     this.latestSnapshot = undefined
   }
@@ -70,27 +75,42 @@ export class MacNativeSettingsPresenter implements SettingsWindowPresenter {
 
   private async showAsync(options?: SettingsWindowShowOptions): Promise<void> {
     this.latestOptions = options
+    ++this.presentationGeneration
     const generation = ++this.snapshotGeneration
-    const snapshot = await this.buildSnapshot(this.latestOptions, { harnessAuthMode: 'cached' })
-    const opened = this.deps.bridge.showWindow(snapshot, {
-      onAction: this.deps.onAction,
-      onClose: () => {
-        this.invalidatePendingSnapshots()
-        this.deps.onClose?.()
-      },
-    })
-    this.latestSnapshot = snapshot
-    if (!opened) {
-      this.deps.onBridgeUnavailable?.()
-      throw new Error('Native settings bridge was unable to open the macOS settings window')
+    try {
+      const snapshot = await this.buildSnapshot(this.latestOptions, { harnessAuthMode: 'cached' })
+      // Closing/quitting or a newer open while the first snapshot is pending
+      // must not resurrect an obsolete native window.
+      if (generation !== this.snapshotGeneration) return
+      const opened = this.deps.bridge.showWindow(snapshot, {
+        onAction: this.deps.onAction,
+        onClose: () => {
+          this.invalidatePendingSnapshots()
+          this.deps.onClose?.()
+        },
+      })
+      this.latestSnapshot = snapshot
+      if (!opened) {
+        this.deps.onBridgeUnavailable?.()
+        return
+      }
+      void this.refreshHarnessAuthAfterUpdate(this.latestOptions, generation)
+    } catch {
+      if (generation === this.snapshotGeneration) this.deps.onBridgeUnavailable?.()
     }
-    void this.refreshHarnessAuthAfterUpdate(this.latestOptions, generation)
   }
 
   private async refreshAsync(
     options?: SettingsWindowShowOptions,
     behavior?: SettingsWindowRefreshBehavior,
   ): Promise<void> {
+    if (this.opening) {
+      const openingGeneration = this.presentationGeneration
+      await this.opening
+      // A refresh received during first-use must wait for the window, but a
+      // close/newer request while waiting invalidates it just like a snapshot.
+      if (openingGeneration !== this.presentationGeneration || !this.latestSnapshot) return
+    }
     this.latestOptions = options ? { ...this.latestOptions, ...options } : this.latestOptions
     const generation = ++this.snapshotGeneration
     // Direct full refreshes bypass the router's coalescing timer. Until a local

@@ -127,6 +127,17 @@ test('the start surface renders the settled start screen; a conversation surface
   assert.equal(conversation.querySelector('.internal-chat-start-screen'), null)
 })
 
+test('the project start greeting shows only the heading and its project picker', () => {
+  const shell = mount({
+    startSurface: true,
+    projectAttachment: { projectPath: '/workspace/demo', projectLabel: 'demo' },
+  })
+  const greeting = shell.querySelector('.internal-chat-start-greeting')
+  assert.equal(greeting?.querySelector('h1')?.textContent, 'What should we build in demo?')
+  assert.equal(greeting?.querySelector('button')?.textContent, 'demo')
+  assert.equal(greeting?.querySelector('.internal-chat-start-logo'), null)
+})
+
 test('the default-browser banner appears only on a start surface whose creation seed says visible', () => {
   const selector = '.newtab-default-browser-prompt'
   assert.ok(mount({ startSurface: true, creationSeed: creationSeed('visible') }).querySelector(selector))

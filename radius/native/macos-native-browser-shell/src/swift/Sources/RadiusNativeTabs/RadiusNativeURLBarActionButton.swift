@@ -18,6 +18,7 @@ final class RadiusNativeURLBarActionButton: NSButton {
   private var sharedMenuOpen = false
   private var pageActionsOpen = false
   private let glyphPath: CGPath
+  private var popupSiteIcon: Bool { kind == .site && theme.pagePopup }
   private let badgePath = RadiusNativeTabChromeGlyph.privateHatGlasses.path()
   private var appName: String?
   private var permissionKind: String?
@@ -50,7 +51,9 @@ final class RadiusNativeURLBarActionButton: NSButton {
 
   func bind(identity: String, theme: RadiusNativeURLBarTheme, surface: RadiusNativeURLBarSurfaceView, shortcutsEnabled: Bool) {
     requiresIdentity = true; self.identity = identity
+    let wasPopupSiteIcon = popupSiteIcon
     self.theme = theme; urlSurface = surface
+    if wasPopupSiteIcon != popupSiteIcon { needsLayout = true }
     if kind == .bookmark { keyEquivalent = shortcutsEnabled ? "d" : "" }
     refreshPaint(animated: false)
   }
@@ -84,8 +87,16 @@ final class RadiusNativeURLBarActionButton: NSButton {
       .scaledBy(x: side/kind.glyph.viewBox, y: side/kind.glyph.viewBox)
     CATransaction.begin(); CATransaction.setDisableActions(true)
     glyphLayer.frame = bounds; glyphLayer.contentsScale = window?.backingScaleFactor ?? 2
-    glyphLayer.path = glyphPath.copy(using: &transform)
-    glyphLayer.lineWidth = kind.strokeWidth(bookmarked: bookmarked)*side/kind.glyph.viewBox
+    if popupSiteIcon {
+      // Lucide Info, used by the legacy page-popup site control (24pt viewbox).
+      let path = CGMutablePath()
+      path.addEllipse(in: CGRect(x: 2, y: 2, width: 20, height: 20))
+      path.move(to: CGPoint(x: 12, y: 16)); path.addLine(to: CGPoint(x: 12, y: 12))
+      path.move(to: CGPoint(x: 12, y: 8)); path.addLine(to: CGPoint(x: 12.01, y: 8))
+      var infoTransform = CGAffineTransform(translationX: frame.minX, y: frame.minY).scaledBy(x: side/24, y: side/24)
+      glyphLayer.path = path.copy(using: &infoTransform)
+    } else { glyphLayer.path = glyphPath.copy(using: &transform) }
+    glyphLayer.lineWidth = popupSiteIcon ? 2.1*side/24 : kind.strokeWidth(bookmarked: bookmarked)*side/kind.glyph.viewBox
     badgeLayer.frame = CGRect(x: bounds.maxX-12, y: bounds.maxY-12, width: 11, height: 11)
     badgeLayer.shadowPath = CGPath(ellipseIn: CGRect(x: 0, y: 0, width: 11, height: 11), transform: nil)
     badgeGlyphLayer.frame = badgeLayer.bounds; badgeGlyphLayer.contentsScale = glyphLayer.contentsScale
@@ -162,9 +173,9 @@ final class RadiusNativeURLBarActionButton: NSButton {
     CATransaction.begin(); CATransaction.setDisableActions(true)
     layer.cornerRadius = floatingMaterial ? min(bounds.width, bounds.height) / 2 : 6
     layer.backgroundColor = next.background.chromeCGColor
-    glyphLayer.fillColor = next.filled ? next.foreground.chromeCGColor : nil
-    glyphLayer.strokeColor = kind == .site ? nil : next.foreground.chromeCGColor
-    glyphLayer.lineWidth = next.strokeWidth*kind.glyphFrame(in: bounds).width/kind.glyph.viewBox
+    glyphLayer.fillColor = next.filled && !popupSiteIcon ? next.foreground.chromeCGColor : nil
+    glyphLayer.strokeColor = kind == .site && !popupSiteIcon ? nil : next.foreground.chromeCGColor
+    glyphLayer.lineWidth = popupSiteIcon ? 2.1*kind.glyphFrame(in: bounds).width/24 : next.strokeWidth*kind.glyphFrame(in: bounds).width/kind.glyph.viewBox
     badgeLayer.isHidden = kind != .site || !theme.privateBrowsing
     badgeLayer.backgroundColor = theme.badgeBackground.chromeCGColor
     badgeLayer.borderColor = theme.chrome.chromeCGColor

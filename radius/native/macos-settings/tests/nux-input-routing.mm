@@ -190,7 +190,7 @@ int main(){@autoreleasepool{
           Check([children isEqualToArray:view.subviews],@"Settled preview layout preserves native control identity");
         }
         NSUInteger tested=0;
-        NSButton* lastTestedButton=nil;
+        NSButton* lastTestedButton = nil;
         for(NSButton* button in ViewsOfClass(c.currentSceneContainer,RadiusSettingsActionButton.class)){
           if(button.isHiddenOrHasHiddenAncestor||!button.enabled||NSIsEmptyRect(button.visibleRect))continue;
           NSRect visible=button.visibleRect;
@@ -199,12 +199,12 @@ int main(){@autoreleasepool{
           NSUInteger before=probe.count;Click(button,NSMakePoint(2,NSHeight(button.bounds)/2));
           Check(probe.count==before+1,[renderer stringByAppendingString:@": visible action padding dispatches exactly once"]);
           button.target=target;button.action=action;tested++;
-          lastTestedButton=button;
+          lastTestedButton = button;
         }
-        if([renderer isEqual:@"renderIntroScene"])
-          Check(tested==1&&[lastTestedButton.identifier isEqual:@"nux-skip-tutorial"]&&[c isGlassTutorialActive],
+        if ([renderer isEqual:@"renderIntroScene"])
+          Check(tested == 1 && [lastTestedButton.identifier isEqual:@"nux-skip-tutorial"] && [c isGlassTutorialActive],
             @"Skip tutorial is the only visible clickable autoplay control");
-        else Check(tested>0,[renderer stringByAppendingString:@": checks actual visible shared controls"]);
+        else Check(tested > 0, [renderer stringByAppendingString:@": checks actual visible shared controls"]);
         if([renderer isEqual:@"renderSubscriptionScene"]){
           [c mergeConfigurationWithData:@{@"agentHarnesses":@[
             @{@"id":@"input-fixture",@"label":@"Test agent",@"setupLanes":@[

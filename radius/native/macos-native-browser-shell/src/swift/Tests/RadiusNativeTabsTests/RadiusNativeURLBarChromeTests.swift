@@ -5,6 +5,18 @@ import XCTest
 
 /// Value/path/identity checks only: no NSView, window, clipboard or browser data.
 final class RadiusNativeURLBarChromeTests: XCTestCase {
+  func testPopupSiteInfoStaysVisibleWithoutGlassOrFocusHint() {
+    for hovered in [false, true] { for focused in [false, true] {
+      var state = RadiusNativeURLBarVisibility()
+      state.pagePopup = true; state.hovered = hovered; state.focused = focused
+      XCTAssertTrue(state.actionsVisible)
+      XCTAssertFalse(state.backgroundVisible)
+      XCTAssertFalse(state.hintVisible(shortcutsEnabled: true, zoomVisible: false))
+      state.hidden = true
+      XCTAssertFalse(state.actionsVisible)
+    }}
+  }
+
   func testIdleURLBarShowsOnlyActivePaneHint() {
     let state = RadiusNativeURLBarVisibility()
     XCTAssertFalse(state.actionsVisible)

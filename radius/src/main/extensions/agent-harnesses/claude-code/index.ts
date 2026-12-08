@@ -157,15 +157,15 @@ export function createClaudeCodeRuntimeConfiguration(args: {
 
 const defaultDependencies: ClaudeCodeRuntimeExtensionDependencies = {
   startTurn: async (input) => {
-    const { runClaudeCodeChat } = await import('@main/lib/claude-code/session-manager.ts')
+    const { runClaudeCodeChat } = await import('@main/lib/claude-code/session-runtime.ts')
     await runClaudeCodeChat(input)
   },
   abortTurn: async (requestId) => {
-    const { abortClaudeCodeRun } = await import('@main/lib/claude-code/session-manager.ts')
+    const { abortClaudeCodeRun } = await import('@main/lib/claude-code/session-runtime.ts')
     abortClaudeCodeRun(requestId)
   },
   steerTurn: async (input) => {
-    const { steerClaudeCodeRun } = await import('@main/lib/claude-code/session-manager.ts')
+    const { steerClaudeCodeRun } = await import('@main/lib/claude-code/session-runtime.ts')
     await steerClaudeCodeRun(input.requestId, input.message, input.images)
   },
   getAuthStatus: async (setupLaneId, secretValues) => {

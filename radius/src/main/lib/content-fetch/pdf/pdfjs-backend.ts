@@ -1,6 +1,6 @@
 /**
  * Production PDF text backend using `pdfjs-dist` (legacy Node build).
- * Registered at app boot via `installPDFJSBackend()`.
+ * Registered on first content-extraction use via `installPDFJSBackend()`.
  *
  * Mirrors Dia's native `PDFUtilities`: extracts per-page text + per-text-item
  * positions. The position info feeds `pdf-ocr-extractor.sortOCRMultiColumnLayout`
@@ -157,7 +157,7 @@ const PDFJS_BACKEND: PDFTextBackend = {
 let installed = false
 
 /**
- * Installs the pdfjs-dist text backend. Idempotent; call once at app boot.
+ * Installs the pdfjs-dist text backend. Idempotent; called on first use.
  * Tests that need a different backend should call `setPDFTextBackend` directly.
  */
 export function installPDFJSBackend(): void {

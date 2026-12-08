@@ -1,7 +1,7 @@
-import { parseChatPageUrl } from '@shared/chat/chat-url'
+import { isChatComposerSurfaceUrl } from '@shared/tabs/chat-composer-surface'
+export { isChatComposerSurfaceUrl } from '@shared/tabs/chat-composer-surface'
 import type { BrowserFocusIntent } from '@shared/tabs/browser-focus-intent'
 import {
-  isNewtabUrl,
   parseTerminalPopoutPageUrl,
 } from '@shared/internal-pages/urls'
 
@@ -59,10 +59,6 @@ export function isTerminalPageUrl(rawUrl: string | undefined | null): boolean {
   }
 }
 
-export function isChatComposerSurfaceUrl(rawUrl: string | undefined | null): boolean {
-  return isNewtabUrl(rawUrl) ||
-    parseChatPageUrl(rawUrl) !== null
-}
 
 /**
  * Tab activation defaults to the page's primary input surface. Chat/newtab

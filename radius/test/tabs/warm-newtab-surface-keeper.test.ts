@@ -165,7 +165,7 @@ function createHarness(options: { ackTimeoutMs?: number; adoptSurfaceError?: Err
 
 function hydrate(handle: FakeSurfaceHandle): void {
   handle.emit('chat:command', {
-    type: 'ready',
+    type: 'ready', capabilities: { warmNewtabReset: 1 },
     chatId: null,
     presentationGeneration: PRESENTATION_GENERATION,
   })
@@ -175,6 +175,18 @@ function prepare(handle: FakeSurfaceHandle): void {
   handle.autoAckAdopt = true
   hydrate(handle)
 }
+
+test('bootstrap ready is not proof that the editor reset handler is mounted', () => {
+  const h = createHarness()
+  h.keeper.ensureWarmSurface(); h.runIdle()
+  h.handles[0].autoAckAdopt = true
+  h.handles[0].emit('chat:command', { type: 'ready', presentationGeneration: PRESENTATION_GENERATION })
+  assert.equal(h.keeper.isReady(), false)
+  assert.equal(h.handles[0].posted.length, 0)
+  hydrate(h.handles[0])
+  assert.equal(h.keeper.isReady(), true)
+  h.keeper.dispose()
+})
 
 test('spawns off path and reports the exact identity only after hidden reset ACK', () => {
   const harness = createHarness()
@@ -201,7 +213,7 @@ test('does not expose a hydrated surface carrying a stale presentation generatio
   const surface = harness.handles[0]
 
   surface.emit('chat:command', {
-    type: 'ready',
+    type: 'ready', capabilities: { warmNewtabReset: 1 },
     chatId: null,
     presentationGeneration: 'presentation:stale',
   })

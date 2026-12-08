@@ -9,7 +9,6 @@ import {
   isCurrentBrowserFocusIntent,
   recordBrowserGuestFocus,
   requestBrowserFocus,
-  subscribeBrowserFocusIntent,
 } from '@renderer/features/navigation/lib/browser-focus-intent'
 import {
   resolveActiveGuestFocusMode,
@@ -320,8 +319,8 @@ test('reselecting an already projected native tab still requests keyboard owners
     readAcceptedNativeProjection: () => ({ statesById: new Map() }),
     ensureTabEventClientBinding() {}, recordBenchmarkEvent() {}, recordBenchmarkDuration() {},
     logTabSelectionDebug() {}, scheduleActiveContentViewFocus: (request: unknown) => focus.push(request),
-    workspaceModel: {}, browserPresentation: {}, isLatestWorkspaceTabPinned() {},
-    scheduleActiveTabNavigationHistoryRefresh() {}, reconcileNativeWindowHandles() {}, activeContentViewRegistry: {},
+    workspaceModel: { getLatest: () => ({}) }, browserPresentation: {}, isLatestWorkspaceTabPinned() {},
+    scheduleActiveTabNavigationHistoryRefresh() {}, reconcileNativeWindowHandles() {}, reconcileActivatedSlotHandles: () => true, activeContentViewRegistry: {},
     foldWorkspaceSplits() {}, stageActiveTabCursor() {}, noteAcceptedNativeLayoutRevision() {},
     noteAcceptedNativeTabRevision() {}, tabContentRuntimeOwner: {},
   })

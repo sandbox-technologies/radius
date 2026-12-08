@@ -9,6 +9,7 @@
  */
 
 import { tabContextDebugLog } from '../debug-log.ts'
+import { runContentFetch } from '../content-fetch-admission.ts'
 
 export type IntegrationErrorCategory =
   | 'NETWORK'
@@ -82,6 +83,10 @@ export async function runIntegration<T = unknown>(
   name: string,
   ctx: IntegrationContext,
 ): Promise<T> {
+  return runContentFetch(() => runIntegrationReady<T>(name, ctx))
+}
+
+async function runIntegrationReady<T>(name: string, ctx: IntegrationContext): Promise<T> {
   const integration = integrations.get(name)
   if (!integration) {
     throw new IntegrationError('NOT_FOUND', `No integration registered with name=${name}`)

@@ -7,6 +7,7 @@ import { setTimeout, clearTimeout } from 'node:timers'
 import process from 'node:process'
 import radiusPackage from '../../../package.json'
 import { AppQuitLifecycle, observeWindowQuitCancellation } from '../../../src/main/windows/app-quit-lifecycle.ts'
+import { nativeSessionSnapshot } from '../../../src/main/features/tabs/native-session-snapshot.ts'
 const dir = process.env.RADIUS_RESTART_TEST_DIR
 const phase = process.env.RADIUS_RESTART_TEST_PHASE
 const report = { phase, version: process.versions.electron, passed: false, profileCount: 0, privateIsolated: false }
@@ -40,14 +41,10 @@ app.whenReady().then(async () => {
         if (window.isDestroyed()) continue
         const tabs = window.getBrowserTabs()
         assert.equal(tabs.length, 2)
-        const snapshot = { id: `window-${name}`, updatedAt: Date.now(), groups: [],
-          activeTabId: String(tabs.find(t => t.active).id),
-          tabs: tabs.map(t => ({ id: String(t.id), browserTabId: t.id, url: t.url,
-            pinned: t.pinned, title: t.webContents.getTitle(), navigationHistory: {
-              activeIndex: t.webContents.navigationHistory.getActiveIndex(),
-              entries: t.webContents.navigationHistory.getAllEntries(),
-            } })),
-        }
+        // Use production native capture, including its authenticated navigation
+        // state. Raw WebContents history entries are not a persisted session.
+        const snapshot = { ...nativeSessionSnapshot(await window.captureBrowserTabSession()),
+          id: `window-${name}`, updatedAt: Date.now() }
         profile.setBrowserTabSessionWindow(snapshot)
         expected[name] = profile.getBrowserTabSessionWindow(snapshot.id)
         assert.equal(expected[name].tabs.length, 2)

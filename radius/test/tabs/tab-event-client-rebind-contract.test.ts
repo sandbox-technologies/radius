@@ -92,8 +92,8 @@ test('fork create paths mark the per-tab event pipe live; adopt fast paths sched
   assert.match(fromIds, /eventClientBound: adoptedEventClient/)
   // Real cross-window adoption already rebinds; existing handles must be
   // marked live so the deferred rebinder does not re-adopt.
-  assert.match(fromId, /_markEventClientBound\(\)/)
-  assert.match(fromIds, /_markEventClientBound\(\)/)
+  assert.match(fromId, /if \(adoptedEventClient\) handle\._markEventClientBound\(adoptedMaterialized\)/)
+  assert.match(fromIds, /if \(adoptedEventClient\) handle\._markEventClientBound\(adoptedMaterialized\)/)
 })
 
 test('fork materializeTab keeps the event-client self-heal on accepted targets', () => {
@@ -189,12 +189,14 @@ test('radius switchTab self-heals the per-tab event pipe and materializes stale 
 })
 
 test('radius omnibox session start re-arms the suggest event pipe', () => {
+  const adapter = readRepoFile('src/renderer/features/navigation/services/renderer-omnibox-chromium-session-service.ts')
+  assert.match(adapter, /OmniboxChromiumSessionService as RendererOmniboxChromiumSessionService/)
   const source = readRepoFile(
-    'src/renderer/features/navigation/services/renderer-omnibox-chromium-session-service.ts',
+    'src/shared/navigation/omnibox/chromium-session-service.ts',
   )
   const start = sliceBetween(
     source,
-    'start(options: RendererOmniboxChromiumSessionStartOptions)',
+    'start(options: OmniboxChromiumSessionStartOptions)',
     'updateInput(input: string',
   )
   // Session results arrive via holder client_->OnOmniboxResultChanged; a tab
@@ -206,7 +208,7 @@ test('radius omnibox session start re-arms the suggest event pipe', () => {
     "this.host.recordEvent('addressBar.nativeOmniboxSession.start.queued'",
     'void this.startAsync(',
   )
-  assert.match(beforeStart, /options\.target\?\.ensureEventClientBinding\(\)/)
+  assert.match(beforeStart, /options\.target\?\.ensureEventClientBinding\?\.\(\)/)
 })
 
 test('radius handle type declares the rebind API', () => {

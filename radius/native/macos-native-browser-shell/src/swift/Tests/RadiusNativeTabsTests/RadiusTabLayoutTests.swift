@@ -4,6 +4,26 @@ import XCTest
 @testable import RadiusNativeTabs
 
 final class RadiusTabLayoutTests: XCTestCase {
+  func testNativeEmptyGroupPositionsCountLeavesAcrossPinnedSplitAndCollapsedRows() {
+    let state = RadiusNativeBrowserShellState(shellId: "native-order", activeTabId: 6,
+      tabs: (1...6).map { .init(tabId: $0, title: "Tab \($0)", active: $0 == 6, pinned: $0 == 1) },
+      tabGroups: [
+        .init(id: "a", name: "A", tabIds: [], kind: "project-chat", nativeOrderIndex: 3),
+        .init(id: "g", name: "Collapsed", tabIds: [4, 5], collapsed: true, nativeOrderIndex: 3),
+        .init(id: "b", name: "B", tabIds: [], kind: "project-chat", nativeOrderIndex: 5),
+        .init(id: "b2", name: "B2", tabIds: [], kind: "project-chat", nativeOrderIndex: 5),
+        .init(id: "c", name: "C", tabIds: [], kind: "project-chat", nativeOrderIndex: 6),
+      ], splitLayout: .init(slots: [
+        .init(id: "pin", root: .leaf(id: "c1", tabId: 1)),
+        .init(id: "pair", root: .split(id: "split", axis: .horizontal,
+          children: [.leaf(id: "c2", tabId: 2), .leaf(id: "c3", tabId: 3)], sizes: [0.5, 0.5])),
+        .init(id: "four", root: .leaf(id: "c4", tabId: 4)), .init(id: "five", root: .leaf(id: "c5", tabId: 5)),
+        .init(id: "six", root: .leaf(id: "c6", tabId: 6)),
+      ], activeSlotId: "six", focusedCellId: "c6"))
+    let items = RadiusTabLayoutEngine.presentationItems(state: state, contentWidth: 220)
+    XCTAssertEqual(items.filter { $0.kind == .groupHeader || $0.kind == .tab }.map(\.id),
+      ["slot:pair", "group:a", "group:g", "group:b", "group:b2", "slot:six", "group:c"])
+  }
   func testLayoutUsesRadiusAsymmetricInsets() {
     let state = RadiusNativeBrowserShellState(
       shellId: "test",

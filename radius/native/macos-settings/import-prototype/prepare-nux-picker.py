@@ -52,7 +52,7 @@ output.write_text("// Generated from production sources; renderers and geometry 
 radius = Path(__file__).resolve().parents[3]
 shortcuts = (radius / "src/shared/shortcuts/contracts.ts").read_text()
 project = re.search(r"id: 'chat\.attach-project',\s*accelerator: 'CommandOrControl\+O',\s*label: '([^']+)'", shortcuts)
-defaults = (radius / "src/renderer/features/navigation/services/renderer-omnibox-default-actions.ts").read_text()
+defaults = (radius / "src/shared/navigation/omnibox/default-actions.ts").read_text()
 rows = re.findall(r"row\('([^']+)', '([^']+)'\)", defaults)
 if not project or [row[0] for row in rows] != ["new-chat-in-group", "new-terminal-in-group", "new-terminal", "new-chat", "contact-team"]:
     raise SystemExit("Production project/default-action contract changed; update tutorial adapter.")

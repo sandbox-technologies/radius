@@ -13,7 +13,8 @@ import { AgentPage } from '../../src/main/features/browser-harness/session/agent
 import { AgentBrowserSessionRegistry } from '../../src/main/features/browser-harness/session/session-registry'
 import { FakeCdp, FakeWebContents, makeHarnessContext } from './helpers/session-fakes'
 import { AgentTabsOwnershipStore } from '../../src/renderer/features/tabs/agent-tabs/agent-tabs-ownership-store'
-import { AgentTabsRendererService, type AgentTabsRuntime } from '../../src/renderer/features/tabs/agent-tabs/agent-tabs-renderer-service'
+import { NativeAgentTabsService } from '../../src/main/features/browser-harness/agent-tabs/native-agent-tabs-service'
+import type { BrowserWindowModel } from '../../src/shared/browser-runtime/window-session'
 import type { WebContents } from 'electron'
 
 const require = createRequire(import.meta.url)
@@ -36,14 +37,17 @@ async function fixture(browserSessions = new AgentBrowserSessionRegistry(() => {
   const tabs = [71, 72, 73].map(tabId => ({ tabId, browserTabId: tabId,
     browserWindowId: 1, title: `Tab ${tabId}`, url: `https://example.test/${tabId}`,
     active: tabId === 71, pinned: false, favicons: [],
-  })) as AgentTabsRuntime['browser']['tabs']
+  }))
   const closed: number[] = []
-  const renderer = new AgentTabsRendererService(() => ({
-    browser: { tabs }, tabGroups: [],
-    materializeTab: async (id: number) => ({ id, url: `https://example.test/${id}` }),
-    closeTab: async (id: number) => { closed.push(id) },
-  } as unknown as AgentTabsRuntime), ownership)
-  type Handler = (event: { sender: WebContents }, request: contract.AgentTabUserControlRequest) => Promise<contract.AgentTabUserControlResponse>
+  const model: BrowserWindowModel = { ids: tabs.map(tab => tab.tabId), states: tabs.map(tab => ({...tab,id:tab.tabId})),
+    activeTabId: 71, groups: [], revision: 0, layoutRevision: 0, layout: {slots:[],activeSlotId:null,focusedCellId:null} }
+  const native = new NativeAgentTabsService({ read: () => model,
+    execute: async command => {
+      if (command.type === 'close') closed.push(command.tabId)
+      return {closed:true,materialized:true}
+    }, transaction: () => { throw new Error('Borrowed tabs must not be regrouped') },
+  }, ownership)
+  type Handler = (event: { sender: WebContents; senderFrame?: unknown }, request: contract.AgentTabUserControlRequest) => Promise<contract.AgentTabUserControlResponse>
   let handler!: Handler
   const ipcMain = Object.assign(new EventEmitter(), { handle: (channel: string, callback: Handler) => {
     assert.equal(channel, contract.AGENT_TABS_USER_CONTROL_CHANNEL)
@@ -51,15 +55,9 @@ async function fixture(browserSessions = new AgentBrowserSessionRegistry(() => {
   } })
   let resumeRelease!: () => void
   const releaseGate = new Promise<void>(resolve => { resumeRelease = resolve })
-  const host = { id: 1, isDestroyed: () => false,
-    send: (channel: string, command: contract.AgentTabsCommand) => {
-      assert.equal(channel, contract.AGENT_TABS_COMMAND_CHANNEL)
-      void (async () => {
-        if (command.kind === 'releaseOwner') await releaseGate
-        const reply = await renderer.handleCommand(command)
-        ipcMain.emit(contract.agentTabsReplyChannel(command.requestId), { sender: host }, reply)
-      })()
-    },
+  const frame = {url:'radius://trusted-shell'}
+  const host = { id: 1, mainFrame: frame, isDestroyed: () => false,
+    send: () => assert.fail('Agent commands cannot depend on renderer IPC'),
   } as unknown as WebContents
   const controller = loadSource<typeof import('../../src/main/features/browser-harness/agent-tabs/agent-tabs-controller')>(
     '../../src/main/features/browser-harness/agent-tabs/agent-tabs-controller.ts', {
@@ -67,6 +65,12 @@ async function fixture(browserSessions = new AgentBrowserSessionRegistry(() => {
       '../rpc/browser-harness-turn-registry.ts': turns, '../session/chat-surface-url.ts': chatSurface,
     },
   ).agentTabsController
+  controller.registerWindow(host, { ownership, ownsOwner: ownerId => native.ownsOwner(ownerId),
+    handleCommand: async command => {
+      if (command.kind === 'releaseOwner') await releaseGate
+      return native.handleCommand(command)
+    },
+  }, () => frame.url === 'radius://trusted-shell')
   const removedCursors: string[] = []
   const main = loadSource<typeof import('../../src/main/features/browser-harness/agent-tabs/agent-tab-user-control')>(
     '../../src/main/features/browser-harness/agent-tabs/agent-tab-user-control.ts', {
@@ -94,7 +98,9 @@ async function fixture(browserSessions = new AgentBrowserSessionRegistry(() => {
   assert.equal((await controller.claim({ controlLease: lease }, { tabId: '71' })).ok, true)
   assert.equal((await controller.claim({ controlLease: lease }, { tabId: '72' })).ok, true)
   assert.equal((await controller.claim({ controlLease: other }, { tabId: '73' })).ok, true)
-  return { ownership, cancelled, removedCursors, closed, lease, other, host, handler, resumeRelease,
+  return { ownership, cancelled, removedCursors, closed, lease, other, host, resumeRelease,
+    replaceDocument: () => { frame.url = 'https://unrelated.test/' },
+    handler: ((event, request) => handler({senderFrame:event.sender.mainFrame,...event}, request)) as Handler,
     async cleanup() {
       resumeRelease()
       for (const value of [lease, other]) {
@@ -137,6 +143,17 @@ test('a foreign renderer or invalid lease cannot take over or stop a run', async
     assert.deepEqual(f.cancelled, [])
     assert.deepEqual(f.removedCursors, [])
     assert.deepEqual([...f.ownership.claimedTabIds()], [71, 72, 73])
+  } finally { await f.cleanup() }
+})
+
+test('a subframe or unrelated replacement document cannot reuse retained control leases', async () => {
+  const f = await fixture()
+  try {
+    assert.equal((await f.handler({sender:f.host,senderFrame:{}}, {controlLease:f.lease,action:'stop'})).ok, false)
+    f.replaceDocument()
+    assert.equal((await f.handler({sender:f.host}, {controlLease:f.lease,action:'stop'})).ok, false)
+    assert.equal(leases.isBrowserHarnessControlLeaseActive(f.lease), true)
+    assert.deepEqual(f.cancelled, [])
   } finally { await f.cleanup() }
 })
 

@@ -78,6 +78,7 @@ export class NativeBrowserShellRendererBootstrap {
       this.mode.configure({
         ...configuration,
         isStandaloneWindow: context.mode !== 'browser',
+        pagePopupWindow: context.mode === 'page-popup',
         platform: this.host.platform,
       })
       this.windowContext.resolve(context)

@@ -104,7 +104,7 @@ export async function sendAutomationChat(
  * group (or split beside an anchor there) and shown only once attached.
  */
 export interface ProjectChatOpenServices {
-  activateTab: (tabId: number) => void
+  activateTab: (tabId: number) => void | Promise<void>
   attachProject: ChatAutomationServices['attachProject']
   groups: () => readonly TabGroup[]
   /** The live native group id of a workspace group, or null when it has none yet. */
@@ -124,7 +124,7 @@ export interface ProjectChatOpenServices {
     expectedRevision: number
     metadata: unknown
     size?: number
-  }) => number | null
+  }) => number | null | Promise<number | null>
   /** Tab metadata that carries the project and its group from the first frame. */
   tabMetadata: (projectPath: string, groupId: string) => unknown
 }
@@ -155,11 +155,12 @@ export async function openAutomationProjectChat(
   let tabId: number | null
   const anchorTabId = request.anchorTabId
   if (anchorTabId !== undefined) {
+    if (request.expectedRevision === undefined) throw failure('INVALID_SPLIT', 'Project split creation requires a native revision')
     const anchorGroup = groups.find((group) => group.tabIds.includes(anchorTabId)) ?? null
     if (!anchorGroup || !inProject(anchorGroup) || (requestedGroup && requestedGroup.id !== anchorGroup.id)) {
       throw failure('INVALID_SPLIT', 'A project-aware chat split requires an anchor in the matching project group.')
     }
-    tabId = services.splitWithNewTab(anchorTabId, NEWTAB_URL, {
+    tabId = await services.splitWithNewTab(anchorTabId, NEWTAB_URL, {
       activeTab: request.active && !request.keepAnchorActive ? 'created' : 'anchor',
       expectedRevision: request.expectedRevision,
       // The pane can be shown as it is created, so it must already carry its
@@ -192,7 +193,7 @@ export async function openAutomationProjectChat(
     throw failure('COMMAND_CONFLICT', attachment.message ?? `The project at ${projectPath} could not be attached`)
   }
   // Activate only once the tab is in its project group, so it never shows as a scratch chat.
-  if (anchorTabId === undefined && request.active) services.activateTab(tabId)
+  if (anchorTabId === undefined && request.active) await services.activateTab(tabId)
   return tabId
 }
 

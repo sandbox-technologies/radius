@@ -512,6 +512,25 @@ describe('assistant markdown shell blocks', () => {
     expect(markdownRendered).not.toContain('\uE060')
   })
 
+  it('uses a Git folder icon only for resolved worktree roots', async () => {
+    const worktree = '/checkouts/release candidate'
+    const resolveIsWorktree = vi.fn(async (path: string) => path === worktree)
+    const components = createAssistantMarkdownComponents({
+      fileLinkFromHref: filePath => ({ filePath, resolveIsWorktree }),
+    })
+    const container = document.createElement('div')
+    const root = createRoot(container)
+    for (const path of [worktree, `${worktree}/README.md`]) {
+      await act(async () => {
+        root.render(<>{components.a?.({ href: path, children: 'View changes' })}</>)
+      })
+      const link = container.querySelector('a')
+      expect(link?.getAttribute('href')).toBe(path)
+      expect(Boolean(link?.querySelector('.lucide-folder-git-2'))).toBe(path === worktree)
+    }
+    await act(async () => root.unmount())
+  })
+
   it('routes local file clicks through the host instead of native window.open', async () => {
     const openFileHref = vi.fn(() => true)
     const components = createAssistantMarkdownComponents({

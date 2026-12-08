@@ -1810,7 +1810,8 @@ export class ClaudeCodeSessionManager {
           reason: 'auto-continuation',
         })
       } else {
-        const { chatTurnService } = await import('@main/lib/chat/chat-turn-service.ts')
+        const { getChatTurnService } = await import('@main/lib/chat/chat-turn-runtime.ts')
+        const chatTurnService = await getChatTurnService()
         handle = chatTurnService.startAgentInitiatedTurn({
           conversationId,
           source: 'claude-code',
@@ -2746,7 +2747,8 @@ export class ClaudeCodeSessionManager {
       } else {
         // Dynamic import: chat-turn-service statically loads the extension layer,
         // which dynamically loads this module — a static import would cycle.
-        const { chatTurnService } = await import('@main/lib/chat/chat-turn-service.ts')
+        const { getChatTurnService } = await import('@main/lib/chat/chat-turn-runtime.ts')
+        const chatTurnService = await getChatTurnService()
         handle = chatTurnService.startAgentInitiatedTurn({
           conversationId: session.conversationId,
           source: 'claude-code',

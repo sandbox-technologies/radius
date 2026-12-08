@@ -181,6 +181,7 @@ function inputFilesFor(addonDir) {
       ...['project-folder-picker-light.png', 'project-folder-picker-dark.png'].map((file) =>
         path.resolve(nativeRoot, '../assets/settings/nux', file)),
       path.resolve(nativeRoot, '../src/renderer/features/navigation/services/renderer-omnibox-default-actions.ts'),
+      path.resolve(nativeRoot, '../src/shared/navigation/omnibox/default-actions.ts'),
       path.resolve(nativeRoot, '../src/shared/shortcuts/contracts.ts'),
     ] : []),
     ...(path.basename(addonDir) === 'macos-native-browser-shell'

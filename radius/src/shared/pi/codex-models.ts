@@ -2,8 +2,8 @@ import {
   clampThinkingLevel,
   getModels,
   getSupportedThinkingLevels,
-  type ModelThinkingLevel,
-} from '@earendil-works/pi-ai'
+} from '@earendil-works/pi-ai/models'
+import type { ModelThinkingLevel } from '@earendil-works/pi-ai'
 
 import {
   isPiInferenceProviderId,
@@ -27,8 +27,8 @@ import {
 
 export { PI_AZURE_OPENAI_PROVIDER_ID, PI_OPENAI_API_PROVIDER_ID, PI_OPENAI_CODEX_PROVIDER_ID }
 
-export const PI_CODEX_DEFAULT_MODEL_ID = 'gpt-5.5'
-export const PI_ANTHROPIC_DEFAULT_MODEL_ID = 'claude-opus-4-8'
+import { PI_CODEX_DEFAULT_MODEL_ID, PI_ANTHROPIC_DEFAULT_MODEL_ID } from './model-defaults.ts'
+export { PI_CODEX_DEFAULT_MODEL_ID, PI_ANTHROPIC_DEFAULT_MODEL_ID } from './model-defaults.ts'
 export const PI_PROVIDER_FEATURED_MODEL_IDS: Partial<Record<PiInferenceProviderId, readonly string[]>> = {
   'openai-codex': ['gpt-5.5', 'gpt-5.4'],
   anthropic: ['claude-opus-4-8', 'claude-sonnet-4-6'],

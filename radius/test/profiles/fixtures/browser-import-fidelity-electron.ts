@@ -185,18 +185,18 @@ app.whenReady().then(async () => {
       const state = await window.webContents.executeJavaScript('(() => { const s = window.webContents.getCurrentWindowSnapshot(); return { states: s.states.map(tab => ({ pinned: tab.pinned === true, groupId: tab.groupId })) }; })()')
       assert.equal(state.states.length, expected)
       assert.equal(state.states.filter((tab: { pinned: boolean }) => tab.pinned).length, Math.min(11, expected))
-      const created = window.createBrowserTab({ partition: profile.partition, url: 'data:text/html,New tab', active: true, resultMode: 'details' })
+      const created = window.createBrowserTab({ partition: profile.partition, url: 'data:text/html,New tab', active: true })
       assert.ok(created && created.id > 0)
       assert.equal(window.getBrowserTabs().length, expected + 1)
       nativeNewTabs++
       const keyboardTabs = window.createBrowserTabs({ partition: profile.partition, count: 1,
         url: 'data:text/html,Keyboard new tab', active: true, activeIndex: 0, resultMode: 'webContentsHandleIds' })
-      assert.ok(Array.isArray(keyboardTabs) && keyboardTabs.length === 1 && keyboardTabs[0] > 0)
+      assert.ok(Array.isArray(keyboardTabs) && keyboardTabs.length === 1 && typeof keyboardTabs[0] === 'number' && keyboardTabs[0] > 0)
       assert.equal(window.getBrowserTabs().length, expected + 2)
       nativeNewTabs++
       if (space.id === profiles[0].id) {
         const spacesBefore = registry.list().map(space => space.id)
-        const create = () => window.createBrowserTab({ partition: profile.partition, url: 'data:text/html,Education', active: false, resultMode: 'details' })
+        const create = () => window.createBrowserTab({ partition: profile.partition, url: 'data:text/html,Education', active: false })
         assert.equal(ensureGettingStartedTabGroup(window, create), true)
         assert.equal(ensureGettingStartedTabGroup(window, create), true)
         assert.equal(window.getBrowserTabs().length, expected + 6, 'One group, no duplicates on retry')

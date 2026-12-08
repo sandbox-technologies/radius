@@ -960,6 +960,45 @@ test('Radius Core surface host API bridge refreshes internal-page info for an al
   cleanup()
 })
 
+test('platform host readiness generations survive duplicate polls and retire on cleanup', () => {
+  const { wc, posted } = createFakeRadiusCoreWebContents('radius://terminal')
+  const host = radiusCoreBridgeWebContents(wc)
+  let stateChanged: (state: { ready?: boolean }) => void = () => {}
+  let readyRequested: () => void = () => {}
+  let cleanups = 0
+  host.platformApis = { install: () => () => { cleanups++ } }
+  host.observeState = callback => { stateChanged = callback; return () => { cleanups++ } }
+  host.internalPages!.onMessage = (_channel, callback) => {
+    readyRequested = () => callback({})
+    return () => { cleanups++ }
+  }
+  const cleanup = installRadiusCoreSurfaceHostApiBridge(host)
+  const generations = () => posted.filter(entry => entry.channel === RADIUS_CORE_API_READY_CHANNEL)
+    .map(entry => (entry.payload as { hostGeneration: string }).hostGeneration)
+  const first = generations().at(-1)
+  assert.equal(typeof first, 'string')
+  readyRequested()
+  stateChanged({ ready: true })
+  assert.deepEqual([...new Set(generations())], [first])
+  stateChanged({ ready: false })
+  stateChanged({ ready: false })
+  stateChanged({})
+  assert.deepEqual([...new Set(generations())], [first], 'partial state is not a ready transition')
+  stateChanged({ ready: true })
+  const second = generations().at(-1)
+  assert.notEqual(second, first)
+  readyRequested()
+  assert.deepEqual([...new Set(generations())], [first, second])
+  cleanup()
+  cleanup()
+  const count = posted.length
+  readyRequested()
+  stateChanged({ ready: false })
+  stateChanged({ ready: true })
+  assert.equal(posted.length, count)
+  assert.equal(cleanups, 3)
+})
+
 test('Radius Core surface host API bridge delegates generic lifecycle plumbing to Electron platform APIs', async () => {
   const { wc, getRefreshCount } = createFakeRadiusCoreWebContents(
     buildRadiusCoreExtensionSurfaceUrl('diffs', {

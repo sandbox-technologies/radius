@@ -6,6 +6,7 @@ import type {
   SplitWithTabMenuShowResponse,
 } from '@shared/split-with-tab/contracts'
 import type { TabSearchHoverPreviewEvent } from '@shared/tab-search/contracts'
+import { executeMainWindowSplit, isMainOwnedWindow } from '@renderer/browser-runtime/window-session'
 
 type OpenSplitMenuIntent = Extract<
   NativeBrowserShellIntent,
@@ -77,6 +78,11 @@ export class NativeBrowserShellSplitMenuService {
   }
 
   async openAt(request: NativeBrowserShellSplitMenuOpenRequest): Promise<void> {
+    if (isMainOwnedWindow()) {
+      await executeMainWindowSplit('show', { tabId: request.tabId, cellId: request.cellId,
+        anchorRect: request.anchorRect, coordinateSpace: request.coordinateSpace, placement: request.placement })
+      return
+    }
     if (this.promptId) return
     const promptId = createPromptId()
     const generation = ++this.generation

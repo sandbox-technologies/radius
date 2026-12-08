@@ -24,7 +24,7 @@ import {
   releaseBrowserHarnessControlLease,
   refreshBrowserHarnessControlLease,
 } from './browser-harness-control-lease.ts'
-import { browserHarnessRpcServer } from './browser-harness-rpc-server.ts'
+import { ensureBrowserHarnessRpcStarted } from './browser-harness-runtime'
 import {
   registerBrowserHarnessTurn,
   unregisterBrowserHarnessTurn,
@@ -56,7 +56,7 @@ export async function createAgentHarnessSession(
   if (webContents && !webContents.isDestroyed()) {
     registerBrowserHarnessTurn(controlLease, webContents)
   }
-  const browserHarnessRpc = await browserHarnessRpcServer.ensureStarted()
+  const browserHarnessRpc = await ensureBrowserHarnessRpcStarted()
   const context = normalizeHarnessContext(request.context, controlLease)
 
   return {
@@ -80,7 +80,7 @@ export function releaseAgentHarnessSession(
 export function registerAgentHarnessIpcHandlers(): void {
   ipcMain.handle(AGENT_HARNESS_RECORDING_TRANSPORT_CHANNEL, () => {
     if (!isAgentHarnessIpcEnabled()) throw new Error('Recording transport is disabled.')
-    return browserHarnessRpcServer.ensureStarted()
+    return ensureBrowserHarnessRpcStarted()
   })
   ipcMain.handle(AGENT_HARNESS_RECORDING_GEOMETRY_CHANNEL, (_event, targetId: unknown) => {
     if (!isAgentHarnessIpcEnabled() || typeof targetId !== 'string' || !targetId) return null
@@ -119,7 +119,7 @@ export function registerAgentHarnessIpcHandlers(): void {
         void import('@main/lib/codex/recovery-images.ts')
           .then(({ CodexRecoveryImageStore }) => new CodexRecoveryImageStore().deleteConversation(payload.conversationId))
           .catch(() => {})
-        void import('@main/lib/claude-code/session-manager.ts')
+        void import('@main/lib/claude-code/session-runtime.ts')
           .then(({ stopClaudeCodeSessionForConversation }) =>
             stopClaudeCodeSessionForConversation(payload.conversationId, reason))
           .catch(() => {})

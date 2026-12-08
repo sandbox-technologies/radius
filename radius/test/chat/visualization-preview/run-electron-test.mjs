@@ -18,9 +18,10 @@ for (const [entry, name] of [['electron-runtime.ts', 'runtime.cjs'], ['electron-
     define: { 'import.meta.url': JSON.stringify(pathToFileURL(outfile).href) } })
 }
 console.log(`VISUALIZATION_TEST_OUTPUT=${output}`)
-const electron = require('electron')
+const electron = process.env.RADIUS_ELECTRON_EXEC_PATH || require('electron')
 const env = { ...process.env, VISUALIZATION_TEST_OUTPUT: output }
 delete env.ELECTRON_RUN_AS_NODE
+delete env.ELECTRON_EARLY_REGISTER_SCHEMES
 if (process.argv.includes('--extension')) {
   const { build: buildVite } = await import(pathToFileURL(require.resolve('vite')).href)
   const extensionDir = resolve(output, 'extension')

@@ -33,30 +33,33 @@ static constexpr CGFloat RadiusNuxFolderFooterHeight = 48;
 @property(nonatomic) CGFloat clickProgress;
 @end
 @implementation RadiusNuxFolderPointer
-- (NSView*)hitTest:(NSPoint)point{return nil;}
+- (NSView*)hitTest:(NSPoint)point {
+  return nil;
+}
 - (void)drawRect:(NSRect)dirty {
-  NSPoint tip=NSMakePoint(NSMidX(self.bounds),NSMidY(self.bounds));
-  CGFloat progress=self.clickProgress;
-  if(progress>0&&progress<1){
-    CGFloat radius=5+9*progress;
-    NSBezierPath* ring=[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(tip.x-radius,tip.y-radius,2*radius,2*radius)];
-    [[NSColor.controlAccentColor colorWithAlphaComponent:0.65*(1-progress)]setStroke];
-    ring.lineWidth=2;[ring stroke];
+  NSPoint tip = NSMakePoint(NSMidX(self.bounds), NSMidY(self.bounds));
+  CGFloat progress = self.clickProgress;
+  if (progress > 0 && progress < 1) {
+    CGFloat radius = 5 + 9 * progress;
+    NSBezierPath* ring = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(tip.x - radius, tip.y - radius, 2 * radius, 2 * radius)];
+    [[NSColor.controlAccentColor colorWithAlphaComponent:0.65 * (1 - progress)] setStroke];
+    ring.lineWidth = 2;
+    [ring stroke];
   }
-  NSCursor* arrow=NSCursor.arrowCursor;
-  CGFloat scale=1.25;
-  NSPoint hotspot=arrow.hotSpot;
-  NSSize size=arrow.image.size;
-  NSRect imageRect=NSMakeRect(tip.x-hotspot.x*scale,tip.y-hotspot.y*scale,size.width*scale,size.height*scale);
+  NSCursor* arrow = NSCursor.arrowCursor;
+  CGFloat scale = 1.25;
+  NSPoint hotspot = arrow.hotSpot;
+  NSSize size = arrow.image.size;
+  NSRect imageRect = NSMakeRect(tip.x - hotspot.x * scale, tip.y - hotspot.y * scale, size.width * scale, size.height * scale);
   [arrow.image drawInRect:imageRect fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:nil];
 }
 @end
 
 @interface RadiusNuxFolderChooser : RadiusSettingsNuxDemoSurface
 @property(nonatomic) NSSize laidOutSize;
-@property(nonatomic,strong) RadiusNuxFolderPointer* pointer;
-@property(nonatomic,weak) NSView* selectedRow;
-@property(nonatomic,weak) RadiusNuxFolderControl* openControl;
+@property(nonatomic, strong) RadiusNuxFolderPointer* pointer;
+@property(nonatomic, weak) NSView* selectedRow;
+@property(nonatomic, weak) RadiusNuxFolderControl* openControl;
 - (void)showPointerTravel:(CGFloat)travel clickProgress:(CGFloat)click;
 @end
 @implementation RadiusNuxFolderChooser
@@ -67,7 +70,7 @@ static constexpr CGFloat RadiusNuxFolderFooterHeight = 48;
   self.wantsLayer=YES;self.layer.shadowColor=NSColor.blackColor.CGColor;
   self.layer.shadowOpacity=0.28;self.layer.shadowRadius=20;self.layer.shadowOffset=NSMakeSize(0,-8);
   self.accessibilityElement=YES;self.accessibilityRole=NSAccessibilityImageRole;
-  self.accessibilityLabel=@"Choose project folder. Current folder: Projects. Selected folder: radius. README.md is unavailable. Open confirms the selected folder.";
+  self.accessibilityLabel = @"Choose project folder. Current folder: Projects. Selected folder: radius. README.md is unavailable. Open confirms the selected folder.";
   [self layout];return self;
 }
 - (void)drawRect:(NSRect)dirty {
@@ -118,22 +121,23 @@ static constexpr CGFloat RadiusNuxFolderFooterHeight = 48;
   icon.identifier=@"nux-system-folder-icon";[parent addSubview:icon];
 }
 - (void)showPointerTravel:(CGFloat)travel clickProgress:(CGFloat)click {
-  if(!self.selectedRow||!self.openControl)return;
-  if(!self.pointer){
-    self.pointer=[[RadiusNuxFolderPointer alloc]initWithFrame:NSMakeRect(0,0,38,38)];
-    self.pointer.identifier=@"nux-project-folder-pointer";
-    self.pointer.accessibilityElement=NO;
+  if (!self.selectedRow || !self.openControl) return;
+  if (!self.pointer) {
+    self.pointer = [[RadiusNuxFolderPointer alloc] initWithFrame:NSMakeRect(0, 0, 38, 38)];
+    self.pointer.identifier = @"nux-project-folder-pointer";
+    self.pointer.accessibilityElement = NO;
   }
-  if(self.pointer.superview!=self)[self addSubview:self.pointer positioned:NSWindowAbove relativeTo:nil];
-  CGFloat eased=travel*travel*(3-2*travel);
-  NSRect row=self.selectedRow.frame,button=self.openControl.frame;
-  NSPoint from=NSMakePoint(NSMinX(row)+75,NSMidY(row));
-  NSPoint to=NSMakePoint(NSMidX(button),NSMidY(button));
-  NSPoint tip=NSMakePoint(from.x+(to.x-from.x)*eased,from.y+(to.y-from.y)*eased);
-  self.pointer.frame=NSMakeRect(tip.x-19,tip.y-19,38,38);
-  self.pointer.clickProgress=click;self.pointer.needsDisplay=YES;
-  self.openControl.nativeCell.highlighted=click>0&&click<1;
-  self.openControl.needsDisplay=YES;
+  if (self.pointer.superview != self) [self addSubview:self.pointer positioned:NSWindowAbove relativeTo:nil];
+  CGFloat eased = travel * travel * (3 - 2 * travel);
+  NSRect row = self.selectedRow.frame, button = self.openControl.frame;
+  NSPoint from = NSMakePoint(NSMinX(row) + 75, NSMidY(row));
+  NSPoint to = NSMakePoint(NSMidX(button), NSMidY(button));
+  NSPoint tip = NSMakePoint(from.x + (to.x - from.x) * eased, from.y + (to.y - from.y) * eased);
+  self.pointer.frame = NSMakeRect(tip.x - 19, tip.y - 19, 38, 38);
+  self.pointer.clickProgress = click;
+  self.pointer.needsDisplay = YES;
+  self.openControl.nativeCell.highlighted = click > 0 && click < 1;
+  self.openControl.needsDisplay = YES;
 }
 - (void)setFrameSize:(NSSize)size{[super setFrameSize:size];[self layout];}
 - (void)layout {
@@ -185,7 +189,8 @@ static constexpr CGFloat RadiusNuxFolderFooterHeight = 48;
     CGFloat y=RadiusNuxFolderHeaderBottom+2+i*rowHeight;BOOL file=i==2;
     if(i==0){
       RadiusSettingsNuxDemoSurface* selection=RadiusNuxDemoSurface(self,NSMakeRect(left,y-2,right-left,rowHeight),NSColor.systemBlueColor,4);
-      selection.identifier=@"nux-selected-project-folder";self.selectedRow=selection;
+      selection.identifier = @"nux-selected-project-folder";
+      self.selectedRow = selection;
     }
     if(file)RadiusNuxDemoSymbol(self,@"doc.text",NSMakeRect(left+10,y+1,17,17),NSColor.tertiaryLabelColor);
     else [self folderIconInView:self frame:NSMakeRect(left+10,y+1,17,17)];
@@ -200,6 +205,6 @@ static constexpr CGFloat RadiusNuxFolderFooterHeight = 48;
   }
   [self button:@"New Folder" frame:NSMakeRect(16,h-38,100,controlHeight)];
   [self button:@"Cancel" frame:NSMakeRect(w-176,h-38,76,controlHeight)];
-  self.openControl=[self button:@"Open" frame:NSMakeRect(w-92,h-38,76,controlHeight)];
+  self.openControl = [self button:@"Open" frame:NSMakeRect(w - 92, h - 38, 76, controlHeight)];
 }
 @end

@@ -1,4 +1,4 @@
-import { ipcMain, type IpcMainEvent, type WebContents } from 'electron'
+import type { WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
 
 import type {
@@ -6,9 +6,7 @@ import type {
   RadiusAgentHostBrowserHarnessControlLease,
 } from '@shared/agent-runtime/agent-host-contracts'
 import {
-  AGENT_TABS_COMMAND_CHANNEL,
   AGENT_TABS_ERROR_UNAVAILABLE,
-  agentTabsReplyChannel,
   type AgentTabsCommand,
   type AgentTabsCommandPayload,
   type AgentTabsErrorCode,
@@ -19,8 +17,10 @@ import {
 
 import { getBrowserHarnessTurn } from '../rpc/browser-harness-turn-registry.ts'
 import { isChatSurfaceUrl } from '../session/chat-surface-url.ts'
+import type { AgentTabsOwnershipStore } from '@shared/tabs/agent-tabs-ownership-store'
 
-const AGENT_TABS_TIMEOUT_MS = 20_000
+type OwnershipPolicy = Pick<AgentTabsOwnershipStore, 'deleteOwner' | 'setOwnerControlState'>
+
 const AGENT_TABS_LIFECYCLE_DEBUG_ENABLED =
   process.env.RADIUS_CHAT_DEBUG === '1' ||
   process.env.RADIUS_CHAT_SEND_DEBUG === '1'
@@ -49,20 +49,38 @@ function unresolvedResponse(
 }
 
 /**
- * Transport between the main-process harness and the renderer tab strip.
- * This is a UI service: it opens/claims/releases/lists renderer tabs
- * and reports their identity. It does NOT own target identity — that lives on
- * the conversation's AgentBrowserSession; the session page factory resolves
- * the WebContents from the identities this transport reports.
+ * Lease-checked dispatch from the harness to main-owned native window services.
+ * Controllable target identity still lives on the conversation's
+ * AgentBrowserSession, not on a UI adapter or this command dispatcher.
  */
 export class AgentTabsController {
+  private ownership: OwnershipPolicy | null = null
+  private readonly windows = new Map<WebContents, {
+    handleCommand(command: AgentTabsCommand): Promise<AgentTabsResponse>
+    ownsOwner(ownerId: string): boolean
+    documentAuthorized(): boolean
+  }>()
+
+  registerWindow(host: WebContents, service: {
+    readonly ownership: OwnershipPolicy
+    handleCommand(command: AgentTabsCommand): Promise<AgentTabsResponse>
+    ownsOwner(ownerId: string): boolean
+  }, documentAuthorized: () => boolean): () => void {
+    if (this.windows.has(host)) throw new Error('Agent Tabs window is already registered')
+    if (this.ownership && this.ownership !== service.ownership) throw new Error('Agent Tabs requires one main-owned policy')
+    this.ownership = service.ownership
+    this.windows.set(host, { ...service, handleCommand: command => service.handleCommand(command),
+      ownsOwner: ownerId => service.ownsOwner(ownerId), documentAuthorized })
+    return () => { this.windows.delete(host) }
+  }
   private readonly rendererHostsByOwner = new Map<string, Set<WebContents>>()
   private readonly controlStateByOwner = new Map<string, AgentTabControlState | 'revoked'>()
   private readonly pendingMutationsByOwner = new Map<string, number>()
 
   ownsRenderer(lease: RadiusAgentHostBrowserHarnessControlLease, sender: WebContents): boolean {
     const ownerId = agentTabOwnerId(lease)
-    return Boolean(ownerId && this.liveRendererHosts(ownerId).includes(sender))
+    const window = this.windows.get(sender)
+    return Boolean(ownerId && window?.documentAuthorized() && window.ownsOwner(ownerId))
   }
 
   private ownerMutationId(command: AgentTabsCommand): string | null {
@@ -114,8 +132,11 @@ export class AgentTabsController {
   }
 
   private liveRendererHosts(ownerId: string): WebContents[] {
-    const hosts = this.rendererHostsByOwner.get(ownerId)
-    if (!hosts) return []
+    const hosts = this.rendererHostsByOwner.get(ownerId) ?? new Set<WebContents>()
+    // Ownership follows native transfers even if the original host has closed.
+    for (const [host, service] of this.windows) {
+      if (!host.isDestroyed() && service.ownsOwner(ownerId)) hosts.add(host)
+    }
     for (const host of hosts) {
       if (host.isDestroyed()) hosts.delete(host)
     }
@@ -139,7 +160,7 @@ export class AgentTabsController {
     return { lease, webContents: turn.webContents }
   }
 
-  private async sendRendererCommand(
+  private async sendNativeCommand(
     turn: AgentTabsTurn,
     payload: AgentTabsCommandPayload,
   ): Promise<AgentTabsResponse> {
@@ -151,46 +172,26 @@ export class AgentTabsController {
       ...(turn.lease ? { ownerId: agentTabOwnerId(turn.lease) ?? undefined } : {}),
     }
     const mutationOwnerId = this.ownerMutationId(command)
+    if (mutationOwnerId && turn.lease && getBrowserHarnessTurn(turn.lease)?.webContents !== turn.webContents) {
+      return unresolvedResponse(requestId, 'Agent Tabs control lease was revoked.', AGENT_TABS_ERROR_UNAVAILABLE)
+    }
     this.beginOwnerMutation(mutationOwnerId)
-    const channel = agentTabsReplyChannel(requestId)
-    const timeoutMs = AGENT_TABS_TIMEOUT_MS
-
-    return new Promise<AgentTabsResponse>((resolve) => {
-      let settled = false
-      const finish = (value: AgentTabsResponse): void => {
-        if (settled) return
-        settled = true
-        clearTimeout(timer)
-        ipcMain.removeListener(channel, onReply)
-        if (value.ok && (command.kind === 'open' || command.kind === 'commitClaim')) {
-          this.rememberRendererHost(command.ownerId ?? null, turn.webContents)
+    const service = this.windows.get(turn.webContents)
+    try {
+      if (!service) return unresolvedResponse(requestId, 'Native Agent Tabs window is unavailable.', AGENT_TABS_ERROR_UNAVAILABLE)
+      return await service.handleCommand(command)
+    } catch (error) {
+      return unresolvedResponse(requestId, error instanceof Error ? error.message : String(error))
+    } finally {
+      // A rejected group operation may still leave an owned newly-created tab.
+      // Track actual policy, not only successful responses, for lease cleanup.
+      if (mutationOwnerId) {
+        for (const [host, current] of this.windows) {
+          if (current.ownsOwner(mutationOwnerId)) this.rememberRendererHost(mutationOwnerId, host)
         }
-        this.finishOwnerMutation(mutationOwnerId)
-        resolve(value)
       }
-      const onReply = (event: IpcMainEvent, reply: AgentTabsResponse): void => {
-        if (event.sender.id !== turn.webContents.id) return
-        finish(reply)
-      }
-      const timer = setTimeout(() => {
-        finish({
-          ok: false,
-          requestId,
-          error: `Agent Tabs command timed out after ${timeoutMs}ms.`,
-        })
-      }, timeoutMs)
-      timer.unref?.()
-      ipcMain.on(channel, onReply)
-      try {
-        turn.webContents.send(AGENT_TABS_COMMAND_CHANNEL, command)
-      } catch (error) {
-        finish({
-          ok: false,
-          requestId,
-          error: error instanceof Error ? error.message : String(error),
-        })
-      }
-    })
+      this.finishOwnerMutation(mutationOwnerId)
+    }
   }
 
   async command(
@@ -205,12 +206,12 @@ export class AgentTabsController {
       case 'claim':
         return this.claimWithTurn(turn, payload)
       default:
-        return this.sendRendererCommand(turn, payload)
+        return this.sendNativeCommand(turn, payload)
     }
   }
 
   /**
-   * Claim = renderer resolve (find the tab row) → chat-surface guard → renderer
+   * Claim = native resolve → chat-surface guard → native materialization and
    * commitClaim (borrowed ownership + durable claimed-tab chrome). The caller
    * binds the committed tab to the session.
    */
@@ -218,7 +219,7 @@ export class AgentTabsController {
     turn: AgentTabsTurn,
     payload: Extract<AgentTabsCommandPayload, { kind: 'claim' }>,
   ): Promise<AgentTabsResponse> {
-    const resolveResponse = await this.sendRendererCommand(turn, {
+    const resolveResponse = await this.sendNativeCommand(turn, {
       kind: 'resolve',
       tabId: payload.tabId,
       browserTabId: payload.browserTabId,
@@ -236,7 +237,7 @@ export class AgentTabsController {
       )
     }
 
-    return this.sendRendererCommand(turn, {
+    return this.sendNativeCommand(turn, {
       kind: 'commitClaim',
       tabId: payload.tabId ?? resolveResponse.tab.identity.tabId,
       browserTabId: payload.browserTabId ?? resolveResponse.tab.identity.browserTabId,
@@ -246,7 +247,7 @@ export class AgentTabsController {
   }
 
   /**
-   * Sends a renderer Agent Tabs command to an explicit shell WebContents,
+   * Sends a native Agent Tabs command to the window identified by its host,
    * outside any browser harness turn. Session lifecycle paths (conversation
    * disposal, idle cleanup) use this after the turn's lease is gone.
    */
@@ -258,14 +259,12 @@ export class AgentTabsController {
         AGENT_TABS_ERROR_UNAVAILABLE,
       ))
     }
-    return this.sendRendererCommand({ webContents }, payload)
+    return this.sendNativeCommand({ webContents }, payload)
   }
 
   /**
-   * Raw renderer tab open for the session page factory: the renderer creates
-   * and groups the tab and replies with its snapshot (including the native
-   * browserTabId, which the factory resolves to a WebContents
-   * deterministically). No registry resolution, no snapshot diffing.
+   * Native tab open for the session page factory. The returned browserTabId
+   * resolves directly to the controllable WebContents; no UI round trip.
    */
   openOwnedTab(
     context: RadiusAgentHostBrowserHarnessContext | undefined,
@@ -299,6 +298,7 @@ export class AgentTabsController {
     const ownerId = agentTabOwnerId(context?.controlLease)
     if (!ownerId) return Promise.resolve([])
     this.controlStateByOwner.set(ownerId, state)
+    this.ownership?.setOwnerControlState(ownerId, state)
     const hosts = this.liveRendererHosts(ownerId)
     logAgentTabsLifecycle('set-control-state', {
       requestId: context?.controlLease?.requestId ?? null,
@@ -317,6 +317,9 @@ export class AgentTabsController {
     const ownerId = agentTabOwnerId(context?.controlLease)
     if (!ownerId) return []
     this.controlStateByOwner.set(ownerId, 'revoked')
+    // Includes detached native popup handoffs and tabs transferred after their
+    // original host closed. They need no renderer/window round trip to release.
+    this.ownership?.deleteOwner(ownerId)
     const hosts = this.liveRendererHosts(ownerId)
     logAgentTabsLifecycle('release-owner', {
       requestId: context?.controlLease?.requestId ?? null,
