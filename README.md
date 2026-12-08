@@ -38,13 +38,11 @@ Radius pairs Chromium with a native Swift and AppKit macOS shell, an embedded Gh
 
 ### Desktop App (macOS)
 
-Install with `curl` (no `sudo` required, includes the `radius` CLI):
-
 ```bash
 curl -fsSL https://radiusbrowser.com/install.sh | sh
 ```
 
-Or install with Homebrew:
+Or with Homebrew:
 
 ```bash
 brew install --cask sandbox-technologies/tap/radius
@@ -128,11 +126,9 @@ radius/
 
 ## Telemetry
 
-Builds from source have all telemetry, crash reporting, and update checks **off by default**.
+Official releases collect basic usage metrics and crash reports so we can catch regressions and understand how Radius is used. We don't collect visited URLs, page contents, search queries, files, or credentials. Sharing chat transcripts is opt-in under **Settings → Privacy**.
 
-Official signed releases from [radiusbrowser.com](https://radiusbrowser.com) collect basic usage metrics and crash reports so we can catch regressions and see which features get used. We never collect visited URLs, page contents, search queries, files, or credentials, and sharing chat transcripts to help improve Radius is **off by default** (opt-in under **Settings → Privacy**).
-
-To turn off all telemetry and update checks in any build, set `RADIUS_TELEMETRY_DISABLED=1`.
+Source builds have telemetry and update checks off by default. To disable both in any build, set `RADIUS_TELEMETRY_DISABLED=1`.
 
 ## Contributing
 
