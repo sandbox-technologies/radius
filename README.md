@@ -1,15 +1,14 @@
 <h1 align="center">
-  <a href="https://radiusbrowser.com"><img src="./radius/assets/app-icons/cobalt.png" width="56" height="56" alt="" align="absmiddle" /></a>
+  <a href="https://radiusbrowser.com"><img src="./.github/assets/readme-icon.png" width="56" height="61" alt="" align="absmiddle" /></a>
   Radius Browser
 </h1>
-
-<p align="center">The super app for work.</p>
 
 <p align="center">
   <a href="https://github.com/sandbox-technologies/radius/stargazers"><img src="https://img.shields.io/github/stars/sandbox-technologies/radius?style=flat&logo=github" alt="GitHub stars" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat" alt="MIT License" /></a>
   <a href="https://discord.gg/tJ5JAryCWK"><img src="https://img.shields.io/badge/Discord-5865F2?style=flat&logo=discord&logoColor=white" alt="Discord" /></a>
   <a href="https://x.com/radius_browser"><img src="https://img.shields.io/badge/X-000000?style=flat&logo=x&logoColor=white" alt="X" /></a>
+  <a href="https://www.ycombinator.com"><img src="https://img.shields.io/badge/Backed%20by-Y%20Combinator-F26522?style=flat&logo=ycombinator&logoColor=white" alt="Backed by Y Combinator" /></a>
   <a href="https://radiusbrowser.com/download/latest/darwin/arm64"><img src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%7C%20Intel-0071E3?style=flat&logo=apple&logoColor=white" alt="Download for macOS" /></a>
 </p>
 
@@ -24,14 +23,6 @@
 </p>
 
 Radius pairs Chromium with a native Swift and AppKit macOS shell, an embedded Ghostty terminal, isolated Git worktrees, and built-in support for Claude Code, Codex, Cursor, and Antigravity — so your browser, terminals, diffs, and agents live in one window.
-
-## Highlights
-
-- **Bring your own agents.** Connect the **Claude Code**, **Codex**, **Cursor**, or **Antigravity** accounts and API keys you already use.
-- **Native macOS shell.** Vertical tabs, Spaces, split panes, omnibox, and settings built with Swift and AppKit.
-- **Live browser context.** Put your `localhost` app beside a coding agent so it can inspect the DOM, click through flows, read console and network errors, and verify its own changes.
-- **Git worktrees & diff viewer.** Run parallel agent sessions in isolated Git worktrees and review diffs inline.
-- **Embedded Ghostty terminal.** Open terminal panes alongside any tab or split.
 
 ## Installation
 
