@@ -119,6 +119,12 @@ Official releases collect basic usage metrics and crash reports so we can catch 
 
 Source builds have telemetry and update checks off by default. To disable both in any build, set `RADIUS_TELEMETRY_DISABLED=1`.
 
+## Roadmap
+
+- macOS ✅
+- Windows ⏳
+- Linux ⏳
+
 ## Contributing
 
 Bug fixes and focused improvements are welcome — see [CONTRIBUTING.md](./CONTRIBUTING.md) before opening a pull request.
@@ -130,9 +136,3 @@ Bug fixes and focused improvements are welcome — see [CONTRIBUTING.md](./CONTR
 ## License
 
 Source code is licensed under the [MIT License](./LICENSE). Third-party notices are listed in [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) and [`radius/resources/licenses/`](./radius/resources/licenses/). See [TRADEMARK.md](./TRADEMARK.md) for Radius name and logo usage.
-
-## Roadmap
-
-- macOS ✅
-- Windows ⏳
-- Linux ⏳
