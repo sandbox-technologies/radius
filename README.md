@@ -6,7 +6,7 @@
 
 <h1 align="center">
   <a href="https://radiusbrowser.com"><img src="./.github/assets/readme-icon.png" width="56" height="61" alt="" align="absmiddle" /></a>
-  Radius Browser
+  Radius
 </h1>
 
 <p align="center">
@@ -121,9 +121,11 @@ Source builds have telemetry and update checks off by default. To disable both i
 
 ## Roadmap
 
-- macOS ✅
-- Windows ⏳
-- Linux ⏳
+| Platform | Status |
+| --- | :---: |
+| macOS | ✅ |
+| Windows | ⏳ |
+| Linux | ⏳ |
 
 ## Contributing
 
