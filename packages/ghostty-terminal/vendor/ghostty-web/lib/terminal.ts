@@ -595,7 +595,7 @@ export class Terminal implements ITerminalCore {
       data = data.replace(/\n/g, '\r\n');
     }
 
-    if (this.outputQueue.pendingCharacters) this.outputQueue.enqueue(data, callback);
+    if (this.outputQueue.hasPending) this.outputQueue.enqueue(data, callback);
     else this.writeInternal(data, callback);
   }
 
@@ -728,7 +728,12 @@ export class Terminal implements ITerminalCore {
    */
   resize(cols: number, rows: number): void {
     this.assertOpen();
+    // PTY output and grid changes form one ordered stream. Parsing queued old
+    // output after a resize makes shell cursor-up/erase redraws delete history.
+    this.outputQueue.runAfterOutput(() => this.resizeInternal(cols, rows));
+  }
 
+  private resizeInternal(cols: number, rows: number): void {
     if (cols === this.cols && rows === this.rows) {
       return; // No change
     }

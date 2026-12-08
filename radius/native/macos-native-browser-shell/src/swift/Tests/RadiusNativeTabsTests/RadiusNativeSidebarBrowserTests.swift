@@ -17,7 +17,7 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
         .foregroundColor: dark ? NSColor.white : NSColor.labelColor])
     }
   }
-  private func withController(dark: Bool = false, sidebarWidth: Double = 290,
+  private func withController(dark: Bool = false, sidebarWidth: Double = 290, pagePopup: Bool = false,
     onIntent: @escaping ([String: Any]) -> Void = { _ in },
     _ body: (RadiusNativeBrowserShellController, Canvas, NSWindow, () -> RadiusNativeBrowserGeometry?) throws -> Void) throws {
     let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 1200, height: 760),
@@ -31,12 +31,12 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     let state = RadiusNativeBrowserShellState(revision: 1, nativeLayoutRevision: 3,
-      shellId: "sidebar-browser-test", dark: dark, activeTabId: 11, sidebarWidth: sidebarWidth,
+      shellId: "sidebar-browser-test", dark: dark, pagePopup: pagePopup, activeTabId: 11, sidebarWidth: sidebarWidth,
       singlePaneLayout: .init(enabled: true, targetWebContentsId: 11, bookmarksVisible: true,
         extensionToolbarVisible: true, extensionActions: [.init(extensionId: "owned-extension", title: "Test Extension")],
          bookmarkActionVisible: true, siteMenuVisible: true),
       addressBarPresentation: .init(tabId: 11, url: "https://example.test/"),
-      nativeSplitControlEnabled: true,
+      nativeSplitControlEnabled: !pagePopup,
       tabs: [.init(tabId: 11, title: "Example", url: "https://example.test/", active: true),
         .init(tabId: 12, title: "Documentation", url: "https://docs.example.test/")],
       splitLayout: .init(slots: [.init(id: "one", root: .leaf(id: "cell", tabId: 11))], activeSlotId: "one"))
@@ -48,6 +48,47 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
     canvas.layoutSubtreeIfNeeded()
     try body(controller, canvas, window, { geometry })
     XCTAssertFalse(window.isVisible, "Fixture never paints on the user's desktop")
+  }
+
+  func testCompactPopupKeepsNativeOriginAndContentWithoutSidebar() throws {
+    for dark in [false, true] {
+      try withController(dark: dark, pagePopup: true) { controller, canvas, _, readGeometry in
+        let geometry = try XCTUnwrap(readGeometry())
+        XCTAssertEqual(geometry.browserCardFrame?.x, 0)
+        XCTAssertEqual(geometry.browserCardFrame?.y, 0)
+        XCTAssertEqual(geometry.browserCardFrame?.width, canvas.bounds.width)
+        XCTAssertEqual(geometry.browserCardFrame?.height, canvas.bounds.height)
+        XCTAssertEqual(geometry.viewportRect?.x, 0)
+        XCTAssertEqual(geometry.viewportRect?.y, 34)
+        XCTAssertEqual(geometry.viewportRect?.width, canvas.bounds.width)
+        let address = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == "radius.toolbar.address" })
+        XCTAssertFalse(address.isHiddenOrHasHiddenAncestor)
+        for id in ["navigate-back", "navigate-forward", "reload", "bookmark", "split"] {
+          XCTAssertFalse(descendants(canvas).contains {
+            $0.accessibilityIdentifier() == "radius.toolbar.\(id)" && !$0.isHiddenOrHasHiddenAncestor
+          }, "Popup must not expose browser-only \(id)")
+        }
+        let site = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == "radius.toolbar.site-settings" })
+        XCTAssertFalse(site.isHiddenOrHasHiddenAncestor)
+        XCTAssertEqual(site.layer?.opacity ?? 1, 1)
+        XCTAssertEqual(site.convert(site.bounds, to: canvas).minX, 7, accuracy: 0.01)
+        let siteOwner = try XCTUnwrap(site.superview as? RadiusNativeSiteControlView)
+        var presses = 0
+        siteOwner.onOpenMenu = { anchor in
+          presses += 1
+          XCTAssertTrue(anchor === site)
+        }
+        siteOwner.debugPerformOpenMenu()
+        XCTAssertEqual(presses, 1, "The leading icon must retain native button dispatch")
+        let glass = try XCTUnwrap(descendants(canvas).first { $0.identifier?.rawValue == "radius.toolbar.url-glass" })
+        XCTAssertEqual(glass.layer?.opacity, 0, "Popup origin is flat, not a browser glass pill")
+        XCTAssertEqual(controller.state.addressBarPresentation.url, "https://example.test/")
+        XCTAssertTrue(controller.state.pagePopup)
+        XCTAssertFalse(controller.state.nativeSplitControlEnabled)
+        XCTAssertFalse(descendants(canvas).contains { $0 is RadiusNativePaneBackingView })
+        try image(canvas, name: dark ? "compact-popup-dark" : "compact-popup")
+      }
+    }
   }
 
   func testSinglePageHasNoHeaderAndSidebarAddressIsInteractive() throws {
@@ -275,7 +316,8 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
         XCTAssertEqual(before.editorFrame.width, 720)
         XCTAssertEqual(before.editorFrame.x, 240)
         XCTAssertEqual(before.editorFrame.y, 224)
-        XCTAssertEqual(before.editorFrame.height, 312)
+        // Five 38pt rows plus the explicit 24pt Pages heading and palette chrome.
+        XCTAssertEqual(before.editorFrame.height, 324)
         try image(canvas, name: dark ? "centered-dark" : "centered-light")
         XCTAssertTrue(controller.replaceOmniboxTextForTest(promptId: "centered", value: "typed value"))
         canvas.frame.size.width = 1000
@@ -410,47 +452,43 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
     }
   }
 
-  func testSidebarFooterSearchReplacesPlusAndKeepsItsNativeIntentAndHitTarget() throws {
+  func testRetiredFooterSearchKeepsItsNativeShortcutWithoutCreatingTabs() throws {
     var intents: [[String: Any]] = []
     try withController(onIntent: { intents.append($0) }) { controller, canvas, _, _ in
       let searches = descendants(canvas).filter { $0.accessibilityIdentifier() == "radius.native-shell.tab-search" }
-      XCTAssertEqual(searches.count, 1)
+      XCTAssertEqual(searches.count, 0, "Search Tabs lives in the omnibox, not a duplicated footer button")
       XCTAssertFalse(descendants(canvas).contains { $0.accessibilityIdentifier() == "radius.sidebar.new-tab" })
-      let footer = try XCTUnwrap(searches.first as? RadiusNativeHeaderButton)
-      XCTAssertEqual(footer.kind, .tabSearch)
-      XCTAssertEqual(footer.toolTip, "Search tabs")
-      XCTAssertEqual(footer.accessibilityLabel(), "Search tabs")
-      XCTAssertFalse(footer.isHiddenOrHasHiddenAncestor)
-      let before = footer.frame
-      XCTAssertEqual(before, CGRect(x: 244, y: 720, width: 42, height: 32))
-      let root = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == "radius.native-shell.root" })
-      XCTAssertTrue(root.hitTest(footer.convert(CGPoint(x: footer.bounds.midX, y: footer.bounds.midY), to: canvas)) === footer)
-      footer.performClick(nil)
+      let before = controller.debugSidebarAddressFrame
+      XCTAssertTrue(controller.openTabSearchFromShortcut(allowCollapsedSidebarReveal: false))
+      XCTAssertEqual(intents.count, 1)
       let json = try XCTUnwrap(intents.last)
       XCTAssertEqual(json["action"] as? String, "open-tab-search")
       let anchor = try XCTUnwrap(json["anchorRect"] as? [String: Any])
-      XCTAssertEqual(anchor["x"] as? CGFloat, before.minX)
-      XCTAssertEqual(anchor["y"] as? CGFloat, before.minY)
-      XCTAssertEqual(footer.frame, before)
+      XCTAssertEqual(anchor["x"] as? CGFloat, 0)
+      XCTAssertEqual(anchor["y"] as? CGFloat, 0)
+      XCTAssertEqual(controller.debugSidebarAddressFrame, before)
       XCTAssertEqual(controller.state.tabs.count, 2, "View dispatch does not invent a tab")
-      let downloads = try XCTUnwrap(descendants(canvas).first { $0 is RadiusNativeDownloadsControlView })
-      XCTAssertEqual(downloads.frame.minX, 4, "Downloads occupies the left-hand slot after removal of the profile icon")
       XCTAssertTrue(descendants(canvas).contains { $0.accessibilityIdentifier() == "radius.native-shell.new-tab" },
         "Keep the New Tab action in the tab list")
-      try image(canvas, name: "footer-search-right")
     }
   }
 
-  func testFooterSearchStaysRightAlignedAcrossSidebarWidthsAndEmptyWindows() throws {
+  func testFooterSpaceCreationStaysRightAlignedAcrossSidebarWidthsAndEmptyWindows() throws {
     for dark in [false, true] {
       for width in [220.0, 290, 360] {
         try withController(dark: dark, sidebarWidth: width) { controller, canvas, _, _ in
           controller.update(state: .init(revision: 2, shellId: "sidebar-browser-test", dark: dark,
             sidebarWidth: width, tabs: []), animated: false)
-          let footer = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == "radius.native-shell.tab-search" } as? NSButton)
+          let footer = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == "radius.native-shell.add-space" } as? NSButton)
+          XCTAssertTrue(footer.isHiddenOrHasHiddenAncestor, "No creation affordance without an eligible profile")
+          controller.update(state: .init(revision: 3, shellId: "sidebar-browser-test",
+            spaceCreation: .init(profileId: "test", profiles: [.init(id: "test", name: "Test")]),
+            dark: dark, sidebarWidth: width, tabs: []), animated: false)
           let address = controller.debugSidebarAddressFrame
           XCTAssertEqual(address.maxX, width - 2)
-          XCTAssertEqual(footer.frame.maxX, address.maxX - 2)
+          XCTAssertEqual(footer.frame.maxX, address.maxX)
+          XCTAssertEqual(footer.frame.size, CGSize(width: 24, height: 24))
+          XCTAssertEqual(footer.accessibilityLabel(), "Create a Space")
           XCTAssertTrue(footer.isEnabled)
           XCTAssertFalse(footer.isHiddenOrHasHiddenAncestor)
         }
@@ -460,6 +498,7 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
 
   func testCollapsedSidebarHidesRootCopyControlAndReopensAtTheSameAddressBounds() throws {
     try withController { controller, canvas, _, _ in
+      controller.debugSetReducedMotion(true)
       let copy = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == "radius.sidebar.copy-link" })
       let initial = controller.debugSidebarAddressFrame
       XCTAssertTrue(controller.requestSidebarToggleFromShortcut())

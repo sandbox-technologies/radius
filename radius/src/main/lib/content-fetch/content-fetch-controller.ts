@@ -35,6 +35,7 @@ import { GENERIC_SELECTORS, genericExtract } from './extractors/generic-extracto
 import { getTabContextFlag } from './feature-flags.ts'
 import { getURLRateLimiters } from './url-rate-limiters.ts'
 import { emitFetch, emitTelemetry } from './telemetry.ts'
+import { runContentFetch } from './content-fetch-admission.ts'
 
 export type ExtractorName =
   | 'generic'
@@ -306,6 +307,13 @@ async function reuseStoredRead(
  * reuse a stored read of an unchanged page, else route by URL and read.
  */
 export async function fetchTabAttachment(
+  descriptor: BrowserTabAttachmentDescriptor,
+  options: ContentFetchOptions,
+): Promise<FetchTabAttachmentResult> {
+  return runContentFetch(() => fetchTabAttachmentReady(descriptor, options))
+}
+
+async function fetchTabAttachmentReady(
   descriptor: BrowserTabAttachmentDescriptor,
   options: ContentFetchOptions,
 ): Promise<FetchTabAttachmentResult> {

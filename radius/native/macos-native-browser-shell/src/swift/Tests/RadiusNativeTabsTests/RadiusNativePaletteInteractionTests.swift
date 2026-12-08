@@ -60,9 +60,10 @@ final class RadiusNativePaletteInteractionTests: XCTestCase {
       for input in ["keyboard", "mouse", "accessibility"] {
         try fixture { editor, window, _ in
           var responses: [RadiusNativeOmniboxResponse] = []
+          var inputs: [RadiusNativeOmniboxInputEvent] = []
           XCTAssertTrue(editor.show(request: .init(promptId: "project", targetTabId: 1,
             anchorRect: .init(x: 140, y: 80, width: 720, height: 456), initialValue: "",
-            suggestions: rows, defaultActions: rows), onInput: { _ in }, onResolve: { responses.append($0) }))
+            suggestions: rows, defaultActions: rows), onInput: { inputs.append($0) }, onResolve: { responses.append($0) }))
           editor.debugReplaceText("query")
           editor.debugReplaceText("")
           XCTAssertEqual(editor.debugDiagnostics().suggestionCount, 3)
@@ -72,8 +73,17 @@ final class RadiusNativePaletteInteractionTests: XCTestCase {
           })
           XCTAssertFalse(background.isHidden)
           if input == "keyboard" {
+            let priorInputs = inputs.count
             editor.debugMoveSelection(by: index)
-            XCTAssertEqual(editor.debugTextValue, "")
+            XCTAssertEqual(editor.debugTextValue, index == 0 ? "" : action.1)
+            XCTAssertEqual(inputs.count - priorInputs, index == 0 ? 0 : 1)
+            XCTAssertTrue(inputs.dropFirst(priorInputs).allSatisfy { $0.value.isEmpty },
+              "An action-label preview must never become the filtering query")
+            XCTAssertEqual(editor.debugSuggestionCount, rows.count)
+            if index > 0 {
+              XCTAssertEqual(editor.debugDiagnostics().selectedRange,
+                .init(location: 0, length: action.1.utf16.count))
+            }
             XCTAssertTrue(editor.debugPerformCommand(#selector(NSResponder.insertNewline(_:))))
           } else if input == "accessibility" {
             XCTAssertTrue(row.accessibilityPerformPress())
@@ -162,14 +172,21 @@ final class RadiusNativePaletteInteractionTests: XCTestCase {
   func testContactKeyboardSelectionRestoresAfterTypingAndSubmitsExactlyOnce() {
     fixture { editor, _, _ in
       var responses: [RadiusNativeOmniboxResponse] = []
-      XCTAssertTrue(editor.show(request: contactRequest(), onInput: { _ in }, onResolve: { responses.append($0) }))
+      var inputs: [RadiusNativeOmniboxInputEvent] = []
+      XCTAssertTrue(editor.show(request: contactRequest(), onInput: { inputs.append($0) }, onResolve: { responses.append($0) }))
       editor.debugReplaceText("search")
       editor.debugReplaceText("")
       XCTAssertEqual(editor.debugDiagnostics().suggestionCount, 3)
+      let priorInputs = inputs.count
       XCTAssertTrue(editor.debugPerformCommand(#selector(NSResponder.moveDown(_:))))
       XCTAssertTrue(editor.debugPerformCommand(#selector(NSResponder.moveDown(_:))))
       XCTAssertEqual(editor.debugSelectedIndex, 2)
-      XCTAssertEqual(editor.debugTextValue, "", "Selecting an action must not turn its label into a search")
+      XCTAssertEqual(editor.debugTextValue, "Contact the team")
+      XCTAssertEqual(editor.debugDiagnostics().selectedRange, .init(location: 0, length: "Contact the team".utf16.count))
+      XCTAssertEqual(editor.debugSuggestionCount, 3)
+      XCTAssertEqual(inputs.count - priorInputs, 2)
+      XCTAssertTrue(inputs.dropFirst(priorInputs).allSatisfy { $0.value.isEmpty },
+        "Previewing an action must not turn its label into a search")
       XCTAssertTrue(editor.debugTextFieldIsFirstResponder)
       XCTAssertTrue(editor.debugPerformCommand(#selector(NSResponder.insertNewline(_:))))
       editor.debugSubmit()

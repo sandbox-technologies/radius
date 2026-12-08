@@ -525,7 +525,6 @@ test('buildProviderConnectionStatus keeps Pi provider auth and Codex harness set
       [CODEX_BRIDGE_PROVIDER_ID]: { connected: true },
     } as never),
     {
-      [CURSOR_AGENT_PROVIDER_ID]: true,
       pi: false,
       [CODEX_BRIDGE_PROVIDER_ID]: true,
     },
@@ -537,11 +536,21 @@ test('buildProviderConnectionStatus keeps Pi provider auth and Codex harness set
       [CODEX_BRIDGE_PROVIDER_ID]: { connected: false },
     } as never),
     {
-      [CURSOR_AGENT_PROVIDER_ID]: true,
       pi: true,
       [CODEX_BRIDGE_PROVIDER_ID]: false,
     },
   )
+})
+
+test('provider connection snapshots preserve dynamic providers without inventing readiness', () => {
+  assert.deepEqual(buildProviderConnectionStatus({
+    [CURSOR_AGENT_PROVIDER_ID]: { connected: false },
+    'custom-harness': { connected: true },
+  } as never), {
+    [CURSOR_AGENT_PROVIDER_ID]: false,
+    'custom-harness': true,
+  })
+  assert.deepEqual(buildProviderConnectionStatus({} as never), {})
 })
 
 test('getPropagatedProviderErrorMessage preserves known Pi provider failures', () => {

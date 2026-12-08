@@ -14,12 +14,25 @@ final class RadiusNativeSpaceCreationWindowDragTests: XCTestCase {
 
   private func descendants(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + descendants($0) } }
 
-  private func withDraft(height: CGFloat = 780,
+  private func withDraft(height: CGFloat = 780, sidebarWidth: Double = 320, collapsed: Bool = false,
+    presented: Bool = false,
     _ body: (RadiusNativeBrowserShellController, DragWindow, NSView,
       RadiusNativeSpaceCreationView, RadiusNativeSpaceCreationCanvasView, () -> [[String: Any]]) throws -> Void
   ) throws {
     _ = NSApplication.shared
-    let window = DragWindow(contentRect: .init(x: 0, y: 0, width: 1000, height: height),
+    let foreground = NSWorkspace.shared.frontmostApplication?.processIdentifier
+    var origin = CGPoint.zero
+    var screen: NSScreen?
+    if presented {
+      guard let displayID = ProcessInfo.processInfo.environment["CODEX_VIRTUAL_DISPLAY_ID"].flatMap(UInt32.init) else {
+        throw XCTSkip("Native scroll tracking requires a presented window on an owned virtual display")
+      }
+      screen = try XCTUnwrap(NSScreen.screens.first {
+        ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == displayID
+      })
+      origin = .init(x: screen!.frame.minX + 40, y: screen!.frame.minY + 40)
+    }
+    let window = DragWindow(contentRect: .init(origin: origin, size: .init(width: 1000, height: height)),
       styleMask: [.borderless], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     let content = try XCTUnwrap(window.contentView)
@@ -29,7 +42,7 @@ final class RadiusNativeSpaceCreationWindowDragTests: XCTestCase {
     let state = RadiusNativeBrowserShellState(shellId: suite,
       spaces: [.init(id: "work", name: "Work", color: "#7DAFEF", active: true)],
       spaceCreation: .init(profileId: "work", profiles: [.init(id: "work", name: "Default")]),
-      activeTabId: 11, sidebarWidth: 320,
+      sidebarCollapsed: collapsed, activeTabId: 11, sidebarWidth: sidebarWidth,
       singlePaneLayout: .init(enabled: true, targetWebContentsId: 11),
       tabs: [.init(tabId: 11, title: "Retained page", url: "https://page.test", active: true)])
     var intents: [[String: Any]] = []
@@ -37,6 +50,7 @@ final class RadiusNativeSpaceCreationWindowDragTests: XCTestCase {
       intentHandler: { intents.append($0) }, sidebarPreferenceStore: .init(defaults: defaults))
     controller.debugSetReducedMotion(true)
     XCTAssertTrue(controller.attach())
+    if collapsed { XCTAssertTrue(controller.revealCollapsedSidebarOverlay()) }
     let plus = try XCTUnwrap(descendants(content).first { $0 is RadiusNativeAddSpaceButton } as? NSButton)
     plus.sendAction(try XCTUnwrap(plus.action), to: plus.target)
     content.layoutSubtreeIfNeeded()
@@ -47,8 +61,14 @@ final class RadiusNativeSpaceCreationWindowDragTests: XCTestCase {
       window.reportsVisible = false
       controller.detach(); window.close(); defaults.removePersistentDomain(forName: suite)
     }
+    if let screen {
+      _ = try XCTUnwrap(screen.frame.contains(window.frame) ? screen : nil, "Window must fit entirely on its leased display")
+      window.orderFront(nil)
+      content.displayIfNeeded()
+    }
     try body(controller, window, content, form, canvas, { intents })
-    XCTAssertFalse(window.actuallyVisible, "Never show a window or move the user's pointer")
+    XCTAssertEqual(window.actuallyVisible, presented, "Only opt-in tests may present on the leased display")
+    XCTAssertEqual(NSWorkspace.shared.frontmostApplication?.processIdentifier, foreground)
   }
 
   private func event(in view: NSView, at point: CGPoint? = nil,
@@ -120,6 +140,45 @@ final class RadiusNativeSpaceCreationWindowDragTests: XCTestCase {
     }
   }
 
+  func testCreationScrollbarAndSidebarResizeHaveDisjointInputTargets() throws {
+    for width in [180.0, 220, 320, 360] {
+      for collapsed in [false, true] {
+        for style in [NSScroller.Style.overlay, .legacy] {
+          try withDraft(height: 420, sidebarWidth: width, collapsed: collapsed) { _, window, content, form, canvas, _ in
+            let scroll = form.bodyScroll
+            scroll.scrollerStyle = style
+            scroll.autohidesScrollers = false
+            content.layoutSubtreeIfNeeded()
+            scroll.tile()
+            scroll.contentView.scroll(to: .init(x: 0, y: 30))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            scroll.flashScrollers()
+            let scroller = try XCTUnwrap(scroll.verticalScroller)
+            XCTAssertFalse(scroller.isHidden)
+            let knob = scroller.rect(for: .knob)
+            XCTAssertGreaterThan(knob.width, 0)
+            XCTAssertGreaterThan(knob.height, 0)
+            let handle = try XCTUnwrap(descendants(content).compactMap { $0 as? RadiusNativeSidebarResizeHandle }.first)
+            let knobInContent = scroller.convert(knob, to: content)
+            let handleInContent = handle.convert(handle.bounds, to: content)
+            if !collapsed { XCTAssertLessThanOrEqual(knobInContent.maxX, handleInContent.minX) }
+            for x in [knob.minX + 0.5, knob.midX, knob.maxX - 0.5] {
+              let down = try event(in: scroller, at: .init(x: x, y: knob.midY))
+              let receiver = try XCTUnwrap(hit(content, down))
+              XCTAssertTrue(receiver === scroller || receiver.isDescendant(of: scroller),
+                "Scrollbar owns its knob at width \(width), collapsed \(collapsed), style \(style)")
+              form.mouseDown(with: down); canvas.mouseDown(with: down)
+              XCTAssertTrue(window.dragEvents.isEmpty)
+            }
+            if !collapsed {
+              XCTAssertTrue(hit(content, try event(in: handle)) === handle, "Sidebar resizing remains available")
+            }
+          }
+        }
+      }
+    }
+  }
+
   func testDraftDragHonorsWindowPolicyOverlaysAndTeardown() throws {
     try withDraft { controller, window, content, form, canvas, _ in
       let down = try event(in: canvas)
@@ -146,19 +205,22 @@ final class RadiusNativeSpaceCreationWindowDragTests: XCTestCase {
   }
 
   func testWheelOnDraggableBodyStillScrollsTheShortForm() throws {
-    try withDraft(height: 420) { _, window, content, form, _, _ in
+    try withDraft(height: 420, presented: true) { _, window, content, form, _, _ in
       let document = try XCTUnwrap(form.bodyScroll.documentView)
       let visible = document.bounds.intersection(document.visibleRect)
       let down = try event(in: document, at: .init(x: visible.minX + 8, y: visible.midY))
       let receiver = try XCTUnwrap(hit(content, down))
       XCTAssertTrue(receiver === document, "Blank body input stays in the native scroll responder chain")
       let before = form.bodyScroll.contentView.bounds.origin.y
-      let cg = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
-        wheel1: -80, wheel2: 0, wheel3: 0))
-      cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(NSEvent.Phase.began.rawValue))
-      let wheel = try XCTUnwrap(NSEvent(cgEvent: cg))
-      receiver.scrollWheel(with: wheel)
-      RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+      for phase in [NSEvent.Phase.began, .changed, .ended] {
+        receiver.scrollWheel(with: try sidebarTrackpadEvent(x: 0, y: phase == .ended ? 0 : -40,
+          phase: phase, window: window))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+      }
+      let deadline = Date().addingTimeInterval(1)
+      while form.bodyScroll.contentView.bounds.origin.y <= before && Date() < deadline {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.005))
+      }
       XCTAssertGreaterThan(form.bodyScroll.contentView.bounds.origin.y, before)
       XCTAssertTrue(window.dragEvents.isEmpty, "Scrolling never starts a window drag")
     }

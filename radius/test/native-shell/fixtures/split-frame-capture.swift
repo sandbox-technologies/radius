@@ -9,6 +9,8 @@ final class Frames: NSObject, SCStreamOutput, @unchecked Sendable {
   struct Frame {
     let time: Double
     let received: Double
+    let receivedEpochMilliseconds: Double
+    let contentPixels: Int
     let width: Int
     let height: Int
     let pixels: Data
@@ -17,6 +19,11 @@ final class Frames: NSObject, SCStreamOutput, @unchecked Sendable {
   var frames: [Frame] = []
   var callbacks: [[String: Any]] = []
   let directory: URL
+  // Static visibility proofs need a complete frame, not 30 damaged frames.
+  // Keep the animation harness's original pre-roll unless explicitly selected.
+  let preRollFrames = ProcessInfo.processInfo.environment["RADIUS_CAPTURE_STATIC_FRAME"] == "1" ? 1 : 30
+  let untilContent = ProcessInfo.processInfo.environment["RADIUS_CAPTURE_UNTIL_GREEN"] == "1"
+  var progressSent = false
   init(directory: URL) { self.directory = directory }
   func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer,
     of type: SCStreamOutputType) {
@@ -41,12 +48,25 @@ final class Frames: NSObject, SCStreamOutput, @unchecked Sendable {
         memcpy(bytes.baseAddress!.advanced(by: y * width * 4), base.advanced(by: y * stride), width * 4)
       }
     }
+    // Optional deterministic startup fixture: count its known green page, not
+    // arbitrary changes in browser chrome. Animation capture does no scan.
+    var contentPixels = 0
+    if untilContent {
+      pixels.withUnsafeBytes { raw in
+        let bytes = raw.bindMemory(to: UInt8.self)
+        for i in Swift.stride(from: 0, to: bytes.count, by: 4) {
+          if bytes[i+1] > 130 && bytes[i] < 150 && bytes[i+2] < 80 { contentPixels += 1 }
+        }
+      }
+    }
     lock.lock()
     frames.append(.init(time: CMTimeGetSeconds(sample.presentationTimeStamp),
-      received: ProcessInfo.processInfo.systemUptime, width: width, height: height, pixels: pixels))
+      received: ProcessInfo.processInfo.systemUptime, receivedEpochMilliseconds: Date().timeIntervalSince1970 * 1000,
+      contentPixels: contentPixels, width: width, height: height, pixels: pixels))
     // One pre-roll signal only: keep disk IO out of the measured interval.
-    if frames.count == 30 {
-      try? Data("30".utf8).write(to: directory.appendingPathComponent("progress"))
+    if !progressSent && frames.count >= preRollFrames && (!untilContent || contentPixels >= 5000) {
+      progressSent = true
+      try? Data(String(preRollFrames).utf8).write(to: directory.appendingPathComponent("progress"))
     }
     lock.unlock()
   }
@@ -63,6 +83,8 @@ final class Frames: NSObject, SCStreamOutput, @unchecked Sendable {
       try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])!
         .write(to: directory.appendingPathComponent(name))
       manifest.append(["image": name, "time": frame.time, "received": frame.received,
+        "receivedEpochMilliseconds": frame.receivedEpochMilliseconds,
+        "contentPixels": frame.contentPixels,
         "width": frame.width, "height": frame.height])
     }
     try JSONSerialization.data(withJSONObject: manifest).write(to: directory.appendingPathComponent("frames.json"))
@@ -83,13 +105,27 @@ final class Frames: NSObject, SCStreamOutput, @unchecked Sendable {
     if arguments.count == 5 && requestedWindow == nil { fatalError("Invalid owned window ID") }
     let directory = URL(fileURLWithPath: arguments[3])
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+    var content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+    // AppKit can expose a newly opened panel before WindowServer publishes it
+    // to ScreenCaptureKit. Wait only for the exact owned target; all geometry
+    // and refresh checks below remain mandatory, with no alternate-window fallback.
+    if let requestedWindow {
+      let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+      while !content.windows.contains(where: {
+        $0.owningApplication?.processID == pid && $0.windowID == requestedWindow
+      }) && ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(25))
+        content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+      }
+    }
     let bounds = CGDisplayBounds(displayID)
     guard let window = content.windows.first(where: {
       $0.owningApplication?.processID == pid && $0.frame.width >= (requestedWindow == nil ? 700 : 100) && bounds.contains($0.frame)
         && (requestedWindow == nil || $0.windowID == requestedWindow)
     }), let mode = CGDisplayCopyDisplayMode(displayID), mode.refreshRate >= 99 else {
-      fatalError("Owned fixture window must be wholly on the leased 100 Hz display")
+      let owned = content.windows.filter { $0.owningApplication?.processID == pid }
+        .map { "\($0.windowID):\($0.frame)" }.joined(separator: ",")
+      fatalError("Owned fixture window must be wholly on the leased 100 Hz display; requested=\(String(describing: requestedWindow)) bounds=\(bounds) refresh=\(CGDisplayCopyDisplayMode(displayID)?.refreshRate ?? 0) owned=[\(owned)]")
     }
     let configuration = SCStreamConfiguration()
     // A half-DIP raster is sufficient for whole-pane transparency, while
@@ -112,6 +148,7 @@ final class Frames: NSObject, SCStreamOutput, @unchecked Sendable {
     }
     let filter = SCContentFilter(display: display, including: [window])
     configuration.includeChildWindows = window.frame.width >= 700
+      || ProcessInfo.processInfo.environment["RADIUS_CAPTURE_INCLUDE_CHILD_WINDOWS"] == "1"
     configuration.sourceRect = window.frame.offsetBy(dx: -bounds.minX, dy: -bounds.minY)
     let frames = Frames(directory: directory)
     let stream = SCStream(filter: filter, configuration: configuration, delegate: nil)

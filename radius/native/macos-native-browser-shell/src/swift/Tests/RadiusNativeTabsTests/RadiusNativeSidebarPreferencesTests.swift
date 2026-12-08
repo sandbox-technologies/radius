@@ -21,6 +21,24 @@ final class RadiusNativeSidebarPreferencesTests: XCTestCase {
     super.tearDown()
   }
 
+  func testConfiguredSuiteIsIsolatedAndRetainedAcrossStoreLifetimes() throws {
+    let isolated = "\(suiteName!).isolated"
+    let isolatedDefaults = try XCTUnwrap(UserDefaults(suiteName: isolated))
+    defer { isolatedDefaults.removePersistentDomain(forName: isolated) }
+    let environment = ["RADIUS_NATIVE_SIDEBAR_PREFERENCE_SUITE": isolated]
+    let stored = RadiusNativeSidebarPresentationState(sidebarCollapsed: true, sidebarWidth: 312)
+    RadiusNativeSidebarPreferenceStore.configured(environment: environment, fallback: defaults).save(stored)
+    XCTAssertEqual(
+      RadiusNativeSidebarPreferenceStore.configured(environment: environment, fallback: defaults)
+        .load(seed: .init(sidebarWidth: 220), minimumWidth: 180, maximumWidth: 360), stored)
+    let unchanged = RadiusNativeSidebarPreferenceStore.configured(environment: [:], fallback: defaults)
+      .load(seed: .init(sidebarWidth: 220), minimumWidth: 180, maximumWidth: 360)
+    XCTAssertFalse(unchanged.sidebarCollapsed)
+    XCTAssertEqual(unchanged.sidebarWidth, 220)
+    XCTAssertEqual(defaults.integer(forKey: "radius.native-sidebar.presentation.version"), 2)
+    XCTAssertEqual(defaults.double(forKey: "radius.native-sidebar.presentation.width"), 220)
+  }
+
   func testFirstLoadMigratesLegacyRendererPresentationSeeds() {
     let store = RadiusNativeSidebarPreferenceStore(defaults: defaults)
     let seed = RadiusNativeSidebarPresentationState(

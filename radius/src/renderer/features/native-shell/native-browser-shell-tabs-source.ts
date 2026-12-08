@@ -73,7 +73,7 @@ export interface NativeBrowserShellTabsSourceSnapshot {
     groupId: string,
     tabIndex?: number,
     options?: { pinned?: boolean },
-  ) => void
+  ) => void | Promise<void | boolean>
   addTabToGroupRight: (
     groupId: string,
     url?: string,
@@ -118,9 +118,9 @@ export interface NativeBrowserShellTabsSourceSnapshot {
     options?: { causeLabel?: string; expectedRevision?: number; nextActiveTabId?: number },
   ) => Promise<BrowserShellElectronWebContentsCloseTabsResult | null>
   closeOtherTabs: (tabId: number) => Promise<void>
-  closeTabsOutsideGroup: (groupTabIds: readonly number[]) => Promise<void>
+  closeTabsOutsideGroup: (groupId: string) => Promise<void>
   closeTabsToRight: (tabId: number) => Promise<void>
-  closeTabsToRightOfGroup: (groupTabIds: readonly number[]) => Promise<void>
+  closeTabsToRightOfGroup: (groupId: string) => Promise<void>
   restoreLastRecentlyClosedEntry: () => Promise<boolean>
   restoreRecentlyClosedEntry: (
     target?: { id: string; type?: 'tab' | 'tabGroup' | 'window' },
@@ -173,8 +173,8 @@ export interface NativeBrowserShellTabsSourceSnapshot {
     pinnedGroupIndex?: number
     projectId?: string
     workspaceKind?: TabGroup['workspaceKind']
-  }) => string | null
-  setTabTitleOverride: (tabId: number, title: string | null | undefined) => boolean
+  }) => string | null | Promise<string | null>
+  setTabTitleOverride: (tabId: number, title: string | null | undefined) => boolean | Promise<boolean>
   toggleTabGroupCollapsed: (groupId: string) => void
   setTabGroupPinned: (groupId: string, pinned: boolean) => void
   ungroupTab: (tabId: number) => void
@@ -182,9 +182,9 @@ export interface NativeBrowserShellTabsSourceSnapshot {
   setTabPinned: (
     tabId: number,
     pinned: boolean,
-    options?: { index?: number | null; order?: readonly number[]; preserveOrder?: boolean },
-  ) => void
-  setTabMuted: (tabId: number, muted: boolean) => boolean
+    options?: import('@shared/tabs/tab-pin-command').TabPinOptions,
+  ) => void | Promise<boolean>
+  setTabMuted: (tabId: number, muted: boolean) => boolean | Promise<boolean>
   stopTabMediaCapture: (options?: { tabId?: number | null }) => boolean
   deleteTabGroup: (groupId: string) => void
   getWebContentsById: (tabId: number | null | undefined) => WebContentsHandle | null
@@ -559,9 +559,8 @@ export class NativeBrowserShellTabsSource {
       this.commandBinding?.openAdvancedSettings(options)
     },
     addTab: (url, active) => this.commandBinding?.addTab(url, active) ?? Promise.resolve(null),
-    addTabToGroup: (tabId, groupId, tabIndex, options) => {
-      this.commandBinding?.addTabToGroup(tabId, groupId, tabIndex, options)
-    },
+    addTabToGroup: (tabId, groupId, tabIndex, options) =>
+      this.commandBinding?.addTabToGroup(tabId, groupId, tabIndex, options),
     addTabToGroupRight: (groupId, url, options) => (
       this.commandBinding?.addTabToGroupRight(groupId, url, options) ?? Promise.resolve(null)
     ),
@@ -668,7 +667,7 @@ export class NativeBrowserShellTabsSource {
       this.commandBinding?.ungroupTabGroup(groupId)
     },
     setTabPinned: (tabId, pinned, options) => {
-      this.commandBinding?.setTabPinned(tabId, pinned, options)
+      return this.commandBinding?.setTabPinned(tabId, pinned, options)
     },
     setTabMuted: (tabId, muted) => (
       this.commandBinding?.setTabMuted(tabId, muted) ?? false

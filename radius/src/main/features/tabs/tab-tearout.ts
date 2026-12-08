@@ -415,7 +415,20 @@ export function cleanupTabTearOutState(windowId: number): void {
 /** Read by Space preparation so construction, refresh, and native attach
  * all respect the same pending handoff barrier. */
 export function hasPendingTabTearOut(windowId: number): boolean {
-  return pendingAdoptions.has(windowId)
+  const pending = pendingAdoptions.get(windowId)
+  return Boolean(pending && !pending.nativeCommit)
+}
+
+export interface MainTabTearOutPreviewPort {
+  begin(request: BeginTearOutPreviewRequest): Promise<BeginTearOutPreviewResponse>
+  update(request: UpdateTearOutPreviewRequest): void
+  cancel(request: CancelTearOutPreviewRequest): Promise<void> | void
+  commit(request: CommitTearOutPreviewRequest): Promise<void>
+}
+let mainPreviewPort: ((window: BrowserWindow) => MainTabTearOutPreviewPort) | null = null
+export function getMainTabTearOutPreviewPort(window: BrowserWindow): MainTabTearOutPreviewPort {
+  if (!mainPreviewPort) throw Error('The main tear-out preview service has not started')
+  return mainPreviewPort(window)
 }
 
 export function registerTabTearOutHandlers(
@@ -430,6 +443,7 @@ export function registerTabTearOutHandlers(
   getWindowsForProfile: (profileId: string) => BrowserWindow[],
   onWindowAdopted: (window: BrowserWindow) => void = () => {},
   prepareSpaceTarget?: (source: BrowserWindow, spaceId: string) => Promise<BrowserWindow>,
+  transferNative?: (source: BrowserWindow, target: BrowserWindow, pending: PendingTearOutAdoption) => Promise<NonNullable<PendingTearOutAdoption['nativeCommit']>>,
 ): void {
   onRampartPreviewPolicyChanged(() => {
     if (!rampartPreviewPolicy().enabled) return
@@ -785,13 +799,7 @@ export function registerTabTearOutHandlers(
   )
 
 
-  ipcMain.handle(
-    TEAROUT_PREVIEW_BEGIN_CHANNEL,
-    async (event, request: BeginTearOutPreviewRequest): Promise<BeginTearOutPreviewResponse> => {
-      const sourceWindow = BrowserWindow.fromWebContents(event.sender)
-      if (!sourceWindow) {
-        throw new Error('Could not resolve source BrowserWindow for tear-out preview')
-      }
+  async function beginPreview(sourceWindow: BrowserWindow, request: BeginTearOutPreviewRequest): Promise<BeginTearOutPreviewResponse> {
 
       const nativeSource = request.nativeDragOperationId
         ? nativeBrowserShellTearOutSource(sourceWindow.id, request.nativeDragOperationId, request.tab.tabId, 'capture')
@@ -964,8 +972,12 @@ export function registerTabTearOutHandlers(
         previewSessionId,
         ...(nativeSource?.tabIds ? { sourceTabIds: nativeSource.tabIds } : {}),
       }
-    },
-  )
+  }
+  ipcMain.handle(TEAROUT_PREVIEW_BEGIN_CHANNEL, (event, request: BeginTearOutPreviewRequest) => {
+    const source = BrowserWindow.fromWebContents(event.sender)
+    if (!source) throw Error('Could not resolve source BrowserWindow for tear-out preview')
+    return beginPreview(source, request)
+  })
 
   function updatePreview(request: UpdateTearOutPreviewRequest) {
     const session = tearOutPreviewSessions.get(request.previewSessionId)
@@ -1185,7 +1197,7 @@ export function registerTabTearOutHandlers(
     },
   )
 
-  ipcMain.handle(TEAROUT_PREVIEW_CANCEL_CHANNEL, (_event, request: CancelTearOutPreviewRequest) => {
+  function cancelPreview(request: CancelTearOutPreviewRequest): Promise<void> | void {
     const session = tearOutPreviewSessions.get(request.previewSessionId)
     // Release transferred ownership to the destination. A late pointer-cancel
     // cannot roll that transfer back by closing the destination window.
@@ -1201,6 +1213,11 @@ export function registerTabTearOutHandlers(
       undefined,
       cancelMode === 'discard' ? 'discard' : 'cancel',
     )
+  }
+  ipcMain.handle(TEAROUT_PREVIEW_CANCEL_CHANNEL, (event, request: CancelTearOutPreviewRequest) => {
+    const session = tearOutPreviewSessions.get(request.previewSessionId)
+    if (session && BrowserWindow.fromWebContents(event.sender)?.id !== session.sourceWindowId) throw Error('Invalid tear-out preview owner')
+    return cancelPreview(request)
   })
 
   ipcMain.handle(
@@ -1210,14 +1227,43 @@ export function registerTabTearOutHandlers(
     (): null => null,
   )
 
-  ipcMain.handle(TEAROUT_PREVIEW_COMMIT_CHANNEL, async (event, request: CommitTearOutPreviewRequest) => {
+  async function commitNativeAdoption(session: TearOutPreviewSession, target: BrowserWindow): Promise<void> {
+    const pending = pendingAdoptions.get(target.id)
+    const source = BrowserWindow.fromId(session.sourceWindowId)
+    if (!transferNative || !pending || !source || source.isDestroyed()) throw Error('The native transfer owner is unavailable')
+    // No renderer ACK or document readiness controls native ownership. Preserve
+    // the small application handoff for an adapter that may attach much later.
+    session.adoptionClaimed = true
+    let committed = false
+    try {
+      const nativeCommit = await transferNative(source, target, pending)
+      committed = true
+      const applicationHandoff = { ...pending, nativeCommit }
+      cleanupPreviewSession(pending.previewSessionId, undefined, 'commit')
+      if (!target.isDestroyed()) {
+        pendingAdoptions.set(target.id, applicationHandoff)
+        if (!target.isVisible()) target.showInactive()
+        onWindowAdopted(target)
+        target.webContents.send(TEAROUT_PENDING_AVAILABLE_EVENT, { previewSessionId: pending.previewSessionId })
+      }
+      if (session.closeSourceWindow && !source.isDestroyed() && source.getBrowserTabs().length === 0) source.close()
+    } catch (error) {
+      // A presentation failure cannot return already-transferred tabs or close
+      // their destination. Only a verified unconsumed native transfer cancels.
+      if (!committed && sourceOwnsPendingTransfer(session, pending)) {
+        cleanupPreviewSession(pending.previewSessionId, undefined, 'cancel')
+      }
+      throw error
+    }
+  }
+
+  async function commitPreview(sourceWindow: BrowserWindow, request: CommitTearOutPreviewRequest): Promise<void> {
     const session = tearOutPreviewSessions.get(request.previewSessionId)
     if (!session) {
       throw new Error(`No tear-out preview session found for commit: ${request.previewSessionId}`)
     }
 
-    const sourceWindow = BrowserWindow.fromWebContents(event.sender)
-    if (!sourceWindow || sourceWindow.id !== session.sourceWindowId) throw new Error('Invalid tab transfer source.')
+    if (sourceWindow.id !== session.sourceWindowId) throw new Error('Invalid tab transfer source.')
     const sourceTabIds = session.sourceTabIds
     if (sourceTabIds) {
       const ids = (request.tabs ?? [request.tab]).map(tab => tab.tabId)
@@ -1290,10 +1336,10 @@ export function registerTabTearOutHandlers(
           // publish one slot); adoption addresses tab-strip indexes.
           insertionIndex: crossWindowHover.tabInsertionIndex,
         })
-        watchAdoptionTarget(request.previewSessionId, session, adoptingWindow)
-        adoptingWindow.webContents.send(TEAROUT_PENDING_AVAILABLE_EVENT, {
-          previewSessionId: request.previewSessionId,
-        })
+        if (!transferNative) {
+          watchAdoptionTarget(request.previewSessionId, session, adoptingWindow)
+          adoptingWindow.webContents.send(TEAROUT_PENDING_AVAILABLE_EVENT, { previewSessionId: request.previewSessionId })
+        }
         const commitPayload: TearOutTargetCommitEvent = {
           group: request.group ?? session.group,
           previewSessionId: request.previewSessionId,
@@ -1304,6 +1350,7 @@ export function registerTabTearOutHandlers(
           ...commitPayload,
         })
 
+        if (transferNative) await commitNativeAdoption(session, adoptingWindow)
         return promise
       }
       // The hovered window vanished before release; create a new destination.
@@ -1313,6 +1360,7 @@ export function registerTabTearOutHandlers(
     try {
       const targetWindow = createWindow({
         bounds: session.targetWindowBounds,
+        browserTabSessionWindow: { version: 3, tabs: [], groups: [], activeTabId: null },
         profileId: session.sourceProfileId ?? undefined,
         show: false,
         // Bootstrap must see the adoption before it considers restoring the
@@ -1329,18 +1377,22 @@ export function registerTabTearOutHandlers(
             tabs: request.tabs,
             transferToken: request.transferToken,
           })
-          watchAdoptionTarget(request.previewSessionId, session, targetWindow)
+          if (!transferNative) watchAdoptionTarget(request.previewSessionId, session, targetWindow)
         },
       })
-      targetWindow.webContents.send(TEAROUT_PENDING_AVAILABLE_EVENT, {
-        previewSessionId: request.previewSessionId,
-      })
+      if (transferNative) await commitNativeAdoption(session, targetWindow)
+      else targetWindow.webContents.send(TEAROUT_PENDING_AVAILABLE_EVENT, { previewSessionId: request.previewSessionId })
       return promise
     } catch (error) {
       cleanupPreviewSession(request.previewSessionId, undefined, 'cancel')
       // The source keeps its handles and releases its close latch on rejection.
       throw error
     }
+  }
+  ipcMain.handle(TEAROUT_PREVIEW_COMMIT_CHANNEL, async (event, request: CommitTearOutPreviewRequest) => {
+    const source = BrowserWindow.fromWebContents(event.sender)
+    if (!source) throw Error('Invalid tab transfer source')
+    return commitPreview(source, request)
   })
 
   ipcMain.handle(TEAROUT_TARGET_FAILED_CHANNEL, (event, request: TargetTearOutAdoptedRequest) => {
@@ -1432,4 +1484,20 @@ export function registerTabTearOutHandlers(
       ? pendingAdoptions.has(window.id)
       : false
   })
+  mainPreviewPort = window => {
+    const owns = (id: string) => {
+      if (window.isDestroyed()) throw Error('The tear-out source window closed')
+      const session = tearOutPreviewSessions.get(id)
+      if (session && session.sourceWindowId !== window.id) throw Error('Invalid tear-out preview owner')
+    }
+    return {
+      begin: request => {
+        if (window.isDestroyed()) throw Error('The tear-out source window closed')
+        return beginPreview(window, request)
+      },
+      update: request => { owns(request.previewSessionId); updatePreview(request) },
+      cancel: request => { owns(request.previewSessionId); return cancelPreview(request) },
+      commit: request => { owns(request.previewSessionId); return commitPreview(window, request) },
+    }
+  }
 }

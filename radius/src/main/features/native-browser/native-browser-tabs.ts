@@ -11,7 +11,6 @@ import {
 } from 'electron'
 
 import {
-  NATIVE_BROWSER_RECENTLY_CLOSED_GET_CHANNEL,
   NATIVE_BROWSER_SAVED_GROUPS_GET_CHANNEL,
   NATIVE_BROWSER_SAVED_GROUPS_OPEN_CHANNEL,
   NATIVE_BROWSER_SAVED_GROUPS_REMOVE_CHANNEL,
@@ -23,7 +22,6 @@ import {
   NATIVE_BROWSER_SESSION_GET_WINDOW_CHANNEL,
   NATIVE_BROWSER_SESSION_GET_WINDOWS_CHANNEL,
   NATIVE_BROWSER_SESSION_SET_WINDOW_CHANNEL,
-  NATIVE_BROWSER_TABS_CHANGED_EVENT,
   NATIVE_BROWSER_TABS_CLOSE_CHANNEL,
   NATIVE_BROWSER_TABS_DUPLICATE_CHANNEL,
   NATIVE_BROWSER_TABS_GET_SNAPSHOT_CHANNEL,
@@ -397,39 +395,13 @@ function getProfileSessionForWindow(window: BrowserWindow): Session {
   return profile?.partition ? session.fromPartition(profile.partition) : window.webContents.session
 }
 
-function emitSnapshot(window: BrowserWindow): void {
-  if (window.isDestroyed()) return
-  window.webContents.send(NATIVE_BROWSER_TABS_CHANGED_EVENT, getSnapshot(window as NativeBrowserWindow))
-}
-
 function registerWindowListeners(window: BrowserWindow): void {
   if (registeredWindows.has(window)) return
   registeredWindows.add(window)
-  const eventNames = [
-    'browser-tab-activated',
-    'browser-tab-attention-changed',
-    'browser-tab-audible-changed',
-    'browser-tab-closed',
-    'browser-tab-crashed',
-    'browser-tab-created',
-    'browser-tab-discarded-changed',
-    'browser-tab-frozen-changed',
-    'browser-tab-group-changed',
-    'browser-tab-loading-changed',
-    'browser-tab-moved',
-    'browser-tab-muted-changed',
-    'browser-tab-navigated',
-    'browser-tab-updated',
-    'browser-tabs-changed',
-  ] as const
-  type NativeBrowserTabEventName = (typeof eventNames)[number]
-  type NativeBrowserWindowEventSource = BrowserWindow & {
-    on: (eventName: NativeBrowserTabEventName, listener: () => void) => BrowserWindow
-  }
-  const eventSource: NativeBrowserWindowEventSource = window
-  for (const eventName of eventNames) {
-    eventSource.on(eventName, () => emitSnapshot(window))
-  }
+  // nativeBrowser.onTabsChanged subscribes to the native current-window
+  // observer in preload. The main-owned session has its own revisioned feed.
+  // Neither consumes the old unsolicited IPC snapshot; rebuilding it for
+  // every loading/title/activation event serialized all tabs for no listener.
   window.once('closed', () => {
     windowGroupKeyMap.delete(window.id)
   })
@@ -578,9 +550,6 @@ export function registerNativeBrowserTabsHandlers(): void {
   })
   ipcMain.handle(NATIVE_BROWSER_SESSION_SET_WINDOW_CHANNEL, (event, request: NativeBrowserSetSessionWindowRequest) => {
     return getProfileSessionForWindow(getWindow(event)).setBrowserTabSessionWindow?.(request.window as BrowserTabSessionWindow) ?? null
-  })
-  ipcMain.handle(NATIVE_BROWSER_RECENTLY_CLOSED_GET_CHANNEL, (event) => {
-    return getProfileSessionForWindow(getWindow(event)).getBrowserRecentlyClosedEntries?.() ?? null
   })
   ipcMain.handle(NATIVE_BROWSER_SAVED_GROUPS_GET_CHANNEL, (event) => {
     return getProfileSessionForWindow(getWindow(event)).getBrowserSavedTabGroups?.() ?? []

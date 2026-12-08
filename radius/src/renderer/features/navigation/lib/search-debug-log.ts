@@ -17,13 +17,4 @@ export function logOmniboxKeywordDebug(
   // Never log raw omnibox keyword input or suggestion rows.
 }
 
-export function describeSearchError(error: unknown): Record<string, unknown> {
-  if (error instanceof Error) {
-    return {
-      name: error.name,
-      message: error.message,
-      stack: error.stack,
-    }
-  }
-  return { message: String(error) }
-}
+export { describeSearchError } from '@shared/navigation/omnibox/diagnostics'

@@ -17,6 +17,7 @@ test('native profile sessions survive veto, accepted quit and a fresh-process re
   const require = createRequire(import.meta.url)
   const esbuild = createRequire(require.resolve('vite/package.json'))('esbuild')
   await esbuild.build({ entryPoints: [join(import.meta.dirname, 'fixtures/profile-spaces-restart-electron.mjs')],
+    tsconfig: join(import.meta.dirname, '../../tsconfig.node.json'),
     outfile: join(dir, 'main.cjs'), bundle: true, platform: 'node', format: 'cjs', external: ['electron'] })
   for (const phase of ['write', 'restore']) {
     const env = { ...process.env, RADIUS_RESTART_TEST_DIR: dir, RADIUS_RESTART_TEST_PHASE: phase }

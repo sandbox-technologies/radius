@@ -114,6 +114,8 @@ final class RadiusNativeSplitResizeHandleView: RadiusNativeInteractiveView {
   private var geometry: RadiusNativeSplitDividerGeometry?
   private var trackingAreaRef: NSTrackingArea?
   private var hovered = false
+  private weak var borrowedResponder: NSResponder?
+  private weak var responderWindow: NSWindow?
   private var activeSession: (
     id: String,
     sequence: Int,
@@ -189,7 +191,16 @@ final class RadiusNativeSplitResizeHandleView: RadiusNativeInteractiveView {
 
   override func mouseDown(with event: NSEvent) {
     guard let geometry, geometry.flexSpaceLength > 0 else { return }
-    window?.makeFirstResponder(self)
+    cancelActiveDrag()
+    // Only a key window can route Escape here. Background presentation must
+    // not blur a guest merely to borrow a keyboard responder it cannot use.
+    if let window, window.isKeyWindow {
+      if window.firstResponder !== self {
+        borrowedResponder = window.firstResponder
+        responderWindow = window
+      }
+      window.makeFirstResponder(self)
+    }
     let session = (
       id: UUID().uuidString,
       sequence: 0,
@@ -246,6 +257,9 @@ final class RadiusNativeSplitResizeHandleView: RadiusNativeInteractiveView {
     guard var session = activeSession else { return }
     session.sequence += 1
     let changed = session.latestSizes != session.startSizes
+    activeSession = nil
+    restoreBorrowedResponder()
+    updatePresentation()
     onEvent?(
       RadiusNativeSplitResizeEvent(
         sessionId: session.id,
@@ -256,12 +270,15 @@ final class RadiusNativeSplitResizeHandleView: RadiusNativeInteractiveView {
         sizes: session.latestSizes
       )
     )
-    activeSession = nil
-    updatePresentation()
   }
 
   override func cancelOperation(_ sender: Any?) {
     cancelActiveDrag()
+  }
+
+  override func viewWillMove(toWindow newWindow: NSWindow?) {
+    if window !== newWindow { cancelActiveDrag() }
+    super.viewWillMove(toWindow: newWindow)
   }
 
   func update(geometry: RadiusNativeSplitDividerGeometry, dark: Bool) {
@@ -282,6 +299,9 @@ final class RadiusNativeSplitResizeHandleView: RadiusNativeInteractiveView {
   func cancelActiveDrag(notify: Bool = true) {
     guard var session = activeSession else { return }
     session.sequence += 1
+    activeSession = nil
+    restoreBorrowedResponder()
+    updatePresentation()
     if notify {
       onEvent?(
         RadiusNativeSplitResizeEvent(
@@ -294,8 +314,21 @@ final class RadiusNativeSplitResizeHandleView: RadiusNativeInteractiveView {
         )
       )
     }
-    activeSession = nil
-    updatePresentation()
+  }
+
+  private func restoreBorrowedResponder() {
+    defer {
+      borrowedResponder = nil
+      responderWindow = nil
+    }
+    // The divider borrows keyboard focus for Escape during a pointer gesture.
+    // Never override a newer focus choice, retain a guest view, or transfer a
+    // responder that was removed or moved into another native window.
+    guard let window = responderWindow, window.firstResponder === self,
+      let previous = borrowedResponder as? NSView, previous.window === window,
+      !previous.isHiddenOrHasHiddenAncestor
+    else { return }
+    window.makeFirstResponder(previous)
   }
 
   private func updatePresentation() {

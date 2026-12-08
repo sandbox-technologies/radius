@@ -385,7 +385,7 @@ struct RadiusNativeSpacesTests {
     }
   }
 
-  @Test func plusKeepsTrailingSlotWhileUpdateOverridesDownloads() {
+  @Test func footerKeepsIndependentUpdateDownloadAndAddSpaceSlots() {
     for width: CGFloat in [180, 220, 260, 320, 600] {
       for update in [false, true] {
         for downloads in [false, true] {
@@ -395,14 +395,17 @@ struct RadiusNativeSpacesTests {
           #expect(footer.spaces.midX == width / 2)
           #expect(footer.spaces.width >= RadiusNativeSpacesLayout.targetWidth)
           let controls = [footer.addSpace, footer.spaces]
-            + (update ? [footer.update] : []) + (downloads && !update ? [footer.downloads] : [])
+            + (update ? [footer.update] : []) + (downloads ? [footer.downloads] : [])
           for (index, frame) in controls.enumerated() {
             #expect(CGRect(x: 0, y: 0, width: width, height: 700).contains(frame))
             for other in controls.dropFirst(index + 1) { #expect(!frame.intersects(other)) }
           }
           if update { #expect(footer.update.minX == 8) }
-          if downloads && !update { #expect(footer.downloads.minX == 8) }
-          if update { #expect(footer.downloads.width == 0) }
+          if downloads {
+            #expect(footer.downloads.width == RadiusNativeSpacesLayout.utilityWidth)
+            #expect(footer.addSpace.minX - footer.downloads.maxX == RadiusNativeSpacesLayout.utilityGap)
+            #expect(footer.downloads.midY == footer.addSpace.midY)
+          } else { #expect(footer.downloads.width == 0) }
         }
       }
     }

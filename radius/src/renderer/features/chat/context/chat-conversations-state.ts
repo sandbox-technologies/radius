@@ -4,21 +4,12 @@ import type {
   BrowserShellChatConversationTitleReplacePolicy,
   BrowserShellRuntimeSelection,
 } from '@shared/chat/contracts'
-import type { BrowserShellWorkspaceKind } from '@shared/worktrees/contracts'
+import type { ProjectRecord } from '@shared/workspaces/project-record'
+export type { ProjectRecord } from '@shared/workspaces/project-record'
 import {
   migrateChatProjectsState,
 } from '../lib/chat-project-domain.ts'
 
-export type ProjectRecord = {
-  id: string
-  rootPath: string
-  label: string
-  kind?: BrowserShellWorkspaceKind
-  workspaceId?: string
-  sourceProjectPath?: string
-  createdAt: number
-  lastUsedAt: number
-}
 
 export type ConversationWorkspace =
   | { kind: 'project'; cwdPath: string; projectId: string }

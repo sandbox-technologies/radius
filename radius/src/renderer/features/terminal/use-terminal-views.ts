@@ -24,6 +24,7 @@ import {
   buildTerminalViewRetainKey,
   flushRetainedTerminalInput,
   getRetainedTerminalView,
+  isRetainedTerminalSession,
   openRetainedTerminalView,
   type RetainedTerminalView,
 } from './terminal-view-retention'
@@ -111,6 +112,8 @@ export function useTerminalViews({
 
   const retainKeyFor = React.useCallback((instanceId: string) =>
     buildTerminalViewRetainKey(sessionKeyFor(instanceId), retentionScope), [retentionScope, sessionKeyFor])
+  const retainKeyForRef = React.useRef(retainKeyFor)
+  retainKeyForRef.current = retainKeyFor
 
   /** The view this hook last attached for the instance (keys may have moved on since). */
   const attachedViewFor = React.useCallback((instanceId: string): RetainedTerminalView | null => {
@@ -124,7 +127,7 @@ export function useTerminalViews({
     view.terminal.focus()
     if (view.snapshot && view.lastSize) {
       void window.browserShell.terminal.resize({ terminalId: view.snapshot.id, ownerId: view.ownerId, claimControl: true, ...view.lastSize }).then(result => {
-        if (result.success && result.snapshot) applyRetainedViewSnapshot(view, result.snapshot)
+        if (!result.success) console.warn('[terminal] focus resize failed', result.error)
       }).catch((err) => {
         console.warn('[terminal] focus resize failed', err)
       })
@@ -146,8 +149,8 @@ export function useTerminalViews({
     if (!terminalId) return
 
     focusTerminalInstance(instanceId)
-    void window.browserShell.terminal.write({ terminalId, data: '\u0003' }).then((response) => {
-      if (!response.success) view.terminal.writeln(`\r\n${response.error}`)
+    void window.browserShell.terminal.write({ terminalId, ownerId: view.ownerId, data: '\u0003' }).then((response) => {
+      if (!response.success && isRetainedTerminalSession(view, terminalId)) view.terminal.writeln(`\r\n${response.error}`)
     }).catch((err) => {
       console.warn('[terminal] interrupt write failed', err)
     })
@@ -157,9 +160,18 @@ export function useTerminalViews({
     request: Omit<BrowserShellTerminalRunProjectScriptRequest, 'terminalId'>,
     instanceId = activeInstanceIdRef.current,
   ): Promise<void> => {
+    // A wait for shell startup belongs to this view, not whichever conversation
+    // later happens to reuse the same terminal instance id in this hook.
+    const requestedKey = retainKeyForRef.current(instanceId)
+    let requestedView = attachedViewFor(instanceId)
     startTerminalRef.current(instanceId)
     for (let attempt = 0; attempt < 50; attempt += 1) {
       const view = attachedViewFor(instanceId)
+      if (retainKeyForRef.current(instanceId) !== requestedKey || (requestedView && view !== requestedView)) {
+        throw new Error('Terminal changed or closed before the project script could run.')
+      }
+      // The first view may still be waiting for the engine to initialize.
+      requestedView ??= view
       const terminalId = view?.snapshot?.id
       if (terminalId && view.snapshot?.state === 'running') {
         const response = await window.browserShell.terminal.runProjectScript({
@@ -167,10 +179,13 @@ export function useTerminalViews({
           terminalId,
         })
         if (!response.success) {
-          view.terminal.writeln(`\r\n${response.error}`)
+          if (attachedViewFor(instanceId) === view && isRetainedTerminalSession(view, terminalId)) {
+            view.terminal.writeln(`\r\n${response.error}`)
+          }
           throw new Error(response.error)
         }
-        if (response.snapshot) applyRetainedViewSnapshot(view, response.snapshot)
+        // State events are ordered with PTY output. The RPC reply may arrive
+        // after a newer resize/exit event and must not roll that state back.
         return
       }
       await new Promise((resolve) => window.setTimeout(resolve, 100))
@@ -207,8 +222,9 @@ export function useTerminalViews({
       && (claimControl || !previous || previous.cols !== size.cols || previous.rows !== size.rows)
     ) {
       void window.browserShell.terminal.resize({ terminalId, ownerId: view.ownerId, claimControl, ...size }).then((response) => {
-        if (!response.success) view.terminal.writeln(`\r\n${response.error}`)
-        else if (response.snapshot) applyRetainedViewSnapshot(view, response.snapshot)
+        if (!response.success && isRetainedTerminalSession(view, terminalId)) view.terminal.writeln(`\r\n${response.error}`)
+        // Only the ordered state subscription changes the grid. A resize reply
+        // can still describe the old grid while the PTY coalesces newer input.
       }).catch((err) => {
         console.warn('[terminal] resize failed', err)
       })
@@ -304,7 +320,8 @@ export function useTerminalViews({
           currentView.terminal.enqueueOutput(payload.data)
         })
         currentView.offState = window.browserShell.terminal.onState(response.snapshot.id, (next) => {
-          onSnapshotChangeRef.current?.(next, instanceId)
+          // Retained, detached views keep their state but no longer own this
+          // hook's current surface callback. apply uses only the mounted one.
           applyRetainedViewSnapshot(currentView, next)
         })
         flushRetainedTerminalInput(currentView)
@@ -313,8 +330,7 @@ export function useTerminalViews({
         void window.browserShell.terminal.resize({
           terminalId: response.snapshot.id,
           ownerId: view.ownerId,
-          cols: size.cols,
-          rows: size.rows,
+          ...(currentView.lastSize ?? size),
         }).catch((err) => {
           console.warn('[terminal] initial resize failed', err)
         })

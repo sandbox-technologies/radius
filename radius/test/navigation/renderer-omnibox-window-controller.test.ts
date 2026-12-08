@@ -327,7 +327,7 @@ test('Cmd+Shift+A dispatch opens the child without a sidebar mount, and Cmd+L re
   }, 'declarative')
   try {
     assert.equal(getShortcut('tabs.search')?.accelerator, 'CommandOrControl+Shift+A')
-    assert.equal(getShortcut('tabs.search')?.target, 'renderer', 'menu and keyboard bypass the native popover route')
+    assert.equal(getShortcut('tabs.search')?.target, 'main', 'main owns keyboard/menu dispatch; this adapter remains for unmanaged windows')
     rendererBrowserShortcutRegistry.get('tabs.search')!()
     assert.ok(opening, 'the actual registered command reaches the window picker')
     await opening

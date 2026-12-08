@@ -178,7 +178,12 @@ final class RadiusNativeSidebarHeaderWindowDragTests: XCTestCase {
       sidebar.mouseDown(with: try event(in: navigation, at: gap, flags: [.control]))
       window.reportsVisible = false; sidebar.mouseDown(with: down); window.reportsVisible = true
       window.isMovable = false; sidebar.mouseDown(with: down); window.isMovable = true
-      sidebar.alphaValue = 0; sidebar.mouseDown(with: down); sidebar.alphaValue = 1
+      // The controller owns sidebar alpha and restores it on presentation
+      // callbacks. Hide an ancestor without invoking that reconciliation.
+      canvas.alphaValue = 0
+      XCTAssertEqual(canvas.alphaValue, 0)
+      sidebar.mouseDown(with: down)
+      canvas.alphaValue = 1
       XCTAssertTrue(window.dragEvents.isEmpty)
       let receiver = hit(canvas, event: down)
       XCTAssertTrue(receiver?.acceptsFirstMouse(for: down) == true)

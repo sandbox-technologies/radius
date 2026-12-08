@@ -420,8 +420,8 @@ export async function removeRecentWorkspace(
   // still goes through the worktree deletion coordinator, which repeats these
   // stops and also owns agents and Git watchers.
   try {
-    const { browserShellTerminalService } = await import('@main/lib/terminal/terminal-service')
-    await browserShellTerminalService.stopProject(workspacePath)
+    const { terminalWorkspaceActivityOwner } = await import('@main/lib/terminal/lazy-terminal-ipc')
+    await terminalWorkspaceActivityOwner.stopProject(workspacePath)
   } catch {
     // Tests and non-Electron utilities can exercise this service without the terminal runtime.
   }

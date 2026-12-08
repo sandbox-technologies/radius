@@ -39,7 +39,7 @@ app.whenReady().then(async () => {
       await waitFor(() => window.getBrowserTabs().length === 1, 'anchor')
       await window.webContents.executeJavaScript(`(() => {
         ${helpers}
-        const {focusTerminalContentView,focusNativeContentView,activeGuestFocusCellId,findSlotContainingCell,findLeaf,
+        const {isMainOwnedWindow,focusTerminalContentView,focusNativeContentView,activeGuestFocusCellId,findSlotContainingCell,findLeaf,
           requestBrowserFocus,getBrowserFocusIntent,isCurrentBrowserFocusIntent,resolveActiveGuestFocusMode,
           shouldFocusActiveGuest,splitInputFocusRequest,subscribeBrowserFocusIntent,publishBrowserFocusIntent,
           fanOutInternalPageMessage,RendererTabSplitService,RendererTabMetadataSyncService,TabWorkspaceModel,performOmnibarDefaultAction,

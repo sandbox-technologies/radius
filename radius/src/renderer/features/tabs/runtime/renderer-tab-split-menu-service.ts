@@ -135,8 +135,9 @@ export class RendererTabSplitMenuService {
         || resolved.excludedTabIds.has(response.tabId)
         || !resolved.source.tabs.some((tab) => tab.tabId === response.tabId)
       ) return false
+      const targetTabId = response.tabId
       return await this.applyMutation(resolved, () => (
-        resolved.source.splitTabWithTab(response.tabId, 'right', {
+        resolved.source.splitTabWithTab(targetTabId, 'right', {
           anchorTabId: request.sourceTabId,
           ...this.revisionOptions(request),
         })

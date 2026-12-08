@@ -26,7 +26,7 @@ test('permission replies are acknowledged and routed by the active turn provider
   const handlerSource = mainSource.slice(handlerStart, handlerEnd === -1 ? undefined : handlerEnd)
   assert.match(handlerSource, /replyToChatPermission\(payload\)/)
   assert.match(automationSource, /replyToPermission: replyToChatPermission|replyToChatPermission/)
-  assert.match(replySource, /const provider = chatTurnService\.pendingPermissionProvider\(/)
+  assert.match(replySource, /const provider = await chatTurnService\.pendingPermissionProvider\(/)
   assert.match(
     replySource,
     /respondToRuntimeManagedAgentPermission\(provider, payload\)/,

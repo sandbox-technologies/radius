@@ -9,7 +9,7 @@ const dir = process.env.RAMPART_TEST_DIR
 const workerPath = process.env.RAMPART_TEST_WORKER_PATH || join(dir, 'model.cjs')
 const stage = name => writeFileSync(join(dir, 'stage.json'), JSON.stringify({ name, at: new Date().toISOString() }))
 stage('boot')
-const { RampartPreviewService, RampartModelService } = require(join(dir, 'controller.cjs'))
+const { RampartPreviewService, RampartModelService, RADIUS_INVISIBLE_INK_REVEAL_MS } = require(join(dir, 'controller.cjs'))
 app.setPath('userData', join(dir, 'profile'))
 app.on('window-all-closed', () => {})
 let server, window, service
@@ -204,16 +204,20 @@ async function run() {
     assert(middleStrength > fullStrength * .01 && middleStrength < fullStrength * .95,
       `text fades in rather than popping on: ${middleStrength}/${fullStrength}`)
     assert.equal(await evaluate(contents, 'document.querySelector("[data-radius-rampart]").shadowRoot.querySelector("canvas").dataset.revealing'), '1', 'particle tail outlives normal 80ms control feedback')
+    // Keep the same controlled clock through settlement. Releasing it before
+    // these assertions can skip the hold on a slow screenshot and sample the
+    // later re-conceal fade, which correctly owns another temporary sheet.
+    await advancePreviewClock(RADIUS_INVISIBLE_INK_REVEAL_MS - 100)
+    assert.equal(await evaluate(contents, 'document.querySelector("[data-radius-rampart]").shadowRoot.querySelector("canvas").dataset.revealing'), '0', 'native hover reveal settles')
+    assert.equal(await masked('#customer'), '')
+    assert.equal(await evaluate(contents, 'document.adoptedStyleSheets.length'), adoptedBefore, 'completed text fade releases its stylesheet')
+    assert.match(await masked('#email'), /elena\.marquez@example\.net/, 'neighbor remains masked')
+    assert.deepEqual(await layout(), baseline, 'revealing text preserves native line geometry')
+    assert(redPixels(await capture('ink-revealed')) > 50, 'hovered detail really renders its original glyphs')
   } finally { await restorePreviewClock() }
   if (process.env.RAMPART_RECORD_DEMO) {
     for (let index = 0; index < 16; index++) { await capture(`ink-reveal-${String(index).padStart(3,'0')}`); await delay(20) }
   }
-  await until(async () => await evaluate(contents, 'document.querySelector("[data-radius-rampart]").shadowRoot.querySelector("canvas").dataset.revealing') === '0', 'native hover reveal settles')
-  assert.equal(await masked('#customer'), '')
-  assert.equal(await evaluate(contents, 'document.adoptedStyleSheets.length'), adoptedBefore, 'completed text fade releases its stylesheet')
-  assert.match(await masked('#email'), /elena\.marquez@example\.net/, 'neighbor remains masked')
-  assert.deepEqual(await layout(), baseline, 'revealing text preserves native line geometry')
-  assert(redPixels(await capture('ink-revealed')) > 50, 'hovered detail really renders its original glyphs')
   const emailPoint = await centerOf('#email span')
   await evaluate(contents, `Array.from(document.querySelector('[data-radius-rampart]').shadowRoot.querySelectorAll('.mask')).find(path => path.isPointInFill(new DOMPoint(${emailPoint.x},${emailPoint.y}))).focus()`)
   contents.sendInputEvent({ type: 'keyDown', keyCode: 'Return' })

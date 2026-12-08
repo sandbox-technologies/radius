@@ -35,7 +35,7 @@ test(process.env.RAMPART_LOADING_PROBE ? 'document-start streaming and frame pro
     await build({ entryPoints: [join(root, 'src/main/features/rampart/model-worker.ts')], bundle: true,
       platform: 'node', format: 'cjs', packages: 'external', outfile: join(dir, 'model.cjs') })
   }
-  await build({ stdin: { resolveDir: root, contents: `export { RampartPreviewService } from './src/main/features/rampart/preview-service'; export { RampartModelService } from './src/main/features/rampart/model-service';` },
+  await build({ stdin: { resolveDir: root, contents: `export { RampartPreviewService } from './src/main/features/rampart/preview-service'; export { RampartModelService } from './src/main/features/rampart/model-service'; export { RADIUS_INVISIBLE_INK_REVEAL_MS } from './src/shared/ui-motion';` },
     bundle: true, platform: 'node', format: 'cjs', external: ['electron'], outfile: join(dir, 'controller.cjs') })
   if (process.env.RAMPART_LOADING_PROBE) await build({ entryPoints: [join(import.meta.dirname, 'fixtures/loading-preload.ts')],
     bundle: true, platform: 'node', format: 'cjs', external: ['electron'], outfile: join(dir, 'loading-preload.cjs') })
@@ -50,12 +50,17 @@ test(process.env.RAMPART_LOADING_PROBE ? 'document-start streaming and frame pro
   child.stdout.on('data', chunk => { output += chunk })
   child.stderr.on('data', chunk => { output += chunk })
   // Includes repeated cold model starts on ReleaseKit's translated x64 runner.
-  const timer = setTimeout(() => child.kill('SIGKILL'), 210000)
+  let timedOut = false
+  const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL') }, 210000)
   let code
   try { code = await new Promise((resolve, reject) => { child.once('error', reject); child.once('exit', resolve) }) }
   finally { clearTimeout(timer) }
   await writeFile(join(dir, 'runtime.log'), output)
   context.diagnostic(`Runtime evidence: ${dir}`)
+  if (timedOut) {
+    const stage = await readFile(join(dir, 'stage.json'), 'utf8').catch(() => 'no stage receipt')
+    assert.fail(`Rampart runtime exceeded 210000 ms. Last stage: ${stage}\n${output.slice(-3000)}`)
+  }
   const report = JSON.parse(await readFile(join(dir, 'result.json'), 'utf8').catch(() => { throw Error(output.slice(-3000)) }))
   assert.equal(code, 0, JSON.stringify(report))
   assert.equal(report.passed, true, JSON.stringify(report))

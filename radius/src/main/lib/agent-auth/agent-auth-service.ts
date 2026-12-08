@@ -24,7 +24,7 @@ import {
   getPiProviderAuthStatus,
   loginToPiOAuthProvider,
 } from '@main/lib/pi/pi-auth'
-import { resetIdlePiSessions } from '@main/lib/pi/pi-runner'
+import { resetIdlePiSessions } from '@main/lib/pi/pi-runtime-lifecycle'
 import {
   getRuntimeManagedAgentAuthStatus,
   listRuntimeManagedAgentExtensions,

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import type { ChatApplicationIconRequest } from '../../src/shared/chat/application-icons'
+import { nativeTerminalChannel } from '../../src/shared/terminal/native-terminal-bridge'
 import { BROWSER_SHORTCUT_TRIGGER_CHANNEL, type BrowserShortcutTriggerEvent } from '../../src/shared/shortcuts/contracts'
 import type { BrowserShellWorktreeSetupRequest, BrowserShellWorktreeSetupResponse } from '../../src/shared/worktrees/contracts'
 import { installRadiusCoreSurfaceBrowserShellShim } from '../../src/renderer/features/radius-core-surfaces/browser-shell-shim'
@@ -108,6 +109,54 @@ function postedOnChannel(page: FakeContentViewPage, channel: string): Array<{ ch
   return page.posted.filter((entry) => entry.channel === channel)
 }
 
+test('surviving pages reconnect observers once per host generation without replaying commands', async () => {
+  const page = createFakeContentViewPage({ autoReady: false })
+  const restoreWindow = installFakeWindow(page)
+  try {
+    installRadiusCoreSurfaceBrowserShellShim()
+    const terminal = installedShimWindow().browserShell?.terminal as {
+      onData(id: string, callback: (payload: unknown) => void): () => void
+      write(request: unknown): Promise<unknown>
+    }
+    const received: unknown[] = []
+    const unsubscribe = terminal.onData('retained-pty', payload => received.push(payload))
+    page.dispatch(RADIUS_CORE_API_READY_CHANNEL, { ready: true, hostGeneration: 'first' })
+    await waitForMicrotasks()
+    const subscriptions = () => postedOnChannel(page, RADIUS_CORE_API_SUBSCRIBE_CHANNEL)
+      .map(entry => entry.payload as { subscriptionId: string; path: string; args: unknown[] })
+      .filter(entry => entry.path === 'terminal.onData')
+    assert.equal(subscriptions().length, 1)
+    const original = subscriptions()[0]
+    const write = terminal.write({ terminalId: 'retained-pty', data: 'once' })
+    const command = await findApiRequest(page, 'terminal.write')
+    page.dispatch(RADIUS_CORE_API_RESPONSE_CHANNEL, { requestId: command.requestId, success: true, result: { success: true } })
+    await write
+    const commandCount = postedOnChannel(page, RADIUS_CORE_API_REQUEST_CHANNEL).length
+    page.dispatch(RADIUS_CORE_API_READY_CHANNEL, { ready: true, hostGeneration: 'second' })
+    page.dispatch(RADIUS_CORE_API_READY_CHANNEL, { ready: true, hostGeneration: 'second' })
+    page.dispatch(RADIUS_CORE_API_READY_CHANNEL, { ready: true }) // Older Electron ready reply.
+    await waitForMicrotasks()
+    assert.deepEqual(subscriptions(), [original, original])
+    assert.equal(postedOnChannel(page, RADIUS_CORE_API_REQUEST_CHANNEL).length, commandCount)
+    page.dispatch(RADIUS_CORE_API_EVENT_CHANNEL, { subscriptionId: original.subscriptionId, payload: 'fresh output' })
+    assert.deepEqual(received, ['fresh output'])
+    page.dispatch(RADIUS_CORE_API_READY_CHANNEL, { ready: true, hostGeneration: 'third' })
+    page.dispatch(RADIUS_CORE_API_READY_CHANNEL, { ready: true, hostGeneration: 'fourth' })
+    await waitForMicrotasks()
+    assert.equal(subscriptions().length, 3, 'a superseded reattach must not publish into a newer host')
+    // A queued reattach must not resurrect a disposed subscription.
+    page.dispatch(RADIUS_CORE_API_READY_CHANNEL, { ready: true, hostGeneration: 'fifth' })
+    unsubscribe()
+    await waitForMicrotasks()
+    assert.equal(subscriptions().length, 3)
+    page.dispatch(RADIUS_CORE_API_EVENT_CHANNEL, { subscriptionId: original.subscriptionId, payload: 'late output' })
+    assert.deepEqual(received, ['fresh output'])
+  } finally {
+    page.dispatch(RADIUS_CORE_API_READY_CHANNEL, { ready: true })
+    restoreWindow()
+  }
+})
+
 function waitForMicrotasks(): Promise<void> {
   return new Promise((resolve) => setImmediate(resolve))
 }
@@ -117,6 +166,33 @@ function installedApplicationIconResolver(): (request: ChatApplicationIconReques
   assert.equal(typeof resolveIcon, 'function')
   return resolveIcon as (request: ChatApplicationIconRequest) => Promise<string | null>
 }
+
+test('terminal page commands do not wait for the general host adapter or leak onto its channel', async () => {
+  const page = createFakeContentViewPage({ autoReady: false })
+  const restoreWindow = installFakeWindow(page)
+  try {
+    Object.assign(installedShimWindow().location, { href: 'radius://terminal/?scopeId=s&conversationId=c&terminalInstanceId=t' })
+    installRadiusCoreSurfaceBrowserShellShim()
+    const terminal = installedShimWindow().browserShell?.terminal as { start(request: unknown): Promise<unknown> }
+    const starting = terminal.start({ ownerId: 'view', scopeId: 's' })
+    page.dispatch(nativeTerminalChannel(RADIUS_CORE_API_READY_CHANNEL), { ready: true })
+    await waitForMicrotasks()
+    const requests = postedOnChannel(page, nativeTerminalChannel(RADIUS_CORE_API_REQUEST_CHANNEL))
+    assert.equal(requests.length, 1)
+    const request = requests[0].payload as { requestId: string; path: string; sequence: number }
+    assert.equal(request.path, 'terminal.start')
+    assert.equal(request.sequence, 1)
+    assert.equal(postedOnChannel(page, RADIUS_CORE_API_REQUEST_CHANNEL).length, 0)
+    page.dispatch(nativeTerminalChannel(RADIUS_CORE_API_RESPONSE_CHANNEL), {
+      requestId: request.requestId, success: true, result: { success: true },
+    })
+    assert.deepEqual(await starting, { success: true })
+  } finally {
+    page.dispatch(RADIUS_CORE_API_READY_CHANNEL, { ready: true })
+    page.dispatch(nativeTerminalChannel(RADIUS_CORE_API_READY_CHANNEL), { ready: true })
+    restoreWindow()
+  }
+})
 
 test('the page shortcut adapter delivers valid events once and releases its listener', () => {
   const page = createFakeContentViewPage()

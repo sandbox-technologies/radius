@@ -1,52 +1,92 @@
-<p align="center">
-  <a href="https://radiusbrowser.com">
-    <img src="./radius/assets/app-icons/cobalt.png" width="84" height="84" alt="Radius Browser" />
-  </a>
-</p>
+<div align="center">
 
-<h1 align="center">Radius Browser</h1>
+<a href="https://radiusbrowser.com">
+<img src="./.github/assets/readme-hero.png" width="880" alt="Radius, the super-app for work. Your apps, projects, and AI agents, all in one app." />
+</a>
 
-<p align="center">The super app for work.</p>
+### Radius
 
-<p align="center">
-  <a href="https://github.com/sandbox-technologies/radius/stargazers"><img src="https://img.shields.io/github/stars/sandbox-technologies/radius?style=flat&logo=github" alt="GitHub stars" /></a>
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat" alt="MIT License" /></a>
-  <a href="https://discord.gg/tJ5JAryCWK"><img src="https://img.shields.io/badge/Discord-5865F2?style=flat&logo=discord&logoColor=white" alt="Discord" /></a>
-  <a href="https://x.com/radius_browser"><img src="https://img.shields.io/badge/X-000000?style=flat&logo=x&logoColor=white" alt="X" /></a>
-  <a href="https://radiusbrowser.com/docs"><img src="https://img.shields.io/badge/Docs-radiusbrowser.com-2563EB?style=flat" alt="Docs" /></a>
-  <a href="https://radiusbrowser.com/download/latest/darwin/arm64"><img src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%7C%20Intel-0071E3?style=flat&logo=apple&logoColor=white" alt="Download for macOS" /></a>
-</p>
-
-<p align="center">
+<p>
   <strong><a href="https://radiusbrowser.com/download/latest/darwin/arm64">Download Radius</a></strong> &nbsp;&middot;&nbsp; <strong><a href="https://radiusbrowser.com/docs">Read the docs &rarr;</a></strong>
 </p>
 
-Radius pairs Chromium with a native Swift and AppKit macOS shell, an embedded Ghostty terminal, isolated Git worktrees, and built-in support for Claude Code, Codex, Cursor, and Pi — so your browser, terminals, diffs, and agents live in one window.
+<p>
+  <a href="https://github.com/sandbox-technologies/radius/stargazers"><img src="https://img.shields.io/github/stars/sandbox-technologies/radius?style=flat&logo=github" alt="GitHub stars" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat" alt="MIT License" /></a>
+  <a href="https://radiusbrowser.com/download/latest/darwin/arm64"><img src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%7C%20Intel-0071E3?style=flat&logo=apple&logoColor=white" alt="Download for macOS" /></a>
+</p>
 
-## Highlights
+<p>
+  <a href="https://discord.gg/tJ5JAryCWK"><img src="https://img.shields.io/badge/Discord-5865F2?style=flat&logo=discord&logoColor=white" alt="Discord" /></a>
+  <a href="https://x.com/radius_browser"><img src="https://img.shields.io/badge/X-000000?style=flat&logo=x&logoColor=white" alt="X" /></a>
+  <a href="https://www.ycombinator.com/companies/radiusbrowser"><img src="./.github/assets/badge-yc.svg" alt="Backed by Y Combinator" /></a>
+</p>
 
-- **Bring your own agents.** Connect the **Claude Code**, **Codex**, **Cursor**, or **Pi** accounts and API keys you already use.
-- **Native macOS shell.** Vertical tabs, Spaces, split panes, omnibox, and settings built with Swift and AppKit.
-- **Live browser context.** Put your `localhost` app beside a coding agent so it can inspect the DOM, click through flows, read console and network errors, and verify its own changes.
-- **Git worktrees & diff viewer.** Run parallel agent sessions in isolated Git worktrees and review diffs inline.
-- **Embedded Ghostty terminal.** Open terminal panes alongside any tab or split.
-- **Scriptable with `radius`.** Drive windows, Spaces, tabs, splits, and chats from the terminal with [`@sandbox-technologies/radius-cli`](./packages/radius-cli).
+</div>
 
-## Install
+Introducing Radius: the super-app for work
 
-### Desktop App (macOS)
+- One app to do anything, across everything
+- Organize projects/repos in Arc-style spaces
+- Run Claude Code, Codex, Antigravity, and Cursor agents in parallel
+- Chromium built-in browser
+- Fully open-source
+
+## Installation
+
+### curl (macOS):
+
+```bash
+curl -fsSL https://radiusbrowser.com/install.sh | sh
+```
+
+### Homebrew (macOS):
+
+```bash
+brew install --cask sandbox-technologies/tap/radius
+```
+
+### Direct download (macOS):
 
 Download for [Apple Silicon](https://radiusbrowser.com/download/latest/darwin/arm64) or [Intel](https://radiusbrowser.com/download/latest/darwin/x64).
 
-### CLI (`radius`)
+## Shortcuts
 
-```bash
-npm install -g @sandbox-technologies/radius-cli
-# or run without installing:
-npx @sandbox-technologies/radius-cli --help
-```
+<div align="center">
 
-See the [CLI documentation](./docs/introduction.mdx) for commands and examples.
+| Shortcut | Action |
+| --- | --- |
+| `Cmd+T` | New tab |
+| `Cmd+N` | New tab in active group |
+| `Cmd+Opt+N` | New Git worktree for current project |
+| `Cmd+W` | Close tab |
+| `Cmd+Shift+T` | Reopen closed tab |
+| `Cmd+D` | Split tab right |
+| `Cmd+Shift+D` | Split tab down |
+| `Cmd+\` | Split tab menu |
+| `Ctrl+Opt+Left` / `Right` | Focus previous / next split pane |
+| `Cmd+J` | Split terminal down |
+| `Cmd+Shift+E` | Chat with current page |
+| `Cmd+E` | Focus chat input (or site settings on web tabs) |
+| `Cmd+O` | Open project folder |
+| `Cmd+S` | Toggle sidebar |
+| `Cmd+L` | Focus address bar |
+| `Cmd+Shift+P` | Open Actions palette |
+| `Cmd+Shift+A` | Search tabs |
+| `Cmd+Shift+[` / `]` | Previous / next tab |
+| `Cmd+1` – `Cmd+9` | Switch to tab 1–8 / last tab |
+| `Cmd+Opt+Left` / `Right` | Previous / next Space |
+| `Ctrl+1` – `Ctrl+9` | Switch to Space 1–9 |
+| `Cmd+[` / `]` | Back / forward |
+| `Cmd+R` / `Cmd+Shift+R` | Reload / force reload |
+| `Cmd+F` | Find in page |
+| `Cmd+Opt+I` | Toggle Developer Tools |
+| `Cmd+,` | Settings |
+| `Cmd+Shift+/` | All keyboard shortcuts |
+
+</div>
+
+All shortcuts can be customized in **Settings → Shortcuts** or `config.toml`.
 
 ## Build from Source
 
@@ -78,13 +118,26 @@ radius/
 └── docs/                        CLI and project-settings documentation
 ```
 
+## Telemetry
+
+Official releases collect basic usage metrics and crash reports so we can catch regressions and understand how Radius is used. We don't collect visited URLs, page contents, search queries, files, or credentials.
+
+Source builds have telemetry and update checks off by default. To disable both in any build, set `RADIUS_TELEMETRY_DISABLED=1`.
+
+## Roadmap
+
+| Platform | Status |
+| --- | :---: |
+| macOS | ✅ |
+| Windows | ⏳ |
+| Linux | ⏳ |
+
 ## Contributing
 
 Bug fixes and focused improvements are welcome — see [CONTRIBUTING.md](./CONTRIBUTING.md) before opening a pull request.
 
 - **Docs:** [radiusbrowser.com/docs](https://radiusbrowser.com/docs)
 - **Community:** [Discord](https://discord.gg/tJ5JAryCWK) · [X (@radius_browser)](https://x.com/radius_browser) · [GitHub Discussions](https://github.com/sandbox-technologies/radius/discussions)
-- **Privacy & Telemetry:** [TELEMETRY.md](./TELEMETRY.md)
 - **Security:** [SECURITY.md](./SECURITY.md)
 
 ## License

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
+import { app, BrowserWindow, ipcMain as defaultIpcMain, type IpcMain } from 'electron'
 import { encodeWindowId } from '@sandbox-technologies/radius-cli/protocol'
 
 import type { OpenUrlInTabRequest } from '@shared/tabs/open-url-in-tab'
@@ -7,8 +7,6 @@ import {
   WORKTREE_CREATION_PREPARED_EVENT,
   WORKTREE_CREATE_WITH_DIALOG_CHANNEL,
   WORKTREE_DELETE_CHANNEL,
-  WORKTREE_DELETION_ACCEPTED_EVENT,
-  WORKTREE_DELETION_FINISHED_EVENT,
   WORKTREE_DELETE_WITH_CONFIRMATION_CHANNEL,
   WORKTREE_GET_SETUP_CHANNEL,
   WORKTREE_LIST_CHANNEL,
@@ -28,7 +26,6 @@ import {
   type BrowserShellRenameWorktreeResponse,
   type BrowserShellWorktreeSetupRequest,
   type BrowserShellWorktreeSetupResponse,
-  type BrowserShellWorktreeDeletionAcceptedPayload,
   type BrowserShellWorkspaceRecord,
 } from '@shared/worktrees/contracts'
 import {
@@ -44,8 +41,6 @@ import {
   deleteRadiusWorktree,
   listRadiusWorktrees,
   renameRadiusWorktree,
-  setWorktreeDeletionAcceptedListener,
-  setWorktreeDeletionFinishedListener,
   startDeletingRadiusWorktree,
 } from './worktree-service'
 import { browserShellWorktreeSetupService } from './worktree-setup-service'
@@ -56,8 +51,30 @@ import {
 import { getWorktreeCreationDebugScenario } from './worktree-debug-state'
 import { showWorktreeFailureDialog } from './worktree-failure-dialog'
 
-interface WorktreeHandlerOptions {
+export interface WorktreeHandlerOptions {
   openUrlInTab?: (window: BrowserWindow, request: OpenUrlInTabRequest) => void
+}
+
+/** Native window capability entry point. Authorization is rechecked after a
+ * sheet; once Git starts, durable settlement does not depend on its caller. */
+export async function createWindowWorktree(parent: BrowserWindow,
+  request: BrowserShellCreateWorktreeRequest, prompt: boolean, authorized: () => boolean,
+  prepared: (workspace: BrowserShellWorkspaceRecord) => void, options: WorktreeHandlerOptions = {},
+): Promise<BrowserShellCreateWorktreeResponse> {
+  if (parent.isDestroyed() || !authorized()) return { success: false, error: 'Create cancelled.', errorType: 'cancelled' }
+  const label = prompt ? await promptNativeWorktreeCreate(parent, { ...request, defaultLabel: request.label }) : request.label
+  if (!label || parent.isDestroyed() || !authorized()) return { success: false, error: 'Create cancelled.', errorType: 'cancelled' }
+  let didPrepare = false
+  const onPrepared = (workspace: BrowserShellWorkspaceRecord) => { didPrepare = true; prepared(workspace) }
+  const createRequest = { ...request, label, debugScenario: app.isPackaged ? undefined : getWorktreeCreationDebugScenario() }
+  const response = prompt
+    ? await createWorktreeWithRemoteSyncRecovery(parent, createRequest, options, onPrepared, authorized)
+    : await createRadiusWorktree(createRequest, { onPrepared })
+  if (!response.success && !didPrepare && response.errorType !== 'cancelled' && request.showErrorDialog
+    && !request.suppressErrorDialogTypes?.includes(response.errorType) && !parent.isDestroyed() && authorized()) {
+    await showNativeWorktreeCreateError(parent, response)
+  }
+  return response
 }
 
 const GITHUB_CLI_INSTALL_URL = 'https://cli.github.com/'
@@ -79,16 +96,22 @@ async function createWorktreeWithRemoteSyncRecovery(
   request: BrowserShellCreateWorktreeRequest,
   options: WorktreeHandlerOptions,
   onPrepared?: (workspace: BrowserShellWorkspaceRecord) => void,
+  authorized: () => boolean = () => !parent?.isDestroyed(),
 ): Promise<BrowserShellCreateWorktreeResponse> {
+  const cancelled = (): BrowserShellCreateWorktreeResponse => ({ success: false, error: 'Create cancelled.', errorType: 'cancelled' })
+  if (!authorized()) return cancelled()
   let response = await createRadiusWorktree(request, { onPrepared })
   let githubLoginFailureDetail: string | undefined
   while (!response.success && response.errorType === 'remote-sync-failed') {
+    if (!authorized()) return cancelled()
     const githubCli = await resolveGitHubCliRuntime()
+    if (!authorized()) return cancelled()
     const recovery = await promptNativeWorktreeRemoteSyncRecovery(parent, response, {
       githubCliAvailable: Boolean(githubCli),
       githubLoginFailureDetail,
     })
     githubLoginFailureDetail = undefined
+    if (!authorized()) return cancelled()
     if (recovery.action === 'cancel') {
       return { success: false, error: 'Create cancelled.', errorType: 'cancelled' }
     }
@@ -118,6 +141,7 @@ async function createWorktreeWithRemoteSyncRecovery(
         cwd: request.sourceProjectPath,
         hostname: recovery.hostname,
         onVerificationUrl: (url) => {
+          if (!authorized()) throw new Error('The worktree request is no longer authorized.')
           if (!openRadiusTab(parent, url, options)) {
             throw new Error('Radius could not open the GitHub authorization page.')
           }
@@ -125,6 +149,7 @@ async function createWorktreeWithRemoteSyncRecovery(
         runtime: githubCli,
         signal: controller.signal,
       }).finally(() => parent?.removeListener('closed', cancelLogin))
+      if (!authorized()) return cancelled()
       if (loginResult.status === 'cancelled') {
         return { success: false, error: 'Create cancelled.', errorType: 'cancelled' }
       }
@@ -146,25 +171,13 @@ async function createWorktreeWithRemoteSyncRecovery(
   return response
 }
 
-export function registerWorktreeHandlers(options: WorktreeHandlerOptions = {}): void {
+export function registerWorktreeHandlers(options: WorktreeHandlerOptions = {}, ipcMain: Pick<IpcMain, 'handle'> = defaultIpcMain): void {
   ipcMain.handle(WORKTREE_SHOW_FAILURE_CHANNEL, async (event, request: unknown) => {
     const parent = dialogParentForSender(event.sender)
     if (!parent || !request || typeof request !== 'object') return 'dismiss'
     const { label, error } = request as Record<string, unknown>
     if (typeof label !== 'string' || typeof error !== 'string') return 'dismiss'
     return showWorktreeFailureDialog(parent, { label, error })
-  })
-  setWorktreeDeletionFinishedListener((payload) => {
-    for (const window of BrowserWindow.getAllWindows()) {
-      if (!window.webContents.isDestroyed()) window.webContents.send(WORKTREE_DELETION_FINISHED_EVENT, payload)
-    }
-  })
-  setWorktreeDeletionAcceptedListener((payload: BrowserShellWorktreeDeletionAcceptedPayload) => {
-    for (const window of BrowserWindow.getAllWindows()) {
-      if (!window.webContents.isDestroyed()) {
-        window.webContents.send(WORKTREE_DELETION_ACCEPTED_EVENT, payload)
-      }
-    }
   })
   ipcMain.handle(
     WORKTREE_CREATE_CHANNEL,

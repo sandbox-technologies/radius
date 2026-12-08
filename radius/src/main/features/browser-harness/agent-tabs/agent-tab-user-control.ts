@@ -15,6 +15,7 @@ export function registerAgentTabUserControl(
 ): void {
   ipcMain.handle(AGENT_TABS_USER_CONTROL_CHANNEL, async (event, request: AgentTabUserControlRequest): Promise<AgentTabUserControlResponse> => {
     if (!request || (request.action !== 'take-control' && request.action !== 'stop')) return { ok: false }
+    if (!event.senderFrame || event.senderFrame !== event.sender.mainFrame) return { ok: false }
     const lease = request.controlLease
     if (!getBrowserHarnessTurn(lease) || !agentTabsController.ownsRenderer(lease, event.sender)) {
       return { ok: false, error: 'The agent no longer controls this tab.' }

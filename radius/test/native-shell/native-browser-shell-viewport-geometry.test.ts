@@ -76,6 +76,34 @@ function splitFixture() {
   return { geometry, state }
 }
 
+test('Space creation can hide split geometry without releasing ownership or blocking readiness', () => {
+  const { state, geometry } = splitFixture()
+  state.spaceCreation!.profiles = [{ id: 'default', name: 'Default' }] as NonNullable<typeof state.spaceCreation>['profiles']
+  const batches: Array<readonly { webContentsHandleId: number; bounds: unknown; visible: boolean }[]> = []
+  const controller = new NativeBrowserShellViewportGeometryController({
+    setBrowserTabViewports: viewports => { batches.push(viewports); return true },
+  })
+  assert.equal(controller.receive(geometry, state), 'applied')
+  const original = batches.at(-1)!
+  const hidden = { ...geometry, sequence: 5, spaceCreationActive: true,
+    visibleViewportTargetWebContentsIds: [], splitViewports: [] }
+  assert.equal(controller.receive(hidden, state), 'applied')
+  assert.equal(controller.hasReadyViewports, true)
+  assert.deepEqual(batches.at(-1), original.map(viewport => ({ ...viewport, visible: false })))
+  assert.equal(controller.receive({ ...geometry, sequence: 6 }, state), 'applied')
+  assert.deepEqual(batches.at(-1), original, 'cancel restores the same pane bounds and ownership')
+})
+
+test('hidden Space geometry still requires matching layout revision and managed owners', () => {
+  const { state, geometry } = splitFixture()
+  state.browserContentHidden = true
+  for (const invalid of [{ nativeLayoutRevision: 0 }, { managedViewportTargetWebContentsIds: [2] }]) {
+    const controller = new NativeBrowserShellViewportGeometryController({ setBrowserTabViewports: () => true })
+    assert.equal(controller.receive({ ...geometry, visibleViewportTargetWebContentsIds: [], splitViewports: [], ...invalid }, state), 'pending')
+    assert.equal(controller.hasReadyViewports, false)
+  }
+})
+
 test('preview resume distinguishes authoritative offscreen from unknown or mismatched geometry', () => {
   const { state, geometry } = splitFixture()
   assert.equal(resolveNativeBrowserShellPreviewVisibility(state, geometry, 2), true)

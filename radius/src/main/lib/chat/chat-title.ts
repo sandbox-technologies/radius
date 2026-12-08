@@ -6,7 +6,6 @@ import {
   type GenerateChatTitleRequest,
   type GenerateChatTitleResponse,
 } from '@shared/chat/title-contracts'
-import { generatePiChatTitle } from '@main/lib/pi/pi-runner'
 import { getWorkOSAuthAccessToken, isWorkOSAuthConfigured } from '@main/lib/workos-auth'
 
 const REMOTE_CHAT_TITLE_TIMEOUT_MS = 8_000
@@ -89,6 +88,9 @@ async function generateChatTitle(request: GenerateChatTitleRequest): Promise<Gen
 
   const requestId = `pi-title-${randomUUID()}`
   try {
+    // Registering title IPC must not pull chat SDKs into the browser boot graph.
+    // Remote titles need no local agent runtime at all.
+    const { generatePiChatTitle } = await import('@main/lib/pi/pi-runner')
     const rawTitle = await generatePiChatTitle({
       requestId,
       conversationId: context.identity.conversationId,

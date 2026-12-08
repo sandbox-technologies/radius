@@ -13,6 +13,7 @@ import { metadataWithRadiusCoreSurfaceInstanceForInternalPageUrl } from '@shared
 import type { BrowserShellPersistedNavigationHistory } from '@shared/tabs/tab-session'
 import type { WebContentsHandle } from './tab-manager'
 import { navigationHistorySnapshotForWebContents } from './tab-navigation-history'
+import { getWindowSession, isMainOwnedWindow } from '@renderer/browser-runtime/window-session'
 
 const TAB_SESSION_SAVE_DEBOUNCE_MS = 350
 
@@ -40,6 +41,7 @@ interface AgentOwnershipSource {
 }
 
 export interface RendererTabSessionPersistenceDependencies {
+  nativePersistenceOwned?: () => boolean
   agentOwnership: AgentOwnershipSource
   clearTimer: (timer: ReturnType<typeof globalThis.setTimeout>) => void
   completeFlush: (requestId: string, ok: boolean, declineReason?: string) => void
@@ -58,12 +60,14 @@ export interface RendererTabSessionPersistenceDependencies {
 }
 
 const DEFAULT_DEPENDENCIES: RendererTabSessionPersistenceDependencies = {
+  nativePersistenceOwned: isMainOwnedWindow,
   agentOwnership: agentTabsOwnershipStore,
   clearTimer: (timer) => globalThis.clearTimeout(timer),
   completeFlush: (requestId, ok, declineReason) => {
     window.browserShell?.completeTabSessionFlush?.(requestId, ok, declineReason)
   },
   getCurrentWindowSnapshot: (anchor) => {
+    if (isMainOwnedWindow()) return getWindowSession().getNativeSnapshot()
     if (!window.webContents?.getCurrentWindowSnapshot) {
       throw new Error('[browser-shell] native tab snapshot API is unavailable')
     }
@@ -80,6 +84,7 @@ const DEFAULT_DEPENDENCIES: RendererTabSessionPersistenceDependencies = {
     window.browserShell?.onFlushTabSession?.(listener) ?? null
   ),
   subscribeNativeSnapshot: (listener) => {
+    if (isMainOwnedWindow()) return getWindowSession().subscribeNativeSnapshots(listener)
     if (!window.webContents) throw new Error('[browser-shell] native tab snapshot API is unavailable')
     return window.webContents.onCurrentWindowSnapshotChanged(listener)
   },
@@ -113,6 +118,10 @@ export class RendererTabSessionPersistenceService {
     source: TabSessionSource,
     binding: RendererTabSessionPersistenceBinding,
   ): void {
+    if (this.dependencies.nativePersistenceOwned?.()) {
+      this.stop()
+      return
+    }
     const restart = this.owner !== owner ||
       this.source !== source ||
       this.binding?.offTheRecord !== binding.offTheRecord

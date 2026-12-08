@@ -7,6 +7,19 @@ import XCTest
 /// Pure presentation/transport tests. Real AppKit controls and viewports are
 /// exercised separately in a fresh-profile linked-engine window.
 final class NativeBrowserAppKitProjectionTests: XCTestCase {
+  @MainActor func testGroupSectionPolicyIsNotIndividualTabPinning() async throws {
+    let value = try await observation()
+    let native = try XCTUnwrap(value.catalog.groups.first)
+    let state = try projection(value, shell: .init(shellId: "test", tabGroups: [
+      .init(id: "project", name: "stale", tabIds: [999], pinned: true,
+        kind: "project-chat", projectId: "work", nativeOrderIndex: 0),
+    ]), groupIDs: [native.id: "project"])
+    XCTAssertTrue(state.tabGroups[0].pinned)
+    XCTAssertEqual(state.tabGroups[0].nativeOrderIndex, 0)
+    XCTAssertEqual(state.tabGroups[0].tabIds, [100, 101])
+    XCTAssertEqual(state.tabGroups[0].name, native.title)
+    XCTAssertTrue(state.tabs.allSatisfy { !$0.pinned })
+  }
   @MainActor private func observation(empty: Bool = false, revision: UInt64? = nil, unsplit: Bool = false) async throws -> NativeBrowserWindowObservation {
     let fake = FakeBrowser()
     fake.state.tab_count = empty ? 0 : 2
@@ -24,6 +37,20 @@ final class NativeBrowserAppKitProjectionTests: XCTestCase {
       api: FakeBrowser.addingLayout(FakeBrowser.navigationCommandAPI))
     defer { try? client.close() }
     return try await client.readWindowObservation()
+  }
+
+  @MainActor func testPinnedEmptyAndPopulatedHeadersRetainApplicationSectionOrder() async throws {
+    let value = try await observation()
+    let native = try XCTUnwrap(value.catalog.groups.first)
+    let empty = RadiusNativeTabGroup(id: "empty", name: "Empty", tabIds: [], pinned: true, nativeOrderIndex: 0)
+    let live = RadiusNativeTabGroup(id: "live", name: "Live", tabIds: [100, 101], pinned: true, nativeOrderIndex: 0)
+    for headers in [[empty, live], [live, empty]] {
+      let state = try projection(value, shell: .init(shellId: "test", tabGroups: headers), groupIDs: [native.id: "live"])
+      XCTAssertEqual(state.tabGroups.map(\.id), headers.map(\.id))
+      XCTAssertEqual(state.tabs.map(\.tabId), [100, 101])
+      XCTAssertEqual(state.tabGroups.first { $0.id == "live" }?.tabIds, [100, 101])
+      XCTAssertTrue(state.tabs.allSatisfy { !$0.pinned })
+    }
   }
 
   private func split(_ value: NativeBrowserWindowObservation) throws -> NativeBrowserWindowObservation {

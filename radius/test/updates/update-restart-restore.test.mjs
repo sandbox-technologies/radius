@@ -9,11 +9,12 @@ import test from 'node:test'
 import vm from 'node:vm'
 import ts from 'typescript'
 import { releaseKitProduct } from '@sandbox-technologies/release-kit/desktop'
+import * as desktopUpdates from '@sandbox-technologies/release-kit/desktop'
 import { createReleaseKitElectronProductUpdates } from '@sandbox-technologies/release-kit/electron'
 
 const require = createRequire(import.meta.url)
 const source = path => readFileSync(new URL(`../../src/${path}`, import.meta.url), 'utf8')
-const compile = code => ts.transpileModule(code, {
+const compile = code => ts.transpileModule(code.replaceAll('import.meta.url', JSON.stringify(import.meta.url)), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText
 
@@ -156,7 +157,11 @@ function harness(t, { ready = false, install = 'accepted', beforeFlush, flushAcc
       app, BrowserWindow: { getAllWindows: () => [] }, ipcMain: { handle() {} },
       powerMonitor: { getSystemIdleTime: () => 0 },
     },
-    'electron-updater': { __esModule: true, default: { autoUpdater } },
+    'node:module': { createRequire: () => name => {
+      assert.equal(name, 'electron-updater')
+      return { autoUpdater }
+    } },
+    '@sandbox-technologies/release-kit/desktop': desktopUpdates,
     '@sandbox-technologies/release-kit/electron': {
       createReleaseKitElectronProductUpdates(_product, options) {
         sdkOptions = options

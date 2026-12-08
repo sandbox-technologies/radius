@@ -41,6 +41,7 @@ const packageVersion = readPackageVersion(packageMetadata)
 const enableSourceMaps = readSentrySourceMapsEnabled()
 const rendererSentryDefines = buildRendererSentryDefines(packageMetadata)
 const bundledMainDeps = [
+  '@inspector/browser-runtime',
   // electron-vite externalizes dependencies by their root package name. Excluding
   // only the SDK subpaths leaves the entire ReleaseKit CLI (and app-builder-bin)
   // as a production runtime dependency, so exclude the package root here.
@@ -157,7 +158,9 @@ const config: UserConfig = {
             'src/main/features/profiles/import/browser-import-discovery-worker.ts',
           ),
           'browser-import-read-worker': resolve(__dirname, 'src/main/features/profiles/import/browser-import-read-worker.ts'),
-          'project-git-worker': resolve(__dirname, 'src/main/lib/project-git/project-git-worker.ts')
+          'project-git-worker': resolve(__dirname, 'src/main/lib/project-git/project-git-worker.ts'),
+          'chat-storage-worker': resolve(__dirname, 'src/main/lib/chat/chat-storage-worker.ts'),
+          'recently-closed-worker': resolve(__dirname, 'src/main/features/tabs/recently-closed-storage-worker.ts')
         }
       }
     }

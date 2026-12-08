@@ -19,6 +19,7 @@ import type {
 } from '@shared/tabs/tab-tearout'
 import type { TabManager, WebContentsHandle } from './tab-manager'
 import type { TabWorkspaceModel } from '../workspace/tab-workspace-model'
+import { isMainOwnedWindow } from '@renderer/browser-runtime/window-session'
 
 type RendererTabTearOutAdoptionManager = Pick<
   TabManager,
@@ -153,9 +154,11 @@ export class RendererTabTearOutAdoptionService {
       return true
     }
 
-    let nativeTransferred = false
+    let nativeTransferred = Boolean(pending.nativeCommit)
     try {
-      const result = pending.group
+      if (isMainOwnedWindow() && !pending.nativeCommit) throw Error('Managed tab transfers must commit on main before adapter attachment')
+      const result = pending.nativeCommit ? this.observeMainCommit(binding, pending)
+        : pending.group
         ? this.adoptGroup(binding, pending)
         : this.adoptTabBlock(binding, pending)
       if (!result) {
@@ -185,6 +188,20 @@ export class RendererTabTearOutAdoptionService {
       }
       return false
     }
+  }
+
+  private observeMainCommit(binding: RendererTabTearOutAdoptionRuntimeBinding,
+    pending: PendingTearOutAdoption): NativeAdoptionResult {
+    const receipt = pending.nativeCommit
+    const expected = (pending.group?.tabs ?? pending.tabs ?? (pending.tab ? [pending.tab] : [])).map(tab => tab.webContentsId)
+    if (!receipt || !Number.isSafeInteger(receipt.revision)
+      || JSON.stringify(receipt.tabIds) !== JSON.stringify(expected)) throw Error('Invalid main transfer receipt')
+    const snapshot = binding.nativeWindow.getCurrentWindowSnapshot()
+    if (!snapshot.membershipComplete || snapshot.revision < receipt.revision
+      || receipt.tabIds.some(id => !snapshot.ids.includes(id))) throw Error('The main transfer projection is not available')
+    const handles = liveTransferredHandles(snapshot.handles, receipt.tabIds)
+    if (!handles) throw Error('The main transfer projection has incomplete handles')
+    return { snapshot, handles }
   }
 
   private adoptGroup(

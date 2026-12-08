@@ -15,7 +15,7 @@
   },
   "devDependencies": {
     "@inquirer/prompts": "^7.10.1",
-    "@sandbox-technologies/release-kit": "0.6.20-nightly.6",
+    "@sandbox-technologies/release-kit": "0.6.21",
     "turbo": "^2.8.10",
     "vitest": "^4.0.18"
   },
@@ -50,6 +50,7 @@
       "workerd"
     ],
     "patchedDependencies": {
+      "@earendil-works/pi-ai@0.79.1": "patches/@earendil-works__pi-ai@0.79.1.patch",
       "@earendil-works/pi-coding-agent@0.79.1": "patches/@earendil-works__pi-coding-agent@0.79.1.patch",
       "signal-exit@3.0.7": "patches/signal-exit@3.0.7.patch",
       "signal-exit@4.1.0": "patches/signal-exit@4.1.0.patch"

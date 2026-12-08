@@ -65,9 +65,9 @@ type UseSidebarRowActionsOptions = {
   cancelEditingTabTitle: (tabId: number) => void
   changeEditingTabTitle: (tabId: number, value: string) => void
   closeOtherTabs: (tabId: number) => void | Promise<unknown>
-  closeTabsOutsideGroup: (groupTabIds: readonly number[]) => void | Promise<unknown>
+  closeTabsOutsideGroup: (groupId: string) => void | Promise<unknown>
   closeTabsToRight: (tabId: number) => void | Promise<unknown>
-  closeTabsToRightOfGroup: (groupTabIds: readonly number[]) => void | Promise<unknown>
+  closeTabsToRightOfGroup: (groupId: string) => void | Promise<unknown>
   commitEditingTabTitle: (tabId: number, value: string) => void
   consumeGroupHeaderClickSuppression: (groupId: string) => boolean
   commitTabTearOut: (previewSessionId: string, tabId: number) => Promise<void>
@@ -92,7 +92,7 @@ type UseSidebarRowActionsOptions = {
   setActiveTab: (tabId: number, options?: BrowserTabSelectionOptions) => void | Promise<void>
   setEditingTabGroupId: (groupId: string | null) => void
   setTabGroupPinned: (groupId: string, pinned: boolean) => void
-  setTabMuted: (tabId: number, muted: boolean) => boolean
+  setTabMuted: (tabId: number, muted: boolean) => boolean | Promise<boolean>
   setTabPinned: (tabId: number, pinned: boolean) => void
   setHoveredGroupId: Dispatch<SetStateAction<string | null>>
   splitTabWithNewTab: (direction?: 'left' | 'right') => Promise<number | null>
@@ -467,9 +467,9 @@ export function useSidebarRowActions({
       } else if (result.action === 'stop-media-capture') {
         group.tabIds.forEach((id) => stopTabMediaCapture({ tabId: id }))
       } else if (result.action === 'close-other-tabs') {
-        void closeTabsOutsideGroup(group.tabIds)
+        void closeTabsOutsideGroup(group.id)
       } else if (result.action === 'close-tabs-to-right') {
-        void closeTabsToRightOfGroup(group.tabIds)
+        void closeTabsToRightOfGroup(group.id)
       } else if (result.action === 'ungroup-group' && !group.managed) {
         ungroupTabGroup(group.id)
       } else if ((result.action === 'delete-group' || result.action === 'close-group') && !group.managed) {

@@ -18,6 +18,8 @@ export interface NativeViewportFocusTab {
 export interface NativeViewportFocusTarget {
   isDestroyed(): boolean
   getBrowserTabs(): readonly NativeViewportFocusTab[]
+  getBrowserTab?(tabId: number): NativeViewportFocusTab | null
+  focusBrowserTabViewport?(handleId: number): boolean
   setBrowserTabHighlighted(tabId: number, highlighted: boolean): NativeViewportFocusTab | null
   setBrowserTabViewports(viewports: NativeBrowserShellBrowserTabViewport[]): boolean
 }
@@ -39,11 +41,27 @@ export class NativeBrowserShellViewportFocusController {
   private visibleHandleIds: Set<number> | null = null
   private applyingViewports = false
   private activating = false
+  private handingOff = false
+  private pendingFocus: { tabId: number; page: FocusWebContents | null; removedHandleId?: number; authorize(): boolean; complete(): void } | null = null
 
   constructor(
     private readonly target: NativeViewportFocusTarget,
     private readonly reportFailure: (error: unknown) => void,
   ) {}
+
+  /** Selection is already committed. Wait only for the exact viewport, never
+   * activate again or focus a different tab when an old presentation arrives. */
+  requestFocus(tabId: number | null, authorize: () => boolean, complete: () => void, removedHandleId?: number): void {
+    this.pendingFocus = null
+    if (tabId === null) return
+    if (typeof this.target.getBrowserTab !== 'function' || typeof this.target.focusBrowserTabViewport !== 'function') {
+      throw Error('Native selection requires targeted viewport focus APIs')
+    }
+    const tab = this.target.getBrowserTab(tabId)
+    if (!tab || !authorize() || tab.focused !== true || tab.browserSurfaceHosted === true) return
+    this.pendingFocus = { tabId, page: tab.webContents ?? null, removedHandleId, authorize, complete }
+    this.flushFocus()
+  }
 
   setViewports(viewports: readonly NativeBrowserShellBrowserTabViewport[]): boolean {
     this.applyingViewports = true
@@ -108,13 +126,45 @@ export class NativeBrowserShellViewportFocusController {
       throw error
     } finally {
       this.applyingViewports = false
+      this.flushFocus()
     }
   }
 
   release(): void {
+    this.pendingFocus = null
     for (const subscription of this.subscriptions.values()) subscription.dispose()
     this.subscriptions.clear()
     this.visibleHandleIds = null
+  }
+
+  private flushFocus(): void {
+    const pending = this.pendingFocus
+    if (!pending || this.applyingViewports || this.handingOff) return
+    this.handingOff = true
+    try {
+      const tab = this.target.isDestroyed() ? null : this.target.getBrowserTab?.(pending.tabId)
+      if (!pending.authorize() || !tab || tab.focused !== true || tab.browserSurfaceHosted === true
+        || tab.webContents?.isDestroyed() || pending.page && tab.webContents !== pending.page) {
+        this.pendingFocus = null
+        return
+      }
+      const handleId = tab.webContentsHandleId
+      if (handleId === undefined || !this.visibleHandleIds?.has(handleId)) return
+      // A surviving split pane can already be visible in the OLD layout.
+      // Focusing it before the closed pane is removed loses the responder
+      // again when native collapses/rebinds the remaining viewports.
+      if (pending.removedHandleId !== undefined && this.visibleHandleIds.has(pending.removedHandleId)) return
+      if (!this.target.focusBrowserTabViewport?.(handleId)) return
+      // Native focus may synchronously cause reentrant presentation/selection.
+      if (this.pendingFocus !== pending) return
+      this.pendingFocus = null
+      if (pending.authorize() && this.target.getBrowserTab?.(pending.tabId)?.focused === true) pending.complete()
+    } catch (error) {
+      this.pendingFocus = null
+      this.reportFailure(error)
+    } finally {
+      this.handingOff = false
+    }
   }
 
   private focus(handleId: number, subscription: FocusSubscription): void {
@@ -122,6 +172,14 @@ export class NativeBrowserShellViewportFocusController {
       || this.subscriptions.get(handleId) !== subscription
       || subscription.webContents.isDestroyed()) return
     try {
+      // Native selection/Space presentation already committed this focus.
+      // Validate the exact page, not a serialized list of every background tab.
+      // Non-active focus still uses the complete ambiguity/visible-set checks
+      // below before it is allowed to activate a different pane.
+      const focused = this.target.getBrowserTab?.(subscription.tabId)
+      if (focused?.id === subscription.tabId && focused.webContentsHandleId === handleId
+        && focused.webContents === subscription.webContents && focused.browserSurfaceHosted !== true
+        && focused.focused === true) return
       const tabs = this.target.getBrowserTabs()
       const tab = tabs.find((candidate) => candidate.webContentsHandleId === handleId)
       if (tab?.id !== subscription.tabId || tab.webContents !== subscription.webContents

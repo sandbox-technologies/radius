@@ -3,9 +3,7 @@ import { installOperationalWarningReporter, inDiagnosticCohort } from '@shared/o
 import { installIngestionHealth } from './ingestion-health'
 import { startRuntimeHealth } from './runtime-health'
 import { installSentrySessionProtocol } from './sentry-session-protocol'
-import * as Sentry from '@sentry/electron/main'
 import { telemetryDisabled } from './telemetry-switch'
-import { IPCMode } from '@sentry/electron/main'
 import { app, BrowserWindow, ipcMain, session, type Session } from 'electron'
 import { createRequire } from 'node:module'
 import { readSentryDiagnosticUser, writeSentryDiagnosticUser } from './sentry-diagnostic-state'
@@ -35,6 +33,7 @@ let initialized = false
 let enabled = false
 let fullDiagnostics = false
 let profilingSetup: Promise<void> | undefined
+let loadedSdk: SentryMainSdk | undefined
 
 export function setSentryDiagnosticUser(user: { id?: string } | null): void {
   const previous = fullDiagnostics
@@ -54,7 +53,8 @@ export function setSentryDiagnosticUser(user: { id?: string } | null): void {
       }
     }
   }
-  if (!enabled) return
+  const Sentry = loadedSdk
+  if (!enabled || !Sentry) return
   Sentry.setTag('fullDiagnostics', String(fullDiagnostics))
   if (!fullDiagnostics || profilingSetup) return
 
@@ -125,6 +125,10 @@ export function initSentryMain(): void {
   // their errors never count against a release channel's real users.
   const harnessRun = process.env.INSPECTOR_AGENT_HARNESS === '1'
   try {
+    // Enabled crash/protocol instrumentation must initialize before app.ready.
+    // Disabled telemetry must not evaluate this optional SDK at all. Keep this
+    // explicit early demand synchronous; withSentryMain remains synchronous.
+    const Sentry = loadedSdk ??= createRequire(import.meta.url)('@sentry/electron/main') as SentryMainSdk
     Sentry.init({
       dsn,
       sendDefaultPii: false,
@@ -144,7 +148,7 @@ export function initSentryMain(): void {
       initialScope: { user: diagnosticUser ?? { id: getInstallId() }, tags: { fullDiagnostics: String(fullDiagnostics) } },
       enableLogs: true,
       tracePropagationTargets: [/^https:\/\/(?:www\.)?(?:radiusbrowser\.com|tryinspector\.com|release-kit\.dev)(?:\/|$)/],
-      ipcMode: IPCMode.Both,
+      ipcMode: Sentry.IPCMode.Both,
       integrations: (integrations) => [
         ...integrations
           .filter((integration) => integration.name !== 'PreloadInjection')
@@ -200,11 +204,11 @@ export function isSentryMainEnabled(): boolean {
 // the SDK directly, so the enabled-check is consolidated and any future
 // instrumentation gating (e.g. per-feature kill switches) can be added in
 // one place.
-export function withSentryMain<T>(fn: (sentry: typeof Sentry) => T): T | undefined {
-  if (!enabled) return undefined
-  return fn(Sentry)
+export function withSentryMain<T>(fn: (sentry: SentryMainSdk) => T): T | undefined {
+  if (!enabled || !loadedSdk) return undefined
+  return fn(loadedSdk)
 }
 
 // Type-only re-export so adapters can reference SDK types without taking a
 // runtime dependency on the SDK at module-load time.
-export type SentryMainSdk = typeof Sentry
+export type SentryMainSdk = typeof import('@sentry/electron/main')

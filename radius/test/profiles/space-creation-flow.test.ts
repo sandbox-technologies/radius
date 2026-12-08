@@ -7,6 +7,40 @@ import * as channels from '../../src/shared/profiles/channels'
 import * as spaceChannels from '../../src/shared/profiles/spaces'
 import { dispatchNativeProfileMenuResponse } from '../../src/main/features/profiles/profile-menu-command'
 
+test('profile import routes preserve payloads and reject foreign owners before demand loading', async () => {
+  const source = readFileSync(new URL('../../src/main/features/profiles/ipc/register-profile-ipc.ts', import.meta.url), 'utf8')
+  const executable = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
+  type Handler = (event: { sender: unknown; senderFrame?: unknown }, input: unknown) => Promise<unknown>
+  const handlers = new Map<string, Handler>(), requests: unknown[] = [], sender = {}, senderFrame = {}
+  const profile = { id: 'imported' }, result = { profiles: [{ profile }], warnings: [] }
+  let changed = 0
+  const exports = {} as { registerProfileIpc: (options: Record<string, unknown>) => void }
+  vm.runInNewContext(executable, { exports, console, process: { platform: 'darwin' }, require: (name: string) => {
+    if (name === 'electron') return { BrowserWindow: { fromWebContents: (candidate: unknown) => candidate === sender ? { webContents: sender } : null },
+      ipcMain: { handle: (channel: string, handler: Handler) => handlers.set(channel, handler), on() {} } }
+    if (name.endsWith('/channels')) return channels
+    if (name.endsWith('/spaces')) return spaceChannels
+    if (name.endsWith('/register-profile-space-ipc')) return { registerProfileSpaceIpc() {} }
+    if (name.endsWith('/lazy-browser-import')) return { runBrowserImportForDocument: async (event: { sender: unknown; senderFrame: unknown }, input: unknown) => {
+      assert.equal(event.sender, sender); assert.equal(event.senderFrame, senderFrame); requests.push(input); return result
+    } }
+    return {}
+  } })
+  exports.registerProfileIpc({ onProfilesChanged: () => { changed++ } })
+  assert.equal(requests.length, 0, 'registration cannot initialize an import')
+  const event = { sender, senderFrame }, browser = { sourceBrowser: 'chrome', sourceProfilePath: '/isolated/source' }
+  assert.equal(await handlers.get(channels.PROFILE_IMPORT_BROWSER_CHANNEL)!(event, browser), profile)
+  const batch = { profiles: [browser] }
+  assert.equal(await handlers.get(channels.PROFILE_IMPORT_BROWSER_RUN_CHANNEL)!(event, batch), result)
+  assert.equal(await handlers.get(channels.PROFILE_IMPORT_CHANNEL)!(event, { chromeProfilePath: '/isolated/source' }), profile)
+  assert.deepEqual(JSON.parse(JSON.stringify(requests)), [batch, batch, batch])
+  assert.equal(changed, 3)
+  for (const channel of [channels.PROFILE_IMPORT_BROWSER_CHANNEL, channels.PROFILE_IMPORT_BROWSER_RUN_CHANNEL, channels.PROFILE_IMPORT_CHANNEL]) {
+    await assert.rejects(handlers.get(channel)!({ sender: {}, senderFrame }, {}), /Only the browser shell/)
+  }
+  assert.equal(requests.length, 3); assert.equal(changed, 3)
+})
+
 test('the Space control begins an in-sidebar draft without creating a Profile or Space', async () => {
   const source = readFileSync(new URL('../../src/main/features/profiles/ipc/register-profile-ipc.ts', import.meta.url), 'utf8')
   const executable = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
@@ -72,11 +106,12 @@ test('unused profiles remain in the profile API but not the browser switcher men
   const source = readFileSync(new URL('../../src/main/features/profiles/ipc/register-profile-ipc.ts', import.meta.url), 'utf8')
   const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
   const profiles = [{ id: 'used', name: 'Used' }, { id: 'unused', name: 'Unused' }]
-  const handlers = new Map<string, Function>(), menus: Array<{ profiles: Array<{ id: string }> }> = []
-  const exports = {} as { registerProfileIpc: Function }
+  type Handler = (...args: unknown[]) => unknown
+  const handlers = new Map<string, Handler>(), menus: Array<{ profiles: Array<{ id: string }> }> = []
+  const exports = {} as { registerProfileIpc: (options: Record<string, unknown>) => void }
   vm.runInNewContext(code, { exports, process: { platform: 'darwin' }, require: (name: string) => {
     if (name === 'electron') return { BrowserWindow: { fromWebContents: () => ({ id: 1 }) },
-      ipcMain: { handle: (id: string, handler: Function) => handlers.set(id, handler), on() {} } }
+      ipcMain: { handle: (id: string, handler: Handler) => handlers.set(id, handler), on() {} } }
     if (name.endsWith('/channels')) return channels
     if (name.endsWith('/spaces')) return spaceChannels
     if (name.endsWith('/profile-registry')) return { getProfileRegistry: () => ({ listProfiles: () => profiles }) }
@@ -89,7 +124,7 @@ test('unused profiles remain in the profile API but not the browser switcher men
     return {}
   } })
   exports.registerProfileIpc({ listSpaces: () => [{ profileId: 'used' }] })
-  assert.deepEqual(Array.from(handlers.get(channels.PROFILE_LIST_CHANNEL)!()), profiles)
+  assert.deepEqual(Array.from(handlers.get(channels.PROFILE_LIST_CHANNEL)!() as typeof profiles), profiles)
   await handlers.get(channels.PROFILE_SHOW_SWITCHER_MENU_CHANNEL)!({ sender: {} }, {})
   assert.deepEqual(Array.from(menus[0].profiles, profile => profile.id), ['used'])
 })

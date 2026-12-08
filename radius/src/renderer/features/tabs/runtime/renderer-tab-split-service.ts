@@ -2,6 +2,7 @@ import { rendererChatRuntimeService } from '@renderer/features/chat/host/rendere
 import { rendererContentFullscreenStore } from '@renderer/features/native-shell/renderer-content-fullscreen-store'
 import { isChatCreationUrl } from '@shared/chat/chat-creation-seed'
 import { seedChatCreation } from './chat-creation-seed'
+import { closeMainWindowCell, executeMainWindowSplit, getMainWindowClient, isMainOwnedWindow } from '@renderer/browser-runtime/window-session'
 import {
   buildRadiusCoreTerminalPopoutPageUrl,
   parseTerminalPopoutPageUrl,
@@ -266,11 +267,25 @@ export class RendererTabSplitService {
     direction: SplitDirection = 'right',
     options: RendererSplitTabWithTabOptions = {},
   ): Promise<void> => {
+    if (isMainOwnedWindow()) {
+      const model = getMainWindowClient().getSnapshot().model
+      const cellId = options.anchorTabId === undefined
+        ? this.binding?.getTargetCellIdAtClientPoint(options.targetClientPoint ?? null) ?? null : null
+      const anchor = options.anchorTabId ?? tabIdForCellId(model.layout, cellId) ?? model.activeTabId
+      await executeMainWindowSplit('drop', { tabId: anchor, targetTabId: tabId, direction,
+        expectedRevision: options.expectedRevision ?? model.revision,
+        expectedLayoutRevision: options.expectedLayoutRevision ?? model.layoutRevision,
+        ...(options.createNewTabForSameSplitDrop === undefined ? {} : { createNewTabForSameSplitDrop: options.createNewTabForSameSplitDrop }),
+        ...(options.createNewTabOnSelfDrop === undefined ? {} : { createNewTabOnSelfDrop: options.createNewTabOnSelfDrop }),
+      })
+      return
+    }
     const binding = this.binding
     const owner = this.owner
     if (!binding || !owner) return
-    if (!binding.tabManager.list().some((handle) => handle.id === tabId)) return
 
+    // Lazy/native-created tabs need not have a renderer capability yet.
+    // Chromium membership, not the adapter's sparse handles, authorizes a split.
     const before = readSplitCommandSnapshot(binding, options)
     if (!before || !before.ids.includes(tabId)) return
     const initialLayout = before.layout
@@ -372,6 +387,11 @@ export class RendererTabSplitService {
     direction: SplitDirection = 'right',
     options: RendererSplitTabWithNewTabOptions = {},
   ): Promise<number | null> => {
+    if (isMainOwnedWindow()) {
+      const result = await executeMainWindowSplit('open-picker', { tabId: options.anchorTabId, direction,
+        expectedRevision: options.expectedRevision, expectedLayoutRevision: options.expectedLayoutRevision }) as { tabId: number }
+      return result.tabId
+    }
     const binding = this.binding
     const owner = this.owner
     if (!binding || !owner) return null
@@ -426,6 +446,23 @@ export class RendererTabSplitService {
     direction: SplitDirection = 'right',
     options: RendererSplitTabWithUrlOptions = {},
   ): Promise<number | null> => {
+    if (isMainOwnedWindow()) {
+      const model = getMainWindowClient().getSnapshot().model
+      const tabId = options.anchorTabId ?? model.activeTabId
+      // Explicit UI choices remain Radius data, not native creation options.
+      // Main revalidates the workspace against native membership before create.
+      const extras = { ...options.tabExtras,
+        ...(isChatCreationUrl(rawValue) && tabId !== null ? {
+          startChatRuntime: options.tabExtras?.startChatRuntime ?? this.readRuntime(tabId),
+        } : {}) }
+      const url = seedChatCreation(withWorkspaceTabPresentation(rawValue, extras), extras)
+      const result = await executeMainWindowSplit('open-url', { tabId, direction, url,
+        ...(Object.keys(extras).length ? { tabExtras: extras } : {}),
+        expectedRevision: model.revision, expectedLayoutRevision: model.layoutRevision }) as { tabId?: number }
+      if (typeof result?.tabId !== 'number' || !Number.isSafeInteger(result.tabId) || result.tabId <= 0) throw Error('Main split creation returned no tab identity')
+      options.onTabCreated?.(result.tabId)
+      return result.tabId
+    }
     const binding = this.binding
     const owner = this.owner
     if (!binding || !owner) return null
@@ -494,6 +531,10 @@ export class RendererTabSplitService {
     tabId: number,
     options: RendererSeparateTabOptions = {},
   ): Promise<void> => {
+    if (isMainOwnedWindow()) {
+      await executeMainWindowSplit('separate', { tabId, ...options })
+      return
+    }
     const binding = this.binding
     const owner = this.owner
     if (!binding || !owner) return
@@ -530,6 +571,10 @@ export class RendererTabSplitService {
     direction: BrowserShellElectronWebContentsSplitTabMoveDirection,
     options: RendererSplitRevisionOptions = {},
   ): Promise<void> => {
+    if (isMainOwnedWindow()) {
+      await executeMainWindowSplit('move', { tabId, direction, ...options })
+      return
+    }
     const binding = this.binding
     const owner = this.owner
     if (!binding || !owner) return
@@ -566,6 +611,10 @@ export class RendererTabSplitService {
     const slot = findSlotContainingCell(before.splits, cellId)
     const tabId = slot ? findLeaf(slot.root, cellId)?.tabId ?? null : null
     if (tabId === null) return { closed: false, reason: 'split-cell-not-found' }
+
+    // This projection supplies only the shown identity pair. Main/native
+    // validates the live cell and fences it through any beforeunload prompt.
+    if (isMainOwnedWindow()) return closeMainWindowCell(tabId, cellId)
 
     const nativeSnapshot = binding.readNativeSnapshot()
     const nativeSlot = findSlotContainingCell(nativeSnapshot.layout, cellId)

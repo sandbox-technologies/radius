@@ -29,7 +29,7 @@ import {
   type ReplayStatus,
 } from '@shared/replay/contracts'
 
-import { ReplayProxy } from './replay-proxy'
+import type { ReplayProxy } from './replay-proxy'
 import { ReplayStore } from './replay-store'
 
 const LOG = '[browser-shell:replay-controller]'
@@ -54,7 +54,9 @@ export type ReplayRuntimeReset = () => void | Promise<void>
 
 export class ReplayController {
   private readonly store: ReplayStore
-  private readonly proxy: ReplayProxy
+  private proxy: ReplayProxy | null = null
+  private readonly loadProxy: () => Promise<typeof ReplayProxy>
+  private transitions: Promise<unknown> = Promise.resolve()
   private readonly listeners = new Set<ReplayStateListener>()
   private readonly resetHooks = new Set<ReplayRuntimeReset>()
   private state: ReplayInternalState = {
@@ -65,10 +67,16 @@ export class ReplayController {
     stats: { recorded: 0, replayed: 0, unmatched: 0, passthrough: 0 },
   }
 
-  constructor() {
-    const root = resolveFixturesRoot()
+  constructor(options: { fixturesRoot?: string; loadProxy?: () => Promise<typeof ReplayProxy> } = {}) {
+    const root = options.fixturesRoot ?? resolveFixturesRoot()
     this.store = new ReplayStore(root)
-    this.proxy = new ReplayProxy({
+    this.loadProxy = options.loadProxy ?? (async () => (await import('./replay-proxy')).ReplayProxy)
+  }
+
+  private async getProxy(): Promise<ReplayProxy> {
+    if (this.proxy) return this.proxy
+    const Proxy = await this.loadProxy()
+    this.proxy = new Proxy({
       store: this.store,
       getMode: () => this.state.mode,
       getScenario: () => this.state.scenario,
@@ -80,6 +88,13 @@ export class ReplayController {
         this.notify()
       },
     })
+    return this.proxy
+  }
+
+  private transition<T>(run: () => Promise<T>): Promise<T> {
+    const result = this.transitions.then(run)
+    this.transitions = result.catch(() => {})
+    return result
   }
 
   getStatus(): ReplayStatus {
@@ -87,7 +102,7 @@ export class ReplayController {
       mode: this.state.mode,
       scenario: this.state.scenario,
       fixturesRoot: this.store.getRoot(),
-      proxyUrl: this.proxy.getUrl(),
+      proxyUrl: this.proxy?.getUrl() ?? null,
       rapid: this.state.rapid,
       stats: { ...this.state.stats },
     }
@@ -104,7 +119,7 @@ export class ReplayController {
    * via env (OPENAI_BASE_URL / ANTHROPIC_BASE_URL).
    */
   getBaseUrls(): { openai: string; anthropic: string } | null {
-    const url = this.proxy.getUrl()
+    const url = this.proxy?.getUrl()
     if (!url || !this.isActive()) return null
     return {
       openai: `${url}/openai/v1`,
@@ -139,8 +154,14 @@ export class ReplayController {
     }
   }
 
-  async activate(req: ReplayActivateRequest): Promise<ReplayActivateResponse> {
+  activate(req: ReplayActivateRequest): Promise<ReplayActivateResponse> {
+    const request = { ...req }
+    return this.transition(() => this.activateNow(request))
+  }
+
+  private async activateNow(req: ReplayActivateRequest): Promise<ReplayActivateResponse> {
     try {
+      let manifest: ReplayManifest
       if (req.mode === 'replay') {
         if (!this.store.hasScenario(req.scenario)) {
           return {
@@ -149,29 +170,33 @@ export class ReplayController {
             error: `Scenario "${req.scenario}" not found at ${this.store.scenarioDir(req.scenario)}.`,
           }
         }
-        const manifest = this.store.loadManifest(req.scenario)
-        if (!manifest) {
+        const saved = this.store.loadManifest(req.scenario)
+        if (!saved) {
           return {
             ok: false,
             status: this.getStatus(),
             error: `Failed to load manifest for "${req.scenario}".`,
           }
         }
-        this.state.manifest = manifest
+        manifest = saved
       } else {
         this.store.ensureScenarioDir(req.scenario)
-        this.state.manifest = this.store.loadManifest(req.scenario) ?? {
+        manifest = this.store.loadManifest(req.scenario) ?? {
           version: 1,
           scenario: req.scenario,
           metadata: {},
           entries: [],
         }
       }
+      // First-use import/listen can yield. Serialize activation and stop, and
+      // leave the previous advertised state intact if loading/listening fails.
+      const proxy = await this.getProxy()
+      await proxy.ensureStarted()
+      this.state.manifest = manifest
       this.state.mode = req.mode
       this.state.scenario = req.scenario
       this.state.rapid = req.rapid ?? false
       this.state.stats = { recorded: 0, replayed: 0, unmatched: 0, passthrough: 0 }
-      await this.proxy.ensureStarted()
       await this.runResetHooks()
       this.notify()
       return { ok: true, status: this.getStatus() }
@@ -185,7 +210,11 @@ export class ReplayController {
     }
   }
 
-  async stop(): Promise<ReplayStatus> {
+  stop(): Promise<ReplayStatus> {
+    return this.transition(() => this.stopNow())
+  }
+
+  private async stopNow(): Promise<ReplayStatus> {
     if (this.state.mode === 'record' && this.state.manifest) {
       try {
         this.store.saveManifest(this.state.manifest)
@@ -197,7 +226,7 @@ export class ReplayController {
     this.state.scenario = null
     this.state.manifest = null
     this.state.rapid = false
-    await this.proxy.stop()
+    await this.proxy?.stop()
     await this.runResetHooks()
     this.notify()
     return this.getStatus()

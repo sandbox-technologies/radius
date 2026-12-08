@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { FolderGit2 } from 'lucide-react';
 import { CodeBlock } from './CodeBlock';
 import { MarkdownImage } from './MarkdownImage';
 import { MARKDOWN_BLOCK_FRAME_CLASS, MarkdownBlockCopyButton, } from './MarkdownBlockChrome';
@@ -168,7 +169,19 @@ function textFromReactNode(node) {
     return '';
 }
 function AssistantFileLink({ children, fileLink, href, onOpenHref, rest, }) {
-    const { component: Icon } = getSetiIconData(fileLink.filePath);
+    const { filePath, line, resolveIsWorktree } = fileLink;
+    const [worktreePath, setWorktreePath] = React.useState(null);
+    React.useEffect(() => {
+        if (line || !resolveIsWorktree)
+            return;
+        let active = true;
+        void resolveIsWorktree(filePath).then(isWorktree => {
+            if (active)
+                setWorktreePath(isWorktree ? filePath : null);
+        });
+        return () => { active = false; };
+    }, [filePath, line, resolveIsWorktree]);
+    const { component: Icon } = getSetiIconData(filePath);
     const childText = textFromReactNode(children);
     const shouldAppendLine = Boolean(fileLink.line && !/\(\s*line\s+\d+\s*\)/iu.test(childText));
     return (<a href={href} className="inline break-words text-[#339CFF] decoration-[#339CFF] underline-offset-2 no-underline hover:underline hover:decoration-dotted" target="_blank" rel="noopener noreferrer" data-chat-file-link="" {...rest} onClick={(event) => {
@@ -179,7 +192,9 @@ function AssistantFileLink({ children, fileLink, href, onOpenHref, rest, }) {
             event.preventDefault();
         }}>
       <span className="mr-1.5 inline-flex size-[1.1em] items-center justify-center align-middle text-current" data-chat-file-link-icon="" aria-hidden="true">
-        <Icon className="size-[1.1em]" color="currentColor" fontSize="1.45em"/>
+        {resolveIsWorktree && worktreePath === filePath && !line
+            ? <FolderGit2 className="size-[1.1em]"/>
+            : <Icon className="size-[1.1em]" color="currentColor" fontSize="1.45em"/>}
       </span>
       {children}
       {shouldAppendLine ? ` (line ${fileLink.line})` : null}

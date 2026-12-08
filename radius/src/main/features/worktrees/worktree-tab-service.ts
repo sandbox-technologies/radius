@@ -34,6 +34,8 @@ function nativeGroups(window: BrowserWindow) {
 }
 
 function requestWindowClose(window: BrowserWindow, request: WorktreeCloseTabsRequest): Promise<void> {
+  const native = closeManagedWindow?.(window, request)
+  if (native) return native
   const sender = window.webContents
   return new Promise((resolve, reject) => {
     const finish = (error?: Error) => {
@@ -104,7 +106,12 @@ export const browserShellWorktreeTabService = new WorktreeTabCloser(() =>
     .filter((window) => nativeTabs(window).length > 0)
     .map(tabWindow))
 
-export function registerWorktreeTabGuards(): void {
+let closeManagedWindow: ((window: BrowserWindow, request: WorktreeCloseTabsRequest) => Promise<void> | null) | undefined
+
+export function registerWorktreeTabGuards(options?: {
+  closeManagedWindow: (window: BrowserWindow, request: WorktreeCloseTabsRequest) => Promise<void> | null
+}): void {
+  closeManagedWindow = options?.closeManagedWindow
   const register = (window: BrowserWindow) => {
     const pending = new Set<number>()
     const reconciliationScopes = new Map<string, WorktreeTabScope>()

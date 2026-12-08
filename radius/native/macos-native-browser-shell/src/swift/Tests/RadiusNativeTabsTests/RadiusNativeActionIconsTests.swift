@@ -87,9 +87,10 @@ final class RadiusNativeActionIconsTests: XCTestCase {
           let imageView = try XCTUnwrap(row.subviews.compactMap { $0 as? NSImageView }.first)
           XCTAssertFalse(imageView.isHidden, command.id)
           XCTAssertNotNil(imageView.image?.tiffRepresentation, command.id)
+          let size = RadiusNativeOmniboxRowMetrics.iconSize
           let optics = RadiusNativeActionIconOptics.forSymbol(RadiusNativeActionIcons.symbol(for: command.id))
-          XCTAssertEqual(imageView.frame, optics.frame(in: CGRect(x: 12,
-            y: (row.bounds.height - 20) / 2, width: 20, height: 20)))
+          XCTAssertEqual(imageView.frame, optics.frame(in: CGRect(x: 22 - size / 2,
+            y: (row.bounds.height - size) / 2, width: size, height: size)))
           let iconTile = try XCTUnwrap(row.subviews.first {
             $0.accessibilityIdentifier() == "radius.omnibar.action-icon-background"
           })

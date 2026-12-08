@@ -213,8 +213,21 @@ final class RadiusNativeTabTargetingTests: XCTestCase {
               eventNumber: 1, clickCount: 1, pressure: 1))
             target.mouseDown(with: down)
             let expectedAction = split ? "focus-split-cell" : "activate-tab"
+            if split {
+              XCTAssertTrue(intents().isEmpty, "A split press can become a drag and must not change pane focus")
+            } else {
+              XCTAssertEqual(intents().last?["action"] as? String, expectedAction,
+                "Ordinary tabs still activate immediately on press")
+            }
+            XCTAssertEqual(scroll.contentView.bounds.origin, before)
+            let up = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseUp, location: point,
+              modifierFlags: [], timestamp: 2, windowNumber: window.windowNumber, context: nil,
+              eventNumber: 2, clickCount: 1, pressure: 0))
+            target.mouseUp(with: up)
             XCTAssertEqual(intents().last?["action"] as? String, expectedAction)
             XCTAssertEqual(intents().last?["tabId"] as? Int, 30)
+            if split { XCTAssertEqual(intents().last?["cellId"] as? String, "second") }
+            XCTAssertEqual(intents().filter { $0["action"] as? String == expectedAction }.count, 1)
             XCTAssertEqual(scroll.contentView.bounds.origin, before)
             controller.update(state: state(active: 30, revision: 2, grouped: grouped,
               pinnedGroup: pinnedGroup, split: split), animated: false)
@@ -223,9 +236,7 @@ final class RadiusNativeTabTargetingTests: XCTestCase {
             XCTAssertEqual(scroll.contentView.bounds.origin, before)
             XCTAssertTrue(document.visibleRect.contains(targetFrame))
             try assertSelectedChild(target, in: canvas)
-            let up = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseUp, location: point,
-              modifierFlags: [], timestamp: 2, windowNumber: window.windowNumber, context: nil,
-              eventNumber: 2, clickCount: 1, pressure: 0))
+            // A late/repeated release after the native echo cannot replay the click.
             target.mouseUp(with: up)
             XCTAssertEqual(scroll.contentView.bounds.origin, before)
             XCTAssertEqual(intents().filter { $0["action"] as? String == expectedAction }.count, 1)

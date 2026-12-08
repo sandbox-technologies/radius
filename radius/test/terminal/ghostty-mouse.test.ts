@@ -3,6 +3,10 @@ import { readFile } from 'node:fs/promises'
 import test, { type TestContext } from 'node:test'
 import { JSDOM } from 'jsdom'
 import { Terminal, instantiateGhostty } from '../../../packages/ghostty-terminal/src/index.ts'
+import { applyRetainedViewSnapshot, type RetainedTerminalView } from '../../src/renderer/features/terminal/terminal-view-retention.ts'
+import type { BrowserShellTerminalSnapshot } from '../../src/shared/terminal/contracts.ts'
+import { TerminalReplayBuffer } from '../../src/main/lib/terminal/terminal-replay-buffer.ts'
+import { TerminalOutputBatcher } from '../../src/main/lib/terminal/terminal-output-batcher.ts'
 
 async function fixture(t: TestContext, scale = 1, dpr = 1) {
   const dom = new JSDOM('<div id="terminal"></div>', { pretendToBeVisual: true })
@@ -58,6 +62,105 @@ async function fixture(t: TestContext, scale = 1, dpr = 1) {
     },
   }
 }
+
+for (const visible of [true, false]) for (const alternate of [true, false]) test(`cancelled queued resize restores the grid (visible=${visible}, alternate=${alternate})`, async t => {
+  const { terminal, window } = await fixture(t)
+  if (alternate) terminal.write('\x1b[?1049h')
+  terminal.setVisible(visible)
+  const view = { terminal, opened: true, host: window.document.createElement('div'), snapshot: null } as unknown as RetainedTerminalView
+  const snapshot = (cols: number) => ({ id: 'same-session', cols, rows: cols === 40 ? 12 : 24, state: 'running' }) as BrowserShellTerminalSnapshot
+  terminal.enqueueOutput('before resize')
+  applyRetainedViewSnapshot(view, snapshot(40))
+  applyRetainedViewSnapshot(view, snapshot(80))
+  await terminal.flushOutput()
+  assert.equal(terminal.cols, 80, 'return-to-original must not be dropped against the unparsed grid')
+  assert.equal(terminal.rows, 24)
+  assert(terminal.wasmTerm!.getLine(0)!.map(cell => String.fromCodePoint(cell.codepoint || 32)).join('').startsWith('before resize'))
+})
+
+test('Unicode output survives the cooperative parser slice boundary', async t => {
+  const { terminal } = await fixture(t)
+  terminal.enqueueOutput('\r'.repeat(16 * 1024 - 1) + '😀END')
+  await terminal.flushOutput()
+  assert.equal(terminal.wasmTerm!.getLine(0)![0].codepoint, 0x1f600)
+})
+
+test('Unicode output survives separate IPC batches without replacing the emoji', async t => {
+  const { terminal } = await fixture(t)
+  const batcher = new TerminalOutputBatcher(data => terminal.enqueueOutput(data), { maxBatchChars: 4 })
+  batcher.enqueue('\r\r')
+  batcher.enqueue('a😀b😀END')
+  batcher.flush()
+  await terminal.flushOutput()
+  assert.equal(terminal.wasmTerm!.getLine(0)![1].codepoint, 0x1f600)
+})
+
+test('reopening from a bounded replay never paints half of a Unicode character', async t => {
+  const { terminal } = await fixture(t)
+  const replay = new TerminalReplayBuffer(4)
+  replay.append('😀END')
+  terminal.write(replay.snapshot().data)
+  const text = terminal.wasmTerm!.getLine(0)!.map(cell => String.fromCodePoint(cell.codepoint || 32)).join('').trimEnd()
+  assert.equal(text, 'END')
+})
+
+test('replay catch-up completes a Unicode character split during subscription', async t => {
+  const { terminal } = await fixture(t)
+  const replay = new TerminalReplayBuffer(32)
+  replay.append('A\ud83d')
+  const snapshot = replay.snapshot()
+  terminal.write(snapshot.data)
+  replay.append('\ude00B')
+  terminal.write(replay.dataSince(snapshot.cursor))
+  assert.equal(terminal.wasmTerm!.getLine(0)![1].codepoint, 0x1f600)
+})
+
+test('resetting during output notification cancels stale output and resize work', async t => {
+  const { terminal } = await fixture(t)
+  const observer = terminal.onOutput(() => {
+    observer.dispose()
+    terminal.reset()
+    terminal.enqueueOutput('replacement')
+  })
+  terminal.enqueueOutput('old')
+  terminal.resize(40, 12)
+  terminal.enqueueOutput('discarded')
+  await terminal.flushOutput()
+  await terminal.flushOutput() // reset resolves old waiters; now wait on the new epoch
+  assert.equal(terminal.cols, 80)
+  assert.equal(terminal.pendingOutputCharacters, 0)
+  const text = terminal.wasmTerm!.getLine(0)!.map(cell => String.fromCodePoint(cell.codepoint || 32)).join('').trimEnd()
+  assert.equal(text, 'replacement')
+})
+
+test('closing during output notification cancels the old queue without negative accounting', async t => {
+  const { terminal } = await fixture(t)
+  terminal.onOutput(() => terminal.dispose())
+  terminal.enqueueOutput('close now')
+  terminal.resize(40, 12)
+  terminal.enqueueOutput('stale')
+  await terminal.flushOutput()
+  assert.equal(terminal.pendingOutputCharacters, 0)
+})
+
+test('queued output and repeated grid changes retain their stream order', async t => {
+  const { terminal } = await fixture(t)
+  terminal.resize(27, 12)
+  const events: string[] = []
+  terminal.onOutput(() => events.push(`output:${terminal.cols}`))
+  terminal.onResize(({ cols }) => events.push(`resize:${cols}`))
+  terminal.enqueueOutput('KEEP_OUTPUT\r\n\x1b]133;A\x07devuser@radius-workstation1 ~ % ')
+  terminal.resize(34, 12)
+  terminal.enqueueOutput('\r\r\x1b[A\x1b[J\x1b]133;A\x07devuser@radius-workstation1 ~ % ')
+  // Returning to the current public size must not bypass a queued resize.
+  terminal.resize(27, 12)
+  terminal.write('\r\r\x1b[J\x1b]133;A\x07devuser@radius-workstation1 ~ % ')
+  await terminal.flushOutput()
+  assert.deepEqual(events, ['output:27', 'resize:34', 'output:34', 'resize:27', 'output:27'])
+  assert.equal(terminal.cols, 27)
+  const text = terminal.wasmTerm!.getLine(0)!.map(cell => String.fromCodePoint(cell.codepoint || 32)).join('')
+  assert(text.startsWith('KEEP_OUTPUT'))
+})
 
 test('terminal-browser negotiates size and pixel mouse mode through real WASM responses', async t => {
   const f = await fixture(t)

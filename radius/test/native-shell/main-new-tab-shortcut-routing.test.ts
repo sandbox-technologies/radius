@@ -28,14 +28,20 @@ const executable = ts.transpileModule('(' + handler.getText(source) + ')', {
   compilerOptions: { target: ts.ScriptTarget.ES2022 },
 }).outputText
 
+for (const managed of [false, true]) {
 for (const source of ['keyboard', 'menu'] as const) {
   for (const nativeShell of [false, true]) {
     for (const terminalFocused of [false, true]) {
-      test(`main tabs.new ${source}: native=${nativeShell}, terminal=${terminalFocused}`, () => {
+      test(`main tabs.new ${source}: managed=${managed}, native=${nativeShell}, terminal=${terminalFocused}`, () => {
         const calls: string[] = []
         const window = { id: 7, webContents: {} }
         const run = vm.runInNewContext(executable, {
           focusedBrowserShellWindowForShortcut: () => window,
+          browserWindowRuntimes: new Map(managed ? [[7, { executeWhenReady: (command: unknown) => {
+            assert.equal(JSON.stringify(command), JSON.stringify({ type: 'capability', capability: 'omnibox', command: 'new-tab' }))
+            calls.push('main-window-palette')
+            return Promise.resolve()
+          } }]] : []),
           getNativeBrowserShellIdForWebContents: () => nativeShell ? 'shell-7' : null,
           isBrowserTabShortcutTerminalFocused: () => terminalFocused,
           dispatchBrowserShortcut: (id: string, options: { source: string; targetWindow: unknown }) => {
@@ -49,10 +55,11 @@ for (const source of ['keyboard', 'menu'] as const) {
           scheduleNativeBlankBrowserTabShortcut: () => calls.push('legacy-warm-create'),
         })
         run({ source })
-        assert.deepEqual(calls, nativeShell || terminalFocused
+        assert.deepEqual(calls, managed && !terminalFocused ? ['main-window-palette'] : nativeShell || terminalFocused
           ? ['renderer-palette-or-terminal']
           : source === 'menu' ? ['legacy-create', 'legacy-focus'] : ['legacy-warm-create'])
       })
     }
   }
+}
 }

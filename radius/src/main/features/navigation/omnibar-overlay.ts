@@ -23,6 +23,7 @@ import {
   OMNIBAR_OVERLAY_SHOW_CHANNEL,
   OMNIBAR_OVERLAY_UPDATE_CHANNEL,
   type OmnibarOverlayHideRequest,
+  type OmnibarOverlayInputEvent,
   type NativeOmnibarDiagnostics,
   type OmnibarOverlayScope,
   type OmnibarOverlaySelection,
@@ -34,8 +35,29 @@ import {
 const MAX_OMNIBAR_SUGGESTION_ROWS = 8
 
 type ActiveOmnibarPresenter =
-  | { kind: 'objective-c' }
-  | { kind: 'swift'; shellId: string }
+  | { kind: 'objective-c'; ownerId: number }
+  | { kind: 'swift'; shellId: string; ownerId: number }
+
+type WindowOmnibarPresenter = {
+  show(window: BrowserWindow | null, request: OmnibarOverlayShowRequest, input: (event: OmnibarOverlayInputEvent) => void): Promise<OmnibarOverlayShowResponse>
+  update(window: BrowserWindow | null, request: OmnibarOverlayUpdateRequest): Promise<boolean>
+  hide(window: BrowserWindow | null, request: OmnibarOverlayHideRequest): boolean
+}
+let windowPresenter: WindowOmnibarPresenter | undefined
+
+/** Main and IPC adapters share presentation; Chromium queries never need IPC. */
+export function mainOmnibarPresenter(window: BrowserWindow) {
+  const requirePresenter = () => {
+    if (!windowPresenter) throw Error('Native omnibar presenter is not initialized')
+    return windowPresenter
+  }
+  return {
+    show: (request: OmnibarOverlayShowRequest, input: (event: OmnibarOverlayInputEvent) => void) =>
+      requirePresenter().show(window, request, input),
+    update: (request: OmnibarOverlayUpdateRequest) => requirePresenter().update(window, request),
+    hide: (promptId: string) => { requirePresenter().hide(window, { promptId }) },
+  }
+}
 
 function swiftOmnibarEnabled(): boolean {
   const value = process.env.RADIUS_SWIFT_OMNIBAR?.trim().toLowerCase()
@@ -188,6 +210,7 @@ export function registerOmnibarOverlayHandlers(): void {
   const bridge = getNativeOmnibarOverlayBridge()
   const nativeShellBridge = getNativeBrowserShellBridge()
   const activePresenters = new Map<string, ActiveOmnibarPresenter>()
+  const pendingPrompts = new Set<string>()
   const presentationController = createOmnibarPresentationController((request) => {
     const presenter = activePresenters.get(request.promptId)
     if (presenter?.kind === 'swift') {
@@ -243,15 +266,12 @@ export function registerOmnibarOverlayHandlers(): void {
       )
     },
   )
-  ipcMain.handle(
-    OMNIBAR_OVERLAY_SHOW_CHANNEL,
-    async (event, rawRequest: OmnibarOverlayShowRequest): Promise<OmnibarOverlayShowResponse> => {
-      const sourceWindow = BrowserWindow.fromWebContents(event.sender)
+  const show: WindowOmnibarPresenter['show'] = async (sourceWindow, rawRequest, deliverInput) => {
       if (!sourceWindow || sourceWindow.isDestroyed()) {
         return { action: 'fallback', value: null }
       }
       const nativeShellId = swiftOmnibarEnabled()
-        ? getNativeBrowserShellIdForWebContents(event.sender)
+        ? getNativeBrowserShellIdForWebContents(sourceWindow.webContents)
         : null
       const useSwiftPresenter = Boolean(
         nativeShellId && nativeShellBridge.isOmniboxAvailable()
@@ -268,16 +288,19 @@ export function registerOmnibarOverlayHandlers(): void {
         sourceWindow.getContentBounds().width,
         getNativeAppearanceForWindow(sourceWindow),
       )
+      if (pendingPrompts.has(request.promptId)) return { action: 'fallback', value: null }
       const sourceWindowId = sourceWindow.id
       const surfaceToken = `omnibar:${request.promptId}`
       const inputHandler = (input: Parameters<Parameters<
         typeof nativeShellBridge.showOmnibox
       >[2]>[0]) => {
         if (!sourceWindow.isDestroyed()) {
-          sourceWindow.webContents.send(OMNIBAR_OVERLAY_INPUT_EVENT, input)
+          deliverInput(input)
         }
       }
       let restorePageFocus = true
+      pendingPrompts.add(request.promptId)
+      try {
       enterNativeBrowserSurface(sourceWindowId, {
         kind: 'omnibar',
         token: surfaceToken,
@@ -291,12 +314,11 @@ export function registerOmnibarOverlayHandlers(): void {
           }
         },
       })
-      try {
         activePresenters.set(
           request.promptId,
           useSwiftPresenter && nativeShellId
-            ? { kind: 'swift', shellId: nativeShellId }
-            : { kind: 'objective-c' },
+            ? { kind: 'swift', shellId: nativeShellId, ownerId: sourceWindowId }
+            : { kind: 'objective-c', ownerId: sourceWindowId },
         )
         let response = useSwiftPresenter && nativeShellId
           ? await nativeShellBridge.showOmnibox(nativeShellId, request, inputHandler)
@@ -312,7 +334,7 @@ export function registerOmnibarOverlayHandlers(): void {
           bridge.isAvailable() &&
           hasLegacyFallbackPresentation
         ) {
-          activePresenters.set(request.promptId, { kind: 'objective-c' })
+          activePresenters.set(request.promptId, { kind: 'objective-c', ownerId: sourceWindowId })
           response = await bridge.showOmnibarOverlay(
             request.promptId,
             sourceWindow.getNativeWindowHandle(),
@@ -328,17 +350,16 @@ export function registerOmnibarOverlayHandlers(): void {
           nativeShellBridge.hideOmnibox(presenter.shellId, request.promptId)
         }
         activePresenters.delete(request.promptId)
+        pendingPrompts.delete(request.promptId)
         leaveNativeBrowserSurface(sourceWindowId, 'omnibar', surfaceToken, 'completed')
       }
-    },
-  )
+    }
 
-  ipcMain.handle(OMNIBAR_OVERLAY_UPDATE_CHANNEL, async (event, request: OmnibarOverlayUpdateRequest): Promise<boolean> => {
-    const sourceWindow = BrowserWindow.fromWebContents(event.sender)
+  const update: WindowOmnibarPresenter['update'] = async (sourceWindow, request) => {
     const promptId = String(request?.promptId ?? '')
     const presenter = activePresenters.get(promptId)
-    if (!presenter) return false
-    if (presenter.kind === 'swift' && getNativeBrowserShellIdForWebContents(event.sender) !== presenter.shellId) return false
+    if (!presenter || !sourceWindow || sourceWindow.isDestroyed() || presenter.ownerId !== sourceWindow.id) return false
+    if (presenter.kind === 'swift' && getNativeBrowserShellIdForWebContents(sourceWindow.webContents) !== presenter.shellId) return false
     if (presenter.kind === 'swift' && !nativeShellBridge.isOmniboxAvailable()) return false
     if (request.subaction !== undefined) {
       const subaction = parseOmnibarSubactionRequest(request.subaction)
@@ -378,14 +399,13 @@ export function registerOmnibarOverlayHandlers(): void {
           : undefined,
       done: request?.done === true,
     })
-  })
+  }
 
-  ipcMain.handle(OMNIBAR_OVERLAY_HIDE_CHANNEL, (event, request: OmnibarOverlayHideRequest): boolean => {
+  const hide: WindowOmnibarPresenter['hide'] = (sourceWindow, request) => {
     const promptId = String(request?.promptId ?? '')
     const presenter = activePresenters.get(promptId)
-    if (!presenter) return false
+    if (!presenter || !sourceWindow || presenter.ownerId !== sourceWindow.id) return false
     presentationController.cancel(promptId)
-    const sourceWindow = BrowserWindow.fromWebContents(event.sender)
     const hidden = presenter?.kind === 'swift'
       ? nativeShellBridge.hideOmnibox(presenter.shellId, promptId)
       : bridge.hideOmnibarOverlay(promptId)
@@ -394,5 +414,14 @@ export function registerOmnibarOverlayHandlers(): void {
       leaveNativeBrowserSurface(sourceWindow.id, 'omnibar', `omnibar:${promptId}`, 'explicit-hide')
     }
     return hidden
-  })
+  }
+  windowPresenter = { show, update, hide }
+  ipcMain.handle(OMNIBAR_OVERLAY_SHOW_CHANNEL, (event, request: OmnibarOverlayShowRequest) =>
+    show(BrowserWindow.fromWebContents(event.sender), request, input => {
+      if (!event.sender.isDestroyed()) event.sender.send(OMNIBAR_OVERLAY_INPUT_EVENT, input)
+    }))
+  ipcMain.handle(OMNIBAR_OVERLAY_UPDATE_CHANNEL, (event, request: OmnibarOverlayUpdateRequest) =>
+    update(BrowserWindow.fromWebContents(event.sender), request))
+  ipcMain.handle(OMNIBAR_OVERLAY_HIDE_CHANNEL, (event, request: OmnibarOverlayHideRequest) =>
+    hide(BrowserWindow.fromWebContents(event.sender), request))
 }

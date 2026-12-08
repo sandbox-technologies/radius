@@ -1,10 +1,12 @@
+import { closeMainWindowGroupPeers, closeMainWindowTab, closeMainWindowTabs, editMainWindowGroup, getMainWindowClient, isMainOwnedWindow, joinMainWindowGroup, moveMainWindowGroup, navigateMainWindowTab, pinMainWindowTab, setMainWindowTabMuted, setMainWindowTabTitle, ungroupMainWindowTab } from '@renderer/browser-runtime/window-session'
 import {
   rendererNativeBrowserShellTabsBridgeStore,
   type NativeBrowserShellTabsBridgeStore,
 } from '@renderer/features/native-shell/native-browser-shell-tabs-bridge'
+import { createMainWindowGroup } from '@renderer/browser-runtime/window-session'
 import type { BrowserShellPersistedNavigationHistory } from '@shared/tabs/tab-session'
 import type { BrowserFocusIntent } from '@shared/tabs/browser-focus-intent'
-import type { AgentTabsRuntime } from '../agent-tabs/agent-tabs-renderer-service'
+import type { AgentTabsPresentationRuntime } from '../agent-tabs/renderer-agent-tabs-bridge-service'
 import {
   rendererAgentTabsBridgeService,
   type RendererAgentTabsBridgeService,
@@ -306,7 +308,7 @@ type RendererTabTearOutAdoptionLifecycle = Omit<
 >
 
 export interface RendererTabContentRuntimeBinding {
-  agentTabs?: Pick<AgentTabsRuntime, 'materializeTab' | 'subscribePopupOpened'>
+  agentTabs?: boolean
   automation?: RendererTabAutomationBinding
   browserPresentation?: Omit<
     RendererBrowserPresentationRuntimeBinding,
@@ -396,7 +398,11 @@ export function setNativeTabTitleOverride(
   manager: RendererTabContentManager,
   tabId: number,
   title: string | null | undefined,
-): boolean {
+): boolean | Promise<boolean> {
+  if (isMainOwnedWindow()) return setMainWindowTabTitle(tabId, title).catch(error => {
+    console.warn('[browser-shell] Main title update rejected', error)
+    return false
+  })
   const webContents = manager.list().find((candidate) => candidate.id === tabId)
   if (!webContents || webContents.isDestroyed) return false
 
@@ -429,7 +435,11 @@ export function setNativeTabMuted(
   manager: RendererTabContentManager,
   tabId: number,
   muted: boolean,
-): boolean {
+): boolean | Promise<boolean> {
+  if (isMainOwnedWindow()) return setMainWindowTabMuted(tabId, muted).catch(error => {
+    console.warn('[browser-shell] Main mute rejected', error)
+    return false
+  })
   const webContents = manager.list().find((candidate) => candidate.id === tabId)
   if (!webContents || webContents.isDestroyed) return false
   const handle = webContents as MetadataCapableWebContents
@@ -1164,7 +1174,7 @@ export class RendererTabContentRuntimeService {
     }
     this.terminalShortcuts.bind(owner, binding.source)
     if (binding.agentTabs) {
-      this.agentTabsBridge.bind(owner, this.agentTabsRuntime(owner, binding.agentTabs))
+      this.agentTabsBridge.bind(owner, this.agentTabsPresentation(owner))
     } else {
       this.agentTabsBridge.release(owner)
     }
@@ -1213,7 +1223,9 @@ export class RendererTabContentRuntimeService {
       this.tabDisplayMetadata.release(owner)
     }
     if (binding.tabMetadataSync) {
-      this.tabMetadataSync.bind(owner, binding.source, binding.tabManager)
+      this.tabMetadataSync.bind(owner, binding.source, binding.tabManager, {
+        getTabChatRestoreMetadata: binding.tabSessionPersistence?.getTabChatRestoreMetadata,
+      })
     } else {
       this.tabMetadataSync.release(owner)
     }
@@ -1296,46 +1308,16 @@ export class RendererTabContentRuntimeService {
     return this.owner === owner ? this.binding : null
   }
 
-  private agentTabsRuntime(
-    owner: object,
-    adapter: NonNullable<RendererTabContentRuntimeBinding['agentTabs']>,
-  ): AgentTabsRuntime {
+  private agentTabsPresentation(owner: object): AgentTabsPresentationRuntime {
     const currentBinding = () => this.currentBinding(owner)
     return {
       get browser() {
         return { tabs: currentBinding()?.source.getSnapshot().tabs ?? [] }
       },
-      get tabGroups() {
-        return currentBinding()?.source.getSnapshot().tabGroups ?? []
-      },
-      createTab: (url, activate) => (
-        currentBinding()?.source.getSnapshot().addTab(url, activate)
-        ?? Promise.resolve(null)
-      ),
-      closeTab: async (tabId) => {
-        await this.closeTab(owner, tabId)
-      },
       switchTab: (tabId) => (
         currentBinding()?.source.getSnapshot().setActiveTab(tabId)
         ?? Promise.resolve()
       ),
-      getWebContentsById: (tabId) => this.getWebContentsById(owner, tabId),
-      materializeTab: adapter.materializeTab,
-      createGroupWithTab: (tabId, options) => (
-        currentBinding()?.source.getSnapshot().createGroupWithTab(tabId, options)
-        ?? null
-      ),
-      addTabToGroup: (tabId, groupId, tabIndex) => {
-        currentBinding()?.source.getSnapshot().addTabToGroup(
-          tabId,
-          groupId,
-          tabIndex,
-        )
-      },
-      setTabPinned: (tabId, pinned) => {
-        currentBinding()?.source.getSnapshot().setTabPinned(tabId, pinned)
-      },
-      subscribePopupOpened: adapter.subscribePopupOpened,
     }
   }
 
@@ -1345,13 +1327,20 @@ export class RendererTabContentRuntimeService {
   ): NativeBrowserShellTabsSourceSnapshot {
     return {
       ...snapshot,
+      loadAddress: (value, options) => this.currentBinding(owner)
+        ? snapshot.loadAddress(value, options) : Promise.resolve(null),
       addTabToGroup: (tabId, groupId, tabIndex, options) => {
+        if (isMainOwnedWindow()) {
+          if (this.currentBinding(owner)) return joinMainWindowGroup(tabId, groupId, tabIndex, options).then(() => {})
+          return
+        }
         this.currentBinding(owner)?.workspaceModel.addTabToGroup(
           tabId,
           groupId,
           tabIndex,
           options,
         )
+        return undefined
       },
       beginTabTearOutPreview: (...args) => this.currentBinding(owner)
         ? this.tabTearOut.beginTabTearOutPreview(...args)
@@ -1401,18 +1390,37 @@ export class RendererTabContentRuntimeService {
         ? this.recentlyClosed.restoreEntry(target)
         : Promise.resolve(false),
       reorderTabGroup: (groupId, newIndex, options) => {
+        if (!this.currentBinding(owner)) return
+        if (isMainOwnedWindow()) {
+          void moveMainWindowGroup(groupId, newIndex, options)
+            .catch(error => console.error('[main-tab-groups] Move rejected', error))
+          return
+        }
         this.currentBinding(owner)?.workspaceModel.reorderGroup(groupId, newIndex, options)
       },
       setTabGroupPinned: (groupId, pinned) => {
+        if (!this.currentBinding(owner)) return
+        if (isMainOwnedWindow()) {
+          void editMainWindowGroup(groupId, { command: 'set-pinned', pinned })
+            .catch(error => console.error('[main-tab-groups] Pin rejected', error))
+          return
+        }
         this.currentBinding(owner)?.workspaceModel.setGroupPinned(groupId, pinned)
       },
       setTabPinned: (tabId, pinned, options) => {
         const binding = this.currentBinding(owner)
         if (!binding) return
+        if (isMainOwnedWindow()) {
+          return pinMainWindowTab(tabId, pinned, options).then(() => true, error => {
+            console.error('[main-tab-groups] Pin rejected', error)
+            return false
+          })
+        }
         binding.workspaceModel.setTabPinned(tabId, pinned, {
           ...options,
           expectedRevision: binding.source.getSnapshot().nativeRevision,
         })
+        return undefined
       },
       setTabMuted: (tabId, muted) => this.setTabMuted(owner, tabId, muted),
       splitTabWithTab: (...args) => this.currentBinding(owner)
@@ -1438,9 +1446,20 @@ export class RendererTabContentRuntimeService {
         ? this.tabTearOut.updateTabTearOutPreview(...args)
         : Promise.resolve(),
       ungroupTab: (tabId) => {
+        if (!this.currentBinding(owner)) return
+        if (isMainOwnedWindow()) {
+          void ungroupMainWindowTab(tabId).catch(error => console.error('[main-tab-groups] Ungroup rejected', error))
+          return
+        }
         this.currentBinding(owner)?.workspaceModel.ungroupTab(tabId)
       },
       ungroupTabGroup: (groupId) => {
+        if (!this.currentBinding(owner)) return
+        if (isMainOwnedWindow()) {
+          void editMainWindowGroup(groupId, { command: 'ungroup' })
+            .catch(error => console.error('[main-tab-groups] Ungroup rejected', error))
+          return
+        }
         this.currentBinding(owner)?.workspaceModel.dissolveGroup(groupId)
       },
     }
@@ -1450,36 +1469,41 @@ export class RendererTabContentRuntimeService {
     owner: object,
     tabId: number,
     options?: Parameters<NativeBrowserShellTabsSourceSnapshot['createGroupWithTab']>[1],
-  ): string | null {
+  ): string | null | Promise<string | null> {
+    if (isMainOwnedWindow()) return createMainWindowGroup(tabId, options).catch(error => {
+      console.error('[main-tab-groups] Creation rejected', error)
+      return null
+    })
     return this.currentBinding(owner)?.workspaceModel.createGroup(tabId, options)?.groupId ?? null
   }
 
   private closeTabs(
     owner: object,
     tabIds: readonly number[],
-    options?: { causeLabel?: string; expectedRevision?: number },
+    options?: { causeLabel?: string; expectedRevision?: number; nextActiveTabId?: number },
   ): Promise<BrowserShellElectronWebContentsCloseTabsResult | null> {
     const binding = this.currentBinding(owner)
     if (!binding) return Promise.resolve(null)
+    if (isMainOwnedWindow()) return closeMainWindowTabs(tabIds, options)
     return this.tabClose.closeTabs(tabIds, {
       ...options,
       expectedRevision: options?.expectedRevision ?? binding.source.getSnapshot().nativeRevision,
     })
   }
 
-  private async closeTab(owner: object, tabId: number): Promise<boolean> {
-    return (await this.requestCloseTab(owner, tabId)).closed
-  }
-
   private requestCloseTab(owner: object, tabId: number): Promise<ElectronWebContentsCloseResult> {
     const binding = this.currentBinding(owner)
     if (!binding) return Promise.resolve({ closed: false, reason: 'runtime-unbound' })
+    if (isMainOwnedWindow()) return closeMainWindowTab(tabId)
     return this.tabClose.requestCloseTab(tabId, {
       expectedRevision: binding.source.getSnapshot().nativeRevision,
     })
   }
 
   private closeOtherTabs(owner: object, tabId: number): Promise<void> {
+    if (this.currentBinding(owner) && isMainOwnedWindow()) {
+      return getMainWindowClient().execute({ type: 'close-other', tabId }).then(() => {})
+    }
     return this.currentBinding(owner)
       ? this.tabClose.closeOtherTabs(tabId)
       : Promise.resolve()
@@ -1487,14 +1511,20 @@ export class RendererTabContentRuntimeService {
 
   private closeTabsOutsideGroup(
     owner: object,
-    groupTabIds: readonly number[],
+    groupId: string,
   ): Promise<void> {
-    return this.currentBinding(owner)
-      ? this.tabClose.closeTabsOutsideGroup(groupTabIds)
+    const binding = this.currentBinding(owner)
+    if (binding && isMainOwnedWindow()) return closeMainWindowGroupPeers(groupId, 'other')
+    const group = binding?.workspaceModel.getLatest().groups.find(group => group.id === groupId)
+    return group
+      ? this.tabClose.closeTabsOutsideGroup(group.tabIds)
       : Promise.resolve()
   }
 
   private closeTabsToRight(owner: object, tabId: number): Promise<void> {
+    if (this.currentBinding(owner) && isMainOwnedWindow()) {
+      return getMainWindowClient().execute({ type: 'close-right', tabId }).then(() => {})
+    }
     return this.currentBinding(owner)
       ? this.tabClose.closeTabsToRight(tabId)
       : Promise.resolve()
@@ -1502,10 +1532,13 @@ export class RendererTabContentRuntimeService {
 
   private closeTabsToRightOfGroup(
     owner: object,
-    groupTabIds: readonly number[],
+    groupId: string,
   ): Promise<void> {
-    return this.currentBinding(owner)
-      ? this.tabClose.closeTabsToRightOfGroup(groupTabIds)
+    const binding = this.currentBinding(owner)
+    if (binding && isMainOwnedWindow()) return closeMainWindowGroupPeers(groupId, 'right')
+    const group = binding?.workspaceModel.getLatest().groups.find(group => group.id === groupId)
+    return group
+      ? this.tabClose.closeTabsToRightOfGroup(group.tabIds)
       : Promise.resolve()
   }
 
@@ -1534,6 +1567,11 @@ export class RendererTabContentRuntimeService {
   }
 
   private goBack(owner: object, tabId?: number | null): void {
+    if (isMainOwnedWindow()) {
+      if (this.currentBinding(owner)) void navigateMainWindowTab('back', tabId)
+        .catch(error => console.error('[main-navigation] Back rejected', error))
+      return
+    }
     const webContents = this.targetWebContents(owner, tabId)
     if (webContents && !webContents.isDestroyed && webContents.canGoBack) {
       webContents.goBack()
@@ -1541,6 +1579,11 @@ export class RendererTabContentRuntimeService {
   }
 
   private goForward(owner: object, tabId?: number | null): void {
+    if (isMainOwnedWindow()) {
+      if (this.currentBinding(owner)) void navigateMainWindowTab('forward', tabId)
+        .catch(error => console.error('[main-navigation] Forward rejected', error))
+      return
+    }
     const webContents = this.targetWebContents(owner, tabId)
     if (webContents && !webContents.isDestroyed && webContents.canGoForward) {
       webContents.goForward()
@@ -1551,6 +1594,11 @@ export class RendererTabContentRuntimeService {
     owner: object,
     options?: { bypassCache?: boolean; tabId?: number | null },
   ): void {
+    if (isMainOwnedWindow()) {
+      if (this.currentBinding(owner)) void navigateMainWindowTab('reload-or-stop', options?.tabId, options?.bypassCache)
+        .catch(error => console.error('[main-navigation] Reload rejected', error))
+      return
+    }
     const webContents = this.targetWebContents(owner, options?.tabId)
     if (!webContents || webContents.isDestroyed) return
     if (webContents.loading) {
@@ -1560,7 +1608,7 @@ export class RendererTabContentRuntimeService {
     webContents.reload(options?.bypassCache ? { ignoreCache: true } : undefined)
   }
 
-  private setTabMuted(owner: object, tabId: number, muted: boolean): boolean {
+  private setTabMuted(owner: object, tabId: number, muted: boolean): boolean | Promise<boolean> {
     const binding = this.currentBinding(owner)
     return binding ? setNativeTabMuted(binding.tabManager, tabId, muted) : false
   }
@@ -1608,7 +1656,7 @@ export class RendererTabContentRuntimeService {
     owner: object,
     tabId: number,
     title: string | null | undefined,
-  ): boolean {
+  ): boolean | Promise<boolean> {
     const binding = this.currentBinding(owner)
     return binding
       ? setNativeTabTitleOverride(binding.tabManager, tabId, title)

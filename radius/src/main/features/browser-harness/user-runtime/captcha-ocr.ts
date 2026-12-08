@@ -15,7 +15,7 @@ import {
   resolveCodexResponsesUrl,
 } from '../../../lib/pi/runtime-extension/web-search/codex-auth.ts'
 import { extractSseDataBlocks } from '../../../lib/pi/runtime-extension/web-search/sse.ts'
-import { PI_CODEX_DEFAULT_MODEL_ID } from '../../../../shared/pi/codex-models.ts'
+import { PI_CODEX_DEFAULT_MODEL_ID } from '../../../../shared/pi/model-defaults.ts'
 
 /** Verbatim Aside OCR prompt. */
 export const CAPTCHA_OCR_PROMPT =

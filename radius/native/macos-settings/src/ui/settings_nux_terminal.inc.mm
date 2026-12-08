@@ -98,7 +98,7 @@ static Class RadiusNuxPassiveWebViewClass(void) {
   self.terminalReady=NO;
   BOOL dark=[[self.effectiveAppearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua,NSAppearanceNameDarkAqua]] isEqual:NSAppearanceNameDarkAqua];
   self.loadedDark=dark;
-  NSString* file=RadiusNuxPreviewResourcePath([self previewDocumentName]);
+  NSString* file = RadiusNuxPreviewResourcePath([self previewDocumentName]);
   NSString* html=[NSString stringWithContentsOfFile:file encoding:NSUTF8StringEncoding error:nil];
   if(!html.length||!self.webView){self.unavailableLabel.hidden=NO;self.webView.hidden=YES;return;}
   html=RadiusNuxPreviewReplaceRootAttribute(html,@"data-radius-theme=\"light\"",dark?@"data-radius-theme=\"dark\"":@"data-radius-theme=\"light\"");

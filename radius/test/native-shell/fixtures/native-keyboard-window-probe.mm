@@ -3,6 +3,16 @@
 #include <cstring>
 #include <initializer_list>
 
+static bool IsOwnedInputWindow(NSWindow* window) {
+  if (!window) return false;
+  if (!window.isVisible) return true;
+  NSString* lease = NSProcessInfo.processInfo.environment[@"CODEX_VIRTUAL_DISPLAY_ID"];
+  if (!lease.length) return false;
+  NSNumber* display = window.screen.deviceDescription[@"NSScreenNumber"];
+  return display && display.unsignedIntValue == lease.longLongValue &&
+      NSContainsRect(window.screen.frame, window.frame);
+}
+
 // Test-only, process-local input. Never posts to WindowServer or changes focus.
 static napi_value TypeKey(napi_env env, napi_callback_info info) {
   size_t argc = 2;
@@ -20,8 +30,8 @@ static napi_value TypeKey(napi_env env, napi_callback_info info) {
   std::memcpy(&pointer, data, sizeof(pointer));
   NSView* view = (__bridge NSView*)pointer;
   NSWindow* window = view.window;
-  if (!window || window.isVisible) {
-    napi_throw_error(env, nullptr, "Probe requires its own hidden window");
+  if (!IsOwnedInputWindow(window)) {
+    napi_throw_error(env, nullptr, "Probe requires a hidden window or containment on the exact owned display");
     return nullptr;
   }
   for (NSEventType type : {NSEventTypeKeyDown, NSEventTypeKeyUp}) {
@@ -52,8 +62,8 @@ static napi_value FocusChrome(napi_env env, napi_callback_info info) {
   void* pointer = nullptr;
   std::memcpy(&pointer, data, sizeof(pointer));
   NSWindow* window = [(__bridge NSView*)pointer window];
-  if (!window || window.isVisible) {
-    napi_throw_error(env, nullptr, "Probe requires its own hidden window");
+  if (!IsOwnedInputWindow(window)) {
+    napi_throw_error(env, nullptr, "Probe requires a hidden window or containment on the exact owned display");
     return nullptr;
   }
   NSTextField* field = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 200, 24)];

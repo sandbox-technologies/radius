@@ -4,6 +4,7 @@ import { createProjectRecord } from '../../src/renderer/features/chat/lib/chat-p
 import { openTerminalSplitDown } from '../../src/renderer/features/terminal/open-terminal-split-down'
 import { parseTerminalPopoutPageUrl } from '../../src/shared/internal-pages/urls'
 import type { BrowserShellTabExtras } from '../../src/renderer/features/tabs/state/tab-extras-store'
+import type { BrowserWindowModel } from '@inspector/browser-runtime'
 
 test('terminal split shortcut uses the project group folder, not missing or stale source-tab metadata', async () => {
   for (const kind of ['project', 'worktree'] as const) {
@@ -98,4 +99,24 @@ test('terminal shortcut stays in Home outside a workspace group, even when the s
     }, { readTabExtras: () => extras, readProject: () => undefined,
       attachProject: () => assert.fail('must not attach a project') })
   }
+})
+
+test('terminal shortcut uses the current native pane and group when the React callback still names a closed pane', async () => {
+  const project = createProjectRecord('/repos/current', 'Current', 1)
+  const native: BrowserWindowModel = { revision: 8, layoutRevision: 4, activeTabId: 7, ids: [7],
+    states: [{ id: 7, groupId: 2 }], groups: [{ id: 2, title: 'Current', collapsed: false,
+      metadataJson: JSON.stringify({ radius: { group: { id: 'native-group', kind: 'project-chat', projectId: project.id } } }) }],
+    layout: { slots: [{ id: 'slot', root: { kind: 'leaf', id: 'cell', tabId: 7 } }], activeSlotId: 'slot', focusedCellId: 'cell' } }
+  const calls: number[] = []
+  const target: Parameters<typeof openTerminalSplitDown>[0] = { activeTabId: 99, tabs: [{ tabId: 99 }], tabGroups: [],
+    splitTabWithUrl: async (url, _direction, options) => {
+      assert.equal(options?.anchorTabId, 7)
+      assert.equal(parseTerminalPopoutPageUrl(url)?.projectPath, '/repos/current')
+      calls.push(7)
+      return 8
+    } }
+  const projects = { readTabExtras: () => undefined, readProject: () => project, attachProject: () => {} }
+  assert.equal(await openTerminalSplitDown(target, projects, () => 'native', native), 8)
+  assert.equal(await openTerminalSplitDown(target, projects, () => 'empty', { ...native, activeTabId: null }), null)
+  assert.deepEqual(calls, [7], 'an empty native selection must not fall back to React')
 })

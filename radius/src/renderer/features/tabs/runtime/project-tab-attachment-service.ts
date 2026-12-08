@@ -28,6 +28,7 @@ import {
   type ProjectTabBindingPublisher,
 } from './project-tab-binding-service'
 import { isNativeTabRevisionConflict } from '../workspace/native-tab-transaction-errors'
+import { attachMainWindowWorkspace, isMainOwnedWindow } from '@renderer/browser-runtime/window-session'
 
 export interface ProjectAttachmentPlacement {
   pinned: boolean
@@ -60,6 +61,9 @@ export class RendererProjectTabAttachmentService {
   constructor(
     private readonly getContext: () => RendererProjectAttachmentContext,
     private readonly bindings: ProjectTabBindingPublisher = rendererProjectTabBindingService,
+    private readonly main: { enabled(): boolean; attach: typeof attachMainWindowWorkspace } = {
+      enabled: isMainOwnedWindow, attach: attachMainWindowWorkspace,
+    },
   ) {}
 
   async attach(input: {
@@ -67,6 +71,17 @@ export class RendererProjectTabAttachmentService {
     tabId: number
     workspace: WorkspaceTabDescriptor
   }): Promise<ProjectWorkspaceCommandResult<AttachedProjectTabCommandValue>> {
+    if (this.main.enabled()) {
+      // Native owns scope, membership and revision. An accepted receipt is
+      // published into UI/chat state, never planned or repaired here.
+      const { workspace, warning, ...value } = await this.main.attach(input)
+      try { this.bindings.attach(input.tabId, workspace) }
+      catch (error) {
+        return { status: 'completed', value, warning: [warning,
+          `The native workspace was attached, but UI binding publication failed: ${projectCommandErrorMessage(error)}`].filter(Boolean).join(' ') }
+      }
+      return { status: 'completed', value, ...(warning ? { warning } : {}) }
+    }
     for (let attempt = 0; ; attempt += 1) {
       try {
         return await this.attachAttempt(input)

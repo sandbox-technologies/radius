@@ -18,6 +18,7 @@ export interface NativeBrowserShellModeResolution {
 export interface ResolveNativeBrowserShellModeOptions {
   allowLegacyReactFallback?: boolean
   isStandaloneWindow: boolean
+  pagePopupWindow?: boolean
   platform: string
   runtimeUnavailableReason?: string | null
   value?: unknown
@@ -26,6 +27,7 @@ export interface ResolveNativeBrowserShellModeOptions {
 export interface RendererNativeBrowserShellModeConfiguration {
   allowLegacyReactFallback?: boolean
   isStandaloneWindow: boolean
+  pagePopupWindow?: boolean
   nativeShellPreference?: unknown
   nativeSplitControlPreference?: unknown
   platform: string
@@ -78,13 +80,14 @@ export function resolveNativeSplitControlEnabled(
 export function resolveNativeBrowserShellMode({
   allowLegacyReactFallback = false,
   isStandaloneWindow,
+  pagePopupWindow = false,
   platform,
   runtimeUnavailableReason,
   value,
 }: ResolveNativeBrowserShellModeOptions): NativeBrowserShellModeResolution {
   const preference = normalizeNativeBrowserShellPreference(value)
 
-  if (isStandaloneWindow) {
+  if (isStandaloneWindow && !pagePopupWindow) {
     return { mode: 'react', preference, reason: 'standalone-window' }
   }
   if (platform !== 'darwin') {
@@ -151,12 +154,13 @@ export class RendererNativeBrowserShellModeStore {
     const resolution = resolveNativeBrowserShellMode({
       allowLegacyReactFallback: this.configuration.allowLegacyReactFallback,
       isStandaloneWindow: this.configuration.isStandaloneWindow,
+      pagePopupWindow: this.configuration.pagePopupWindow,
       platform: this.configuration.platform,
       runtimeUnavailableReason: this.runtimeUnavailableReason,
       value: this.configuration.nativeShellPreference,
     })
     const nativeSplitControlEnabled = resolveNativeSplitControlEnabled(
-      resolution.mode === 'native',
+      resolution.mode === 'native' && !this.configuration.pagePopupWindow,
       this.configuration.nativeSplitControlPreference,
     )
     if (

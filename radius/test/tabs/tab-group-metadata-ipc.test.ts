@@ -31,19 +31,20 @@ function harness(options: { token?: () => Promise<string | null>; fetch?: (url: 
       getTitle: () => `Title ${id}`,
     },
   }]))
-  const owner = { id: 70, webContents: sender, isDestroyed: () => false,
-    getBrowserTabGroups: () => [group], getBrowserTab: (id: number) => tabs.get(id) }
-  const state = { privateWindow: false, privateProfile: false, missingProfile: false, authCalls: 0 }
+  const owner = Object.assign(new EventEmitter(), { id: 70, webContents: sender, isDestroyed: () => false,
+    getBrowserTabGroups: () => [group], getBrowserTab: (id: number) => tabs.get(id) })
+  const state = { privateWindow: false, privateProfile: false, missingProfile: false, authCalls: 0, allowed: true }
   const calls: Array<{ url: string; init: RequestInit }> = []
   type Handler = (event: unknown, request: unknown) => Promise<channels.GenerateTabGroupMetadataResponse>
   const handlers = new Map<string, Handler>()
   const listeners = new Map<string, (event: unknown, request: unknown) => void>()
   const timers = new Map<number, () => void>()
   let nextTimer = 0
-  const { registerTabGroupMetadataHandlers, safeBackendUrl, inputTitle } = loadSourceDeclarations(
+  const { registerTabGroupMetadataHandlers, generateNativeTabGroupMetadata, safeBackendUrl, inputTitle } = loadSourceDeclarations(
     'src/main/lib/tabs/tab-group-metadata.ts',
-    ['DEADLINE_MS', 'MAX_IN_FLIGHT', 'MAX_TABS', 'emptyMetadata', 'validRequest', 'trustedWindow',
-      'publicHostname', 'inputTitle', 'collectTabs', 'safeBackendUrl', 'readBoundedJson', 'fetchField', 'registerTabGroupMetadataHandlers'],
+    ['DEADLINE_MS', 'MAX_IN_FLIGHT', 'MAX_TABS', 'emptyMetadata', 'validRequest', 'trustedWindow', 'groupTitleHostIsTrusted',
+      'publicHostname', 'inputTitle', 'collectTabs', 'collectWindowTabs', 'safeBackendUrl', 'readBoundedJson', 'fetchField',
+      'nativePending', 'generateNativeTabGroupMetadata', 'registerTabGroupMetadataHandlers'],
     {
       ...channels, isIP, join, pathToFileURL, __dirname: '/app/main', app: { isPackaged: true },
       BrowserWindow: { fromWebContents: (value: unknown) => value === sender ? owner : null },
@@ -79,6 +80,8 @@ function harness(options: { token?: () => Promise<string | null>; fetch?: (url: 
   const dispose = registerTabGroupMetadataHandlers()
   return { sender, event, owner, profile, group, tabs, state, calls, timers, dispose, safeBackendUrl, inputTitle,
     invoke: (value: unknown = request, source: unknown = event) => handlers.get(channels.TAB_GROUP_METADATA_GENERATE_CHANNEL)!(source, value),
+    invokeNative: (value: unknown = request, signal = new AbortController().signal) =>
+      generateNativeTabGroupMetadata(owner, value, signal, () => state.allowed),
     cancel: (id = request.requestId, source: unknown = event) => listeners.get(channels.TAB_GROUP_METADATA_CANCEL_CHANNEL)!(source, id),
     expire: () => { for (const expire of [...timers.values()]) expire() },
   }
@@ -108,6 +111,39 @@ test('two distinct parallel authenticated POSTs use only canonical titles and ho
   assert.equal(h.sender.listenerCount('destroyed'), 0)
   h.dispose()
 })
+
+test('window-session inference needs no host document and uses canonical native metadata', async () => {
+  const h = harness()
+  h.sender.mainFrame.url = ''
+  try {
+    assert.deepEqual(await h.invokeNative(), { title: 'Research', emoji: '🔎' })
+    assert.equal(h.calls.length, 2)
+    assert.deepEqual(JSON.parse(h.calls[0].init.body as string), {
+      tabs: [{ title: 'Title 1', hostname: 'site1.com' }, { title: 'Title 2', hostname: 'site2.com' }],
+    })
+    assert.equal(h.owner.listenerCount('closed'), 0)
+    assert.equal(h.timers.size, 0)
+  } finally { h.dispose() }
+})
+
+for (const reason of ['auth', 'private', 'membership', 'abort', 'closed'] as const) {
+  test(`window-session inference revalidates after auth and cancels on ${reason}`, async () => {
+    const token = deferred<string>(), h = harness({ token: () => token.promise }), controller = new AbortController()
+    try {
+      const pending = h.invokeNative(request, controller.signal)
+      if (reason === 'auth') h.state.allowed = false
+      if (reason === 'private') h.state.privateWindow = true
+      if (reason === 'membership') h.group.tabIds = [1]
+      if (reason === 'abort') controller.abort()
+      if (reason === 'closed') h.owner.emit('closed')
+      token.resolve('late')
+      assert.deepEqual(await pending, empty)
+      assert.equal(h.calls.length, 0)
+      assert.equal(h.timers.size, 0)
+      assert.equal(h.owner.listenerCount('closed'), 0)
+    } finally { h.dispose() }
+  })
+}
 
 test('missing or rejected auth sends no requests', async () => {
   for (const token of [async () => null, async () => { throw new Error('auth unavailable') }]) {

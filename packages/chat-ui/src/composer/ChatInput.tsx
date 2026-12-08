@@ -73,7 +73,7 @@ type ChatInputProps = {
   disabled?: boolean
   sendDisabled?: boolean
   isStreaming?: boolean
-  /** Plain-Enter behaviour while streaming; ⌘Enter does the opposite. Defaults to `queue`. */
+  /** Plain-Enter behaviour while streaming; ⌘Enter does the opposite. Defaults to `steer`. */
   enterDuringTurn?: ChatInputEnterDuringTurn
   onStop?: () => void
   minimal?: boolean
@@ -297,7 +297,7 @@ export function ChatInput({
   disabled = false,
   sendDisabled = false,
   isStreaming = false,
-  enterDuringTurn = 'queue',
+  enterDuringTurn = 'steer',
   onStop,
   minimal = false,
   providers = false,

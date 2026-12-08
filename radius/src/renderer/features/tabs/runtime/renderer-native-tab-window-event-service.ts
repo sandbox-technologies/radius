@@ -1,4 +1,6 @@
 import { recordBenchmarkDuration } from '../lib/benchmark-diagnostics'
+import { getWindowSession } from '@renderer/browser-runtime/window-session'
+import { enqueueWindowProjection } from '@renderer/browser-runtime/window-projection-queue'
 import type { WebContentsObservedState } from './tab-manager'
 import {
   compareNativeWindowSnapshotToProjection,
@@ -99,7 +101,7 @@ function defaultSubscribeSnapshot(
   ) {
     return null
   }
-  return window.webContents.onCurrentWindowSnapshotChanged(listener)
+  return getWindowSession().subscribeNativeSnapshots(listener)
 }
 
 function defaultSubscribeWindowChanged(
@@ -115,7 +117,7 @@ function defaultSubscribeWindowChanged(
   ) {
     return null
   }
-  return window.webContents.onCurrentWindowChanged(listener)
+  return getWindowSession().subscribeNativeWindowChanges(listener)
 }
 
 function orderedIdsEqual(left: readonly number[], right: readonly number[]): boolean {
@@ -174,7 +176,7 @@ export class RendererNativeTabWindowEventService {
     dependencies: RendererNativeTabWindowEventServiceDependencies = {},
   ) {
     this.now = dependencies.now ?? (() => globalThis.performance?.now?.() ?? Date.now())
-    this.queueTask = dependencies.queueMicrotask ?? ((callback) => globalThis.queueMicrotask(callback))
+    this.queueTask = dependencies.queueMicrotask ?? enqueueWindowProjection
     this.requestFrame = dependencies.requestAnimationFrame ?? ((callback) => {
       if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
         window.requestAnimationFrame(() => callback())

@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import ts from 'typescript'
+import * as contracts from '../../src/shared/shortcuts/contracts.ts'
+import * as actions from '../../src/shared/actions/contracts.ts'
+import type { RadiusConfiguration } from '../../src/main/features/settings/radius-config-file.ts'
+
+test('real main snapshots preserve live config, custom actions, disabled bindings and registration status', () => {
+  const source = readFileSync(new URL('../../src/main/lib/keybindings/keybindings-store.ts', import.meta.url), 'utf8')
+  const executable = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  let config: RadiusConfiguration = {}
+  let builds = 0
+  const load = (individual: boolean) => {
+    const exports = {} as typeof import('../../src/main/lib/keybindings/keybindings-store')
+    new Function('require', 'exports', 'process', executable)((name: string) => {
+      if (name === '@shared/actions/contracts') return actions
+      if (name === '@main/features/settings/radius-config') return { getRadiusConfig: () => ({ read: () => config }) }
+      assert.equal(name, '@shared/shortcuts/contracts')
+      return { ...contracts, createShortcutConflictResolver: (effective: Parameters<typeof contracts.createShortcutConflictResolver>[0], platform: NodeJS.Platform) => {
+        if (individual) return (id: contracts.BrowserShortcutId, accelerator: string | null) => contracts.buildConflictList(id, accelerator, effective, platform)
+        builds++
+        return contracts.createShortcutConflictResolver(effective, platform)
+      } }
+    }, exports, { platform: 'darwin' })
+    return exports
+  }
+  const indexed = load(false), reference = load(true)
+  const cases: RadiusConfiguration[] = [
+    {},
+    { shortcuts: { 'tabs.new': ['F8', 'Shift+F8'], 'tabs.close': [], 'custom.example': ['F8'] },
+      shortcut_conflicts: { 'tabs.new': 'website-first' },
+      actions: { overrides: { 'tabs.new': { label: 'Custom label' } },
+        custom: [{ id: 'custom.example', label: 'Example', command: 'browser.open-url', args: { url: 'https://example.test', target: 'new-tab' } }] } },
+    { shortcuts: { 'tabs.new': ['F9'] } },
+    {},
+  ]
+  for (const next of cases) {
+    config = next
+    for (const platform of ['darwin', 'win32', 'linux'] as const) {
+      const before = builds
+      assert.deepEqual(indexed.getBrowserKeybindingsSnapshot(platform), reference.getBrowserKeybindingsSnapshot(platform))
+      assert.equal(builds, before + 1, 'Exactly one conflict index for this snapshot')
+    }
+  }
+  for (const store of [indexed, reference]) store.setShortcutRegistrationStatus('tabs.new', { registered: false, error: 'test registration failure' })
+  assert.deepEqual(indexed.getBrowserKeybindingsSnapshot(), reference.getBrowserKeybindingsSnapshot())
+  for (const store of [indexed, reference]) store.clearShortcutRegistrationStatuses()
+  assert.deepEqual(indexed.getBrowserKeybindingsSnapshot(), reference.getBrowserKeybindingsSnapshot())
+})

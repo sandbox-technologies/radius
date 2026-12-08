@@ -1,10 +1,9 @@
-import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
-import { EventEmitter } from 'node:events'
-import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer, type Server as NetServer } from 'node:net'
-import { homedir, hostname, tmpdir } from 'node:os'
+import { getCloudExecutionBridge } from './cloud-execution-bridge'
+import { setLoadedCloudVmController } from './cloud-vm-runtime-state'
+import { randomBytes, randomUUID } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
+import { homedir, hostname } from 'node:os'
 import { isAbsolute, join } from 'node:path'
-import { PassThrough } from 'node:stream'
 import { app, BrowserWindow, ipcMain, net, webContents as allWebContents, type WebContents } from 'electron'
 
 import { claudeOtherMacsSignIn } from '@main/features/settings/claude-other-macs-sign-in'
@@ -12,7 +11,8 @@ import { setTabSwitcherCloudVmKeyboardCapture } from '@main/features/tabs/tab-sw
 import { setApplicationMenuAcceleratorsSuspended } from '@main/lib/application-menu'
 import { getRadiusBrowserBuildMetadata } from '@main/lib/build-metadata'
 import { setCloudVmKeyboardCapture } from '@main/lib/browser-shortcuts'
-import { claudeCodeSessionManager } from '@main/lib/claude-code/session-manager'
+import { claudeSessionRuntime } from '@main/lib/claude-code/session-runtime'
+import { getClaudeCodeSessionStore } from '@main/lib/claude-code/session-map'
 import { lookupMovedLocalCwdForChat } from '@main/lib/chat/chat-cwd'
 import type { CloudEnvironmentMaterializedBundle } from '@inspector/contracts/cloud-agents'
 import { createCloudAgentsClient, cloudAgentsBaseUrl, type CloudAgentsClient } from '@main/lib/cloud-agents/client'
@@ -25,7 +25,7 @@ import {
 } from '@main/lib/cloud-agents/cloud-env-service'
 import { backfillRemoteClaudeCredentialIfMissing } from '@main/lib/cloud-agents/credential-sync'
 import { CloudSyncCoordinator } from '@main/lib/cloud-agents/sync-coordinator'
-import { setInitialCodexLocation } from '@main/lib/codex/codex-bridge-runner'
+import { setInitialCodexLocation } from '@main/lib/codex/thread-map'
 import {
   CLOUD_VM_TARGET_PREFIX,
   claudeProjectFolder,
@@ -33,7 +33,6 @@ import {
   parseCloudVmTarget,
   registerCloudHostBridge,
   runScript,
-  shellQuote,
   type EnsureCloudHostOptions,
   type RemoteHost,
   type ScriptChildHandle,
@@ -187,41 +186,6 @@ function formatCloudVmDisplayName(
   return duplicateCount > 1 ? `${trimmed} (${vm.id.slice(-4)})` : trimmed
 }
 
-const STDIO_BRIDGE_CLIENT_CJS = `'use strict';
-const fs = require('node:fs');
-const net = require('node:net');
-const [socketPath, tokenPath, vmId, ...cmdParts] = process.argv.slice(2);
-const commandLine = cmdParts.join(' ');
-const token = fs.readFileSync(tokenPath, 'utf8').trim();
-const sock = net.createConnection(socketPath);
-let buf = '';
-let exited = false;
-const send = (obj) => { if (!sock.destroyed) sock.write(JSON.stringify(obj) + '\\n'); };
-sock.on('connect', () => {
-  send({ t: 'start', token, vmId, commandLine });
-  process.stdin.on('data', (chunk) => send({ t: 'stdin', b64: Buffer.from(chunk).toString('base64') }));
-  process.stdin.on('end', () => send({ t: 'eof' }));
-  process.stdin.resume();
-});
-sock.on('data', (chunk) => {
-  buf += chunk.toString('utf8');
-  for (let nl = buf.indexOf('\\n'); nl >= 0; nl = buf.indexOf('\\n')) {
-    const line = buf.slice(0, nl);
-    buf = buf.slice(nl + 1);
-    if (!line) continue;
-    try {
-      const msg = JSON.parse(line);
-      if (msg.t === 'stdout') process.stdout.write(Buffer.from(msg.b64, 'base64'));
-      else if (msg.t === 'stderr') process.stderr.write(Buffer.from(msg.b64, 'base64'));
-      else if (msg.t === 'exit') { exited = true; process.exit(typeof msg.code === 'number' ? msg.code : 1); }
-    } catch {}
-  }
-});
-sock.on('close', () => { if (!exited) process.exit(1); });
-sock.on('error', (err) => { process.stderr.write(String(err) + '\\n'); process.exit(1); });
-process.on('SIGTERM', () => { send({ t: 'kill' }); });
-process.on('SIGINT', () => { send({ t: 'kill' }); });
-`
 
 class CloudVmController {
   private client: CloudAgentsClient | null = null
@@ -232,7 +196,6 @@ class CloudVmController {
   private readonly rtcSessions = new Map<string, { vmId: string; rtc: WebRtcSignalingSession }>()
   private readonly conversationSessions = new Map<string, CloudVmViewerSession>()
   private readonly conversationMachines = new Map<string, ConversationMachineState>()
-  private stdioBridge: { server: NetServer; socketPath: string; tokenPath: string; scriptPath: string; launcherPath: string; token: string } | null = null
   private pendingEnsureReusableCloudHost: Promise<RemoteHost> | null = null
   private pendingClaudeCredentialSync: Promise<void> | null = null
   private readonly keyboardCapturedWebContents = new Map<number, () => void>()
@@ -286,141 +249,14 @@ class CloudVmController {
     }
   }
 
-  private ensureStdioBridge(): { socketPath: string; tokenPath: string; launcherPath: string } {
-    if (this.stdioBridge) {
-      return {
-        socketPath: this.stdioBridge.socketPath,
-        tokenPath: this.stdioBridge.tokenPath,
-        launcherPath: this.stdioBridge.launcherPath,
-      }
-    }
-    const id = `${process.pid}-${randomBytes(6).toString('hex')}`
-    const socketPath = join(tmpdir(), `radius-cloud-stdio-${id}.sock`)
-    const tokenPath = join(tmpdir(), `radius-cloud-stdio-${id}.tok`)
-    const scriptPath = join(tmpdir(), `radius-cloud-stdio-${id}.cjs`)
-    const launcherPath = join(tmpdir(), `radius-cloud-exec-${id}.sh`)
-    const token = randomBytes(32).toString('hex')
-    writeFileSync(tokenPath, token, { mode: 0o600 })
-    writeFileSync(scriptPath, STDIO_BRIDGE_CLIENT_CJS, { mode: 0o600 })
-    writeFileSync(
-      launcherPath,
-      `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec ${shellQuote(process.execPath)} ${shellQuote(scriptPath)} "$@"\n`,
-      { mode: 0o700 },
-    )
-
-    const tokenBuf = Buffer.from(token, 'utf8')
-    const server = createServer((conn) => {
-      let buf = ''
-      let remoteHandle: import('@main/lib/remote-macs/transport').RemoteProcessHandle | null = null
-      let cancelled = false
-      const pendingStdin: Buffer[] = []
-      let pendingEof = false
-      const sendFrame = (obj: Record<string, unknown>) => {
-        if (!conn.destroyed) conn.write(`${JSON.stringify(obj)}\n`)
-      }
-      const cancelRemote = () => {
-        cancelled = true
-        remoteHandle?.kill()
-      }
-
-      conn.on('data', (chunk) => {
-        buf += chunk.toString('utf8')
-        for (let nl = buf.indexOf('\n'); nl >= 0; nl = buf.indexOf('\n')) {
-          const line = buf.slice(0, nl)
-          buf = buf.slice(nl + 1)
-          if (!line) continue
-          let msg: { t?: string; token?: string; vmId?: string; commandLine?: string; b64?: string }
-          try {
-            msg = JSON.parse(line) as typeof msg
-          } catch {
-            continue
-          }
-          if (msg.t === 'start') {
-            const supplied = Buffer.from(String(msg.token ?? ''), 'utf8')
-            if (supplied.length !== tokenBuf.length || !timingSafeEqual(supplied, tokenBuf) || !msg.vmId) {
-              sendFrame({ t: 'stderr', b64: Buffer.from('Unauthorized cloud stdio bridge\n').toString('base64') })
-              sendFrame({ t: 'exit', code: 1 })
-              conn.end()
-              return
-            }
-            const targetVmId = msg.vmId
-            const cmdLine = String(msg.commandLine ?? '')
-            void (async () => {
-              try {
-                const transport = await this.getTransport(targetVmId)
-                if (cancelled) return
-                const handle = await transport.spawn('/bin/sh', ['-c', cmdLine], { binary: true })
-                if (cancelled) {
-                  handle.kill()
-                  return
-                }
-                remoteHandle = handle
-                for (const data of pendingStdin.splice(0)) handle.writeStdin(data)
-                if (pendingEof) handle.endStdin?.()
-                handle.on('stdout', (c: string | Buffer) => {
-                  const b = Buffer.isBuffer(c) ? c : Buffer.from(c, 'utf8')
-                  sendFrame({ t: 'stdout', b64: b.toString('base64') })
-                })
-                handle.on('stderr', (c: string | Buffer) => {
-                  const b = Buffer.isBuffer(c) ? c : Buffer.from(c, 'utf8')
-                  sendFrame({ t: 'stderr', b64: b.toString('base64') })
-                })
-                handle.once('exit', (code: number | null) => {
-                  sendFrame({ t: 'exit', code: code ?? 0 })
-                  conn.end()
-                })
-              } catch (err) {
-                if (cancelled) return
-                const text = `${err instanceof Error ? err.message : String(err)}\n`
-                sendFrame({ t: 'stderr', b64: Buffer.from(text).toString('base64') })
-                sendFrame({ t: 'exit', code: 1 })
-                conn.end()
-              }
-            })()
-          } else if (msg.t === 'stdin' && typeof msg.b64 === 'string') {
-            const data = Buffer.from(msg.b64, 'base64')
-            if (remoteHandle) remoteHandle.writeStdin(data)
-            else pendingStdin.push(data)
-          } else if (msg.t === 'eof') {
-            if (remoteHandle) remoteHandle.endStdin?.()
-            else pendingEof = true
-          } else if (msg.t === 'kill') {
-            cancelRemote()
-          }
-        }
-      })
-      conn.on('close', cancelRemote)
-      conn.on('error', cancelRemote)
-    })
-
-    server.listen(socketPath, () => {
-      try { chmodSync(socketPath, 0o600) } catch { /* ignore */ }
-    })
-    server.unref()
-
-    const cleanupBridge = () => {
-      try { server.close() } catch { /* ignore */ }
-      for (const p of [socketPath, tokenPath, scriptPath, launcherPath]) {
-        try { rmSync(p, { force: true }) } catch { /* ignore */ }
-      }
-    }
-    app.once('will-quit', cleanupBridge)
-
-    this.stdioBridge = { server, socketPath, tokenPath, scriptPath, launcherPath, token }
-    return { socketPath, tokenPath, launcherPath }
-  }
 
   cloudHostCommand(vmId: string, commandLine: string): { program: string; args: string[] } {
-    const bridge = this.ensureStdioBridge()
-    return {
-      program: bridge.launcherPath,
-      args: [bridge.socketPath, bridge.tokenPath, vmId, commandLine],
-    }
+    return getCloudExecutionBridge().cloudHostCommand(vmId, commandLine)
   }
 
   getStdioBridgeInfo(): { socketPath: string; tokenPath: string; launcherPath: string } | null {
     if (!this.isEnabled()) return null
-    return this.ensureStdioBridge()
+    return getCloudExecutionBridge().getStdioBridgeInfo()
   }
 
   getCachedVms(): CloudVmSummary[] {
@@ -455,72 +291,11 @@ class CloudVmController {
   }
 
   spawnCloudScript(vmId: string, script: string, name: string, args: readonly string[]): ScriptChildHandle {
-    const emitter = new EventEmitter()
-    const stdin = new PassThrough()
-    const stdout = new PassThrough()
-    const stderr = new PassThrough()
-    let remoteKill: (() => void) | null = null
-    let killed = false
-    const bufferedStdin: Buffer[] = []
-    let stdinEnded = false
-    let writeRemote: ((chunk: Buffer) => void) | null = null
-    let endRemote: (() => void) | null = null
+    return getCloudExecutionBridge().spawnCloudScript(vmId, script, name, args)
+  }
 
-    stdin.on('data', (chunk: Buffer | string) => {
-      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, 'utf8')
-      if (writeRemote) writeRemote(buf)
-      else bufferedStdin.push(buf)
-    })
-    stdin.on('end', () => {
-      stdinEnded = true
-      endRemote?.()
-    })
-
-    const proc: ScriptChildHandle = Object.assign(emitter, {
-      stdin,
-      stdout,
-      stderr,
-      kill: () => {
-        killed = true
-        remoteKill?.()
-        return true
-      },
-    })
-
-    void (async () => {
-      try {
-        const transport = await this.getTransport(vmId)
-        if (killed) {
-          emitter.emit('close', null)
-          return
-        }
-        const handle = await transport.spawn('/bin/sh', ['-c', script, name, ...args], { binary: true })
-        remoteKill = () => handle.kill()
-        if (killed) {
-          handle.kill()
-          emitter.emit('close', null)
-          return
-        }
-        writeRemote = (buf) => handle.writeStdin(buf)
-        endRemote = () => handle.endStdin?.()
-        for (const pending of bufferedStdin.splice(0)) handle.writeStdin(pending)
-        if (stdinEnded) handle.endStdin?.()
-        handle.on('stdout', (chunk: string | Buffer) => stdout.write(chunk))
-        handle.on('stderr', (chunk: string | Buffer) => stderr.write(chunk))
-        handle.once('exit', (code: number | null) => {
-          stdout.end()
-          stderr.end()
-          emitter.emit('close', code)
-        })
-      } catch (error) {
-        stderr.end(error instanceof Error ? error.message : String(error))
-        stdout.end()
-        emitter.emit('error', error instanceof Error ? error : new Error(String(error)))
-        emitter.emit('close', 1)
-      }
-    })()
-
-    return proc
+  getTransportForBridge(vmId: string): Promise<RemoteHostTransport> {
+    return this.getTransport(vmId)
   }
 
   private ensureClient(): { client: CloudAgentsClient; baseUrl: string } {
@@ -1173,9 +948,12 @@ class CloudVmController {
     vmId?: string
   }): Promise<ConversationMachineState> {
     if (input.kind === 'local') {
-      const claudeOk = claudeCodeSessionManager.setInitialRemoteLocation(input.conversationId, null)
-      const codexOk = setInitialCodexLocation(input.conversationId, null)
-      if (!claudeOk || !codexOk) {
+      const accepted = await claudeSessionRuntime.run(value => {
+        const claudeOk = value.setInitialRemoteLocation(input.conversationId, null)
+        const codexOk = setInitialCodexLocation(input.conversationId, null)
+        return claudeOk && codexOk
+      })
+      if (!accepted) {
         return this.getConversationMachine(input.conversationId)
       }
       return this.updateConversationMachine(input.conversationId, null)
@@ -1198,11 +976,16 @@ class CloudVmController {
         cloudVmId: input.vmId,
       }
       const remoteHome = await this.resolveRemoteHome(host)
-      const claudeOk = claudeCodeSessionManager.setInitialRemoteLocation(input.conversationId, { host: hostTarget, cwd: remoteHome })
-      const codexOk = setInitialCodexLocation(input.conversationId, hostTarget, remoteHome)
-      if (!claudeOk || !codexOk) {
-        if (claudeOk) claudeCodeSessionManager.setInitialRemoteLocation(input.conversationId, null)
-        if (codexOk) setInitialCodexLocation(input.conversationId, null)
+      const accepted = await claudeSessionRuntime.run(value => {
+        const claudeOk = value.setInitialRemoteLocation(input.conversationId, { host: hostTarget, cwd: remoteHome })
+        const codexOk = setInitialCodexLocation(input.conversationId, hostTarget, remoteHome)
+        if (!claudeOk || !codexOk) {
+          if (claudeOk) value.setInitialRemoteLocation(input.conversationId, null)
+          if (codexOk) setInitialCodexLocation(input.conversationId, null)
+        }
+        return claudeOk && codexOk
+      })
+      if (!accepted) {
         return this.getConversationMachine(input.conversationId)
       }
       return this.updateConversationMachine(input.conversationId, host)
@@ -1213,11 +996,17 @@ class CloudVmController {
         target: input.target,
       }
       const remoteHome = await this.resolveRemoteHome(host)
-      const claudeOk = claudeCodeSessionManager.setInitialRemoteLocation(input.conversationId, { host: input.name, cwd: remoteHome })
-      const codexOk = setInitialCodexLocation(input.conversationId, input.name, remoteHome)
-      if (!claudeOk || !codexOk) {
-        if (claudeOk) claudeCodeSessionManager.setInitialRemoteLocation(input.conversationId, null)
-        if (codexOk) setInitialCodexLocation(input.conversationId, null)
+      const hostName = input.name
+      const accepted = await claudeSessionRuntime.run(value => {
+        const claudeOk = value.setInitialRemoteLocation(input.conversationId, { host: hostName, cwd: remoteHome })
+        const codexOk = setInitialCodexLocation(input.conversationId, hostName, remoteHome)
+        if (!claudeOk || !codexOk) {
+          if (claudeOk) value.setInitialRemoteLocation(input.conversationId, null)
+          if (codexOk) setInitialCodexLocation(input.conversationId, null)
+        }
+        return claudeOk && codexOk
+      })
+      if (!accepted) {
         return this.getConversationMachine(input.conversationId)
       }
       return this.updateConversationMachine(input.conversationId, host)
@@ -1339,7 +1128,9 @@ class CloudVmController {
     const explicit = explicitRemotePath?.trim()
     if (explicit) return explicit
     if (!conversationId) return undefined
-    const loc = claudeCodeSessionManager.getRemoteLocation(conversationId)
+    // This is persisted harness metadata, not a reason to initialize the SDK.
+    const loaded = claudeSessionRuntime.peek()
+    const loc = loaded ? loaded.getRemoteLocation(conversationId) : getClaudeCodeSessionStore().getLocation(conversationId)
     if (!loc?.cwd) return undefined
     const targetPrefix = `${CLOUD_VM_TARGET_PREFIX}${vmId}`
     if (loc.host === targetPrefix || parseCloudVmTarget(loc.host) === vmId) {
@@ -1477,6 +1268,7 @@ class CloudVmController {
 }
 
 export const cloudVmController = new CloudVmController()
+setLoadedCloudVmController(cloudVmController)
 
 let registered = false
 
@@ -1505,62 +1297,66 @@ export function registerCloudVmHandlers(): void {
     }).catch(() => {})
   }
 
-  ipcMain.handle(CLOUD_VM_LIST_CHANNEL, async () => await cloudVmController.listVms())
-  ipcMain.handle(CLOUD_VM_LIST_MACHINES_CHANNEL, async () => await cloudVmController.listMachines())
-  ipcMain.handle(CLOUD_VM_CREATE_CHANNEL, async (_e, input: { name?: string; identityTier?: 'agent_only' | 'subset' | 'full' }) =>
+  registerCloudVmCommands(ipcMain)
+}
+
+export function registerCloudVmCommands(port: Pick<typeof ipcMain, 'handle'>): void {
+  port.handle(CLOUD_VM_LIST_CHANNEL, async () => await cloudVmController.listVms())
+  port.handle(CLOUD_VM_LIST_MACHINES_CHANNEL, async () => await cloudVmController.listMachines())
+  port.handle(CLOUD_VM_CREATE_CHANNEL, async (_e, input: { name?: string; identityTier?: 'agent_only' | 'subset' | 'full' }) =>
     await cloudVmController.createVm({
       name: input.name?.trim() || cloudVmController.nextCloudMacName(),
       identityTier: input.identityTier,
     }),
   )
-  ipcMain.handle(CLOUD_VM_WAKE_CHANNEL, async (_e, vmId: string) => { await cloudVmController.wakeVm(vmId); return true })
-  ipcMain.handle(CLOUD_VM_STOP_CHANNEL, async (_e, vmId: string) => { await cloudVmController.stopVm(vmId); return true })
-  ipcMain.handle(CLOUD_VM_DELETE_CHANNEL, async (_e, vmId: string) => { await cloudVmController.deleteVm(vmId); return true })
-  ipcMain.handle(CLOUD_VM_HEALTH_CHANNEL, async (_e, vmId: string) => await cloudVmController.getHealth(vmId))
-  ipcMain.handle(CLOUD_VM_GET_MACHINE_CHANNEL, (_e, conversationId: string) =>
+  port.handle(CLOUD_VM_WAKE_CHANNEL, async (_e, vmId: string) => { await cloudVmController.wakeVm(vmId); return true })
+  port.handle(CLOUD_VM_STOP_CHANNEL, async (_e, vmId: string) => { await cloudVmController.stopVm(vmId); return true })
+  port.handle(CLOUD_VM_DELETE_CHANNEL, async (_e, vmId: string) => { await cloudVmController.deleteVm(vmId); return true })
+  port.handle(CLOUD_VM_HEALTH_CHANNEL, async (_e, vmId: string) => await cloudVmController.getHealth(vmId))
+  port.handle(CLOUD_VM_GET_MACHINE_CHANNEL, (_e, conversationId: string) =>
     cloudVmController.getConversationMachine(conversationId),
   )
-  ipcMain.handle(
+  port.handle(
     CLOUD_VM_SET_INITIAL_MACHINE_CHANNEL,
     async (
       _e,
       input: { conversationId: string; kind: 'local' | 'other-mac' | 'cloud-mac'; name?: string; target?: string; vmId?: string },
     ) => await cloudVmController.setInitialMachine(input),
   )
-  ipcMain.handle(CLOUD_VM_GET_TURN_CHANNEL, async (_e, vmId: string) => await cloudVmController.getTurnCredentials(vmId))
-  ipcMain.handle(CLOUD_VM_WEBRTC_OFFER_CHANNEL, async (_e, input: { vmId: string; sdp: string }) =>
+  port.handle(CLOUD_VM_GET_TURN_CHANNEL, async (_e, vmId: string) => await cloudVmController.getTurnCredentials(vmId))
+  port.handle(CLOUD_VM_WEBRTC_OFFER_CHANNEL, async (_e, input: { vmId: string; sdp: string }) =>
     await cloudVmController.openWebRtcOffer(input),
   )
-  ipcMain.handle(CLOUD_VM_WEBRTC_ICE_SEND_CHANNEL, (_e, input: { sessionId: string; candidate: Record<string, unknown> }) => {
+  port.handle(CLOUD_VM_WEBRTC_ICE_SEND_CHANNEL, (_e, input: { sessionId: string; candidate: Record<string, unknown> }) => {
     cloudVmController.sendWebRtcIce(input)
     return true
   })
-  ipcMain.handle(CLOUD_VM_WEBRTC_CLOSE_CHANNEL, (_e, sessionId: string) => {
+  port.handle(CLOUD_VM_WEBRTC_CLOSE_CHANNEL, (_e, sessionId: string) => {
     cloudVmController.closeWebRtcSession(sessionId)
     return true
   })
-  ipcMain.handle(CLOUD_VM_LAUNCH_RADIUS_CHANNEL, async (_e, vmId: string) => await cloudVmController.launchGuestRadius(vmId))
-  ipcMain.handle(CLOUD_VM_GET_SESSION_CHANNEL, (_e, conversationId: string) => cloudVmController.getSession(conversationId))
-  ipcMain.handle(CLOUD_VM_ATTACH_CONVERSATION_CHANNEL, (_e, input: { conversationId: string; vmId: string; vmName: string }) =>
+  port.handle(CLOUD_VM_LAUNCH_RADIUS_CHANNEL, async (_e, vmId: string) => await cloudVmController.launchGuestRadius(vmId))
+  port.handle(CLOUD_VM_GET_SESSION_CHANNEL, (_e, conversationId: string) => cloudVmController.getSession(conversationId))
+  port.handle(CLOUD_VM_ATTACH_CONVERSATION_CHANNEL, (_e, input: { conversationId: string; vmId: string; vmName: string }) =>
     cloudVmController.attachConversation(input),
   )
-  ipcMain.handle(CLOUD_VM_DETACH_CONVERSATION_CHANNEL, (_e, conversationId: string) => {
+  port.handle(CLOUD_VM_DETACH_CONVERSATION_CHANNEL, (_e, conversationId: string) => {
     cloudVmController.detachConversation(conversationId)
     return true
   })
-  ipcMain.handle(CLOUD_VM_SET_KEYBOARD_CAPTURE_CHANNEL, (event, active: boolean) =>
+  port.handle(CLOUD_VM_SET_KEYBOARD_CAPTURE_CHANNEL, (event, active: boolean) =>
     cloudVmController.setKeyboardCapture(event.sender, Boolean(active)),
   )
-  ipcMain.handle(CLOUD_ENV_GET_STATUS_CHANNEL, async (_e, projectPath: string) =>
+  port.handle(CLOUD_ENV_GET_STATUS_CHANNEL, async (_e, projectPath: string) =>
     await cloudVmController.getEnvironmentStatus(projectPath),
   )
-  ipcMain.handle(CLOUD_ENV_PREPARE_REVIEW_CHANNEL, async (_e, projectPath: string) =>
+  port.handle(CLOUD_ENV_PREPARE_REVIEW_CHANNEL, async (_e, projectPath: string) =>
     await cloudVmController.prepareEnvironmentReview(projectPath),
   )
-  ipcMain.handle(CLOUD_ENV_SAVE_REVIEW_CHANNEL, async (_e, request: CloudEnvSaveRequest) =>
+  port.handle(CLOUD_ENV_SAVE_REVIEW_CHANNEL, async (_e, request: CloudEnvSaveRequest) =>
     await cloudVmController.saveEnvironmentReview(request),
   )
-  ipcMain.handle(CLOUD_ENV_BIND_VM_CHANNEL, async (_e, request: CloudEnvBindVmRequest) =>
+  port.handle(CLOUD_ENV_BIND_VM_CHANNEL, async (_e, request: CloudEnvBindVmRequest) =>
     await cloudVmController.bindEnvironmentToVm(request),
   )
 }

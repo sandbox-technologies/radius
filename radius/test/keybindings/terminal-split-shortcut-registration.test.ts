@@ -78,7 +78,8 @@ test(`main ${defaultKey} registration targets ${shortcutId} and respects focus, 
       setShortcutRegistrationStatus: () => {},
     },
   }
-  const exports = {} as { registerBrowserShortcuts: (options: { mainHandlers: object }) => void;
+  const exports = {} as { registerBrowserShortcuts: (options: { mainHandlers: object;
+    resolveMainHandler?: (id: string) => ((options: { targetWindow: unknown }) => void) | undefined }) => void;
     refreshBrowserShortcuts: () => void }
   vm.runInNewContext(executable, { exports, process: { platform: 'darwin', env: {} }, console,
     require: (name: string) => { assert.ok(name in modules, name); return modules[name] } })
@@ -93,6 +94,20 @@ test(`main ${defaultKey} registration targets ${shortcutId} and respects focus, 
   registered.get(defaultKey)!()
   assert.equal(sent.at(-1)?.channel, shortcutId === 'help.shortcuts' ? 'main' : contracts.BROWSER_SHORTCUT_TRIGGER_CHANNEL)
   assert.equal(sent.at(-1)?.payload.id, shortcutId)
+  if (shortcutId !== 'help.shortcuts') {
+    exports.registerBrowserShortcuts({ mainHandlers: {}, resolveMainHandler: id => id === shortcutId ? options => {
+      assert.equal(options.targetWindow, owner)
+      sent.push({ channel: 'main-capability', payload: { id } })
+    } : undefined })
+    registered.get(defaultKey)!()
+    assert.equal(sent.at(-1)?.channel, 'main-capability', 'A loaded window capability owns the command before renderer IPC')
+    surfaceAllowed = false
+    const count = sent.length
+    registered.get(defaultKey)!()
+    assert.equal(sent.length, count, 'Dynamic main routing still honors native surface ownership')
+    surfaceAllowed = true
+    exports.registerBrowserShortcuts({ mainHandlers: {} })
+  }
   if (hasTerminalAlternate) {
     registered.get('Control+`')!()
     assert.equal(sent.at(-1)?.payload.id, 'terminal.split-down')

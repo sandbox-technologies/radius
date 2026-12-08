@@ -6,6 +6,30 @@ import Testing
 
 @Suite("Native tab context menu", .serialized)
 struct RadiusNativeContextMenuTests {
+  @MainActor
+  private final class ContextParent: NSResponder {
+    var rightClicks = 0
+    override func rightMouseDown(with event: NSEvent) { rightClicks += 1 }
+  }
+
+  @Test("an asynchronous row context menu consumes its right-click exactly once")
+  @MainActor
+  func rightClickHasOneOwner() throws {
+    let parent = ContextParent()
+    let row = RadiusNativeTabRowView(item: .init(id: "tab:1", kind: .tab,
+      tabIds: [1], groupId: nil, title: "Page", active: true, pinned: false,
+      collapsed: false, frame: .init(x: 0, y: 0, width: 240, height: 34)))
+    row.nextResponder = parent
+    var requests = 0
+    row.onContextMenu = { _, _, _ in requests += 1 }
+    let event = try #require(NSEvent.mouseEvent(with: .rightMouseDown,
+      location: .init(x: 10, y: 10), modifierFlags: [], timestamp: 0,
+      windowNumber: 0, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+    row.rightMouseDown(with: event)
+    #expect(requests == 1)
+    #expect(parent.rightClicks == 0)
+  }
+
   @Test("menu symbols become fixed-size template images without changing actions")
   @MainActor
   func menuIconPresentation() throws {

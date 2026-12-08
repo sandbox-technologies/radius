@@ -352,7 +352,7 @@ test('Radius packages Pi runtime with browser harness tools and RPC bridge', asy
   assert.doesNotMatch(agentSystemPrompt, /The efficient default path is browser_run/)
   assert.match(agentSystemPrompt, /plan-mode-context-message/)
   assert.match(browserHarnessPrompt, /name: radius-browser-harness/)
-  assert.match(browserHarnessPrompt, /tools:\n  - browser_observe[\s\S]*  - web_search[\s\S]*  - figma_copy_svg/)
+  assert.match(browserHarnessPrompt, /tools:\n {2}- browser_observe[\s\S]* {2}- web_search[\s\S]* {2}- figma_copy_svg/)
   assert.match(browserHarnessPrompt, /## Browser Harness/)
   assert.match(browserHarnessPrompt, /## Sharing progress updates/)
   assert.match(browserHarnessPrompt, /Prefer browser_run as the efficient Radius path/)
@@ -379,7 +379,7 @@ test('Radius packages Pi runtime with browser harness tools and RPC bridge', asy
   assert.match(runtimeExtension, /'destination'/)
   assert.match(runtimeExtension, /'outputpath'/)
 
-  assert.match(manager, /browserHarnessRpcServer\.ensureStarted\(\)/)
+  assert.match(manager, /ensureBrowserHarnessRpcStarted\(\)/)
   assert.match(manager, /INSPECTOR_BROWSER_HARNESS_RPC_URL/)
   assert.match(manager, /INSPECTOR_BROWSER_HARNESS_RPC_TOKEN/)
   assert.match(host, /writePiRuntimeOptions\((?:session|activeSession), runtimeSettings, message\.selectedModel/)
@@ -520,7 +520,7 @@ test('Radius starts Pi RPC with a background Node runtime instead of the main ap
   assert.match(manager, /nodeRuntimeCommand: runtime\.command/)
   assert.match(host, /spawn\(pi\.nodeRuntimeCommand, getPiCliArgs\(pi, sessionDir, sessionMode, guardPath\)/)
   assert.doesNotMatch(host, /spawn\(process\.execPath, getPiCliArgs\(pi, sessionDir, sessionMode, guardPath\)/)
-  assert.match(host, /function getPiCliArgs\(\n  pi: RadiusAgentHostPiConfig,\n  sessionDir: string,\n  sessionMode: PiSessionMode,\n  guardPath: string \| null,\n\): string\[\]/)
+  assert.match(host, /function getPiCliArgs\(\n {2}pi: RadiusAgentHostPiConfig,\n {2}sessionDir: string,\n {2}sessionMode: PiSessionMode,\n {2}guardPath: string \| null,\n\): string\[\]/)
   // The Pi child must boot with the fatal-signal guard so a native trap
   // crashes (and reports) instead of livelocking on a signal-exit listener.
   assert.match(host, /'--require', guardPath/)

@@ -54,7 +54,7 @@ const runtimeProvidersPath = join(
 )
 const runtimeProviderDataPath = join(
   import.meta.dirname,
-  '../../src/renderer/features/chat/runtime/browser-shell-runtime-provider-data.ts',
+  '../../src/shared/chat/browser-shell-runtime-provider-data.ts',
 )
 const codexModelCatalogPath = join(
   import.meta.dirname,

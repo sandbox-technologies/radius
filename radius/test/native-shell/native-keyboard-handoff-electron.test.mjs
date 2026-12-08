@@ -9,7 +9,7 @@ import test from 'node:test'
 import ts from 'typescript'
 
 test('native pages receive keyboard input after runtime navigation and already-projected tab switches', {
-  skip: process.platform !== 'darwin' || !process.env.RADIUS_ELECTRON_EXEC_PATH,
+  skip: process.platform !== 'darwin' || !process.env.RADIUS_ELECTRON_EXEC_PATH || !process.env.CODEX_VIRTUAL_DISPLAY_ID,
   timeout: 45_000,
 }, async () => {
   const radius = resolve(import.meta.dirname, '../..')

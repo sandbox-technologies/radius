@@ -1,4 +1,6 @@
 import { createRampartPreviewBridge } from './rampart-preview'
+import { WINDOW_SESSION_COMMAND, WINDOW_SESSION_CONNECT, WINDOW_SESSION_DISCONNECT, WINDOW_SESSION_EVENT,
+  type WindowSessionTransport } from '@shared/browser-runtime/window-session'
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import { CHAT_VISUALIZATION_LOAD, CHAT_VISUALIZATION_SAVE_STATE, CHAT_VISUALIZATION_PREPARE_FRAME, CHAT_VISUALIZATION_RELEASE_FRAME, type ChatVisualizationApi } from '@shared/chat/visualization-contracts'
 import {
@@ -501,6 +503,10 @@ import {
 import {
   TAB_GROUP_METADATA_GENERATE_CHANNEL,
   TAB_GROUP_METADATA_CANCEL_CHANNEL,
+  TAB_GROUP_LOCAL_TITLE_REQUEST,
+  TAB_GROUP_LOCAL_TITLE_RESPONSE,
+  TAB_GROUP_LOCAL_TITLE_CANCEL,
+  type LocalGroupTitleRequest,
   type GenerateTabGroupMetadataRequest,
   type GenerateTabGroupMetadataResponse,
 } from '@shared/tabs/group-metadata-contracts'
@@ -1025,6 +1031,7 @@ const terminalEventSubscriptionCounts = new Map<string, number>()
 const terminalReplayCursors = new Map<string, number>()
 
 function retainTerminalEventSubscription(channel: string, replayCursor?: number): () => void {
+  let released = false
   const count = terminalEventSubscriptionCounts.get(channel) ?? 0
   terminalEventSubscriptionCounts.set(channel, count + 1)
   if (count === 0) {
@@ -1035,6 +1042,8 @@ function retainTerminalEventSubscription(channel: string, replayCursor?: number)
   }
 
   return () => {
+    if (released) return
+    released = true
     const current = terminalEventSubscriptionCounts.get(channel) ?? 0
     if (current <= 1) {
       terminalEventSubscriptionCounts.delete(channel)
@@ -1546,6 +1555,16 @@ const captureProductAnalyticsEvent: ProductAnalyticsCapture = (
 }
 
 export const browserShell = {
+  windowSession: {
+    connect: token => ipcRenderer.invoke(WINDOW_SESSION_CONNECT, token),
+    disconnect: token => ipcRenderer.invoke(WINDOW_SESSION_DISCONNECT, token),
+    command: (token, command) => ipcRenderer.invoke(WINDOW_SESSION_COMMAND, token, command),
+    subscribe: listener => {
+      const receive = (_event: IpcRendererEvent, value: Parameters<typeof listener>[0]) => listener(value)
+      ipcRenderer.on(WINDOW_SESSION_EVENT, receive)
+      return () => { ipcRenderer.removeListener(WINDOW_SESSION_EVENT, receive) }
+    },
+  } satisfies WindowSessionTransport,
   rampartPreview: createRampartPreviewBridge(),
   visualizations: {
     load: (request) => ipcRenderer.invoke(CHAT_VISUALIZATION_LOAD, request),
@@ -3049,6 +3068,21 @@ export const browserShell = {
   },
   cancelTabGroupMetadata: (requestId: string): void => {
     ipcRenderer.send(TAB_GROUP_METADATA_CANCEL_CHANNEL, requestId)
+  },
+  localGroupTitles: {
+    onRequest: (callback: (request: LocalGroupTitleRequest) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, request: LocalGroupTitleRequest) => callback(request)
+      ipcRenderer.on(TAB_GROUP_LOCAL_TITLE_REQUEST, listener)
+      return () => { ipcRenderer.removeListener(TAB_GROUP_LOCAL_TITLE_REQUEST, listener) }
+    },
+    onCancel: (callback: (id: string) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, id: string) => callback(id)
+      ipcRenderer.on(TAB_GROUP_LOCAL_TITLE_CANCEL, listener)
+      return () => { ipcRenderer.removeListener(TAB_GROUP_LOCAL_TITLE_CANCEL, listener) }
+    },
+    respond: (requestId: string, title: string | null) => {
+      ipcRenderer.send(TAB_GROUP_LOCAL_TITLE_RESPONSE, { requestId, title })
+    },
   },
 
   chatTurnStart: (request: BrowserShellChatTurnStartRequest) => {

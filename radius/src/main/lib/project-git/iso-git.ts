@@ -9,7 +9,14 @@ import { execFile } from 'node:child_process'
 import * as fs from 'node:fs'
 import { promises as fsp } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
-import git from 'isomorphic-git'
+type GitImplementation = typeof import('isomorphic-git')['default']
+let gitLoading: Promise<GitImplementation> | null = null
+function loadGit(): Promise<GitImplementation> {
+  return gitLoading ??= import('isomorphic-git').then(value => value.default).catch(error => {
+    gitLoading = null
+    throw error
+  })
+}
 
 export const FALLBACK_DEFAULT_BRANCH_NAMES = ['main', 'master', 'trunk', 'develop'] as const
 
@@ -389,6 +396,7 @@ export interface ResolvedHeadCommit {
  * isomorphic-git's `findRoot` walks parent directories looking for `.git`.
  */
 export async function findGitRoot(dir: string): Promise<string | null> {
+  const git = await loadGit()
   try {
     return await git.findRoot({ fs: gitFs, filepath: dir })
   } catch {
@@ -458,6 +466,7 @@ async function findMergeBaseOid(
     // Exit code 1 with no output means "no common ancestor", not a failure.
     if (isExecExitCode(error, 1)) return null
     if (!isGitUnavailableError(error)) throw error
+    const git = await loadGit()
     const mergeBases = await git.findMergeBase({ fs: gitFs, dir, oids: [headOid, baseOid] })
     return mergeBases[0] ?? null
   }
@@ -471,6 +480,7 @@ function isExecExitCode(error: unknown, exitCode: number): boolean {
 }
 
 export async function resolveHeadCommit(dir: string): Promise<ResolvedHeadCommit> {
+  const git = await loadGit()
   let headValue: string
   let commonGitdir: string
   try {
@@ -502,6 +512,7 @@ export async function resolveHeadCommit(dir: string): Promise<ResolvedHeadCommit
 }
 
 async function detectDefaultBranch(dir: string): Promise<string | null> {
+  const git = await loadGit()
   const { commonGitdir } = await getGitDirectoryLayout(dir)
   try {
     const remoteHead = await git.resolveRef({
@@ -532,6 +543,7 @@ async function detectDefaultBranch(dir: string): Promise<string | null> {
 }
 
 async function resolveBranchOid(dir: string, branch: string): Promise<string | null> {
+  const git = await loadGit()
   const { commonGitdir } = await getGitDirectoryLayout(dir)
   // Prefer the remote-tracking branch when available (matches the CLI version
   // that resolves `origin/<branch>` first).
@@ -605,7 +617,8 @@ export async function enumerateDiffWalk({
     }
   }
 
-  const trees = [toWalkerSource(left), toWalkerSource(right)]
+  const git = await loadGit()
+  const trees = [toWalkerSource(git, left), toWalkerSource(git, right)]
   const startedAt = performance.now()
   let visitCount = 0
   let emittedCount = 0
@@ -785,7 +798,7 @@ export function enumerateNativeWorkdirDiffAgainstRef(
   })
 }
 
-function toWalkerSource(source: DiffWalkerSource) {
+function toWalkerSource(git: GitImplementation, source: DiffWalkerSource) {
   if (source.kind === 'tree') return git.TREE({ ref: source.ref })
   if (source.kind === 'stage') return git.STAGE()
   return git.WORKDIR()
@@ -1292,6 +1305,7 @@ async function makeTreePairEntry(
 }
 
 async function resolveTreeOidForRef(dir: string, ref: string): Promise<string> {
+  const git = await loadGit()
   try {
     const { commit } = await git.readCommit({ fs: gitFs, dir, oid: ref })
     return commit.tree
@@ -1303,6 +1317,7 @@ async function resolveTreeOidForRef(dir: string, ref: string): Promise<string> {
 async function readTreeEntryMap(dir: string, treeOid: string | null): Promise<Map<string, TreeEntry>> {
   const entries = new Map<string, TreeEntry>()
   if (!treeOid) return entries
+  const git = await loadGit()
 
   const { tree } = await git.readTree({ fs: gitFs, dir, oid: treeOid })
   for (const entry of tree as TreeEntry[]) {
@@ -1362,6 +1377,7 @@ async function getBlobInfo(
   // returns the cached oid instead of hashing, which makes same-size
   // single-second edits invisible. Callers should pass `pathFilter` when they
   // already know the dirty path set so this expensive path stays bounded.
+  const git = await loadGit()
   try {
     const workContent = (await blobEntry.content()) ?? undefined
     if (workContent === undefined) return { oid: null }
@@ -1644,6 +1660,7 @@ async function detectBinaryForEntry(args: DetectBinaryArgs): Promise<boolean> {
   const { dir, filepath, baseBlobOid, currentBlobOid, workContent, hasWorkdirSide } = args
 
   if (workContent && hasNullByte(workContent)) return true
+  const git = await loadGit()
 
   for (const oid of [baseBlobOid, currentBlobOid]) {
     if (!oid) continue
@@ -1684,6 +1701,7 @@ function hasNullByte(buf: Uint8Array): boolean {
 }
 
 async function safeIsIgnored(dir: string, filepath: string): Promise<boolean> {
+  const git = await loadGit()
   try {
     return await git.isIgnored({ fs: gitFs, dir, filepath })
   } catch {
@@ -1697,6 +1715,7 @@ async function safeIsIgnored(dir: string, filepath: string): Promise<boolean> {
  * Returns `null` if the blob cannot be read or appears binary.
  */
 export async function readBlobString(dir: string, oid: string): Promise<string | null> {
+  const git = await loadGit()
   try {
     const { blob } = await git.readBlob({ fs: gitFs, dir, oid })
     if (hasNullByte(blob)) return null

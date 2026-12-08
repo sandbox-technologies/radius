@@ -7,6 +7,11 @@ import { nativeMetadataForGroup, parseTabGroupsSnapshot, restoreTabGroupsFromSna
 import { dispatchNativeBrowserShellIntent, type DispatchNativeBrowserShellIntentInput } from '../../src/renderer/features/native-shell/native-browser-shell-intents'
 import { RendererProjectCommandService, type RendererProjectCommandRuntimeContext } from '../../src/renderer/features/tabs/runtime/renderer-project-command-service'
 
+async function waitForNaming(check: () => boolean): Promise<void> {
+  for (let i = 0; i < 100; i++) { if (check()) return; await delay(2) }
+  assert.fail('Expected naming state was not reached')
+}
+
 function fixture(options?: Parameters<TabWorkspaceModel['createGroup']>[1]) {
   const model = new TabWorkspaceModel()
   const transactions: BrowserShellElectronWebContentsTabTransaction[] = []
@@ -440,9 +445,9 @@ for (const name of ['Group 1', '🧑🏽‍🚀', '🇯🇵']) {
       return new Promise<string>((finish) => { resolve = finish })
     } })
     try {
-      await delay(10)
+      await waitForNaming(() => model.getLatest().groups[0].nameGeneration === 1)
       membership(model, [1, 2, 3, 4], 2)
-      await delay(5)
+      await waitForNaming(() => typeof resolve === 'function')
       assert.equal(model.getLatest().groups[0].nameLoading, true)
       model.renameGroup(groupId, name)
       assert.equal(model.getLatest().groups[0].nameLoading, undefined)

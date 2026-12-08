@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { FolderGit2 } from 'lucide-react'
 import type { Components } from 'react-markdown'
 
 import { CodeBlock } from './CodeBlock'
@@ -41,6 +42,7 @@ const SHELL_CODE_LANGUAGES = new Set(['bash', 'sh', 'shell', 'zsh', 'terminal', 
 const FILE_TREE_LANGUAGES = new Set(['tree', 'directory', 'structure'])
 
 export interface AssistantMarkdownFileLink {
+  resolveIsWorktree?: (filePath: string) => Promise<boolean>
   filePath: string
   line?: number | null
 }
@@ -213,7 +215,17 @@ function AssistantFileLink({
   onOpenHref?: (href: string) => boolean
   rest: Record<string, unknown>
 }) {
-  const { component: Icon } = getSetiIconData(fileLink.filePath)
+  const { filePath, line, resolveIsWorktree } = fileLink
+  const [worktreePath, setWorktreePath] = React.useState<string | null>(null)
+  React.useEffect(() => {
+    if (line || !resolveIsWorktree) return
+    let active = true
+    void resolveIsWorktree(filePath).then(isWorktree => {
+      if (active) setWorktreePath(isWorktree ? filePath : null)
+    })
+    return () => { active = false }
+  }, [filePath, line, resolveIsWorktree])
+  const { component: Icon } = getSetiIconData(filePath)
   const childText = textFromReactNode(children)
   const shouldAppendLine = Boolean(fileLink.line && !/\(\s*line\s+\d+\s*\)/iu.test(childText))
 
@@ -236,7 +248,9 @@ function AssistantFileLink({
         data-chat-file-link-icon=""
         aria-hidden="true"
       >
-        <Icon className="size-[1.1em]" color="currentColor" fontSize="1.45em" />
+        {resolveIsWorktree && worktreePath === filePath && !line
+          ? <FolderGit2 className="size-[1.1em]" />
+          : <Icon className="size-[1.1em]" color="currentColor" fontSize="1.45em" />}
       </span>
       {children}
       {shouldAppendLine ? ` (line ${fileLink.line})` : null}

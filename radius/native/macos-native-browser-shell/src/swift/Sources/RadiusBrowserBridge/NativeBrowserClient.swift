@@ -172,10 +172,17 @@ public final class NativeBrowserClient {
     // RTLD_DEFAULT: only a public export already loaded in this process. Do not
     // dlopen a second Electron runtime or search for private mangled symbols.
     let defaultScope = UnsafeMutableRawPointer(bitPattern: -2)
-    guard let symbol = dlsym(defaultScope, "ElectronNativeBrowserBridgeGetAPI") else {
+    let symbol = dlsym(defaultScope, "ElectronNativeBrowserBridgeGetAPI")
+    try self.init(nativeContentView: nativeContentView,
+      getAPI: symbol.map { unsafeBitCast($0, to: ElectronNativeBrowserGetAPIFn.self) })
+  }
+
+  // Deterministic test seam: other test bundles may export a capability-only
+  // provider, so the process-wide symbol table is not necessarily empty.
+  convenience init(nativeContentView: UnsafeMutableRawPointer, getAPI: ElectronNativeBrowserGetAPIFn?) throws {
+    guard let getAPI else {
       throw NativeBrowserClientError.missingCapability
     }
-    let getAPI = unsafeBitCast(symbol, to: ElectronNativeBrowserGetAPIFn.self)
     guard let pointer = getAPI(UInt32(ELECTRON_NATIVE_BROWSER_ABI_V1),
                               UInt32(Self.minimumAPISize)) else {
       throw NativeBrowserClientError.invalidABI

@@ -1,6 +1,6 @@
+export { buildSplitWithTabMenuCommands, buildSplitWithTabMenuEntries, splitTabIdsForSourceTab, type SplitWithTabMenuEntry, type SplitWithTabMenuSlot } from "@shared/split-with-tab/menu"
 import type {
   SplitWithTabMenuAction,
-  SplitWithTabMenuCommand,
   SplitWithTabMenuShowResponse,
 } from '../../../../shared/split-with-tab/contracts.ts'
 import type { TabHoverCardButtonAction } from '../../../../shared/tab-hover-card/contracts.ts'
@@ -79,25 +79,6 @@ export type HoverCardActionDispatcher<Event extends HoverCardActionEvent = Hover
   splitSourceWithNewTab: (sourceTabId: number) => Promise<void> | void
 }
 
-export type SplitWithTabMenuEntry = {
-  active: false
-  faviconDataUri: string | null
-  tabId: number
-  title: string
-  url: string
-}
-
-export type SplitWithTabMenuSlot = {
-  leaves: readonly { tabId: number }[]
-}
-
-function normalizeExcludedTabIds(tabIds: ReadonlySet<number> | readonly number[]): ReadonlySet<number> {
-  if (typeof (tabIds as ReadonlySet<number>).has === 'function') {
-    return tabIds as ReadonlySet<number>
-  }
-  return new Set(tabIds as readonly number[])
-}
-
 export function browserViewContextForTab(
   tabId: number,
   tabSlots: readonly HoverCardActionSlot[],
@@ -114,53 +95,6 @@ export function browserViewContextForTab(
     focusedBrowserTabId: tabId,
     visibleBrowserTabIds,
   }
-}
-
-export function splitTabIdsForSourceTab(
-  sourceTabId: number,
-  tabSlots: readonly SplitWithTabMenuSlot[],
-): ReadonlySet<number> {
-  const sourceSlot = tabSlots.find((slot) =>
-    slot.leaves.some((leaf) => leaf.tabId === sourceTabId)
-  )
-  if (!sourceSlot || sourceSlot.leaves.length <= 1) return new Set([sourceTabId])
-  return new Set(sourceSlot.leaves.map((leaf) => leaf.tabId))
-}
-
-export function buildSplitWithTabMenuCommands(
-  sourceTabId: number | null,
-  visibleTabIds: readonly number[] | undefined,
-): SplitWithTabMenuCommand[] {
-  const splitTabIds = visibleTabIds && sourceTabId !== null && visibleTabIds.includes(sourceTabId)
-    ? visibleTabIds
-    : sourceTabId === null
-      ? []
-      : [sourceTabId]
-  const sourceIndex = sourceTabId === null ? -1 : splitTabIds.indexOf(sourceTabId)
-  const sourceIsSplit = splitTabIds.length > 1 && sourceIndex >= 0
-
-  return [
-    ...(sourceIsSplit
-      ? [
-          { action: 'move-tab-left', label: 'Move Left', enabled: sourceIndex > 0 } as const,
-          {
-            action: 'move-tab-right',
-            label: 'Move Right',
-            enabled: sourceIndex < splitTabIds.length - 1,
-          } as const,
-        ]
-      : []),
-    { action: 'new-tab', label: 'New Tab', separatorBefore: sourceIsSplit },
-    { action: 'add-right-split', label: 'Add Right Split', separatorBefore: true },
-    { action: 'add-left-split', label: 'Add Left Split' },
-    ...(sourceIsSplit
-      ? [{
-          action: 'separate-tab-from-split',
-          label: 'Separate Tab from Split',
-          separatorBefore: true,
-        } as const]
-      : []),
-  ]
 }
 
 export function shouldDirectSplitOpenNewTab(
@@ -360,27 +294,6 @@ export async function isTabBookmarked(
     console.error('[browser-shell] failed to resolve hover card bookmark state', error)
     return false
   }
-}
-
-export function buildSplitWithTabMenuEntries(
-  sourceTabId: number,
-  tabs: readonly HoverCardActionTab[],
-  getCachedFaviconDataUri: (favicon?: string) => string | null | undefined,
-  excludedTabIds: ReadonlySet<number> | readonly number[] = [sourceTabId],
-): SplitWithTabMenuEntry[] {
-  const excluded = normalizeExcludedTabIds(excludedTabIds)
-  return tabs
-    .filter((tab) => !excluded.has(tab.tabId))
-    .map((tab) => {
-      const favicon = tab.favicons?.[0]
-      return {
-        tabId: tab.tabId,
-        title: getBrowserTabChromeTitle(tab),
-        url: tab.url || '',
-        faviconDataUri: getCachedFaviconDataUri(favicon) ?? null,
-        active: false,
-      }
-    })
 }
 
 export async function applySplitWithTabMenuResponse(

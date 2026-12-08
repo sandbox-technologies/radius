@@ -58,7 +58,7 @@ class ProfileSpaceReadinessDeferredError extends Error {
 
 function adapter() {
   const exports = {} as {
-    createProfileSpaces: (deps: { beginOperation: BeginSpaceOperation; ready(window: Window): Promise<void> }) => { ready(window: Window): Promise<void> }
+    createProfileSpaces: (deps: { beginOperation: BeginSpaceOperation; ready(window: Window): Promise<void>; documentIndependent?(window: Window): boolean }) => { ready(window: Window): Promise<void> }
     waitForSpaceWindow: (window: Window) => Promise<void>
     presentSpaceWindow: (source: Window, target: Window, prepare?: (source: Window, target: Window) => void) => Promise<void>
   }
@@ -87,6 +87,24 @@ test('Space presentation transfers bounds/maximization and retains both runtimes
   assert.equal(target.minimized, false)
   assert.deepEqual(target.bounds, source.bounds)
   assert.equal(source.closed || target.closed, false)
+})
+
+test('main-owned Space readiness waits for native chrome, never the blocked host document', async () => {
+  const window = new Window(); window.loaded = false
+  let release!: () => void, resolved = false
+  const nativeReady = new Promise<void>(done => { release = done })
+  const host = adapter().createProfileSpaces({
+    beginOperation: () => ({ finish() {} }) as ReturnType<BeginSpaceOperation>,
+    documentIndependent: owner => owner === window,
+    ready: () => nativeReady,
+  })
+  const ready = host.ready(window).then(() => { resolved = true })
+  await Promise.resolve()
+  assert.equal(resolved, false, 'Native readiness must still gate presentation')
+  assert.equal(window.webContents.listenerCount('did-finish-load'), 0)
+  release(); await ready
+  assert.equal(resolved, true)
+  assert.equal(window.loaded, false)
 })
 
 test('Space animation is prepared at final bounds before visibility/focus handoff', async () => {

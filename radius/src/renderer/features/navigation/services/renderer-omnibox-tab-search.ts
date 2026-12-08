@@ -1,165 +1,22 @@
-import type { OmnibarOverlaySuggestion } from '@shared/omnibar-overlay/contracts'
-import { TAB_SEARCH_SUBACTION } from '@shared/actions/contracts'
-import type { TabSearchPopoverShowResponse, TabSearchRecentlyClosedEntry } from '@shared/tab-search/contracts'
+import { createTabSearchSubactions as createSharedTabSearchSubactions } from '@shared/navigation/omnibox/tab-search'
 import type { NativeBrowserShellTabsSourceSnapshot } from '@renderer/features/native-shell/native-browser-shell-tabs-source'
 import { applyTabSearchPopoverResponse, buildTabSearchPopoverEntries } from '@renderer/features/tabs/lib/tab-search-menu'
-import type { RendererOmniboxSubactions } from './renderer-omnibox-subactions'
 
-export function tabSearchAction(promptId: string): OmnibarOverlaySuggestion {
-  return { id: `${promptId}:command:tabs.search`, actionId: 'tabs.search', type: 'radius-command',
-    title: 'Search Tabs', url: '', subaction: TAB_SEARCH_SUBACTION,
-    actionKeywords: ['tabs', 'recently closed', 'history', 'bookmarks'], allowedToBeDefaultMatch: true }
-}
+export { combineOmniboxSubactions, tabSearchAction } from '@shared/navigation/omnibox/tab-search'
 
-// Match the former menu's compact groups; overflow stays inside the same bar.
-const OPEN_LIMIT = 5
-const RECENT_LIMIT = 6
-type Tabs = Pick<NativeBrowserShellTabsSourceSnapshot,
-  'tabs' | 'activeTabId' | 'setActiveTab' | 'addTab' | 'restoreRecentlyClosedEntry'>
-
-export function createTabSearchSubactions(promptId: string, host: {
-  readTabs: () => Tabs
-  profileKey: () => string
-  loadRecentlyClosed: () => Promise<TabSearchRecentlyClosedEntry[]>
-  prepareFavicons?: () => Promise<void>
-}): RendererOmniboxSubactions {
-  const profile = host.profileKey()
-  let generation = 0
-  let recent: Promise<TabSearchRecentlyClosedEntry[]> | undefined
-  let favicons: Promise<void> | undefined
-  let closed: TabSearchRecentlyClosedEntry[] = []
-  let refresh: (() => void) | undefined
-  const owned = new Map<string, TabSearchPopoverShowResponse>()
-  const valid = () => {
-    if (host.profileKey() !== profile) throw new Error('The profile changed. Reopen Search Tabs.')
-  }
-  return {
-    dispose() { generation++; refresh = undefined; owned.clear() },
-    async read(request, onUpdate) {
-      const current = ++generation
-      refresh = undefined
-      owned.clear()
-      valid()
-      if (request.path[0] !== 'tabs' || request.path.length > 2
-        || (request.path.length === 2 && !['open', 'recent'].includes(request.path[1]))) return []
-      // Local tabs are usable immediately. Neither history IPC nor one slow
-      // favicon may hold the entire picker hostage. Warm promises get one
-      // microtask to settle; cold dependencies publish independently later.
-      recent ??= host.loadRecentlyClosed().then(entries => {
-        closed = entries; refresh?.(); return entries
-      }, () => { closed = []; refresh?.(); return [] })
-      favicons ??= (host.prepareFavicons?.() ?? Promise.resolve()).then(
-        () => { refresh?.() }, () => { /* Keep fallback icons on failure. */ })
-      await Promise.resolve()
-      if (current !== generation) return []
-      valid()
-      const build = (): OmnibarOverlaySuggestion[] => {
-        owned.clear()
-        const state = host.readTabs()
-        const query = request.query.trim().toLocaleLowerCase()
-        const matches = (entry: { title: string; url?: string }) =>
-          !query || `${entry.title}\n${entry.url ?? ''}`.toLocaleLowerCase().includes(query)
-        const rows: OmnibarOverlaySuggestion[] = []
-        const add = (key: string, title: string, response: TabSearchPopoverShowResponse,
-          extras: Partial<OmnibarOverlaySuggestion> = {}) => {
-          const id = `${promptId}:tab-search:${request.revision}:${key}`
-          owned.set(id, response)
-          rows.push({ id, actionId: `tabs.search.${key.split(':')[0]}`, type: 'radius-command',
-            title, url: '', allowedToBeDefaultMatch: true, ...extras })
-        }
-        const overflow = (id: 'open' | 'recent', title: string, label: string) => rows.push({
-          id: `${promptId}:tab-search:${id}:more`, actionId: 'tabs.search.more', type: 'radius-command',
-          title, url: '', affordance: '›', allowedToBeDefaultMatch: true,
-          subaction: { id, label, placeholder: `Search ${label.toLowerCase()}…` },
-        })
-        const group = (title: string, build: () => void) => {
-          const start = rows.length
-          build()
-          if (rows[start]) rows[start].sectionTitle = title
-        }
-        if (request.path[1] !== 'recent') group('Open Tabs', () => {
-          const tabs = buildTabSearchPopoverEntries(state.tabs, state.activeTabId).filter(matches)
-          const expanded = !!query || request.path[1] === 'open'
-          for (const tab of tabs.slice(0, expanded ? undefined : OPEN_LIMIT)) add(`select:${tab.tabId}`, tab.title,
-            { action: 'select', tabId: tab.tabId }, { tabId: tab.tabId, faviconDataUri: tab.faviconDataUri ?? undefined })
-          if (!expanded && tabs.length > OPEN_LIMIT) overflow('open', 'Show All', 'Open Tabs')
-        })
-        if (request.path[1] !== 'open') group('Recently Closed', () => {
-          const entries = closed.filter(matches)
-          const expanded = !!query || request.path[1] === 'recent'
-          for (const entry of entries.slice(0, expanded ? undefined : RECENT_LIMIT)) {
-            const title = entry.type === 'tab' || !entry.tabCount ? entry.title : `${entry.title} (${entry.tabCount} tabs)`
-            add(`restore-${entry.type}:${entry.id}`, title,
-              { action: 'restore-recently-closed', tabId: null, recentlyClosedEntryId: entry.id, recentlyClosedEntryType: entry.type },
-              { faviconDataUri: entry.faviconDataUri ?? undefined })
-          }
-          if (!expanded && entries.length > RECENT_LIMIT) overflow('recent', 'Show More', 'Recently Closed')
-        })
-        if (!rows.length) rows.push({ id: `${promptId}:tab-search:empty`, title: query ? 'No matching tabs' : 'No tabs',
-          url: '', type: 'radius-subaction-status', allowedToBeDefaultMatch: false, actionDisabledReason: 'No results' })
-        if (request.path.length === 1) {
-          // An empty heading is a separator, retaining the old menu's footer.
-          add('history', 'History', { action: 'open-history', tabId: null }, { sectionTitle: '' })
-          add('bookmarks', 'Bookmarks', { action: 'open-bookmarks', tabId: null })
-        }
-        return rows
-      }
-      refresh = () => {
-        if (current !== generation || host.profileKey() !== profile || !onUpdate) return
-        onUpdate(build())
-      }
-      return build()
-    },
-    async perform(row) {
-      valid()
-      const response = owned.get(row.id)
-      if (!response || row.subaction) throw new Error('This tab result is no longer available.')
-      generation++
-      refresh = undefined
+/** Compatibility adapter; all query/result ownership lives in the shared policy. */
+export function createTabSearchSubactions(promptId: string, host: Omit<Parameters<typeof createSharedTabSearchSubactions>[1], 'readEntries' | 'perform'> & {
+  readTabs(): Pick<NativeBrowserShellTabsSourceSnapshot, 'tabs' | 'activeTabId' | 'setActiveTab' | 'addTab' | 'restoreRecentlyClosedEntry'>
+}) {
+  return createSharedTabSearchSubactions(promptId, {
+    ...host,
+    readEntries: () => { const state = host.readTabs(); return buildTabSearchPopoverEntries(state.tabs, state.activeTabId) },
+    perform: response => {
       const state = host.readTabs()
-      if (response.action === 'select' && !state.tabs.some(tab => tab.tabId === response.tabId)) {
-        throw new Error('This tab is no longer open.')
-      }
-      await applyTabSearchPopoverResponse(response, {
-        selectTab: tabId => state.setActiveTab(tabId, { focus: 'page', forceFocus: true }),
-        addTab: url => state.addTab(url),
-        restoreRecentlyClosedEntry: entry => state.restoreRecentlyClosedEntry(entry),
+      return applyTabSearchPopoverResponse(response, {
+        selectTab: id => state.setActiveTab(id, { focus: 'page', forceFocus: true }),
+        addTab: url => state.addTab(url), restoreRecentlyClosedEntry: entry => state.restoreRecentlyClosedEntry(entry),
       })
     },
-  }
-}
-
-/** Keep each provider's result ownership separate, including across late replies. */
-export function combineOmniboxSubactions(files: RendererOmniboxSubactions, tabs: RendererOmniboxSubactions): RendererOmniboxSubactions {
-  let generation = 0
-  const owned = new Map<string, RendererOmniboxSubactions>()
-  return {
-    dispose() { generation++; owned.clear(); files.dispose?.(); tabs.dispose?.() },
-    async read(request, onUpdate) {
-      const current = ++generation
-      owned.clear()
-      const provider = request.path[0] === 'tabs' ? tabs : files
-      let latest: OmnibarOverlaySuggestion[] | undefined
-      const own = (rows: OmnibarOverlaySuggestion[]) => {
-        owned.clear()
-        for (const row of rows) owned.set(row.id, provider)
-      }
-      const rows = await provider.read(request, rows => {
-        if (current !== generation) return
-        latest = rows
-        own(rows)
-        onUpdate?.(rows)
-      })
-      if (current !== generation) return []
-      own(latest ?? rows)
-      return latest ?? rows
-    },
-    async perform(row) {
-      const provider = owned.get(row.id)
-      if (!provider) throw new Error('This result is no longer available.')
-      generation++
-      owned.clear()
-      await provider.perform(row)
-    },
-  }
+  })
 }

@@ -35,6 +35,7 @@ function fixture() {
   const spaces = new Map<number, string>()
   const flushed: number[] = [], activated: number[] = [], shown: number[] = []
   const removedSessions: string[] = []
+  const runtimeWindows: number[] = []
   const counts = { confirmation: 0, preparation: 0, storageFlush: 0, cleanup: 0, cancelled: 0, nativeQuit: 0, updateCancelled: 0 }
   const app = new EventEmitter() as EventEmitter & { quit(): void }
   class TestWindow extends EventEmitter {
@@ -52,6 +53,9 @@ function fixture() {
   const presentation = new AppQuitPresentation<TestWindow>()
   const context = vm.createContext({
     process: { env: {} },
+    // This fixture evaluates window/quit registration without booting the
+    // independent browser runtime (covered by the window-session suites).
+    startBrowserWindowRuntime: (window: TestWindow) => { runtimeWindows.push(window.id) },
     app, queueMicrotask, observeWindowQuitCancellation, observeWindowSessionRetention, observeWindowCloseDiagnostics,
     quitDiagnostics: new QuitDiagnostics({ emit() {}, snapshot: () => ({}), flush: async () => true }),
     appQuitRequested: false, updateRestartWindowCloseGuarded: false, updateRestartCloseGeneration: 0, startupNativeNuxInProgress: false,
@@ -111,12 +115,17 @@ function fixture() {
     if (!event.defaultPrevented) counts.nativeQuit++
   }
   vm.runInContext(code, context)
-  return { app, lifecycle, counts, windows, context, flushed, activated, shown, removedSessions,
+  return { app, lifecycle, counts, windows, context, flushed, activated, shown, removedSessions, runtimeWindows,
     privateWindow: () => context.createPrivateBrowsingWindowForProfile({ id: 'private-fixture', partition: 'private-fixture' }) as TestWindow,
     ordinaryWindow: () => context.createManagedWindow({ profileId: 'ordinary' }) as TestWindow,
     utilityWindow: () => new TestWindow(),
   }
 }
+
+test('ordinary and private constructors both start the independent native runtime', () => {
+  const f=fixture(), ordinary=f.ordinaryWindow(), privateWindow=f.privateWindow()
+  assert.deepEqual(f.runtimeWindows,[ordinary.id,privateWindow.id])
+})
 
 test('a late coordinated close reply cannot cancel a newer update restart generation', async () => {
   const f = fixture(), window = f.ordinaryWindow()

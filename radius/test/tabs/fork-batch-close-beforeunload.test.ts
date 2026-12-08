@@ -9,7 +9,7 @@ import ts from 'typescript'
 // This verifies API routing/results, not Chromium prompt UI acceptance.
 const engineRoot = process.env.INSPECTOR_ELECTRON_SRC_ROOT
 const source = engineRoot
-  ? readFileSync(resolve(engineRoot, 'lib/renderer/web-contents/web-contents.ts'), 'utf8')
+  ? readFileSync(resolve(engineRoot, 'electron/lib/renderer/web-contents/web-contents.ts'), 'utf8')
   : ''
 const start = source.indexOf('  async closeTabs(')
 const end = source.indexOf('  async closeActiveTab(', start)

@@ -497,7 +497,7 @@ test('preload exposes the generation-aware warm-surface bridge and env opt-in', 
   assert.match(shared, /WARM_NEWTAB_ADOPT_ACK_TIMEOUT_MS = 100/)
   assert.doesNotMatch(shared, /ADOPT_REQUEST_FALLBACK_TIMEOUT/)
 
-  const keeper = readRepoFile('src/renderer/features/tabs/runtime/warm-newtab-surface.ts')
+  const keeper = readRepoFile('src/shared/browser-runtime/warm-newtab-surface.ts')
   assert.match(keeper, /IDLE_REFILL_QUIET_MS = 2_000/)
   assert.match(keeper, /INITIAL_PREWARM_IDLE_TIMEOUT_MS = 1_500/)
   assert.match(keeper, /private prepareRecord/)

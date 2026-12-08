@@ -3,6 +3,49 @@ import XCTest
 @testable import RadiusNativeTabs
 
 final class RadiusNativeBrowserGeometryTests: XCTestCase {
+  func testPopupHasCompactChromeWithoutSidebarOrBrowserCardInsets() {
+    for width in [320.0, 800.0] {
+      let bounds = CGRect(x: 0, y: 0, width: width, height: 600)
+      let layout = RadiusNativeBrowserGeometryEngine.layout(
+        windowContentBounds: bounds, sidebarWidth: 248,
+        sidebarMinimumWidth: 212, sidebarMaximumWidth: 360,
+        sidebarCollapsed: false, contentFullscreen: false,
+        sidebarNavigation: true, pagePopup: true,
+        input: .init(enabled: true, targetWebContentsId: 17, bookmarksVisible: true,
+          extensionToolbarVisible: true, terminalActionVisible: true, diffActionVisible: true,
+          pwaInstallActionVisible: true, bookmarkActionVisible: true, siteMenuVisible: true))
+      XCTAssertNil(layout.sidebarFrame)
+      XCTAssertEqual(layout.browserCardFrame, bounds)
+      XCTAssertEqual(layout.toolbarFrame?.height, 34)
+      XCTAssertEqual(layout.viewportRect, CGRect(x: 0, y: 34, width: width, height: 566))
+      XCTAssertEqual(layout.addressBarFrame, CGRect(x: 0, y: 0, width: width, height: 33))
+      XCTAssertEqual(layout.siteControlFrame, CGRect(x: 7, y: 4.5, width: 24, height: 24))
+      XCTAssertNil(layout.bookmarkControlFrame)
+      XCTAssertNil(layout.splitControlFrame)
+      XCTAssertNil(layout.extensionToolbarFrame)
+      XCTAssertNil(layout.pwaControlFrame)
+      XCTAssertNil(layout.terminalControlFrame)
+      XCTAssertNil(layout.diffControlFrame)
+      XCTAssertNil(layout.bookmarksFrame)
+      XCTAssertGreaterThan(layout.omniboxSurfaceFrame?.width ?? 0, 0)
+      XCTAssertEqual(layout.targetWebContentsId, 17)
+    }
+  }
+
+  func testPopupFullscreenStillBelongsToTheExactNativeTarget() {
+    let bounds = CGRect(x: 0, y: 0, width: 320, height: 240)
+    let layout = RadiusNativeBrowserGeometryEngine.layout(
+      windowContentBounds: bounds, sidebarWidth: 248,
+      sidebarMinimumWidth: 212, sidebarMaximumWidth: 360,
+      sidebarCollapsed: false, contentFullscreen: true,
+      contentFullscreenWebContentsId: 23, pagePopup: true,
+      input: .init(enabled: true, targetWebContentsId: 17))
+    XCTAssertNil(layout.toolbarFrame)
+    XCTAssertNil(layout.sidebarFrame)
+    XCTAssertEqual(layout.targetWebContentsId, 23)
+    XCTAssertEqual(layout.viewportRect, bounds)
+  }
+
   func testSplitPaneChromeDerivesToolbarContentBoundsFromPaneAxioms() {
     XCTAssertEqual(
       RadiusNativeSplitPaneChromeGeometry.addressBarFrame(

@@ -283,6 +283,31 @@ function createHarness(
   }
 }
 
+test('a main-committed transfer only attaches its cached native projection, even if renderer transfer is unavailable', async () => {
+  const pending = pendingTab([42])
+  pending.nativeCommit = { tabIds: [42], revision: 8, sourceRevision: 42 }
+  const harness = createHarness(pending)
+  const target = handle(42), handles = new Map([[42, target]])
+  harness.binding.nativeWindow.getCurrentWindowSnapshot = () => nativeSnapshot([42], handles, { revision: 8 })
+  harness.binding.nativeWindow.transferTabsIntoCurrentWindow = () => { throw Error('Renderer must never mutate ownership') }
+  const service = new RendererTabTearOutAdoptionService()
+  service.bind({}, harness.binding)
+  assert.equal(await service.consumePendingAdoption(), true)
+  assert.deepEqual(harness.managerHandles().map(handle => handle.id), [42])
+  assert.equal(harness.calls.filter(call => call[0] === 'ack').length, 1)
+  assert.equal(harness.calls.some(call => call[0] === 'transfer' || call[0] === 'nack'), false)
+})
+
+test('a missing main-committed projection never replays transfer or returns ownership to the source', async () => {
+  const pending = pendingTab([42])
+  pending.nativeCommit = { tabIds: [42], revision: 8, sourceRevision: 42 }
+  const harness = createHarness(pending)
+  const service = new RendererTabTearOutAdoptionService()
+  service.bind({}, harness.binding)
+  assert.equal(await service.consumePendingAdoption(), false)
+  assert.equal(harness.calls.some(call => ['ack', 'transfer', 'nack'].includes(String(call[0]))), false)
+})
+
 test('pending adoption availability is owned by the service instead of a React effect', async () => {
   const harness = createHarness(pendingTab([42]), { pendingInitially: true })
   const service = new RendererTabTearOutAdoptionService()

@@ -44,7 +44,7 @@ app.whenReady().then(async () => {
   })
   const scenarios: Array<Record<string, unknown>> = []
   for (const failure of ['native-error', 'invalid-snapshot', 'api-unavailable', 'empty']) {
-    const makeSaved = (id: string, count: number, offset: number) => ({ id, updatedAt: 1, groups: [], activeTabId: `${id}-0`,
+    const makeSaved = (id: string, count: number, offset: number): Electron.BrowserTabSessionWindow => ({ id, updatedAt: 1, groups: [], activeTabId: `${id}-0`,
       tabs: Array.from({ length: count }, (_, i) => ({ id: `${id}-${i}`, browserTabId: offset + i,
         url: `data:text/html,<title>${id} tab ${i}</title>`, restoreDisposition: i ? 'on-demand' : 'immediate' })),
     })

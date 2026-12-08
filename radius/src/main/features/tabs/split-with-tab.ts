@@ -35,9 +35,26 @@ function isSupportedResponse(
     intent.action === 'add-left-split' ||
     intent.action === 'add-right-split' ||
     intent.action === 'add-down-split' ||
+    intent.action === 'add-up-split' ||
     intent.action === 'separate-tab-from-split' ||
     intent.action === 'cancel' ||
     intent.action === 'dismiss'
+}
+
+/** Direct AppKit presenter for a window-owned service, without renderer IPC. */
+export function mainSplitWithTabPresenter(sourceWindow: BrowserWindow) {
+  const bridge = getNativeTabSearchPopoverBridge()
+  return {
+    async show(request: SplitWithTabMenuShowRequest): Promise<SplitWithTabMenuShowResponse> {
+      if (sourceWindow.isDestroyed() || !bridge.isAvailable()) throw Error('The native split picker is unavailable')
+      const response = await bridge.showTabSearchPopover(request.promptId, sourceWindow.getNativeWindowHandle(), {
+        ...request, menuKind: 'split-with-tab', sectionTitle: 'SPLIT WITH TAB',
+        includeNewTabItem: false, appearance: getNativeAppearanceForWindow(sourceWindow),
+      })
+      return isSupportedResponse(response as SplitWithTabMenuShowResponse) ? response as SplitWithTabMenuShowResponse : DISMISSED_RESPONSE
+    },
+    hide: (promptId: string) => { bridge.hideTabSearchPopover(promptId) },
+  }
 }
 
 export function registerSplitWithTabHandlers(): void {

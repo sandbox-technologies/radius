@@ -37,13 +37,18 @@ function trustedWindow(event: SenderEvent): BrowserWindow | null {
   if (event.sender.isDestroyed() || !event.senderFrame || event.senderFrame !== event.sender.mainFrame) return null
   const owner = BrowserWindow.fromWebContents(event.sender)
   if (!owner || owner.isDestroyed() || owner.webContents !== event.sender) return null
+  return groupTitleHostIsTrusted(owner) ? owner : null
+}
+
+export function groupTitleHostIsTrusted(owner: BrowserWindow): boolean {
+  if (owner.isDestroyed() || owner.webContents.isDestroyed()) return false
   const expected = new URL(!app.isPackaged && process.env.ELECTRON_RENDERER_URL
     ? process.env.ELECTRON_RENDERER_URL
     : pathToFileURL(join(__dirname, '../renderer/index.html')).href)
-  const actual = new URL(event.senderFrame.url)
+  const actual = new URL(owner.webContents.mainFrame.url)
   if (actual.origin !== expected.origin || actual.pathname !== expected.pathname ||
-      actual.protocol !== expected.protocol || actual.host !== expected.host) return null
-  return owner
+      actual.protocol !== expected.protocol || actual.host !== expected.host) return false
+  return true
 }
 
 /** Conservative: IP literals and non-public/local naming schemes are never sent. */
@@ -72,7 +77,11 @@ function inputTitle(value: string): string {
 
 function collectTabs(event: SenderEvent, request: GenerateTabGroupMetadataRequest): TabMetadata[] | null {
   const owner = trustedWindow(event)
-  if (!owner || getPrivateBrowsingProfileForWindow(owner.id)) return null
+  return collectWindowTabs(owner, request)
+}
+
+function collectWindowTabs(owner: BrowserWindow | null, request: GenerateTabGroupMetadataRequest): TabMetadata[] | null {
+  if (!owner || owner.isDestroyed() || getPrivateBrowsingProfileForWindow(owner.id)) return null
   const profileId = getProfileWindowManager().getWindowProfileId(owner.id)
   if (!profileId || isPrivateBrowsingProfileId(profileId)) return null
   const profile = getProfileRegistry().getProfile(profileId)
@@ -161,6 +170,54 @@ async function fetchField(base: string, field: 'title' | 'emoji', tabs: TabMetad
     return typeof value === 'string' && value.trim() && value.length <= (field === 'title' ? 256 : 64)
       ? value.trim() : null
   } catch { return null }
+}
+
+const nativePending = new WeakMap<BrowserWindow, number>()
+
+/** Window-session inference, independent of any host document. The same
+ * whole-group privacy gate and bounded requests protect both adapters. */
+export async function generateNativeTabGroupMetadata(owner: BrowserWindow,
+  request: GenerateTabGroupMetadataRequest, signal: AbortSignal,
+  authorized: () => boolean): Promise<GenerateTabGroupMetadataResponse> {
+  if (signal.aborted || !authorized() || !validRequest(request)
+    || !collectWindowTabs(owner, request) || (nativePending.get(owner) ?? 0) >= MAX_IN_FLIGHT) return emptyMetadata()
+  const base = backendBaseUrl()
+  if (!base) return emptyMetadata()
+  nativePending.set(owner, (nativePending.get(owner) ?? 0) + 1)
+  const controller = new AbortController(), result = emptyMetadata()
+  let cancelled = false
+  const cancel = () => { cancelled = true; controller.abort() }
+  let settle!: (value: GenerateTabGroupMetadataResponse) => void
+  const aborted = new Promise<GenerateTabGroupMetadataResponse>(resolve => { settle = resolve })
+  const onAbort = () => settle(cancelled ? emptyMetadata() : { ...result })
+  controller.signal.addEventListener('abort', onAbort, { once: true })
+  signal.addEventListener('abort', cancel, { once: true })
+  owner.once('closed', cancel)
+  const timer = setTimeout(() => controller.abort(), DEADLINE_MS)
+  try {
+    const work = async () => {
+      const token = await getWorkOSAuthAccessToken()
+      if (!token || controller.signal.aborted || !authorized()) return emptyMetadata()
+      const tabs = collectWindowTabs(owner, request)
+      if (!tabs) return emptyMetadata()
+      await Promise.all((['title', 'emoji'] as const).map(async field => {
+        const value = await fetchField(base, field, tabs, token, controller.signal)
+        if (!controller.signal.aborted) result[field] = value
+      }))
+      return { ...result }
+    }
+    const response = await Promise.race([work().catch(emptyMetadata), aborted])
+    return authorized() && !signal.aborted && collectWindowTabs(owner, request) ? response : emptyMetadata()
+  } finally {
+    clearTimeout(timer)
+    controller.abort()
+    signal.removeEventListener('abort', cancel)
+    controller.signal.removeEventListener('abort', onAbort)
+    owner.removeListener('closed', cancel)
+    const remaining = (nativePending.get(owner) ?? 1) - 1
+    if (remaining) nativePending.set(owner, remaining)
+    else nativePending.delete(owner)
+  }
 }
 
 export function registerTabGroupMetadataHandlers(): () => void {

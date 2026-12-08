@@ -377,6 +377,7 @@ final class RadiusNativeOmniboxActivationView: RadiusNativeInteractiveView {
   func configureURLSurface(_ surface: RadiusNativeURLBarSurfaceView?, theme: RadiusNativeURLBarTheme, trailingTextReserve: CGFloat) {
     if let trackingAreaRef { removeTrackingArea(trackingAreaRef); self.trackingAreaRef = nil }
     urlSurface = surface; surfaceTheme = theme; self.trailingTextReserve = max(0, trailingTextReserve)
+    layer?.cornerRadius = theme.pagePopup ? 0 : 9
     refreshPresentation()
   }
   func setSurfaceHovered(_ hovered: Bool) {
@@ -414,11 +415,11 @@ final class RadiusNativeOmniboxActivationView: RadiusNativeInteractiveView {
     )
     CATransaction.commit()
     textField.frame = CGRect(
-      x: RadiusNativeOmniboxChromeGeometry.horizontalTextInset + (iconVisible ? 21 : 0),
+      x: (surfaceTheme.pagePopup ? 38 : RadiusNativeOmniboxChromeGeometry.horizontalTextInset) + (iconVisible ? 21 : 0),
       y: (bounds.height - textHeight) / 2,
       width: max(
         0,
-        bounds.width - RadiusNativeOmniboxChromeGeometry.horizontalTextInset - trailingTextReserve -
+        bounds.width - (surfaceTheme.pagePopup ? 38 : RadiusNativeOmniboxChromeGeometry.horizontalTextInset) - trailingTextReserve -
           (iconVisible ? 21 : 0)
       ),
       height: textHeight

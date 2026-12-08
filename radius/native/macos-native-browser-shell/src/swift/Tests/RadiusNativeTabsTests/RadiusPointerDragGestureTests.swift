@@ -5,6 +5,23 @@ import XCTest
 
 final class RadiusPointerDragGestureTests: XCTestCase {
   @MainActor
+  private func isolatedWindow() throws -> NSPanel {
+    _ = NSApplication.shared
+    guard let displayID = ProcessInfo.processInfo.environment["CODEX_VIRTUAL_DISPLAY_ID"].flatMap(UInt32.init) else {
+      throw XCTSkip("Presented drag dispatch requires an owned virtual display")
+    }
+    let screen = try XCTUnwrap(NSScreen.screens.first {
+      ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == displayID
+    })
+    let frame = CGRect(x: screen.frame.minX + 40, y: screen.frame.minY + 40, width: 900, height: 700)
+    _ = try XCTUnwrap(screen.frame.contains(frame) ? screen : nil, "Drag window must fit on the leased display")
+    let window = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.hidesOnDeactivate = false
+    return window
+  }
+
+  @MainActor
   private func waitUntil(
     timeout: TimeInterval,
     pollInterval: TimeInterval = 0.005,
@@ -274,13 +291,12 @@ final class RadiusPointerDragGestureTests: XCTestCase {
 
   @MainActor
   func testWindowDispatchDeliversDragToAttachedNativeTabRow() throws {
-    _ = NSApplication.shared
-    let window = NSWindow(
-      contentRect: CGRect(x: 0, y: 0, width: 900, height: 700),
-      styleMask: [.borderless],
-      backing: .buffered,
-      defer: false
-    )
+    let foreground = NSWorkspace.shared.frontmostApplication?.processIdentifier
+    let window = try isolatedWindow()
+    defer {
+      window.close()
+      XCTAssertEqual(NSWorkspace.shared.frontmostApplication?.processIdentifier, foreground)
+    }
     let sourceView = NSView(frame: window.contentView?.bounds ?? .zero)
     window.contentView?.addSubview(sourceView)
     let state = RadiusNativeBrowserShellState(
@@ -302,7 +318,7 @@ final class RadiusPointerDragGestureTests: XCTestCase {
       controller.detach()
       window.orderOut(nil)
     }
-    window.orderFrontRegardless()
+    window.orderFront(nil)
     window.contentView?.layoutSubtreeIfNeeded()
 
     let contentView = try XCTUnwrap(window.contentView)
@@ -404,13 +420,12 @@ final class RadiusPointerDragGestureTests: XCTestCase {
 
   @MainActor
   func testRuntimeDragHarnessDispatchesThroughWindowAndCommitsExactReorder() throws {
-    _ = NSApplication.shared
-    let window = NSWindow(
-      contentRect: CGRect(x: 0, y: 0, width: 900, height: 700),
-      styleMask: [.borderless],
-      backing: .buffered,
-      defer: false
-    )
+    let foreground = NSWorkspace.shared.frontmostApplication?.processIdentifier
+    let window = try isolatedWindow()
+    defer {
+      window.close()
+      XCTAssertEqual(NSWorkspace.shared.frontmostApplication?.processIdentifier, foreground)
+    }
     let sourceView = NSView(frame: window.contentView?.bounds ?? .zero)
     window.contentView?.addSubview(sourceView)
     var intents: [[String: Any]] = []
@@ -430,7 +445,8 @@ final class RadiusPointerDragGestureTests: XCTestCase {
     )
     controller.debugSetReducedMotion(true)
     XCTAssertTrue(controller.attach())
-    window.orderFrontRegardless()
+    defer { controller.detach() }
+    window.orderFront(nil)
     window.contentView?.layoutSubtreeIfNeeded()
 
     XCTAssertTrue(
@@ -611,13 +627,12 @@ final class RadiusPointerDragGestureTests: XCTestCase {
 
   @MainActor
   func testWholeGroupProjectionMovesNeighborsAndKeepsTheHeaderTargetCanonical() throws {
-    _ = NSApplication.shared
-    let window = NSWindow(
-      contentRect: CGRect(x: 0, y: 0, width: 900, height: 700),
-      styleMask: [.borderless],
-      backing: .buffered,
-      defer: false
-    )
+    let foreground = NSWorkspace.shared.frontmostApplication?.processIdentifier
+    let window = try isolatedWindow()
+    defer {
+      window.close()
+      XCTAssertEqual(NSWorkspace.shared.frontmostApplication?.processIdentifier, foreground)
+    }
     let sourceView = NSView(frame: window.contentView?.bounds ?? .zero)
     window.contentView?.addSubview(sourceView)
     let state = RadiusNativeBrowserShellState(
@@ -643,7 +658,7 @@ final class RadiusPointerDragGestureTests: XCTestCase {
       controller.detach()
       window.orderOut(nil)
     }
-    window.orderFrontRegardless()
+    window.orderFront(nil)
     window.contentView?.layoutSubtreeIfNeeded()
 
     let contentView = try XCTUnwrap(window.contentView)
@@ -714,8 +729,10 @@ final class RadiusPointerDragGestureTests: XCTestCase {
         .first(where: { $0.item.tabIds == [1] })
     )
     let press = source.convert(CGPoint(x: 20, y: source.bounds.midY), to: nil)
-    let outside = CGPoint(x: 420, y: press.y + 10)
-    let fartherOutside = CGPoint(x: 450, y: press.y + 14)
+    // Leaving the sidebar but remaining over the page is now pane insertion,
+    // not a window tear-out. This fixture must leave the complete window.
+    let outside = CGPoint(x: contentView.bounds.maxX + 60, y: press.y + 10)
+    let fartherOutside = CGPoint(x: contentView.bounds.maxX + 90, y: press.y + 14)
 
     source.mouseDown(with: mouseEvent(.leftMouseDown, location: press))
     source.mouseDragged(with: mouseEvent(.leftMouseDragged, location: outside))
@@ -724,8 +741,9 @@ final class RadiusPointerDragGestureTests: XCTestCase {
     source.mouseUp(with: mouseEvent(.leftMouseUp, location: fartherOutside))
 
     let tearOutIntents = intents.filter { $0["action"] as? String == "tab-tear-out" }
-    XCTAssertEqual(tearOutIntents.compactMap { $0["phase"] as? String }, ["begin", "update", "update", "commit"])
-    XCTAssertEqual(tearOutIntents.compactMap { $0["sequence"] as? Int }, [0, 1, 2, 3])
+    // Release is a final input sample, resolved before the one semantic commit.
+    XCTAssertEqual(tearOutIntents.compactMap { $0["phase"] as? String }, ["begin", "update", "update", "update", "commit"])
+    XCTAssertEqual(tearOutIntents.compactMap { $0["sequence"] as? Int }, [0, 1, 2, 3, 4])
     XCTAssertEqual(Set(tearOutIntents.compactMap { $0["operationId"] as? String }).count, 1)
     XCTAssertTrue(tearOutIntents.allSatisfy { ($0["tabId"] as? Int) == 1 })
     XCTAssertTrue(tearOutIntents.allSatisfy { $0["pointer"] is [String: Any] })
@@ -785,7 +803,7 @@ final class RadiusPointerDragGestureTests: XCTestCase {
 
     source.mouseUp(with: mouseEvent(.leftMouseUp, location: reentered))
     XCTAssertEqual(intents.filter { $0["action"] as? String == "tab-tear-out" }
-      .compactMap { $0["phase"] as? String }, phases + ["cancel"])
+      .compactMap { $0["phase"] as? String }, phases + ["update", "cancel"])
     controller.detach()
     window.orderOut(nil)
   }

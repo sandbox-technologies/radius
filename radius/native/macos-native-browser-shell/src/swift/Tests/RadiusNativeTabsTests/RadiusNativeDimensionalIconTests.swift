@@ -127,7 +127,7 @@ final class RadiusNativeDimensionalIconTests: XCTestCase {
       let title = try XCTUnwrap(header.subviews.compactMap { $0 as? RadiusNativeTabLabel }.first)
       if let titleFrame { XCTAssertEqual(title.frame.minX, titleFrame.minX) }
       titleFrame = title.frame
-      XCTAssertEqual(button.accessibilityLabel(), state.toggleLabel)
+      XCTAssertEqual(button.accessibilityLabel(), "\(state.toggleLabel): \(state.title)")
     } } }
     XCTAssertFalse(window.isVisible)
   }

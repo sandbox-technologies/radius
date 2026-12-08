@@ -1,4 +1,6 @@
 import type { ChatApplicationIconRequest } from '@shared/chat/application-icons'
+import { parseTerminalPopoutPageUrl } from '@shared/internal-pages/urls'
+import { nativeTerminalChannel } from '@shared/terminal/native-terminal-bridge'
 import type { BrowserKeybindingsSnapshot } from '@shared/shortcuts/contracts'
 import type { SentryDiagnosticBridge } from '@shared/observability/sentry-diagnostics'
 import {
@@ -53,6 +55,21 @@ const PROJECT_GIT_DIFF_DEBUG_ENABLED =
 type ContentViewPageLike = {
   postMessage(channel: string, payload?: unknown): void
   onMessage(channel: string, listener: (payload: unknown) => void): () => void
+}
+
+const nativeTerminalBridges = new WeakMap<ContentViewPageLike, ContentViewPageLike>()
+function terminalBridgeClient(fallback: CoronaBridgeClient): CoronaBridgeClient {
+  const page = getBridge()
+  if (!page || !parseTerminalPopoutPageUrl(window.location.href)) return fallback
+  let bridge = nativeTerminalBridges.get(page)
+  if (!bridge) {
+    bridge = {
+      postMessage: (channel, payload) => page.postMessage(nativeTerminalChannel(channel), payload),
+      onMessage: (channel, listener) => page.onMessage(nativeTerminalChannel(channel), listener),
+    }
+    nativeTerminalBridges.set(page, bridge)
+  }
+  return installCoronaBridgeClient(bridge)
 }
 
 type PendingRequest = {
@@ -268,8 +285,7 @@ function coronaBridgeChannels(): Record<string, string> {
 
 const bridgeClients = new WeakMap<ContentViewPageLike, CoronaBridgeClient>()
 
-function installCoronaBridgeClient(): CoronaBridgeClient {
-  const bridge = getBridge()
+function installCoronaBridgeClient(bridge = getBridge()): CoronaBridgeClient {
   if (!bridge) {
     logCoronaDiffDebug('shim:no-content-view-bridge')
     const unavailable = new CoronaApiError('HOST_NOT_READY', 'Corona bridge is unavailable')
@@ -303,6 +319,8 @@ function installCoronaBridgeClient(): CoronaBridgeClient {
   const subscriptions = new Map<string, ActiveSubscription>()
   const pendingSubscriptions = new Map<string, () => void>()
   let hostReady = false
+  let hostGeneration: string | null = null
+  let requestSequence = 0
   let readyTimedOut = false
   let lastError: { message: string; code?: CoronaErrorCode } | null = null
   let readyIntervalId: number | null = null
@@ -322,13 +340,27 @@ function installCoronaBridgeClient(): CoronaBridgeClient {
     }
   }
 
-  const markHostReady = () => {
-    if (hostReady) return
+  const markHostReady = (payload: unknown) => {
+    const message = toRecord(unwrapBridgePayload(payload))
+    const generation = typeof message?.hostGeneration === 'string' ? message.hostGeneration : null
+    const replacedHost = hostReady && generation !== null && generation !== hostGeneration
+    if (generation !== null) hostGeneration = generation
+    if (hostReady && !replacedHost) return
     hostReady = true
     readyTimedOut = false
     clearReadyTimers()
     if (lastError?.code === 'HOST_NOT_READY') lastError = null
     resolveReady()
+    // A native transfer preserves the page, but not the host's subscriptions.
+    // Reattach observers to the new bridge; never replay mutation requests.
+    if (replacedHost) for (const subscription of subscriptions.values()) {
+      queueMicrotask(() => {
+        if (hostGeneration !== generation || subscriptions.get(subscription.subscriptionId) !== subscription) return
+        bridge.postMessage(RADIUS_CORE_API_SUBSCRIBE_CHANNEL, {
+          subscriptionId: subscription.subscriptionId, path: subscription.path, args: subscription.args,
+        } satisfies RadiusCoreApiSubscriptionRequest)
+      })
+    }
     // A restored document can outlive the initial readiness deadline. Keep
     // subscriptions until their owner disposes them, then attach on readiness.
     // Defer delivery so installation cannot reenter a subscriber's setup.
@@ -482,7 +514,7 @@ function installCoronaBridgeClient(): CoronaBridgeClient {
       resolve,
       reject,
     })
-    const payload: RadiusCoreApiRequest = { requestId, path, args }
+    const payload: RadiusCoreApiRequest & { sequence: number } = { requestId, path, args, sequence: ++requestSequence }
     const postPayload = () => bridge.postMessage(RADIUS_CORE_API_REQUEST_CHANNEL, payload)
     if (isProjectGitPath(path)) {
       logCoronaDiffDebug('shim:request', {
@@ -830,25 +862,26 @@ export function installRadiusCoreSurfaceBrowserShellShim(): void {
       requestOne<BrowserShellWorktreeSetupResponse>(client, getCoronaActionPath('worktrees', 'runSetup'), request),
   }
 
+  const terminalClient = terminalBridgeClient(client)
   const terminalState = createSnapshotState(
-    () => requestOne(client, 'terminal.list'),
+    () => requestOne(terminalClient, 'terminal.list'),
     () => () => {},
   )
 
   const terminal = {
     ...terminalState,
-    start: (request: unknown) => requestOne(client, 'terminal.start', request),
-    write: (request: unknown) => requestOne(client, 'terminal.write', request),
-    resize: (request: unknown) => requestOne(client, 'terminal.resize', request),
-    setOutputPaused: (request: unknown) => requestOne(client, 'terminal.setOutputPaused', request),
-    runProjectScript: (request: unknown) => requestOne(client, 'terminal.runProjectScript', request),
-    stop: (request: unknown) => requestOne(client, 'terminal.stop', request),
-    stopSession: (request: unknown) => requestOne(client, 'terminal.stopSession', request),
-    list: (request?: unknown) => requestOne(client, 'terminal.list', request),
+    start: (request: unknown) => requestOne(terminalClient, 'terminal.start', request),
+    write: (request: unknown) => requestOne(terminalClient, 'terminal.write', request),
+    resize: (request: unknown) => requestOne(terminalClient, 'terminal.resize', request),
+    setOutputPaused: (request: unknown) => requestOne(terminalClient, 'terminal.setOutputPaused', request),
+    runProjectScript: (request: unknown) => requestOne(terminalClient, 'terminal.runProjectScript', request),
+    stop: (request: unknown) => requestOne(terminalClient, 'terminal.stop', request),
+    stopSession: (request: unknown) => requestOne(terminalClient, 'terminal.stopSession', request),
+    list: (request?: unknown) => requestOne(terminalClient, 'terminal.list', request),
     onData: (terminalId: string, callback: (payload: unknown) => void) =>
-      client.subscribe('terminal.onData', [terminalId], callback),
+      terminalClient.subscribe('terminal.onData', [terminalId], callback),
     onState: (terminalId: string, callback: (payload: unknown) => void) =>
-      client.subscribe('terminal.onState', [terminalId], callback),
+      terminalClient.subscribe('terminal.onState', [terminalId], callback),
   }
 
   const settings = createSnapshotState(

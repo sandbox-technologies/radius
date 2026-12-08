@@ -7,6 +7,7 @@ import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import ts from 'typescript'
 import type { TabsContextProps } from '../../src/renderer/features/tabs/context/tabs-context'
+import * as tabsContextState from '../../src/renderer/features/tabs/context/tabs-context-state'
 import type { UseBrowserTabRuntimeOptions } from '../../src/renderer/features/tabs/hooks/use-browser-tab-runtime'
 
 // Execute the complete production module with real React. Mock the external
@@ -71,6 +72,8 @@ for (const closeWindowOnLastTab of [true, false]) {
     }
     const modules: Record<string, unknown> = {
       react: React,
+      './tabs-context-state': tabsContextState,
+      '@renderer/browser-runtime/window-session': { isMainOwnedWindow: () => false },
       '@renderer/features/tabs/hooks/use-browser-tab-runtime': {
         useBrowserTabRuntime: (options: UseBrowserTabRuntimeOptions) => {
           runtimeOptions.push(options)
@@ -137,9 +140,17 @@ for (const closeWindowOnLastTab of [true, false]) {
       },
     }, { filename: 'tabs-context.tsx' })
     const Provider = exported.TabsContextProvider!
+    assert.equal(exported.useTabs, tabsContextState.useTabs, 'legacy export and lightweight reader share context identity')
     let context: TabsContextProps | null = null
     function PopupPage() {
       context = exported.useTabs!()
+      // Internal-page consumers use the lightweight path while older host
+      // consumers use the provider's re-exports. Both must see the same tree.
+      assert.equal(tabsContextState.useTabs(), context)
+      assert.equal(tabsContextState.useTabsBar().activeTabId, context.activeTabId)
+      assert.equal(tabsContextState.useTabsFrame().activeTabId, context.activeTabId)
+      assert.equal(typeof tabsContextState.useTabsFrameActions().openChatLink, 'function')
+      assert.equal(tabsContextState.useActiveBrowserViewContext(), null)
       return React.createElement('main', { 'data-tab-id': context.activeTabId ?? undefined },
         context.activeTab?.title, ':', context.tabSwitcherHighlightedTabId ?? 'none')
     }

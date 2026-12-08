@@ -1,6 +1,9 @@
 import type { RadiusAgentHostBrowserHarnessControlLease } from '@shared/agent-runtime/agent-host-contracts'
 
 export const AGENT_TABS_USER_CONTROL_CHANNEL = 'browser-shell:agent-tabs:user-control'
+export const AGENT_TABS_CONNECT = 'browser-shell:agent-tabs:connect'
+export const AGENT_TABS_DISCONNECT = 'browser-shell:agent-tabs:disconnect'
+export const AGENT_TABS_PROJECTION = 'browser-shell:agent-tabs:projection'
 
 export type AgentTabUserControlRequest = {
   controlLease: RadiusAgentHostBrowserHarnessControlLease
@@ -9,8 +12,6 @@ export type AgentTabUserControlRequest = {
 
 export type AgentTabUserControlResponse = { ok: boolean; error?: string }
 
-export const AGENT_TABS_COMMAND_CHANNEL = 'browser-shell:agent-tabs:command'
-export const AGENT_TABS_REPLY_CHANNEL_PREFIX = 'browser-shell:agent-tabs:reply'
 export const AGENT_TABS_ERROR_UNAVAILABLE = 'agent-tabs/unavailable'
 
 export type AgentTabsErrorCode = typeof AGENT_TABS_ERROR_UNAVAILABLE
@@ -42,11 +43,7 @@ export type AgentTabSnapshot = {
   tabId: string
   browserTabId: string
   browserWindowId?: string | null
-  /**
-   * Renderer-side tab/contentview handle id. This is useful for tab UI
-   * operations, but it is not necessarily the same id as the main-process
-   * WebContents target controlled by the browser harness.
-   */
+  /** Browser-harness target identity is resolved by the session, not the UI. */
   targetId: string | null
   targetWebContentsId?: number | null
   title: string
@@ -156,7 +153,3 @@ export type AgentTabsResponse =
       code?: AgentTabsErrorCode
       error: string
     }
-
-export function agentTabsReplyChannel(requestId: string): string {
-  return `${AGENT_TABS_REPLY_CHANNEL_PREFIX}:${requestId}`
-}

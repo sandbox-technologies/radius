@@ -235,6 +235,24 @@ for (const kind of ['existing', 'new', 'url'] as const) {
   })
 }
 
+test('split creation uses native membership when the optional renderer has no target handle', async () => {
+  const before = workspaceSnapshot()
+  const service = new RendererTabSplitService()
+  let committed = false
+  service.bind({}, binding(before, {
+    tabManager: { list: () => [handle(1)] },
+    workspaceModel: { ...binding(before).workspaceModel, splitTabs: (anchor, ids, options) => {
+      assert.equal(anchor, 1)
+      assert.deepEqual(ids, [2])
+      assert.equal(options?.expectedRevision, before.nativeRevision)
+      committed = true
+      return splitOutcome(before)
+    } },
+  }))
+  await service.splitTabWithTab(2, 'right')
+  assert.equal(committed, true)
+})
+
 test('split requests keep explicit revision guards strict against live native state', async () => {
   const before = workspaceSnapshot()
   for (const options of [{ expectedRevision: 17 }, { expectedLayoutRevision: 4 }]) {

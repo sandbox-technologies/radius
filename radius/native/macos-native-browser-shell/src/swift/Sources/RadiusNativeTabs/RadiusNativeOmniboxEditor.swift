@@ -1102,7 +1102,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
             divider.layer?.backgroundColor = NSColor.separatorColor.cgColor
             divider.frame = CGRect(x: heading.minX, y: heading.midY, width: heading.width, height: 1)
           } else {
-            let label = sectionLabels[index] ?? NSTextField(labelWithString: "")
+            let label = sectionLabels[index] ?? RadiusNativeTextField(labelWithString: "")
             if sectionLabels[index] == nil {
               label.font = .systemFont(ofSize: 11, weight: .medium)
               label.textColor = .secondaryLabelColor

@@ -101,6 +101,9 @@ function resolveNavigationHistoryLoadUrls(
   if (!navigationHistory) return undefined
   let changed = false
   const entries = navigationHistory.entries.map((entry) => {
+    // Opaque state names the native URL. Rewriting only its JSON label would
+    // break native integrity validation and invalidate session history.
+    if (entry.pageState !== undefined) return entry
     const url = resolveInternalPageAlias(entry.url)
     if (url === entry.url) return entry
     changed = true

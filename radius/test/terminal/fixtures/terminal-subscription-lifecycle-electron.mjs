@@ -24,7 +24,15 @@ async function run() {
   await app.whenReady()
   app.dock?.hide()
   getAllTrackedWebContents()
-  const server = createServer((_request, response) => {
+  let pendingResponse
+  let pendingStarted
+  const pendingRequest = new Promise(resolve => { pendingStarted = resolve })
+  const server = createServer((request, response) => {
+    if (request.url === '/pending') {
+      pendingResponse = response
+      pendingStarted()
+      return
+    }
     response.setHeader('Content-Type', 'text/html')
     response.end('<!doctype html><title>Listener lifecycle test</title>')
   })
@@ -37,13 +45,15 @@ async function run() {
   await wc.loadURL(url)
   console.log('loaded')
   const baseline = wc.listenerCount('destroyed')
-  const navigationBaseline = wc.listenerCount('did-start-navigation')
+  const navigationBaseline = wc.listenerCount('did-navigate')
+  const crashBaseline = wc.listenerCount('render-process-gone')
   for (let i = 0; i < 10_000; i++) {
     for (const channel of [`data:${i}`, `state:${i}`]) subscribeTerminalEvent(channel, wc)
     assert.equal(wc.listenerCount('destroyed'), baseline + 1)
     for (const channel of [`data:${i}`, `state:${i}`]) unsubscribeTerminalEvent(channel, wc)
     assert.equal(wc.listenerCount('destroyed'), baseline)
-    assert.equal(wc.listenerCount('did-start-navigation'), navigationBaseline)
+    assert.equal(wc.listenerCount('did-navigate'), navigationBaseline)
+    assert.equal(wc.listenerCount('render-process-gone'), crashBaseline)
   }
   console.log('terminal-cycles-complete')
   // Exercise production delivery on an actual renderer, not just map counts.
@@ -60,6 +70,23 @@ async function run() {
   await sameDocument
   console.log('same-document-complete')
   assert.equal(terminalEventSubscribers.get(delivery)?.has(wc), true)
+  // A real provisional navigation can be stopped without replacing the page.
+  // The surviving document must still receive output from its live PTY.
+  const cancelledLoad = wc.loadURL(`${url}pending`).then(() => null, error => error)
+  await pendingRequest
+  wc.stop()
+  const cancelled = await cancelledLoad
+  pendingResponse.destroy()
+  // loadURL may normalize an explicit stop to ERR_FAILED on this fork.
+  assert.ok(['ERR_ABORTED', 'ERR_FAILED'].includes(cancelled?.code))
+  assert.equal(wc.getURL(), `${url}#anchor`)
+  assert.equal(terminalEventSubscribers.get(delivery)?.has(wc), true)
+  broadcast(delivery, { data: 'output after aborted navigation' })
+  assert.deepEqual(await wc.executeJavaScript('received'), [
+    { data: 'still receiving PTY output' },
+    { data: 'output after aborted navigation' },
+  ])
+  console.log('aborted-navigation-delivery-complete')
   const reloaded = once(wc, 'did-finish-load')
   wc.reload()
   await reloaded
@@ -78,6 +105,21 @@ async function run() {
     assert.equal(wc.debugger.listenerCount('detach'), debuggerDetachBaseline)
   }
   console.log('session-cycles-complete')
+  subscribeTerminalEvent(delivery, wc)
+  const crashed = once(wc, 'render-process-gone')
+  wc.forcefullyCrashRenderer()
+  await crashed
+  assert.equal(wc.isDestroyed(), false)
+  assert.equal(terminalEventSubscribers.get(delivery), undefined)
+  assert.equal(wc.listenerCount('destroyed'), baseline)
+  assert.equal(wc.listenerCount('did-navigate'), navigationBaseline)
+  assert.equal(wc.listenerCount('render-process-gone'), crashBaseline)
+  await wc.loadURL(url)
+  await wc.executeJavaScript(`globalThis.received = []; require('electron').ipcRenderer.on('${delivery}', (_event, payload) => received.push(payload)); true`)
+  subscribeTerminalEvent(delivery, wc)
+  broadcast(delivery, { data: 'output after crash recovery' })
+  assert.deepEqual(await wc.executeJavaScript('received'), [{ data: 'output after crash recovery' }])
+  console.log('crash-recovery-delivery-complete')
   const closed = once(wc, 'destroyed')
   window.destroy()
   await closed
@@ -105,6 +147,8 @@ async function run() {
     extraDestroyedListeners: 0,
     extraRetainedPages: retainedPageCount() - baselinePages,
     warningCount: warnings.length,
+    abortedNavigationDelivery: true,
+    crashRecoveryDelivery: true,
     versions: process.versions,
   }, null, 2))
   app.exit(0)

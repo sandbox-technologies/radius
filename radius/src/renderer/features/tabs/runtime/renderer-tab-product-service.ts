@@ -6,7 +6,7 @@ export interface RendererTabProductRuntimeBinding {
   setNativeTitleOverride: (
     tabId: number,
     title: string | null | undefined,
-  ) => boolean
+  ) => boolean | Promise<boolean>
 }
 
 export interface RendererTabProductChatBinding {
@@ -61,7 +61,7 @@ export class RendererTabProductService {
   readonly setTabTitleOverride = (
     tabId: number,
     title: string | null | undefined,
-  ): boolean => {
+  ): boolean | Promise<boolean> => {
     const runtime = this.runtime
     if (!runtime) return false
     const normalizedTitle = normalizeTabTitleOverride(title)

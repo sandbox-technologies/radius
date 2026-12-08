@@ -4,8 +4,8 @@ import test from 'node:test'
 import * as browserHarnessModule from '@inspector/chat-core/agent/browser-harness'
 
 import type { RadiusAgentHostBrowserHarnessContext } from '../../src/shared/agent-runtime/agent-host-contracts.ts'
-import type { BrowserTab } from '../../src/renderer/features/tabs/hooks/use-contentview-runtime.ts'
-import { snapshotTab } from '../../src/renderer/features/tabs/agent-tabs/agent-tabs-snapshots.ts'
+import type { BrowserTabObservation } from '../../src/shared/browser-runtime/window-session.ts'
+import { nativeAgentTabSnapshot } from '../../src/main/features/browser-harness/agent-tabs/native-agent-tab-snapshot.ts'
 import { faviconSourceForBrowserActivityTarget } from '../../src/renderer/features/chat/components/browser-activity-favicon.ts'
 import { normalizeBrowserHarnessTab } from '../../src/main/features/browser-harness/operations/browser-harness-observation.ts'
 import {
@@ -46,45 +46,13 @@ const restoredSites: RestoredSite[] = [
   },
 ]
 
-function restoredBrowserTab(site: RestoredSite): BrowserTab {
-  return {
-    tabId: site.browserTabId,
-    openerTabId: -1,
-    browserTabId: site.browserTabId,
-    browserOpenerTabId: -1,
-    browserWindowId: 1,
-    url: site.url,
-    title: site.title,
-    active: false,
-    pinned: false,
-    highlighted: false,
-    groupId: -1,
-    frozen: false,
-    discarded: false,
-    needsAttention: false,
-    autoDiscardable: true,
-    audible: false,
-    muted: false,
-    mediaCapture: {
-      capturingAudio: false,
-      capturingVideo: false,
-      capturingTab: false,
-      capturingWindow: false,
-      capturingDisplay: false,
-      beingMirrored: false,
-      beingCaptured: false,
-    },
-    loading: false,
-    loadProgress: 1,
-    canGoBack: false,
-    canGoForward: false,
-    devToolsOpened: false,
-    favicons: [site.favicon],
-  }
+function restoredBrowserTab(site: RestoredSite): BrowserTabObservation {
+  return { id: site.browserTabId, browserTabId: site.browserTabId, browserWindowId: 1,
+    url: site.url, title: site.title, favicons: [site.favicon] }
 }
 
 test('restored X and Reddit claims retain their favicon through the complete transcript pipeline', async () => {
-  const snapshots = restoredSites.map((site) => snapshotTab(restoredBrowserTab(site), null, null))
+  const snapshots = restoredSites.map((site) => nativeAgentTabSnapshot(restoredBrowserTab(site), null, null))
   const context = {
     identity: {
       browserTabId: 500,

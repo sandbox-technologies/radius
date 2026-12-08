@@ -27,6 +27,8 @@ export type AutomationSpaceMove = (
 ) => Promise<void>
 
 type AutomationAdapterOptions = {
+  mainOwned?: () => boolean
+  mainCommands?: MainAutomationCommands
   moveToSpace?: AutomationSpaceMove
   manager: TabManager
   navigate: (tab: WebContentsHandle, url: string) => Promise<void>
@@ -38,6 +40,23 @@ type AutomationAdapterOptions = {
   /** Starts a chat turn the way the new-tab composer does. Absent where chat is unavailable. */
   sendChat?: (request: AutomationChatSendRequest) => Promise<AutomationChatSendResult>
   workspaceModel: TabWorkspaceModel
+}
+
+/** The optional automation adapter describes intent; main owns mutation policy. */
+export interface MainAutomationCommands {
+  split(input: { tabId: number; targetTabId: number; direction: BrowserShellElectronWebContentsTabSplitDirection;
+    activeTab: 'anchor' | 'target'; expectedRevision: number; expectedLayoutRevision: number; size?: number }): Promise<void>
+  openSplit(input: { tabId: number; url: string; direction: BrowserShellElectronWebContentsTabSplitDirection;
+    activeTab: 'anchor' | 'created'; expectedRevision: number; expectedLayoutRevision: number; size?: number;
+    tabExtras?: import('@shared/tabs/tab-extras').BrowserShellTabExtras }): Promise<number>
+  createGroup(tabId: number, name: string, expectedRevision?: number): Promise<string>
+  renameGroup(groupId: string, name: string, expectedRevision?: number): Promise<{ warning?: string }>
+  joinGroup(tabId: number, groupId: string, index?: number, expectedRevision?: number): Promise<void>
+  ungroup(tabId: number, expectedRevision?: number): Promise<void>
+  focus(tabId: number, expectedRevision?: number): Promise<void>
+  navigate(tabId: number, url: string, expectedRevision?: number): Promise<void>
+  close(tabIds: number[], expectedRevision?: number): Promise<{ closedTabIds: number[] }>
+  separate(tabId: number, expectedRevision: number, expectedLayoutRevision: number): Promise<void>
 }
 
 export type AutomationChatSendRequest = {
@@ -60,7 +79,7 @@ export type AutomationProjectChatOpenRequest = {
   active: boolean
   anchorTabId?: number
   direction?: BrowserShellElectronWebContentsTabSplitDirection
-  expectedRevision: number
+  expectedRevision?: number
   keepAnchorActive: boolean
   projectPath: string
   requestedGroupId?: string
@@ -324,6 +343,8 @@ export class TabAutomationAdapter {
   private readonly sendChat?: AutomationAdapterOptions['sendChat']
   private readonly workspaceModel: TabWorkspaceModel
   private readonly moveToSpace?: AutomationSpaceMove
+  private readonly mainOwned: () => boolean
+  private readonly mainCommands?: MainAutomationCommands
 
   constructor(options: AutomationAdapterOptions) {
     this.manager = options.manager
@@ -333,6 +354,18 @@ export class TabAutomationAdapter {
     this.sendChat = options.sendChat
     this.workspaceModel = options.workspaceModel
     this.moveToSpace = options.moveToSpace
+    this.mainOwned = options.mainOwned ?? (() => false)
+    this.mainCommands = options.mainCommands
+  }
+
+  private main(): MainAutomationCommands {
+    if (!this.mainCommands) throw failure('CAPABILITY_UNAVAILABLE', 'Main window automation commands are unavailable')
+    return this.mainCommands
+  }
+
+  private mainRevision(command: RadiusAutomationCommand, snapshot: WorkspaceSnapshot, ordered = false): number | undefined {
+    const revision = mutationCursor(command, snapshot)
+    return ordered || optionNumber(command, 'ifWorkspaceRevision') !== undefined ? revision : undefined
   }
 
   private async executeChat(command: RadiusAutomationCommand): Promise<unknown> {
@@ -406,7 +439,7 @@ export class TabAutomationAdapter {
     }
   }
 
-  private executeGroup(command: RadiusAutomationCommand, snapshot: WorkspaceSnapshot): unknown {
+  private async executeGroup(command: RadiusAutomationCommand, snapshot: WorkspaceSnapshot): Promise<unknown> {
     if (command.verb === 'list') {
       return { ...revisionResult(snapshot), groups: snapshot.groups.map((group) => serializeGroup(group, snapshot)) }
     }
@@ -415,6 +448,10 @@ export class TabAutomationAdapter {
       if (!title) throw failure('INVALID_REQUEST', 'group create requires a title')
       const tabId = requireLiveTab(snapshot, optionString(command, 'tabId'))
       const expectedRevision = mutationCursor(command, snapshot)
+      if (this.mainOwned()) {
+        const id = await this.main().createGroup(tabId, title, this.mainRevision(command, snapshot))
+        return { id: encodeGroupId(id), ...revisionResult(this.workspaceModel.getLatest()) }
+      }
       const outcome = this.workspaceModel.createGroup(tabId, {
         name: title,
         expectedRevision,
@@ -440,6 +477,10 @@ export class TabAutomationAdapter {
       const title = command.values?.[0]?.trim()
       if (!title) throw failure('INVALID_REQUEST', 'group rename requires a title')
       const expectedRevision = mutationCursor(command, snapshot)
+      if (this.mainOwned()) {
+        const result = await this.main().renameGroup(group.id, title, this.mainRevision(command, snapshot))
+        return { id: encodeGroupId(group.id), ...result, ...revisionResult(this.workspaceModel.getLatest()) }
+      }
       const groups = this.workspaceModel.renameGroup(group.id, title, { expectedRevision })
       if (!groups) throw failure('COMMAND_CONFLICT', `Could not rename ${encodeGroupId(group.id)}`)
       return { id: encodeGroupId(group.id), ...revisionResult(this.workspaceModel.getLatest()) }
@@ -491,7 +532,8 @@ export class TabAutomationAdapter {
                 direction: direction(command),
               }
             : {}),
-          expectedRevision,
+          ...(this.mainOwned() && anchorTabId === undefined && optionNumber(command, 'ifWorkspaceRevision') === undefined
+            ? {} : { expectedRevision }),
           keepAnchorActive: optionBoolean(command, 'keepAnchorActive'),
           projectPath,
           ...(requestedGroupId ? { requestedGroupId } : {}),
@@ -509,6 +551,13 @@ export class TabAutomationAdapter {
       const anchorValue = optionString(command, 'anchorTabId')
       if (anchorValue) {
         const anchorTabId = requireLiveTab(snapshot, anchorValue)
+        if (this.mainOwned()) {
+          const id = await this.main().openSplit({ tabId: anchorTabId, url, direction: direction(command),
+            activeTab: optionBoolean(command, 'keepAnchorActive') ? 'anchor' : 'created', expectedRevision,
+            expectedLayoutRevision: snapshot.nativeLayoutRevision,
+            ...(optionNumber(command, 'size') === undefined ? {} : { size: optionNumber(command, 'size') }) })
+          return { id: encodeTabId(id), tabId: encodeTabId(id), ...revisionResult(this.workspaceModel.getLatest()) }
+        }
         const outcome = this.workspaceModel.splitWithNewTab(anchorTabId, url, {
           direction: direction(command),
           activeTab: optionBoolean(command, 'keepAnchorActive') ? 'anchor' : 'created',
@@ -524,13 +573,13 @@ export class TabAutomationAdapter {
       if (group && (!group.nativeGroupId || group.nativeGroupId <= 0)) {
         throw failure('COMMAND_CONFLICT', `Group ${encodeGroupId(group.id)} is not bound to a live native group`)
       }
-      if (optionBoolean(command, 'background')) {
+      if (optionBoolean(command, 'background') || this.mainOwned()) {
         const tabId = await this.openTab(url, {
-          active: false,
-          expectedRevision,
+          active: !optionBoolean(command, 'background'),
+          ...(this.mainOwned() && optionNumber(command, 'ifWorkspaceRevision') === undefined ? {} : { expectedRevision }),
           ...(group?.nativeGroupId ? { group: group.nativeGroupId } : {}),
         })
-        if (tabId === null) throw failure('COMMAND_CONFLICT', 'The background tab could not be created')
+        if (tabId === null) throw failure('COMMAND_CONFLICT', 'The tab could not be created')
         return { id: encodeTabId(tabId), tabId: encodeTabId(tabId), ...revisionResult(this.workspaceModel.getLatest()) }
       }
       const outcome = await this.workspaceModel.createActiveTab(url, {
@@ -557,11 +606,17 @@ export class TabAutomationAdapter {
         if (index !== undefined && index > remainingMembers.length) {
           throw failure('INVALID_REQUEST', `--index must be between 0 and ${remainingMembers.length}`)
         }
-        const outcome = this.workspaceModel.addTabToGroup(tabId, group.id, index, { expectedRevision })
-        if (!outcome) throw failure('COMMAND_CONFLICT', 'The native tab group move was rejected')
+        if (this.mainOwned()) await this.main().joinGroup(tabId, group.id, index, this.mainRevision(command, snapshot, index !== undefined))
+        else {
+          const outcome = this.workspaceModel.addTabToGroup(tabId, group.id, index, { expectedRevision })
+          if (!outcome) throw failure('COMMAND_CONFLICT', 'The native tab group move was rejected')
+        }
       } else if (tabIds.some(id => groupForTab(snapshot, id))) {
-        const outcome = this.workspaceModel.ungroupTab(tabId, { expectedRevision })
-        if (!outcome) throw failure('COMMAND_CONFLICT', 'The native ungroup operation was rejected')
+        if (this.mainOwned()) await this.main().ungroup(tabId, this.mainRevision(command, snapshot))
+        else {
+          const outcome = this.workspaceModel.ungroupTab(tabId, { expectedRevision })
+          if (!outcome) throw failure('COMMAND_CONFLICT', 'The native ungroup operation was rejected')
+        }
       }
       const latest = this.workspaceModel.getLatest()
       return {
@@ -574,6 +629,10 @@ export class TabAutomationAdapter {
       const url = command.values?.[0]?.trim()
       if (!url) throw failure('INVALID_REQUEST', 'tab navigate requires a URL')
       mutationCursor(command, snapshot)
+      if (this.mainOwned()) {
+        await this.main().navigate(tabId, url, this.mainRevision(command, snapshot))
+        return { id: encodeTabId(tabId), ...revisionResult(this.workspaceModel.getLatest()) }
+      }
       const handle = this.manager.list().find((candidate) => candidate.id === tabId)
       if (!handle || handle.isDestroyed) throw failure('TAB_NOT_FOUND', `Tab ${encodeTabId(tabId)} is not live`)
       await this.navigate(handle, url)
@@ -581,6 +640,10 @@ export class TabAutomationAdapter {
     }
     if (command.verb === 'focus') {
       const expectedRevision = mutationCursor(command, snapshot)
+      if (this.mainOwned()) {
+        await this.main().focus(tabId, this.mainRevision(command, snapshot))
+        return { id: encodeTabId(tabId), ...revisionResult(this.workspaceModel.getLatest()) }
+      }
       const outcome = this.workspaceModel.activateTab(tabId, {
         expectedRevision,
         cause: { source: 'radius', label: 'automation.tab.focus' },
@@ -592,7 +655,7 @@ export class TabAutomationAdapter {
       const tabIds = [command.subject, ...(command.values ?? [])].map(requiredTabId)
       for (const candidate of tabIds) requireLiveTab(snapshot, encodeTabId(candidate))
       const expectedRevision = mutationCursor(command, snapshot)
-      const outcome = await this.workspaceModel.closeTabs(tabIds, {
+      const outcome = this.mainOwned() ? await this.main().close(tabIds, this.mainRevision(command, snapshot)) : await this.workspaceModel.closeTabs(tabIds, {
         expectedRevision,
         cause: { source: 'radius', label: 'automation.tab.close' },
       })
@@ -604,7 +667,7 @@ export class TabAutomationAdapter {
           closedTabIds: outcome.closedTabIds.map(encodeTabId),
         })
       }
-      return { closedTabIds: outcome.closedTabIds.map(encodeTabId), ...revisionResult(outcome.snapshot) }
+      return { closedTabIds: outcome.closedTabIds.map(encodeTabId), ...revisionResult(this.mainOwned() ? this.workspaceModel.getLatest() : (outcome as { snapshot: WorkspaceSnapshot }).snapshot) }
     }
     if (command.verb === 'split') {
       const targetTabId = requireLiveTab(snapshot, optionString(command, 'targetTabId'))
@@ -615,6 +678,13 @@ export class TabAutomationAdapter {
         throw failure('CROSS_GROUP_MOVE_REQUIRES_FLAG', 'Cross-group split requires --move-between-groups')
       }
       const expectedRevision = mutationCursor(command, snapshot)
+      if (this.mainOwned()) {
+        await this.main().split({ tabId, targetTabId, direction: direction(command),
+          activeTab: optionBoolean(command, 'keepAnchorActive') ? 'anchor' : 'target', expectedRevision,
+          expectedLayoutRevision: snapshot.nativeLayoutRevision,
+          ...(optionNumber(command, 'size') === undefined ? {} : { size: optionNumber(command, 'size') }) })
+        return { id: encodeTabId(targetTabId), ...revisionResult(this.workspaceModel.getLatest()) }
+      }
       const outcome = this.workspaceModel.splitTabs(tabId, [targetTabId], {
         direction: direction(command),
         activeTabId: optionBoolean(command, 'keepAnchorActive') ? tabId : targetTabId,
@@ -627,6 +697,10 @@ export class TabAutomationAdapter {
     }
     if (command.verb === 'separate') {
       const expectedRevision = mutationCursor(command, snapshot)
+      if (this.mainOwned()) {
+        await this.main().separate(tabId, expectedRevision, snapshot.nativeLayoutRevision)
+        return { id: encodeTabId(tabId), ...revisionResult(this.workspaceModel.getLatest()) }
+      }
       const outcome = this.workspaceModel.unsplitTab(tabId, {
         expectedRevision,
         cause: { source: 'radius', label: 'automation.tab.separate' },

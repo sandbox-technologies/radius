@@ -100,7 +100,8 @@ final class RadiusNativeActionIconOpticsTests: XCTestCase {
       let row = try XCTUnwrap(descendants(editor).first { $0.accessibilityIdentifier().hasPrefix("radius.omnibar.suggestion.") })
       let icon = try XCTUnwrap(row.subviews.compactMap { $0 as? NSImageView }.first)
       XCTAssertTrue(icon.image === RadiusNativeOmniboxTerminalGlyph.image)
-      XCTAssertEqual(icon.frame.size, CGSize(width: 20, height: 20))
+      XCTAssertEqual(icon.frame.size, CGSize(width: RadiusNativeOmniboxRowMetrics.iconSize,
+        height: RadiusNativeOmniboxRowMetrics.iconSize))
       XCTAssertTrue(editor.debugTextFieldIsFirstResponder)
     }
   }

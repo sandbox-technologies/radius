@@ -71,7 +71,7 @@ function declaredChatDefaultsFromPreferences(
 export function enterDuringTurnFromPreferences(
   preferences: Record<string, unknown>,
 ): ChatEnterDuringTurnPreference {
-  return preferences.enterDuringTurn === 'steer' ? 'steer' : 'queue'
+  return preferences.enterDuringTurn === 'queue' ? 'queue' : 'steer'
 }
 
 function runtimeModelOverridesFromPreferences(
@@ -149,7 +149,7 @@ const INITIAL_SETTINGS_PREFERENCES_SNAPSHOT: SettingsPreferencesSnapshot = {
   agentHarnessModelCatalogs: {},
   declaredChatDefaults: null,
   chatLastUsedRuntime: parseChatLastUsedRuntimeMemory(null),
-  enterDuringTurn: 'queue',
+  enterDuringTurn: 'steer',
   revision: 0,
   hydrated: false,
 }

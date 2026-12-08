@@ -1,4 +1,5 @@
 import type { BrowserShellBrowserViewContext } from '@shared/chat/contracts'
+import { isMainOwnedWindow } from '@renderer/browser-runtime/window-session'
 import type { BrowserShellChatConversationIndexEntry } from '@shared/chat/history-contracts'
 import { getBrowserShellConversationScopeId } from '@shared/chat/conversation-scope'
 import type { ChatAttachment, MentionContextDescriptor } from '@inspector/contracts'
@@ -253,6 +254,15 @@ export class RendererChatConversationService {
     private readonly now: () => number = Date.now,
     private readonly makeConversationId: (browserTabId: number) => string = generateConversationId,
     private readonly runtime: RendererChatRuntimeMutationService = rendererChatRuntimeService,
+    private readonly detachment: {
+      managed(): boolean
+      execute(input: { tabId: number; conversationId?: string; profileId?: string }): Promise<{ persistenceRootPath: string | null }>
+      report(error: unknown): void
+    } = {
+      managed: isMainOwnedWindow,
+      execute: async input => (await import('@renderer/browser-runtime/workspace-detachment-adapter')).detachMainWindowWorkspace(input),
+      report: error => console.error('[workspace-detachment] Native detachment rejected', error),
+    },
   ) {}
 
   readonly createConversationWithId = (
@@ -481,9 +491,10 @@ export class RendererChatConversationService {
     })
   }
 
-  readonly detachProjectFromBrowserTab = (browserTabId: number): void => {
+  readonly detachProjectFromBrowserTab = (browserTabId: number): boolean | Promise<boolean> => {
     const state = this.currentState()
     const extras = this.getBrowserTabExtras(browserTabId)
+    const managed = this.detachment.managed()
     const sourceScopeId = getBrowserShellConversationScopeId({
       browserTabId,
       profileId: extras?.profileId,
@@ -497,26 +508,39 @@ export class RendererChatConversationService {
     })
     const conversationId = state.activeConversationIdByBrowserTabId[browserTabId]
       ?? extras?.activeConversationId
+    const originalScopeId = managed && conversationId
+      ? findConversationById(state, conversationId, sourceScopeId)?.scopeId ?? sourceScopeId : sourceScopeId
     const persistenceRootPath = conversationId
       ? scratchPersistenceRootForConversation(conversationId, {
           profileId: extras?.profileId,
           browsingSessionId: extras?.browsingSessionId,
         })
       : extras?.persistenceRootPath
-    this.updateBrowserTabExtras(browserTabId, {
-      projectPath: undefined,
-      projectLabel: undefined,
-      persistenceRootPath,
-      workspaceKind: undefined,
-      workspaceId: undefined,
-      sourceProjectPath: undefined,
-    })
-    this.migrateActiveConversationToScope(browserTabId, sourceScopeId, targetScopeId)
-    if (conversationId) {
-      this.runtime.setRuntimeSelection(conversationId, {
-        agentExecutionMode: 'no-project-browsing',
+    const commit = (root = persistenceRootPath) => {
+      const currentExtras = this.getBrowserTabExtras(browserTabId)
+      const currentConversation = this.currentState().activeConversationIdByBrowserTabId[browserTabId]
+        ?? currentExtras?.activeConversationId
+      // A later application binding wins while native delivery is in flight.
+      if (currentConversation !== conversationId || extras?.profileId && currentExtras?.profileId !== extras.profileId
+        || currentExtras?.projectPath
+        && currentExtras.projectPath !== extras?.projectPath) return false
+      this.updateBrowserTabExtras(browserTabId, {
+        projectPath: undefined, projectLabel: undefined, persistenceRootPath: root,
+        workspaceKind: undefined, workspaceId: undefined, sourceProjectPath: undefined,
+        worktreeStatus: undefined, worktreeError: undefined, worktreeRetrying: undefined,
       })
+      this.migrateActiveConversationToScope(browserTabId, originalScopeId, targetScopeId)
+      if (conversationId) this.runtime.setRuntimeSelection(conversationId, { agentExecutionMode: 'no-project-browsing' })
+      return true
     }
+    if (!managed) return commit()
+    return (async () => {
+      try {
+        const receipt = await this.detachment.execute({ tabId: browserTabId,
+          ...(conversationId ? { conversationId } : {}), ...(extras?.profileId ? { profileId: extras.profileId } : {}) })
+        return commit(receipt.persistenceRootPath ?? undefined)
+      } catch (error) { this.detachment.report(error); return false }
+    })()
   }
 
   readonly getSelectedConversationForTab = (

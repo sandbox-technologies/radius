@@ -33,7 +33,7 @@ import { AutomationSpaces, type AutomationSpacesHost } from './automation-spaces
 import { guardAutomationSocket } from '@main/features/automation/automation-socket-guard'
 
 import { replyToChatPermission } from '@main/lib/chat/chat-permission-reply'
-import { chatTurnService } from '@main/lib/chat/chat-turn-service'
+import { getChatTurnService } from '@main/lib/chat/chat-turn-runtime'
 
 import {
   AGENT_FOREGROUND_FOCUS_ERROR,
@@ -101,12 +101,15 @@ function automationError(code: RadiusAutomationError['code'], message: string, d
   return { code, message, ...(details ? { details } : {}) }
 }
 
-const chatAutomationHost: ChatAutomationHost = {
-  cancelConversation: (conversationId) => chatTurnService.cancelConversation(conversationId),
-  readConversationJournal: (conversationId, after, limit) => (
-    chatTurnService.readConversationJournal(conversationId, after, limit)
-  ),
-  replyToPermission: (payload) => replyToChatPermission(payload),
+async function chatAutomationHost(): Promise<ChatAutomationHost> {
+  const chatTurnService = await getChatTurnService()
+  return {
+    cancelConversation: (conversationId) => chatTurnService.cancelConversation(conversationId),
+    readConversationJournal: (conversationId, after, limit) => (
+      chatTurnService.readConversationJournal(conversationId, after, limit)
+    ),
+    replyToPermission: (payload) => replyToChatPermission(payload),
+  }
 }
 
 function automationEventBroker(): RadiusAutomationEventBroker {
@@ -224,7 +227,7 @@ async function executeCommand(
     throw Object.assign(new Error(`Unsupported app command: ${command.verb}`), { code: 'CAPABILITY_UNAVAILABLE' })
   }
 
-  if (isMainChatCommand(command)) return await executeChatCommand(command, chatAutomationHost)
+  if (isMainChatCommand(command)) return await executeChatCommand(command, await chatAutomationHost())
 
   if (command.resource === 'window') {
     const windows = browserWindows()

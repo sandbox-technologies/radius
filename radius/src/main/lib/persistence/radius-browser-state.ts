@@ -2,6 +2,7 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
+  statSync,
 } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
@@ -17,6 +18,14 @@ export function expandRadiusBrowserHomePath(value: string): string {
 
 export function ensureRadiusBrowserDir(dir: string): string {
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true, mode: RADIUS_HOME_MODE })
+  try {
+    // Settings/profile reads revisit this directory on input paths. Checking
+    // its current mode preserves permission repair without a metadata write
+    // on every read. Do not cache this: another process can change the mode.
+    if ((statSync(dir).mode & 0o7777) === RADIUS_HOME_MODE) return dir
+  } catch {
+    // If inspection fails, retain the existing best-effort permission repair.
+  }
   try {
     chmodSync(dir, RADIUS_HOME_MODE)
   } catch {

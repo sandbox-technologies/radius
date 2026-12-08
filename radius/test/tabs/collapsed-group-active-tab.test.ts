@@ -21,7 +21,7 @@ const executable = ts.transpileModule(`const callback = ${callback};`, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
 }).outputText + '\nreturn callback'
 
-function harness({ collapsed = false, active = 2, reject = false, split = false } = {}) {
+function harness({ collapsed = false, active = 2, reject = false, split = false, managed = false, nativeGroupId = 7 as number | null } = {}) {
   const groups = [{ id: 'g', nativeGroupId: 7, name: 'Research', tabIds: [1, 2, 3], collapsed, createdAt: 1 }]
   const tabGroupsRef = { current: groups }
   const slots = split ? [{ id: 'pair', root: { kind: 'split', id: 'split', axis: 'horizontal', sizes: [0.3, 0.7],
@@ -35,7 +35,13 @@ function harness({ collapsed = false, active = 2, reject = false, split = false 
     tabGroupsRef, tabSlots, activeTabId: active,
     manager: { list: () => [1, 2, 3, 4].map(id => ({ id })) },
     expandTabIdsToContainingSplitSlots, findSlotContainingTab, visibleTabIds,
-    resolveLiveNativeTabGroupId: () => 7,
+    resolveLiveNativeTabGroupId: () => nativeGroupId,
+    isMainOwnedWindow: () => managed,
+    getMainWindowClient: () => ({ execute: async (command: unknown) => {
+      calls.push(['main', command])
+      if (reject) throw new Error('Owned test rejection')
+      return { groupId: 7, collapsed: !collapsed }
+    } }),
     createNativeTabGroupForExistingGroup: () => { throw new Error('Unexpected group creation') },
     applyNativeTabTransactionAndSync: (plan: { operations: Array<{ type: string; properties?: { collapsed: boolean } }> }) => {
       calls.push(['native', plan])
@@ -98,4 +104,27 @@ test('a stale group id is a no-op', () => {
   const h = harness()
   h.toggle('missing')
   assert.deepEqual(h.calls, [])
+})
+
+for (const split of [false, true]) for (const active of [2, 4]) {
+  test(`managed collapse sends one main command without prediction or split repairs (split=${split}, active=${active})`, async () => {
+    const h = harness({ managed: true, split, active })
+    const before = structuredClone({ groups: h.tabGroupsRef.current, slots: h.tabSlots })
+    h.toggle('g')
+    await Promise.resolve()
+    assert.deepEqual(h.calls, [['main', { type: 'toggle-group-collapsed', groupId: 7 }]])
+    assert.deepEqual({ groups: h.tabGroupsRef.current, slots: h.tabSlots }, before,
+      'Only the authoritative native observation can update the projection')
+  })
+}
+
+test('managed rejected or missing native groups are never created or locally repaired', async () => {
+  const h = harness({ managed: true, reject: true })
+  h.toggle('g')
+  await Promise.resolve(); await Promise.resolve()
+  assert.deepEqual(h.calls, [['main', { type: 'toggle-group-collapsed', groupId: 7 }]])
+  assert.equal(h.tabGroupsRef.current[0].collapsed, false)
+  const missing = harness({ managed: true, nativeGroupId: null })
+  missing.toggle('g')
+  assert.deepEqual(missing.calls, [])
 })

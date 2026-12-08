@@ -42,6 +42,8 @@ final class RadiusNativeTabHoverActivationTests: XCTestCase {
     defer { controller.detach(); window.close(); defaults.removePersistentDomain(forName: suite) }
     canvas.layoutSubtreeIfNeeded()
     let rows = descendants(canvas).compactMap { $0 as? RadiusNativeTabRowView }
+    var invalidations = 0
+    controller.onNativeHoverInvalidated = { invalidations += 1 }
 
     for (index, tabId) in [2, 1, 3, 4].enumerated() {
       let row = try XCTUnwrap(rows.first { $0.item.tabIds.contains(tabId) })
@@ -59,14 +61,35 @@ final class RadiusNativeTabHoverActivationTests: XCTestCase {
       let down = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: point,
         modifierFlags: [], timestamp: 1, windowNumber: window.windowNumber, context: nil,
         eventNumber: 1, clickCount: 1, pressure: 1))
+      let invalidationsBefore = invalidations
       target.mouseDown(with: down)
-      XCTAssertEqual(activations.last, tabId)
+      if tabId >= 3 {
+        XCTAssertEqual(activations.count, index, "Split press dismisses preview without changing pane focus")
+        XCTAssertGreaterThan(invalidations, invalidationsBefore, "Cancel scheduled native hover work as well as the current panel")
+      } else {
+        XCTAssertEqual(activations.last, tabId, "Ordinary tabs still activate immediately")
+      }
+      XCTAssertFalse(panel?.isVisible ?? true, "Preview must dismiss at press, even before split click release")
+      XCTAssertNil(panel?.parent)
       XCTAssertFalse(controller.hideTabHoverCard(promptId: promptId), "No stale session remains")
       let up = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseUp, location: point,
         modifierFlags: [], timestamp: 2, windowNumber: window.windowNumber, context: nil,
         eventNumber: 2, clickCount: 1, pressure: 0))
       target.mouseUp(with: up)
+      XCTAssertEqual(activations.last, tabId)
       XCTAssertEqual(activations.count, index + 1)
+      if tabId >= 3 {
+        let cancelledPrompt = "cancelled-\(tabId)"
+        XCTAssertTrue(controller.showTabHoverCard(promptId: cancelledPrompt, request: request, eventHandler: { _ in }))
+        panel = try XCTUnwrap(window.childWindows?.first)
+        target.mouseDown(with: down)
+        XCTAssertFalse(panel?.isVisible ?? true)
+        XCTAssertNil(panel?.parent)
+        row.cancelActiveDrag()
+        target.mouseUp(with: up)
+        XCTAssertEqual(activations.count, index + 1, "Cancelled split presses never activate on a late release")
+        XCTAssertFalse(controller.hideTabHoverCard(promptId: cancelledPrompt))
+      }
     }
     XCTAssertTrue(NSScreen.screens.allSatisfy { !$0.frame.intersects(window.frame) })
   }

@@ -11,6 +11,3 @@ export function registerBrowserHarnessFeature(cancelTurn: (request: { requestId:
   registerBrowserHarnessCursorHandlers()
   registerBrowserHarnessPaneResizeHandlers()
 }
-
-export { buildBrowserHarnessPromptHint } from './rpc/browser-harness-service.ts'
-export { browserHarnessRpcServer } from './rpc/browser-harness-rpc-server.ts'

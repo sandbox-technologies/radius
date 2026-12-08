@@ -53,6 +53,7 @@ import {
   summarizeProjectGroupOrder,
 } from '../lib/project-group-order-debug-log'
 import { isNativeTabRevisionConflict } from './native-tab-transaction-errors'
+import { enqueueWindowProjection } from '@renderer/browser-runtime/window-projection-queue'
 
 // TabWorkspaceModel — renderer structural authority.
 //
@@ -3441,6 +3442,8 @@ export class TabWorkspaceModel {
 
   /** True while a compact mutation burst owns the next visual publication. */
   isCoherentPublishDeferred = (): boolean => this.coherentPublishDeferred
+  /** Diagnostic only: distinguish a staged frame from a queued publication. */
+  isCoherentPublishScheduled = (): boolean => this.coherentPublishScheduled
 
   subscribe = (listener: WorkspaceModelListener): (() => void) => {
     this.listeners.add(listener)
@@ -3452,7 +3455,7 @@ export class TabWorkspaceModel {
   /**
    * Stage an accepted native commit, optionally joined with the workspace
    * containers derived from the same commit. Consumers see the coalesced
-   * operation at the next microtask publication (or an eager before-paint
+   * operation at the next window-task publication (or an eager before-paint
    * flush). Returns false when the commit is dropped as stale.
    */
   foldNativeCommit(
@@ -3518,7 +3521,7 @@ export class TabWorkspaceModel {
   /**
    * Fold any changed containers, then promote the pending snapshot to the
    * published one and notify subscribers. Normally invoked by the scheduled
-   * microtask; the runtime may also invoke it in a layout effect to publish
+   * window task; the runtime may also invoke it in a layout effect to publish
    * before paint.
    */
   publishCoherent(containers: WorkspaceContainers = {}): void {
@@ -3547,7 +3550,7 @@ export class TabWorkspaceModel {
   private scheduleCoherentPublish(): void {
     if (this.coherentPublishScheduled) return
     this.coherentPublishScheduled = true
-    queueMicrotask(() => {
+    enqueueWindowProjection(() => {
       this.coherentPublishScheduled = false
       if (this.coherentPublishDeferred) return
       this.publishCoherent()

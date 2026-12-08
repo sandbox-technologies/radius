@@ -99,3 +99,35 @@ test('attachment stops retrying if the tab closes after a revision conflict', as
   assert.equal((await service.attach({ tabId: 7, workspace: { rootPath: '/repo', label: 'Repo' } })).status, 'rejected')
   assert.equal(result.bindingCommits.length, 0)
 })
+
+test('managed attachment publishes the main receipt without reading or planning a renderer workspace', async () => {
+  const calls: string[] = []
+  const workspace = { rootPath: '/repo', label: 'Main label', kind: 'project' as const }
+  const value = { tabId: 7, groupId: 'main-group', acceptedRevision: 10, acceptedLayoutRevision: 4 }
+  const service = new RendererProjectTabAttachmentService(() => { throw Error('No renderer workspace') }, {
+    attach: (id, descriptor) => { calls.push('publish'); assert.equal(id, 7); assert.deepEqual(descriptor, workspace) }, rename: () => {},
+  }, { enabled: () => true, attach: async input => { calls.push('main'); assert.equal(input.tabId, 7); return { ...value, workspace } } })
+  assert.deepEqual(await service.attach({ tabId: 7, workspace: { rootPath: '/repo', label: 'Old UI label' } }), { status: 'completed', value })
+  assert.deepEqual(calls, ['main', 'publish'])
+})
+
+test('managed revision rejection is not retried or published into UI bindings', async () => {
+  let calls = 0
+  const service = new RendererProjectTabAttachmentService(() => { throw Error('No renderer workspace') }, {
+    attach: () => assert.fail('No rejected binding'), rename: () => {},
+  }, { enabled: () => true, attach: async () => { calls++; throw Object.assign(Error('stale'), { code: 'REVISION_CONFLICT' }) } })
+  await assert.rejects(service.attach({ tabId: 7, workspace: { rootPath: '/repo', label: 'Repo' } }), /stale/)
+  assert.equal(calls, 1)
+})
+
+test('managed UI publication failure retains the accepted native receipt', async () => {
+  const value = { tabId: 7, groupId: 'main-group', acceptedRevision: 10, acceptedLayoutRevision: 4 }
+  const service = new RendererProjectTabAttachmentService(() => { throw Error('No renderer workspace') }, {
+    attach: () => { throw Error('UI detached') }, rename: () => {},
+  }, { enabled: () => true, attach: async () => ({ ...value, workspace: { rootPath: '/repo', label: 'Repo' }, warning: 'Recent list unavailable.' }) })
+  const result = await service.attach({ tabId: 7, workspace: { rootPath: '/repo', label: 'Repo' } })
+  assert.equal(result.status, 'completed')
+  if (result.status !== 'completed') assert.fail('Expected accepted native result')
+  assert.deepEqual(result.value, value)
+  assert.match(result.warning!, /Recent list unavailable.*UI detached/)
+})

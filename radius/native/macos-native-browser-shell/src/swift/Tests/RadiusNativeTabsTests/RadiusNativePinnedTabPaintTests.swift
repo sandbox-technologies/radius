@@ -91,7 +91,7 @@ final class RadiusNativePinnedTabPaintTests: XCTestCase {
           XCTAssertNil(row.debugBackgroundFillColors)
         }
         XCTAssertEqual(row.frame, originalFrame)
-        XCTAssertEqual(surface.layer?.borderWidth, hover ? 0 : 1)
+        XCTAssertEqual(surface.layer?.borderWidth, 0, "Resting and hovered pinned tiles remain outline-free")
         XCTAssertEqual(row.layer?.borderWidth, 0)
       }
     } }

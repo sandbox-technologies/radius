@@ -155,7 +155,7 @@ test('new grouped and ungrouped files explicitly transfer page focus after creat
 test('reopening the same file without a line still transfers keyboard ownership', async () => {
   const h = fixture()
   await h.service.perform((await h.read())[0])
-  h.tabs.tabs = [{ tabId: 9, url: (h.calls[0] as string[])[2], active: true }] as typeof h.tabs.tabs
+  h.tabs.tabs = [{ tabId: 9, url: (h.calls[0] as string[])[2] }]
   h.calls.length = 0
   await h.service.perform((await h.read())[0])
   assert.deepEqual(h.calls, [['active', 9, { focus: 'page', forceFocus: true }]])

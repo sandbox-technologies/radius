@@ -55,7 +55,9 @@ final class RadiusNativeGroupNameLoadingTests: XCTestCase {
             XCTAssertFalse(skeleton.isAccessibilityElement(), "One status via the row's exposed toggle help")
             if !disclosure.isHidden {
               XCTAssertTrue(skeletonBox.contains(disclosure.frame))
-              XCTAssertFalse(label.frame.intersects(disclosure.frame))
+              let overlap = label.frame.intersection(disclosure.frame)
+              XCTAssertTrue(overlap.isNull || overlap.width == 0 || overlap.height == 0,
+                "The live title and disclosure must not share painted area (emoji-only titles have zero width)")
               // On S07 the skeleton must stay inside the same measured title
               // slot, never overlap its adjacent disclosure or favicon.
               XCTAssertGreaterThanOrEqual(disclosure.frame.minX, label.frame.maxX)

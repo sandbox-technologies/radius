@@ -16,6 +16,7 @@ import { tabSearchAction } from './renderer-omnibox-tab-search'
 import { rendererChatShellService } from '@renderer/features/chat/host/renderer-chat-shell-service'
 import { rendererChatConversationService } from '@renderer/features/chat/host/renderer-chat-conversation-service'
 import { browserShellTabExtrasStore } from '@renderer/features/tabs/state/tab-extras-store'
+import { getMainWindowClient, isMainOwnedWindow } from '@renderer/browser-runtime/window-session'
 
 const recent: string[] = []
 let hasRecentlyClosed = false
@@ -112,6 +113,11 @@ export function subscribeRendererActionCatalog(
 }
 
 export async function performRendererAction(id: BrowserShortcutId, targetTabId: number | null): Promise<void> {
+  if (isMainOwnedWindow()) {
+    await getMainWindowClient().execute({ type: 'capability', capability: 'omnibox', command: 'perform-action',
+      argument: { actionId: id, tabId: targetTabId } })
+    return
+  }
   if (id === 'tabs.reopen-closed') {
     hasRecentlyClosed = await rendererTabContentRuntimeService.hasRecentlyClosedEntry()
   }

@@ -12,6 +12,9 @@ overrides:
   vite: 7.3.2
 
 patchedDependencies:
+  '@earendil-works/pi-ai@0.79.1':
+    hash: 560599a7116b30c698eb62fcf2773bb86b8c58359c95f32eb2db50d5bb3254b6
+    path: patches/@earendil-works__pi-ai@0.79.1.patch
   '@earendil-works/pi-coding-agent@0.79.1':
     hash: 9cb58a8f18a95cd73359f6237fe4c81c3d622330ac153e2256d117c9c0309bc2
     path: patches/@earendil-works__pi-coding-agent@0.79.1.patch
@@ -30,8 +33,8 @@ importers:
         specifier: ^7.10.1
         version: 7.10.1(@types/node@26.6.5)
       '@sandbox-technologies/release-kit':
-        specifier: 0.6.20-nightly.6
-        version: 0.6.20-nightly.6(@types/node@26.6.5)
+        specifier: 0.6.21
+        version: 0.6.21(@types/node@26.6.5)
       turbo:
         specifier: ^2.8.10
         version: 2.8.10
@@ -54,6 +57,18 @@ importers:
       '@types/react':
         specifier: ^19
         version: 19.2.15
+
+  packages/browser-runtime:
+    devDependencies:
+      '@types/react':
+        specifier: ^19
+        version: 19.2.15
+      react:
+        specifier: ^19.2.4
+        version: 19.2.5
+      typescript:
+        specifier: ^6.0.2
+        version: 6.0.3
 
   packages/chat-agents:
     dependencies:
@@ -324,10 +339,13 @@ importers:
         version: 0.0.3
       '@earendil-works/pi-ai':
         specifier: 0.79.1
-        version: 0.79.1(@modelcontextprotocol/sdk@1.29.0(@cfworker/json-schema@4.1.1)(zod@4.3.6))(ws@8.20.0)(zod@4.3.6)
+        version: 0.79.1(patch_hash=560599a7116b30c698eb62fcf2773bb86b8c58359c95f32eb2db50d5bb3254b6)(@modelcontextprotocol/sdk@1.29.0(@cfworker/json-schema@4.1.1)(zod@4.3.6))(ws@8.20.0)(zod@4.3.6)
       '@earendil-works/pi-coding-agent':
         specifier: 0.79.1
         version: 0.79.1(patch_hash=9cb58a8f18a95cd73359f6237fe4c81c3d622330ac153e2256d117c9c0309bc2)(@modelcontextprotocol/sdk@1.29.0(@cfworker/json-schema@4.1.1)(zod@4.3.6))(ws@8.20.0)(zod@4.3.6)
+      '@inspector/browser-runtime':
+        specifier: workspace:*
+        version: link:../packages/browser-runtime
       '@inspector/chat-core':
         specifier: workspace:*
         version: link:../packages/chat-core
@@ -514,13 +532,13 @@ importers:
     devDependencies:
       '@electron-toolkit/preload':
         specifier: ^3.0.2
-        version: 3.0.2(@sandbox-technologies/electron@44.2.0-sandbox.2.0.55)
+        version: 3.0.2(@sandbox-technologies/electron@44.2.0-sandbox.2.0.56)
       '@electron-toolkit/tsconfig':
         specifier: ^2.0.0
         version: 2.0.0(@types/node@25.6.0)
       '@electron-toolkit/utils':
         specifier: ^4.0.0
-        version: 4.0.0(@sandbox-technologies/electron@44.2.0-sandbox.2.0.55)
+        version: 4.0.0(@sandbox-technologies/electron@44.2.0-sandbox.2.0.56)
       '@eslint/js':
         specifier: ^9.39.4
         version: 9.39.4
@@ -543,14 +561,14 @@ importers:
         specifier: 0.171.0
         version: 0.171.0
       '@sandbox-technologies/electron':
-        specifier: 44.2.0-sandbox.2.0.55
-        version: 44.2.0-sandbox.2.0.55
+        specifier: 44.2.0-sandbox.2.0.56
+        version: 44.2.0-sandbox.2.0.56
       '@sandbox-technologies/radius-cli':
         specifier: workspace:0.1.63
         version: link:../packages/radius-cli
       '@sandbox-technologies/release-kit':
-        specifier: 0.6.20-nightly.6
-        version: 0.6.20-nightly.6(@types/node@25.6.0)
+        specifier: 0.6.21
+        version: 0.6.21(@types/node@25.6.0)
       '@sentry/cli':
         specifier: 2.58.5
         version: 2.58.5(encoding@0.1.13)
@@ -579,8 +597,8 @@ importers:
         specifier: ^5.2.0
         version: 5.2.0(vite@7.3.2(@types/node@25.6.0)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.0))
       electron:
-        specifier: npm:@sandbox-technologies/electron@44.2.0-sandbox.2.0.55
-        version: '@sandbox-technologies/electron@44.2.0-sandbox.2.0.55'
+        specifier: npm:@sandbox-technologies/electron@44.2.0-sandbox.2.0.56
+        version: '@sandbox-technologies/electron@44.2.0-sandbox.2.0.56'
       electron-builder:
         specifier: ^26.0.12
         version: 26.8.1(electron-builder-squirrel-windows@26.8.1)
@@ -3659,13 +3677,13 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@sandbox-technologies/electron@44.2.0-sandbox.2.0.55':
-    resolution: {integrity: sha512-HvyshqRTAzjB3742UP3DA/gac7iY3N0t8ddc+s3yDrN1tHFq6FAKCnpc9/Ds0WPgg7XAw6h8tJ9L9kcShp+jZw==}
+  '@sandbox-technologies/electron@44.2.0-sandbox.2.0.56':
+    resolution: {integrity: sha512-qFhUXnNDGMp4NUi8MQMdbOsgnxDxsp6g966yd4wMu1Msw2iEeLWe30mJcbUmQewSQwCE/H23c+oL313yj6e1gw==}
     engines: {node: '>= 22.12.0'}
     hasBin: true
 
-  '@sandbox-technologies/release-kit@0.6.20-nightly.6':
-    resolution: {integrity: sha512-c2Er/BoEf/jtIuzggw1IVvXMxfHZ11a5E1E8oOkavttoweHH+Bn57qcBUhC2Y2cYoz4CpRZIiyoOcYyBCtC59A==}
+  '@sandbox-technologies/release-kit@0.6.21':
+    resolution: {integrity: sha512-n6BBzvyZGg2a8uvCp8ADKFDigof/Q+w1xcLpLcMAFwn9HeFKlyogQrmqwcEwGXmPC4FnIj43HicLxl+V/oY2jQ==}
     engines: {node: '>=20'}
     hasBin: true
 
@@ -10184,7 +10202,7 @@ snapshots:
 
   '@earendil-works/pi-agent-core@0.79.1(@modelcontextprotocol/sdk@1.29.0(@cfworker/json-schema@4.1.1)(zod@4.3.6))(ws@8.20.0)(zod@4.3.6)':
     dependencies:
-      '@earendil-works/pi-ai': 0.79.1(@modelcontextprotocol/sdk@1.29.0(@cfworker/json-schema@4.1.1)(zod@4.3.6))(ws@8.20.0)(zod@4.3.6)
+      '@earendil-works/pi-ai': 0.79.1(patch_hash=560599a7116b30c698eb62fcf2773bb86b8c58359c95f32eb2db50d5bb3254b6)(@modelcontextprotocol/sdk@1.29.0(@cfworker/json-schema@4.1.1)(zod@4.3.6))(ws@8.20.0)(zod@4.3.6)
       ignore: 7.0.5
       typebox: 1.1.38
       yaml: 2.9.0
@@ -10196,7 +10214,7 @@ snapshots:
       - ws
       - zod
 
-  '@earendil-works/pi-ai@0.79.1(@modelcontextprotocol/sdk@1.29.0(@cfworker/json-schema@4.1.1)(zod@4.3.6))(ws@8.20.0)(zod@4.3.6)':
+  '@earendil-works/pi-ai@0.79.1(patch_hash=560599a7116b30c698eb62fcf2773bb86b8c58359c95f32eb2db50d5bb3254b6)(@modelcontextprotocol/sdk@1.29.0(@cfworker/json-schema@4.1.1)(zod@4.3.6))(ws@8.20.0)(zod@4.3.6)':
     dependencies:
       '@anthropic-ai/sdk': 0.91.1(zod@4.3.6)
       '@aws-sdk/client-bedrock-runtime': 3.1048.0
@@ -10219,7 +10237,7 @@ snapshots:
   '@earendil-works/pi-coding-agent@0.79.1(patch_hash=9cb58a8f18a95cd73359f6237fe4c81c3d622330ac153e2256d117c9c0309bc2)(@modelcontextprotocol/sdk@1.29.0(@cfworker/json-schema@4.1.1)(zod@4.3.6))(ws@8.20.0)(zod@4.3.6)':
     dependencies:
       '@earendil-works/pi-agent-core': 0.79.1(@modelcontextprotocol/sdk@1.29.0(@cfworker/json-schema@4.1.1)(zod@4.3.6))(ws@8.20.0)(zod@4.3.6)
-      '@earendil-works/pi-ai': 0.79.1(@modelcontextprotocol/sdk@1.29.0(@cfworker/json-schema@4.1.1)(zod@4.3.6))(ws@8.20.0)(zod@4.3.6)
+      '@earendil-works/pi-ai': 0.79.1(patch_hash=560599a7116b30c698eb62fcf2773bb86b8c58359c95f32eb2db50d5bb3254b6)(@modelcontextprotocol/sdk@1.29.0(@cfworker/json-schema@4.1.1)(zod@4.3.6))(ws@8.20.0)(zod@4.3.6)
       '@earendil-works/pi-tui': 0.79.1
       '@silvia-odwyer/photon-node': 0.3.4
       chalk: 5.6.2
@@ -10252,17 +10270,17 @@ snapshots:
 
   '@electron-internal/extract-zip@1.0.4': {}
 
-  '@electron-toolkit/preload@3.0.2(@sandbox-technologies/electron@44.2.0-sandbox.2.0.55)':
+  '@electron-toolkit/preload@3.0.2(@sandbox-technologies/electron@44.2.0-sandbox.2.0.56)':
     dependencies:
-      electron: '@sandbox-technologies/electron@44.2.0-sandbox.2.0.55'
+      electron: '@sandbox-technologies/electron@44.2.0-sandbox.2.0.56'
 
   '@electron-toolkit/tsconfig@2.0.0(@types/node@25.6.0)':
     dependencies:
       '@types/node': 25.6.0
 
-  '@electron-toolkit/utils@4.0.0(@sandbox-technologies/electron@44.2.0-sandbox.2.0.55)':
+  '@electron-toolkit/utils@4.0.0(@sandbox-technologies/electron@44.2.0-sandbox.2.0.56)':
     dependencies:
-      electron: '@sandbox-technologies/electron@44.2.0-sandbox.2.0.55'
+      electron: '@sandbox-technologies/electron@44.2.0-sandbox.2.0.56'
 
   '@electron/asar@3.4.1':
     dependencies:
@@ -12877,7 +12895,7 @@ snapshots:
   '@rollup/rollup-win32-x64-msvc@4.60.2':
     optional: true
 
-  '@sandbox-technologies/electron@44.2.0-sandbox.2.0.55':
+  '@sandbox-technologies/electron@44.2.0-sandbox.2.0.56':
     dependencies:
       '@electron-internal/extract-zip': 1.0.4
       '@electron/get': 5.0.0
@@ -12885,7 +12903,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@sandbox-technologies/release-kit@0.6.20-nightly.6(@types/node@25.6.0)':
+  '@sandbox-technologies/release-kit@0.6.21(@types/node@25.6.0)':
     dependencies:
       '@inquirer/core': 10.3.2(@types/node@25.6.0)
       '@inquirer/prompts': 7.10.1(@types/node@25.6.0)
@@ -12894,7 +12912,7 @@ snapshots:
     transitivePeerDependencies:
       - '@types/node'
 
-  '@sandbox-technologies/release-kit@0.6.20-nightly.6(@types/node@26.6.5)':
+  '@sandbox-technologies/release-kit@0.6.21(@types/node@26.6.5)':
     dependencies:
       '@inquirer/core': 10.3.2(@types/node@26.6.5)
       '@inquirer/prompts': 7.10.1(@types/node@26.6.5)
@@ -13823,7 +13841,7 @@ snapshots:
     dependencies:
       '@types/http-cache-semantics': 4.2.0
       '@types/keyv': 3.1.4
-      '@types/node': 22.19.13
+      '@types/node': 25.6.0
       '@types/responselike': 1.0.3
 
   '@types/chai@5.2.3':
@@ -13833,7 +13851,7 @@ snapshots:
 
   '@types/connect@3.4.38':
     dependencies:
-      '@types/node': 22.19.13
+      '@types/node': 25.6.0
 
   '@types/d3-array@3.2.2': {}
 
@@ -13997,7 +14015,7 @@ snapshots:
 
   '@types/keyv@3.1.4':
     dependencies:
-      '@types/node': 22.19.13
+      '@types/node': 25.6.0
 
   '@types/linkify-it@5.0.0': {}
 
@@ -14018,7 +14036,7 @@ snapshots:
 
   '@types/mysql@2.15.27':
     dependencies:
-      '@types/node': 22.19.13
+      '@types/node': 25.6.0
 
   '@types/node@22.19.13':
     dependencies:
@@ -14044,13 +14062,13 @@ snapshots:
 
   '@types/pg@8.15.6':
     dependencies:
-      '@types/node': 22.19.13
+      '@types/node': 25.6.0
       pg-protocol: 1.13.0
       pg-types: 2.2.0
 
   '@types/plist@3.0.5':
     dependencies:
-      '@types/node': 22.19.13
+      '@types/node': 25.6.0
       xmlbuilder: 15.1.1
     optional: true
 
@@ -14070,13 +14088,13 @@ snapshots:
 
   '@types/responselike@1.0.3':
     dependencies:
-      '@types/node': 22.19.13
+      '@types/node': 25.6.0
 
   '@types/retry@0.12.0': {}
 
   '@types/tedious@4.0.14':
     dependencies:
-      '@types/node': 22.19.13
+      '@types/node': 25.6.0
 
   '@types/tough-cookie@4.0.5': {}
 
@@ -18371,7 +18389,7 @@ snapshots:
       '@protobufjs/path': 1.1.2
       '@protobufjs/pool': 1.1.0
       '@protobufjs/utf8': 1.1.0
-      '@types/node': 22.19.13
+      '@types/node': 25.6.0
       long: 5.3.2
 
   protobufjs@7.6.6:

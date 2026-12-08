@@ -283,6 +283,19 @@ public enum RadiusTabLayoutEngine {
       }
     }
     for group in state.tabGroups where !group.pinned && !emittedGroups.contains(group.id) {
+      if let nativeIndex = group.nativeOrderIndex {
+        // Native positions count leaf tabs, not sidebar rows. A split is one
+        // row; collapsed groups and pinned sections do not change its index.
+        let insertion = (pinnedGroupDescriptorCount..<orderedDescriptors.count).first { index in
+          let descriptor = orderedDescriptors[index]
+          if descriptor.group != nil && descriptor.kind != .groupHeader { return false }
+          if let first = descriptor.tabIds.compactMap({ tabOrder[$0] }).min() { return first >= nativeIndex }
+          // Equal-position empty groups keep their native publication order.
+          return descriptor.group?.nativeOrderIndex.map { $0 > nativeIndex } ?? false
+        } ?? orderedDescriptors.count
+        appendGroup(group, at: insertion)
+        continue
+      }
       guard let targetOrderIndex = group.emptyGroupOrderIndex else {
         appendGroup(group)
         continue

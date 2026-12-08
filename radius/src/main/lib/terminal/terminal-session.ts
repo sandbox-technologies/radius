@@ -37,6 +37,7 @@ import {
   TerminalOutputBatcher,
 } from './terminal-output-batcher.ts'
 import { TerminalReplayBuffer } from './terminal-replay-buffer.ts'
+import { TerminalResizeCoalescer } from './terminal-resize-coalescer.ts'
 
 const DEFAULT_COLS = 120
 const DEFAULT_ROWS = 18
@@ -45,6 +46,18 @@ const MAX_REPLAY_CHARS = 1_000_000
 export const DEFAULT_TERMINAL_INSTANCE_ID = 'default'
 
 const terminalEventSubscribers = new TerminalEventSubscribers()
+const terminalObservers = new Map<string, Set<(payload: unknown) => void>>()
+
+/** Main-owned capabilities observe the same batched stream without a renderer relay. */
+export function observeTerminalEvent(channel: string, emit: (payload: unknown) => void): () => void {
+  const listeners = terminalObservers.get(channel) ?? new Set()
+  listeners.add(emit)
+  terminalObservers.set(channel, listeners)
+  return () => {
+    listeners.delete(emit)
+    if (!listeners.size && terminalObservers.get(channel) === listeners) terminalObservers.delete(channel)
+  }
+}
 
 function createTerminalId(): string {
   return `term-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
@@ -67,6 +80,9 @@ function resolveShell(): { command: string; args: string[] } {
 }
 
 function publishToTerminalSubscribers<T>(channel: string, payload: T): void {
+  for (const emit of [...(terminalObservers.get(channel) ?? [])]) {
+    try { emit(payload) } catch (error) { console.warn('[terminal] observer failed', error) }
+  }
   const subscribers = terminalEventSubscribers.get(channel)
   if (!subscribers) return
 
@@ -111,6 +127,10 @@ function clampRows(value: number | undefined): number {
 }
 
 export class BrowserShellTerminalSession {
+  private readonly resizeCoalescer = new TerminalResizeCoalescer(grid => {
+    try { this.applyResize(grid) }
+    catch (error) { console.warn('[terminal] PTY resize failed', error) }
+  })
   private pty: IPty | null = null
   private dataDisposable: IDisposable | null = null
   private exitDisposable: IDisposable | null = null
@@ -274,16 +294,27 @@ export class BrowserShellTerminalSession {
     return this.getSnapshot()
   }
 
-  resize(request: BrowserShellTerminalResizeRequest): BrowserShellTerminalSnapshot {
+  resize(request: BrowserShellTerminalResizeRequest, isCurrentOwner?: () => boolean): BrowserShellTerminalSnapshot {
+    if (this.pty && this.snapshot.state === 'running') {
+      this.resizeCoalescer.request({ cols: clampCols(request.cols), rows: clampRows(request.rows) }, isCurrentOwner)
+      // Consumers follow the ordered state event when the PTY grid changes.
+      return this.getSnapshot()
+    }
+    return this.applyResize(request)
+  }
+
+  private applyResize(request: { cols?: number; rows?: number }): BrowserShellTerminalSnapshot {
     const cols = clampCols(request.cols)
     const rows = clampRows(request.rows)
     if (cols === this.snapshot.cols && rows === this.snapshot.rows) return this.getSnapshot()
-    this.snapshot.cols = cols
-    this.snapshot.rows = rows
-    this.snapshot.updatedAt = Date.now()
+    // Publish all old-grid bytes before announcing a new grid to consumers.
+    this.outputBatcher.flush()
     if (this.pty && this.snapshot.state === 'running') {
       this.pty.resize(cols, rows)
     }
+    this.snapshot.cols = cols
+    this.snapshot.rows = rows
+    this.snapshot.updatedAt = Date.now()
     publishToTerminalSubscribers(terminalStateChannel(this.snapshot.id), this.getSnapshot())
     return this.getSnapshot()
   }
@@ -336,6 +367,7 @@ export class BrowserShellTerminalSession {
   }
 
   private setState(state: BrowserShellTerminalState): void {
+    if (state !== 'running') this.resizeCoalescer.clear()
     this.snapshot.state = state
     this.snapshot.updatedAt = Date.now()
     publishToTerminalSubscribers(terminalStateChannel(this.snapshot.id), this.getSnapshot())

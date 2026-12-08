@@ -19,20 +19,22 @@ export class TerminalEventSubscribers {
     let subscriber = this.subscribers.get(target)
     if (!subscriber) {
       const onDestroyed = () => this.remove(target)
-      const onNavigation = (details: { isMainFrame: boolean; isSameDocument: boolean }) => {
-        // A replaced document cannot run its renderer unsubscribe callbacks.
-        if (details.isMainFrame && !details.isSameDocument) this.remove(target)
-      }
+      // Until main-frame commit, the old document may survive cancellation,
+      // downloads, or a rejected navigation and still owns its subscriptions.
+      const onNavigation = () => this.remove(target)
+      const onRendererGone = () => this.remove(target)
       subscriber = {
         channels: new Set(),
         dispose: () => {
           target.removeListener('destroyed', onDestroyed)
-          target.removeListener('did-start-navigation', onNavigation)
+          target.removeListener('did-navigate', onNavigation)
+          target.removeListener('render-process-gone', onRendererGone)
         },
       }
       this.subscribers.set(target, subscriber)
       target.once('destroyed', onDestroyed)
-      target.on('did-start-navigation', onNavigation)
+      target.once('did-navigate', onNavigation)
+      target.once('render-process-gone', onRendererGone)
     }
     subscriber.channels.add(channel)
     let targets = this.channels.get(channel)

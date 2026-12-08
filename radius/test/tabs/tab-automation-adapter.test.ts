@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { TabAutomationAdapter } from '../../src/renderer/features/tabs/automation/tab-automation-adapter.ts'
+import { TabAutomationAdapter, type MainAutomationCommands } from '../../src/renderer/features/tabs/automation/tab-automation-adapter.ts'
+import type { RadiusAutomationCommand } from '@sandbox-technologies/radius-cli/protocol'
 import type { TabGroup } from '../../src/renderer/features/tabs/groups/tab-groups.ts'
 import type { TabManager } from '../../src/renderer/features/tabs/runtime/tab-manager.ts'
 import {
@@ -33,6 +34,109 @@ function managerStub(): TabManager {
     observedState: () => undefined,
   } as unknown as TabManager
 }
+
+test('managed automation mutations use main once, preserve explicit/order fences and never call renderer mutations', async () => {
+  const current = snapshot({ orderedTabIds: [12, 13], displayTabIds: [12, 13], groups: [
+    { id: 'source', name: 'Source', tabIds: [12], collapsed: false, createdAt: 1, nativeGroupId: 1 },
+    { id: 'target', name: 'Target', tabIds: [13], collapsed: false, createdAt: 1, nativeGroupId: 2 },
+  ] })
+  const workspaceModel = new Proxy({ getLatest: () => current }, { get(target, key) {
+    if (key === 'getLatest') return target.getLatest
+    throw Error('Retired renderer mutation: ' + String(key))
+  } }) as unknown as TabWorkspaceModel
+  const cases: Array<{ command: RadiusAutomationCommand; method: keyof MainAutomationCommands; args: unknown[]; result?: unknown }> = [
+    { command: { resource: 'tab', verb: 'focus', subject: 'tab_12' }, method: 'focus', args: [12, undefined] },
+    { command: { resource: 'tab', verb: 'navigate', subject: 'tab_12', values: ['about:blank'] }, method: 'navigate', args: [12, 'about:blank', undefined] },
+    { command: { resource: 'tab', verb: 'close', subject: 'tab_12' }, method: 'close', args: [[12], undefined], result: { closedTabIds: [12] } },
+    { command: { resource: 'group', verb: 'create', subject: 'CLI', options: { tabId: 'tab_12' } }, method: 'createGroup', args: [12, 'CLI', undefined], result: 'new' },
+    { command: { resource: 'group', verb: 'rename', subject: 'group_source', values: ['New'] }, method: 'renameGroup', args: ['source', 'New', undefined], result: { warning: 'partial durable rename' } },
+    { command: { resource: 'tab', verb: 'move', subject: 'tab_12', options: { groupId: 'group_target' } }, method: 'joinGroup', args: [12, 'target', undefined, undefined] },
+    { command: { resource: 'tab', verb: 'move', subject: 'tab_12', options: { ungrouped: true } }, method: 'ungroup', args: [12, undefined] },
+    { command: { resource: 'tab', verb: 'move', subject: 'tab_12', options: { groupId: 'group_target', index: 0 } }, method: 'joinGroup', args: [12, 'target', 0, 7] },
+    { command: { resource: 'tab', verb: 'separate', subject: 'tab_12' }, method: 'separate', args: [12, 7, 2] },
+  ]
+  for (const item of cases) {
+    const calls: unknown[][] = []; let reject = false
+    const adapter = new TabAutomationAdapter({ mainOwned: () => true, manager: managerStub(), workspaceModel,
+      navigate: async () => { throw Error('Renderer navigation') }, openTab: async () => null,
+      mainCommands: new Proxy({}, { get: (_target, method) => async (...args: unknown[]) => {
+        calls.push([method, ...args]); if (reject) throw Error('native rejected'); return item.result
+      } }) as MainAutomationCommands,
+    })
+    const result = await adapter.execute(item.command) as Record<string, unknown>
+    assert.deepEqual(calls, [[item.method, ...item.args]])
+    if (item.method === 'renameGroup') assert.equal(result.warning, 'partial durable rename')
+    await adapter.execute({ ...item.command, options: { ...item.command.options, ifWorkspaceRevision: 4 } })
+    const explicitArgs = [...item.args]; explicitArgs[item.method === 'separate' ? 1 : explicitArgs.length - 1] = 7
+    assert.deepEqual(calls[1], [item.method, ...explicitArgs])
+    await assert.rejects(adapter.execute({ ...item.command, options: { ...item.command.options, ifWorkspaceRevision: 3 } }))
+    assert.equal(calls.length, 2)
+    reject = true; await assert.rejects(adapter.execute(item.command), /native rejected/)
+    assert.equal(calls.length, 3)
+  }
+})
+
+test('managed existing and new splits preserve size, selection and both native fences without renderer mutation', async () => {
+  const calls: unknown[][] = [], current = snapshot({ orderedTabIds: [12, 13], displayTabIds: [12, 13] })
+  let reject = false
+  const workspaceModel = new Proxy({ getLatest: () => current }, { get(target, key) {
+    if (key === 'getLatest') return target.getLatest
+    throw Error('Retired renderer split: ' + String(key))
+  } }) as unknown as TabWorkspaceModel
+  const adapter = new TabAutomationAdapter({ mainOwned: () => true, workspaceModel, manager: managerStub(), navigate: async () => {}, openTab: async () => null,
+    mainCommands: new Proxy({}, { get: (_target, method) => async (input: unknown) => {
+      calls.push([method, input]); if (reject) throw Error('native rejected'); return 14
+    } }) as MainAutomationCommands,
+  })
+  for (const keepAnchorActive of [false, true]) {
+    await adapter.execute({ resource: 'tab', verb: 'split', subject: 'tab_12', options: { targetTabId: 'tab_13', direction: 'up', size: 0.3, keepAnchorActive } })
+    assert.deepEqual(calls.at(-1), ['split', { tabId: 12, targetTabId: 13, direction: 'up', size: 0.3,
+      activeTab: keepAnchorActive ? 'anchor' : 'target', expectedRevision: 7, expectedLayoutRevision: 2 }])
+    const result = await adapter.execute({ resource: 'tab', verb: 'open', subject: 'about:blank', options: { anchorTabId: 'tab_12', direction: 'left', size: 0.4, keepAnchorActive } }) as { tabId: string }
+    assert.equal(result.tabId, 'tab_14')
+    assert.deepEqual(calls.at(-1), ['openSplit', { tabId: 12, url: 'about:blank', direction: 'left', size: 0.4,
+      activeTab: keepAnchorActive ? 'anchor' : 'created', expectedRevision: 7, expectedLayoutRevision: 2 }])
+  }
+  reject = true
+  await assert.rejects(adapter.execute({ resource: 'tab', verb: 'split', subject: 'tab_12', options: { targetTabId: 'tab_13', direction: 'right' } }), /native rejected/)
+  assert.equal(calls.length, 5)
+})
+
+test('managed batch close preserves native partial results and missing main capability never falls back', async () => {
+  const workspaceModel = { getLatest: () => snapshot({ orderedTabIds: [12, 13] }), closeTabs: () => assert.fail('Renderer fallback') } as unknown as TabWorkspaceModel
+  const options = { mainOwned: () => true, manager: managerStub(), workspaceModel, navigate: async () => {}, openTab: async () => null }
+  await assert.rejects(new TabAutomationAdapter(options).execute({ resource: 'tab', verb: 'close', subject: 'tab_12' }), /unavailable/)
+  const mainCommands = { close: async () => ({ closedTabIds: [12] }) } as unknown as MainAutomationCommands
+  await assert.rejects(new TabAutomationAdapter({ ...options, mainCommands }).execute({ resource: 'tab', verb: 'close', subject: 'tab_12', values: ['tab_13'] }),
+    (error: Error & { details?: unknown }) => {
+      assert.deepEqual(error.details, { blockedTabIds: ['tab_13'], closedTabIds: ['tab_12'] }); return true
+    })
+})
+
+for (const background of [true, false]) test(`managed automation creation background=${background} delegates once to the main adapter`, async () => {
+  const calls: unknown[] = []
+  const adapter = new TabAutomationAdapter({ mainOwned: () => true, manager: managerStub(), navigate: async () => {},
+    openTab: async (url, options) => { calls.push({ url, options }); return 30 },
+    workspaceModel: { getLatest: () => snapshot(), createActiveTab: () => { throw Error('Renderer creation is retired') } } as unknown as TabWorkspaceModel,
+  })
+  const result = await adapter.execute({ resource: 'tab', verb: 'open', subject: 'https://example.test/', options: { background } }) as { tabId: string }
+  assert.equal(result.tabId, 'tab_30')
+  assert.deepEqual(calls, [{ url: 'https://example.test/', options: { active: !background } }])
+  await adapter.execute({ resource: 'tab', verb: 'open', subject: 'https://example.test/', options: { background, ifWorkspaceRevision: 4 } })
+  assert.deepEqual(calls[1], { url: 'https://example.test/', options: { active: !background, expectedRevision: 7 } })
+  await assert.rejects(adapter.execute({ resource: 'tab', verb: 'open', subject: 'https://example.test/', options: { ifWorkspaceRevision: 3 } }))
+  assert.equal(calls.length, 2)
+})
+
+test('managed automation never retries a rejected creation through the workspace model', async () => {
+  let attempts = 0
+  const adapter = new TabAutomationAdapter({ mainOwned: () => true, manager: managerStub(), navigate: async () => {},
+    openTab: async () => { attempts++; throw Error('native rejected') },
+    workspaceModel: { getLatest: () => snapshot(), createActiveTab: () => { throw Error('Unexpected fallback') } } as unknown as TabWorkspaceModel,
+  })
+  await assert.rejects(adapter.execute({ resource: 'tab', verb: 'open', subject: 'https://example.test/' }), /native rejected/)
+  assert.equal(attempts, 1)
+})
 
 function moveHarness() {
   const source = { id: 'source', name: 'Source', tabIds: [12, 13], collapsed: false, createdAt: 1, nativeGroupId: 1 } as TabGroup

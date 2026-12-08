@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
+import console from 'node:console'
 import { existsSync, readFileSync } from 'node:fs'
 import test from 'node:test'
 import vm from 'node:vm'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, URL } from 'node:url'
+import { setTimeout, clearTimeout, setImmediate } from 'node:timers'
 import ts from 'typescript'
+import * as desktopUpdates from '@sandbox-technologies/release-kit/desktop'
+import { createReleaseKitElectronUpdateController } from '@sandbox-technologies/release-kit/electron'
 
 test('install capability predicate accepts actual Radius and SDK state types', {
   skip: !existsSync(new URL('../../../release-kit/packages/desktop-updates/src/electron.ts', import.meta.url))
@@ -43,9 +47,9 @@ test('install capability predicate accepts actual Radius and SDK state types', {
   assert.deepEqual(diagnostics.map(d => `TS${d.code}: ${ts.flattenDiagnosticMessageText(d.messageText, '\n')}`), [])
 })
 
-function loadModule(path, mocks = {}, platform = 'darwin') {
+function loadModule(path, mocks = {}, platform = 'darwin', globals = {}) {
   const source = readFileSync(new URL(`../../src/${path}`, import.meta.url), 'utf8')
-  const executable = ts.transpileModule(source, {
+  const executable = ts.transpileModule(source.replaceAll('import.meta.url', JSON.stringify(import.meta.url)), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText
   const exports = {}
@@ -55,6 +59,7 @@ function loadModule(path, mocks = {}, platform = 'darwin') {
       assert.ok(name in mocks, `Unexpected dependency: ${name}`)
       return mocks[name]
     },
+    ...globals,
   })
   return exports
 }
@@ -62,7 +67,7 @@ function loadModule(path, mocks = {}, platform = 'darwin') {
 const presentationModule = loadModule('shared/updates/native-update-presentation.ts')
 const { getNativeUpdatePresentation } = presentationModule
 const initialState = {
-  status: 'idle', currentVersion: '0.1.90-nightly.4', buildMetadata: { releaseChannel: 'nightly' },
+  status: 'idle', currentVersion: '0.1.90-nightly.4', buildMetadata: { releaseChannel: 'nightly', updateChecksEnabled: true },
   updateChecksEnabled: true, channel: 'nightly', requestedChannel: 'nightly',
   canDownload: false, canInstall: false,
 }
@@ -220,9 +225,20 @@ test('native progress refresh avoids auth probes and slow snapshots cannot rewin
   assert.equal(closed, true)
 })
 
-function controllerHarness(initial = state(), runtime = { enabled: false, idleSeconds: 0 }, { telemetryDisabled = false, ready = false, download, check } = {}) {
+function controllerHarness(initial = state(), runtime = { enabled: false, idleSeconds: 0 }, {
+  telemetryDisabled = false, start = true, loadError, factoryError, startError, preferredChannel, onStart, ready = false, download, check,
+} = {}) {
   let current = initial
   let options
+  let loads = 0
+  let starts = 0
+  let constructions = 0
+  let stops = 0
+  let intervals = 0
+  const lifecycle = new Map()
+  const autoUpdater = {}
+  const product = desktopUpdates.releaseKitProduct({ key: 'radiusbrowser', appId: 'radiusbrowser', displayName: 'Radius Browser', productName: 'Radius',
+    bundleId: 'com.inspector.updater-lazy-unit', channels: { stable: { public: true, requireConfirmation: true }, nightly: { public: true }, internal: { public: false } } })
   let settleInstall
   const calls = []
   const progress = [], prompts = []
@@ -234,7 +250,8 @@ function controllerHarness(initial = state(), runtime = { enabled: false, idleSe
   const result = () => ({ ok: true, state: current })
   const sdk = {
     getState: () => current,
-    start() {},
+    start() { starts++; if (startError) throw startError; onStart?.(() => lifecycle.get('will-quit')?.()) },
+    stop() { stops++ },
     async checkManually(input) {
       calls.push(['check', input])
       if (check) return check({ publish, result, prompt: patch => options.ui.onPrompt({ ...current, ...patch }, { manual: true }) })
@@ -258,20 +275,35 @@ function controllerHarness(initial = state(), runtime = { enabled: false, idleSe
   }
   const controller = loadModule('main/lib/updates/update-controller.ts', {
     electron: {
-      app: { getVersion: () => current.currentVersion, isReady: () => ready, once() {}, focus() { calls.push(['focus']) }, quit() { calls.push(['quit']) } },
+      app: { getVersion: () => current.currentVersion, isReady: () => ready, once(name, callback) { lifecycle.set(name, callback) },
+        focus() { calls.push(['focus']) }, quit() { calls.push(['quit']) } },
       BrowserWindow: { getAllWindows: () => [], getFocusedWindow: () => null },
       dialog: { async showMessageBox(_parent, options) { prompts.push(options); return { response: 1 } } },
       ipcMain: { handle() {} },
       powerMonitor: { getSystemIdleTime: () => runtime.idleSeconds },
     },
-    'electron-updater': { __esModule: true, default: { autoUpdater: {} } },
+    'node:module': { createRequire: () => name => {
+      assert.equal(name, 'electron-updater')
+      loads++
+      if (loadError) throw loadError
+      return { autoUpdater }
+    } },
+    '@sandbox-technologies/release-kit/desktop': desktopUpdates,
     '@sandbox-technologies/release-kit/electron': {
-      createReleaseKitElectronProductUpdates(_product, input) { options = input; return sdk },
+      createReleaseKitElectronProductUpdates(_product, input) {
+        constructions++
+        if (factoryError) throw factoryError
+        options = input
+        return sdk
+      },
       truncateReleaseKitElectronUpdateDetail: detail => detail,
     },
     '@shared/updates/contracts': {},
     '@shared/updates/native-update-presentation': presentationModule,
-    '@main/features/settings/settings-preferences-store': { getNativeSettingsPreferences: () => ({ updateAutomatically: runtime.enabled }) },
+    '@main/features/settings/settings-preferences-store': {
+      getNativeSettingsPreferences: () => ({ updateAutomatically: runtime.enabled }),
+      getNativeSettingsPreferenceOverrides: () => ({ updateChannel: preferredChannel }),
+    },
     '@main/features/settings/general-runtime-policy': loadModule('main/features/settings/general-runtime-policy.ts'),
     '@main/lib/build-metadata': { getRadiusBrowserBuildMetadata: () => current.buildMetadata },
     '@main/lib/observability/telemetry-switch': { telemetryDisabled: () => telemetryDisabled },
@@ -279,12 +311,147 @@ function controllerHarness(initial = state(), runtime = { enabled: false, idleSe
     '@main/lib/observability/operation': { observeOperation: (_name, operation) => operation() },
     '@main/lib/observability/sentry-runtime': { withSentryMain() {} },
     '@main/lib/workos-auth/scoped-vm-session': { resolveActiveScopedVmClaims: () => null },
-    './release-kit-product': { radiusReleaseKitProduct: {} },
+    './release-kit-product': { radiusReleaseKitProduct: product },
     './update-progress-window': { syncUpdateProgressWindow(next, options) { progress.push({ status: next.status, show: options?.showProgress === true }) } },
-  })
-  return { controller, publish, calls, progress, prompts, updaterOptions: () => options,
-    settleInstall: next => settleInstall?.(next), installSettlement: () => settleInstall }
+  }, 'darwin', { setInterval: () => { intervals++; return { unref() {} } } })
+  if (start) controller.setupBrowserShellAutoUpdater()
+  return { controller, publish, calls, progress, prompts, settleInstall: next => settleInstall?.(next), installSettlement: () => settleInstall, updaterOptions: () => options, autoUpdater, product,
+    counts: () => ({ loads, starts, constructions }), quit: () => lifecycle.get('will-quit')?.(), stops: () => stops,
+    intervals: () => intervals }
 }
+
+test('native boot state, channels, subscriptions, preferences and unused cancellation never load the updater', () => {
+  const fixture = controllerHarness(undefined, undefined, { start: false })
+  const { controller } = fixture
+  const unsubscribe = controller.onBrowserShellUpdateStateChanged(() => {})
+  assert.equal(controller.getBrowserShellUpdateState().status, 'idle')
+  assert.ok(controller.getBrowserShellUpdateChannelOptions().length > 0)
+  assert.equal(controller.getBrowserShellUpdateChannelLabel('nightly'), 'Early Access')
+  assert.equal(controller.getBrowserShellUpdateChannelLabel('stable'), 'Stable')
+  controller.refreshAutomaticUpdateSettings()
+  controller.setBrowserShellDevUpdateButtonOverride(true)
+  controller.cancelBrowserShellUpdateRestart()
+  unsubscribe()
+  assert.deepEqual(fixture.counts(), { loads: 0, starts: 0, constructions: 0 })
+})
+
+test('lightweight initial state and channels agree with the real SDK controller for every release lane and preference', () => {
+  for (const releaseChannel of ['stable', 'nightly', 'internal']) {
+    for (const preferredChannel of [undefined, 'stable', 'nightly', 'internal', 'invalid']) {
+      for (const enabled of [false, true]) {
+        const fixture = controllerHarness(state({ buildMetadata: { schemaVersion: 1, appId: 'radiusbrowser', releaseChannel,
+          releaseLane: 'production', releaseKitUrl: 'https://release-kit.dev', updateChecksEnabled: enabled } }), undefined,
+        { start: false, preferredChannel })
+        const actual = fixture.controller.getBrowserShellUpdateState()
+        const sdk = createReleaseKitElectronUpdateController({
+          app: { isPackaged: true }, autoUpdater: {},
+          appId: fixture.product.appId, appBundleId: fixture.product.bundleId, appConfig: fixture.product.appConfig,
+          buildMetadata: actual.buildMetadata, currentVersion: () => actual.currentVersion, platform: 'darwin', arch: 'arm64',
+          getPreferredChannel: () => preferredChannel,
+        })
+        const core = { ...actual }
+        delete core.dev
+        assert.deepEqual(JSON.parse(JSON.stringify(core)), sdk.getState())
+        assert.deepEqual(fixture.controller.getBrowserShellUpdateChannelOptions(), sdk.getChannelOptions())
+        assert.deepEqual(fixture.counts(), { loads: 0, starts: 0, constructions: 0 })
+      }
+    }
+  }
+})
+
+test('first command and later setup share one real updater object and start only once', async () => {
+  const runtime = { enabled: true, idleSeconds: 0 }
+  const fixture = controllerHarness(undefined, runtime, { start: false })
+  const { controller } = fixture
+  const one = controller.runBrowserShellNativeUpdateAction()
+  assert.equal(one, controller.runBrowserShellNativeUpdateAction())
+  await one
+  assert.equal(fixture.updaterOptions().autoUpdater, fixture.autoUpdater)
+  controller.setupBrowserShellAutoUpdater()
+  controller.setupBrowserShellAutoUpdater()
+  assert.deepEqual(fixture.counts(), { loads: 1, starts: 1, constructions: 1 })
+  assert.equal(fixture.autoUpdater.autoInstallOnAppQuit, true)
+  runtime.enabled = false
+  controller.refreshAutomaticUpdateSettings()
+  assert.equal(fixture.autoUpdater.autoInstallOnAppQuit, false)
+})
+
+test('disabled builds still start SDK cleanup at setup, not at module evaluation', () => {
+  const fixture = controllerHarness(undefined, undefined, { start: false, telemetryDisabled: true })
+  assert.equal(fixture.controller.getBrowserShellUpdateState().updateChecksEnabled, false)
+  assert.equal(fixture.counts().loads, 0)
+  fixture.controller.setupBrowserShellAutoUpdater()
+  assert.equal(fixture.updaterOptions().state.buildMetadata.updateChecksEnabled, false)
+  assert.deepEqual(fixture.counts(), { loads: 1, starts: 1, constructions: 1 })
+})
+
+for (const failure of ['loadError', 'factoryError', 'startError']) {
+  test(`${failure} is explicit and cannot replay partial initialization`, async () => {
+    const error = new Error('updater unavailable')
+    const fixture = controllerHarness(undefined, undefined, { start: false, [failure]: error })
+    for (let i = 0; i < 2; i++) await assert.rejects(fixture.controller.checkForBrowserShellUpdatesManually(), candidate => candidate === error)
+    assert.deepEqual(fixture.counts(), { loads: 1, starts: failure === 'startError' ? 1 : 0, constructions: failure === 'loadError' ? 0 : 1 })
+    assert.equal(fixture.controller.getBrowserShellUpdateState().status, 'idle')
+  })
+}
+
+test('deferred registration is cheap, quit does not load, and late startup cannot resurrect the service', async () => {
+  const fixture = controllerHarness(undefined, undefined, { start: false })
+  fixture.controller.setupBrowserShellAutoUpdater({ deferStartup: true })
+  assert.equal(fixture.counts().loads, 0)
+  fixture.quit()
+  fixture.controller.startBrowserShellAutoUpdater()
+  await assert.rejects(fixture.controller.checkForBrowserShellUpdatesManually(), /disposed/)
+  assert.deepEqual(fixture.counts(), { loads: 0, starts: 0, constructions: 0 })
+})
+
+test('deferred setup installs restart policy before a first-use update command', async () => {
+  const fixture = controllerHarness(state({ status: 'ready-to-install', canInstall: true }), undefined, { start: false })
+  let prepared = 0
+  fixture.controller.setupBrowserShellAutoUpdater({ deferStartup: true, beforeInstall: () => { prepared++; return false } })
+  assert.equal(fixture.counts().loads, 0)
+  const result = await fixture.controller.installBrowserShellUpdate()
+  assert.equal(result.ok, false)
+  assert.equal(prepared, 1)
+  assert.equal(fixture.calls.length, 0, 'veto must precede installer')
+  fixture.controller.startBrowserShellAutoUpdater()
+  assert.deepEqual(fixture.counts(), { loads: 1, starts: 1, constructions: 1 })
+  fixture.quit()
+  assert.equal(fixture.stops(), 1)
+})
+
+test('quit reentered during SDK startup cannot leave an automatic timer or allow a later command', async () => {
+  const fixture = controllerHarness(undefined, undefined, { start: false, onStart: quit => quit() })
+  fixture.controller.setupBrowserShellAutoUpdater({ deferStartup: true })
+  fixture.controller.startBrowserShellAutoUpdater()
+  assert.equal(fixture.intervals(), 0)
+  await assert.rejects(fixture.controller.checkForBrowserShellUpdatesManually(), /disposed/)
+  assert.equal(fixture.counts().starts, 1)
+})
+
+test('production registers update restart controls before restore and starts the SDK only after restoration', () => {
+  const source = readFileSync(new URL('../../src/main/index.ts', import.meta.url), 'utf8')
+  const file = ts.createSourceFile('main.ts', source, ts.ScriptTarget.Latest, true)
+  const calls = new Map()
+  const visit = node => {
+    if (ts.isCallExpression(node)) {
+      const name = node.expression.getText(file)
+      if (['setupBrowserShellAutoUpdater', 'startBrowserShellAutoUpdater', 'restoreStartupNuxOrInitialBrowserWindows'].includes(name)) {
+        assert.equal(calls.has(name), false, `ambiguous lifecycle owner: ${name}`)
+        calls.set(name, node)
+      }
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(file)
+  const setup = calls.get('setupBrowserShellAutoUpdater')
+  const restore = calls.get('restoreStartupNuxOrInitialBrowserWindows')
+  const start = calls.get('startBrowserShellAutoUpdater')
+  assert.ok(setup && restore && start)
+  assert.ok(setup.pos < restore.pos && restore.pos < start.pos)
+  assert.ok(ts.isAwaitExpression(restore.parent), 'SDK startup must wait for actual restore, not just its dispatch')
+  assert.ok(setup.arguments[0].properties.some(property => property.name?.getText(file) === 'deferStartup' && property.initializer?.kind === ts.SyntaxKind.TrueKeyword))
+})
 
 const turn = () => new Promise(setImmediate)
 function pendingDownload() {

@@ -2,6 +2,7 @@ import type {
   BrowserShellPickFilesResponse,
   BrowserShellPickProjectDirectoryResponse,
 } from '@shared/chat/contracts'
+import { isMainOwnedWindow } from '@renderer/browser-runtime/window-session'
 import type {
   ProjectGitStatusRequest,
   ProjectGitStatusResponse,
@@ -148,6 +149,10 @@ export class RendererNewtabAttachmentService {
   private readonly handleRemoveProject = ({ browserTabId }: NewtabRemoveProjectRequest): void => {
     const snapshot = this.source?.getSnapshot()
     if (!snapshot) return
+    if (isMainOwnedWindow()) {
+      this.conversations.detachProjectFromBrowserTab(browserTabId)
+      return
+    }
     const projectGroup = snapshot.tabGroups.find((group) => (
       isProjectFolderTabGroup(group) && group.tabIds.includes(browserTabId)
     )) ?? null

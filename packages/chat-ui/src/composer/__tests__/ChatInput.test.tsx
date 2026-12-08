@@ -775,16 +775,16 @@ describe('ChatInput runtime controls', () => {
       })
     }
 
-    it('queues on Enter and steers on ⌘Enter by default', async () => {
+    it('steers on Enter and queues on ⌘Enter by default', async () => {
       const { input, onQueueWithContent, onSteerWithContent } = await renderStreamingComposer()
 
       await pressEnter(input)
-      expect(onQueueWithContent).toHaveBeenCalledTimes(1)
-      expect(onSteerWithContent).not.toHaveBeenCalled()
+      expect(onSteerWithContent).toHaveBeenCalledTimes(1)
+      expect(onQueueWithContent).not.toHaveBeenCalled()
 
       await pressEnter(input, { metaKey: true })
-      expect(onSteerWithContent).toHaveBeenCalledTimes(1)
       expect(onQueueWithContent).toHaveBeenCalledTimes(1)
+      expect(onSteerWithContent).toHaveBeenCalledTimes(1)
     })
 
     it.each(['MacIntel', 'Win32'])('does not send a held approval key after its card disappears on %s', async (platform) => {
@@ -804,7 +804,7 @@ describe('ChatInput runtime controls', () => {
 
     it('uses Ctrl+Enter for the opposite action on Windows and ignores IME Enter', async () => {
       vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32')
-      const { input, onQueueWithContent, onSteerWithContent } = await renderStreamingComposer()
+      const { input, onQueueWithContent, onSteerWithContent } = await renderStreamingComposer({ enterDuringTurn: 'queue' })
       await pressEnter(input, { isComposing: true })
       expect(onQueueWithContent).not.toHaveBeenCalled()
       await pressEnter(input, { ctrlKey: true })
@@ -813,22 +813,22 @@ describe('ChatInput runtime controls', () => {
       expect(onSteerWithContent).toHaveBeenCalledTimes(1)
     })
 
-    it('swaps the keys when the setting prefers steering', async () => {
+    it('swaps the keys when the setting prefers queueing', async () => {
       const { input, onQueueWithContent, onSteerWithContent } = await renderStreamingComposer({
-        enterDuringTurn: 'steer',
+        enterDuringTurn: 'queue',
       })
 
       await pressEnter(input)
-      expect(onSteerWithContent).toHaveBeenCalledTimes(1)
-      expect(onQueueWithContent).not.toHaveBeenCalled()
+      expect(onQueueWithContent).toHaveBeenCalledTimes(1)
+      expect(onSteerWithContent).not.toHaveBeenCalled()
 
       await pressEnter(input, { metaKey: true })
-      expect(onQueueWithContent).toHaveBeenCalledTimes(1)
       expect(onSteerWithContent).toHaveBeenCalledTimes(1)
+      expect(onQueueWithContent).toHaveBeenCalledTimes(1)
     })
 
     it('updates the same mounted composer when the preference changes', async () => {
-      const queued = await renderStreamingComposer()
+      const queued = await renderStreamingComposer({ enterDuringTurn: 'queue' })
       await pressEnter(queued.input)
       expect(queued.onQueueWithContent).toHaveBeenCalledTimes(1)
 
@@ -906,7 +906,7 @@ describe('ChatInput runtime controls', () => {
       await pressEnter(steerMode.input)
       expect(steerMode.onQueuedSteer).toHaveBeenCalledWith('queued-1')
 
-      const queueMode = await renderStreamingComposer({ value: '', queued: true })
+      const queueMode = await renderStreamingComposer({ enterDuringTurn: 'queue', value: '', queued: true })
       await pressEnter(queueMode.input)
       expect(queueMode.onQueuedSteer).not.toHaveBeenCalled()
       await pressEnter(queueMode.input, { metaKey: true })

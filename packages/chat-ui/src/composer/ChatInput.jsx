@@ -136,7 +136,7 @@ const PLAN_PROMPT_TRIGGER_PATTERN = /\bplan\b/i;
 function attachmentCountsForSubmit(item) {
     return item.countsForSubmit !== false;
 }
-export function ChatInput({ value, onChange, activityContent, questionContent, placeholder = 'Plan, @ for context, / for skills, ...', disabled = false, sendDisabled = false, isStreaming = false, enterDuringTurn = 'queue', onStop, minimal = false, providers = false, permissions = false, models = false, intelligence = false, speed = false, contextUsage = false, attachments = false, projectContext = false, review = false, queue = false, promptHistory = false, preSendNotice = false, actions, shellClassName, editor, shortcuts, focusHint, }) {
+export function ChatInput({ value, onChange, activityContent, questionContent, placeholder = 'Plan, @ for context, / for skills, ...', disabled = false, sendDisabled = false, isStreaming = false, enterDuringTurn = 'steer', onStop, minimal = false, providers = false, permissions = false, models = false, intelligence = false, speed = false, contextUsage = false, attachments = false, projectContext = false, review = false, queue = false, promptHistory = false, preSendNotice = false, actions, shellClassName, editor, shortcuts, focusHint, }) {
     const containerRef = React.useRef(null);
     const editorRef = React.useRef(null);
     const lastEditorMutationAtRef = React.useRef(0);

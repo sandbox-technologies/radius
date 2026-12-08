@@ -963,20 +963,6 @@ export function codexThreadLocationAtStart(conversationId: string, cwd: string):
 }
 
 /**
- * Sets a fresh conversation's starting remote Mac for Codex before its first
- * thread exists. No-op once a Codex thread ID is already stored.
- */
-export function setInitialCodexLocation(conversationId: string, hostName: string | null, cwd?: string): boolean {
-  const store = getCodexBridgeThreadStore()
-  if (store.getCodexThreadId(conversationId)) return false
-  store.setLocation(
-    conversationId,
-    hostName && cwd ? { host: hostName, cwd, rolloutPath: '', homeRolloutPath: null } : null,
-  )
-  return true
-}
-
-/**
  * Under the eval harness (or on request) let the Codex app-server log its
  * request lifecycle at info level; the runner forwards those stderr lines into
  * the Radius process log as `[first-turn:timing]` entries.

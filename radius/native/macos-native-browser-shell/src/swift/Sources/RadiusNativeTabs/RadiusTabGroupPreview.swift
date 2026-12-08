@@ -663,6 +663,9 @@ public struct RadiusTabDragPlacementMachine: Equatable, Sendable {
     {
       return index + 1
     }
+    if let nativeIndex = group.nativeOrderIndex {
+      return state.tabs.prefix(max(0, nativeIndex)).filter { !dragged.contains($0.tabId) }.count
+    }
     return min(remainingTabs.count, max(0, group.emptyGroupOrderIndex ?? remainingTabs.count))
   }
 
@@ -702,9 +705,10 @@ public struct RadiusTabDragPlacementMachine: Equatable, Sendable {
     } else {
       orderIndex =
         targetIndices.min()
-        ?? min(
-          remainingTabIds.count,
-          max(0, groupById[target.target.groupId ?? ""]?.emptyGroupOrderIndex ?? 0))
+        ?? groupById[target.target.groupId ?? ""]?.nativeOrderIndex.map { nativeIndex in
+          state.tabs.prefix(max(0, nativeIndex)).filter { !dragged.contains($0.tabId) }.count
+        }
+        ?? min(remainingTabIds.count, max(0, groupById[target.target.groupId ?? ""]?.emptyGroupOrderIndex ?? 0))
     }
     return (
       min(remainingTabIds.count, max(0, orderIndex)),
@@ -796,6 +800,7 @@ public enum RadiusTabDragSceneProjector {
         emptyGroupOrderIndex: group.id == source.groupId && tabIds.isEmpty
           ? sourceEmptyGroupOrderIndex
           : group.emptyGroupOrderIndex,
+        nativeOrderIndex: group.id == source.groupId && tabIds.isEmpty ? nil : group.nativeOrderIndex,
         nameLoading: group.nameLoading,
         nameGeneration: group.nameGeneration
       )
@@ -971,6 +976,7 @@ public enum RadiusGroupDragSceneProjector {
       workspaceKind: sourceGroup.workspaceKind,
       emptyGroupOrderIndex: sourceGroup.tabIds.isEmpty
         ? drop.index : sourceGroup.emptyGroupOrderIndex,
+      nativeOrderIndex: drop.index,
       nameLoading: sourceGroup.nameLoading,
       nameGeneration: sourceGroup.nameGeneration
     )

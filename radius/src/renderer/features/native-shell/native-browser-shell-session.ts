@@ -3,6 +3,7 @@ import type {
   NativeBrowserShellIntent,
   NativeBrowserShellState,
 } from '@shared/native-shell/contracts'
+import { getMainWindowClient, isMainOwnedWindow } from '@renderer/browser-runtime/window-session'
 import type { NativeBrowserShellIntentDispatchOutcome } from './native-browser-shell-intents'
 import {
   isExpectedNativeCommandRejection,
@@ -39,6 +40,11 @@ function publishNativeCommandResultForTests(detail: Record<string, unknown>): vo
 }
 
 export function getRendererNativeBrowserShellId(): string {
+  if (isMainOwnedWindow()) {
+    const shellId = getMainWindowClient().getSnapshot().sessionId
+    if (!shellId) throw Error('Main window session did not supply its stable identity')
+    return shellId
+  }
   if (rendererShellId) return rendererShellId
   const suffix = typeof globalThis.crypto?.randomUUID === 'function'
     ? globalThis.crypto.randomUUID()
@@ -374,7 +380,13 @@ export class NativeBrowserShellSessionController {
   update(binding: NativeBrowserShellSessionBinding): void {
     const bindingKey = binding.state.shellId
     if (this.session && this.bindingKey === bindingKey) {
-      this.binding = binding
+      // Presentation adapters may have independent local revision counters.
+      // A same-window handoff must never regress the native transport revision
+      // or force a hide/show cycle just to reset its counter.
+      const revision = Math.max(binding.state.revision, this.binding?.state.revision ?? 0)
+      this.binding = revision === binding.state.revision ? binding : {
+        ...binding, state: { ...binding.state, revision },
+      }
       this.session.publishState()
       return
     }

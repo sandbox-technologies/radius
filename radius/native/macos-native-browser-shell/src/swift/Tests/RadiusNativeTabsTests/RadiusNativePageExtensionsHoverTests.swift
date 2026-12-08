@@ -137,6 +137,8 @@ final class RadiusNativePageExtensionsHoverTests: XCTestCase {
         XCTAssertEqual(try titleColor(), .disabledControlTextColor)
         assertNoBackground()
         manage.isEnabled = true
+        XCTAssertEqual(try titleColor(), .secondaryLabelColor, "Disabled controls cannot retain a synthetic hover")
+        manage.mouseEntered(with: try event(.mouseEntered))
         XCTAssertEqual(try titleColor(), .labelColor)
         assertNoBackground()
         root.layoutSubtreeIfNeeded()

@@ -148,16 +148,16 @@ test('native omnibar overlay can submit extension actions and visible deletion a
     'src/renderer/features/navigation/components/address-bar.tsx',
   )
   const controller = readSource(
-    'src/renderer/features/navigation/services/renderer-omnibox-session-controller.ts',
+    'src/shared/navigation/omnibox/session-controller.ts',
   )
   const windowController = readSource(
     'src/renderer/features/navigation/services/renderer-omnibox-window-controller.ts',
   )
   const actionService = readSource(
-    'src/renderer/features/navigation/services/renderer-omnibox-action-service.ts',
+    'src/shared/navigation/omnibox/action-service.ts',
   )
   const submissionService = readSource(
-    'src/renderer/features/navigation/services/renderer-omnibox-submission-service.ts',
+    'src/shared/navigation/omnibox/submission-service.ts',
   )
   const nativeOverlay = readSource(
     'native/macos-omnibar-overlay/src/omnibar_overlay_bridge.mm',
@@ -173,7 +173,7 @@ test('native omnibar overlay can submit extension actions and visible deletion a
   assert.match(nativePayload, /\.\.\.\(actionIndex !== undefined \? \{ actionIndex \} : \{\}\)/)
   assert.match(nativePayload, /\.\.\.\(tabSwitchConfirmed \? \{ tabSwitchConfirmed \} : \{\}\)/)
   assert.match(addressBar, /nativeOmniboxWindowController\.update\(nativeOmniboxSurfaceOwner/)
-  assert.match(windowController, /onResponse: \(response\) => this\.session\.handleResponse\(promptId, response\)/)
+  assert.match(windowController, /onResponse: async \(response\) => \{[\s\S]{0,700}await this\.session\.handleResponse\(promptId, response\)/)
   assert.match(controller, /this\.dependencies\.submission\.submit\(\{/)
   assert.match(submissionService, /actionIndex: options\.response\.selectedSuggestion\?\.actionIndex/)
   assert.match(submissionService, /options\.response\.selectedSuggestion\?\.tabSwitchConfirmed === true/)
@@ -194,13 +194,13 @@ test('native omnibar overlay can submit extension actions and visible deletion a
 
 test('native omnibar keyword scope label refreshes from active keyword-mode results', () => {
   const controller = readSource(
-    'src/renderer/features/navigation/services/renderer-omnibox-session-controller.ts',
+    'src/shared/navigation/omnibox/session-controller.ts',
   )
   const queryState = readSource(
-    'src/renderer/features/navigation/services/renderer-omnibox-query-state-service.ts',
+    'src/shared/navigation/omnibox/query-state-service.ts',
   )
   const resultMapper = readSource(
-    'src/renderer/features/navigation/services/renderer-omnibox-result-mapper.ts',
+    'src/shared/navigation/omnibox/result-mapper.ts',
   )
   const swiftSession = readSource(
     'native/macos-native-browser-shell/src/swift/Sources/RadiusNativeTabs/RadiusNativeOmniboxSession.swift',

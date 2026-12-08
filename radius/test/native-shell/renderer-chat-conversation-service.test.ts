@@ -88,6 +88,70 @@ const durableEntry: BrowserShellChatConversationIndexEntry = {
   workspaceKind: 'scratch', profileId: 'profile-1', createdAt: 10, lastUsedAt: 20, updatedAt: 20,
 }
 
+test('managed workspace detachment waits for native success before changing conversation state', async () => {
+  const initial = { profileId: 'profile-1', projectPath: '/repo', projectLabel: 'Repo', worktreeStatus: 'failed' as const }
+  const state = new MutableChatState(chatState({ tabExtrasById: { 7: initial } }))
+  const extras = new MutableTabExtras({ 7: initial }), calls: unknown[] = []
+  let finish!: (value: { persistenceRootPath: string | null }) => void
+  const service = new RendererChatConversationService(state, extras, () => 100, () => 'chat',
+    { setRuntimeSelection: (...args) => { calls.push(args) } }, {
+      managed: () => true, execute: input => { calls.push(input); return new Promise(resolve => { finish = resolve }) },
+      report: error => { throw error },
+    })
+  service.createConversationWithId({ browserTabId: 7, profileId: 'profile-1', projectPath: '/repo', conversationId: 'chat' })
+  const detached = service.detachProjectFromBrowserTab(7)
+  assert.equal(extras.getExtras(7)?.projectPath, '/repo')
+  assert.equal(state.getSnapshot().conversationsByScopeId['scope:project:/repo']?.[0]?.id, 'chat')
+  finish({ persistenceRootPath: 'browser-shell:scratch:profile-1:conversation:chat' })
+  assert.equal(await detached, true)
+  assert.equal(extras.getExtras(7)?.projectPath, undefined)
+  assert.equal(extras.getExtras(7)?.worktreeStatus, undefined)
+  assert.equal(state.getSnapshot().conversationsByScopeId['no-project:profile-1:7']?.[0]?.id, 'chat')
+  assert.deepEqual(calls.at(-1), ['chat', { agentExecutionMode: 'no-project-browsing' }])
+})
+
+test('native detachment rejection never publishes app state or retries', async () => {
+  const initial = { profileId: 'profile-1', projectPath: '/repo' }
+  const state = new MutableChatState(chatState({ tabExtrasById: { 7: initial } })), extras = new MutableTabExtras({ 7: initial })
+  let calls = 0; const errors: unknown[] = []
+  const service = new RendererChatConversationService(state, extras, () => 100, () => 'chat',
+    { setRuntimeSelection: () => { throw Error('must not update runtime') } }, {
+      managed: () => true, execute: async () => { calls++; throw Error('native rejected') }, report: error => { errors.push(error) },
+    })
+  const before = state.getSnapshot()
+  assert.equal(await service.detachProjectFromBrowserTab(7), false)
+  assert.equal(calls, 1); assert.equal(errors.length, 1)
+  assert.equal(state.getSnapshot(), before); assert.equal(extras.getExtras(7)?.projectPath, '/repo')
+})
+
+test('managed detach finds the original conversation bucket after an extras projection update', async () => {
+  const initial = { profileId: 'profile-1', projectPath: '/repo', projectLabel: 'Repo' }
+  const state = new MutableChatState(chatState({ tabExtrasById: { 7: initial } })), extras = new MutableTabExtras({ 7: initial })
+  const service = new RendererChatConversationService(state, extras, () => 100, () => 'chat',
+    { setRuntimeSelection: () => {} }, {
+      managed: () => true, execute: async () => ({ persistenceRootPath: 'scratch:chat' }), report: error => { throw error },
+    })
+  service.createConversationWithId({ browserTabId: 7, profileId: 'profile-1', projectPath: '/repo', conversationId: 'chat' })
+  extras.updateExtras(7, { projectPath: undefined, projectLabel: undefined })
+  assert.equal(await service.detachProjectFromBrowserTab(7), true)
+  assert.equal(state.getSnapshot().conversationsByScopeId['no-project:profile-1:7']?.[0]?.id, 'chat')
+  assert.equal(state.getSnapshot().conversationsByScopeId['scope:project:/repo']?.length, 0)
+})
+
+test('later conversation binding wins over an in-flight detachment application update', async () => {
+  const initial = { profileId: 'profile-1', projectPath: '/repo' }
+  const state = new MutableChatState(chatState({ activeConversationIdByBrowserTabId: { 7: 'first' } })), extras = new MutableTabExtras({ 7: initial })
+  let finish!: (value: { persistenceRootPath: string | null }) => void
+  const service = new RendererChatConversationService(state, extras, () => 100, () => 'chat',
+    { setRuntimeSelection: () => { throw Error('must not overwrite later binding') } }, {
+      managed: () => true, execute: () => new Promise(resolve => { finish = resolve }), report: error => { throw error },
+    })
+  const request = service.detachProjectFromBrowserTab(7)
+  state.setState(previous => ({ ...previous, activeConversationIdByBrowserTabId: { 7: 'second' } }))
+  finish({ persistenceRootPath: 'scratch:first' })
+  assert.equal(await request, false); assert.equal(extras.getExtras(7)?.projectPath, '/repo')
+})
+
 test('restored chat recovers its durable identity and original scope in a new tab', async () => {
   const state = new MutableChatState(chatState())
   const extras = new MutableTabExtras({ 7: { profileId: 'profile-1' } })

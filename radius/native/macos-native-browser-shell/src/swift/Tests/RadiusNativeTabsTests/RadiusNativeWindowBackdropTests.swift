@@ -185,11 +185,11 @@ final class RadiusNativeWindowBackdropTests: XCTestCase {
       XCTAssertNotEqual(split.0, outgoing.0)
       XCTAssertNotEqual(split.1, outgoing.1)
 
-      // Disabling while a single page is pending releases the retained split;
-      // re-enabling must not resurrect that old split plan or its gutter mask.
+      // A single loading page already replaces the split. Toggling the gate
+      // must not resurrect that old split plan or its gutter mask.
       controller.update(state: single(3, revision: 5), animated: false)
       let beforeModeChange = try XCTUnwrap(geometries().last)
-      try assertPaths(split)
+      try assertPaths(outgoing)
       XCTAssertTrue(controller.setViewportPresentationEnabled(false))
       try assertPaths(outgoing)
       XCTAssertTrue(controller.setViewportPresentationEnabled(true))
@@ -206,6 +206,42 @@ final class RadiusNativeWindowBackdropTests: XCTestCase {
       XCTAssertTrue(controller.attach())
       try assertPaths(split)
       XCTAssertFalse(controller.acknowledgeViewportPresentation(sequence: beforeDetach.sequence, tabID: 1))
+    }
+  }
+
+  func testSearchLeavingSplitPresentsSingleLoadingLayoutBeforeNetworkResponse() throws {
+    for native in [false, true] {
+      for dark in [false, true] {
+        try withShell(native: native) { controller, backdrop, _, geometries in
+          let root = try XCTUnwrap(backdrop.superview)
+          XCTAssertTrue(controller.setViewportPresentationEnabled(true))
+          controller.update(state: splitState(axis: .horizontal, dark: dark, revision: 1), animated: false)
+          let split = try XCTUnwrap(geometries().last)
+          controller.acknowledgeBrowserCardGeometry(split, succeeded: true)
+          for id in [1, 2] { XCTAssertTrue(controller.acknowledgeViewportPresentation(sequence: split.sequence, tabID: id)) }
+          XCTAssertEqual(controller.debugSplitTitleHeaderCount, 2)
+          for id in [3, 4] {
+            controller.update(state: .init(nativeLayoutRevision: id, shellId: "glass", dark: dark, activeTabId: id,
+              singlePaneLayout: .init(layoutRevision: id, enabled: true, targetWebContentsId: id),
+              tabs: [.init(tabId: id, title: "Search", url: "https://search.test/pending", active: true, loading: true)]), animated: false)
+            let geometry = try XCTUnwrap(geometries().last)
+            controller.acknowledgeBrowserCardGeometry(geometry, succeeded: true)
+            XCTAssertFalse(controller.panePresentationReadyForHandoff, "Loading chrome must not forge a guest frame receipt")
+            XCTAssertEqual(controller.debugSplitTitleHeaderCount, 0, "Old split headers cannot wait on the search network response")
+            XCTAssertTrue(root.subviews.compactMap { $0 as? RadiusNativeSplitResizeHandleView }.allSatisfy(\.isHidden),
+              "An old divider must not intercept the new page")
+            let loading = try XCTUnwrap(root.subviews.compactMap { $0 as? RadiusNativeViewportLoadingView }.first)
+            XCTAssertEqual(loading.frame, geometry.viewportRect?.cgRect)
+            XCTAssertEqual(loading.layer?.backgroundColor?.alpha, 0, "The fork already covers loading pixels; do not add a second opaque cover")
+            XCTAssertFalse(controller.acknowledgeViewportPresentation(sequence: split.sequence, tabID: 1))
+            XCTAssertNotNil(loading.superview, "A stale receipt cannot uncover the new destination")
+          }
+          let current = try XCTUnwrap(geometries().last)
+          XCTAssertTrue(controller.acknowledgeViewportPresentation(sequence: current.sequence, tabID: 4))
+          XCTAssertTrue(root.subviews.compactMap { $0 as? RadiusNativeViewportLoadingView }.isEmpty)
+          XCTAssertTrue(controller.panePresentationReadyForHandoff)
+        }
+      }
     }
   }
 
@@ -241,6 +277,28 @@ final class RadiusNativeWindowBackdropTests: XCTestCase {
       XCTAssertTrue(controller.acknowledgeViewportPresentation(sequence: split.sequence, tabID: 2))
       XCTAssertTrue(controller.panePresentationReadyForHandoff)
       XCTAssertNotEqual((chrome.layer?.mask as? CAShapeLayer)?.path, outgoing)
+      XCTAssertEqual(controller.debugSplitTitleHeaderCount, 2)
+    }
+  }
+
+  func testSplitWithNativeTerminalIsNotMistakenForASingleLoadingDestination() throws {
+    try withShell(native: true) { controller, _, _, geometries in
+      XCTAssertTrue(controller.setViewportPresentationEnabled(true))
+      controller.update(state: .init(nativeLayoutRevision: 1, shellId: "glass", activeTabId: 3,
+        singlePaneLayout: .init(layoutRevision: 1, enabled: true, targetWebContentsId: 3),
+        tabs: [.init(tabId: 3, title: "Outgoing", active: true)]), animated: false)
+      let single = try XCTUnwrap(geometries().last)
+      controller.acknowledgeBrowserCardGeometry(single, succeeded: true)
+      XCTAssertTrue(controller.acknowledgeViewportPresentation(sequence: single.sequence, tabID: 3))
+      controller.update(state: splitState(axis: .horizontal, revision: 2, tabs: [
+        .init(tabId: 1, title: "Terminal", url: "radius://terminal/"),
+        .init(tabId: 2, title: "Incoming", url: "https://search.test/pending", active: true, loading: true)]), animated: false)
+      let split = try XCTUnwrap(geometries().last)
+      controller.acknowledgeBrowserCardGeometry(split, succeeded: true)
+      XCTAssertEqual(controller.debugSplitTitleHeaderCount, 0,
+        "One compositor-backed guest plus a native terminal is still a split, not a singleton")
+      XCTAssertFalse(controller.panePresentationReadyForHandoff)
+      XCTAssertTrue(controller.acknowledgeViewportPresentation(sequence: split.sequence, tabID: 2))
       XCTAssertEqual(controller.debugSplitTitleHeaderCount, 2)
     }
   }
@@ -289,7 +347,8 @@ final class RadiusNativeWindowBackdropTests: XCTestCase {
           let mask = try XCTUnwrap((backdrop.layer?.mask as? CAShapeLayer)?.path)
           XCTAssertTrue(mask.contains(gutter(frames, axis: axis)))
           let outer = try XCTUnwrap(geometry.browserCardFrame?.cgRect)
-          XCTAssertTrue(mask.contains(.init(x: outer.minX + 1, y: outer.midY)))
+          XCTAssertTrue(mask.contains(.init(x: outer.minX - 1, y: outer.midY)),
+            "Glass stays outside the sidebar-facing page edge; hit padding must not become a page gutter")
           for frame in frames {
             XCTAssertFalse(mask.contains(.init(x: frame.midX, y: frame.midY)))
             XCTAssertFalse(mask.contains(.init(x: frame.midX, y: frame.minY + 20)), "Headers remain opaque")

@@ -1732,10 +1732,11 @@ export class TabManager {
     const cause = options.cause ?? { source: 'radius', label: 'tab-manager.request-close-active-tab' }
     const fastCloseStartedAtMs = instrumentationNowMs()
     this.compactNativeCloseTabIds.add(activeWebContents.id)
+    const closeThroughBrowserWindow = window.browserShell.closeNativeActiveTabFast
+    const useBrowserWindowClose = typeof closeThroughBrowserWindow === 'function' && options.expectedRevision === undefined
     let closeResult: BrowserShellElectronWebContentsCloseTabsResult
     try {
-      const closeThroughBrowserWindow = window.browserShell.closeNativeActiveTabFast
-      if (typeof closeThroughBrowserWindow === 'function' && options.expectedRevision === undefined) {
+      if (useBrowserWindowClose) {
         const nativeRequestStartedAtMs = instrumentationNowMs()
         const nativeResult = await closeThroughBrowserWindow({
           tabId: activeWebContents.id,
@@ -1813,9 +1814,10 @@ export class TabManager {
         .find((reason): reason is string => typeof reason === 'string') ?? null,
       snapshotDeferred: closeResult.snapshotDeferred === true,
       snapshotIdsCount: closeResult.ids?.length ?? closeResult.snapshot?.ids.length ?? null,
-      transport: typeof window.browserShell.closeNativeActiveTabFast === 'function'
+      restoreTokenRequested: Boolean(closePreparation?.restoreToken),
+      transport: useBrowserWindowClose
         ? 'browser-window-ipc'
-        : 'renderer-mojo-fallback',
+        : 'renderer-mojo',
       traceId: operationIdFromCause(cause),
     })
     if (

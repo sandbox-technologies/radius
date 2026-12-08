@@ -62,3 +62,9 @@ test('Radius performance harnesses use application-owned scheme registration', (
   const restoredSessionE2e = readRadius('test/tabs/restored-session-population-radius-e2e.test.mjs')
   assert.doesNotMatch(restoredSessionE2e, /ELECTRON_EARLY_REGISTER_SCHEMES/)
 })
+
+test('headless product and visualization acceptance remove inherited early-scheme overrides', () => {
+  for (const path of ['test/native-shell/headless-radius-electron.test.mjs', 'test/chat/visualization-preview/run-electron-test.mjs']) {
+    assert.match(readRadius(path), /delete env\.ELECTRON_EARLY_REGISTER_SCHEMES/)
+  }
+})

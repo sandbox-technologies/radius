@@ -1,5 +1,8 @@
+import { normalizeProjectRootPath, projectIdForRootPath, projectLabelForRootPath } from '@shared/workspaces/project-record'
+export { normalizeProjectRootPath, projectIdForRootPath, projectLabelForRootPath } from '@shared/workspaces/project-record'
 import { parseChatPageUrl } from '../../../../shared/chat/chat-url.ts'
 import { isNewtabUrl } from '../../../../shared/internal-pages/urls.ts'
+export { scratchPersistenceRootForConversation } from '@shared/chat/scratch-persistence-root'
 
 import type {
   BrowserShellChatConversation,
@@ -42,32 +45,11 @@ type ScratchWorkspaceOptions = {
   persistenceRootPath?: string | null
 }
 
-type ScratchPersistenceRootOptions = {
-  profileId?: string | null
-  browsingSessionId?: string | null
-}
-
 function normalizeOptionalString(value: string | null | undefined): string | undefined {
   const normalized = value?.trim()
   return normalized ? normalized : undefined
 }
 
-export function normalizeProjectRootPath(projectPath: string): string {
-  const raw = projectPath.trim().replace(/\\/g, '/')
-  const withoutTrailingSlash = raw.replace(/\/+$/, '')
-  return withoutTrailingSlash || raw
-}
-
-export function projectIdForRootPath(projectPath: string): string {
-  return `project:${encodeURIComponent(normalizeProjectRootPath(projectPath))}`
-}
-
-export function projectLabelForRootPath(projectPath: string, label?: string | null): string {
-  const explicitLabel = label?.trim()
-  if (explicitLabel) return explicitLabel
-  const normalized = normalizeProjectRootPath(projectPath)
-  return normalized.split('/').filter(Boolean).pop() || normalized
-}
 
 export function projectPathFromScopeId(scopeId: string | null | undefined): string | null {
   if (!scopeId?.startsWith(PROJECT_SCOPE_PREFIX)) return null
@@ -129,15 +111,6 @@ export function projectWorkspaceTabExtras(
     workspaceId: project?.workspaceId,
     sourceProjectPath: project?.sourceProjectPath,
   }
-}
-
-export function scratchPersistenceRootForConversation(
-  conversationId: string,
-  options: ScratchPersistenceRootOptions = {},
-): string {
-  const profilePart = normalizeOptionalString(options.profileId) ?? 'default-profile'
-  const browsingPart = normalizeOptionalString(options.browsingSessionId) ?? 'conversation'
-  return `browser-shell:scratch:${profilePart}:${browsingPart}:${conversationId}`
 }
 
 export function scratchWorkspaceForConversation(

@@ -125,6 +125,8 @@ final class RadiusNativeSpaceSidebarPresentationTests: XCTestCase {
       form.controlTextDidChange(.init(name: NSControl.textDidChangeNotification))
       form.createButton.performClick(nil)
       XCTAssertTrue(form.pending)
+      let submitted = try XCTUnwrap(a.intents.last)
+      let draftId = form.draftId
       a.controller.debugSetReducedMotion(false)
       b.controller.debugSetReducedMotion(false)
       XCTAssertTrue(b.controller.transitionSpace(from: a.controller, direction: 1))
@@ -134,7 +136,22 @@ final class RadiusNativeSpaceSidebarPresentationTests: XCTestCase {
       XCTAssertEqual(a.controller.debugRowFrameInRoot(for: "slot:tab:1"), tabFrame)
       XCTAssertEqual(b.controller.debugRowFrameInRoot(for: "slot:tab:2"), destinationFrame,
         "The new destination without a retained pager must still use sidebar coordinates")
-      XCTAssertEqual(a.intents.map { $0["action"] as? String }, ["create-space"])
+      XCTAssertEqual(a.intents.map { $0["action"] as? String }, ["create-space", "cancel-space-creation"])
+      XCTAssertEqual(a.intents.last?["draftId"] as? String, draftId)
+      XCTAssertFalse(form.pending)
+      // A late reply from the abandoned draft cannot create another handoff
+      // or overwrite the destination after its cancellation.
+      for status in ["accepted", "failed"] {
+        let reply: [String: Any] = ["protocolVersion": submitted["protocolVersion"]!, "shellId": a.state.shellId,
+          "commandId": submitted["commandId"]!, "sourceRevision": submitted["sourceRevision"]!,
+          "sourceNativeRevision": submitted["sourceNativeRevision"]!,
+          "sourceNativeLayoutRevision": submitted["sourceNativeLayoutRevision"]!, "status": status]
+        XCTAssertFalse(a.controller.acknowledge(commandResult: try JSONDecoder().decode(RadiusNativeShellCommandResult.self,
+          from: JSONSerialization.data(withJSONObject: reply))))
+        XCTAssertTrue(form.isHidden)
+        XCTAssertEqual(b.controller.debugRowFrameInRoot(for: "slot:tab:2"), destinationFrame)
+      }
+      XCTAssertEqual(a.intents.count, 2, "Late acknowledgements must not emit another cancellation")
       XCTAssertTrue(b.intents.isEmpty)
     }
   }
@@ -189,6 +206,37 @@ final class RadiusNativeSpaceSidebarPresentationTests: XCTestCase {
     XCTAssertEqual(b.intents.filter { $0["action"] as? String == "set-sidebar-collapsed" }.count, 1)
     XCTAssertFalse(b.defaults.bool(forKey: "radius.native-sidebar.presentation.collapsed"),
       "Switching presentation must not persist or overwrite another profile's preferences")
+  }
+
+  func testHiddenSpaceResizeKeepsDestinationsPreparedBeforePresentation() throws {
+    let a = try Fixture(id: 1, collapsed: false)
+    let b = try Fixture(id: 2, collapsed: false, window: a.window)
+    let c = try Fixture(id: 3, collapsed: false, window: a.window)
+    defer { c.close(); b.close(); a.close() }
+    XCTAssertTrue(a.controller.setSpacePresented(true))
+    XCTAssertTrue(b.controller.setSpacePresented(false))
+    XCTAssertTrue(c.controller.setSpacePresented(false))
+    var active = a
+    for (index, next) in [b, c, a, b].enumerated() {
+      let hidden: [Fixture] = [a, b, c].filter { $0 !== active }
+      let before = hidden.map { $0.geometry?.sequence }
+      a.window.setContentSize(.init(width: 1100 + index * 40, height: 760 + index * 30))
+      a.window.contentView?.layoutSubtreeIfNeeded()
+      for (offset, fixture) in hidden.enumerated() {
+        XCTAssertGreaterThan(try XCTUnwrap(fixture.geometry?.sequence), try XCTUnwrap(before[offset]),
+          "Deferring hidden geometry makes a Space switch wait for its first correctly sized renderer frame")
+        XCTAssertEqual(fixture.geometry?.viewportRect, active.geometry?.viewportRect,
+          "Hidden destinations must have current viewport bounds before the next Space switch")
+      }
+      let visibleGeometry = try XCTUnwrap(active.geometry)
+      XCTAssertTrue(next.controller.presentSpace(from: active.controller, direction: 1))
+      XCTAssertEqual(next.geometry?.viewportRect, visibleGeometry.viewportRect,
+        "The destination must lay out at current bounds before being shown")
+      XCTAssertEqual(next.controller.debugSidebarFrameInRoot, active.controller.debugSidebarFrameInRoot)
+      active = next
+    }
+    XCTAssertTrue(a.intents.isEmpty && b.intents.isEmpty && c.intents.isEmpty,
+      "Preparing hidden presentation must not mutate native tab state")
   }
 
   func testHiddenSourceDoesNotResurrectAnOldDestinationOverlayAndEscapeStillDismisses() throws {

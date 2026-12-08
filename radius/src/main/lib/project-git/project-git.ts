@@ -2,7 +2,6 @@ import { execFile } from 'node:child_process'
 import { statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { shell } from 'electron'
 
 import type {
   ProjectGitBranch,
@@ -10,8 +9,6 @@ import type {
   ProjectGitBranchDiffResponse,
   ProjectGitChangedFile,
   ProjectGitErrorType,
-  ProjectGitOpenFileExternalApp,
-  ProjectGitOpenFileResponse,
   ProjectGitStatusResponse,
 } from '@shared/project-git/contracts'
 import { parseGitBranchNames, rankProjectGitBranchNames } from './branch-ranking.ts'
@@ -21,10 +18,7 @@ import {
   parseNumstatFiles,
   parsePorcelainStatusFiles,
 } from './status-parsing.ts'
-import {
-  openProjectGitFileWithDependencies,
-  type OpenProjectGitFileOptions,
-} from './open-project-git-file.ts'
+export { openProjectGitFile } from './open-project-git-file-native.ts'
 
 export {
   parseGitBranchNames,
@@ -209,18 +203,6 @@ export async function getProjectGitStatus(rawProjectPath: string): Promise<Proje
   } catch (error) {
     return failure(projectPath, error)
   }
-}
-
-export async function openProjectGitFile(
-  rawProjectPath: string,
-  rawFilePath: string,
-  requestedApp?: ProjectGitOpenFileExternalApp,
-  options: Partial<OpenProjectGitFileOptions> = {},
-): Promise<ProjectGitOpenFileResponse> {
-  return openProjectGitFileWithDependencies(rawProjectPath, rawFilePath, requestedApp, {
-    ...options,
-    openPath: options.openPath ?? ((targetPath: string) => shell.openPath(targetPath)),
-  })
 }
 
 export async function getProjectGitBranchDiff(

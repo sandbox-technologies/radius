@@ -6,7 +6,7 @@ import ts from 'typescript'
 
 // Exercise the real IPC handler with native-window ownership and ACKs supplied by the host.
 const source = readFileSync(new URL('../../src/main/features/tabs/tab-tearout.ts', import.meta.url), 'utf8')
-const start = source.indexOf('  ipcMain.handle(TEAROUT_PREVIEW_COMMIT_CHANNEL,')
+const start = source.indexOf('  async function commitPreview(')
 const end = source.indexOf('  ipcMain.handle(TEAROUT_TARGET_FAILED_CHANNEL,', start)
 const executable = ts.transpileModule(source.slice(start, end), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -33,6 +33,7 @@ function fixture(targetProfile = 'profile') {
     pendingAdoptions: pending,
     sessionToHoveredTargetWindowId: new Map(),
     watchAdoptionTarget: () => {},
+    transferNative: undefined,
     publishTearOutTargetPresentation: () => assert.fail('Space moves must not show a drag preview'),
     createWindow: () => assert.fail('Space moves must not allocate a new window'),
     cleanupPreviewSession: () => {},

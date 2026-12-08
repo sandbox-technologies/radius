@@ -2,6 +2,7 @@ import type {
   NativeBrowserShellIntent,
   NativeBrowserShellState,
 } from '@shared/native-shell/contracts'
+import { nativeSplitResizeTargetAvailable } from '@shared/native-shell/split-resize-session'
 import type { ProjectWorkspaceCommandResult } from '@renderer/features/tabs/runtime/project-workspace-command'
 import type { RendererProjectCommandPort } from '@renderer/features/tabs/runtime/renderer-project-command-service'
 import type { NativeBrowserShellTabsSourceSnapshot } from './native-browser-shell-tabs-source'
@@ -136,42 +137,6 @@ function rejected(message: string): NativeBrowserShellIntentDispatchOutcome {
 
 function closeRequestHandled(result: ElectronWebContentsCloseResult): boolean {
   return result.closed || result.reason === 'beforeunload-cancelled'
-}
-
-type NativeBrowserShellSplitNode = Extract<
-  NativeBrowserShellState['splitLayout']['slots'][number]['root'],
-  { kind: 'split' }
->
-
-function findSplitNode(
-  node: NativeBrowserShellState['splitLayout']['slots'][number]['root'],
-  splitId: string,
-): NativeBrowserShellSplitNode | null {
-  if (node.kind === 'leaf') return null
-  if (node.id === splitId) return node
-  for (const child of node.children) {
-    const match = findSplitNode(child, splitId)
-    if (match) return match
-  }
-  return null
-}
-
-function resolvedSplitSizes(node: NativeBrowserShellSplitNode): number[] {
-  if (
-    node.sizes?.length === node.children.length &&
-    node.sizes.every((size) => Number.isFinite(size) && size > 0)
-  ) return [...node.sizes]
-  return new Array(node.children.length).fill(1 / node.children.length)
-}
-
-function normalizedSizesEqual(left: readonly number[], right: readonly number[]): boolean {
-  if (left.length !== right.length || left.length === 0) return false
-  const leftTotal = left.reduce((sum, value) => sum + value, 0)
-  const rightTotal = right.reduce((sum, value) => sum + value, 0)
-  if (leftTotal <= 0 || rightTotal <= 0) return false
-  return left.every((value, index) => (
-    Math.abs((value / leftTotal) - (right[index] / rightTotal)) <= 0.000_001
-  ))
 }
 
 function projectCommandOutcome(
@@ -453,21 +418,8 @@ export async function dispatchNativeBrowserShellIntent({
       return accepted()
     }
     case 'resize-split': {
-      const activeSlot = state.splitLayout.slots.find(
-        (slot) => slot.id === state.splitLayout.activeSlotId,
-      )
-      const split = activeSlot ? findSplitNode(activeSlot.root, intent.splitId) : null
-      if (
-        intent.sourceNativeRevision !== state.nativeRevision ||
-        intent.sourceNativeLayoutRevision !== state.nativeLayoutRevision ||
-        !split ||
-        intent.beforeIndex + 1 >= split.children.length ||
-        intent.sizes.length !== split.children.length ||
-        (intent.phase === 'begin' && (
-          intent.sequence !== 0 ||
-          !normalizedSizesEqual(intent.sizes, resolvedSplitSizes(split))
-        ))
-      ) {
+      if (!nativeSplitResizeTargetAvailable(state, intent) ||
+          (intent.phase === 'begin' && intent.sequence !== 0)) {
         effects.rejectSplitResize(intent.sessionId)
         return rejected('The native split resize session is stale.')
       }
@@ -759,8 +711,7 @@ export async function dispatchNativeBrowserShellIntent({
         }
         case 'rename-tab':
           if (!intent.value?.trim()) return rejected('A tab title is required.')
-          actions.setTabTitleOverride(intent.tabId, intent.value)
-          return accepted()
+          return await actions.setTabTitleOverride(intent.tabId, intent.value) ? accepted() : rejected('The tab title could not be changed.')
         case 'pin':
           actions.setTabPinned(intent.tabId, true)
           return accepted()

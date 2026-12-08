@@ -1,5 +1,4 @@
 export const NATIVE_BROWSER_TABS_GET_SNAPSHOT_CHANNEL = 'browser-shell:native-browser-tabs:get-snapshot'
-export const NATIVE_BROWSER_TABS_CHANGED_EVENT = 'browser-shell:native-browser-tabs:changed'
 export const NATIVE_BROWSER_TABS_SET_ACTIVE_CHANNEL = 'browser-shell:native-browser-tabs:set-active'
 export const NATIVE_BROWSER_TABS_SET_PINNED_CHANNEL = 'browser-shell:native-browser-tabs:set-pinned'
 export const NATIVE_BROWSER_TABS_SET_MUTED_CHANNEL = 'browser-shell:native-browser-tabs:set-muted'

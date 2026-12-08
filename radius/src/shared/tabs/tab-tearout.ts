@@ -284,6 +284,8 @@ export interface TargetTearOutAdoptedRequest {
 }
 
 export interface PendingTearOutAdoption {
+  /** Main already committed native ownership. Adapters only bind presentation. */
+  nativeCommit?: { tabIds: number[]; revision: number; sourceRevision: number }
   chatTransfer?: TearOutChatTransfer
   group?: TearOutGroupSnapshot
   /** Exact source-slot layout when the transfer contains a split block. */

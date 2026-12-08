@@ -207,6 +207,7 @@ export function selectNativeBrowserShellState(
       ...(typeof group.emptyGroupOrderIndex === 'number'
         ? { emptyGroupOrderIndex: group.emptyGroupOrderIndex }
         : {}),
+      ...(typeof group.nativeOrderIndex === 'number' ? { nativeOrderIndex: group.nativeOrderIndex } : {}),
     })),
     tabSections: nativeBrowserShellTabSections(input),
     splitLayout: {

@@ -125,9 +125,9 @@ test('renderer globals expose the complete atomic cross-window transfer contract
     globalsSource,
     /transferTabsIntoCurrentWindow\([\s\S]*?BrowserShellElectronWebContentsTransferTabsIntoCurrentWindowResult/,
   )
-  const singleTabSource = adoptionSource.slice(adoptionSource.indexOf('if (!pending.tab) {'))
-  assert.ok(singleTabSource.indexOf('verifyTearOutAdoption(') < singleTabSource.indexOf('adoptNativeTearOutWindowSnapshot('))
-  assert.ok(singleTabSource.indexOf('verifyTearOutAdoption(') < singleTabSource.indexOf('markTabTearOutTargetAdopted('))
+  const adoptionSource = readTearOutAdoptionServiceSource()
+  assert.match(adoptionSource, /this\.observeMainCommit\(binding, pending\)/)
+  assert.match(adoptionSource, /nativeCommitted|nativeCommit/)
 })
 
 test('native target sidebars own tear-out geometry and phantom presentation', () => {
@@ -143,7 +143,7 @@ test('native target sidebars own tear-out geometry and phantom presentation', ()
   const hitTestSource = sliceBetween(
     mainSource,
     '  function hitTestTargetWindow(',
-    '  function armAdoptAckFallback(',
+    '  function watchAdoptionTarget(',
   )
 
   assert.match(mainSource, /getNativeBrowserShellTearOutTargetLayout/)
@@ -177,24 +177,22 @@ test('new-window single-tab tear-out delegates prewarm replacement to the atomic
   assert.doesNotMatch(adoptionSource, /closePrewarmedTargetHandles/)
 })
 
-test('prewarmed tear-out windows start with a profile-session placeholder', () => {
+test('committed tear-out windows start empty and pending ownership suppresses automatic new-tab creation', () => {
   const mainSource = readMainTearOutSource()
   const helperSource = sliceBetween(
     mainSource,
-    'function createTearOutTargetWindow(',
-    'async function waitForNativePreviewReady(',
+    '      const targetWindow = createWindow({',
+    '      if (transferNative) await commitNativeAdoption',
   )
 
   assert.match(helperSource, /browserTabSessionWindow:/)
   assert.match(helperSource, /version: 3/)
-  assert.match(helperSource, /url: 'about:blank'/)
-  assert.match(helperSource, /restoreDisposition: 'immediate'/)
-  assert.match(helperSource, /profileId: profileId \?\? undefined/)
-  assert.equal(
-    (mainSource.match(/createTearOutTargetWindow\(/g) ?? []).length,
-    3,
-    'the helper declaration plus prime and cold-begin call sites must remain wired',
-  )
+  assert.match(helperSource, /tabs: \[\], groups: \[\], activeTabId: null/)
+  assert.match(helperSource, /profileId: session\.sourceProfileId \?\? undefined/)
+  assert.match(helperSource, /beforeLoad:/)
+  assert.match(helperSource, /pendingAdoptions\.set\(targetWindow\.id/)
+  const main = readFileSync(resolve(import.meta.dirname, '../../src/main/index.ts'), 'utf8')
+  assert.match(main, /initializeEmptyWindow: chromeStyle === 'browser' && !hasPendingTabTearOut\(createdWindow\.id\)/)
 })
 
 test('single-tab tear-out folds active tab, groups, and split layout from the native snapshot', () => {
@@ -249,7 +247,8 @@ test('pending adoption remains recoverable until the owner-checked target acknow
     'ipcMain.handle(TEAROUT_CONSUME_PENDING_CHANNEL',
   )
 
-  assert.match(consumeSource, /return pendingAdoptions\.get\(window\.id\) \?\? null/)
+  assert.match(consumeSource, /const pending = pendingAdoptions\.get\(window\.id\) \?\? null/)
+  assert.match(consumeSource, /return pending/)
   assert.doesNotMatch(consumeSource, /pendingAdoptions\.delete/)
   assert.match(adoptedSource, /pendingAdoptions\.get\(adoptingWindow\.id\)/)
   assert.match(adoptedSource, /expectedAdoptingWindowId/)
@@ -260,7 +259,7 @@ test('main preserves source revision and split layout in both pending-adoption r
   const tearOutSource = readMainTearOutSource()
   const commitSource = sliceBetween(
     tearOutSource,
-    'ipcMain.handle(TEAROUT_PREVIEW_COMMIT_CHANNEL',
+    '  async function commitPreview(',
     'ipcMain.handle(TEAROUT_TARGET_ADOPTED_CHANNEL',
   )
 
@@ -277,7 +276,7 @@ test('contentview runtime uses the handoff path instead of the old disabled canc
     '  readonly commitTabGroupTearOut = async (',
   )
 
-  assert.match(commitSource, /binding\.tabManager\.removeWithoutDestroy\(handle\)/)
+  assert.doesNotMatch(commitSource, /binding\.tabManager\.removeWithoutDestroy\(handle\)/)
   assert.match(commitSource, /binding\.browserShell\.commitTabTearOut\(\{/)
   assert.match(commitSource, /sourceRevision: workspace\.nativeRevision/)
   assert.match(commitSource, /layout: transferLayout/)
@@ -288,7 +287,7 @@ test('contentview runtime uses the handoff path instead of the old disabled canc
     runtimeSource,
     /const commitTabTearOut = rendererTabContentRuntimeService\.commitTabTearOut/,
   )
-  assert.ok(groupSource.indexOf('verifyTearOutAdoption(') < groupSource.indexOf('markTabTearOutTargetAdopted('))
+  assert.match(commitSource, /Keep the live handle/)
 })
 
 test('group tear-out target adoption uses one atomic transfer with group identity', () => {
@@ -301,7 +300,7 @@ test('group tear-out target adoption uses one atomic transfer with group identit
 
   assert.match(groupSource, /transferTabsIntoCurrentWindow\(webContentsIds/)
   assert.match(groupSource, /groupId: pendingGroup\.nativeGroupId/)
-  assert.match(groupSource, /nativeTabGroupTitleProperties\(groupRecord\)/)
+  assert.match(groupSource, /nativeTabGroupTitleProperties\(groupRecord, \[\.\.\.binding\.workspaceModel\.getLatest\(\)\.groups, groupRecord\]\)/)
   assert.match(groupSource, /runtime\.transfer-pending-tearout-group/)
   assert.match(groupSource, /snapshot: transferred\.snapshot/)
   assert.doesNotMatch(groupSource, /tabManager\.open\(/)
@@ -324,7 +323,7 @@ test('group tear-out new-window adoption delegates prewarm replacement to the at
   assert.doesNotMatch(groupSource, /closePrewarmedTargetHandles/)
 })
 
-test('group tear-out source cleanup detaches live handles for native target adoption', () => {
+test('group tear-out retains live handles until a native transfer commits', () => {
   const serviceSource = readTearOutServiceSource()
   const detachSource = sliceBetween(
     serviceSource,
@@ -332,11 +331,11 @@ test('group tear-out source cleanup detaches live handles for native target adop
     '  private buildTabSnapshot(',
   )
 
-  assert.match(detachSource, /binding\.tabManager\.removeWithoutDestroy\(handle\)/)
-  assert.match(detachSource, /removeTabFromSlots\(nextSplits, tabId\)/)
+  assert.doesNotMatch(detachSource, /binding\.tabManager\.removeWithoutDestroy\(handle\)/)
+  assert.doesNotMatch(detachSource, /removeTabFromSlots\(nextSplits, tabId\)/)
   assert.doesNotMatch(detachSource, /tabManager\.close\(handle\)/)
   assert.doesNotMatch(detachSource, /window\.close\(\)/)
-  assert.match(detachSource, /const closeSourceWindow = binding\.tabManager\.list\(\)/)
+  assert.match(detachSource, /const closeSourceWindow = !targetSpaceId && binding\.tabManager\.list\(\)/)
   assert.match(detachSource, /this\.sourceClosePending = closeSourceWindow/)
   assert.match(detachSource, /closeSourceWindow,/)
   assert.match(detachSource, /sourceRevision: workspace\.nativeRevision/)

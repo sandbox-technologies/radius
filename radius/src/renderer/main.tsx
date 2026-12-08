@@ -128,6 +128,25 @@ async function bootstrapRenderer(): Promise<void> {
   }, RENDERER_IMPORT_STALL_MS)
 
   try {
+    // This dependency graph must remain independent of every UI adapter and
+    // optional product service. A stalled React import cannot own its lifetime.
+    const { startWindowSession, isMainOwnedWindow } = await importStartupModule(
+      '@renderer/browser-runtime/window-session',
+      () => import('@renderer/browser-runtime/window-session'),
+    )
+    const windowSession = await startWindowSession()
+    startupDebug('renderer:window-session-started')
+
+    const { startRadiusWindowBootstrap } = await importStartupModule(
+      '@renderer/browser-runtime/radius-window-bootstrap',
+      () => import('@renderer/browser-runtime/radius-window-bootstrap'),
+    )
+    startRadiusWindowBootstrap(windowSession, {
+      mainOwned: isMainOwnedWindow(),
+      nativeShellPreference: import.meta.env.VITE_RADIUS_NATIVE_SHELL,
+      nativeSplitControlPreference: import.meta.env.VITE_RADIUS_NATIVE_SPLIT_CONTROL,
+    })
+
     startupDebug('renderer:imports:start')
     const [
       React,
@@ -260,13 +279,17 @@ async function bootstrapRenderer(): Promise<void> {
     })
     const root = createRoot(appElement)
     startupDebug('renderer:root-render-start')
-    root.render(
-      React.createElement(
+    const application = React.createElement(
         SentryErrorBoundary,
         { boundaryName: 'host-renderer' },
         React.createElement(RendererRoot),
-      ),
-    )
+      )
+    root.render(application)
+    if (window.browserShell.isTestBridgeEnabled) {
+      Object.defineProperty(window, '__radiusTestUiAdapter', {
+        configurable: true, value: (mounted: boolean) => root.render(mounted ? application : null),
+      })
+    }
     startupDebug('renderer:root-render-scheduled')
     queueMicrotask(() => {
       startupDebug('renderer:microtask-after-root-render')

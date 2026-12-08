@@ -50,7 +50,11 @@ function readNativeBridgeSource(): string {
 }
 
 function readSource(relativePath: string): string {
-  return readFileSync(resolve(repoRoot, relativePath), 'utf8')
+  const source = readFileSync(resolve(repoRoot, relativePath), 'utf8')
+  // Compatibility modules re-export the actual framework-independent policy.
+  // Assert the adapter wiring and the implementation it exports together.
+  const exports = new Set([...source.matchAll(/^export .* from '(@shared\/[^']+)'/gm)].map(match => match[1]))
+  return source + [...exports].map(specifier => readSource('src/shared/' + specifier.slice(8).replace(/\.ts$/, '') + '.ts')).join('\n')
 }
 
 function readNativeOverlaySource(): string {
@@ -192,7 +196,9 @@ test('address bar routes focus to native omnibar instead of React editing', () =
   assert.match(source, /nativeOmniboxWindowController\.update\(nativeOmniboxSurfaceOwner/)
   assert.match(source, /nativeOmniboxWindowController\.activateSurface\(nativeOmniboxSurfaceOwner\)/)
   assert.match(windowController, /selectInitialText: true/)
-  assert.match(windowController, /return this\.interaction\.run\(\{/)
+  assert.match(windowController, /return await this\.interaction\.run\(\{/)
+  assert.match(windowController, /isMainOwnedWindow\(\)/)
+  assert.match(windowController, /getMainWindowClient\(\)\.execute/)
   assert.match(windowController, /getWindowRendererOmniboxSessionController\(\)/)
   assert.match(controller, /let windowRendererOmniboxSessionController:/)
   assert.doesNotMatch(source, /new RendererOmniboxSessionController/)
@@ -200,7 +206,7 @@ test('address bar routes focus to native omnibar instead of React editing', () =
   assert.doesNotMatch(source, /RendererOmniboxFocusedSessionActivationLease/)
   assert.match(interaction, /const unsubscribeInput = options\.subscribeInput/)
   assert.match(interaction, /const overlayResponse = options\.showOverlay\(showRequest\)/)
-  assert.match(interaction, /options\.finishPrompt\(promptId\)/)
+  assert.match(interaction, /options\.finishPrompt\(promptId, restorePageFocus\)/)
   assert.match(windowController, /onOmnibarOverlayInput/)
   assert.doesNotMatch(source, /initialSelectionStartForClientX/)
   assert.doesNotMatch(source, /initialPointerClientX/)
@@ -255,18 +261,20 @@ test('address bar sends up to eight WebContents omnibox suggestions to native ov
   assert.match(controller, /response\.action === 'chat'/)
 })
 
-test('address bar keeps the empty native omnibar state suggestion-free', () => {
+test('empty omnibar stops typed queries and uses only supplied defaults and native suggested sites', () => {
   const controller = readOmniboxSessionControllerSource()
   const presentation = readSource(
     'src/renderer/features/navigation/services/renderer-omnibox-presentation-service.ts',
   )
 
   assert.match(presentation, /isBlankUrl\(options\.url\) \|\| isNewtabUrl\(options\.url\) \|\| opensAsEmptyChatInput/)
-  assert.match(controller, /if \(!trimmed\) \{\s*this\.dependencies\.queryState\.storeSuggestions\(\[\]\)\s*return \[\]\s*\}/)
+  assert.match(controller, /if \(!trimmed\) \{\s*return this\.loadSuggestedSites\(active, input, inputVersion\)/)
   assert.match(
     controller,
-    /if \(!transition\.trimmedInput\) \{\s*this\.dependencies\.queryState\.storeSuggestions\(\[\]\)\s*void this\.updateOverlay\(active\.promptId, \[\], \{\s*selection: null,\s*defaultIndex: null,\s*\}\)\s*return\s*\}/,
+    /if \(!transition\.trimmedInput\) \{\s*this\.stopBrowserQueries\(active\.webContents\)\s*const defaults = \[\.\.\.\(active\.defaultActions \?\? \[\]\), \.\.\.\(active\.suggestedSites \?\? \[\]\)\]/,
   )
+  assert.match(controller, /this\.dependencies\.queryState\.storeSuggestions\(defaults\)/)
+  assert.match(controller, /this\.updateOverlay\(active\.promptId, defaults, \{\s*selection: null,\s*defaultIndex: null/)
   assert.match(presentation, /placeholder: opensAsEmptyInput \? '' : 'Search or enter URL'/)
 })
 
@@ -278,7 +286,7 @@ test('chat pages open the native omnibar with empty input instead of the chat ti
   assert.match(presentation, /import \{ isChatPageUrl \} from '@shared\/chat\/chat-url'/)
   assert.match(presentation, /const opensAsEmptyChatInput = isChatPageUrl\(options\.url\)/)
   assert.match(presentation, /const rawInitialValue = opensAsEmptyInput \? '' : options\.url/)
-  assert.match(presentation, /const friendlyInitialValue = opensAsEmptyChatInput \? '' : options\.addressBarDisplayValue/)
+  assert.match(presentation, /const friendlyInitialValue = opensAsEmptyChatInput \|\| hasDocumentUrl\s*\? '' : options\.addressBarDisplayValue/)
   assert.match(presentation, /const initialValue = friendlyInitialValue \|\| rawInitialValue/)
   assert.match(presentation, /const isShowingFriendlyUrlValue = Boolean\(/)
 })
@@ -587,10 +595,7 @@ test('omnibox services handle tabs and page keyword scopes outside the address b
 })
 
 test('local omnibar scope helpers build native tabs and page suggestions without chromium providers', () => {
-  const source = readFileSync(
-    resolve(repoRoot, 'src/renderer/features/navigation/lib/omnibar-suggestions.ts'),
-    'utf8',
-  )
+  const source = readSource('src/renderer/features/navigation/lib/omnibar-suggestions.ts')
   const service = readSource(
     'src/renderer/features/navigation/services/renderer-omnibox-local-scope-service.ts',
   )
@@ -605,18 +610,15 @@ test('local omnibar scope helpers build native tabs and page suggestions without
   assert.match(source, /allowedToBeDefaultMatch: false/)
   assert.match(source, /getCachedFaviconDataUri\(rawFavicon\)/)
   assert.doesNotMatch(source, /ensureFaviconDataUri/)
-  assert.match(source, /tabs\/runtime\/browser-tab-model/)
+  assert.match(source, /tab-observation/)
   assert.doesNotMatch(source, /tabs\/hooks\/use-contentview-runtime/)
-  assert.match(service, /class RendererOmniboxLocalScopeService/)
+  assert.match(service, /class OmniboxLocalScopeService/)
   assert.match(service, /resolveSubmission\(params:/)
 })
 
 test('find-in-page command events can open native page search with an initial query', () => {
   const source = readFindInPageServiceSource()
-  const eventSource = readFileSync(
-    resolve(repoRoot, 'src/renderer/features/shell/lib/find-in-page-result.ts'),
-    'utf8',
-  )
+  const eventSource = readSource('src/renderer/features/shell/lib/find-in-page-result.ts')
   const nativeSource = readNativeFindInPageSource()
 
   assert.match(eventSource, /export type FindCommandEventDetail/)
@@ -625,9 +627,9 @@ test('find-in-page command events can open native page search with an initial qu
   assert.match(eventSource, /firstNonNegativeFiniteNumber/)
   assert.match(eventSource, /getFoundInPageFinalUpdate/)
   assert.match(source, /CustomEvent<FindCommandEventDetail>/)
-  assert.match(source, /const requestedQuery = detail\?\.query\?\.trim\(\) \?\? ''/)
+  assert.match(source, /const requestedQuery = query\?\.trim\(\) \?\? ''/)
   assert.match(source, /this\.searchText = requestedQuery/)
-  assert.match(source, /this\.runFindInPage\(requestedQuery, \{ forward: true, findNext: false \}\)/)
+  assert.match(source, /this\.runFindInPage\(this\.searchText, \{ forward: true, findNext: false \}\)/)
   assert.match(source, /PENDING_FIND_SESSION_ID/)
   assert.match(source, /currentFindSessionId/)
   assert.match(source, /webContents\.find\.next\?\.\(query, \{ forward \}\)/)

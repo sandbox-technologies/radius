@@ -92,6 +92,8 @@ export interface NativeBrowserShellTabGroup {
   projectId?: string
   workspaceKind?: string
   emptyGroupOrderIndex?: number
+  /** Authoritative native leaf-tab insertion boundary, not a UI row index. */
+  nativeOrderIndex?: number
 }
 
 export interface NativeBrowserShellTabSection {
@@ -256,6 +258,8 @@ export interface NativeBrowserShellState {
   dark: boolean
   /** Private chat uses its own bubble surface instead of the profile tint. */
   privateWindow?: boolean
+  /** Main-owned window style: compact popup chrome has no sidebar. */
+  pagePopup?: boolean
   /** Sent-message foreground for native overlays, including private windows. */
   chatTextColor?: string
   sidebarCollapsed: boolean

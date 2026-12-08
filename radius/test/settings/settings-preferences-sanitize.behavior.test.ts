@@ -46,10 +46,10 @@ test('reasoning events are hidden by default, and the old OpenAI-only setting ca
     'the provider-agnostic setting wins once saved')
 })
 
-test('follow-up messages queue by default and steer only when chosen', () => {
-  assert.equal(sanitize(null).enterDuringTurn, 'queue')
-  assert.equal(sanitize({ enterDuringTurn: 'steer' }).enterDuringTurn, 'steer')
-  assert.equal(sanitize({ enterDuringTurn: 'interrupt' }).enterDuringTurn, 'queue')
+test('follow-up messages steer by default and queue only when chosen', () => {
+  assert.equal(sanitize(null).enterDuringTurn, 'steer')
+  assert.equal(sanitize({ enterDuringTurn: 'queue' }).enterDuringTurn, 'queue')
+  assert.equal(sanitize({ enterDuringTurn: 'interrupt' }).enterDuringTurn, 'steer')
 })
 
 test('active harness setup lanes keep only non-empty string choices', () => {

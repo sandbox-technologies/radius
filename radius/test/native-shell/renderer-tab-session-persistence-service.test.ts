@@ -40,6 +40,17 @@ function browserTab(tabId: number, url: string, active: boolean): BrowserTab {
   }
 }
 
+test('a main-owned window never attaches the legacy renderer persistence lifecycle', () => {
+  const forbidden = (): never => { throw new Error('Legacy persistence must remain detached') }
+  const service = new RendererTabSessionPersistenceService({
+    nativePersistenceOwned: () => true,
+    agentOwnership: {getVersion:forbidden,ownedTabIds:forbidden,subscribe:forbidden},
+    clearTimer: forbidden, completeFlush: forbidden, getCurrentWindowSnapshot: forbidden,
+    saveSnapshot: forbidden, scheduleTimer: forbidden, subscribeFlush: forbidden,
+  })
+  service.bind({}, {getSnapshot:forbidden,subscribe:forbidden}, {offTheRecord:false})
+})
+
 test('tab session persistence debounces authoritative revisions and excludes agent-owned tabs', async () => {
   const firstHandle = {
     id: 1,

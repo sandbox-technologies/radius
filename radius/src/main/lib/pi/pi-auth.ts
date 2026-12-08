@@ -3,7 +3,6 @@ import type {
   OAuthCredentials,
   OAuthPrompt,
 } from '@earendil-works/pi-ai/oauth'
-import { getOAuthProvider } from '@earendil-works/pi-ai/oauth'
 import { createHash, randomBytes } from 'node:crypto'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { chmod, mkdir, readFile } from 'node:fs/promises'
@@ -18,9 +17,7 @@ import {
   PI_OPENAI_CODEX_PROVIDER_ID,
   type PiInferenceProviderId,
 } from '../../../shared/pi/inference-providers.ts'
-import {
-  getPiCatalogModel,
-} from '../../../shared/pi/codex-models.ts'
+import { getPiCatalogModel } from './pi-model-catalog'
 import type {
   PiCodexModelOption,
   PiRuntimeModelOverridesByProvider,
@@ -2630,6 +2627,8 @@ export async function loginToPiOAuthProvider(
     return
   }
 
+  throwIfPiOAuthAborted(options.signal, getPiInferenceProviderDefinition(providerId).label)
+  const { getOAuthProvider } = await import('@earendil-works/pi-ai/oauth')
   throwIfPiOAuthAborted(options.signal, getPiInferenceProviderDefinition(providerId).label)
   const provider = getOAuthProvider(providerId)
   const providerLabel = getPiInferenceProviderDefinition(providerId).label

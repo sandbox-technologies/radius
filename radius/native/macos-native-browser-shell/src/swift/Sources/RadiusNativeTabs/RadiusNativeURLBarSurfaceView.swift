@@ -21,6 +21,7 @@ final class RadiusNativeURLBarSurfaceView: RadiusNativeInteractiveView {
   private var hintWidth: CGFloat = 0
   private var shortcutsEnabled = false
   private let glass = RadiusNativeGlassEffectView(placement: .overlay, cornerRadius: 10)
+  private let popupSeparator = CALayer()
   private var showingActions = false
   private var bookmarkPopoverOpen = false
   private var permissionPopoverOpen = false
@@ -38,6 +39,8 @@ final class RadiusNativeURLBarSurfaceView: RadiusNativeInteractiveView {
       material.state = .followsWindowActiveState
     }
     addSubview(glass)
+    layer?.addSublayer(popupSeparator)
+    popupSeparator.isHidden = true
     focusHint.stringValue = "⌘L to focus"
     focusHint.font = .systemFont(ofSize: 11, weight: .regular)
     focusHint.lineHeight = 16
@@ -71,11 +74,17 @@ final class RadiusNativeURLBarSurfaceView: RadiusNativeInteractiveView {
       permissionPopoverOpen = false
     }
     binding.bind(target); self.theme = theme; self.flags = flags
+    // Popup chrome is a flat row, not the browser's rounded glass input.
+    layer?.backgroundColor = theme.pagePopup
+      ? RadiusNativeTabChromeAppearance.mix(theme.chrome, 0.7, .rgb255(223, 231, 243), 0.3).chromeCGColor : nil
+    popupSeparator.isHidden = !theme.pagePopup
+    popupSeparator.backgroundColor = RadiusNativeTabChromeAppearance.mix(theme.subtleBorder, 0.78,
+      .rgb255(154, 167, 187), 0.22).chromeCGColor
     glass.appearance = NSAppearance(named: theme.dark || theme.privateBrowsing ? .darkAqua : .aqua)
     self.shortcutsEnabled = shortcutsEnabled; self.activation = activation; self.actions = actions
     frame = superview?.convert(frameInRoot, from: root) ?? frameInRoot
     if activation.superview !== self { addSubview(activation, positioned: .below, relativeTo: focusHint) }
-    activation.frame = bounds
+    activation.frame = activationBounds
     activation.configureURLSurface(self, theme: theme, trailingTextReserve: textTrailingReserve)
     for entry in actions {
       if entry.view.superview !== self { addSubview(entry.view, positioned: .above, relativeTo: activation) }
@@ -118,9 +127,13 @@ final class RadiusNativeURLBarSurfaceView: RadiusNativeInteractiveView {
   override func layout() {
     super.layout()
     glass.frame = bounds
-    activation?.frame = bounds
+    activation?.frame = activationBounds
+    popupSeparator.frame = CGRect(x: 0, y: max(0, bounds.height - 1), width: bounds.width, height: min(1, bounds.height))
     focusHint.frame = CGRect(x: max(0, bounds.width-12-hintWidth), y: (bounds.height-16)/2,
       width: max(0, min(hintWidth, bounds.width-12)), height: 16)
+  }
+  private var activationBounds: CGRect {
+    CGRect(x: 0, y: 0, width: bounds.width, height: max(0, bounds.height - (theme.pagePopup ? 1 : 0)))
   }
   override func accessibilityChildren() -> [Any]? {
     (activation.map { [$0 as Any] } ?? []) + actions.filter { !$0.view.isHidden }.map { $0.view as Any }

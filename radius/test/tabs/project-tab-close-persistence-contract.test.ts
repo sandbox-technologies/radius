@@ -5,7 +5,7 @@ import test from 'node:test'
 
 const source = (path: string) => readFileSync(resolve(import.meta.dirname, '../..', path), 'utf8')
 const engineRoot = process.env.INSPECTOR_ELECTRON_SRC_ROOT
-const engine = (path: string) => readFileSync(resolve(engineRoot!, path), 'utf8')
+const engine = (path: string) => readFileSync(resolve(engineRoot!, 'electron', path), 'utf8')
 function body(text: string, start: string, end: string): string {
   const from = text.indexOf(start)
   const to = text.indexOf(end, from)

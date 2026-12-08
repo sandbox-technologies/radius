@@ -84,6 +84,9 @@ export class BrowserShellTerminalService {
   write(request: BrowserShellTerminalWriteRequest): BrowserShellTerminalActionResponse {
     try {
       const session = this.requireSession(request.terminalId)
+      if (request.ownerId && !this.viewOwners.has(request.terminalId, request.ownerId)) {
+        throw new Error('An active terminal view lease is required.')
+      }
       if (request.response && !this.viewOwners.canRespond(request.terminalId, request.ownerId)) {
         return { success: true, snapshot: session.getSnapshot() }
       }
@@ -102,12 +105,24 @@ export class BrowserShellTerminalService {
       const session = this.requireSession(request.terminalId)
       if (request.ownerId) {
         if (!this.viewOwners.has(request.terminalId, request.ownerId)) throw new Error('An active terminal view lease is required.')
+        const snapshot = session.getSnapshot()
+        // Passive panes still report their fitted size. Keep that intent for
+        // control handoff without letting them resize the shared PTY now.
+        this.viewOwners.rememberSize(request.terminalId, request.ownerId, {
+          cols: request.cols ?? snapshot.cols,
+          rows: request.rows ?? snapshot.rows,
+        })
         if (request.claimControl) this.viewOwners.control(request.terminalId, request.ownerId)
         if (!this.viewOwners.canRespond(request.terminalId, request.ownerId)) {
           return { success: true, snapshot: session.getSnapshot() }
         }
       }
-      return { success: true, snapshot: session.resize(request) }
+      // Coalescing is an asynchronous boundary: a closing/replaced controller
+      // must not resize a PTY kept alive by a different view's lease.
+      const isCurrentOwner = request.ownerId
+        ? () => this.viewOwners.canRespond(request.terminalId, request.ownerId)
+        : undefined
+      return { success: true, snapshot: session.resize(request, isCurrentOwner) }
     } catch (error) {
       return {
         success: false,
@@ -165,7 +180,10 @@ export class BrowserShellTerminalService {
         paused?.delete(ownerId)
         if (!paused?.size) {this.pausedViews.delete(terminalId);session.setOutputPaused(false)}
       } else this.pausedViews.delete(terminalId)
+      const wasController = this.viewOwners.canRespond(terminalId, ownerId)
       if (ownerId && !this.viewOwners.release(terminalId, ownerId)) {
+        const next = wasController ? this.viewOwners.controllingSize(terminalId) : undefined
+        if (next) return this.resize({ terminalId, ...next })
         return { success: true, snapshot: session.getSnapshot() }
       }
       this.viewOwners.clear(terminalId)

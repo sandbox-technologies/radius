@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { startWindowSession } from '../../src/renderer/browser-runtime/window-session'
+import type { BrowserWindowCommand } from '@inspector/browser-runtime'
 
 import type { ProjectRecord } from '../../src/renderer/features/chat/context/chat-conversations-state.ts'
 import { projectIdForRootPath } from '../../src/renderer/features/chat/lib/chat-project-domain.ts'
@@ -250,4 +252,46 @@ test('renderer project command service preserves an active streaming chat when o
 
   assert.equal(command.status, 'completed')
   assert.equal(result.calls.includes('activate:7'), false)
+})
+
+test('managed rename needs no React project state and preserves main rejection and durable partial results', async () => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  const commands: BrowserWindowCommand[] = []
+  let unload = () => {}, receipt: unknown = { groupId: 'owned' }, rejected = false
+  const f = harness()
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: {
+    webContents: {}, addEventListener(event: string, callback: () => void) { if (event === 'unload') unload = callback }, removeEventListener() {},
+    browserShell: { windowSession: {
+      connect: async () => ({ revision: 1, model: { revision: 9, layoutRevision: 3, activeTabId: 42, ids: [42],
+        states: [{ id: 42 }], groups: [], layout: { slots: [], activeSlotId: null, focusedCellId: null } } }),
+      subscribe: () => () => {}, disconnect: async () => {},
+      command: async (_token: string, command: BrowserWindowCommand) => {
+        commands.push(command)
+        if (rejected) throw Error('native group conflict')
+        return receipt
+      },
+    } },
+  } })
+  try {
+    await startWindowSession()
+    assert.deepEqual(await f.service.renameTabGroup('owned', 'Renamed'), { status: 'completed', value: undefined })
+    assert.deepEqual(commands, [{ type: 'capability', capability: 'tab-groups', command: 'rename',
+      argument: { groupId: 'owned', name: 'Renamed', expectedRevision: 9 } }])
+    receipt = { groupId: 'owned', worktreeRenamed: true, nativeCommitted: false, warning: 'Durable name saved; native group disappeared.' }
+    assert.deepEqual(await f.service.renameTabGroup('owned', 'Renamed'), { status: 'completed', value: undefined,
+      warning: 'Durable name saved; native group disappeared.' })
+    rejected = true
+    assert.deepEqual(await f.service.renameTabGroup('owned', 'Renamed'), { status: 'rejected', message: 'native group conflict' })
+    rejected = false
+    for (const invalid of [null, {}, { groupId: 7 }, { groupId: 'owned', worktreeRenamed: true },
+      { groupId: 'owned', nativeCommitted: false }, { groupId: 'owned', worktreeRenamed: true, nativeCommitted: false }]) {
+      receipt = invalid
+      assert.deepEqual(await f.service.renameTabGroup('owned', 'Renamed'), { status: 'rejected', message: 'Invalid main group rename receipt' })
+    }
+    assert.deepEqual(f.calls, [], 'main results never fall through to renderer metadata/workspace writes')
+  } finally {
+    unload()
+    if (previous) Object.defineProperty(globalThis, 'window', previous)
+    else Reflect.deleteProperty(globalThis, 'window')
+  }
 })

@@ -8,7 +8,7 @@ const CHAT_SESSION_SOURCE = readFileSync(
   'utf8',
 )
 const CHAT_HISTORY_SOURCE = readFileSync(
-  join(process.cwd(), 'src/main/lib/chat/chat-history.ts'),
+  join(process.cwd(), 'src/main/lib/chat/chat-history-ipc.ts'),
   'utf8',
 )
 const CHAT_HISTORY_STORE_SOURCE = readFileSync(
@@ -22,13 +22,13 @@ test('browser-shell chat session keeps persistence context stable across renders
   assert.doesNotMatch(CHAT_SESSION_SOURCE, /persistenceContext:\s*\{\s*persistenceRootPath:/)
 })
 
-test('chat history IPC delegates persistence to the SQLite store', () => {
-  assert.match(CHAT_HISTORY_SOURCE, /const chatDatabase = store \? null : openAgentChatDatabase\(\)/)
-  assert.match(CHAT_HISTORY_SOURCE, /new SqliteChatConversationIndexStore\(chatDatabase\)/)
-  assert.match(CHAT_HISTORY_SOURCE, /new SqliteChatHistoryStore\(chatDatabase \?\? undefined,\s*conversationIndex\)/)
-  assert.match(CHAT_HISTORY_SOURCE, /return await historyStore\.load\(request\)/)
-  assert.match(CHAT_HISTORY_SOURCE, /await historyStore\.save\(request\)/)
-  assert.match(CHAT_HISTORY_SOURCE, /export \{ SqliteChatHistoryStore \}/)
+test('chat history IPC delegates to asynchronous storage without opening SQLite on main', () => {
+  assert.match(CHAT_HISTORY_SOURCE, /storage\.loadHistory\(request\)/)
+  assert.match(CHAT_HISTORY_SOURCE, /await storage\.saveHistory\(request\)/)
+  assert.doesNotMatch(CHAT_HISTORY_SOURCE, /openAgentChatDatabase|new SqliteChat/)
+  const worker = readFileSync(join(process.cwd(), 'src/main/lib/chat/chat-storage-service.ts'), 'utf8')
+  assert.match(worker, /new SqliteChatConversationIndexStore\(db\)/)
+  assert.match(worker, /new SqliteChatHistoryStore\(db, index\)/)
 })
 
 test('chat history saves through a serialized SQLite transaction', () => {

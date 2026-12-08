@@ -771,6 +771,8 @@ export function sanitizeNativeBrowserShellState(value: unknown): NativeBrowserSh
             Number.isFinite(group.emptyGroupOrderIndex)
             ? { emptyGroupOrderIndex: Math.max(0, Math.floor(group.emptyGroupOrderIndex)) }
             : {}),
+          ...(typeof group?.nativeOrderIndex === 'number' && Number.isSafeInteger(group.nativeOrderIndex) && group.nativeOrderIndex >= 0
+            ? { nativeOrderIndex: group.nativeOrderIndex } : {}),
         }]
       })
     : []
@@ -884,6 +886,7 @@ export function sanitizeNativeBrowserShellState(value: unknown): NativeBrowserSh
     accentColor: String(input.accentColor ?? '#7c5cff').slice(0, 16),
     dark: Boolean(input.dark),
     privateWindow: input.privateWindow === true,
+    pagePopup: input.pagePopup === true,
     chatTextColor: typeof input.chatTextColor === 'string' && /^#[0-9a-f]{6}$/i.test(input.chatTextColor)
       ? input.chatTextColor : undefined,
     sidebarCollapsed: Boolean(input.sidebarCollapsed),

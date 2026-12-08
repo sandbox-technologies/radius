@@ -55,6 +55,7 @@ function harness() {
     return window
   }
   const context = {
+    browserWindowRuntimes: new Map<number, { executeWhenReady(command: unknown): Promise<unknown> }>(),
     externalLinkWindowHistory,
     externalLinkDeliveryQueue: new ExternalLinkDeliveryQueue(),
     speculativeSpaceWindows: new Set<number>(),
@@ -122,6 +123,18 @@ test('external links reuse the last-focused window when two windows share a Spac
   await h.route().openUrlInProfile('work', 'https://example.test/last-window')
   assert.equal(first.sent.length, 0)
   assert.equal(second.sent.length, 1)
+  assert.equal(h.created(), 0)
+})
+
+test('external links to a managed window execute on main without renderer readiness or delivery', async () => {
+  const h = harness(), commands: unknown[] = []
+  const window = h.register(new TestWindow(1, 'research'))
+  window.visible = true
+  h.focus(window)
+  h.context.browserWindowRuntimes.set(window.id, { executeWhenReady: async command => { commands.push(command) } })
+  await h.route().openUrlInProfile('work', 'https://example.test/native')
+  assert.deepEqual(JSON.parse(JSON.stringify(commands)), [{ type: 'open', url: 'https://example.test/native', active: true }])
+  assert.deepEqual(window.sent, [])
   assert.equal(h.created(), 0)
 })
 

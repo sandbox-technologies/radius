@@ -46,6 +46,7 @@ test('creating a chat split hands real native keyboard input to its Tiptap compo
       export * from './src/renderer/features/tabs/lib/terminal-contentview-focus';
       export * from './src/renderer/features/tabs/lib/terminal-activation-focus';
       export * from './src/renderer/features/tabs/lib/active-guest-focus';
+      export { isMainOwnedWindow } from './src/renderer/browser-runtime/window-session';
       export * from './src/renderer/features/tabs/lib/tab-slots';
       export * from './src/renderer/features/navigation/lib/browser-focus-intent';
       export * from './src/renderer/features/navigation/services/renderer-omnibox-default-actions';

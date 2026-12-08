@@ -80,6 +80,9 @@ public struct RadiusNativeSidebarPresentationState: Equatable, Sendable {
       stackSplitTabFavicons: state.stackSplitTabFavicons,
       accentColor: state.accentColor,
       dark: state.dark,
+      privateWindow: state.privateWindow,
+      pagePopup: state.pagePopup,
+      chatTextColor: state.chatTextColor,
       sidebarCollapsed: sidebarCollapsed,
       activeTabId: state.activeTabId,
       sidebarWidth: sidebarWidth,
@@ -136,7 +139,23 @@ struct RadiusNativeSidebarLayoutReservationRelay {
 /// The first native load imports the values carried by the legacy renderer
 /// snapshot, after which Swift is authoritative.
 final class RadiusNativeSidebarPreferenceStore {
-  static let standard = RadiusNativeSidebarPreferenceStore(defaults: .standard)
+  static let standard = configured(environment: ProcessInfo.processInfo.environment)
+
+  /// Isolated app launches need an explicit preference namespace: changing
+  /// Electron's userData/HOME does not scope Foundation's standard defaults.
+  /// Production keeps its existing domain unless its host opts into a suite.
+  static func configured(
+    environment: [String: String],
+    fallback: UserDefaults = .standard
+  ) -> RadiusNativeSidebarPreferenceStore {
+    guard let suite = environment["RADIUS_NATIVE_SIDEBAR_PREFERENCE_SUITE"], !suite.isEmpty else {
+      return RadiusNativeSidebarPreferenceStore(defaults: fallback)
+    }
+    guard let defaults = UserDefaults(suiteName: suite) else {
+      preconditionFailure("Cannot open the configured native sidebar preference suite")
+    }
+    return RadiusNativeSidebarPreferenceStore(defaults: defaults)
+  }
 
   private let defaults: UserDefaults
   private let keyPrefix: String

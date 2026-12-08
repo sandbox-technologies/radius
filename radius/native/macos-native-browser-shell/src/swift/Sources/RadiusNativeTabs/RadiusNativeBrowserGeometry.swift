@@ -507,6 +507,7 @@ public enum RadiusNativeBrowserGeometryEngine {
     contentFullscreenWebContentsId: Int? = nil,
     nativeSplitControlEnabled: Bool = false,
     sidebarNavigation: Bool = false,
+    pagePopup: Bool = false,
     input: RadiusNativeSinglePaneLayout
   ) -> RadiusNativeBrowserGeometryLayout {
     let bounds = CGRect(
@@ -519,13 +520,13 @@ public enum RadiusNativeBrowserGeometryEngine {
       max(sidebarMinimumWidth, sidebarWidth),
       sidebarMaximumWidth
     )
-    let occupiedSidebarWidth = contentFullscreen || sidebarCollapsed ? 0 : clampedSidebarWidth
+    let occupiedSidebarWidth = contentFullscreen || sidebarCollapsed || pagePopup ? 0 : clampedSidebarWidth
     let sidebarFrame = occupiedSidebarWidth > 0
       ? CGRect(x: 0, y: 0, width: occupiedSidebarWidth, height: bounds.height)
       : nil
     let browserContentBounds = CGRect(x: occupiedSidebarWidth, y: 0,
       width: max(0, bounds.width - occupiedSidebarWidth), height: bounds.height)
-    let browserCardFrame = contentFullscreen
+    let browserCardFrame = contentFullscreen || pagePopup
       ? bounds
       : CGRect(
         x: browserContentBounds.minX + outerInset,
@@ -605,7 +606,7 @@ public enum RadiusNativeBrowserGeometryEngine {
       )
     }
 
-    if sidebarNavigation {
+    if sidebarNavigation && !pagePopup {
       let chrome = RadiusNativeSidebarBrowserGeometry.toolbar(sidebarWidth: clampedSidebarWidth)
       return RadiusNativeBrowserGeometryLayout(
         enabled: true, targetWebContentsId: targetWebContentsId,
@@ -619,16 +620,39 @@ public enum RadiusNativeBrowserGeometryEngine {
         bookmarksFrame: nil, viewportRect: browserCardFrame)
     }
 
+    // Match the explicit React page-popup variant: a flat 33pt origin row,
+    // one separator, and no regular browser navigation/action reservations.
+    if pagePopup {
+      let row = CGRect(x: 0, y: 0, width: bounds.width, height: min(33, bounds.height))
+      let chromeHeight = min(34, bounds.height)
+      return RadiusNativeBrowserGeometryLayout(
+        enabled: true, targetWebContentsId: targetWebContentsId,
+        windowContentBounds: bounds, mainRendererFrame: bounds, sidebarFrame: nil,
+        browserCardFrame: bounds,
+        toolbarFrame: CGRect(x: 0, y: 0, width: bounds.width, height: chromeHeight),
+        addressBarFrame: row,
+        omniboxSurfaceFrame: CGRect(x: 0, y: 0, width: bounds.width, height: chromeHeight),
+        omniboxActivationFrame: row,
+        splitControlFrame: nil, pwaControlFrame: nil, bookmarkControlFrame: nil,
+        siteControlFrame: CGRect(x: 7, y: max(0, (row.height - 24) / 2),
+          width: min(24, max(0, bounds.width - 7)), height: min(24, row.height)),
+        extensionToolbarFrame: nil, terminalControlFrame: nil, diffControlFrame: nil,
+        bookmarksFrame: nil,
+        viewportRect: CGRect(x: 0, y: chromeHeight, width: bounds.width,
+          height: max(0, bounds.height - chromeHeight)))
+    }
+
     let toolbarContentHeight = (toolbarVerticalInset * 2) + addressBarHeight
+    let bookmarksVisible = input.bookmarksVisible && !pagePopup
     let chromeStackHeight =
-      input.bookmarksVisible
+      bookmarksVisible
       ? toolbarContentHeight + bookmarksHeight
       : toolbarContentHeight + toolbarBorderHeight
     let toolbarFrame = CGRect(
       x: browserCardFrame.minX,
       y: browserCardFrame.minY,
       width: browserCardFrame.width,
-      height: input.bookmarksVisible ? toolbarContentHeight : chromeStackHeight
+      height: bookmarksVisible ? toolbarContentHeight : chromeStackHeight
     )
     let addressBarFrame = CGRect(
       x: browserCardFrame.minX + outerInset,
@@ -637,7 +661,7 @@ public enum RadiusNativeBrowserGeometryEngine {
       height: addressBarHeight
     )
     let bookmarksFrame =
-      input.bookmarksVisible
+      bookmarksVisible
       ? CGRect(
         x: browserCardFrame.minX,
         y: browserCardFrame.minY + toolbarContentHeight,
@@ -647,7 +671,8 @@ public enum RadiusNativeBrowserGeometryEngine {
       : nil
     let nativeToolbarGeometry = RadiusNativeToolbarGeometryEngine.layout(
       addressBarFrame: addressBarFrame,
-      presentation: input
+      presentation: input,
+      includesSidebarToggle: !pagePopup
     )
     let viewportRect = CGRect(
       x: browserCardFrame.minX,
@@ -666,7 +691,7 @@ public enum RadiusNativeBrowserGeometryEngine {
       addressBarFrame: addressBarFrame,
       omniboxSurfaceFrame: nativeToolbarGeometry.omniboxSurfaceFrame,
       omniboxActivationFrame: nativeToolbarGeometry.omniboxActivationFrame,
-      splitControlFrame: nativeSplitControlEnabled
+      splitControlFrame: nativeSplitControlEnabled && !pagePopup
         ? nativeToolbarGeometry.splitControlFrame
         : nil,
       pwaControlFrame: nativeToolbarGeometry.pwaControlFrame,

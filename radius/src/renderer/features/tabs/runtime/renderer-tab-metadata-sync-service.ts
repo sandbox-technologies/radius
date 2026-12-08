@@ -1,4 +1,7 @@
 import type { NativeBrowserShellTabsSource } from '@renderer/features/native-shell/native-browser-shell-tabs-source'
+import { isMainOwnedWindow } from '@renderer/browser-runtime/window-session'
+import { synchronizeMainWindowTabContext } from '@renderer/browser-runtime/tab-context-adapter'
+import { jsonValueSignature } from '@shared/state/json-value-signature'
 import { recordChatDeliveryDiagnostic } from '@shared/observability/chat-delivery-diagnostics'
 import {
   browserShellMetadataHasPersistentTabIdentity,
@@ -13,11 +16,18 @@ import {
   type BrowserShellTabExtrasSyncSnapshot,
 } from '@renderer/features/tabs/state/tab-extras-store'
 import type { WebContentsHandle, WebContentsObservedState } from './tab-manager'
+import type { BrowserTab } from './browser-tab-model'
+import { chatRestoreMetadataFromNativeMetadata, tabMetadataWithChatRestore, type PersistedTabChatRestoreMetadata } from '@shared/tabs/chat-restore-metadata'
 
 type TabMetadataSyncSource = Pick<NativeBrowserShellTabsSource, 'getSnapshot' | 'subscribe'>
 
 type TabMetadataSyncManager = {
   updateObservedState: (webContents: WebContentsHandle, state: WebContentsObservedState) => void
+}
+
+export interface RendererTabMetadataSyncBinding {
+  /** undefined means not ready; null explicitly removes a previous binding. */
+  getTabChatRestoreMetadata?: (tab: BrowserTab) => PersistedTabChatRestoreMetadata | null | undefined
 }
 
 type MetadataCapableWebContents = WebContentsHandle & {
@@ -27,7 +37,7 @@ type MetadataCapableWebContents = WebContentsHandle & {
 }
 
 interface MetadataCommitState {
-  handle: MetadataCapableWebContents
+  handle: MetadataCapableWebContents | null
   signature: string
   extras: BrowserShellTabExtras | undefined
   pending: boolean
@@ -36,6 +46,8 @@ interface MetadataCommitState {
 }
 
 export interface RendererTabMetadataSyncDependencies {
+  mainOwned(): boolean
+  commitManaged(tabId: number, base: unknown, desired: unknown): Promise<boolean>
   extras: {
     getSnapshot: () => BrowserShellTabExtrasState
     replacePersistedExtras: (tabId: number, extras: BrowserShellTabExtras) => BrowserShellTabExtras
@@ -50,6 +62,8 @@ export interface RendererTabMetadataSyncDependencies {
 }
 
 const DEFAULT_DEPENDENCIES: RendererTabMetadataSyncDependencies = {
+  mainOwned: isMainOwnedWindow,
+  commitManaged: synchronizeMainWindowTabContext,
   extras: browserShellTabExtrasStore,
   isClosing: () => false,
   timers: {
@@ -57,6 +71,11 @@ const DEFAULT_DEPENDENCIES: RendererTabMetadataSyncDependencies = {
     setTimeout: (callback, delayMs) => globalThis.setTimeout(callback, delayMs),
   },
   warn: (message, error) => console.warn(message, error),
+}
+
+function metadataSignature(metadata: unknown, managed: boolean): string {
+  return jsonValueSignature(managed ? { extras: browserShellTabExtrasFromMetadata(metadata) ?? {},
+    chat: chatRestoreMetadataFromNativeMetadata(metadata) ?? null } : metadata ?? {})
 }
 
 /**
@@ -71,6 +90,7 @@ export class RendererTabMetadataSyncService {
   private owner: object | null = null
   private source: TabMetadataSyncSource | null = null
   private manager: TabMetadataSyncManager | null = null
+  private binding: RendererTabMetadataSyncBinding = {}
   private unsubscribeSource: (() => void) | null = null
   private unsubscribeExtras: (() => void) | null = null
   private readonly snapshots = new Map<number, BrowserShellTabExtrasSyncSnapshot>()
@@ -93,7 +113,8 @@ export class RendererTabMetadataSyncService {
     }
   }
 
-  bind(owner: object, source: TabMetadataSyncSource, manager: TabMetadataSyncManager): void {
+  bind(owner: object, source: TabMetadataSyncSource, manager: TabMetadataSyncManager,
+    binding: RendererTabMetadataSyncBinding = {}): void {
     if (this.owner !== owner || this.source !== source || this.manager !== manager) {
       this.stop()
       this.owner = owner
@@ -102,6 +123,7 @@ export class RendererTabMetadataSyncService {
       this.unsubscribeSource = source.subscribe(this.reconcile)
       this.unsubscribeExtras = this.dependencies.extras.subscribe(this.reconcile)
     }
+    this.binding = binding
     this.reconcile()
   }
 
@@ -144,19 +166,25 @@ export class RendererTabMetadataSyncService {
     for (const tab of sourceSnapshot.tabs) {
       if (this.dependencies.isClosing(tab.tabId)) continue
       liveTabIds.add(tab.tabId)
-      const handle = sourceSnapshot.getWebContentsById(tab.tabId) as MetadataCapableWebContents | null
-      if (!handle || handle.isDestroyed || typeof handle.setMetadata !== 'function') continue
+      const managed = this.dependencies.mainOwned()
+      const handle = managed ? null : sourceSnapshot.getWebContentsById(tab.tabId) as MetadataCapableWebContents | null
+      if (!managed && (!handle || handle.isDestroyed || typeof handle.setMetadata !== 'function')) continue
 
       let currentMetadata = tab.metadata
-      try {
-        if (handle.metadata !== undefined) currentMetadata = handle.metadata
-      } catch {
-        // Preserve the accepted renderer projection if the holder races close.
+      // Managed publications arrive from the revisioned main session. The
+      // legacy holder cache can lag them and is not another source of truth.
+      if (handle) {
+        try {
+          if (handle.metadata !== undefined) currentMetadata = handle.metadata
+        } catch {
+          // Preserve the accepted renderer projection if the holder races close.
+        }
       }
       const currentSnapshot = {
         metadataExtras: browserShellTabExtrasFromMetadata(currentMetadata),
         storedExtras: extrasById[tab.tabId],
       }
+      const currentSerialized = metadataSignature(currentMetadata, managed)
       const pendingCommit = this.commits.get(tab.tabId)
       if (pendingCommit && pendingCommit.handle !== handle) {
         this.commits.delete(tab.tabId)
@@ -165,7 +193,7 @@ export class RendererTabMetadataSyncService {
       const isWriteEcho = pendingCommit?.handle === handle
         && pendingCommit.acceptingEchoes
         && browserShellTabExtrasEqual(pendingCommit.extras, currentSnapshot.metadataExtras)
-      if (isWriteEcho) pendingCommit.echoObserved = true
+      if (isWriteEcho && pendingCommit.signature === currentSerialized) pendingCommit.echoObserved = true
       const resolution = resolveBrowserShellTabExtrasSync(
         this.snapshots.get(tab.tabId),
         currentSnapshot,
@@ -196,14 +224,25 @@ export class RendererTabMetadataSyncService {
         )
       }
 
-      const nextMetadata = browserShellMetadataWithTabExtras(
+      const extrasMetadata = browserShellMetadataWithTabExtras(
         currentMetadata,
         resolution.effectiveExtras,
         tab.pinned,
         persistentGroupIdByTabId.get(tab.tabId),
       )
-      const nextSerialized = JSON.stringify(nextMetadata)
-      const currentSerialized = JSON.stringify(currentMetadata ?? {})
+      // One metadata writer joins product annotations before native commit.
+      // Session capture can then retain a chat-page binding without asking a
+      // renderer to assemble it during quit. Never derive this from sidechat.
+      let chat: PersistedTabChatRestoreMetadata | null | undefined
+      try {
+        chat = this.binding.getTabChatRestoreMetadata?.(tab)
+      } catch (error) {
+        // A temporarily unavailable application context cannot erase the last
+        // accepted binding or prevent unrelated native extras reconciliation.
+        this.dependencies.warn('[browser-shell] failed to resolve chat restore metadata', error)
+      }
+      const nextMetadata = chat === undefined ? extrasMetadata : tabMetadataWithChatRestore(extrasMetadata, chat) ?? {}
+      const nextSerialized = metadataSignature(nextMetadata, managed)
       if (nextSerialized !== currentSerialized) {
         this.commitMetadata(
           owner,
@@ -211,11 +250,12 @@ export class RendererTabMetadataSyncService {
           manager,
           tab.tabId,
           handle,
+          currentMetadata,
           nextMetadata,
           nextSerialized,
         )
       }
-      if (currentSerialized !== JSON.stringify(tab.metadata ?? {})) {
+      if (handle && currentSerialized !== jsonValueSignature(tab.metadata ?? {})) {
         // Project only observed native state. Desired metadata is not a native
         // snapshot and must not compete with the lifecycle transaction.
         manager.updateObservedState(handle, { metadata: currentMetadata })
@@ -235,7 +275,8 @@ export class RendererTabMetadataSyncService {
     source: TabMetadataSyncSource,
     manager: TabMetadataSyncManager,
     tabId: number,
-    handle: MetadataCapableWebContents,
+    handle: MetadataCapableWebContents | null,
+    base: unknown,
     metadata: unknown,
     signature: string,
   ): void {
@@ -251,13 +292,14 @@ export class RendererTabMetadataSyncService {
       acceptingEchoes: true,
     }
     this.commits.set(tabId, commitState)
-    const commit = typeof handle.setMetadataAsync === 'function'
+    const commit = !handle ? this.dependencies.commitManaged(tabId, base, metadata)
+      : typeof handle.setMetadataAsync === 'function'
       ? handle.setMetadataAsync(metadata)
       : Promise.resolve(handle.setMetadata?.(metadata) !== false)
     void commit.then((metadataWasSet) => {
       commitState.pending = false
       if (!metadataWasSet) {
-        if (this.owner === owner && !handle.isDestroyed && !this.dependencies.isClosing(tabId)) {
+        if (this.owner === owner && !handle?.isDestroyed && !this.dependencies.isClosing(tabId)) {
           recordChatDeliveryDiagnostic('metadata.failed', { browserTabId: tabId, reason: 'rejected' })
         }
         if (this.commits.get(tabId) === commitState) this.commits.delete(tabId)
@@ -275,6 +317,9 @@ export class RendererTabMetadataSyncService {
       // acknowledgement. Protect through completion, then allow a later native
       // operation to legitimately return to the same metadata value.
       commitState.acceptingEchoes = false
+      // The revisioned main subscription delivers observations. Managed tabs
+      // never poll or materialize a renderer holder to manufacture an echo.
+      if (!handle) return
       if (this.commits.get(tabId) !== commitState) return
       this.cancelResync(tabId)
       const timer = this.dependencies.timers.setTimeout(() => {
@@ -288,7 +333,7 @@ export class RendererTabMetadataSyncService {
         const liveHandle = source.getSnapshot().getWebContentsById(tabId) as MetadataCapableWebContents | null
         if (!liveHandle || liveHandle !== handle || liveHandle.isDestroyed) return
         try {
-          if (liveHandle.metadata !== undefined) {
+          if (!this.dependencies.mainOwned() && liveHandle.metadata !== undefined) {
             manager.updateObservedState(liveHandle, { metadata: liveHandle.metadata })
           }
         } catch {
@@ -299,7 +344,7 @@ export class RendererTabMetadataSyncService {
     }).catch((error: unknown) => {
       commitState.pending = false
       if (this.owner === owner && this.commits.get(tabId) === commitState) {
-        if (!handle.isDestroyed && !this.dependencies.isClosing(tabId)) {
+        if (!handle?.isDestroyed && !this.dependencies.isClosing(tabId)) {
           recordChatDeliveryDiagnostic('metadata.failed', { browserTabId: tabId, reason: 'exception' })
         }
         this.commits.delete(tabId)
@@ -325,6 +370,7 @@ export class RendererTabMetadataSyncService {
     this.owner = null
     this.source = null
     this.manager = null
+    this.binding = {}
     this.reconciling = false
     this.reconcilePending = false
   }

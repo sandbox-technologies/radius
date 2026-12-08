@@ -92,9 +92,12 @@ test('registered main handler opens the live native Shortcuts pane in reference 
     compilerOptions: { target: ts.ScriptTarget.ES2022 },
   }).outputText
   const calls: unknown[] = []
-  const run = new Function('openSettingsWindow', 'profileWindowManager', executable)(
-    (options: unknown) => calls.push(options), { getFocusedWindowProfileId: () => 'test-profile' },
+  const owner = { id: 7 }
+  const run = new Function('openSettingsWindow', 'profileWindowManager', 'focusedBrowserShellWindowForShortcut', executable)(
+    (options: unknown) => calls.push(options), { getWindowProfileId: (id: number) => {
+      assert.equal(id, 7); return 'test-profile'
+    } }, (options: { targetWindow: unknown }) => options.targetWindow,
   )
-  run()
+  run({ targetWindow: owner })
   assert.deepEqual(calls, [{ section: 'shortcuts', shortcutReference: true, profileId: 'test-profile' }])
 })

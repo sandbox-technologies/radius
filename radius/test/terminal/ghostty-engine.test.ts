@@ -83,6 +83,40 @@ test('one paint shares one viewport read while public rows remain independent co
   } finally { terminal.free() }
 })
 
+for (const cols of [13, 27]) test(`redrawing a ${cols}-column wrapped prompt preserves preceding output`, async () => {
+  const { ghostty } = await engine()
+  const terminal = ghostty.createTerminal(cols, 12)
+  const prompt = 'devuser@radius-workstation1 ~ % '
+  const text = () => Array.from({ length: terminal.rows }, (_, row) =>
+    terminal.getLine(row)!.map(cell => String.fromCodePoint(cell.codepoint || 32)).join('').trimEnd(),
+  ).join('\n')
+  try {
+    terminal.write('KEEP_OUTPUT\r\n\x1b]133;A\x07' + prompt)
+    terminal.resize(34, 12)
+    // zsh remembers the old visual rows before clearing/redrawing its prompt.
+    // Reflow must not collapse those cleared rows into command output.
+    const cursorUp = `\x1b[${Math.floor((prompt.length - 1) / cols)}A`
+    terminal.write('\r\r' + cursorUp + '\x1b[J\x1b]133;A\x07' + prompt)
+    assert(text().includes('KEEP_OUTPUT'), 'shell redraw must not erase command output')
+    assert(text().includes(prompt.trimEnd()))
+  } finally { terminal.free() }
+})
+
+test('resizing during command output does not clear a previous semantic prompt', async () => {
+  const { ghostty } = await engine()
+  const terminal = ghostty.createTerminal(27, 12)
+  try {
+    terminal.write('\x1b]133;A\x07shell % run\r\n\x1b]133;C\x07OUTPUT_A\r\nOUTPUT_B')
+    for (const cols of [13, 60, 27]) {
+      terminal.resize(cols, 12)
+      const text = Array.from({ length: terminal.rows }, (_, row) =>
+        terminal.getLine(row)!.map(cell => String.fromCodePoint(cell.codepoint || 32)).join(''),
+      ).join('').replace(/\s/g, '')
+      assert.equal(text, 'shell%runOUTPUT_AOUTPUT_B')
+    }
+  } finally { terminal.free() }
+})
+
 test('creating and freeing sibling terminals cannot corrupt a live terminal', async () => {
   const { ghostty } = await engine()
   const live = ghostty.createTerminal(80, 24)

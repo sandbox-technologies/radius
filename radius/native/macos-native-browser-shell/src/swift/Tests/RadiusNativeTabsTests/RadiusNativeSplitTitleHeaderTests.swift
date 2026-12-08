@@ -4,6 +4,34 @@ import XCTest
 
 @MainActor
 final class RadiusNativeSplitTitleHeaderTests: XCTestCase {
+  func testContextMenuUsesTheSameEnabledWindowOwnedActionWithoutChangingPrimaryButtons() throws {
+    let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 600, height: 60),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let header = RadiusNativeSplitTitleHeader(frame: .init(x: 0, y: 0, width: 600, height: 37))
+    window.contentView?.addSubview(header)
+    var menus = 0, primary: [RadiusNativeSplitTitleHeader.Action] = []
+    header.onOpenSplitMenu = { menus += 1 }
+    header.onAction = { primary.append($0) }
+    header.update(tab: .init(tabId: 1, title: "Pane"), cellId: "cell", dark: false,
+      splitEnabled: true, closeEnabled: true)
+    XCTAssertTrue(header.openSplitMenu())
+    header.sidewaysButton.performClick(nil)
+    header.downButton.performClick(nil)
+    XCTAssertEqual(menus, 1)
+    XCTAssertEqual(primary, [.sideways, .down])
+    header.isHidden = true
+    XCTAssertFalse(header.openSplitMenu())
+    header.isHidden = false
+    header.update(tab: .init(tabId: 1, title: "Pane"), cellId: "cell", dark: true,
+      splitEnabled: false, closeEnabled: true)
+    XCTAssertFalse(header.openSplitMenu())
+    header.removeFromSuperview()
+    XCTAssertFalse(header.openSplitMenu())
+    XCTAssertEqual(menus, 1)
+  }
+
   func testDragActionsStayRightAlignedAndInertThroughResizeAndParking() throws {
     let root = NSView(frame: .init(x: 0, y: 0, width: 1200, height: 800))
     let header = RadiusNativeSplitTitleHeader(frame: .init(x: 0, y: 0, width: 480, height: 37))

@@ -1,4 +1,10 @@
-import React, { createContext, useContext, useMemo } from 'react'
+import React, { useMemo } from 'react'
+import {
+  TabsContext, TabsBarContext, TabsFrameContext, TabsFrameActionContext, ActiveBrowserViewContext,
+  type TabsBarContextProps, type TabsBarContextStateProps, type TabsBarContextActionProps,
+  type TabsFrameContextProps, type TabsFrameActionContextProps,
+} from './tabs-context-state'
+import { isMainOwnedWindow } from '@renderer/browser-runtime/window-session'
 import { rendererTabPreviewStore } from '@renderer/features/native-shell/renderer-tab-preview-store'
 import {
   type BrowserState,
@@ -136,8 +142,8 @@ export interface TabsContextProps {
   ) => Promise<BrowserShellElectronWebContentsCloseTabsResult | null>
   closeOtherTabs: (tabId: number) => Promise<void>
   closeTabsToRight: (tabId: number) => Promise<void>
-  closeTabsOutsideGroup: (groupTabIds: readonly number[]) => Promise<void>
-  closeTabsToRightOfGroup: (groupTabIds: readonly number[]) => Promise<void>
+  closeTabsOutsideGroup: (groupId: string) => Promise<void>
+  closeTabsToRightOfGroup: (groupId: string) => Promise<void>
   restoreRecentlyClosedEntry: (target?: { id: string; type?: 'tab' | 'tabGroup' | 'window' }) => Promise<boolean>
   restoreLastRecentlyClosedEntry: () => Promise<boolean>
   hasRecentlyClosedEntry: () => Promise<boolean>
@@ -189,7 +195,7 @@ export interface TabsContextProps {
     pinnedGroupIndex?: number
     projectId?: string
     workspaceKind?: TabGroup['workspaceKind']
-  }) => string | null
+  }) => string | null | Promise<string | null>
   addTabToGroup: (
     tabId: number,
     groupId: string,
@@ -224,7 +230,7 @@ export interface TabsContextProps {
   deleteWorktreeFromProjectGroup: (
     group: TabGroup,
   ) => Promise<ProjectWorkspaceCommandResult>
-  setTabTitleOverride: (tabId: number, title: string | null | undefined) => boolean
+  setTabTitleOverride: (tabId: number, title: string | null | undefined) => boolean | Promise<boolean>
   renameTabGroup: (
     groupId: string,
     name: string,
@@ -236,9 +242,9 @@ export interface TabsContextProps {
   setTabPinned: (
     tabId: number,
     pinned: boolean,
-    options?: { index?: number | null; order?: readonly number[]; preserveOrder?: boolean },
-  ) => void
-  setTabMuted: (tabId: number, muted: boolean) => boolean
+    options?: import('@shared/tabs/tab-pin-command').TabPinOptions,
+  ) => void | Promise<boolean>
+  setTabMuted: (tabId: number, muted: boolean) => boolean | Promise<boolean>
   deleteTabGroup: (
     groupId: string,
     options?: {
@@ -321,155 +327,7 @@ export interface TabsContextProps {
   tabSwitcherHighlightedTabId: number | null
 }
 
-// This mixed provider/hook module invalidates its importer graph during Vite
-// updates. The root error boundary retries after the update completes so a
-// transient old-provider/new-consumer pairing cannot strand the dev preview.
-const TabsContext = createContext<TabsContextProps | undefined>(undefined)
-
-type TabsBarContextProps = Pick<
-  TabsContextProps,
-  | 'tabs'
-  | 'tabGroups'
-  | 'tabGroupSections'
-  | 'projectsById'
-  | 'editingTabGroupId'
-  | 'tabSlots'
-  | 'activeTabId'
-  | 'activeCellId'
-  | 'getWebContentsById'
-  | 'addTab'
-  | 'addTabToRight'
-  | 'addTabToGroupRight'
-  | 'attachProjectToBrowserTabAndGroup'
-  | 'beginTabGroupTearOutPreview'
-  | 'beginTabTearOutLift'
-  | 'beginTabTearOutPreview'
-  | 'cancelTabTearOutPreview'
-  | 'commitTabTearOut'
-  | 'reorderTab'
-  | 'reorderTabBlock'
-  | 'reorderTabEntryBlock'
-  | 'reorderTabGroup'
-  | 'moveTabToSidebarSlot'
-  | 'returnTabTearOutToDockedReplica'
-  | 'setActiveTab'
-  | 'setTabPinned'
-  | 'splitTabWithTab'
-  | 'splitTabWithNewTab'
-  | 'moveSplitTab'
-  | 'separateTabFromSplit'
-  | 'focusSplitCell'
-  | 'removeTab'
-  | 'closeTabs'
-  | 'commitTabGroupTearOut'
-  | 'closeOtherTabs'
-  | 'closeTabsOutsideGroup'
-  | 'closeTabsToRight'
-  | 'closeTabsToRightOfGroup'
-  | 'createGroupWithTab'
-  | 'addTabToGroup'
-  | 'duplicateTab'
-  | 'createWorktreeFromProjectGroup'
-  | 'createWorktreeFromProjectSection'
-  | 'deleteWorktreeFromProjectGroup'
-  | 'setTabTitleOverride'
-  | 'renameTabGroup'
-  | 'reload'
-  | 'restoreLastRecentlyClosedEntry'
-  | 'restoreRecentlyClosedEntry'
-  | 'hasRecentlyClosedEntry'
-  | 'toggleTabGroupCollapsed'
-  | 'setTabGroupPinned'
-  | 'setTabMuted'
-  | 'ungroupTab'
-  | 'ungroupTabGroup'
-  | 'stopTabMediaCapture'
-  | 'deleteTabGroup'
-  | 'setEditingTabGroupId'
-  | 'updateTabTearOutPreview'
-  | 'popoverPreviewTabId'
-  | 'setPopoverPreviewTabId'
-  | 'tabSwitcherHighlightedTabId'
->
-
-const TabsBarContext = createContext<TabsBarContextProps | undefined>(undefined)
-type TabsBarContextStateProps = Pick<
-  TabsBarContextProps,
-  | 'tabs'
-  | 'tabGroups'
-  | 'tabGroupSections'
-  | 'projectsById'
-  | 'editingTabGroupId'
-  | 'tabSlots'
-  | 'activeTabId'
-  | 'activeCellId'
-  | 'popoverPreviewTabId'
-  | 'tabSwitcherHighlightedTabId'
->
-type TabsBarContextActionProps = Omit<TabsBarContextProps, keyof TabsBarContextStateProps>
-
-type TabsFrameActionContextProps = Pick<
-  TabsContextProps,
-  | 'getWebContentsById'
-  | 'getContentViewElement'
-  | 'subscribeContentViewChange'
-  | 'bindContentView'
-  | 'setActiveTab'
-  | 'setPopoverPreviewTabId'
-  | 'focusSplitCell'
-  | 'closeSplitCell'
-  | 'splitTabWithTab'
-  | 'splitTabWithNewTab'
-  | 'splitTabWithUrl'
-  | 'moveSplitTab'
-  | 'separateTabFromSplit'
-  | 'setSplitSizes'
-  | 'openChatSplit'
-  | 'openChatLink'
-  | 'loadAddress'
-  | 'reload'
-  | 'goBack'
-  | 'goForward'
-  | 'toggleDevTools'
-  | 'copyCurrentUrl'
-  | 'clearSiteCookies'
-  | 'clearSiteCache'
-  | 'getAdsBlocked'
-  | 'setAdsBlocked'
-  | 'getAutoPipEnabled'
-  | 'setAutoPipEnabled'
-  | 'openAdvancedSettings'
->
-
-type TabsFrameContextProps = Pick<
-  TabsContextProps,
-  | 'browser'
-  | 'tabs'
-  | 'activeTabId'
-  | 'activeCellId'
-  | 'tabSlots'
-> & Pick<
-  TabsFrameActionContextProps,
-  | 'getWebContentsById'
-  | 'getContentViewElement'
-  | 'subscribeContentViewChange'
-  | 'bindContentView'
-  | 'setActiveTab'
-  | 'setPopoverPreviewTabId'
-  | 'focusSplitCell'
-  | 'closeSplitCell'
-  | 'splitTabWithTab'
-  | 'splitTabWithNewTab'
-  | 'splitTabWithUrl'
-  | 'moveSplitTab'
-  | 'separateTabFromSplit'
-  | 'setSplitSizes'
-  | 'openChatSplit'
->
-
-const TabsFrameActionContext = createContext<TabsFrameActionContextProps | undefined>(undefined)
-const TabsFrameContext = createContext<TabsFrameContextProps | undefined>(undefined)
-const ActiveBrowserViewContext = createContext<BrowserShellBrowserViewContext | null | undefined>(undefined)
+export { useTabs, useTabsBar, useTabsFrame, useTabsFrameActions, useActiveBrowserViewContext } from './tabs-context-state'
 
 function tabSlotNodesHaveSameTabsBarStructure(
   left: TabSlotNode,
@@ -640,6 +498,7 @@ export function TabsContextProvider({
   } = useWorktreeDialogs()
 
   const detachProjectFromBrowserTabAndGroup = React.useCallback((browserTabId: number) => {
+    if (isMainOwnedWindow()) return detachProjectFromBrowserTab(browserTabId)
     // Native/project group membership is already authoritative for this tab.
     // Do not gate ungrouping on the renderer extras projection: that cache can
     // lag the attachment store during rapid attach/add/remove sequences,
@@ -649,6 +508,7 @@ export function TabsContextProvider({
     ) ?? null
     detachProjectFromBrowserTab(browserTabId)
     if (projectGroup) runtime.ungroupTab(browserTabId)
+    return true
   }, [detachProjectFromBrowserTab, runtime])
 
   const addTab = React.useCallback(async (url?: string) => {
@@ -1482,36 +1342,4 @@ export function TabsContextProvider({
       </TabsFrameActionContext.Provider>
     </TabsContext.Provider>
   )
-}
-
-export function useTabs() {
-  const ctx = useContext(TabsContext)
-  if (!ctx) throw new Error('useTabs must be used within TabsContextProvider')
-  return ctx
-}
-
-export function useTabsBar() {
-  const ctx = useContext(TabsBarContext)
-  if (!ctx) throw new Error('useTabsBar must be used within TabsContextProvider')
-  return ctx
-}
-
-export function useTabsFrame() {
-  const ctx = useContext(TabsFrameContext)
-  if (!ctx) throw new Error('useTabsFrame must be used within TabsContextProvider')
-  return ctx
-}
-
-export function useTabsFrameActions() {
-  const ctx = useContext(TabsFrameActionContext)
-  if (!ctx) throw new Error('useTabsFrameActions must be used within TabsContextProvider')
-  return ctx
-}
-
-export function useActiveBrowserViewContext() {
-  const ctx = useContext(ActiveBrowserViewContext)
-  if (ctx === undefined) {
-    throw new Error('useActiveBrowserViewContext must be used within TabsContextProvider')
-  }
-  return ctx
 }
