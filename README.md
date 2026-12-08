@@ -27,11 +27,11 @@
 
 Introducing Radius: the super-app for work
 
-> One app to do anything, across everything\
-> Organize projects/repos in Arc-style spaces\
-> Run Claude Code, Codex, Antigravity, and Cursor agents in parallel\
-> Chromium built-in browser\
-> Fully open-source
+- One app to do anything, across everything
+- Organize projects/repos in Arc-style spaces
+- Run Claude Code, Codex, Antigravity, and Cursor agents in parallel
+- Chromium built-in browser
+- Fully open-source
 
 ## Installation
 
