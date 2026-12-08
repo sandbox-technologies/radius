@@ -18,7 +18,7 @@
 <p align="center">
   <a href="https://discord.gg/tJ5JAryCWK"><img src="https://img.shields.io/badge/Discord-5865F2?style=flat&logo=discord&logoColor=white" alt="Discord" /></a>
   <a href="https://x.com/radius_browser"><img src="https://img.shields.io/badge/X-000000?style=flat&logo=x&logoColor=white" alt="X" /></a>
-  <a href="https://www.ycombinator.com/companies/radiusbrowser"><img src="https://img.shields.io/badge/Backed%20by%20Y%20Combinator-F26522?style=flat&logo=ycombinator&logoColor=white" alt="Backed by Y Combinator" /></a>
+  <a href="https://www.ycombinator.com/companies/radiusbrowser"><img src="./.github/assets/badge-yc.svg" alt="Backed by Y Combinator" /></a>
 </p>
 
 <p align="center">
