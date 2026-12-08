@@ -1,9 +1,3 @@
-<p align="center">
-  <a href="https://radiusbrowser.com">
-    <img src="./.github/assets/readme-hero.gif" width="880" alt="Radius Browser: an agent checks Sentry and GitHub, then updates the incident notes" />
-  </a>
-</p>
-
 <h1 align="center">
   <a href="https://radiusbrowser.com"><img src="./.github/assets/readme-icon.png" width="56" height="61" alt="" align="absmiddle" /></a>
   Radius
@@ -25,12 +19,18 @@
   <strong><a href="https://radiusbrowser.com/download/latest/darwin/arm64">Download Radius</a></strong> &nbsp;&middot;&nbsp; <strong><a href="https://radiusbrowser.com/docs">Read the docs &rarr;</a></strong>
 </p>
 
+<p align="center">
+  <a href="https://radiusbrowser.com">
+    <img src="./.github/assets/readme-hero.gif" width="880" alt="Radius Browser: an agent checks Sentry and GitHub, then updates the incident notes" />
+  </a>
+</p>
+
 Introducing Radius: the super-app for work
 
-> One app to do anything, across everything
-> Organize projects/repos in Arc-style spaces
-> Run Claude Code, Codex, Antigravity, and Cursor agents in parallel
-> Chromium built-in browser
+> One app to do anything, across everything\
+> Organize projects/repos in Arc-style spaces\
+> Run Claude Code, Codex, Antigravity, and Cursor agents in parallel\
+> Chromium built-in browser\
 > Fully open-source
 
 ## Installation
