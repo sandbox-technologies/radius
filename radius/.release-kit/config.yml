@@ -53,8 +53,10 @@ jobs:
       preview:
         arch:
           - arm64
-    secrets:
-      - RADIUS_BRAND_OVERLAY_TGZ_B64
+    files:
+      - name: brand-fonts-overlay
+        extractTo: ..
+        optional: true
     steps:
       - name: Install workspace dependencies
         timeoutMinutes: 20
@@ -65,14 +67,13 @@ jobs:
         timeoutMinutes: 15
         run: node ./scripts/ensure-electron.cjs
 
-      - name: Apply optional brand font overlay
+      - name: Stage optional brand fonts
         timeoutMinutes: 5
         run: |
-          if [ -n "${RADIUS_BRAND_OVERLAY_TGZ_B64:-}" ]; then
-            printf '%s' "$RADIUS_BRAND_OVERLAY_TGZ_B64" | base64 -d | tar -xzf - -C ..
+          if [ -d ../packages/brand/src/fonts/fk ]; then
             mkdir -p assets/brand/fonts/fk
             cp -f ../packages/brand/src/fonts/fk/*.otf assets/brand/fonts/fk/
-            echo "[release-kit] applied brand font overlay"
+            echo "[release-kit] staged brand fonts from secure overlay ($(ls assets/brand/fonts/fk | wc -l | tr -d ' ') FK fonts, atelia=$(test -f ../packages/brand/src/fonts/atelia/atelia-regular.woff2 && echo present || echo missing))"
           fi
 
       - name: Build and package Radius
