@@ -115,7 +115,7 @@ radius/
 
 ## Telemetry
 
-Official releases collect basic usage metrics and crash reports so we can catch regressions and understand how Radius is used. We don't collect visited URLs, page contents, search queries, files, or credentials. Sharing chat transcripts is opt-in under **Settings → Privacy**.
+Official releases collect basic usage metrics and crash reports so we can catch regressions and understand how Radius is used. We don't collect visited URLs, page contents, search queries, files, or credentials.
 
 Source builds have telemetry and update checks off by default. To disable both in any build, set `RADIUS_TELEMETRY_DISABLED=1`.
 
