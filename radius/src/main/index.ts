@@ -2167,21 +2167,32 @@ function scheduleStartupAgentRuntimeProvisioning(
   })
 }
 
-function scheduleStartupRadiusCommandRepair(): void {
+// The repair probes run a login shell and the bundled launcher. They are
+// asynchronous, and they still wait until the first window is restored (or the
+// first-run animation finished) so they never compete with the first paint.
+function scheduleStartupRadiusCommandRepair(
+  trigger: 'nux-initial-animation-complete' | 'initial-window-restore-complete',
+): void {
   if (startupRadiusCommandRepairScheduled || process.platform !== 'darwin') return
   if (!app.isPackaged && process.env[ENABLE_CLI_STARTUP_REPAIR_IN_DEV_ENV] !== '1') return
   startupRadiusCommandRepairScheduled = true
   startupDebug('main:radius-command-repair:scheduled', {
     packaged: app.isPackaged,
+    trigger,
   })
   setImmediate(() => {
+    const startedAt = performance.now()
+    const durationMs = () => Math.round(performance.now() - startedAt)
+    startupDebug('main:radius-command-repair:started')
     void ensureRadiusCommandForCurrentApp().then((result) => {
       if (result.ok) {
-        startupDebug('main:radius-command-repair:ready', { version: result.version })
+        startupDebug('main:radius-command-repair:ready', { version: result.version, durationMs: durationMs() })
         return
       }
+      startupDebug('main:radius-command-repair:failed', { durationMs: durationMs() })
       console.warn('[browser-shell:cli] automatic terminal command repair failed:', result.message)
     }).catch((error) => {
+      startupDebug('main:radius-command-repair:failed', { durationMs: durationMs() })
       console.warn('[browser-shell:cli] automatic terminal command repair failed:', error)
     })
   })
@@ -3944,6 +3955,7 @@ async function handleNativeNuxAction(action: NativeNuxAction): Promise<void> {
   if (action.type === 'startup-animation-complete') {
     if (startupNativeNuxInProgress) {
       scheduleStartupAgentRuntimeProvisioning('nux-initial-animation-complete')
+      scheduleStartupRadiusCommandRepair('nux-initial-animation-complete')
     }
     return
   }
@@ -8063,7 +8075,6 @@ app.whenReady().then(async () => {
     revision: initialAppearance.revision,
   })
   applySelectedAppIcon()
-  scheduleStartupRadiusCommandRepair()
   setTelemetrySink(createSentryContentFetchTelemetrySink())
   const hasStoredProfilesBeforeBootstrap = profileRegistry.listProfiles().length > 0
   nuxProfileDebug('bootstrap:before-ensure', () => ({ hasStoredProfilesBeforeBootstrap,
@@ -9405,6 +9416,7 @@ app.whenReady().then(async () => {
       windowCount: BrowserWindow.getAllWindows().length,
     })
     scheduleStartupAgentRuntimeProvisioning('initial-window-restore-complete')
+    scheduleStartupRadiusCommandRepair('initial-window-restore-complete')
     scheduleMacOSDockRepair()
   }
   startBrowserShellAutoUpdater()

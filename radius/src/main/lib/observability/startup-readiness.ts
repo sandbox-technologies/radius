@@ -25,7 +25,13 @@ const state = new StartupReadinessState((event, attributes) => {
 })
 
 const diagnosticPath = (name: string) => join(app.getPath('userData'), name)
+let lastPhase: { event: string; atMs: number } | undefined
+/** The newest startup phase, kept for attributing a later main-thread block. */
+export function lastStartupPhase(): { event: string; atMs: number } | undefined {
+  return lastPhase
+}
 export function recordStartupReadiness(event: string, attributes: Record<string, unknown> = {}): void {
+  lastPhase = { event, atMs: elapsed() }
   if (!started || elapsed() > maxStartupMs || !startupEvents.test(event)) return
   try { state.record(event, attributes, elapsed()) } catch { /* Diagnostics never block startup. */ }
 }
