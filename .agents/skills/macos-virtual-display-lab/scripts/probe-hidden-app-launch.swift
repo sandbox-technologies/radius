@@ -513,6 +513,21 @@ func run() throws {
   defer {
     NSWorkspace.shared.notificationCenter.removeObserver(launchObserver)
   }
+  // Registered before the launch so it runs on every exit: a launch that
+  // times out after the app was observed, a failure while stopping the
+  // captures, and the normal path. A failed probe never leaves the app running.
+  defer {
+    if let application = launchedApplication ?? observedApplication {
+      application.terminate()
+      let terminationDeadline = Date().addingTimeInterval(3)
+      while !application.isTerminated && Date() < terminationDeadline {
+        Thread.sleep(forTimeInterval: 0.02)
+      }
+      if !application.isTerminated {
+        application.forceTerminate()
+      }
+    }
+  }
   NSWorkspace.shared.openApplication(
     at: applicationURL,
     configuration: configuration
@@ -542,19 +557,6 @@ func run() throws {
   }
   guard let application = launchedApplication else {
     throw ProbeError.message("launch failed: \(String(describing: launchError))")
-  }
-
-  // Runs on every exit from here on, including a failure while stopping the
-  // captures, so a failed probe never leaves the launched app running.
-  defer {
-    application.terminate()
-    let terminationDeadline = Date().addingTimeInterval(3)
-    while !application.isTerminated && Date() < terminationDeadline {
-      Thread.sleep(forTimeInterval: 0.02)
-    }
-    if !application.isTerminated {
-      application.forceTerminate()
-    }
   }
 
   let processID = application.processIdentifier

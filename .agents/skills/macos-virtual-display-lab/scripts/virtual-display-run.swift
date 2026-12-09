@@ -352,12 +352,27 @@ final class TerminationCoordinator: @unchecked Sendable {
     lock.lock(); self.lease = lease; lock.unlock()
   }
 
-  /// Registers the running child. Returns the pending signal, if one arrived
-  /// while the child was starting.
-  func setChild(_ child: Process) -> Int32 {
+  /// Starts and registers the child as one step under the lock, so a signal
+  /// either arrives first (the child is never started and this returns false)
+  /// or finds the child registered and stops it. There is no window in which
+  /// the child runs but the handler cannot see it.
+  func launch(_ child: Process) throws -> Bool {
     lock.lock(); defer { lock.unlock() }
+    guard receivedSignal == 0 else { return false }
+    try child.run()
     self.child = child
-    return receivedSignal
+    return true
+  }
+
+  /// SIGTERM, then SIGKILL if the child has not exited by the deadline, so a
+  /// child that ignores SIGTERM cannot keep the display and serial lock held.
+  static func stop(_ child: Process, graceSeconds: Double = 5) {
+    guard child.isRunning else { return }
+    child.terminate()
+    let pid = child.processIdentifier
+    DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + graceSeconds) {
+      if child.isRunning { kill(pid, SIGKILL) }
+    }
   }
 
   var exitStatusOverride: Int32? {
@@ -373,7 +388,7 @@ final class TerminationCoordinator: @unchecked Sendable {
     lock.unlock()
     if let child {
       // The main flow is waiting on the child; it closes the lease after it exits.
-      if child.isRunning { child.terminate() }
+      TerminationCoordinator.stop(child)
       return
     }
     lease?.close()
@@ -683,8 +698,11 @@ struct VirtualDisplayRun {
       child.standardInput = FileHandle.standardInput
       child.standardOutput = FileHandle.standardOutput
       child.standardError = FileHandle.standardError
-      try child.run()
-      if TerminationCoordinator.shared.setChild(child) != 0 { child.terminate() }
+      guard try TerminationCoordinator.shared.launch(child) else {
+        // A termination signal arrived first. Its handler releases the display
+        // and exits the process; nothing was started.
+        while true { try await sleepMilliseconds(1000) }
+      }
 
       if let bundleID = options.bundleID {
         do {
@@ -695,7 +713,7 @@ struct VirtualDisplayRun {
             preexistingWindowHashes: preexistingWindowHashes
           )
         } catch {
-          if child.isRunning { child.terminate() }
+          TerminationCoordinator.stop(child)
           child.waitUntilExit()
           throw error
         }
