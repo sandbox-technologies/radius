@@ -10,8 +10,8 @@ export const ALLOWED_FILE_PATH = 'radius/package.json'
 export const REQUIRED_CHECK_NAME = 'Build & Unit Tests (macOS)'
 
 const BRANCH_RE = /^release-kit\/version\/(main|stable)\/([^/]+)\/([0-9a-f]{12})$/
-const NIGHTLY_VERSION_RE = /^(\d+)\.(\d+)\.(\d+)-nightly\.(\d+)$/
-const STABLE_VERSION_RE = /^(\d+)\.(\d+)\.(\d+)$/
+const NIGHTLY_VERSION_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-nightly\.(0|[1-9]\d*)$/
+const STABLE_VERSION_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
 
 function parseSemver(version) {
   const stable = STABLE_VERSION_RE.exec(version)
@@ -374,6 +374,10 @@ async function runCli() {
     if (!result.ok) {
       console.error(`Refusing to auto-merge PR #${prNumber}: ${result.reason}`)
       process.exit(1)
+    }
+    if (result.headSha !== headSha) {
+      console.log(`PR #${prNumber} head changed since CI (${headSha.slice(0, 12)} -> ${result.headSha.slice(0, 12)}); skipping auto-merge.`)
+      return
     }
 
     console.log(`Verified ReleaseKit version-bump PR #${result.number}: ${ALLOWED_FILE_PATH} ${result.fromVersion} -> ${result.toVersion} (${result.baseBranch})`)

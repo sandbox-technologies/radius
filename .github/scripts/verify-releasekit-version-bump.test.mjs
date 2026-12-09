@@ -153,6 +153,24 @@ test('rejects version downgrade', () => {
   assert.match(res.reason, /forward semver/i)
 })
 
+test('rejects leading-zero SemVer versions on main and stable', () => {
+  const resNightly = validateReleaseKitVersionBump(makeFixture({
+    baseBranch: 'main',
+    fromVersion: '0.1.104-nightly.2',
+    version: '0.1.104-nightly.03',
+  }))
+  assert.equal(resNightly.ok, false)
+  assert.match(resNightly.reason, /not valid/i)
+
+  const resStable = validateReleaseKitVersionBump(makeFixture({
+    baseBranch: 'stable',
+    fromVersion: '0.1.103',
+    version: '0.1.0104',
+  }))
+  assert.equal(resStable.ok, false)
+  assert.match(resStable.reason, /not valid/i)
+})
+
 test('rejects parent SHA mismatch against branch suffix', () => {
   const fixture = makeFixture()
   fixture.commits[0].parents[0].sha = 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef'
