@@ -1,0 +1,23 @@
+# Dependabot configuration.
+#
+# Security updates only. Routine version-update PRs are turned off
+# (open-pull-requests-limit: 0); raise the limit to turn them on.
+#
+# Security fixes that are patch or minor bumps arrive together in one PR
+# instead of one PR per package, so they do not conflict with each other
+# on pnpm-lock.yaml. Major bumps still arrive as separate PRs.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    groups:
+      security-minor-and-patch:
+        applies-to: security-updates
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
