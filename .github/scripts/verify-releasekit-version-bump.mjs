@@ -7,7 +7,7 @@ export const EXPECTED_BOT_LOGIN = 'releasekit-cloud[bot]'
 export const ALLOWED_COMMITTER_LOGINS = new Set(['web-flow', EXPECTED_BOT_LOGIN])
 export const ALLOWED_BASE_BRANCHES = new Set(['main', 'stable'])
 export const ALLOWED_FILE_PATH = 'radius/package.json'
-export const REQUIRED_CHECK_NAME = 'Build & Unit Tests (macOS)'
+export const REQUIRED_CHECK_NAME = 'Verify ReleaseKit Version Bump'
 
 const BRANCH_RE = /^release-kit\/version\/(main|stable)\/([^/]+)\/([0-9a-f]{12})$/
 const NIGHTLY_VERSION_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-nightly\.(0|[1-9]\d*)$/
