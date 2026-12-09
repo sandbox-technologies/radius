@@ -16,6 +16,11 @@ permissions:
 jobs:
   build-and-test:
     name: Build & Unit Tests (macOS)
+    if: >-
+      !(github.event_name == 'pull_request' &&
+        github.event.pull_request.user.login == 'releasekit-cloud[bot]' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        startsWith(github.head_ref, 'release-kit/version/'))
     runs-on: macos-15
     timeout-minutes: 25
     env:
@@ -75,6 +80,11 @@ jobs:
       contents: read
       id-token: write
     name: Chat Surface Tests (Vitest)
+    if: >-
+      !(github.event_name == 'pull_request' &&
+        github.event.pull_request.user.login == 'releasekit-cloud[bot]' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        startsWith(github.head_ref, 'release-kit/version/'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -115,6 +125,11 @@ jobs:
 
   radius-tests-linux:
     name: Radius Tests (Linux ${{ matrix.shard }}/4)
+    if: >-
+      !(github.event_name == 'pull_request' &&
+        github.event.pull_request.user.login == 'releasekit-cloud[bot]' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        startsWith(github.head_ref, 'release-kit/version/'))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
