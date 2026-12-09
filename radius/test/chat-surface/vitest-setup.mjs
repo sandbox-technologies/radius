@@ -4,6 +4,10 @@
 const dom = globalThis.jsdom
 if (dom) {
   for (const key of ['localStorage', 'sessionStorage']) {
-    Object.defineProperty(globalThis, key, { configurable: true, get: () => dom.window[key] })
+    if (globalThis[key] !== dom.window[key]) {
+      Object.defineProperty(globalThis, key, {
+        configurable: true, enumerable: true, writable: true, value: dom.window[key],
+      })
+    }
   }
 }
