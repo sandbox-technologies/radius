@@ -11,11 +11,15 @@ import type { CapabilityRegistration } from '@inspector/browser-runtime'
 import { WindowFaviconService } from './window-favicons'
 import { WindowTerminalBridge, type TerminalSurfaceWindow } from './window-terminal'
 import { observeCloseSelectionFocus } from './close-selection-focus'
+import { WindowTabTitleService } from './window-tab-titles'
+import { chatStorage } from '../lib/chat/chat-storage-runtime'
+import { subscribeConversationTitles } from '../lib/chat/chat-title-events'
 
 export interface RadiusWindowPolicy extends WindowSessionPolicy {
   authorize(): Promise<boolean>
   authorizationChanged?(authorized: boolean): void
   presentation(): WindowPresentation
+  titleProfile?(): { id: string; private: boolean } | null
   nativeChrome: boolean
   /** Radius policy for a fresh browser window, not generic runtime behavior. */
   initializeEmptyWindow?: boolean
@@ -49,6 +53,7 @@ export class RadiusWindowRuntime {
   private offClosed = () => {}
   private readonly favicons: WindowFaviconService
   private readonly terminal: WindowTerminalBridge
+  private readonly titles: WindowTabTitleService | null
 
   constructor(private readonly window: BrowserWindow, private readonly policy: RadiusWindowPolicy,
     private readonly report: (error: unknown) => void = console.error) {
@@ -105,6 +110,16 @@ export class RadiusWindowRuntime {
       },
     }, report, `browser-window:${window.id}`)
     this.session.start()
+    this.titles = policy.nativeChrome && policy.titleProfile ? new WindowTabTitleService({
+      read: () => this.session.getSnapshot().model,
+      observe: changed => this.session.subscribe(changed),
+      profile: policy.titleProfile,
+      authorized: () => this.isAuthorized(),
+      lookupConversation: id => chatStorage.lookupConversation(id),
+      observeConversations: subscribeConversationTitles,
+      changed: () => this.adapter?.refresh(),
+    }, report) : null
+    this.titles?.start()
     this.terminal = new WindowTerminalBridge(window as BrowserWindow & TerminalSurfaceWindow, () => this.isAuthorized(),
       undefined, report, () => this.session.getSnapshot().model.states, () => this.captureAuthorization())
     const imageWindow = window as BrowserWindow & {
@@ -133,7 +148,11 @@ export class RadiusWindowRuntime {
         acknowledge: result => port.acknowledge(result),
         showTabMenu: request => port.showContextMenu(host, policy.presentation().shellId, request),
         forward: intent => { if (!host.isDestroyed()) host.send(NATIVE_BROWSER_SHELL_INTENT_EVENT, intent) },
-      }, () => ({ ...policy.presentation(), favicons: this.favicons.images }), report)
+      }, () => ({
+        ...policy.presentation(),
+        favicons: this.favicons.images,
+        chatTitle: tab => this.titles?.title(tab) ?? null,
+      }), report)
     } else this.adapter = null
     if (policy.nativeChrome) this.favicons.start()
     host.on('did-start-navigation', this.navigation)
@@ -214,6 +233,9 @@ export class RadiusWindowRuntime {
           } catch (error) { this.initialized = false; throw error }
         }
         await Promise.all((this.policy.readyCapabilities ?? []).map(id => this.session.capabilities.prepare(id)))
+        // Resolve restored labels independently of renderer startup, but never
+        // hold native chrome/input behind a slow or unavailable database.
+        void this.titles?.refresh()
         if (this.disposed || generation !== this.generation || !this.authorized) return
         this.adapter?.start()
         this.policy.ready()
@@ -226,6 +248,7 @@ export class RadiusWindowRuntime {
   refreshPresentation(): void { this.adapter?.refresh() }
   private notifyAuthorization(): void {
     this.terminal?.refresh()
+    void this.titles?.refresh()
     try { this.policy.authorizationChanged?.(this.isAuthorized()) }
     catch (error) { this.report(error) }
   }
@@ -236,6 +259,7 @@ export class RadiusWindowRuntime {
     this.rejectClosed(new Error('Browser window is closed'))
     this.generation++
     this.authorized = false
+    this.titles?.dispose()
     this.notifyAuthorization()
     this.host.removeListener('did-start-navigation', this.navigation)
     this.host.removeListener('render-process-gone', this.detached)

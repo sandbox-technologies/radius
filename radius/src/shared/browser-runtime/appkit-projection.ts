@@ -5,6 +5,8 @@ import { browserShellTabExtrasFromMetadata } from '../tabs/tab-extras'
 import { tabGroupProjectContext } from '../tabs/tab-project-context'
 import { buildSidebarGroupSectionMap } from '../tabs/sidebar-sections'
 import { getBrowserTabFaviconsForUrl, getTerminalPageFaviconDataUri } from '../tabs/page-favicon'
+import { chatTabTitleSource } from '../tabs/chat-tab-title-source'
+import { CHAT_NOT_FOUND_CHROME_TITLE, DEFAULT_CHAT_CHROME_TITLE } from '../tabs/browser-tab-title'
 import { toUserFacingInternalPageUrl } from '../internal-pages/urls'
 import { parseRadiusCoreSurfaceUrl } from '../radius-core-surfaces'
 import {
@@ -26,6 +28,7 @@ export interface WindowPresentation {
   pagePopup?: boolean
   groupNameProgress?: ReadonlyMap<string, { loading: boolean; generation: number }>
   favicons?: ReadonlyMap<number, string>
+  chatTitle?: (tab: BrowserWindowModel['states'][number]) => string | null
 }
 
 const emptyToolbar: NativeBrowserShellPaneToolbarLayout = {
@@ -94,7 +97,7 @@ export function projectAppKitWindow(model: BrowserWindowModel, presentation: Win
   const slot = model.layout.slots.find(slot => slot.id === model.layout.activeSlotId)
   const visible = slot ? leaves(slot.root) : []
   const single = visible.length === 1 ? visible[0].tabId : null
-  const { groupNameProgress, favicons, ...chromePresentation } = presentation
+  const { groupNameProgress, favicons, chatTitle, ...chromePresentation } = presentation
   const nativeGroups = projectNativeGroups(model, supplemental, groupNameProgress)
   return {
     sidebarCollapsed: false, sidebarWidth: NATIVE_BROWSER_SHELL_SIDEBAR_WIDTH,
@@ -128,12 +131,15 @@ export function projectAppKitWindow(model: BrowserWindowModel, presentation: Win
     tabs: model.ids.map(tabId => {
       const tab = states.get(tabId)
       const extra = supplemental?.tabs.find(tab => tab.tabId === tabId)
-      // TODO: Resolve titles from saved conversation labels and terminal session state in main
-      // so restored Spaces can display them before their renderer attaches.
-      const surface = extra ? parseRadiusCoreSurfaceUrl(tab?.url)?.surfaceName : null
-      const surfaceTitle = extra && (surface === 'chat' || surface === 'terminal')
-        && extra.url === toUserFacingInternalPageUrl(tab?.url) ? extra.title.trim() : null
-      const title = tabTitleOverrideFromMetadata(tab?.metadata) ?? (surfaceTitle || tab?.title || tab?.url || 'New Tab')
+      const surface = parseRadiusCoreSurfaceUrl(tab?.url)?.surfaceName
+      const rendererTitle = extra && (surface === 'chat' || surface === 'terminal')
+        && extra.url === toUserFacingInternalPageUrl(tab?.url) ? extra.title.trim() || null : null
+      const terminalTitle = surface === 'terminal' || extra?.terminalTitleActive ? rendererTitle : null
+      const savedTitle = tab && surface === 'chat' ? chatTitle?.(tab) : null
+      const liveChatTitle = surface === 'chat' && rendererTitle !== DEFAULT_CHAT_CHROME_TITLE
+        && rendererTitle !== CHAT_NOT_FOUND_CHROME_TITLE ? rendererTitle : null
+      const title = tabTitleOverrideFromMetadata(tab?.metadata) ?? terminalTitle ?? liveChatTitle ?? savedTitle
+        ?? rendererTitle ?? (chatTabTitleSource(tab?.url, tab?.metadata)?.defaultTitle || tab?.title || tab?.url || 'New Tab')
       const theme = presentation.dark ? 'dark' : 'light'
       const image = favicons?.get(tabId)
       const candidates = image ? [image] : extra?.url === tab?.url ? extra?.favicons : tab?.favicons
