@@ -361,7 +361,7 @@ test('packaged runtime verifier rejects a legacy Sol backend URL', () => {
   })
 
   assert.notEqual(result.status, 0)
-  assert.match(result.stderr, /must be baked as https:\/\/radiusbrowser\.com/)
+  assert.match(result.stderr, /must be baked as https:\/\/radius\.computer/)
 })
 
 test('packaged runtime verifier rejects the legacy Sol auth callback protocol', () => {
