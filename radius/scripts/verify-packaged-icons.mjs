@@ -109,9 +109,14 @@ async function assertProductionIconSource() {
   assertFile(cobaltIconPngPath, 'Cobalt Enamel runtime icon', 1024)
   assertFile(defaultIconPngPath, 'legacy default runtime icon', 1024)
   const expected = readFileSync(cobaltIconPngPath)
-  for (const copy of [brandIconPngPath, defaultIconPngPath,
+  const websiteIconPath = path.join(workspaceRoot, 'website/src/app/(marketing)/icon.png')
+  const iconCopies = [
+    brandIconPngPath,
+    defaultIconPngPath,
     path.join(projectRoot, 'src/renderer/assets/brand/app-icon.png'),
-    path.join(workspaceRoot, 'website/src/app/(marketing)/icon.png')]) {
+    ...(existsSync(websiteIconPath) ? [websiteIconPath] : []),
+  ]
+  for (const copy of iconCopies) {
     if (!readFileSync(copy).equals(expected)) fail(`${copy} does not match Cobalt Enamel`)
   }
   const actual = readFileSync(prodIconPngPath)

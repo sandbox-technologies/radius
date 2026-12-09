@@ -40,14 +40,13 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build CLI, native addons, and app bundles
+      - name: Build CLI and app bundles
         working-directory: radius
         run: |
           pnpm verify:terminal-engine
           pnpm check:native-shell-protocol
           pnpm generate:agent-harness-manifests
           pnpm build:radius-cli
-          pnpm build:native:addons
           pnpm exec electron-vite build
           pnpm build:internal-pages
           pnpm build:radius-webui-resources

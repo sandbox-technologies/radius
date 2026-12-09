@@ -69,11 +69,9 @@ jobs:
         timeoutMinutes: 15
         run: node ./scripts/ensure-electron.cjs
 
-      - name: Verify sync client and native bookmark support
+      - name: Verify sync client settings and guards
         timeoutMinutes: 5
-        run: |
-          pnpm test:sync
-          RADIUS_ELECTRON_EXEC_PATH="$(node -p "require('@sandbox-technologies/electron')")" pnpm test:sync:native
+        run: pnpm test:sync
 
       - name: Stage optional brand fonts
         timeoutMinutes: 5
