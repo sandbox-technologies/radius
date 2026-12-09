@@ -10,6 +10,9 @@ interface ChatFailureClient {
     extra: Record<string, unknown>
     tags: Record<string, string>
   }): unknown
+  metrics?: {
+    count(name: string, value: number, options: { attributes: Record<string, string> }): unknown
+  }
 }
 
 /** Keep request-specific identifiers from splitting the same underlying failure. */
@@ -24,16 +27,24 @@ function failureFingerprint(message: string): string {
 }
 
 /**
- * User-facing configuration refusals that are intentional product policy rather
- * than runtime bugs (e.g., trying to run a local-only Codex config/API key on
- * another Mac). These are surfaced in the chat UI and counted via metrics, not
- * captured as Sentry errors.
+ * Failures that are expected outcomes rather than Radius bugs. They are
+ * surfaced in the chat UI and counted as `chat.expected_failure`, not captured
+ * as Sentry errors. Returns the metric reason, or null when the failure should
+ * be reported.
+ *
+ * - `content_filter`: the provider's safety filter stopped the response. Only
+ *   that reason is matched; other stream disconnects are still reported.
+ * - `codex_remote_config`: intentional product policy, e.g. trying to run a
+ *   local-only Codex config/API key on another Mac.
  */
-function isExpectedChatPolicyError(message: string): boolean {
-  if (/^This Codex chat uses (?:the model provider ".+" from the person's own Codex configuration|an API key saved in Radius), which Radius (?:cannot|does not) take to another Mac/i.test(message)) {
-    return true
+function expectedChatFailureReason(message: string): 'content_filter' | 'codex_remote_config' | null {
+  if (/\breason:\s*content_filter\b/i.test(message)) {
+    return 'content_filter'
   }
-  return false
+  if (/^This Codex chat uses (?:the model provider ".+" from the person's own Codex configuration|an API key saved in Radius), which Radius (?:cannot|does not) take to another Mac/i.test(message)) {
+    return 'codex_remote_config'
+  }
+  return null
 }
 
 export function captureChatFailure(
@@ -44,7 +55,17 @@ export function captureChatFailure(
   const details = getAgentErrorDetails(payload.errorMessage ?? payload.message)
   const code = details.code ?? (typeof payload.errorCode === 'string' ? payload.errorCode : undefined)
   const message = details.message ?? 'The agent stopped without providing an error message.'
-  if (isExpectedChatPolicyError(message)) return
+  const expectedReason = expectedChatFailureReason(message)
+  if (expectedReason) {
+    // Stream and run callbacks both see the same failure; failureStage lets a
+    // query count one of them.
+    const attributes: Record<string, string> = { reason: expectedReason, failureStage: stage }
+    for (const key of ['provider', 'model']) {
+      if (typeof payload[key] === 'string') attributes[key] = payload[key]
+    }
+    client.metrics?.count('chat.expected_failure', 1, { attributes })
+    return
+  }
   const error = new Error(message)
   error.name = details.type ?? (typeof payload.errorType === 'string' ? payload.errorType : 'AgentError')
   const tags: Record<string, string> = { component: 'chat', failureStage: stage, errorType: error.name }
