@@ -55,6 +55,8 @@ jobs:
           - arm64
     secrets:
       - SENTRY_AUTH_TOKEN
+      - SENTRY_ORG
+      - RADIUS_BROWSER_SENTRY_DSN
     files:
       - name: brand-fonts-overlay
         extractTo: ..
