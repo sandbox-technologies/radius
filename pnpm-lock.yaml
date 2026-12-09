@@ -31,45 +31,45 @@ importers:
     devDependencies:
       '@inquirer/prompts':
         specifier: ^7.10.1
-        version: 7.10.1(@types/node@26.6.5)
+        version: 7.10.1(@types/node@22.19.13)
       '@opentelemetry/api':
-        specifier: 1.9.0
+        specifier: ^1.9.0
         version: 1.9.0
       '@sandbox-technologies/release-kit':
         specifier: 0.6.21
-        version: 0.6.21(@types/node@26.6.5)
+        version: 0.6.21(@types/node@22.19.13)
       '@types/node':
-        specifier: 26.6.5
-        version: 26.6.5
+        specifier: ^22.15.0
+        version: 22.19.13
       '@withturnstile/select':
         specifier: ^0.1.11
-        version: 0.1.11(vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(jsdom@29.1.1)(vite@7.3.2(@types/node@26.6.5)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1)))
+        version: 0.1.11(vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.19.13)(jsdom@29.1.1)(vite@7.3.2(@types/node@22.19.13)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1)))
       jiti:
-        specifier: 2.7.0
+        specifier: ^2.7.0
         version: 2.7.0
       jsdom:
-        specifier: 29.1.1
+        specifier: ^29.1.1
         version: 29.1.1
       lightningcss:
-        specifier: 1.32.0
+        specifier: ^1.32.0
         version: 1.32.0
       terser:
-        specifier: 5.51.2
+        specifier: ^5.51.2
         version: 5.51.2
       tsx:
-        specifier: 4.21.0
+        specifier: ^4.21.0
         version: 4.21.0
       turbo:
         specifier: ^2.8.10
         version: 2.8.10
       vite:
         specifier: 7.3.2
-        version: 7.3.2(@types/node@26.6.5)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1)
+        version: 7.3.2(@types/node@22.19.13)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1)
       vitest:
         specifier: ^4.0.18
-        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(jsdom@29.1.1)(vite@7.3.2(@types/node@26.6.5)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1))
+        version: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.19.13)(jsdom@29.1.1)(vite@7.3.2(@types/node@22.19.13)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1))
       yaml:
-        specifier: 2.9.1
+        specifier: ^2.9.1
         version: 2.9.1
 
   packages/brand:
@@ -144,10 +144,10 @@ importers:
         specifier: ^0.0.3
         version: 0.0.3
       '@emotion/is-prop-valid':
-        specifier: 1.4.0
+        specifier: ^1.4.0
         version: 1.4.0
       '@floating-ui/dom':
-        specifier: 1.7.6
+        specifier: ^1.7.6
         version: 1.7.6
       '@inspector/brand-icons':
         specifier: workspace:*
@@ -162,25 +162,25 @@ importers:
         specifier: workspace:*
         version: link:../ui
       '@lobehub/fluent-emoji':
-        specifier: 4.1.0
+        specifier: ^4.1.0
         version: 4.1.0(@types/react@19.2.15)(antd@6.5.0(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       '@lobehub/icons':
         specifier: ^5.10.0
         version: 5.10.1(@lobehub/ui@5.19.0)(@types/react@19.2.15)(antd@6.5.0(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       '@lobehub/ui':
-        specifier: 5.19.0
+        specifier: ^5.19.0
         version: 5.19.0(@lobehub/fluent-emoji@4.1.0(@types/react@19.2.15)(antd@6.5.0(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(@lobehub/icons@5.10.1)(@types/mdast@4.0.4)(@types/react-dom@19.2.3(@types/react@19.2.15))(@types/react@19.2.15)(antd@6.5.0(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(micromark-util-types@2.0.2)(micromark@4.0.2)(motion@12.43.0(@emotion/is-prop-valid@1.4.0)(react-dom@19.2.5(react@19.2.5))(react@19.2.5))(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       '@pierre/diffs':
         specifier: ^1.1.3
         version: 1.4.1(@shikijs/themes@4.4.3)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       '@shikijs/themes':
-        specifier: 4.4.3
+        specifier: ^4.4.3
         version: 4.4.3
       '@streamdown/mermaid':
         specifier: 1.0.2
         version: 1.0.2(react@19.2.5)
       '@tiptap/core':
-        specifier: 3.22.5
+        specifier: ^3.22.5
         version: 3.22.5(@tiptap/pm@3.22.5)
       '@tiptap/extension-mention':
         specifier: ^3.10.1
@@ -189,7 +189,7 @@ importers:
         specifier: ^3.10.1
         version: 3.22.5(@tiptap/extensions@3.22.5(@tiptap/core@3.22.5(@tiptap/pm@3.22.5))(@tiptap/pm@3.22.5))
       '@tiptap/extensions':
-        specifier: 3.22.5
+        specifier: ^3.22.5
         version: 3.22.5(@tiptap/core@3.22.5(@tiptap/pm@3.22.5))(@tiptap/pm@3.22.5)
       '@tiptap/pm':
         specifier: ^3.10.1
@@ -201,13 +201,13 @@ importers:
         specifier: ^3.10.1
         version: 3.22.5
       '@tiptap/suggestion':
-        specifier: 3.22.5
+        specifier: ^3.22.5
         version: 3.22.5(@tiptap/core@3.22.5(@tiptap/pm@3.22.5))(@tiptap/pm@3.22.5)
       '@types/mdast':
-        specifier: 4.0.4
+        specifier: ^4.0.4
         version: 4.0.4
       antd:
-        specifier: 6.5.0
+        specifier: ^6.5.0
         version: 6.5.0(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       clsx:
         specifier: ^2.1.1
@@ -219,16 +219,16 @@ importers:
         specifier: ^0.568.0
         version: 0.568.0(react@19.2.5)
       micromark:
-        specifier: 4.0.2
+        specifier: ^4.0.2
         version: 4.0.2
       micromark-util-decode-string:
         specifier: 2.0.1
         version: 2.0.1
       micromark-util-types:
-        specifier: 2.0.2
+        specifier: ^2.0.2
         version: 2.0.2
       motion:
-        specifier: 12.43.0
+        specifier: ^12.43.0
         version: 12.43.0(@emotion/is-prop-valid@1.4.0)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       react:
         specifier: '*'
@@ -400,9 +400,6 @@ importers:
       '@anthropic-ai/sdk':
         specifier: ^0.93.0
         version: 0.93.0(zod@4.3.6)
-      '@cfworker/json-schema':
-        specifier: 4.1.1
-        version: 4.1.1
       '@cursor/sdk':
         specifier: 1.0.22
         version: 1.0.22
@@ -415,12 +412,6 @@ importers:
       '@earendil-works/pi-coding-agent':
         specifier: 0.79.1
         version: 0.79.1(patch_hash=9cb58a8f18a95cd73359f6237fe4c81c3d622330ac153e2256d117c9c0309bc2)(@modelcontextprotocol/sdk@1.29.0(@cfworker/json-schema@4.1.1)(zod@4.3.6))(ws@8.20.0)(zod@4.3.6)
-      '@emotion/is-prop-valid':
-        specifier: 1.4.0
-        version: 1.4.0
-      '@floating-ui/dom':
-        specifier: 1.7.6
-        version: 1.7.6
       '@inspector/browser-runtime':
         specifier: workspace:*
         version: link:../packages/browser-runtime
@@ -464,7 +455,7 @@ importers:
         specifier: ^10.42.0
         version: 10.42.0(react@19.2.5)
       '@shikijs/themes':
-        specifier: 4.4.3
+        specifier: ^4.4.3
         version: 4.4.3
       '@tiptap/core':
         specifier: ^3.22.5
@@ -476,7 +467,7 @@ importers:
         specifier: ^3.22.5
         version: 3.22.5(@tiptap/extensions@3.22.5(@tiptap/core@3.22.5(@tiptap/pm@3.22.5))(@tiptap/pm@3.22.5))
       '@tiptap/extensions':
-        specifier: 3.22.5
+        specifier: ^3.22.5
         version: 3.22.5(@tiptap/core@3.22.5(@tiptap/pm@3.22.5))(@tiptap/pm@3.22.5)
       '@tiptap/pm':
         specifier: ^3.22.5
@@ -509,7 +500,7 @@ importers:
         specifier: ^6.6.2
         version: 6.8.3
       encoding:
-        specifier: 0.1.13
+        specifier: ^0.1.13
         version: 0.1.13
       framer-motion:
         specifier: ^12.0.0
@@ -617,6 +608,9 @@ importers:
         specifier: 4.3.6
         version: 4.3.6
     devDependencies:
+      '@cfworker/json-schema':
+        specifier: ^4.1.1
+        version: 4.1.1
       '@electron-toolkit/preload':
         specifier: ^3.0.2
         version: 3.0.2(@sandbox-technologies/electron@44.2.0-sandbox.2.0.56)
@@ -626,9 +620,15 @@ importers:
       '@electron-toolkit/utils':
         specifier: ^4.0.0
         version: 4.0.0(@sandbox-technologies/electron@44.2.0-sandbox.2.0.56)
+      '@emotion/is-prop-valid':
+        specifier: ^1.4.0
+        version: 1.4.0
       '@eslint/js':
         specifier: ^9.39.4
         version: 9.39.4
+      '@floating-ui/dom':
+        specifier: ^1.7.6
+        version: 1.7.6
       '@inspector/brand':
         specifier: workspace:*
         version: link:../packages/brand
@@ -663,10 +663,10 @@ importers:
         specifier: ^5.1.1
         version: 5.1.1(encoding@0.1.13)(rollup@4.60.2)
       '@swc/core':
-        specifier: 1.15.13
+        specifier: ^1.15.13
         version: 1.15.13(@swc/helpers@0.5.19)
       '@swc/helpers':
-        specifier: 0.5.19
+        specifier: ^0.5.19
         version: 0.5.19
       '@tailwindcss/vite':
         specifier: ^4.0.0
@@ -690,7 +690,7 @@ importers:
         specifier: ^5.2.0
         version: 5.2.0(vite@7.3.2(@types/node@25.6.0)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.0))
       dmg-builder:
-        specifier: 26.8.1
+        specifier: ^26.8.1
         version: 26.8.1(electron-builder-squirrel-windows@26.8.1)
       electron:
         specifier: npm:@sandbox-technologies/electron@44.2.0-sandbox.2.0.56
@@ -699,7 +699,7 @@ importers:
         specifier: ^26.0.12
         version: 26.8.1(electron-builder-squirrel-windows@26.8.1)
       electron-builder-squirrel-windows:
-        specifier: 26.8.1
+        specifier: ^26.8.1
         version: 26.8.1(dmg-builder@26.8.1)
       electron-vite:
         specifier: ^5.0.0
@@ -714,25 +714,25 @@ importers:
         specifier: ^7.0.1
         version: 7.0.1(eslint@9.39.4(jiti@2.7.0))
       jiti:
-        specifier: 2.7.0
+        specifier: ^2.7.0
         version: 2.7.0
       jsdom:
         specifier: ^29.1.1
         version: 29.1.1
       lightningcss:
-        specifier: 1.32.0
+        specifier: ^1.32.0
         version: 1.32.0
       node-gyp:
         specifier: 10.3.1
         version: 10.3.1
       rollup:
-        specifier: 4.60.2
+        specifier: ^4.60.2
         version: 4.60.2
       tailwindcss:
         specifier: ^4.0.0
         version: 4.2.1
       terser:
-        specifier: 5.51.2
+        specifier: ^5.51.2
         version: 5.51.2
       tsx:
         specifier: ^4.21.0
@@ -4565,9 +4565,6 @@ packages:
 
   '@types/node@25.6.0':
     resolution: {integrity: sha512-+qIYRKdNYJwY3vRCZMdJbPLJAtGjQBudzZzdzwQYkEPQd+PJGixUL5QfvCLDaULoLv+RhT3LDkwEfKaAkgSmNQ==}
-
-  '@types/node@26.6.5':
-    resolution: {integrity: sha512-uMzsv9stDdofIZBx4UGh4Z9ZgXnGC9seRDscilBcTHAeOFk67MZg/k9bWVfO+bk4qZmG+l52hRnLwUiH2LnJTg==}
 
   '@types/parse-json@4.0.2':
     resolution: {integrity: sha512-dISoDXWWQwUquiKsyZ4Ng+HX2KsPL7LyHKHQwgGFEA3IaKac4Obd+h2a/a6waisAoepJlBcx9paWqjA8/HVjCw==}
@@ -8862,9 +8859,6 @@ packages:
   undici-types@7.27.0:
     resolution: {integrity: sha512-sqqlwW3zm+cE82GwKdGyn3pcze7LXlx/4jUgA0vtAf6Fa81KMrJqc3VfWmmeOTUIElW9IdPsLwMUIpiOZQgK3A==}
 
-  undici-types@8.9.0:
-    resolution: {integrity: sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg==}
-
   undici@5.29.0:
     resolution: {integrity: sha512-raqeBD6NQK4SkWhQzeYKd1KmIG6dllBOTt55Rmkt4HtI9mwdWtJljnrXjAFUBLTSN67HWrOIZ3EPF4kjUw80Bg==}
     engines: {node: '>=14.0'}
@@ -10586,6 +10580,16 @@ snapshots:
 
   '@inquirer/ansi@1.0.2': {}
 
+  '@inquirer/checkbox@4.3.2(@types/node@22.19.13)':
+    dependencies:
+      '@inquirer/ansi': 1.0.2
+      '@inquirer/core': 10.3.2(@types/node@22.19.13)
+      '@inquirer/figures': 1.0.15
+      '@inquirer/type': 3.0.10(@types/node@22.19.13)
+      yoctocolors-cjs: 2.1.3
+    optionalDependencies:
+      '@types/node': 22.19.13
+
   '@inquirer/checkbox@4.3.2(@types/node@25.6.0)':
     dependencies:
       '@inquirer/ansi': 1.0.2
@@ -10596,15 +10600,12 @@ snapshots:
     optionalDependencies:
       '@types/node': 25.6.0
 
-  '@inquirer/checkbox@4.3.2(@types/node@26.6.5)':
+  '@inquirer/confirm@5.1.21(@types/node@22.19.13)':
     dependencies:
-      '@inquirer/ansi': 1.0.2
-      '@inquirer/core': 10.3.2(@types/node@26.6.5)
-      '@inquirer/figures': 1.0.15
-      '@inquirer/type': 3.0.10(@types/node@26.6.5)
-      yoctocolors-cjs: 2.1.3
+      '@inquirer/core': 10.3.2(@types/node@22.19.13)
+      '@inquirer/type': 3.0.10(@types/node@22.19.13)
     optionalDependencies:
-      '@types/node': 26.6.5
+      '@types/node': 22.19.13
 
   '@inquirer/confirm@5.1.21(@types/node@25.6.0)':
     dependencies:
@@ -10613,12 +10614,18 @@ snapshots:
     optionalDependencies:
       '@types/node': 25.6.0
 
-  '@inquirer/confirm@5.1.21(@types/node@26.6.5)':
+  '@inquirer/core@10.3.2(@types/node@22.19.13)':
     dependencies:
-      '@inquirer/core': 10.3.2(@types/node@26.6.5)
-      '@inquirer/type': 3.0.10(@types/node@26.6.5)
+      '@inquirer/ansi': 1.0.2
+      '@inquirer/figures': 1.0.15
+      '@inquirer/type': 3.0.10(@types/node@22.19.13)
+      cli-width: 4.1.0
+      mute-stream: 2.0.0
+      signal-exit: 4.1.0(patch_hash=c40a238085fc53bcebc9a727e87051e0f07d807ded20f9b6c357725c2b8ce463)
+      wrap-ansi: 6.2.0
+      yoctocolors-cjs: 2.1.3
     optionalDependencies:
-      '@types/node': 26.6.5
+      '@types/node': 22.19.13
 
   '@inquirer/core@10.3.2(@types/node@25.6.0)':
     dependencies:
@@ -10633,18 +10640,13 @@ snapshots:
     optionalDependencies:
       '@types/node': 25.6.0
 
-  '@inquirer/core@10.3.2(@types/node@26.6.5)':
+  '@inquirer/editor@4.2.23(@types/node@22.19.13)':
     dependencies:
-      '@inquirer/ansi': 1.0.2
-      '@inquirer/figures': 1.0.15
-      '@inquirer/type': 3.0.10(@types/node@26.6.5)
-      cli-width: 4.1.0
-      mute-stream: 2.0.0
-      signal-exit: 4.1.0(patch_hash=c40a238085fc53bcebc9a727e87051e0f07d807ded20f9b6c357725c2b8ce463)
-      wrap-ansi: 6.2.0
-      yoctocolors-cjs: 2.1.3
+      '@inquirer/core': 10.3.2(@types/node@22.19.13)
+      '@inquirer/external-editor': 1.0.3(@types/node@22.19.13)
+      '@inquirer/type': 3.0.10(@types/node@22.19.13)
     optionalDependencies:
-      '@types/node': 26.6.5
+      '@types/node': 22.19.13
 
   '@inquirer/editor@4.2.23(@types/node@25.6.0)':
     dependencies:
@@ -10654,13 +10656,13 @@ snapshots:
     optionalDependencies:
       '@types/node': 25.6.0
 
-  '@inquirer/editor@4.2.23(@types/node@26.6.5)':
+  '@inquirer/expand@4.0.23(@types/node@22.19.13)':
     dependencies:
-      '@inquirer/core': 10.3.2(@types/node@26.6.5)
-      '@inquirer/external-editor': 1.0.3(@types/node@26.6.5)
-      '@inquirer/type': 3.0.10(@types/node@26.6.5)
+      '@inquirer/core': 10.3.2(@types/node@22.19.13)
+      '@inquirer/type': 3.0.10(@types/node@22.19.13)
+      yoctocolors-cjs: 2.1.3
     optionalDependencies:
-      '@types/node': 26.6.5
+      '@types/node': 22.19.13
 
   '@inquirer/expand@4.0.23(@types/node@25.6.0)':
     dependencies:
@@ -10670,13 +10672,12 @@ snapshots:
     optionalDependencies:
       '@types/node': 25.6.0
 
-  '@inquirer/expand@4.0.23(@types/node@26.6.5)':
+  '@inquirer/external-editor@1.0.3(@types/node@22.19.13)':
     dependencies:
-      '@inquirer/core': 10.3.2(@types/node@26.6.5)
-      '@inquirer/type': 3.0.10(@types/node@26.6.5)
-      yoctocolors-cjs: 2.1.3
+      chardet: 2.1.1
+      iconv-lite: 0.7.2
     optionalDependencies:
-      '@types/node': 26.6.5
+      '@types/node': 22.19.13
 
   '@inquirer/external-editor@1.0.3(@types/node@25.6.0)':
     dependencies:
@@ -10685,14 +10686,14 @@ snapshots:
     optionalDependencies:
       '@types/node': 25.6.0
 
-  '@inquirer/external-editor@1.0.3(@types/node@26.6.5)':
-    dependencies:
-      chardet: 2.1.1
-      iconv-lite: 0.7.2
-    optionalDependencies:
-      '@types/node': 26.6.5
-
   '@inquirer/figures@1.0.15': {}
+
+  '@inquirer/input@4.3.1(@types/node@22.19.13)':
+    dependencies:
+      '@inquirer/core': 10.3.2(@types/node@22.19.13)
+      '@inquirer/type': 3.0.10(@types/node@22.19.13)
+    optionalDependencies:
+      '@types/node': 22.19.13
 
   '@inquirer/input@4.3.1(@types/node@25.6.0)':
     dependencies:
@@ -10701,12 +10702,12 @@ snapshots:
     optionalDependencies:
       '@types/node': 25.6.0
 
-  '@inquirer/input@4.3.1(@types/node@26.6.5)':
+  '@inquirer/number@3.0.23(@types/node@22.19.13)':
     dependencies:
-      '@inquirer/core': 10.3.2(@types/node@26.6.5)
-      '@inquirer/type': 3.0.10(@types/node@26.6.5)
+      '@inquirer/core': 10.3.2(@types/node@22.19.13)
+      '@inquirer/type': 3.0.10(@types/node@22.19.13)
     optionalDependencies:
-      '@types/node': 26.6.5
+      '@types/node': 22.19.13
 
   '@inquirer/number@3.0.23(@types/node@25.6.0)':
     dependencies:
@@ -10715,12 +10716,13 @@ snapshots:
     optionalDependencies:
       '@types/node': 25.6.0
 
-  '@inquirer/number@3.0.23(@types/node@26.6.5)':
+  '@inquirer/password@4.0.23(@types/node@22.19.13)':
     dependencies:
-      '@inquirer/core': 10.3.2(@types/node@26.6.5)
-      '@inquirer/type': 3.0.10(@types/node@26.6.5)
+      '@inquirer/ansi': 1.0.2
+      '@inquirer/core': 10.3.2(@types/node@22.19.13)
+      '@inquirer/type': 3.0.10(@types/node@22.19.13)
     optionalDependencies:
-      '@types/node': 26.6.5
+      '@types/node': 22.19.13
 
   '@inquirer/password@4.0.23(@types/node@25.6.0)':
     dependencies:
@@ -10730,13 +10732,20 @@ snapshots:
     optionalDependencies:
       '@types/node': 25.6.0
 
-  '@inquirer/password@4.0.23(@types/node@26.6.5)':
+  '@inquirer/prompts@7.10.1(@types/node@22.19.13)':
     dependencies:
-      '@inquirer/ansi': 1.0.2
-      '@inquirer/core': 10.3.2(@types/node@26.6.5)
-      '@inquirer/type': 3.0.10(@types/node@26.6.5)
+      '@inquirer/checkbox': 4.3.2(@types/node@22.19.13)
+      '@inquirer/confirm': 5.1.21(@types/node@22.19.13)
+      '@inquirer/editor': 4.2.23(@types/node@22.19.13)
+      '@inquirer/expand': 4.0.23(@types/node@22.19.13)
+      '@inquirer/input': 4.3.1(@types/node@22.19.13)
+      '@inquirer/number': 3.0.23(@types/node@22.19.13)
+      '@inquirer/password': 4.0.23(@types/node@22.19.13)
+      '@inquirer/rawlist': 4.1.11(@types/node@22.19.13)
+      '@inquirer/search': 3.2.2(@types/node@22.19.13)
+      '@inquirer/select': 4.4.2(@types/node@22.19.13)
     optionalDependencies:
-      '@types/node': 26.6.5
+      '@types/node': 22.19.13
 
   '@inquirer/prompts@7.10.1(@types/node@25.6.0)':
     dependencies:
@@ -10753,20 +10762,13 @@ snapshots:
     optionalDependencies:
       '@types/node': 25.6.0
 
-  '@inquirer/prompts@7.10.1(@types/node@26.6.5)':
+  '@inquirer/rawlist@4.1.11(@types/node@22.19.13)':
     dependencies:
-      '@inquirer/checkbox': 4.3.2(@types/node@26.6.5)
-      '@inquirer/confirm': 5.1.21(@types/node@26.6.5)
-      '@inquirer/editor': 4.2.23(@types/node@26.6.5)
-      '@inquirer/expand': 4.0.23(@types/node@26.6.5)
-      '@inquirer/input': 4.3.1(@types/node@26.6.5)
-      '@inquirer/number': 3.0.23(@types/node@26.6.5)
-      '@inquirer/password': 4.0.23(@types/node@26.6.5)
-      '@inquirer/rawlist': 4.1.11(@types/node@26.6.5)
-      '@inquirer/search': 3.2.2(@types/node@26.6.5)
-      '@inquirer/select': 4.4.2(@types/node@26.6.5)
+      '@inquirer/core': 10.3.2(@types/node@22.19.13)
+      '@inquirer/type': 3.0.10(@types/node@22.19.13)
+      yoctocolors-cjs: 2.1.3
     optionalDependencies:
-      '@types/node': 26.6.5
+      '@types/node': 22.19.13
 
   '@inquirer/rawlist@4.1.11(@types/node@25.6.0)':
     dependencies:
@@ -10776,13 +10778,14 @@ snapshots:
     optionalDependencies:
       '@types/node': 25.6.0
 
-  '@inquirer/rawlist@4.1.11(@types/node@26.6.5)':
+  '@inquirer/search@3.2.2(@types/node@22.19.13)':
     dependencies:
-      '@inquirer/core': 10.3.2(@types/node@26.6.5)
-      '@inquirer/type': 3.0.10(@types/node@26.6.5)
+      '@inquirer/core': 10.3.2(@types/node@22.19.13)
+      '@inquirer/figures': 1.0.15
+      '@inquirer/type': 3.0.10(@types/node@22.19.13)
       yoctocolors-cjs: 2.1.3
     optionalDependencies:
-      '@types/node': 26.6.5
+      '@types/node': 22.19.13
 
   '@inquirer/search@3.2.2(@types/node@25.6.0)':
     dependencies:
@@ -10793,14 +10796,15 @@ snapshots:
     optionalDependencies:
       '@types/node': 25.6.0
 
-  '@inquirer/search@3.2.2(@types/node@26.6.5)':
+  '@inquirer/select@4.4.2(@types/node@22.19.13)':
     dependencies:
-      '@inquirer/core': 10.3.2(@types/node@26.6.5)
+      '@inquirer/ansi': 1.0.2
+      '@inquirer/core': 10.3.2(@types/node@22.19.13)
       '@inquirer/figures': 1.0.15
-      '@inquirer/type': 3.0.10(@types/node@26.6.5)
+      '@inquirer/type': 3.0.10(@types/node@22.19.13)
       yoctocolors-cjs: 2.1.3
     optionalDependencies:
-      '@types/node': 26.6.5
+      '@types/node': 22.19.13
 
   '@inquirer/select@4.4.2(@types/node@25.6.0)':
     dependencies:
@@ -10812,23 +10816,13 @@ snapshots:
     optionalDependencies:
       '@types/node': 25.6.0
 
-  '@inquirer/select@4.4.2(@types/node@26.6.5)':
-    dependencies:
-      '@inquirer/ansi': 1.0.2
-      '@inquirer/core': 10.3.2(@types/node@26.6.5)
-      '@inquirer/figures': 1.0.15
-      '@inquirer/type': 3.0.10(@types/node@26.6.5)
-      yoctocolors-cjs: 2.1.3
+  '@inquirer/type@3.0.10(@types/node@22.19.13)':
     optionalDependencies:
-      '@types/node': 26.6.5
+      '@types/node': 22.19.13
 
   '@inquirer/type@3.0.10(@types/node@25.6.0)':
     optionalDependencies:
       '@types/node': 25.6.0
-
-  '@inquirer/type@3.0.10(@types/node@26.6.5)':
-    optionalDependencies:
-      '@types/node': 26.6.5
 
   '@isaacs/cliui@8.0.2':
     dependencies:
@@ -12585,19 +12579,19 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@sandbox-technologies/release-kit@0.6.21(@types/node@25.6.0)':
+  '@sandbox-technologies/release-kit@0.6.21(@types/node@22.19.13)':
     dependencies:
-      '@inquirer/core': 10.3.2(@types/node@25.6.0)
-      '@inquirer/prompts': 7.10.1(@types/node@25.6.0)
+      '@inquirer/core': 10.3.2(@types/node@22.19.13)
+      '@inquirer/prompts': 7.10.1(@types/node@22.19.13)
       app-builder-bin: 5.0.0-alpha.12
       yaml: 2.9.1
     transitivePeerDependencies:
       - '@types/node'
 
-  '@sandbox-technologies/release-kit@0.6.21(@types/node@26.6.5)':
+  '@sandbox-technologies/release-kit@0.6.21(@types/node@25.6.0)':
     dependencies:
-      '@inquirer/core': 10.3.2(@types/node@26.6.5)
-      '@inquirer/prompts': 7.10.1(@types/node@26.6.5)
+      '@inquirer/core': 10.3.2(@types/node@25.6.0)
+      '@inquirer/prompts': 7.10.1(@types/node@25.6.0)
       app-builder-bin: 5.0.0-alpha.12
       yaml: 2.9.1
     transitivePeerDependencies:
@@ -13514,10 +13508,6 @@ snapshots:
     dependencies:
       undici-types: 7.19.2
 
-  '@types/node@26.6.5':
-    dependencies:
-      undici-types: 8.9.0
-
   '@types/parse-json@4.0.2': {}
 
   '@types/pg-pool@2.0.7':
@@ -13703,13 +13693,13 @@ snapshots:
       chai: 6.3.0
       tinyrainbow: 3.2.1
 
-  '@vitest/mocker@4.1.12(vite@7.3.2(@types/node@26.6.5)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1))':
+  '@vitest/mocker@4.1.12(vite@7.3.2(@types/node@22.19.13)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1))':
     dependencies:
       '@vitest/spy': 4.1.12
       estree-walker: 3.0.3
       magic-string: 0.30.21
     optionalDependencies:
-      vite: 7.3.2(@types/node@26.6.5)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1)
+      vite: 7.3.2(@types/node@22.19.13)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1)
 
   '@vitest/pretty-format@4.1.12':
     dependencies:
@@ -13735,13 +13725,13 @@ snapshots:
       convert-source-map: 2.0.0
       tinyrainbow: 3.2.1
 
-  '@withturnstile/select@0.1.11(vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(jsdom@29.1.1)(vite@7.3.2(@types/node@26.6.5)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1)))':
+  '@withturnstile/select@0.1.11(vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.19.13)(jsdom@29.1.1)(vite@7.3.2(@types/node@22.19.13)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1)))':
     dependencies:
       picomatch: 4.0.4
       typescript: 5.9.3
       yaml: 2.9.1
     optionalDependencies:
-      vitest: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(jsdom@29.1.1)(vite@7.3.2(@types/node@26.6.5)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1))
+      vitest: 4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.19.13)(jsdom@29.1.1)(vite@7.3.2(@types/node@22.19.13)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1))
 
   '@workos-inc/node@8.6.0':
     dependencies:
@@ -18978,8 +18968,6 @@ snapshots:
 
   undici-types@7.27.0: {}
 
-  undici-types@8.9.0: {}
-
   undici@5.29.0:
     dependencies:
       '@fastify/busboy': 2.1.1
@@ -19131,6 +19119,23 @@ snapshots:
       react: 19.2.5
       react-dom: 19.2.5(react@19.2.5)
 
+  vite@7.3.2(@types/node@22.19.13)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1):
+    dependencies:
+      esbuild: 0.27.7
+      fdir: 6.5.0(picomatch@4.0.4)
+      picomatch: 4.0.4
+      postcss: 8.5.10
+      rollup: 4.60.2
+      tinyglobby: 0.2.16
+    optionalDependencies:
+      '@types/node': 22.19.13
+      fsevents: 2.3.3
+      jiti: 2.7.0
+      lightningcss: 1.32.0
+      terser: 5.51.2
+      tsx: 4.21.0
+      yaml: 2.9.1
+
   vite@7.3.2(@types/node@25.6.0)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.0):
     dependencies:
       esbuild: 0.27.7
@@ -19148,27 +19153,10 @@ snapshots:
       tsx: 4.21.0
       yaml: 2.9.0
 
-  vite@7.3.2(@types/node@26.6.5)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1):
-    dependencies:
-      esbuild: 0.27.7
-      fdir: 6.5.0(picomatch@4.0.4)
-      picomatch: 4.0.4
-      postcss: 8.5.10
-      rollup: 4.60.2
-      tinyglobby: 0.2.16
-    optionalDependencies:
-      '@types/node': 26.6.5
-      fsevents: 2.3.3
-      jiti: 2.7.0
-      lightningcss: 1.32.0
-      terser: 5.51.2
-      tsx: 4.21.0
-      yaml: 2.9.1
-
-  vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@26.6.5)(jsdom@29.1.1)(vite@7.3.2(@types/node@26.6.5)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1)):
+  vitest@4.1.12(@opentelemetry/api@1.9.0)(@types/node@22.19.13)(jsdom@29.1.1)(vite@7.3.2(@types/node@22.19.13)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1)):
     dependencies:
       '@vitest/expect': 4.1.12
-      '@vitest/mocker': 4.1.12(vite@7.3.2(@types/node@26.6.5)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1))
+      '@vitest/mocker': 4.1.12(vite@7.3.2(@types/node@22.19.13)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1))
       '@vitest/pretty-format': 4.1.12
       '@vitest/runner': 4.1.12
       '@vitest/snapshot': 4.1.12
@@ -19185,11 +19173,11 @@ snapshots:
       tinyexec: 1.1.2
       tinyglobby: 0.2.16
       tinyrainbow: 3.2.1
-      vite: 7.3.2(@types/node@26.6.5)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1)
+      vite: 7.3.2(@types/node@22.19.13)(jiti@2.7.0)(lightningcss@1.32.0)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1)
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@opentelemetry/api': 1.9.0
-      '@types/node': 26.6.5
+      '@types/node': 22.19.13
       jsdom: 29.1.1
     transitivePeerDependencies:
       - msw
