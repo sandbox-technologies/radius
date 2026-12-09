@@ -121,7 +121,11 @@ jobs:
           RADIUS_CLI_STAGE_SOURCE=workspace pnpm run build:app
           node --test test/packaging/sandboxed-preload-bundles.test.mjs
           retry_release_step() { attempts="$1"; shift; delay=20; count=1; until "$@"; do status="$?"; if [ "$count" -ge "$attempts" ]; then return "$status"; fi; echo "[release-kit] command failed with exit $status (attempt $count/$attempts); retrying in ${delay}s: $*" >&2; sleep "$delay"; count=$((count + 1)); delay=$((delay * 2)); done; }
-          retry_release_step 3 pnpm exec electron-builder --mac --"${RELEASE_KIT_MATRIX_ARCH}" --publish never --config.forceCodeSigning=true --config.compression=store
+          if [ "${RELEASE_KIT_LANE:-}" = "preview" ]; then
+            CSC_IDENTITY_AUTO_DISCOVERY=false retry_release_step 3 pnpm exec electron-builder --mac --"${RELEASE_KIT_MATRIX_ARCH}" --publish never --config.forceCodeSigning=false --config.mac.identity=null --config.dmg.sign=false --config.compression=store
+          else
+            retry_release_step 3 pnpm exec electron-builder --mac --"${RELEASE_KIT_MATRIX_ARCH}" --publish never --config.forceCodeSigning=true --config.compression=store
+          fi
           if [ -n "${RELEASE_KIT_PACKAGED_APP_READY_FILE:-}" ]; then : > "$RELEASE_KIT_PACKAGED_APP_READY_FILE"; fi
           finish_rampart_suite source pnpm test:rampart
           APP_OUT_DIR=dist/mac
