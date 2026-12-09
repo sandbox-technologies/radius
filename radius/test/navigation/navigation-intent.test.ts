@@ -117,3 +117,27 @@ test('Radius aliases for unsafe Chrome commands are treated as search input', ()
   assert.equal(intent.direct, false)
   assert.equal(intent.reason, 'unsafe-chrome-command')
 })
+
+test('host:port input is a hostname, not a scheme', () => {
+  const bare = classifyNavigationInput('example.com:8080')
+  assert.equal(bare.reason, 'hostname')
+  assert.equal(bare.url, 'https://example.com:8080')
+  assert.equal(bare.direct, true)
+
+  const withPath = classifyNavigationInput('example.com:8080/path?q=1')
+  assert.equal(withPath.reason, 'hostname')
+  assert.equal(withPath.url, 'https://example.com:8080/path?q=1')
+  assert.equal(withPath.direct, true)
+})
+
+test('real schemes are not mistaken for host:port input', () => {
+  for (const input of [
+    'mailto:a@b.com',
+    'tel:5551234',
+    'https://example.com:8080',
+  ]) {
+    const intent = classifyNavigationInput(input)
+    assert.equal(intent.reason, 'explicit-scheme')
+    assert.equal(intent.url, input)
+  }
+})

@@ -78,6 +78,12 @@ test('parseBrowserRunKeyCombo merges explicit extra modifiers and de-dupes', () 
   assert.deepEqual([...combo.modifiers].sort(), ['control', 'shift'])
 })
 
+test('parseBrowserRunKeyCombo parses a trailing plus as the plus key', () => {
+  assert.deepEqual(parseBrowserRunKeyCombo('+'), { key: '+', modifiers: [] })
+  assert.deepEqual(parseBrowserRunKeyCombo('Control++'), { key: '+', modifiers: ['control'] })
+  assert.deepEqual(parseBrowserRunKeyCombo('Meta+Shift++'), { key: '+', modifiers: ['meta', 'shift'] })
+})
+
 test('parseBrowserRunKeyCombo still supports a bare special key', () => {
   assert.equal(parseBrowserRunKeyCombo('Enter').key, 'Enter')
   assert.deepEqual(parseBrowserRunKeyCombo('Enter').modifiers, [])

@@ -7878,7 +7878,10 @@ function registerExtensionInstallHandlers(): void {
   ipcMain.handle(
     EXTENSION_CONFIRM_INSTALL_CHANNEL,
     (event, request: BrowserShellExtensionInstallConfirmRequest) => {
-      return confirmInstallExtension(BrowserWindow.fromWebContents(event.sender), request)
+      // A Space's window can be hidden behind its presentation host; attach the
+      // dialog to the window the user can see, or it waits offscreen forever.
+      const source = BrowserWindow.fromWebContents(event.sender)
+      return confirmInstallExtension(source ? profileSpaceHost(source) : null, request)
     },
   )
 }
