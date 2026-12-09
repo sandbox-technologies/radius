@@ -30,7 +30,7 @@ test('startup repair and the app menu share verified command installation health
   assert.match(commandTool, /export function ensureRadiusCommandForCurrentApp\(\): Promise<RadiusCommandOperationResult>/)
   assert.match(commandTool, /if \(ensureRadiusCommandInFlight\) return ensureRadiusCommandInFlight/)
   assert.match(commandTool, /export async function showRadiusTerminalCommandRepair\(\)[\s\S]*?inspectRadiusCommandInstall\(\)/)
-  assert.match(main, /function scheduleStartupRadiusCommandRepair\(\): void/)
+  assert.match(main, /function scheduleStartupRadiusCommandRepair\(\s*trigger: 'nux-initial-animation-complete' \| 'initial-window-restore-complete',\s*\): void/)
   assert.match(main, /!app\.isPackaged && process\.env\[ENABLE_CLI_STARTUP_REPAIR_IN_DEV_ENV\] !== '1'/)
   assert.match(main, /ensureRadiusCommandForCurrentApp\(\)/)
   assert.match(main, /scheduleStartupRadiusCommandRepair\('initial-window-restore-complete'\)/)
