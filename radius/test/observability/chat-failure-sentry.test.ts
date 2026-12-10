@@ -117,3 +117,42 @@ test('the installed Sentry SDK serializes cause, code, and grouping into its env
     await Sentry.close(5_000)
   }
 })
+
+test('provider content-filter stops are not captured, but other stream disconnects still are', () => {
+  const calls: Capture[] = []
+  const client = { captureException: (...args: Capture) => calls.push(args) }
+  captureChatFailure(client, 'stream', {
+    errorMessage: 'stream disconnected before completion: Incomplete response returned, reason: content_filter',
+  })
+  captureChatFailure(client, 'run', {
+    message: JSON.stringify({ error: { message: 'stream disconnected before completion: Incomplete response returned, reason: content_filter' } }),
+  })
+  assert.equal(calls.length, 0)
+
+  const [error] = capture('stream', { errorMessage: 'stream disconnected before completion: connection reset by peer' })
+  assert.equal(error.message, 'stream disconnected before completion: connection reset by peer')
+  const [other] = capture('stream', { errorMessage: 'stream disconnected before completion: Incomplete response returned, reason: max_output_tokens' })
+  assert.match(other.message, /max_output_tokens/)
+})
+
+test('expected failures are counted by reason instead of disappearing', () => {
+  const captured: Capture[] = []
+  const counted: unknown[][] = []
+  const client = {
+    captureException: (...args: Capture) => captured.push(args),
+    metrics: { count: (...args: unknown[]) => counted.push(args) },
+  }
+  captureChatFailure(client, 'stream', {
+    errorMessage: 'stream disconnected before completion: Incomplete response returned, reason: content_filter',
+    provider: 'codex-bridge', model: 'gpt-6-astra',
+  })
+  captureChatFailure(client, 'run', {
+    message: 'This Codex chat uses an API key saved in Radius, which Radius does not take to another Mac.',
+  })
+  captureChatFailure(client, 'stream', { errorMessage: 'stream disconnected before completion: connection reset by peer' })
+  assert.equal(captured.length, 1)
+  assert.deepEqual(counted, [
+    ['chat.expected_failure', 1, { attributes: { reason: 'content_filter', failureStage: 'stream', provider: 'codex-bridge', model: 'gpt-6-astra' } }],
+    ['chat.expected_failure', 1, { attributes: { reason: 'codex_remote_config', failureStage: 'run' } }],
+  ])
+})

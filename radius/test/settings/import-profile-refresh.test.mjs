@@ -66,7 +66,7 @@ function harness({ count = 5, cancelled = false, focusedProfileId = 'default' } 
     getNativeSettingsPreferences: () => ({}), getAppearanceSnapshot: () => ({ preference: 'light', resolvedTheme: 'light' }),
     readRadiusDeclaredChatDefaults: () => null, listRuntimeManagedAgentRuntimeCatalogs: () => ({}),
     getPiRuntimeModelOverrides: () => ({}), buildDefaultChatEffortMenu: () => null,
-    getBrowserShellUpdateState: () => ({ buildMetadata: { releaseChannel: 'test' } }),
+    getBrowserShellUpdateState: () => ({ buildMetadata: { releaseChannel: 'test' } }), getBrowserShellUpdateChannelOptions: () => [],
     getContentBlockingPrefsForSettings: () => ({}), getAgentAuthStatuses: async () => ({}),
     getWorkOSAuthSession: async () => ({ authenticated: false }), PI_INFERENCE_PROVIDERS: [],
     listAgentHarnessSettingsConfigSources: () => config, parseAgentHarnessSettingsConfigSources: value => value,

@@ -583,6 +583,7 @@ final class RadiusPointerDragGestureTests: XCTestCase {
     window.contentView?.addSubview(sourceView)
     let state = RadiusNativeBrowserShellState(
       shellId: "group-overlay",
+      activeTabId: 1,
       tabs: [
         RadiusNativeTab(tabId: 1, title: "One"),
         RadiusNativeTab(tabId: 2, title: "Two"),
@@ -603,6 +604,7 @@ final class RadiusPointerDragGestureTests: XCTestCase {
 
     let rows = descendants(of: RadiusNativeTabRowView.self, in: try XCTUnwrap(window.contentView))
     let header = try XCTUnwrap(rows.first(where: { $0.item.id == "group:a" }))
+    let selectedRow = try XCTUnwrap(rows.first(where: { $0.item.id == "slot:tab:1" }))
     let groupedRows = rows.filter { $0.item.groupId == "a" }
     let press = header.convert(CGPoint(x: 20, y: 17), to: nil)
     let drag = CGPoint(x: press.x, y: press.y - 50)
@@ -618,11 +620,75 @@ final class RadiusPointerDragGestureTests: XCTestCase {
       try XCTUnwrap(controller.debugGroupDragOverlaySnapshotFrames["group:a"]?.minY)
     )
     XCTAssertTrue(groupedRows.allSatisfy { $0.alphaValue == 0 })
+    XCTAssertNil(controller.debugSelectionGlideFrame)
+    let selectedSnapshotFrame = try XCTUnwrap(controller.debugGroupDragOverlaySnapshotFrames[selectedRow.item.id])
+    let selectedSnapshot = try XCTUnwrap(descendants(of: NSImageView.self, in: try XCTUnwrap(window.contentView))
+      .first { $0.frame == selectedSnapshotFrame })
+    let overlay = try XCTUnwrap(selectedSnapshot.superview)
+    let selections = overlay.subviews.compactMap { $0 as? RadiusNativeTabSelectionSurface }
+    XCTAssertEqual(selections.count, 1)
+    let selection = try XCTUnwrap(selections.first)
+    let rowSelection = selectedRow.selectionFrame(in: selectedRow)
+    XCTAssertEqual(selection.frame, rowSelection.offsetBy(dx: selectedSnapshotFrame.minX, dy: selectedSnapshotFrame.minY))
+    XCTAssertLessThan(try XCTUnwrap(overlay.subviews.firstIndex(of: selection)),
+      try XCTUnwrap(overlay.subviews.firstIndex(of: selectedSnapshot)))
+    XCTAssertTrue(selection.glassView?.isHidden == false || selection.debugFillColors != nil)
 
     header.mouseUp(with: mouseEvent(.leftMouseUp, location: drag))
     XCTAssertFalse(controller.debugGroupDragOverlayAttached)
+    XCTAssertNotNil(controller.debugSelectionGlideFrame)
     XCTAssertTrue(groupedRows.allSatisfy { $0.alphaValue == 1 })
     controller.detach()
+  }
+
+  @MainActor
+  func testGroupReturnRestoresSelectionAfterAStateUpdateDuringLanding() throws {
+    _ = NSApplication.shared
+    let window = NSWindow(
+      contentRect: CGRect(x: 0, y: 0, width: 900, height: 700),
+      styleMask: [.borderless],
+      backing: .buffered,
+      defer: false
+    )
+    let contentView = try XCTUnwrap(window.contentView)
+    let sourceView = NSView(frame: contentView.bounds)
+    contentView.addSubview(sourceView)
+    let state = RadiusNativeBrowserShellState(
+      shellId: "group-return-selection",
+      activeTabId: 1,
+      tabs: [RadiusNativeTab(tabId: 1, title: "One")],
+      tabGroups: [RadiusNativeTabGroup(id: "a", name: "A", tabIds: [1])]
+    )
+    var reorderedGroup = false
+    let controller = RadiusNativeBrowserShellController(
+      sourceView: sourceView,
+      state: state,
+      intentHandler: { intent in
+        if intent["action"] as? String == "reorder-group" { reorderedGroup = true }
+      }
+    )
+    controller.debugSetReducedMotion(false)
+    XCTAssertTrue(controller.attach())
+    defer { controller.detach() }
+    contentView.layoutSubtreeIfNeeded()
+    let initialSelection = try XCTUnwrap(controller.debugSelectionGlideFrame)
+    let rows = descendants(of: RadiusNativeTabRowView.self, in: contentView)
+    let header = try XCTUnwrap(rows.first { $0.item.id == "group:a" })
+    let press = header.convert(CGPoint(x: 20, y: 17), to: nil)
+    let drag = CGPoint(x: press.x, y: press.y - 10)
+
+    header.mouseDown(with: mouseEvent(.leftMouseDown, location: press))
+    header.mouseDragged(with: mouseEvent(.leftMouseDragged, location: drag))
+    XCTAssertTrue(controller.debugGroupDragOverlayAttached)
+    header.mouseUp(with: mouseEvent(.leftMouseUp, location: press))
+    XCTAssertFalse(reorderedGroup)
+    XCTAssertTrue(controller.debugGroupDragOverlayAttached)
+
+    controller.update(state: state, animated: false)
+    XCTAssertNil(controller.debugSelectionGlideFrame)
+
+    XCTAssertTrue(waitUntil(timeout: 1) { !controller.debugGroupDragOverlayAttached })
+    XCTAssertEqual(controller.debugSelectionGlideFrame, initialSelection)
   }
 
   @MainActor

@@ -8,7 +8,6 @@ import { T3RuntimePicker } from './t3-picker/T3RuntimePicker'
 import { ComposerControlTooltip } from './t3-picker/primitives'
 import {
   ArrowUp,
-  Folder,
   Lightbulb,
   X,
   Zap,
@@ -27,6 +26,7 @@ import type { Editor } from '@tiptap/react'
 
 import { ImagePreviewCard } from '../components/ImagePreviewCard'
 import { FileAttachmentCard } from '../components/FileAttachmentCard'
+import { ChatPathIcon } from '../components/ChatPathIcon'
 import { PageReferenceCard } from '../components/PageReferenceCard'
 import { QuoteReferenceCard } from '../components/QuoteReferenceCard'
 import { GeneratingIndicator } from '../components/GeneratingIndicator'
@@ -1218,10 +1218,10 @@ export function ChatInput({
                 {renderToolbarAction(attachmentFeature?.imagePicker)}
                 {projectContextFeature?.item ? (
                   <div
-                    className="flex h-8 min-w-0 max-w-[220px] items-center gap-1.5 rounded-md border border-[var(--chat-input-border)] bg-[var(--chat-surface-muted)] px-2 text-[13px] text-[var(--chat-toolbar-icon-hover)]"
+                    className="flex h-8 min-w-0 max-w-[220px] items-center gap-0.5 rounded-md border border-[var(--chat-input-border)] bg-[var(--chat-surface-muted)] px-2 text-[13px] text-[var(--chat-toolbar-icon-hover)]"
                     title={projectContextFeature.item.path}
                   >
-                    <Folder className="size-3.5 shrink-0 text-[var(--chat-toolbar-icon)]" />
+                    <ChatPathIcon path={projectContextFeature.item.path} kind="folder" className="size-3.5" />
                     <span className="truncate">{projectContextFeature.item.label}</span>
                     {!projectContextFeature.item.locked && projectContextFeature.onRemove ? (
                       <button

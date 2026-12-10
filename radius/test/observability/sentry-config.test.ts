@@ -31,6 +31,14 @@ test('getRadiusBrowserSentryEnvironment prefers build metadata and falls back by
   assert.equal(getRadiusBrowserSentryEnvironment({ releaseChannel: 'stable', version: '0.1.100-nightly.3' }, true), 'nightly')
 })
 
+test('wrecking-ball builds report their own environment, never stable or nightly', () => {
+  assert.equal(getRadiusBrowserSentryEnvironment({ releaseLane: 'wrecking-ball', releaseChannel: 'wrecking-ball', version: '0.1.106-wrecking-ball.3' }, true), 'wrecking-ball')
+  // A builder that predates the lane stamps the default channel.
+  assert.equal(getRadiusBrowserSentryEnvironment({ releaseLane: 'wrecking-ball', releaseChannel: 'stable', version: '0.1.106-wrecking-ball.3' }, true), 'wrecking-ball')
+  assert.equal(getRadiusBrowserSentryEnvironment({ releaseLane: 'development', releaseChannel: 'stable', version: '0.1.106-wrecking-ball.3' }, true), 'local')
+  assert.equal(getRadiusBrowserSentryEnvironment({ releaseChannel: 'wrecking-ball', version: '0.1.106-wrecking-ball.3' }, false), 'local')
+})
+
 test('a build packaged without release metadata reports as local, whatever its version says', () => {
   // The development lane is the default when no release pipeline stamped the build.
   const local = { releaseLane: 'development', releaseChannel: 'stable', version: '0.1.101-nightly.11' }

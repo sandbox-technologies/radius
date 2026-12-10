@@ -69,6 +69,50 @@ final class RadiusPinnedDragOwnershipTests: XCTestCase {
   }
 
   @MainActor
+  func testScrolledGroupBehindPinnedTileCannotCaptureDrop() throws {
+    _ = NSApplication.shared
+    let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 900, height: 700),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    let host = try XCTUnwrap(window.contentView)
+    var intents: [[String: Any]] = []
+    let state = RadiusNativeBrowserShellState(shellId: "scrolled-pin-drop", activeTabId: 5,
+      tabs: (1...40).map { .init(tabId: $0, title: "Tab \($0)", active: $0 == 5, pinned: $0 == 1) },
+      tabGroups: [.init(id: "group", name: "Group", tabIds: [2, 3, 4])])
+    let controller = RadiusNativeBrowserShellController(sourceView: host, state: state,
+      intentHandler: { intents.append($0) })
+    controller.debugSetReducedMotion(true)
+    XCTAssertTrue(controller.attach())
+    defer { controller.detach() }
+    host.layoutSubtreeIfNeeded()
+    let rows = descendants(RadiusNativeTabRowView.self, in: host)
+    let source = try XCTUnwrap(rows.first { $0.item.tabIds == [5] })
+    let pinned = try XCTUnwrap(rows.first { $0.item.tabIds == [1] })
+    let clipped = try XCTUnwrap(rows.first { $0.item.tabIds == [2] })
+    let scroll = try XCTUnwrap(source.enclosingScrollView)
+
+    let destination = pinned.convert(CGPoint(x: pinned.bounds.maxX - 10, y: pinned.bounds.midY), to: nil)
+    let clippedCenter = CGPoint(x: 20, y: clipped.bounds.midY)
+    let offset = destination.y - clipped.convert(clippedCenter, to: nil).y
+    XCTAssertGreaterThan(offset, 0)
+    scroll.contentView.scroll(to: CGPoint(x: 0, y: offset))
+    scroll.reflectScrolledClipView(scroll.contentView)
+    XCTAssertEqual(clipped.convert(clippedCenter, to: nil).y, destination.y, accuracy: 1)
+    XCTAssertFalse(clipped.visibleRect.contains(clippedCenter))
+    let pressInSource = CGPoint(x: 20, y: source.bounds.midY)
+    XCTAssertTrue(source.visibleRect.contains(pressInSource))
+    let press = source.convert(pressInSource, to: nil)
+
+    source.mouseDown(with: event(.leftMouseDown, press))
+    source.mouseDragged(with: event(.leftMouseDragged, destination))
+    XCTAssertEqual(controller.debugDragPlacement, .pinnedTab(index: 1))
+    source.mouseUp(with: event(.leftMouseUp, destination))
+    let commits = intents.filter { $0["action"] as? String == "reorder-tab" }
+    XCTAssertEqual(commits.count, 1)
+    XCTAssertEqual(commits.first?["targetPinned"] as? Bool, true)
+    XCTAssertEqual(commits.first?["targetPinnedIndex"] as? Int, 1)
+  }
+
+  @MainActor
   func testSplitKeepsItsEventViewAndMovesAsOnePinnedTile() throws {
     _ = NSApplication.shared
     let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 900, height: 700),

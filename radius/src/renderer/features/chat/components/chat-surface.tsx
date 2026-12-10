@@ -171,6 +171,7 @@ const ProjectTerminalDock = React.lazy(async () => ({
   default: (await import('@renderer/features/terminal/project-terminal-dock')).ProjectTerminalDock,
 }))
 import { debugChatReviewDiff, warnChatReviewDiff } from '@renderer/features/chat/debug/chat-review-diff-debug-log'
+import { postReviewDiffTurnFilesToSplit } from '@renderer/features/tabs/internal-pages/post-review-diff-turn-files'
 
 import { AgentItemRenderer } from './agent-item-renderer'
 import { CitationSourceProvider } from './citation-source-context'
@@ -531,6 +532,7 @@ export function ChatSurfaceCore({
     ? (
         <ChatTextSelectionToolbar
           onAddToChat={controller.textSelectionActions.onAddToChat}
+          onAskInSideChat={controller.textSelectionActions.onAskInSideChat}
         >
           {controller.messagesContent}
         </ChatTextSelectionToolbar>
@@ -617,6 +619,7 @@ export interface ChatSurfaceController {
   messagesContent: React.ReactNode
   textSelectionActions?: {
     onAddToChat: (text: string) => void
+    onAskInSideChat?: (text: string) => void
   }
   permissionBanner: React.ReactNode
   authFallbackBanner: React.ReactNode
@@ -1037,7 +1040,7 @@ function ShellChatSurfaceControllerHost({
     setIsTerminalResizing(false)
     closeTerminal()
   }, [closeTerminal])
-  const { openChatLink } = useTabsFrameActions()
+  const { getWebContentsById, openChatLink } = useTabsFrameActions()
   const handleOpenLink = React.useCallback(async (target: ChatLinkNavigationTarget) => {
     const tabId = await openChatLink({
       sourceTabId: activeConversation.browserTabId,
@@ -1147,15 +1150,22 @@ function ShellChatSurfaceControllerHost({
       selectedFilePath: context.selectedFilePath ?? null,
     })
     void handleOpenLink({ kind: 'internal-split', url: diffUrl })
-      .then((tabId) => {
+      .then(async (tabId) => {
         debugChatReviewDiff('review:open-split-result', {
           tabId,
           ok: tabId !== null,
           turnId,
           targetProjectPath: reviewDiffTarget.projectPath,
         })
-        if (tabId !== null) {
-          setProjectGitDiffTabStatsFromFiles(tabId, context.files)
+        if (tabId === null) return
+        setProjectGitDiffTabStatsFromFiles(tabId, context.files)
+        if (!new URL(diffUrl).searchParams.has('turnFiles')) {
+          await postReviewDiffTurnFilesToSplit(tabId, {
+            projectPath: reviewDiffTarget.projectPath,
+            conversationId: activeConversation.conversation.id,
+            turnId,
+            files: context.files,
+          }, getWebContentsById)
         }
       })
       .catch((error) => {
@@ -1174,6 +1184,7 @@ function ShellChatSurfaceControllerHost({
     chatContext.identity.workspaceRootPath,
     reviewDiffTarget,
     activeConversation.conversation.id,
+    getWebContentsById,
     handleOpenLink,
   ])
   const buildTerminalPopoutUrl = React.useCallback((

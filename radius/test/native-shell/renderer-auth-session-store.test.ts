@@ -85,3 +85,25 @@ test('auth bootstrap timeout releases the loading gate without inventing a sessi
   assert.equal(store.getSnapshot().error, null)
   store.dispose()
 })
+
+test('browser sign-in errors clear on retry and cannot replace an authenticated session', () => {
+  const store = new RendererAuthSessionStore({
+    clearTimeout: () => {},
+    getSession: async () => session(false, null),
+    markLoginCompleted: () => {},
+    onChanged: () => () => {},
+    report: () => {},
+    setTimeout: () => 1,
+  })
+  const failedSignIn = { ...session(false, null), signInError: 'The sign-in request expired.' }
+
+  store.acceptSession(failedSignIn)
+  assert.equal(store.getSnapshot().error, failedSignIn.signInError)
+  store.clearError()
+  assert.equal(store.getSnapshot().error, null)
+
+  store.acceptSession(session(true, 'authenticated-session'))
+  store.acceptSession(failedSignIn)
+  assert.equal(store.getSnapshot().session.sessionId, 'authenticated-session')
+  assert.equal(store.getSnapshot().error, null)
+})

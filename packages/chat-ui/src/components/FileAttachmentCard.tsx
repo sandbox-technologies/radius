@@ -1,9 +1,10 @@
 'use client'
 
 import * as React from 'react'
-import { AlertTriangle, ChevronRight, FileText } from 'lucide-react'
+import { AlertTriangle, ChevronRight } from 'lucide-react'
 
 import { AttachmentCard, type AttachmentCardElevation } from './AttachmentCard'
+import { ChatPathIcon } from './ChatPathIcon'
 
 type FileAttachmentCardProps = {
   title: string
@@ -62,7 +63,7 @@ export function FileAttachmentCard({
       subtitleClassName={warningText ? 'text-amber-600 dark:text-amber-400' : undefined}
       leading={(
         <>
-        {icon ?? <FileText className="h-5 w-5" strokeWidth={1.8} />}
+        {icon ?? <ChatPathIcon path={title} className="size-5" />}
         {warningText ? (
           <div className="absolute inset-0 flex items-center justify-center rounded-xl bg-neutral-600/70">
             <AlertTriangle className="h-4 w-4 text-white" />

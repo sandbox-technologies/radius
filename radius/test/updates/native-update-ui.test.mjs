@@ -168,7 +168,8 @@ function settingsSnapshot() {
       about: { id: 'about', rows: [{ id: 'app-version', value: initialState.currentVersion }] },
       general: { id: 'general', rows: [
         presentationModule.generalSettingsUpdateRow(initialState),
-        { id: 'nightly-builds', checkboxValue: false },
+        { id: 'update-channel', segmentOptions: ['stable', 'nightly', 'wrecking-ball'].map(id => ({ id, label: id, description: `${id} builds`,
+          selected: id === 'stable', actionPayload: { type: 'set-update-channel', channel: id } })) },
       ] },
     },
   }
@@ -181,10 +182,18 @@ test('native update refresh patches only update rows and preserves channel selec
   assert.equal(updated.metadata, original.metadata)
   assert.equal(updated.panes.about, original.panes.about, 'update progress leaves diagnostics untouched')
   const channel = updated.panes.general.rows[1]
-  assert.equal(channel.checkboxValue, true)
+  assert.deepEqual(channel.segmentOptions.map(option => option.selected), [false, true, false])
+  assert.equal(channel.description, 'nightly builds')
   assert.equal(channel.enabled, false)
-  assert.equal(channel.actionPayload.channel, 'stable')
-  assert.equal(original.panes.general.rows[1].checkboxValue, false, 'do not mutate the prior snapshot')
+  assert.deepEqual(channel.segmentOptions.map(option => option.actionPayload), original.panes.general.rows[1].segmentOptions.map(option => option.actionPayload),
+    'segments keep their own channel; only the selection moves')
+  assert.equal(original.panes.general.rows[1].segmentOptions[0].selected, true, 'do not mutate the prior snapshot')
+  const wreckingBall = presentationModule.withNativeSettingsUpdateState(original, state({ channel: 'wrecking-ball', requestedChannel: 'wrecking-ball' })).panes.general.rows[1]
+  assert.deepEqual(wreckingBall.segmentOptions.map(option => option.selected), [false, false, true])
+  assert.equal(wreckingBall.enabled, true)
+  const unlisted = presentationModule.withNativeSettingsUpdateState(original, state({ channel: 'internal', requestedChannel: 'internal' })).panes.general.rows[1]
+  assert.deepEqual(unlisted.segmentOptions.map(option => option.selected), [false, false, false])
+  assert.equal(unlisted.description, '')
   assert.equal(updated.panes.general.rows[0].buttonLabel, 'Downloading Update 37%…')
   assert.equal(updated.panes.general.rows[0].reserveStatusAccessory, true)
 })
@@ -238,7 +247,7 @@ function controllerHarness(initial = state(), runtime = { enabled: false, idleSe
   const lifecycle = new Map()
   const autoUpdater = {}
   const product = desktopUpdates.releaseKitProduct({ key: 'radiusbrowser', appId: 'radiusbrowser', displayName: 'Radius Browser', productName: 'Radius',
-    bundleId: 'com.inspector.updater-lazy-unit', channels: { stable: { public: true, requireConfirmation: true }, nightly: { public: true }, internal: { public: false } } })
+    bundleId: 'com.inspector.updater-lazy-unit', channels: { stable: { public: true, requireConfirmation: true }, nightly: { public: true }, 'wrecking-ball': { public: true }, internal: { public: false } } })
   let settleInstall
   const calls = []
   const progress = [], prompts = []
@@ -328,6 +337,7 @@ test('native boot state, channels, subscriptions, preferences and unused cancell
   assert.ok(controller.getBrowserShellUpdateChannelOptions().length > 0)
   assert.equal(controller.getBrowserShellUpdateChannelLabel('nightly'), 'Early Access')
   assert.equal(controller.getBrowserShellUpdateChannelLabel('stable'), 'Stable')
+  assert.equal(controller.getBrowserShellUpdateChannelLabel('wrecking-ball'), 'Wrecking Ball')
   controller.refreshAutomaticUpdateSettings()
   controller.setBrowserShellDevUpdateButtonOverride(true)
   controller.cancelBrowserShellUpdateRestart()
@@ -336,8 +346,8 @@ test('native boot state, channels, subscriptions, preferences and unused cancell
 })
 
 test('lightweight initial state and channels agree with the real SDK controller for every release lane and preference', () => {
-  for (const releaseChannel of ['stable', 'nightly', 'internal']) {
-    for (const preferredChannel of [undefined, 'stable', 'nightly', 'internal', 'invalid']) {
+  for (const releaseChannel of ['stable', 'nightly', 'wrecking-ball', 'internal']) {
+    for (const preferredChannel of [undefined, 'stable', 'nightly', 'wrecking-ball', 'internal', 'invalid']) {
       for (const enabled of [false, true]) {
         const fixture = controllerHarness(state({ buildMetadata: { schemaVersion: 1, appId: 'radiusbrowser', releaseChannel,
           releaseLane: 'production', releaseKitUrl: 'https://release-kit.dev', updateChecksEnabled: enabled } }), undefined,

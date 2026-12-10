@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
+import { normalizeReleaseKitSelectableUpdateChannel } from '@sandbox-technologies/release-kit/desktop'
 import { loadSourceDeclarations } from '../helpers/source-declarations'
+import { radiusReleaseKitProduct } from '../../src/main/lib/updates/release-kit-product'
 import { EMPTY_CHAT_LAST_USED_RUNTIME_MEMORY, parseChatLastUsedRuntimeMemory } from '../../src/shared/chat/last-used-runtime'
 
 // Runs the real preference sanitizer that every settings-preferences.json read
@@ -20,7 +22,7 @@ const { sanitizePreferences } = loadSourceDeclarations('src/main/features/settin
   parseModelFavorites: () => ({}),
   normalizeAgentHarnessModelCatalogs: () => ({}),
   normalizeAgentHarnessModelCatalogsByCredentialSource: () => ({}),
-  normalizeReleaseKitSelectableUpdateChannel: (value: unknown) => (value === 'beta' ? 'beta' : 'stable'),
+  normalizeReleaseKitSelectableUpdateChannel, radiusReleaseKitProduct,
 })
 
 const sanitize = (input: Record<string, unknown> | null) => sanitizePreferences(input) as Record<string, unknown>
@@ -30,6 +32,12 @@ test('focus-mode overlay preference stays unset until chosen so the build defaul
   assert.equal(sanitize({ focusModeTabsOverlay: 'yes' }).focusModeTabsOverlay, null)
   assert.equal(sanitize({ focusModeTabsOverlay: false }).focusModeTabsOverlay, false)
   assert.equal(sanitize({ focusModeTabsOverlay: true }).focusModeTabsOverlay, true)
+})
+
+test('every user-selectable update channel survives a save; anything else falls back to Stable', () => {
+  assert.equal(sanitize(null).updateChannel, 'stable')
+  for (const channel of ['stable', 'nightly', 'wrecking-ball']) assert.equal(sanitize({ updateChannel: channel }).updateChannel, channel)
+  for (const channel of ['internal', 'beta', 'wrecking', '', 7]) assert.equal(sanitize({ updateChannel: channel }).updateChannel, 'stable')
 })
 
 test('bookmarks bar shows on new tabs unless the user picked always or never', () => {

@@ -61,3 +61,7 @@ test('buildNavigationUrl wraps non-URL input in a Google search', () => {
 test('buildNavigationUrl trims whitespace before classification', () => {
   assert.equal(buildNavigationUrl('  example.com  '), 'https://example.com')
 })
+
+test('buildNavigationUrl prefixes https to host:port input', () => {
+  assert.equal(buildNavigationUrl('example.com:8080'), 'https://example.com:8080')
+})

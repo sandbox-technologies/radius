@@ -13,6 +13,7 @@ import { CodexSearchTool } from '../CodexSearch/Container'
 import { CodexLsTool } from '../CodexLs/Container'
 import { TerminalTool } from '../Terminal/Container'
 import { BashLsTool } from '../BashLs/Container'
+import { FindTool } from '../Find/Container'
 import { SharedInterleavedExploreView } from '../../agent-items/SharedInterleavedExploreView'
 
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -27,6 +28,31 @@ const cases = [
   { name: 'search', Tool: CodexSearchTool, command: 'rg -n needle .', early: 'early.ts:1:needle\n', late: 'late.ts:2:needle\n', summary: '2 matches in 2 files', fallback: '1 match in 1 file' },
   { name: 'list', Tool: CodexLsTool, command: 'ls .', early: 'early.ts\n', late: 'late.ts\n', summary: '2 files', fallback: '1 file' },
 ]
+
+it('shows file artwork on successful find results and distinguishes folders from extensionless files in listings', async () => {
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  const iconKinds = () => Array.from(container.querySelectorAll('[data-chat-path-icon]'), icon =>
+    icon.getAttribute('data-chat-path-icon'))
+  try {
+    await act(async () => root.render(
+      <FindTool item={item} payload={{ result: { success: { stdout: './src/App.tsx\n' } } }} />,
+    ))
+    expect(container.textContent).toContain('App.tsx')
+    expect(iconKinds()).toEqual(['file'])
+    const fileNames = ['LICENSE', 'build@', 'notes=', '100%']
+    const stdout = ['src/', ...fileNames].join('\n')
+    await act(async () => root.render(
+      <CodexLsTool item={item} payload={{ args: { command: 'ls -F .' }, result: { success: { stdout } } }} />,
+    ))
+    const renderedNames = Array.from(container.querySelectorAll('[data-chat-path-icon]'), icon =>
+      icon.nextElementSibling?.textContent)
+    expect(renderedNames).toEqual(['src', ...fileNames])
+    expect(iconKinds()).toEqual(['folder', 'file', 'file', 'file', 'file'])
+  } finally {
+    await act(async () => root.unmount())
+  }
+})
 
 it('Claude child shell cards render retained text results and error messages', async () => {
   const container = document.createElement('div')

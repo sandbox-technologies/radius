@@ -1,8 +1,7 @@
 import * as React from 'react'
-import { Folder } from 'lucide-react'
 
 import { ToolDisclosureView } from '../../ToolDisclosureView'
-import { getLanguageIconData } from '../../agent-items/languageIcon'
+import { ChatPathIcon } from '../../components/ChatPathIcon'
 import type { ToolItem } from '@inspector/chat-core'
 import { useToolHostContext } from '../ToolHostContext'
 
@@ -139,43 +138,18 @@ export const BashLsTool: React.FC<{ item: ToolItem; payload: any }> = ({ item, p
         !error && entries.length > 0 ? (
           <div className="ml-5 space-y-1 pl-1 text-xs">
             {entries.map((entry, idx) => {
-              if (entry.isDirectory) {
-                return (
-                  <div
-                    key={`${entry.name}-${idx}`}
-                    className="flex items-center justify-between text-xs leading-5 text-neutral-600 dark:text-neutral-400"
-                  >
-                    <div className="flex min-w-0 flex-1 items-center gap-2">
-                      <span className="shrink-0 text-blue-500 dark:text-blue-400">
-                        <Folder size="1em" className="inline-block" />
-                      </span>
-                      <span className="truncate font-medium">{entry.name}</span>
-                    </div>
-                  </div>
-                )
-              }
-
-              const iconData = getLanguageIconData(entry.name)
-              const IconComponent = iconData.component
-
               return (
                 <div
                   key={`${entry.name}-${idx}`}
                   className="flex items-center justify-between text-xs leading-5 text-neutral-600 dark:text-neutral-400"
                 >
-                  <div className="flex min-w-0 flex-1 items-center gap-2">
-                    <span className={`shrink-0 ${iconData.colorClass}`}>
-                      {IconComponent ? (
-                        <IconComponent size="1em" className="inline-block" />
-                      ) : (
-                        iconData.fallback
-                      )}
-                    </span>
-                    <span className="truncate">{entry.name}</span>
+                  <div className="flex min-w-0 flex-1 items-center gap-0.5">
+                    <ChatPathIcon path={entry.name} kind={entry.isDirectory ? 'folder' : 'file'} className="size-3.5" />
+                    <span className={entry.isDirectory ? 'truncate font-medium' : 'truncate'}>{entry.name}</span>
                   </div>
-                  <span className="ml-2 shrink-0 text-[10px] text-neutral-400 dark:text-neutral-500">
-                    {entry.size}
-                  </span>
+                  {entry.isDirectory ? null : (
+                    <span className="ml-2 shrink-0 text-[10px] text-neutral-400 dark:text-neutral-500">{entry.size}</span>
+                  )}
                 </div>
               )
             })}

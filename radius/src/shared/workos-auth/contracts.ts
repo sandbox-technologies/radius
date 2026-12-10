@@ -30,6 +30,7 @@ export type BrowserShellWorkOSAuthSession = {
   expiresAt: number | null
   sessionId: string | null
   pendingEmailVerification?: BrowserShellWorkOSAuthPendingEmailVerification | null
+  signInError?: string
 }
 
 export type BrowserShellWorkOSAuthSignInRequest = {

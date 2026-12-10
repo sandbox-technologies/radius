@@ -388,6 +388,7 @@
             CGFloat controlWidth = segmentWidth * (CGFloat)segmentLabels.count + 6.0;
             segmented.frame = NSMakeRect(rightEdge - controlWidth, floor((thisRowHeight - 32.0) / 2), controlWidth, 32.0);
             segmented.selectedSegment = selectedSegment;
+            segmented.enabled = !row[@"enabled"] || [row[@"enabled"] boolValue];
             objc_setAssociatedObject(segmented, kSegmentPayloadsKey, segmentPayloads, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             [rowView addSubview:segmented];
             if ([row[@"id"] isEqual:@"theme-preference"]) self.appearancePicker = segmented;

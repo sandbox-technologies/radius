@@ -1,4 +1,4 @@
-import { projectFolderArtwork } from './project-folder.generated.ts'
+import { projectFolderArtwork } from './project-folder.generated.mjs'
 
 const closed = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(projectFolderArtwork.closed)}`
 const open = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(projectFolderArtwork.open)}`

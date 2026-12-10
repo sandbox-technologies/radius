@@ -310,17 +310,16 @@ final class RadiusNativeGroupHeaderView: NSView {
     if nameSkeleton.phase != .idle { needsLayout = true }
     let parentFocused = superview.map { window?.firstResponder === $0 } ?? false
     let controlFocused = (window?.firstResponder as? NSView).map { $0.isDescendant(of: self) } == true
-    // Idle disclosures hide without changing layout or keyboard/AX reachability.
-    // Destructive trailing actions retain their separate pointer-focus policy.
-    disclosureVisible = RadiusNativeGroupHeaderChrome.controlsVisible(rowFocused: parentFocused,
+    let pointerFocused = pointerFocusOwner != nil && window?.firstResponder === pointerFocusOwner
+    let focusRevealsDisclosure = state?.project != true || !pointerFocused
+    disclosureVisible = RadiusNativeGroupHeaderChrome.controlsVisible(
+      rowFocused: parentFocused && focusRevealsDisclosure,
+      controlFocused: controlFocused && focusRevealsDisclosure, hovered: hovered, dragging: dragging)
+    projectMenuVisible = RadiusNativeGroupHeaderChrome.controlsVisible(rowFocused: parentFocused,
       controlFocused: controlFocused, hovered: hovered, dragging: dragging)
-    projectMenuVisible = disclosureVisible
-    // Clicking a row/disclosure leaves it first responder after expanding.
-    // That pointer-origin focus must not latch the destructive close action.
-    // Keyboard input or focus transferred to another control still reveals it;
-    // project actions retain their existing policy.
-    let focusRevealsAction = state?.project == true || pointerFocusOwner == nil ||
-      window?.firstResponder !== pointerFocusOwner
+    // Pointer-origin focus also leaves the destructive close action hidden
+    // when the pointer moves away from an ordinary tab group.
+    let focusRevealsAction = state?.project == true || !pointerFocused
     actionVisible = RadiusNativeGroupHeaderChrome.controlsVisible(rowFocused: parentFocused && focusRevealsAction,
       controlFocused: controlFocused && focusRevealsAction, hovered: hovered, dragging: dragging,
       sourceGroupHover: draggingFromThisGroup)

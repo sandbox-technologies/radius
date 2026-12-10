@@ -14,8 +14,7 @@ import test from 'node:test'
 import WebSocket from 'ws'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
-const repoRoot = resolve(__dirname, '../../..')
-const radiusRoot = join(repoRoot, 'radius')
+const radiusRoot = resolve(__dirname, '../..')
 const APP_READY_TIMEOUT_MS = 180_000
 const COMMAND_TIMEOUT_MS = 30_000
 
@@ -23,32 +22,13 @@ function sleep(ms) {
   return new Promise((resolveSleep) => globalThis.setTimeout(resolveSleep, ms))
 }
 
-function parseMakeEnvOutput(output) {
-  const result = new Map()
-  for (const line of output.split(/\r?\n/)) {
-    const match = /^([A-Z0-9_]+)=(.*)$/.exec(line.trim())
-    if (match) result.set(match[1], match[2])
-  }
-  return result
-}
-
 function discoverElectronPath() {
-  const envPath = process.env.RADIUS_ELECTRON_EXEC_PATH
-    || process.env.LOCAL_ELECTRON_EXEC_PATH
-    || process.env.ELECTRON_EXEC_PATH
-  if (envPath) return resolve(envPath)
-
-  const make = spawnSync('make', ['radius-electron-env'], {
-    cwd: repoRoot,
+  const path = spawnSync(process.execPath, ['scripts/resolve-electron-exec-path.cjs'], {
+    cwd: radiusRoot,
     encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
   })
-  if (make.status === 0) {
-    const parsed = parseMakeEnvOutput(make.stdout)
-    const localPath = parsed.get('LOCAL_ELECTRON_EXEC_PATH')
-    if (localPath) return resolve(localPath)
-  }
-  throw new Error(`Unable to discover local Electron path:\n${make.stderr || make.stdout}`)
+  if (path.status === 0 && path.stdout.trim()) return path.stdout.trim()
+  throw new Error(`Unable to discover Electron path:\n${path.stderr || path.stdout}`)
 }
 
 function discoverPnpmCommand() {
@@ -112,17 +92,17 @@ async function createAuthBackend() {
         return
       }
 
-      const sessionId = 'sess_oauth_popup_completion_e2e'
+      const sessionId = 'sess_oauth_default_browser_e2e'
       response.writeHead(200, {
         'cache-control': 'no-store',
         'content-type': 'application/json',
       })
       response.end(JSON.stringify({
         accessToken: fakeWorkOSAccessToken(sessionId),
-        refreshToken: 'refresh_oauth_popup_completion_e2e',
+        refreshToken: 'refresh_oauth_default_browser_e2e',
         user: {
-          id: 'user_oauth_popup_completion_e2e',
-          email: 'oauth-popup-completion@example.test',
+          id: 'user_oauth_default_browser_e2e',
+          email: 'oauth-default-browser@example.test',
           emailVerified: true,
           firstName: 'OAuth',
           lastName: 'E2E',
@@ -257,7 +237,7 @@ class CdpClient {
   }
 }
 
-function launchRadius({ authBackendOrigin, cdpPort, electronPath, userDataDir, vitePort }) {
+function launchRadius({ authBackendOrigin, cdpPort, electronPath, inspectorPort, userDataDir, vitePort }) {
   const displayBounds = [
     process.env.CODEX_VIRTUAL_DISPLAY_BOUNDS_X,
     process.env.CODEX_VIRTUAL_DISPLAY_BOUNDS_Y,
@@ -271,6 +251,7 @@ function launchRadius({ authBackendOrigin, cdpPort, electronPath, userDataDir, v
     BROWSER_SHELL_USER_DATA_DIR: userDataDir,
     ELECTRON_CLI_ARGS: JSON.stringify([
       `--remote-debugging-port=${cdpPort}`,
+      `--inspect=127.0.0.1:${inspectorPort}`,
       '--disable-features=CalculateNativeWinOcclusion',
     ]),
     ELECTRON_EARLY_REGISTER_SCHEMES: '[{"scheme":"radius","privileges":{"standard":true,"secure":true,"supportFetchAPI":true,"corsEnabled":true}}]',
@@ -278,7 +259,7 @@ function launchRadius({ authBackendOrigin, cdpPort, electronPath, userDataDir, v
     ELECTRON_OS_CRYPT_APP_NAME: 'Radius Dev',
     INSPECTOR_API_BASE_URL: authBackendOrigin,
     MAIN_VITE_INSPECTOR_API_BASE_URL: authBackendOrigin,
-    MAIN_VITE_WORKOS_CLIENT_ID: process.env.MAIN_VITE_WORKOS_CLIENT_ID || 'client_radius_oauth_popup_e2e',
+    MAIN_VITE_WORKOS_CLIENT_ID: process.env.MAIN_VITE_WORKOS_CLIENT_ID || 'client_radius_oauth_default_browser_e2e',
     RADIUS_AUTH_BYPASS: '0',
     RADIUS_DEV_USE_MOCK_KEYCHAIN: '1',
     RADIUS_ELECTRON_EXEC_PATH: electronPath,
@@ -340,47 +321,29 @@ async function stopRadius(app) {
   }
 }
 
-function stateFromUrl(rawUrl) {
-  try {
-    return new URL(rawUrl).searchParams.get('state')
-  } catch {
-    return null
-  }
-}
-
-async function findAuthorizationState(popupClient, popupTarget) {
-  return await waitForValue(async () => {
-    const history = await popupClient.send('Page.getNavigationHistory')
-    const urls = [popupTarget.url, ...(history.entries || []).map((entry) => entry.url)]
-    for (const url of urls) {
-      const state = stateFromUrl(url)
-      if (state) return state
-    }
-    return null
-  }, Boolean, 'OAuth authorization state')
-}
-
-test('successful OAuth completion destroys the isolated popup before mounting signed-in Radius', {
+test('OAuth opens the default browser and signs Radius in through the app callback', {
   skip: process.platform !== 'darwin' ? 'macOS Radius runtime required' : false,
   timeout: 240_000,
 }, async (t) => {
   const electronPath = discoverElectronPath()
-  const userDataDir = await mkdtemp(join(tmpdir(), 'radius-oauth-popup-e2e-'))
+  const userDataDir = await mkdtemp(join(tmpdir(), 'radius-oauth-default-browser-e2e-'))
   const authBackend = await createAuthBackend()
   const cdpPort = await findAvailablePort()
+  const inspectorPort = await findAvailablePort()
   const vitePort = await findAvailablePort()
   const app = launchRadius({
     authBackendOrigin: authBackend.origin,
     cdpPort,
     electronPath,
+    inspectorPort,
     userDataDir,
     vitePort,
   })
   let hostClient = null
-  let popupClient = null
+  let mainClient = null
 
   t.after(async () => {
-    popupClient?.close()
+    mainClient?.close()
     hostClient?.close()
     await stopRadius(app)
     await new Promise((resolveClose) => authBackend.server.close(resolveClose))
@@ -407,57 +370,53 @@ test('successful OAuth completion destroys the isolated popup before mounting si
       APP_READY_TIMEOUT_MS,
     )
 
-    await hostClient.evaluate(`(() => {
-      window.__oauthPopupE2eResult = null;
-      window.__oauthPopupE2eError = null;
-      void window.browserShell.auth.signIn({ provider: 'GoogleOAuth' }).then(
-        (result) => { window.__oauthPopupE2eResult = result; },
-        (error) => { window.__oauthPopupE2eError = String(error?.stack || error); },
-      );
-      return true;
+    const mainTarget = await waitForTarget(
+      inspectorPort,
+      (target) => target.type === 'node',
+      30_000,
+      'Radius main-process inspector',
+    )
+    mainClient = new CdpClient(mainTarget.webSocketDebuggerUrl)
+    // Record the OS handoff without opening a real browser or contacting WorkOS.
+    await mainClient.evaluate(`(() => {
+      const require = process.getBuiltinModule('module').createRequire(process.cwd() + '/package.json');
+      const { app, shell } = require('electron');
+      globalThis.oauthE2eApp = app;
+      const isDefaultProtocolClient = app.isDefaultProtocolClient.bind(app);
+      app.isDefaultProtocolClient = (scheme, ...args) => scheme === 'https'
+        ? false
+        : isDefaultProtocolClient(scheme, ...args);
+      shell.openExternal = async (url) => { globalThis.oauthE2eAuthorizationUrl = url; };
     })()`)
 
-    const popupTarget = await waitForTarget(
-      cdpPort,
-      (target) => target.type === 'page'
-        && target.id !== hostTarget.id
-        && !target.url.startsWith('devtools://'),
-      30_000,
-      'isolated OAuth popup',
+    const signInResult = await hostClient.evaluate(
+      "window.browserShell.auth.signIn({ provider: 'GoogleOAuth' })",
+      { awaitPromise: true },
     )
-    popupClient = new CdpClient(popupTarget.webSocketDebuggerUrl)
-    const state = await findAuthorizationState(popupClient, popupTarget)
+    assert.deepEqual(signInResult, { success: true, pendingExternalBrowser: true })
+
+    const authorizationUrl = new URL(await mainClient.evaluate('globalThis.oauthE2eAuthorizationUrl'))
+    assert.equal(authorizationUrl.protocol, 'https:')
+    const state = authorizationUrl.searchParams.get('state')
+    assert.ok(state)
+    const targets = await fetchJson(`http://127.0.0.1:${cdpPort}/json/list`)
+    assert.equal(targets.some((target) => target.type === 'page' && target.url.startsWith(authorizationUrl.origin)), false)
+
     const callbackUrl = `radius-workos-auth://callback?code=radius-e2e-code&state=${encodeURIComponent(state)}`
+    await mainClient.evaluate(`globalThis.oauthE2eApp.emit('open-url', {
+      preventDefault() {},
+    }, ${JSON.stringify(callbackUrl)})`)
 
-    try {
-      await popupClient.evaluate(`location.assign(${JSON.stringify(callbackUrl)})`)
-    } catch {
-      // The popup target may disappear before CDP receives its response.
-    }
-
-    const signInResult = await waitForValue(
-      () => hostClient.evaluate(`({
-        result: window.__oauthPopupE2eResult,
-        error: window.__oauthPopupE2eError,
-      })`),
-      (value) => Boolean(value?.result || value?.error),
-      'OAuth sign-in result',
+    const session = await waitForValue(
+      () => hostClient.evaluate('window.browserShell.auth.getSession()', { awaitPromise: true }),
+      (value) => value?.authenticated,
+      'authenticated Radius session',
     )
-    assert.equal(signInResult.error, null)
-    assert.equal(signInResult.result?.success, true, JSON.stringify(signInResult.result))
-    assert.equal(signInResult.result?.session?.authenticated, true)
-
-    const session = await hostClient.evaluate('window.browserShell.auth.getSession()', { awaitPromise: true })
     assert.equal(session.authenticated, true)
-    assert.equal(session.user?.email, 'oauth-popup-completion@example.test')
+    assert.equal(session.user?.email, 'oauth-default-browser@example.test')
     assert.equal(authBackend.exchangeRequests.length, 1)
     assert.equal(authBackend.exchangeRequests[0]?.code, 'radius-e2e-code')
     assert.equal(authBackend.exchangeRequests[0]?.expectedAuthenticationMethod, 'GoogleOAuth')
-
-    await waitForValue(async () => {
-      const targets = await fetchJson(`http://127.0.0.1:${cdpPort}/json/list`)
-      return targets.some((target) => target.id === popupTarget.id)
-    }, (popupPresent) => popupPresent === false, 'OAuth popup teardown')
 
     await sleep(3_000)
     assert.equal(app.child.exitCode, null, 'Radius exited after the OAuth callback completed')

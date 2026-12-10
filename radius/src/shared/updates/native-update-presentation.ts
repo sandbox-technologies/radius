@@ -102,14 +102,22 @@ export function generalSettingsUpdateRow(state: BrowserShellUpdateState): Native
   }
 }
 
+export const UPDATE_CHANNEL_ROW_ID = 'update-channel'
+
+// Main owns the channel list and its copy (this module cannot import it).
+// Update events only move the selection; a channel outside the list selects nothing.
+export function withUpdateChannelSelection(row: NativeSettingsInfoRowSnapshot, state: BrowserShellUpdateState): NativeSettingsInfoRowSnapshot {
+  const segmentOptions = row.segmentOptions?.map(option => ({ ...option, selected: option.id === state.requestedChannel }))
+  return { ...row, segmentOptions, enabled: getNativeUpdatePresentation(state).enabled,
+    description: segmentOptions?.find(option => option.selected)?.description ?? '' }
+}
+
 // Progress must not rebuild Settings data or launch harness/auth probes.
 export function withNativeSettingsUpdateState(snapshot: NativeSettingsSnapshot, state: BrowserShellUpdateState): NativeSettingsSnapshot {
   const general = snapshot.panes.general
   if (!general) return snapshot
-  const view = getNativeUpdatePresentation(state)
   const generalRows = general.rows?.map(row => row.id === 'general-update' ? generalSettingsUpdateRow(state)
-    : row.id === 'nightly-builds' ? { ...row, checkboxValue: state.requestedChannel === 'nightly',
-      enabled: view.enabled, actionPayload: { type: 'set-update-channel' as const, channel: state.requestedChannel === 'nightly' ? 'stable' as const : 'nightly' as const } }
+    : row.id === UPDATE_CHANNEL_ROW_ID ? withUpdateChannelSelection(row, state)
     : row)
   return { ...snapshot, panes: { ...snapshot.panes,
     general: { ...general, rows: generalRows },

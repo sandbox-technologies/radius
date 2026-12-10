@@ -1,5 +1,4 @@
 import * as React from 'react'
-import { FolderGit2 } from 'lucide-react'
 import type { Components } from 'react-markdown'
 
 import { CodeBlock } from './CodeBlock'
@@ -9,7 +8,7 @@ import {
   MarkdownBlockCopyButton,
 } from './MarkdownBlockChrome'
 import { FileTreeView } from '../agent-items/FileTreeView'
-import { getSetiIconData } from '../agent-items/setiFileIcon'
+import { ChatPathIcon } from '../components/ChatPathIcon'
 import { parseCodeReferenceLanguage } from '../helpers/markdownHelpers'
 import { capOutputForDisplay } from '../tools/output-cap'
 
@@ -225,7 +224,8 @@ function AssistantFileLink({
     })
     return () => { active = false }
   }, [filePath, line, resolveIsWorktree])
-  const { component: Icon } = getSetiIconData(filePath)
+  const isWorktree = !line && resolveIsWorktree && worktreePath === filePath
+  const iconKind = isWorktree ? 'worktree' : !line && filePath.endsWith('/') ? 'folder' : 'file'
   const childText = textFromReactNode(children)
   const shouldAppendLine = Boolean(fileLink.line && !/\(\s*line\s+\d+\s*\)/iu.test(childText))
 
@@ -244,13 +244,11 @@ function AssistantFileLink({
       }}
     >
       <span
-        className="mr-1.5 inline-flex size-[1.1em] items-center justify-center align-middle text-current"
+        className="mr-0.5 inline-flex size-[1.1em] items-center justify-center align-middle text-current"
         data-chat-file-link-icon=""
         aria-hidden="true"
       >
-        {resolveIsWorktree && worktreePath === filePath && !line
-          ? <FolderGit2 className="size-[1.1em]" />
-          : <Icon className="size-[1.1em]" color="currentColor" fontSize="1.45em" />}
+        <ChatPathIcon path={filePath} kind={iconKind} className="size-[1.1em]" />
       </span>
       {children}
       {shouldAppendLine ? ` (line ${fileLink.line})` : null}

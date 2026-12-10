@@ -1,10 +1,11 @@
 import * as React from 'react';
-import { ArrowUp, Camera, Check, ChevronDown, ChevronUp, Copy, FileText, Globe2, LetterText as TextInitial, Maximize2, MousePointer2, Pencil, SquareTerminal, Video, } from 'lucide-react';
+import { ArrowUp, Camera, Check, ChevronDown, ChevronUp, Copy, Globe2, LetterText as TextInitial, Maximize2, MousePointer2, Pencil, SquareTerminal, Video, } from 'lucide-react';
 import { Button, cn } from '@inspector/ui';
 import { AttachmentCard } from '../components/AttachmentCard';
 import { AttachmentMediaThumbnail, ImagePreviewCard } from '../components/ImagePreviewCard';
 import { ImagePreviewModal } from '../components/ImagePreviewModal';
 import { FileAttachmentCard } from '../components/FileAttachmentCard';
+import { ChatPathIcon } from '../components/ChatPathIcon';
 import { ModelSelector } from '../composer/ModelSelector';
 import { PageReferenceCard } from '../components/PageReferenceCard';
 import { middleTruncateText, QuoteReferenceCard } from '../components/QuoteReferenceCard';
@@ -61,7 +62,7 @@ function SentAttachmentCard({ item, className, }) {
             : item.kind === 'quote'
                 ? <TextInitial className="h-4 w-4 text-neutral-400 dark:text-neutral-500" strokeWidth={1.6}/>
                 : item.kind === 'file'
-                    ? <FileText className="h-5 w-5" strokeWidth={1.8}/>
+                    ? <ChatPathIcon path={item.title} className="size-5"/>
                     : item.src
                         ? (<span className="h-5 w-5 rounded-[4px] bg-cover bg-center" aria-hidden="true" style={{ backgroundImage: `url("${item.src}")` }}/>)
                         : <Globe2 className="h-5 w-5 text-blue-500" aria-hidden="true"/>;

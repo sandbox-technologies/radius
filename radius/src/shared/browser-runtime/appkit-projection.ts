@@ -4,7 +4,13 @@ import { tabTitleOverrideFromMetadata } from '../tabs/tab-title-override-metadat
 import { browserShellTabExtrasFromMetadata } from '../tabs/tab-extras'
 import { tabGroupProjectContext } from '../tabs/tab-project-context'
 import { buildSidebarGroupSectionMap } from '../tabs/sidebar-sections'
-import { getBrowserTabFaviconsForUrl, getTerminalPageFaviconDataUri } from '../tabs/page-favicon'
+import {
+  CHAT_PAGE_CONVERSATION_DARK_FAVICON_DATA_URI,
+  CHAT_PAGE_CONVERSATION_FAVICON_DATA_URI,
+  getBrowserTabFaviconsForUrl,
+  getChatPageConversationFaviconDataUri,
+  getTerminalPageFaviconDataUri,
+} from '../tabs/page-favicon'
 import { toUserFacingInternalPageUrl } from '../internal-pages/urls'
 import { parseRadiusCoreSurfaceUrl } from '../radius-core-surfaces'
 import {
@@ -130,16 +136,23 @@ export function projectAppKitWindow(model: BrowserWindowModel, presentation: Win
       const extra = supplemental?.tabs.find(tab => tab.tabId === tabId)
       // TODO: Resolve titles from saved conversation labels and terminal session state in main
       // so restored Spaces can display them before their renderer attaches.
-      const surface = extra ? parseRadiusCoreSurfaceUrl(tab?.url)?.surfaceName : null
-      const surfaceTitle = extra && (surface === 'chat' || surface === 'terminal')
-        && extra.url === toUserFacingInternalPageUrl(tab?.url) ? extra.title.trim() : null
+      const surfaceExtra = extra && extra.url === toUserFacingInternalPageUrl(tab?.url) ? extra : undefined
+      const surface = surfaceExtra ? parseRadiusCoreSurfaceUrl(tab?.url)?.surfaceName : null
+      const surfaceTitle = (surface === 'chat' || surface === 'terminal') ? surfaceExtra?.title.trim() : null
       const title = tabTitleOverrideFromMetadata(tab?.metadata) ?? (surfaceTitle || tab?.title || tab?.url || 'New Tab')
       const theme = presentation.dark ? 'dark' : 'light'
+      // The renderer knows whether an idle chat has messages. Keep its bubble
+      // in the native window's theme when the unread status clears.
+      const chatFaviconOverride = surface === 'chat' && !surfaceExtra?.faviconStatus &&
+        surfaceExtra?.favicons.some(icon => icon === CHAT_PAGE_CONVERSATION_FAVICON_DATA_URI ||
+          icon === CHAT_PAGE_CONVERSATION_DARK_FAVICON_DATA_URI)
+        ? getChatPageConversationFaviconDataUri(theme)
+        : undefined
       const image = favicons?.get(tabId)
       const candidates = image ? [image] : extra?.url === tab?.url ? extra?.favicons : tab?.favicons
       const icons = tab?.url?.startsWith('radius://terminal/')
         ? [getTerminalPageFaviconDataUri(theme)]
-        : getBrowserTabFaviconsForUrl(tab?.url, candidates, undefined, extra?.faviconStatus, undefined, undefined, theme)
+        : getBrowserTabFaviconsForUrl(tab?.url, candidates, undefined, extra?.faviconStatus, undefined, chatFaviconOverride, theme)
       return {
         ...extra,
         tabId, title, url: tab?.url ?? '',

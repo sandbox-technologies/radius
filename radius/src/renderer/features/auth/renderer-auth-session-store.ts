@@ -193,15 +193,29 @@ export class RendererAuthSessionStore {
     return true
   }
 
+  readonly clearError = (): void => {
+    if (this.snapshot.error === null) return
+    this.commit({ ...this.snapshot, error: null })
+  }
+
   readonly acceptSession = (
     session: BrowserShellWorkOSAuthSession,
     options: { initial?: boolean } = {},
   ): void => {
     const wasAuthenticated = this.snapshot.session.authenticated
+    if (session.signInError) {
+      if (!wasAuthenticated) {
+        this.commit({ ...this.snapshot, checking: false, error: session.signInError })
+      }
+      return
+    }
+
     const next = {
       session,
       checking: false,
-      error: session.authenticated ? null : this.snapshot.error,
+      error: session.authenticated || session.pendingEmailVerification
+        ? null
+        : this.snapshot.error,
     }
     this.commit(next)
     if (!options.initial && !wasAuthenticated && session.authenticated) {

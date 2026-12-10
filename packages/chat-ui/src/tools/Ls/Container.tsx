@@ -1,7 +1,7 @@
 import * as React from 'react'
 
 import { ToolDisclosureView } from '../../ToolDisclosureView'
-import { getLanguageIconData } from '../../agent-items/languageIcon'
+import { ChatPathIcon } from '../../components/ChatPathIcon'
 import type { ToolItem } from '@inspector/chat-core'
 import { getDirectoryName } from '../helpers'
 import { ShimmerText } from '../ShimmerText'
@@ -13,23 +13,18 @@ export const TreeNode: React.FC<{ node: any; basePath: string; depth: number }> 
 
   return (
     <div className="whitespace-pre">
-      <div>{indent}{name}/</div>
+      <div className="flex items-center gap-0.5">
+        {indent && <span>{indent}</span>}
+        <ChatPathIcon path={name} kind="open-folder" className="size-3.5" />
+        {name}/
+      </div>
       {node.childrenFiles?.map((file: any) => {
         const filePath = `${node.absPath}/${file.name}`
-        const iconData = getLanguageIconData(filePath)
-        const IconComponent = iconData.component
-
         return (
           <div key={`${node.absPath}-${file.name}`} className="flex items-center">
             <span className="whitespace-pre">{indent}  </span>
-            <span className={`${iconData.colorClass} shrink-0`}>
-              {IconComponent ? (
-                <IconComponent size="0.875em" className="inline-block" />
-              ) : (
-                iconData.fallback
-              )}
-            </span>
-            <span className="ml-1">{file.name}</span>
+            <ChatPathIcon path={filePath} className="size-3.5" />
+            <span className="ml-0.5">{file.name}</span>
           </div>
         )
       })}
@@ -44,19 +39,10 @@ export const GlobFileList: React.FC<{ files: string[] }> = ({ files }) => {
   return (
     <div className="whitespace-pre">
       {files.map((filePath, index) => {
-        const iconData = getLanguageIconData(filePath)
-        const IconComponent = iconData.component
-
         return (
           <div key={`${filePath}-${index}`} className="flex items-center">
-            <span className={`${iconData.colorClass} shrink-0`}>
-              {IconComponent ? (
-                <IconComponent size="0.875em" className="inline-block" />
-              ) : (
-                iconData.fallback
-              )}
-            </span>
-            <span className="ml-1">{filePath}</span>
+            <ChatPathIcon path={filePath} className="size-3.5" />
+            <span className="ml-0.5">{filePath}</span>
           </div>
         )
       })}

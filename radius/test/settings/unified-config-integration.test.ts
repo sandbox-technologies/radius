@@ -25,7 +25,7 @@ test('Settings, shortcuts, custom commands and legacy stores share one configura
       build.onLoad({ filter: /.*/, namespace: 'fixture' }, args => ({ contents: args.path === 'electron'
         ? `module.exports={app:{getPath:()=>${JSON.stringify(userData)}}, session:{}};`
         : args.path.startsWith('@sentry/') ? 'module.exports = new Proxy({}, {get: () => () => undefined});'
-          : 'module.exports={normalizeReleaseKitSelectableUpdateChannel:value=>value||"stable",readReleaseKitBuildMetadata:()=>({})};' }))
+          : 'module.exports={normalizeReleaseKitSelectableUpdateChannel:value=>value||"stable",readReleaseKitBuildMetadata:()=>({}),releaseKitProduct:input=>({appConfig:{channels:input.channels}})};' }))
     } }],
   })
   const module = { exports: {} }

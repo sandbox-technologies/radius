@@ -48,6 +48,10 @@ export function buildRadiusViteAliases(input: {
   aliases.push(
     { find: '@renderer', replacement: resolve(input.rootDir, 'src/renderer') },
     { find: '@shared', replacement: resolve(input.rootDir, 'src/shared') },
+    // The packages below resolve from radius/node_modules, so each one must stay
+    // declared in radius/package.json. Vite bundles them into the renderer, so
+    // declare them under devDependencies: electron-builder copies everything in
+    // dependencies, with its whole dependency tree, into the packaged app.
     { find: '@devicon/react', replacement: resolve(input.rootDir, 'node_modules/@devicon/react') },
     { find: '@pierre/diffs/worker/worker.js', replacement: resolve(input.rootDir, 'node_modules/@pierre/diffs/dist/worker/worker.js') },
     { find: '@pierre/diffs/edit', replacement: resolve(input.rootDir, 'node_modules/@pierre/diffs/dist/edit/index.js') },
@@ -65,11 +69,11 @@ export function buildRadiusViteAliases(input: {
     { find: 'framer-motion', replacement: resolve(input.rootDir, 'node_modules/framer-motion/dist/es/index.mjs') },
     { find: 'lucide-react', replacement: resolve(input.rootDir, 'node_modules/lucide-react/dist/esm/lucide-react.js') },
     { find: 'react-markdown', replacement: resolve(input.rootDir, 'node_modules/react-markdown') },
-    { find: 'react-syntax-highlighter', replacement: resolve(input.rootDir, 'node_modules/react-syntax-highlighter') },
     { find: 'remark-gfm', replacement: resolve(input.rootDir, 'node_modules/remark-gfm') },
     { find: 'streamdown', replacement: resolve(input.rootDir, 'node_modules/streamdown') },
     { find: 'tailwind-merge', replacement: resolve(input.rootDir, 'node_modules/tailwind-merge') },
     { find: '@inspector/brand-icons/glyphs', replacement: resolve(input.packagesDir, 'brand-icons/src/glyphs.ts') },
+    { find: '@inspector/brand-icons/file-icons', replacement: resolve(input.packagesDir, 'brand-icons/src/file-icons/index.mts') },
     { find: '@inspector/brand-icons', replacement: resolve(input.packagesDir, 'brand-icons/src/index.tsx') },
     { find: '@inspector/contracts/cloud-agents', replacement: resolve(input.packagesDir, 'contracts/src/cloud-agents.ts') },
     { find: '@inspector/contracts', replacement: resolve(input.packagesDir, 'contracts/src/index.ts') },

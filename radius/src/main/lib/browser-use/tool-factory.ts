@@ -60,6 +60,7 @@ export function createBrowserHarnessToolDefinitions(
       promptSnippet:
         'browser_navigate: navigate the agent-selected Radius browser target to a URL; include groupTitle only when this may need to create a new background agent tab. The selected target persists across turns.',
       promptGuidelines: [
+        'If the user is working in the selected tab, prefer opening and selecting a separate background tab before navigating.',
         'Do not use browser_navigate to create a tab from a chat-page target. Use the Radius CLI policy in the browser operating manual, claim the returned tab id, then navigate or act on it.',
         'Do not use groupTitle to organize existing tabs: navigating, claiming, or acting on an existing user tab must preserve its current tab and group layout.',
         'Use browser_navigate for page navigation instead of calling CDP Page.navigate from browser_run.',
@@ -85,6 +86,7 @@ export function createBrowserHarnessToolDefinitions(
       promptSnippet:
         'browser_claim_tab: select an allowed existing Radius browser tab by targetId (or tabId when the record has no targetId, or exact URL) for agent control; it does not focus the user-visible tab and cannot claim the chat page.',
       promptGuidelines: [
+        'Prefer a separate background tab when the user is working in the existing tab, such as editing a Google Doc. Use page context or browser_observe for read-only work on the attached page. Ask before claiming a tab when the task requires acting on the user’s current selection or unsaved state.',
         'A tab has one id. Tool results report it as targetId ("wc:123") on tab, targetDelta, claimed and Agent Tabs records: pass that targetId to claim and release. Use tabId only for a record that carries no targetId, such as a `tab_...` handle from the Radius CLI.',
         'Always release each tab under agent control at the end of every turn with browser.tabs.release({ targetId, closeOwned: false }) before yielding back to the user, including newly opened task-group tabs, so Radius unclaims the tab and stops its claimed-tab indicator without closing it.',
         'After `radius tab open ... --background`, call browser_claim_tab with the returned `tab_...` id when further browser interaction is needed.',
@@ -110,6 +112,7 @@ export function createBrowserHarnessToolDefinitions(
         'For Headless UI/Radix/shadcn-style combobox/listbox/menu flows, try await tab.radiuswright.selectOption({ control: /label/i, option: /name/i }) before coordinate clicks or custom DOM probing.',
         'Create new top-level Radius tabs with the Radius CLI policy in the browser operating manual; do not use browser.tabs.open(...).',
         'When you are navigating or acting on an existing current/claimed tab, do not open or regroup a tab; existing tabs stay in their current tab and group layout.',
+        'Before choosing a tab for navigation, clicks, or typing, prefer a separate background tab if the user is actively working in the current tab. If the task depends on the user’s current selection or unsaved state, ask before taking control of that exact tab.',
         'Use browser.tabs.claim({ targetId }) (or { tabId } / { url } when there is no targetId) only for existing user tabs or popups you did not just open; claim selects the agent target but does not focus or regroup the UI tab. Browser agents cannot foreground tabs. If user interaction is required, leave the tab backgrounded, release it, and report the tab title/id as a blocker.',
         'Always release each tab under agent control at the end of every turn with browser.tabs.release({ targetId, closeOwned: false }) before yielding back to the user, including newly opened task-group tabs, so the tab is unclaimed and its claimed-tab indicator stops without closing it.',
         'Wrap clicks that should open a tab/window in await tab.radiuswright.expectPopup(async () => locator.click()); then claim result.targetDelta.opened[0].targetId with browser.tabs.claim(...) only if the popup was not already selected.',

@@ -1,4 +1,4 @@
-import { extensions, filenames, paths, prefixes } from './file-icon-catalog.generated.ts'
+import { extensions, filenames, paths, prefixes } from './file-icon-catalog.generated.mjs'
 
 export type FileIconTheme = 'light' | 'dark'
 export type FileIconDescriptor = { glyph: string; tone: string; badge: string | null }

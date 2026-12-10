@@ -12,3 +12,4 @@ export { QuoteReferenceCard } from './QuoteReferenceCard';
 export { ReviewActionsPanel } from './ReviewActionsPanel';
 export { RollingDiffStats, RollingNumber } from './RollingDiffStats';
 export { SystemNoticeView, } from './SystemNoticeView';
+export { ChatPathIcon } from './ChatPathIcon';

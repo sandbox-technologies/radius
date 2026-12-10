@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { EditToolPresentation } from './Presentation';
 import { detectLanguageFromPath } from '../../agent-items/languageIcon';
-import { getSetiIconData } from '../../agent-items/setiFileIcon';
+import { ChatPathIcon } from '../../components/ChatPathIcon';
 import { normalizeLanguage } from '../../helpers/diffUtils';
 import { deriveFileResultViewModel, deriveIsNewFile, extractFileResults, fileContentFromToolContent, getFileName, mergeToolResultDetails, toolContentToString, } from '../../helpers/toolViewUtils';
 import { useToolHostContext } from '../ToolHostContext';
@@ -30,8 +30,6 @@ export const EditTool = ({ item, payload, nestedInSharedHeading = false }) => {
         toolContentToString(args?.content);
     const fileResults = extractFileResults(successView);
     const fileName = React.useMemo(() => getFileName(path), [path]);
-    const iconData = React.useMemo(() => getSetiIconData(path), [path]);
-    const IconComponent = iconData.component;
     const language = React.useMemo(() => normalizeLanguage(detectLanguageFromPath(path)), [path]);
     const canOpenInEditor = Boolean(path && renderOpenInEditor);
     if (fileResults.length > 0) {
@@ -39,9 +37,7 @@ export const EditTool = ({ item, payload, nestedInSharedHeading = false }) => {
         {fileResults.map((fileSuccess, index) => {
                 const view = deriveFileResultViewModel(fileSuccess, index);
                 const childFileName = getFileName(view.filePath) || 'file';
-                const childIconData = getSetiIconData(view.filePath);
-                const ChildIconComponent = childIconData.component;
-                return (<EditToolPresentation key={view.filePath} active={active} wasCancelled={wasCancelled} hasError={Boolean(error)} fileName={childFileName} newFile={view.isNewFile} diffContent={view.diffContent} oldContent={view.beforeContent} newContent={view.afterContent} streamingOutput="" language={normalizeLanguage(detectLanguageFromPath(view.filePath))} linesAdded={view.linesAdded} linesRemoved={view.linesRemoved} replacements={view.replacements} shimmerStyle={shimmerStyle} leading={<ChildIconComponent className={`size-4 ${childIconData.colorClass}`} fontSize="1.85em"/>} actionSlot={renderOpenInEditor
+                return (<EditToolPresentation key={view.filePath} active={active} wasCancelled={wasCancelled} hasError={Boolean(error)} fileName={childFileName} newFile={view.isNewFile} diffContent={view.diffContent} oldContent={view.beforeContent} newContent={view.afterContent} streamingOutput="" language={normalizeLanguage(detectLanguageFromPath(view.filePath))} linesAdded={view.linesAdded} linesRemoved={view.linesRemoved} replacements={view.replacements} shimmerStyle={shimmerStyle} leading={<ChatPathIcon path={view.filePath}/>} actionSlot={renderOpenInEditor
                         ? renderOpenInEditor(view.filePath, {
                             workspacePath,
                             variant: 'button',
@@ -61,7 +57,7 @@ export const EditTool = ({ item, payload, nestedInSharedHeading = false }) => {
             })}
       </div>);
     }
-    return (<EditToolPresentation active={active} wasCancelled={wasCancelled} hasError={Boolean(error)} fileName={fileName || 'file'} newFile={deriveIsNewFile(beforeContent, afterContent, successView?.newFile)} diffContent={diffContent} oldContent={beforeContent} newContent={afterContent} streamingOutput={streamingOutput} language={language} linesAdded={successView?.linesAdded} linesRemoved={successView?.linesRemoved} replacements={successView?.replacements} shimmerStyle={shimmerStyle} leading={<IconComponent className={`size-4 ${iconData.colorClass}`} fontSize="1.85em"/>} actionSlot={canOpenInEditor && renderOpenInEditor
+    return (<EditToolPresentation active={active} wasCancelled={wasCancelled} hasError={Boolean(error)} fileName={fileName || 'file'} newFile={deriveIsNewFile(beforeContent, afterContent, successView?.newFile)} diffContent={diffContent} oldContent={beforeContent} newContent={afterContent} streamingOutput={streamingOutput} language={language} linesAdded={successView?.linesAdded} linesRemoved={successView?.linesRemoved} replacements={successView?.replacements} shimmerStyle={shimmerStyle} leading={<ChatPathIcon path={path}/>} actionSlot={canOpenInEditor && renderOpenInEditor
             ? renderOpenInEditor(path, {
                 workspacePath,
                 variant: 'button',

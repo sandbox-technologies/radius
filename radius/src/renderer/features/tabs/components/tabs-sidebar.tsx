@@ -13,7 +13,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import { projectFolderIconDataUri } from '@shared/icons/project-folder'
+import { projectFolderIconDataUri } from '@inspector/brand-icons/file-icons'
 
 import { TabsSidebarVisibility, TabsSidebarVisibilityContext } from './tabs-sidebar-visibility'
 

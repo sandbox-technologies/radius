@@ -41,6 +41,7 @@ const packageVersion = readPackageVersion(packageMetadata)
 const enableSourceMaps = readSentrySourceMapsEnabled()
 const rendererSentryDefines = buildRendererSentryDefines(packageMetadata)
 const bundledMainDeps = [
+  '@inspector/brand-icons',
   '@inspector/browser-runtime',
   // electron-vite externalizes dependencies by their root package name. Excluding
   // only the SDK subpaths leaves the entire ReleaseKit CLI (and app-builder-bin)

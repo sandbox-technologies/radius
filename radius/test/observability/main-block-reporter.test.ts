@@ -26,3 +26,27 @@ test('recovered main-thread blocks are bounded and report duration without a mis
   delay.disable()
   assert.ok(delay.max / 1e6 >= 90)
 })
+
+test('block reports carry the newest startup phase for attribution', () => {
+  const events: any[] = []
+  const report = createMainBlockReporter(
+    { captureEvent: event => { events.push(event); return 'id' } },
+    () => 0,
+    () => ({ event: 'main:radius-command-repair:started', atMs: 61_234.4 }),
+  )
+  report(16_000)
+  assert.equal(events[0].extra.lastStartupPhase, 'main:radius-command-repair:started')
+  assert.equal(events[0].extra.lastStartupPhaseAtMs, 61_234)
+})
+
+test('a failing phase source never suppresses the block report', () => {
+  const events: any[] = []
+  const report = createMainBlockReporter(
+    { captureEvent: event => { events.push(event); return 'id' } },
+    () => 0,
+    () => { throw new Error('unavailable') },
+  )
+  report(6_000)
+  assert.equal(events.length, 1)
+  assert.equal(events[0].extra.lastStartupPhase, undefined)
+})

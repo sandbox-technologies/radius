@@ -24,6 +24,7 @@ import {
   type AgentHarnessModelCatalogsByProvider,
 } from '@shared/agent-runtime/harness-model-catalog'
 import { writeJsonAtomic } from '@main/lib/encoding/safe-utf8'
+import { radiusReleaseKitProduct } from '@main/lib/updates/release-kit-product'
 import { getRadiusConfig } from './radius-config'
 import { preferenceConfigPath, RUNTIME_PREFERENCE_KEYS } from './radius-config-file'
 import { mergeModelFavorites, parseModelFavorites } from '@shared/chat/model-favorites'
@@ -122,8 +123,9 @@ function parsePreferredEditor(value: unknown): PreferredEditor {
     : DEFAULT_PREFERRED_EDITOR
 }
 
+// Without the product's channels only stable and nightly would survive a save.
 function parseUpdateChannel(value: unknown): DesktopUpdateChannel {
-  return normalizeReleaseKitSelectableUpdateChannel(value)
+  return normalizeReleaseKitSelectableUpdateChannel(value, { appConfig: radiusReleaseKitProduct.appConfig })
 }
 
 function parseStringRecord(value: unknown): Record<string, string> {

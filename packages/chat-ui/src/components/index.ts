@@ -20,3 +20,5 @@ export {
   type SharedSystemItem,
   type SharedSystemNoticeLevel,
 } from './SystemNoticeView'
+
+export { ChatPathIcon } from './ChatPathIcon'

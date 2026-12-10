@@ -5,10 +5,11 @@ import '../styles/t3-picker.css';
 import { defaultComposerKeybindings } from '@inspector/chat-core/composer-keybindings';
 import { T3RuntimePicker } from './t3-picker/T3RuntimePicker';
 import { ComposerControlTooltip } from './t3-picker/primitives';
-import { ArrowUp, Folder, Lightbulb, X, Zap, } from 'lucide-react';
+import { ArrowUp, Lightbulb, X, Zap, } from 'lucide-react';
 import { Button, Claude, Cursor, OpenAI, Radius, ZLM, cn, } from '@inspector/ui';
 import { ImagePreviewCard } from '../components/ImagePreviewCard';
 import { FileAttachmentCard } from '../components/FileAttachmentCard';
+import { ChatPathIcon } from '../components/ChatPathIcon';
 import { PageReferenceCard } from '../components/PageReferenceCard';
 import { QuoteReferenceCard } from '../components/QuoteReferenceCard';
 import { GeneratingIndicator } from '../components/GeneratingIndicator';
@@ -780,8 +781,8 @@ export function ChatInput({ value, onChange, activityContent, questionContent, p
             <div className="chat-input-toolbar flex items-center justify-between gap-3 px-0.5">
               <div className="chat-input-toolbar-leading flex min-w-0 items-center gap-2">
                 {renderToolbarAction(attachmentFeature?.imagePicker)}
-                {projectContextFeature?.item ? (<div className="flex h-8 min-w-0 max-w-[220px] items-center gap-1.5 rounded-md border border-[var(--chat-input-border)] bg-[var(--chat-surface-muted)] px-2 text-[13px] text-[var(--chat-toolbar-icon-hover)]" title={projectContextFeature.item.path}>
-                    <Folder className="size-3.5 shrink-0 text-[var(--chat-toolbar-icon)]"/>
+                {projectContextFeature?.item ? (<div className="flex h-8 min-w-0 max-w-[220px] items-center gap-0.5 rounded-md border border-[var(--chat-input-border)] bg-[var(--chat-surface-muted)] px-2 text-[13px] text-[var(--chat-toolbar-icon-hover)]" title={projectContextFeature.item.path}>
+                    <ChatPathIcon path={projectContextFeature.item.path} kind="folder" className="size-3.5"/>
                     <span className="truncate">{projectContextFeature.item.label}</span>
                     {!projectContextFeature.item.locked && projectContextFeature.onRemove ? (<button type="button" className="-mr-1 flex size-5 shrink-0 items-center justify-center rounded text-[var(--chat-toolbar-icon)] hover:text-[var(--chat-toolbar-icon-hover)]" onClick={projectContextFeature.onRemove} aria-label="Clear project context" title="Clear project">
                         <X className="size-3"/>

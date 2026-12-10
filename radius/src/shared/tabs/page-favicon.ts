@@ -5,7 +5,7 @@ import {
 } from '../internal-pages/urls.ts'
 import { mayHaveUrlScheme, parseRadiusCoreSurfaceUrl } from '../radius-core-surfaces/urls.ts'
 import type { TerminalCliAppId } from '../terminal/cli-apps.ts'
-import { fileIconDataUri, themedFileIconDataUri } from '../icons/file-icon.ts'
+import { fileIconDataUri, themedFileIconDataUri } from '@inspector/brand-icons/file-icons'
 
 
 const RADIUS_INTERNAL_PAGE_FAVICON_LIGHT_COLOR = '#22201A'

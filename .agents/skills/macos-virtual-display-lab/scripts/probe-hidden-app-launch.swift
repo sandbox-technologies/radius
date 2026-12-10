@@ -234,6 +234,7 @@ final class PhysicalDisplayFrameObserver: NSObject, SCStreamOutput, @unchecked S
   private let skyLight: SkyLightWindowController?
   private var targetProcessID: pid_t?
   private var frameCount = 0
+  private var framesBeforeTargetKnown = 0
   private var violations: [PhysicalFrameViolation] = []
 
   init(
@@ -261,6 +262,9 @@ final class PhysicalDisplayFrameObserver: NSObject, SCStreamOutput, @unchecked S
     lock.lock()
     frameCount += 1
     let processID = targetProcessID
+    // Frames that arrive before the app's pid is known cannot be checked.
+    // They are reported so zero violations is not read as proof for them.
+    if processID == nil { framesBeforeTargetKnown += 1 }
     lock.unlock()
     guard let processID else { return }
 
@@ -297,6 +301,7 @@ final class PhysicalDisplayFrameObserver: NSObject, SCStreamOutput, @unchecked S
       "displayID": displayID,
       "displayBounds": rectValue(displayBounds),
       "frameCount": frameCount,
+      "framesBeforeTargetKnown": framesBeforeTargetKnown,
       "violationCount": violations.count,
       "violations": violations.prefix(20).map {
         [
@@ -494,6 +499,11 @@ func run() throws {
       return
     }
     observedApplication = candidate
+    // Start checking frames as soon as the app is observed, not only once the
+    // launch callback returns.
+    for capture in physicalDisplayCaptures {
+      capture.observer.setTargetProcessID(candidate.processIdentifier)
+    }
     launchNotificationMilliseconds =
       (ProcessInfo.processInfo.systemUptime - startedAt) * 1000
     if enforceHidden {
@@ -502,6 +512,21 @@ func run() throws {
   }
   defer {
     NSWorkspace.shared.notificationCenter.removeObserver(launchObserver)
+  }
+  // Registered before the launch so it runs on every exit: a launch that
+  // times out after the app was observed, a failure while stopping the
+  // captures, and the normal path. A failed probe never leaves the app running.
+  defer {
+    if let application = launchedApplication ?? observedApplication {
+      application.terminate()
+      let terminationDeadline = Date().addingTimeInterval(3)
+      while !application.isTerminated && Date() < terminationDeadline {
+        Thread.sleep(forTimeInterval: 0.02)
+      }
+      if !application.isTerminated {
+        application.forceTerminate()
+      }
+    }
   }
   NSWorkspace.shared.openApplication(
     at: applicationURL,
@@ -733,15 +758,6 @@ func run() throws {
     },
   ]
   print(try json(result))
-
-  application.terminate()
-  let terminationDeadline = Date().addingTimeInterval(3)
-  while !application.isTerminated && Date() < terminationDeadline {
-    Thread.sleep(forTimeInterval: 0.02)
-  }
-  if !application.isTerminated {
-    application.forceTerminate()
-  }
 }
 
 do {

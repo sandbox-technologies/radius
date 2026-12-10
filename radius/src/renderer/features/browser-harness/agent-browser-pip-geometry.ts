@@ -9,6 +9,9 @@ export const PIP_MIN_WIDTH_PX = 180
 export const PIP_MAX_WIDTH_PX = 640
 export const PIP_DEFAULT_WIDTH_PX = 280
 export const PIP_LARGE_WIDTH_PX = 460
+export const PIP_STACK_VISIBLE_BEHIND = 2
+const PIP_STACK_CASCADE_X_PX = 28
+const PIP_STACK_CASCADE_Y_PX = 14
 /** Movement below this is a click, not a drag. */
 export const PIP_DRAG_THRESHOLD_PX = 4
 
@@ -26,6 +29,52 @@ export function maxPipWidth(layer: PipSize, aspect: number, margin = PIP_MARGIN_
 export function clampPipWidth(width: number, layer: PipSize, aspect: number, margin = PIP_MARGIN_PX): number {
   const max = maxPipWidth(layer, aspect, margin)
   return Math.max(Math.min(PIP_MIN_WIDTH_PX, max), Math.min(width, max))
+}
+
+export type BrowserPipStackLayout = { size: PipSize; cascade: PipPoint; spread: PipPoint }
+
+export function layoutBrowserPipStack(
+  layer: PipSize,
+  aspect: number,
+  tileCount: number,
+  requestedWidth: number,
+  expanded: boolean,
+): BrowserPipStackLayout {
+  const widthShare = expanded ? 0.85 : 0.75
+  const heightShare = expanded ? 0.6 : 0.4
+  const widthBudget = Math.max(0, Math.floor(Math.min(layer.width * widthShare, layer.width - PIP_MARGIN_PX * 2)))
+  const heightBudget = Math.max(0, Math.floor(Math.min(layer.height * heightShare, layer.height - PIP_MARGIN_PX * 2)))
+  const depth = Math.max(0, Math.min(tileCount - 1, PIP_STACK_VISIBLE_BEHIND))
+  // Reserve room for the visible tabs. Let the cascade take at most a quarter
+  // of the budget per axis so even a narrow transcript leaves room for the front.
+  const cascadeDivisor = 4 * Math.max(1, depth)
+  const cascade = {
+    x: Math.min(PIP_STACK_CASCADE_X_PX, Math.floor(widthBudget / cascadeDivisor)),
+    y: Math.min(PIP_STACK_CASCADE_Y_PX, Math.floor(heightBudget / cascadeDivisor)),
+  }
+  const spread = { x: cascade.x * depth, y: cascade.y * depth }
+  const maxWidth = Math.min(
+    expanded ? PIP_MAX_WIDTH_PX : PIP_DEFAULT_WIDTH_PX,
+    widthBudget - spread.x,
+    (heightBudget - spread.y) / aspect,
+  )
+  // Preserve room to drag smaller even when the transcript forces a small card.
+  const minWidth = Math.min(PIP_MIN_WIDTH_PX, maxWidth * 0.75)
+  const width = Math.max(minWidth, Math.min(requestedWidth, maxWidth))
+  return { size: { width, height: Math.round(width * aspect) }, cascade, spread }
+}
+
+export function layoutBrowserPipControls(layer: PipSize, origin: PipPoint, size: PipSize, corner: PipCorner, scale: number) {
+  const height = 24
+  const columnGap = 4
+  const inset = 8
+  const width = Math.min(height * 2 + columnGap, layer.width / scale)
+  const cardRight = origin.x + size.width * (corner.endsWith('left') ? scale : 1)
+  const cardTop = origin.y + (corner.startsWith('top') ? 0 : size.height * (1 - scale))
+  // Clamp in transcript coordinates before converting to the scaled card's insets.
+  const right = Math.max(width * scale, Math.min(layer.width, cardRight - inset * scale))
+  const top = Math.max(0, Math.min(layer.height - height * scale, cardTop + inset * scale))
+  return { right: (cardRight - right) / scale, top: (top - cardTop) / scale, width, height, columnGap }
 }
 
 export function pipOrigin(corner: PipCorner, layer: PipSize, size: PipSize, margin = PIP_MARGIN_PX): PipPoint {

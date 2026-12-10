@@ -31,6 +31,7 @@ export const DOWNLOADS_URL = CHROME_DOWNLOADS_URL
 export const CHROME_HISTORY_URL = 'chrome://history'
 export const CHROME_BOOKMARKS_URL = 'chrome://bookmarks'
 export const CHROME_PRINT_URL = 'chrome://print'
+export const MAX_SPLIT_URL_LENGTH = 16_384
 
 const RADIUS_CORE_ALIAS_HOSTS = new Set([
   'chat',
@@ -440,7 +441,13 @@ export function buildRadiusCoreProjectGitDiffPageUrl(payload: ProjectGitDiffPage
     mode: normalizeProjectGitDiffMode(payload.mode),
     baseBranch: payload.baseBranch?.trim() || null,
   }
-  return buildRadiusCoreSurfaceUrl('diffs', { query }) ?? buildProjectGitDiffPageUrl(payload)
+  const url = buildRadiusCoreSurfaceUrl('diffs', { query }) ?? buildProjectGitDiffPageUrl(payload)
+  if (!turnFiles || url.length <= MAX_SPLIT_URL_LENGTH) return url
+
+  // Larger reviews deliver patches over the diffs page bridge after navigation.
+  const compactUrl = new URL(url)
+  compactUrl.searchParams.delete('turnFiles')
+  return compactUrl.toString()
 }
 
 export function buildFileViewerPageUrl(payload: FileViewerPageUrlPayload): string {

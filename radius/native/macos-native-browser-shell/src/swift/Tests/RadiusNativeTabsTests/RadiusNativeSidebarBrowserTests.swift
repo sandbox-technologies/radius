@@ -5,6 +5,13 @@ import XCTest
 
 @MainActor
 final class RadiusNativeSidebarBrowserTests: XCTestCase {
+  private final class PointerWindow: NSWindow {
+    var testPointer: NSPoint?
+    override var mouseLocationOutsideOfEventStream: NSPoint {
+      testPointer ?? super.mouseLocationOutsideOfEventStream
+    }
+  }
+
   private final class Canvas: NSView {
     var dark = false
     override var isFlipped: Bool { true }
@@ -19,8 +26,8 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
   }
   private func withController(dark: Bool = false, sidebarWidth: Double = 290, pagePopup: Bool = false,
     onIntent: @escaping ([String: Any]) -> Void = { _ in },
-    _ body: (RadiusNativeBrowserShellController, Canvas, NSWindow, () -> RadiusNativeBrowserGeometry?) throws -> Void) throws {
-    let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 1200, height: 760),
+    _ body: (RadiusNativeBrowserShellController, Canvas, PointerWindow, () -> RadiusNativeBrowserGeometry?) throws -> Void) throws {
+    let window = PointerWindow(contentRect: .init(x: 0, y: 0, width: 1200, height: 760),
       styleMask: [.borderless], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     defer { window.close() }
@@ -188,7 +195,7 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
                 XCTAssertEqual(toggle.frame, toggleFrame)
                 XCTAssertEqual(add.frame, addFrame)
                 XCTAssertEqual(cell.titleRect(forBounds: toggle.bounds).minX, titleX)
-                XCTAssertEqual(toggle.image != nil, hovered || collapsed)
+                XCTAssertEqual(toggle.image != nil, hovered)
                 XCTAssertEqual(toggle.accessibilityLabel(), collapsed ? "Expand projects" : "Collapse projects")
                 if toggle.image != nil {
                   let original = cell.imageRect(forBounds: toggle.bounds)
@@ -225,6 +232,7 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
       } as? NSButton)
       @MainActor func move(to view: NSView) throws {
         let point = view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+        window.testPointer = point
         let event = try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: point,
           modifierFlags: [], timestamp: 1, windowNumber: window.windowNumber, context: nil,
           eventNumber: 1, clickCount: 0, pressure: 0))
@@ -238,9 +246,35 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
       XCTAssertNotNil(toggle.image, "Moving between header controls must retain disclosure")
       try move(to: canvas)
       XCTAssertNil(toggle.image, "Moving outside must clear hover even if mouseExited was missed")
-      toggle.performClick(nil)
-      try move(to: canvas)
-      XCTAssertNotNil(toggle.image, "Collapsed projects retain their expand affordance")
+      for label in ["Expand projects", "Collapse projects"] {
+        try move(to: toggle)
+        toggle.performClick(nil)
+        XCTAssertEqual(toggle.accessibilityLabel(), label)
+        XCTAssertNotNil(toggle.image)
+        try move(to: canvas)
+        XCTAssertNil(toggle.image, "Clicking Projects must not keep the disclosure visible after pointer exit")
+      }
+    }
+  }
+
+  func testProjectsDisclosureFollowsKeyboardFocusOutsideHeader() throws {
+    try withController { _, canvas, window, _ in
+      let toggle = try XCTUnwrap(descendants(canvas).first {
+        $0.accessibilityIdentifier() == "radius.native-shell.projects-toggle"
+      } as? NSButton)
+      let header = try XCTUnwrap(toggle.superview)
+      for (label, symbol) in [("Collapse projects", "chevron.down"), ("Expand projects", "chevron.right")] {
+        header.mouseExited(with: NSEvent())
+        XCTAssertNil(toggle.image)
+        XCTAssertTrue(window.makeFirstResponder(toggle))
+        header.mouseExited(with: NSEvent())
+        XCTAssertEqual(toggle.accessibilityLabel(), label)
+        let expected = try XCTUnwrap(NSImage(systemSymbolName: symbol, accessibilityDescription: label))
+        XCTAssertEqual(try XCTUnwrap(toggle.image?.tiffRepresentation), try XCTUnwrap(expected.tiffRepresentation))
+        XCTAssertTrue(window.makeFirstResponder(nil))
+        XCTAssertNil(toggle.image)
+        toggle.performClick(nil)
+      }
     }
   }
 

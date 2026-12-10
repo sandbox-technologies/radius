@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { validateReleaseKitVersionBump } from './verify-releasekit-version-bump.mjs'
+import { compareSemver, validateReleaseKitVersionBump } from './verify-releasekit-version-bump.mjs'
 
 const REPO = 'sandbox-technologies/radius'
 const BASE_SHA = '91fdd832a3924cb5bb6fbc64a212af19f10c97cb'
@@ -13,8 +13,9 @@ function pkgJson(version, extra = {}) {
 
 function makeFixture(overrides = {}) {
   const baseBranch = overrides.baseBranch ?? 'main'
-  const version = overrides.version ?? (baseBranch === 'main' ? '0.1.104-nightly.3' : '0.1.104')
-  const fromVersion = overrides.fromVersion ?? (baseBranch === 'main' ? '0.1.104-nightly.2' : '0.1.103')
+  const defaults = { main: ['0.1.104-nightly.2', '0.1.104-nightly.3'], 'wrecking-ball': ['0.1.104-wrecking-ball.2', '0.1.104-wrecking-ball.3'] }[baseBranch] ?? ['0.1.103', '0.1.104']
+  const version = overrides.version ?? defaults[1]
+  const fromVersion = overrides.fromVersion ?? defaults[0]
   const title = overrides.title ?? `chore(release): Radius Browser v${version}`
   const headBranch = overrides.headBranch ?? `release-kit/version/${baseBranch}/${version}/${BASE_SHA.slice(0, 12)}`
   return {
@@ -177,4 +178,62 @@ test('rejects parent SHA mismatch against branch suffix', () => {
   const res = validateReleaseKitVersionBump(fixture)
   assert.equal(res.ok, false)
   assert.match(res.reason, /parent/i)
+})
+
+test('accepts valid Wrecking Ball version-bump PR on wrecking-ball', () => {
+  const res = validateReleaseKitVersionBump(makeFixture({ baseBranch: 'wrecking-ball' }))
+  assert.equal(res.ok, true)
+  assert.equal(res.baseBranch, 'wrecking-ball')
+  assert.equal(res.headBranch, `release-kit/version/wrecking-ball/0.1.104-wrecking-ball.3/${BASE_SHA.slice(0, 12)}`)
+  assert.equal(res.fromVersion, '0.1.104-wrecking-ball.2')
+  assert.equal(res.toVersion, '0.1.104-wrecking-ball.3')
+})
+
+test('accepts the first Wrecking Ball bump on a branch cut from main', () => {
+  for (const version of ['0.1.104-wrecking-ball.1', '0.1.105-wrecking-ball.1']) {
+    const res = validateReleaseKitVersionBump(makeFixture({ baseBranch: 'wrecking-ball', fromVersion: '0.1.104-nightly.9', version }))
+    assert.equal(res.ok, true, version)
+  }
+})
+
+test('rejects every other version shape on wrecking-ball', () => {
+  for (const version of ['0.1.104-nightly.3', '0.1.104', '0.1.104-wrecking-ball', '0.1.104-wrecking-ball.03', '0.1.104-wrecking.3', '0.1.104-wrecking-ball.3.1', '0.1.104-wrecking-ball.3-nightly.1']) {
+    const res = validateReleaseKitVersionBump(makeFixture({ baseBranch: 'wrecking-ball', fromVersion: '0.1.103-wrecking-ball.9', version }))
+    assert.equal(res.ok, false, version)
+    assert.match(res.reason, /not valid for base branch "wrecking-ball"/)
+  }
+})
+
+test('rejects Wrecking Ball versions on main and stable', () => {
+  for (const baseBranch of ['main', 'stable']) {
+    const res = validateReleaseKitVersionBump(makeFixture({ baseBranch, version: '0.1.104-wrecking-ball.3' }))
+    assert.equal(res.ok, false)
+    assert.match(res.reason, /not valid for base branch/)
+  }
+})
+
+test('rejects a head branch whose lane differs from the wrecking-ball base', () => {
+  const res = validateReleaseKitVersionBump(makeFixture({
+    baseBranch: 'wrecking-ball',
+    headBranch: `release-kit/version/main/0.1.104-wrecking-ball.3/${BASE_SHA.slice(0, 12)}`,
+  }))
+  assert.equal(res.ok, false)
+  assert.match(res.reason, /targets "main" but PR base is "wrecking-ball"/)
+})
+
+test('rejects non-increasing Wrecking Ball versions', () => {
+  for (const fromVersion of ['0.1.104-wrecking-ball.5', '0.1.104-wrecking-ball.10', '0.1.105-wrecking-ball.1', '0.1.104', '0.1.105-nightly.1']) {
+    const res = validateReleaseKitVersionBump(makeFixture({ baseBranch: 'wrecking-ball', fromVersion, version: '0.1.104-wrecking-ball.3' }))
+    assert.equal(res.ok, false, fromVersion)
+    assert.match(res.reason, /forward semver/i)
+  }
+})
+
+test('orders hyphenated prerelease labels by build number, not by text', () => {
+  assert.ok(compareSemver('0.1.104-wrecking-ball.10', '0.1.104-wrecking-ball.9') > 0)
+  assert.equal(compareSemver('0.1.104-wrecking-ball.3', '0.1.104-wrecking-ball.3'), 0)
+  assert.ok(compareSemver('0.1.104-wrecking-ball.1', '0.1.104-nightly.99') > 0)
+  assert.ok(compareSemver('0.1.104', '0.1.104-wrecking-ball.99') > 0)
+  assert.ok(compareSemver('0.1.104-nightly.10', '0.1.104-nightly.9') > 0)
+  assert.equal(compareSemver('0.1.104-beta.1', '0.1.104'), null)
 })

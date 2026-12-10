@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { ExpandableResultListView } from '../../ExpandableResultListView';
-import { getLanguageIconData } from '../../agent-items/languageIcon';
+import { ChatPathIcon } from '../../components/ChatPathIcon';
 import { getDirectoryPath, getFileName } from '../helpers';
 import { useToolHostContext } from '../ToolHostContext';
 function extractFindPath(command) {
@@ -18,6 +18,7 @@ export const FindTool = ({ item, payload }) => {
     const args = payload?.args ?? {};
     const result = payload?.result ?? {};
     const success = result?.success;
+    const error = result?.error ?? payload?.error;
     const command = success?.command ?? args.command ?? '';
     const stdout = success?.stdout ?? '';
     const streamingOutput = payload?.streamingOutput ?? '';
@@ -30,10 +31,10 @@ export const FindTool = ({ item, payload }) => {
     return (<ExpandableResultListView active={active} shimmerStyle={shimmerStyle} activeLabel={<>
           <span className="text-neutral-500 dark:text-neutral-400">{title}</span>
           <span className="text-neutral-400 dark:text-neutral-500"> in {searchPath}</span>
-        </>} errorLabel={<>
+        </>} errorLabel={error ? (<>
           <span className="text-neutral-500 dark:text-neutral-400">Find failed</span>
           <span className="text-neutral-400 dark:text-neutral-500"> in {searchPath}</span>
-        </>} emptyLabel={<>
+        </>) : undefined} emptyLabel={<>
           <span className="text-neutral-500 dark:text-neutral-400">{title}</span>
           <span className="text-neutral-400 dark:text-neutral-500"> 0 files in {searchPath}</span>
         </>} summaryLabel={<>
@@ -44,13 +45,9 @@ export const FindTool = ({ item, payload }) => {
         </>} items={files.map((file, idx) => {
             const fileName = getFileName(file);
             const dirPath = getDirectoryPath(file);
-            const iconData = getLanguageIconData(file);
-            const IconComponent = iconData.component;
             return {
                 key: `${file}-${idx}`,
-                leading: (<span className={iconData.colorClass}>
-              {IconComponent ? <IconComponent size="1em" className="inline-block"/> : iconData.fallback}
-            </span>),
+                leading: <ChatPathIcon path={file} className="size-3.5"/>,
                 primary: fileName,
                 secondary: dirPath ?? undefined,
             };

@@ -13,17 +13,19 @@ import {
   PIP_DEFAULT_WIDTH_PX,
   PIP_DRAG_THRESHOLD_PX,
   PIP_LARGE_WIDTH_PX,
-  PIP_MARGIN_PX,
+  PIP_STACK_VISIBLE_BEHIND,
   PIP_VELOCITY_WINDOW_MS,
   PIP_FOLLOW_SPRING,
   PIP_LEAD_SPRING,
-  clampPipWidth,
   interiorCorner,
   isPipCorner,
+  layoutBrowserPipControls,
+  layoutBrowserPipStack,
   nearestPipCorner,
   pipOrigin,
   projectedPipCorner,
   releaseVelocity,
+  type BrowserPipStackLayout,
   type PipSample,
   resizedPipWidth,
   type PipCorner,
@@ -33,7 +35,7 @@ import {
 
 const PLACEMENT_STORAGE_KEY = 'radius.agentBrowserPip.placement'
 
-type Placement = { corner: PipCorner; width: number }
+type Placement = { corner: PipCorner; width: number; expanded?: true }
 
 function readPlacement(): Placement {
   const fallback: Placement = { corner: 'bottom-right', width: PIP_DEFAULT_WIDTH_PX }
@@ -44,6 +46,7 @@ function readPlacement(): Placement {
     return {
       corner: isPipCorner(parsed.corner) ? parsed.corner : fallback.corner,
       width: typeof parsed.width === 'number' && Number.isFinite(parsed.width) ? parsed.width : fallback.width,
+      expanded: parsed.expanded === true ? true : undefined,
     }
   } catch {
     return fallback
@@ -74,10 +77,6 @@ type Gesture =
 const TILE_SHADOW = '0 6px 20px rgba(0,0,0,0.16)'
 const TILE_SHADOW_LIFTED = '0 14px 32px rgba(0,0,0,0.24)'
 const TILE_RADIUS_PX = 10
-const STACK_CASCADE_X_PX = 28
-const STACK_CASCADE_Y_PX = 14
-/** The front tab plus at most this many behind it are drawn; more tabs wait hidden. */
-const STACK_VISIBLE_BEHIND = 2
 /** Wheel events have no end event, including during trackpad momentum. */
 const PIP_WHEEL_IDLE_MS = 120
 /** Codex's appear/disappear: scale from 0.72, fade, and an 18 px blur that clears. */
@@ -109,7 +108,11 @@ export function AgentBrowserPip({ conversationId }: { conversationId: string | n
   /** Tabs whose tile has painted once, so a new tab's tile can animate in. */
   const [appearedIds, setAppearedIds] = React.useState<ReadonlySet<number>>(() => new Set())
   const [phase, setPhase] = React.useState<'hidden' | 'entering' | 'shown' | 'leaving'>('hidden')
-  const lastShownRef = React.useRef<{ tiles: BrowserHarnessPreviewFrame[]; size: PipSize; origin: PipPoint } | null>(null)
+  const lastShownRef = React.useRef<{
+    tiles: BrowserHarnessPreviewFrame[]
+    layout: BrowserPipStackLayout
+    origin: PipPoint
+  } | null>(null)
 
   React.useLayoutEffect(() => {
     const element = layerRef.current
@@ -130,12 +133,19 @@ export function AgentBrowserPip({ conversationId }: { conversationId: string | n
     .filter((tile): tile is BrowserHarnessPreviewFrame => Boolean(tile))
   const tiles = [...led, ...shown.filter((tile) => !led.includes(tile))]
   const frame = tiles[0] ?? null
-  const aspect = frame && frame.width > 0 ? frame.height / frame.width : 10 / 16
-  const width = clampPipWidth(liveWidth ?? placement.width, layer, aspect)
-  const size: PipSize = { width, height: Math.round(width * aspect) }
+  const aspect = frame && frame.width > 0 && frame.height > 0 ? frame.height / frame.width : 10 / 16
+  const expanded = placement.expanded === true
+  const layout = layoutBrowserPipStack(layer, aspect, tiles.length, liveWidth ?? placement.width, expanded)
+  const { size, spread } = layout
+  const fromLeft = placement.corner.endsWith('left')
+  const fromTop = placement.corner.startsWith('top')
+  const minX = fromLeft ? 0 : spread.x
+  const minY = fromTop ? 0 : spread.y
+  const maxX = Math.max(minX, layer.width - size.width - (fromLeft ? spread.x : 0))
+  const maxY = Math.max(minY, layer.height - size.height - (fromTop ? spread.y : 0))
   const restingOrigin = pipOrigin(placement.corner, layer, size)
   const origin = dragOrigin ?? restingOrigin
-  const visible = Boolean(frame) && !dismissed && layer.width > 0 && size.width > 0
+  const visible = Boolean(frame) && !dismissed && size.width > 0 && size.height > 0
   // A live page replaces its preview immediately, not after an exit fade.
   // Also prune a retained dismissal snapshot so a later visibility event
   // cannot leave (or resurrect) a duplicate tile while the stack exits.
@@ -147,7 +157,7 @@ export function AgentBrowserPip({ conversationId }: { conversationId: string | n
     )))
     exitSnapshot = retained.length ? { ...exitSnapshot, tiles: retained } : null
   }
-  const committedSnapshot = visible ? { tiles, size, origin } : exitSnapshot
+  const committedSnapshot = visible ? { tiles, layout, origin } : exitSnapshot
   React.useLayoutEffect(() => { lastShownRef.current = committedSnapshot })
   const hasExitSnapshot = committedSnapshot !== null
 
@@ -227,8 +237,8 @@ export function AgentBrowserPip({ conversationId }: { conversationId: string | n
     event.stopPropagation()
     const previous = pan?.origin ?? restingOrigin
     const next = {
-      x: Math.max(0, Math.min(layer.width - size.width, previous.x - event.deltaX)),
-      y: Math.max(0, Math.min(layer.height - size.height, previous.y - event.deltaY)),
+      x: Math.max(minX, Math.min(maxX, previous.x - event.deltaX)),
+      y: Math.max(minY, Math.min(maxY, previous.y - event.deltaY)),
     }
     if (pan) window.clearTimeout(pan.timer)
     wheelPanRef.current = {
@@ -289,14 +299,14 @@ export function AgentBrowserPip({ conversationId }: { conversationId: string | n
     snapWheelPan()
     event.stopPropagation()
     event.currentTarget.setPointerCapture(event.pointerId)
-    setGesture({ kind: 'resize', pointerId: event.pointerId, start: { x: event.clientX, y: event.clientY }, startWidth: width })
+    setGesture({ kind: 'resize', pointerId: event.pointerId, start: { x: event.clientX, y: event.clientY }, startWidth: size.width })
   }
 
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!gesture || gesture.pointerId !== event.pointerId) return
     const delta = { x: event.clientX - gesture.start.x, y: event.clientY - gesture.start.y }
     if (gesture.kind === 'resize') {
-      setLiveWidth(clampPipWidth(resizedPipWidth(placement.corner, gesture.startWidth, delta, aspect), layer, aspect))
+      setLiveWidth(resizedPipWidth(placement.corner, gesture.startWidth, delta, aspect))
       return
     }
     const samples = samplesRef.current
@@ -305,18 +315,16 @@ export function AgentBrowserPip({ conversationId }: { conversationId: string | n
     if (!gesture.moved && Math.hypot(delta.x, delta.y) < PIP_DRAG_THRESHOLD_PX) return
     if (!gesture.moved) setGesture({ ...gesture, moved: true })
     // Follow the pointer, easing off past the layer's edges.
-    const maxX = Math.max(0, layer.width - size.width)
-    const maxY = Math.max(0, layer.height - size.height)
-    const rubber = (value: number, max: number) => (
-      value < 0 ? value / 3 : value > max ? max + (value - max) / 3 : value
+    const rubber = (value: number, min: number, max: number) => (
+      value < min ? min + (value - min) / 3 : value > max ? max + (value - max) / 3 : value
     )
-    setDragOrigin({ x: rubber(gesture.origin.x + delta.x, maxX), y: rubber(gesture.origin.y + delta.y, maxY) })
+    setDragOrigin({ x: rubber(gesture.origin.x + delta.x, minX, maxX), y: rubber(gesture.origin.y + delta.y, minY, maxY) })
   }
 
   const onPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!gesture || gesture.pointerId !== event.pointerId) return
     if (gesture.kind === 'resize') {
-      if (liveWidth !== null) commitPlacement({ ...placement, width: liveWidth })
+      if (liveWidth !== null) commitPlacement({ ...placement, width: size.width })
       setLiveWidth(null)
     } else if (gesture.moved && dragOrigin) {
       // Count the release itself, so pausing before letting go cancels a flick.
@@ -339,8 +347,9 @@ export function AgentBrowserPip({ conversationId }: { conversationId: string | n
     setGesture(null)
   }
 
-  const expanded = width >= PIP_LARGE_WIDTH_PX - 1
-  const toggleSize = () => commitPlacement({ ...placement, width: expanded ? PIP_DEFAULT_WIDTH_PX : PIP_LARGE_WIDTH_PX })
+  const toggleSize = () => commitPlacement(expanded
+    ? { corner: placement.corner, width: PIP_DEFAULT_WIDTH_PX }
+    : { corner: placement.corner, width: PIP_LARGE_WIDTH_PX, expanded: true })
   const handleCorner = interiorCorner(placement.corner)
   const dragging = dragOrigin !== null
   const springing = gesture === null && !dragging
@@ -357,14 +366,13 @@ export function AgentBrowserPip({ conversationId }: { conversationId: string | n
   const snapshot = visible ? null : exitSnapshot
   const renderedTiles = snapshot?.tiles ?? tiles
   const renderedFrame = renderedTiles[0] ?? null
-  const renderedSize = snapshot?.size ?? size
+  const { size: renderedSize, cascade } = snapshot?.layout ?? layout
   const renderedOrigin = snapshot?.origin ?? origin
-  // Cascade toward the middle, with a smaller vertical step if the front tile
-  // nearly fills the chat. Keep enough room for both tiles behind it.
-  const cascadeX = (placement.corner.endsWith('right') ? -1 : 1) * STACK_CASCADE_X_PX
-  const verticalRoom = Math.max(0, layer.height - renderedSize.height - PIP_MARGIN_PX)
-  const cascadeY = (placement.corner.startsWith('top') ? 1 : -1)
-    * Math.min(STACK_CASCADE_Y_PX, Math.floor(verticalRoom / STACK_VISIBLE_BEHIND))
+  const scale = present ? (dragging ? 1.025 : 1) : APPEAR_SCALE
+  const controls = layoutBrowserPipControls(layer, renderedOrigin, renderedSize, placement.corner, scale)
+  // Cascade toward the middle, away from the anchored edges.
+  const cascadeX = fromLeft ? cascade.x : -cascade.x
+  const cascadeY = fromTop ? cascade.y : -cascade.y
   // When the agent finishes, the tabs behind leave first, then the front one.
   const finished = leaving || Boolean(entry?.ended)
 
@@ -381,7 +389,7 @@ export function AgentBrowserPip({ conversationId }: { conversationId: string | n
           className="group absolute left-0 top-0 select-none outline-none focus-visible:ring-2 focus-visible:ring-blue-500/70 motion-reduce:!transition-none"
           style={{
             borderRadius: TILE_RADIUS_PX,
-            transform: `translate3d(${renderedOrigin.x}px, ${renderedOrigin.y}px, 0) scale(${present ? (dragging ? 1.025 : 1) : APPEAR_SCALE})`,
+            transform: `translate3d(${renderedOrigin.x}px, ${renderedOrigin.y}px, 0) scale(${scale})`,
             transformOrigin: placement.corner.replace('-', ' '),
             width: renderedSize.width,
             height: renderedSize.height,
@@ -415,9 +423,9 @@ export function AgentBrowserPip({ conversationId }: { conversationId: string | n
             const front = depth === 0
             // Tabs past the visible limit wait hidden in the last visible slot,
             // so bringing one forward animates it in from there.
-            const slot = Math.min(depth, STACK_VISIBLE_BEHIND)
+            const slot = Math.min(depth, PIP_STACK_VISIBLE_BEHIND)
             const out = !appearedIds.has(tile.targetWebContentsId)
-              || depth > STACK_VISIBLE_BEHIND
+              || depth > PIP_STACK_VISIBLE_BEHIND
               || (finished && !front)
             // The tile moving to the front leads; the ones making room follow.
             const spring = front ? leadSpring : followSpring
@@ -450,37 +458,37 @@ export function AgentBrowserPip({ conversationId }: { conversationId: string | n
             )
           })}
           <div
-            className="pointer-events-none absolute right-0 top-0 flex gap-1 p-2 opacity-0 transition-opacity duration-[var(--interaction-duration,80ms)] group-hover:opacity-100 group-focus-visible:opacity-100"
-            style={{ zIndex: renderedTiles.length + 1, display: finished ? 'none' : undefined }}
+            data-pip-control=""
+            className="pointer-events-none absolute grid grid-cols-2 opacity-0 transition-opacity duration-[var(--interaction-duration,80ms)] group-hover:opacity-100 group-focus-visible:opacity-100"
+            style={{ ...controls, zIndex: renderedTiles.length + 2, display: finished ? 'none' : undefined }}
           >
-            <span className="pointer-events-auto flex gap-1" data-pip-control="">
-              <button
-                type="button"
-                className={`flex h-6 w-6 items-center justify-center rounded-full transition-colors duration-[var(--interaction-duration,80ms)] hover:bg-black/70 ${GLASS}`}
-                aria-label={expanded ? 'Make preview smaller' : 'Make preview larger'}
-                onClick={toggleSize}
-              >
-                {expanded
-                  ? <Minimize2 className="h-3 w-3" strokeWidth={2.25} aria-hidden />
-                  : <Maximize2 className="h-3 w-3" strokeWidth={2.25} aria-hidden />}
-              </button>
-              <button
-                type="button"
-                className={`flex h-6 w-6 items-center justify-center rounded-full transition-colors duration-[var(--interaction-duration,80ms)] hover:bg-black/70 ${GLASS}`}
-                aria-label="Close browser preview"
-                onClick={() => conversationId && agentBrowserPreviewStore.dismiss(conversationId)}
-              >
-                <X className="h-3.5 w-3.5" strokeWidth={2.25} aria-hidden />
-              </button>
-            </span>
+            <button
+              type="button"
+              className={`pointer-events-auto flex min-w-0 items-center justify-center overflow-hidden rounded-full transition-colors duration-[var(--interaction-duration,80ms)] hover:bg-black/70 ${GLASS}`}
+              aria-label={expanded ? 'Make preview smaller' : 'Make preview larger'}
+              onClick={toggleSize}
+            >
+              {expanded
+                ? <Minimize2 className="h-3 w-3" strokeWidth={2.25} aria-hidden />
+                : <Maximize2 className="h-3 w-3" strokeWidth={2.25} aria-hidden />}
+            </button>
+            <button
+              type="button"
+              className={`pointer-events-auto flex min-w-0 items-center justify-center overflow-hidden rounded-full transition-colors duration-[var(--interaction-duration,80ms)] hover:bg-black/70 ${GLASS}`}
+              aria-label="Close browser preview"
+              onClick={() => conversationId && agentBrowserPreviewStore.dismiss(conversationId)}
+            >
+              <X className="h-3.5 w-3.5" strokeWidth={2.25} aria-hidden />
+            </button>
           </div>
           {/* Invisible grab area on the inner corner for resizing. */}
           <div
             aria-hidden
             data-pip-control=""
             data-pip-resize-handle=""
-            className="absolute z-50 h-6 w-6"
+            className="absolute h-6 w-6"
             style={{
+              zIndex: renderedTiles.length + 1,
               [handleCorner.startsWith('top') ? 'top' : 'bottom']: -6,
               [handleCorner.endsWith('left') ? 'left' : 'right']: -6,
               cursor: handleCorner === 'top-left' || handleCorner === 'bottom-right' ? 'nwse-resize' : 'nesw-resize',

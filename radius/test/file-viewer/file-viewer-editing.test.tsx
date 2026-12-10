@@ -44,11 +44,12 @@ test('file editing saves snapshots, retains failed drafts and guards navigation'
     return nextResult
   }
   Object.assign(dom.window, { browserShell: { writeTextFile }, confirm: () => false })
-  function Harness({ file = original }: { file?: TextFile | null }) {
+  function Harness({ file = original, autoSave = false }: { file?: TextFile | null; autoSave?: boolean }) {
     const [loadedFile, setLoadedFile] = React.useState(file)
     React.useEffect(() => { setLoadedFile(file) }, [file])
     controls = useFileViewerEditing({
       file: loadedFile,
+      autoSave,
       onSaved: (response) => {
         savedContent = response.content
         disk = response
@@ -157,6 +158,56 @@ test('file editing saves snapshots, retains failed drafts and guards navigation'
     await React.act(async () => { edit('next edited'); await controls.save() })
     assert.equal(writes.at(-1)?.path, nextFile.path)
     assert.equal(writes.at(-1)?.expectedRevision, nextFile.revision)
+
+    const markdown = { ...original, path: '/project/notes.md', content: '# Original' }
+    const pending = new Map<number, () => void>()
+    let timerId = 0
+    context.mock.method(dom.window, 'setTimeout', (handler: () => void) => {
+      timerId += 1
+      pending.set(timerId, handler)
+      return timerId
+    })
+    context.mock.method(dom.window, 'clearTimeout', (id: number) => { pending.delete(id) })
+    const runAutosave = () => {
+      assert.equal(pending.size, 1)
+      const [id, handler] = [...pending][0]
+      pending.delete(id)
+      handler()
+    }
+    await React.act(async () => { root.render(<Harness file={markdown} autoSave />) })
+    assert.equal(pending.size, 0, 'opening a file does not write it')
+    writes = []
+    let serializations = 0
+    const lazyDraft = (text: string) => () => {
+      serializations += 1
+      return text
+    }
+    await React.act(async () => { controls.updateDraft(lazyDraft('# Heading')) })
+    const firstTimer = timerId
+    await React.act(async () => { controls.updateDraft(lazyDraft('# Heading edited')) })
+    assert.equal(pending.has(firstTimer), false)
+    assert.equal(serializations, 0, 'typing does not serialize the document')
+    assert.equal(writes.length, 0)
+    defer = true
+    await React.act(async () => { runAutosave() })
+    assert.deepEqual(writes[0], { path: markdown.path, content: '# Heading edited', expectedRevision: markdown.revision })
+    assert.equal(serializations, 1)
+    await React.act(async () => { controls.updateDraft(lazyDraft('# Heading edited again')) })
+    assert.equal(pending.size, 0, 'an in-progress save does not overlap the next one')
+    await React.act(async () => { settle?.({ success: true, path: markdown.path, revision: 'second', sizeBytes: 16, mtimeMs: 2 }) })
+    assert.equal(controls!.dirty, true)
+    assert.equal(serializations, 1, 'completing a write does not serialize a newer draft')
+    await React.act(async () => { runAutosave() })
+    assert.equal(serializations, 2)
+    assert.deepEqual(writes[1], { path: markdown.path, content: '# Heading edited again', expectedRevision: 'second' })
+    await React.act(async () => { settle?.({ success: false, path: markdown.path, error: 'Changed on disk', conflict: true }) })
+    assert.equal(controls!.saveError, 'Changed on disk')
+    assert.equal(controls!.dirty, true)
+    assert.equal(pending.size, 0, 'a failed automatic save waits for manual recovery')
+    await React.act(async () => { controls.updateDraft(lazyDraft('# Heading edited')); await controls.save() })
+    assert.equal(controls!.dirty, false)
+    assert.equal(controls!.saveError, null)
+    assert.equal(writes.length, 2, 'reverting to saved content does not write again')
   } finally {
     await React.act(async () => { root.unmount() })
     dom.window.close()

@@ -2,7 +2,7 @@ import * as React from 'react'
 
 import { EditToolPresentation } from './Presentation'
 import { detectLanguageFromPath } from '../../agent-items/languageIcon'
-import { getSetiIconData } from '../../agent-items/setiFileIcon'
+import { ChatPathIcon } from '../../components/ChatPathIcon'
 import { normalizeLanguage } from '../../helpers/diffUtils'
 import {
   deriveFileResultViewModel,
@@ -59,8 +59,6 @@ export const EditTool: React.FC<{
   const fileResults = extractFileResults(successView)
 
   const fileName = React.useMemo(() => getFileName(path), [path])
-  const iconData = React.useMemo(() => getSetiIconData(path), [path])
-  const IconComponent = iconData.component
   const language = React.useMemo(() => normalizeLanguage(detectLanguageFromPath(path)), [path])
   const canOpenInEditor = Boolean(path && renderOpenInEditor)
 
@@ -70,8 +68,6 @@ export const EditTool: React.FC<{
         {fileResults.map((fileSuccess, index) => {
           const view = deriveFileResultViewModel(fileSuccess, index)
           const childFileName = getFileName(view.filePath) || 'file'
-          const childIconData = getSetiIconData(view.filePath)
-          const ChildIconComponent = childIconData.component
 
           return (
             <EditToolPresentation
@@ -91,7 +87,7 @@ export const EditTool: React.FC<{
               replacements={view.replacements}
               shimmerStyle={shimmerStyle}
               leading={
-                <ChildIconComponent className={`size-4 ${childIconData.colorClass}`} fontSize="1.85em" />
+                <ChatPathIcon path={view.filePath} />
               }
               actionSlot={
                 renderOpenInEditor
@@ -141,7 +137,7 @@ export const EditTool: React.FC<{
       replacements={successView?.replacements}
       shimmerStyle={shimmerStyle}
       leading={
-        <IconComponent className={`size-4 ${iconData.colorClass}`} fontSize="1.85em" />
+        <ChatPathIcon path={path} />
       }
       actionSlot={
         canOpenInEditor && renderOpenInEditor

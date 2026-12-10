@@ -1,7 +1,7 @@
 import * as React from 'react'
 
 import { ExpandableResultListView } from '../../ExpandableResultListView'
-import { getLanguageIconData } from '../../agent-items/languageIcon'
+import { ChatPathIcon } from '../../components/ChatPathIcon'
 import type { ToolItem } from '@inspector/chat-core'
 import { getDirectoryPath, getFileName } from '../helpers'
 import { ShimmerText } from '../ShimmerText'
@@ -30,6 +30,7 @@ export const SemanticSearchTool: React.FC<{ item: ToolItem; payload: any }> = ({
   const args = payload?.args
   const result = payload?.result
   const success = result?.success
+  const error = result?.error ?? payload?.error
 
   const query = args?.query ?? ''
 
@@ -42,7 +43,7 @@ export const SemanticSearchTool: React.FC<{ item: ToolItem; payload: any }> = ({
     <ExpandableResultListView
       active={active}
       activeLabel={<ShimmerText>Searching codebase</ShimmerText>}
-      errorLabel={
+      errorLabel={error ? (
         <div title={query}>
           <span>Searched</span>
           <span className="ml-1 inline-block max-w-[200px] truncate align-bottom text-neutral-400 dark:text-neutral-500">
@@ -50,7 +51,7 @@ export const SemanticSearchTool: React.FC<{ item: ToolItem; payload: any }> = ({
           </span>
           <span className="ml-1">- failed</span>
         </div>
-      }
+      ) : undefined}
       emptyLabel={
         <div title={query}>
           <span>Searched</span>
@@ -71,19 +72,13 @@ export const SemanticSearchTool: React.FC<{ item: ToolItem; payload: any }> = ({
         const filePath = codeResult.codeBlock?.relativeWorkspacePath ?? ''
         const fileName = getFileName(filePath)
         const dirPath = getDirectoryPath(filePath)
-        const iconData = getLanguageIconData(filePath)
-        const IconComponent = iconData.component
         const startLine = codeResult.codeBlock?.range?.startPosition?.line
         const endLine = codeResult.codeBlock?.range?.endPosition?.line
         const lineInfo = startLine != null && endLine != null ? `L${startLine + 1}-${endLine + 1}` : null
         const scorePercent = Math.round(codeResult.score * 100)
         return {
           key: `${filePath}-${idx}`,
-          leading: (
-            <span className={iconData.colorClass}>
-              {IconComponent ? <IconComponent size="0.9em" className="inline-block" /> : iconData.fallback}
-            </span>
-          ),
+          leading: <ChatPathIcon path={filePath} className="size-3.5" />,
           primary: fileName,
           secondary: lineInfo ? `${lineInfo}${dirPath ? ` ${dirPath}` : ''}` : (dirPath ?? undefined),
           trailing: scorePercent > 0 ? (
