@@ -1,6 +1,14 @@
 import type { BrowserShellBrowserSurface } from '@shared/browser-surfaces/contracts'
 
 export const TRANSLATION_SHOW_OFFER_CHANNEL = 'browser-shell:translation:show-offer'
+export const TRANSLATION_SELECTION_RESULT_CHANNEL = 'browser-shell:translation:selection-result'
+
+export interface TranslationSelectionResult {
+  success: boolean
+  translatedText: string
+  targetLanguage: string
+  error?: string
+}
 
 export interface TranslationOfferBrowserSurface extends BrowserShellBrowserSurface {
   type: 'translation-offer-bubble'
