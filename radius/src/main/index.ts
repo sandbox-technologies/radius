@@ -8330,10 +8330,14 @@ app.whenReady().then(async () => {
     canInstallAutomatically: () => !hasActivePiRuns() && !appQuitRequested && !deletingSpaceIds.size
       && !downloadService.list().some(download => download.status === 'progressing'),
     // Choosing Restart to Update is the consent. There is no second warning.
+    // Returning nothing (not true) keeps the controller's post-save activity
+    // recheck for automatic restarts.
     beforeInstall: async targetVersion => {
+      // A Quit in progress already owns every window's close transaction.
+      if (appQuitRequested) return false
       await saveWorkspaceBeforeUpdateRestart(targetVersion)
+      if (appQuitRequested) return false
       if (process.platform === 'darwin' && app.isPackaged) await updateRestartExitGuard.arm(targetVersion)
-      return true
     },
     cancelInstall: () => {
       updateRestartExitGuard.disarm()
@@ -9741,9 +9745,12 @@ async function runAppQuitCleanup(): Promise<void> {
 }
 
 app.on('before-quit', (event) => {
-  // Restart to Update owns this quit. Until its windows start closing, a
-  // second quit would race the save and lose the relaunch.
-  if (isBrowserShellUpdateRestartPending() && !updateRestartWindowCloseGuarded) { event.preventDefault(); return }
+  // Restart to Update owns shutdown. Until its windows start closing, a new
+  // quit would race the save and lose the relaunch. A quit already under way
+  // is never swallowed: its lifecycle owns the close transaction.
+  if (appQuitLifecycle.phase === 'idle' && isBrowserShellUpdateRestartPending() && !updateRestartWindowCloseGuarded) {
+    event.preventDefault(); return
+  }
   if (updateRestartExitGuard.beforeQuit(event)) return
   if (appQuitLifecycle.phase === 'idle') quitDiagnostics.begin()
   quitDiagnostics.record('before-quit', { lifecyclePhase: appQuitLifecycle.phase, defaultPrevented: event.defaultPrevented })

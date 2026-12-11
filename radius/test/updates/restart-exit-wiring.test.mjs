@@ -29,12 +29,13 @@ function visit(node) {
 }
 visit(tree)
 
-function fixture({ platform = 'darwin', packaged = true, restartPending = false, guarded = true } = {}) {
+function fixture({ platform = 'darwin', packaged = true, restartPending = false, guarded = true, quitting = false, phase = 'idle' } = {}) {
   const calls = []
   const context = vm.createContext({
     saveWorkspaceBeforeUpdateRestart: async version => { calls.push(['save', version]) },
     isBrowserShellUpdateRestartPending: () => restartPending,
     updateRestartWindowCloseGuarded: guarded,
+    appQuitRequested: quitting,
     process: { platform }, app: { isPackaged: packaged },
     console: { warn: () => calls.push(['verification-error']) },
     cancelBrowserShellUpdateRestart: () => calls.push(['cancel-sdk-attempt']),
@@ -42,7 +43,9 @@ function fixture({ platform = 'darwin', packaged = true, restartPending = false,
       disarm: () => calls.push(['disarm']), beforeQuit: event => { event.preventDefault(); return true },
       noteNativeHandoff: () => calls.push(['handoff-intent']) },
     recordUpdateRestartReadiness: () => {}, clearUpdateRestartRestoreIntent: () => calls.push(['clear-intent']),
-    appQuitLifecycle: { get phase() { assert.fail('blocked staging quit must not reach ordinary quit lifecycle') } },
+    appQuitLifecycle: { phase, beforeQuit: () => calls.push(['ordinary-quit']) },
+    quitDiagnostics: { begin: () => {}, record: () => {} }, startupDebug: () => {},
+    startupWindowLifecycleSnapshot: () => ({}),
   })
   const functions = Object.fromEntries(Object.entries(callbacks).map(([key, callback]) => {
     const executable = ts.transpileModule(`(${callback.getText(tree)})`, {
@@ -56,7 +59,7 @@ function fixture({ platform = 'darwin', packaged = true, restartPending = false,
 
 test('Restart to Update saves, then arms the exit proof, with no warning of its own', async () => {
   const f = fixture()
-  assert.equal(await f.prepare('v2'), true)
+  assert.equal(await f.prepare('v2'), undefined, 'no explicit true: automatic restarts keep their activity recheck')
   assert.deepEqual(f.calls, [['save', 'v2'], ['arm', 'v2']])
   f.handoff()
   assert.deepEqual(f.calls.at(-1), ['handoff-intent'])
@@ -65,6 +68,21 @@ test('Restart to Update saves, then arms the exit proof, with no warning of its 
   assert.equal(prevented, true)
   f.cancel()
   assert.deepEqual(f.calls.slice(-2), [['disarm'], ['clear-intent']])
+})
+
+test('Restart to Update refuses while a Quit already owns the windows', async () => {
+  const f = fixture({ quitting: true })
+  assert.equal(await f.prepare('v2'), false)
+  assert.deepEqual(f.calls, [], 'no save, no exit proof, no second close transaction')
+})
+
+test('a Quit already under way is never swallowed by a restart that started during its save', () => {
+  const f = fixture({ restartPending: true, guarded: false, phase: 'voting' })
+  f.context.updateRestartExitGuard.beforeQuit = () => false // not armed: the restart is still saving
+  let prevented = false
+  f.beforeQuit({ preventDefault() { prevented = true }, defaultPrevented: false })
+  assert.equal(prevented, false)
+  assert.deepEqual(f.calls.at(-1), ['ordinary-quit'])
 })
 
 test('a second quit while the restart is still saving is held, not run as an ordinary Quit', () => {
@@ -83,7 +101,7 @@ test('production verification timeout reports and cancels through SDK, without r
 
 for (const options of [{ platform: 'linux' }, { packaged: false }]) test(`ShipIt proof is packaged-macOS only: ${JSON.stringify(options)}`, async () => {
   const f = fixture(options)
-  assert.equal(await f.prepare('v2'), true)
+  assert.equal(await f.prepare('v2'), undefined)
   assert.deepEqual(f.calls, [['save', 'v2']])
 })
 
