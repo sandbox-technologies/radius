@@ -9,6 +9,7 @@ import {
 import { appQuitPresentation } from '@main/windows/app-quit-presentation'
 import { javaScriptDialogFailureResponse } from '@shared/dialogs/failure-response'
 import { forgetWindowUnloadPrompts, noteWindowUnloadPrompt } from '@main/windows/window-close-stall'
+import { unloadPromptsWaived } from '@main/windows/unload-prompt-waiver'
 import { presentProfileSpaceClosePrompt, profileSpaceHost } from '../profiles/window-manager/profile-space-presentation'
 
 import {
@@ -404,6 +405,10 @@ export function registerJavaScriptDialogHandlers(): void {
       const sourceWindow = BrowserWindow.fromWebContents(event.sender)
       if (!sourceWindow || sourceWindow.isDestroyed()) {
         return javaScriptDialogFailureResponse(request.kind)
+      }
+      if (request.kind === 'beforeunload' && unloadPromptsWaived()) {
+        traceUnloadPrompt('waived', sourceWindow, request, { pending: false, accepted: true })
+        return { action: 'accept' }
       }
       traceUnloadPrompt('requested', sourceWindow, request, { pending: true })
       const finishClosePrompt = request.kind === 'beforeunload'

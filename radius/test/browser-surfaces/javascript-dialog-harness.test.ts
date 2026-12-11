@@ -10,6 +10,7 @@ import * as contracts from '../../src/shared/dialogs/contracts.ts'
 import * as failureResponse from '../../src/shared/dialogs/failure-response.ts'
 import { JavaScriptDialogRegistry } from '../../src/main/features/dialogs/javascript-dialog-registry.ts'
 import * as windowCloseStall from '../../src/main/windows/window-close-stall.ts'
+import * as unloadPromptWaiver from '../../src/main/windows/unload-prompt-waiver.ts'
 
 let nextParentId = 500
 
@@ -50,6 +51,7 @@ function harness(closing = false) {
     'node:crypto': { randomUUID },
     '@main/windows/app-quit-presentation': { appQuitPresentation: { presentPrompt: () => null } },
     '@main/windows/window-close-stall': windowCloseStall,
+    '@main/windows/unload-prompt-waiver': unloadPromptWaiver,
     '../profiles/window-manager/profile-space-presentation': { profileSpaceHost: () => parent,
       presentProfileSpaceClosePrompt: () => {
         if (!closing) return null
@@ -193,4 +195,27 @@ test('owner destruction does not read a destroyed BrowserWindow getter during cl
   h.owner.emit('destroyed')
   assert.equal((await response).action, 'closed')
   assert.equal(h.owner.listenerCount('destroyed'), 0)
+})
+
+test('an accepted Quit or update restart answers beforeunload itself and shows nothing', async t => {
+  t.after(() => unloadPromptWaiver.setUnloadPromptWaiver(() => false))
+  unloadPromptWaiver.setUnloadPromptWaiver(() => true)
+  // A hidden Space backing window: nobody could answer a question shown there.
+  const h = harness(true)
+  assert.equal((await h.open('beforeunload')).action, 'accept')
+  assert.equal(h.closePromptShown, false)
+  assert.deepEqual(h.payload, {}, 'no native dialog was requested')
+  assert.equal(windowCloseStall.windowUnloadPrompts(h.parent.id).window, 0)
+  // Ordinary page dialogs are not part of closing and are still shown.
+  const confirm = h.open('confirm')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.notDeepEqual(h.payload, {})
+  h.decide({ action: 'cancel' })
+  await confirm
+})
+
+test('a waiver predicate that throws keeps the prompt', () => {
+  unloadPromptWaiver.setUnloadPromptWaiver(() => { throw new Error('torn down') })
+  try { assert.equal(unloadPromptWaiver.unloadPromptsWaived(), false) }
+  finally { unloadPromptWaiver.setUnloadPromptWaiver(() => false) }
 })

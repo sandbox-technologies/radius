@@ -1149,7 +1149,7 @@ import { beginWindowCloseTransaction } from '@main/windows/window-close-transact
 import { UpdateRestartWindowClose } from '@main/windows/update-restart-window-close'
 import { observeWindowSessionRetention } from '@main/windows/window-close-session-retention'
 import { appQuitPresentation } from '@main/windows/app-quit-presentation'
-import { globalRestart, prepareGlobalRestart } from '@main/lib/updates/restart-modal'
+import { setUnloadPromptWaiver, unloadPromptsWaived } from '@main/windows/unload-prompt-waiver'
 import { UpdateRestartExitGuard, createShipItProofReader } from '@main/lib/updates/restart-exit-guard'
 import {
   applyTrafficLightPositionForPagePopup,
@@ -1279,6 +1279,7 @@ import {
   getBrowserShellUpdateState,
   onBrowserShellUpdateStateChanged,
   runBrowserShellNativeUpdateAction,
+  isBrowserShellUpdateRestartPending,
   setBrowserShellUpdateChannel,
   setBrowserShellDevUpdateButtonOverride,
   showBrowserShellDevUpdateProgressWindowPreview,
@@ -1951,7 +1952,9 @@ function beginAppWindowCloseTransaction(): () => void {
 }
 const appQuitLifecycle = new AppQuitLifecycle({
   confirm: async () => {
-    if (updateRestartWindowCloseGuarded || quitConfirmationSkipped() || !getNativeSettingsPreferences().warnBeforeQuitting) {
+    // Restart to Update is its own consent; never follow it with a Quit warning.
+    if (updateRestartWindowCloseGuarded || isBrowserShellUpdateRestartPending() || quitConfirmationSkipped()
+      || !getNativeSettingsPreferences().warnBeforeQuitting) {
       quitDiagnostics.record('confirmation', { skipped: true, accepted: true })
       return true
     }
@@ -2015,6 +2018,15 @@ const updateRestartExitGuard = new UpdateRestartExitGuard({
 if (process.platform === 'darwin') {
   nativeAutoUpdater.on('before-quit-for-update', () => updateRestartExitGuard.noteNativeHandoff())
 }
+// Once Quit is accepted (or Restart to Update chosen) and the workspace saved,
+// closing windows answers every "Leave site?" question itself. See
+// unload-prompt-waiver.ts for the hang this prevents.
+setUnloadPromptWaiver(() => updateRestartWindowCloseGuarded
+  || (appQuitRequested && appQuitLifecycle.phase !== 'idle' && appQuitLifecycle.phase !== 'preparing'))
+// Shell renderers report their own beforeunload here; preventDefault means leave.
+app.on('web-contents-created', (_event, contents) => {
+  contents.on('will-prevent-unload', event => { if (unloadPromptsWaived()) event.preventDefault() })
+})
 let updateRestartCloseGeneration = 0
 let startupNativeNuxInProgress = false
 let startupNativeNuxAuthOnly = false
@@ -5057,6 +5069,7 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
   }
   const confirmBeforeUnload = async (_tabId: number, isReload: boolean) => {
     if (createdWindow.isDestroyed()) return false
+    if (unloadPromptsWaived()) return true
     const result = await dialog.showMessageBox(profileSpaceHost(createdWindow), {
       type: 'warning', message: isReload ? 'Reload this page?' : 'Leave this page?',
       detail: 'Changes you made may not be saved.', buttons: ['Stay', isReload ? 'Reload' : 'Leave'],
@@ -7384,8 +7397,8 @@ async function prepareUpdateRestartBrowserRestore(targetVersion?: string, signal
   recordUpdateRestartReadiness('flushed', { windowCount: windows.length, success: flushed.every(Boolean) })
   if (flushed.some(ok => !ok)) {
     reportTabSessionFailure('flush', 'failed')
-    // The single restart warning already covers unsaved changes. Preserve the
-    // latest available snapshots even when a Space cannot acknowledge a flush.
+    // Restarting is best effort for unsaved page state. Preserve the latest
+    // available snapshots even when a Space cannot acknowledge a flush.
   }
 
   const skipped = { inactive: 0, withoutSessionId: 0, withoutSnapshot: 0 }
@@ -7424,16 +7437,43 @@ async function prepareUpdateRestartBrowserRestore(targetVersion?: string, signal
   throw new Error('Radius could not save the restart session. Nothing was closed.')
 }
 
-// Confirmed updates destroy every backing window as well as its presentation
-// host. No native vote quorum or beforeunload prompt may hold this handoff open.
+/** Best effort and bounded. A Space that cannot acknowledge its flush keeps
+ * its latest saved snapshot; it must not hold the restart open. */
+async function saveWorkspaceBeforeUpdateRestart(targetVersion?: string): Promise<void> {
+  const abort = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([
+      prepareUpdateRestartBrowserRestore(targetVersion, abort.signal),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          abort.abort()
+          reject(new Error('Workspace save deadline reached; continuing the restart.'))
+        }, 6_000)
+      }),
+    ])
+  } catch (error) {
+    console.warn('[updates] Continuing restart after workspace save failure:', error)
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+// Every backing window must receive a close request: an earlier yes voter
+// remains alive until the native transaction receives the complete quorum.
 const updateRestartWindowClose = new UpdateRestartWindowClose(() => BrowserWindow.getAllWindows())
 
 function armUpdateRestartWindowCloseGuard(): () => void {
+  // The same close transaction as Quit: every backing window stays alive until
+  // all have agreed. Unload prompts are answered by the waiver, so agreement
+  // cannot wait on a question nobody can see.
+  const cancelCloseTransaction = beginAppWindowCloseTransaction()
   const generation = ++updateRestartCloseGeneration
   updateRestartWindowCloseGuarded = true
-  // Explicit restart consent bypasses the ordinary quit transaction entirely;
-  // enrolling Spaces here would reintroduce a quorum and another unload prompt.
+  appQuitPresentation.begin(BrowserWindow.getAllWindows()
+    .filter(window => !window.isDestroyed() && getWindowContext(window).mode === 'browser'))
   return () => {
+    cancelCloseTransaction()
     if (generation !== updateRestartCloseGeneration) return
     updateRestartWindowCloseGuarded = false
     ++updateRestartCloseGeneration
@@ -8289,23 +8329,23 @@ app.whenReady().then(async () => {
     deferStartup: true,
     canInstallAutomatically: () => !hasActivePiRuns() && !appQuitRequested && !deletingSpaceIds.size
       && !downloadService.list().some(download => download.status === 'progressing'),
+    // Choosing Restart to Update is the consent. There is no second warning.
     beforeInstall: async targetVersion => {
-      const accepted = await prepareGlobalRestart(signal => prepareUpdateRestartBrowserRestore(targetVersion, signal), targetVersion)
-      if (accepted && process.platform === 'darwin' && app.isPackaged) await updateRestartExitGuard.arm(targetVersion)
-      return accepted
+      await saveWorkspaceBeforeUpdateRestart(targetVersion)
+      if (process.platform === 'darwin' && app.isPackaged) await updateRestartExitGuard.arm(targetVersion)
+      return true
     },
     cancelInstall: () => {
       updateRestartExitGuard.disarm()
       recordUpdateRestartReadiness('cancelled')
       clearUpdateRestartRestoreIntent()
-      if (globalRestart.committing) globalRestart.fail('Restart was cancelled before Radius could finish closing. The update is still downloaded.')
     },
     armRestartWindowCloseGuard: armUpdateRestartWindowCloseGuard,
     closeWindowsBeforeInstall: () => {
-      // Capture session handles before destroying their owning windows. This
-      // flush is best effort and cannot introduce another user decision.
+      // Capture session handles before their owning windows close. This flush
+      // is best effort and cannot introduce another user decision.
       flushSessionsStorage(liveWindowSessions())
-      return updateRestartWindowClose.closeAll({ force: globalRestart.committing })
+      return updateRestartWindowClose.closeAll()
     },
   })
   onAgentAuthChanged(() => {
@@ -9701,7 +9741,9 @@ async function runAppQuitCleanup(): Promise<void> {
 }
 
 app.on('before-quit', (event) => {
-  if (globalRestart.active && !globalRestart.committing) { event.preventDefault(); return }
+  // Restart to Update owns this quit. Until its windows start closing, a
+  // second quit would race the save and lose the relaunch.
+  if (isBrowserShellUpdateRestartPending() && !updateRestartWindowCloseGuarded) { event.preventDefault(); return }
   if (updateRestartExitGuard.beforeQuit(event)) return
   if (appQuitLifecycle.phase === 'idle') quitDiagnostics.begin()
   quitDiagnostics.record('before-quit', { lifecyclePhase: appQuitLifecycle.phase, defaultPrevented: event.defaultPrevented })
