@@ -11184,14 +11184,15 @@ final class RadiusNativeBrowserShellController: NSObject {
       dragCanonicalItems.isEmpty
       ? presentationItemsInRootCoordinates()
       : dragCanonicalItems
-    let boundaryMaxY = sidebarScene?.projectsHeaderTop
-      ?? CGFloat(metrics.sidebarHeaderHeight + metrics.emptyPinnedSectionHeight)
+    // Wrecking ball has no pinned-groups band: dragging a group above the root
+    // header must keep targetPinned = false instead of targeting a nonexistent
+    // pinned-group section.
     return RadiusTabDropResolver.groupDrop(
       source: source,
       point: point,
       state: state,
       items: items,
-      projectsBoundaryMaxY: boundaryMaxY,
+      projectsBoundaryMaxY: -.greatestFiniteMagnitude,
       acceptedTargetItemID: acceptedTargetItemID
     )
   }

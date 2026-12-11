@@ -68,7 +68,6 @@ export function basicGroupMenu(state: NativeBrowserShellState,
     presentationTarget: 'native-shell-group', nativeAnchorPoint: intent.point,
     items: ([
       ['rename-group', 'Rename Group'],
-      [group.pinned ? 'unpin-group' : 'pin-group', group.pinned ? 'Unpin Group' : 'Pin Group'],
       ['ungroup-group', 'Ungroup'],
       ['close-other-tabs', 'Close Tabs Outside Group'],
       ['close-tabs-to-right', 'Close Tabs to the Right of Group'],
@@ -76,6 +75,6 @@ export function basicGroupMenu(state: NativeBrowserShellState,
     ] as const).map(([action, label]) => ({ kind: 'action', action, label,
       identifier: `radius.context-menu.action.${action}`, enabled: action === 'rename-group'
         ? !group.managed || canRenameManagedProject
-        : ['delete-group', 'pin-group', 'unpin-group', 'ungroup-group'].includes(action) ? !group.managed : group.tabIds.length > 0 })),
+        : ['delete-group', 'ungroup-group'].includes(action) ? !group.managed : group.tabIds.length > 0 })),
   }
 }

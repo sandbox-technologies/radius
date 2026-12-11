@@ -90,6 +90,32 @@ test('stale, forged, protected, inconsistent and collection-bisecting group drop
   assert.throws(() => plan(split), /split/)
 })
 
+test('legacy pinned group metadata does not block reordering folders in the single Tabs list', () => {
+  const legacy = model()
+  legacy.groups[0].metadataJson = JSON.stringify({
+    opaque: 'keep',
+    electronPersistentTabGroupPlacement: { sectionRank: 0, sectionOrder: 0 },
+    radius: { group: { id: 'a', pinned: true, kind: 'project-chat', projectId: 'project:%2Fa', workspaceKind: 'project', managed: true } },
+  })
+  legacy.groups[3].metadataJson = JSON.stringify({
+    opaque: 'keep',
+    electronPersistentTabGroupPlacement: { sectionRank: 1, sectionOrder: 0 },
+    radius: { group: { id: 'b', pinned: true } },
+  })
+  assert.deepEqual(nativeProductGroups(legacy).map(g => g.pinned), [false, false, false, false])
+  // Move group 'b' above legacy-pinned group 'a' (right after pinned tab tile 1).
+  const operations = nativeGroupMovePlan(legacy, {
+    groupId: 'b', index: 1, expectedRevision: 4, options: { pinned: false, normalGroupOrderIndex: 0 },
+  }, new Set())
+  assert.deepEqual(moves(operations).find(op => op.groupId === 10), { type: 'moveTabGroup', groupId: 10, toIndex: 1 })
+  const updatedA = operations.find(op => op.type === 'updateTabGroup' && op.groupId === 7)?.metadata as Record<string, unknown> | undefined
+  const updatedB = operations.find(op => op.type === 'updateTabGroup' && op.groupId === 10)?.metadata as Record<string, unknown> | undefined
+  assert.equal((updatedA?.radius as { group?: { pinned?: boolean } } | undefined)?.group?.pinned, false)
+  assert.equal(updatedA?.electronPersistentTabGroupPlacement, undefined)
+  assert.equal((updatedB?.radius as { group?: { pinned?: boolean } } | undefined)?.group?.pinned, false)
+  assert.equal(updatedB?.electronPersistentTabGroupPlacement, undefined)
+})
+
 test('main group capability commits one fenced transaction and never replays rejection', async () => {
   let count = 0
   const service = new WindowTabMoveService({ read: model, authorize: () => true, excludedTabIds: () => new Set(),
