@@ -1960,7 +1960,7 @@ const appQuitLifecycle = new AppQuitLifecycle({
     }
     quitDiagnostics.record('confirmation', { skipped: false })
     const result = await duringNativeModal(() => dialog.showMessageBox({ type: 'question', title: 'Quit Radius?', message: 'Quit Radius?',
-      detail: 'Your windows will close and running tasks will stop. Your tabs will be restored when you reopen Radius.',
+      detail: 'Your windows will close and running tasks will stop. Your tabs will be restored when you reopen Radius. Unsaved changes in web pages may be lost.',
       buttons: ['Cancel', 'Quit'], defaultId: 0, cancelId: 0, noLink: true }))
     quitDiagnostics.record('confirmation', { skipped: false, accepted: result.response === 1 })
     return result.response === 1
@@ -7459,21 +7459,17 @@ async function saveWorkspaceBeforeUpdateRestart(targetVersion?: string): Promise
   }
 }
 
-// Every backing window must receive a close request: an earlier yes voter
-// remains alive until the native transaction receives the complete quorum.
+// A confirmed restart destroys every backing window as well as its
+// presentation host once the workspace is saved.
 const updateRestartWindowClose = new UpdateRestartWindowClose(() => BrowserWindow.getAllWindows())
 
 function armUpdateRestartWindowCloseGuard(): () => void {
-  // The same close transaction as Quit: every backing window stays alive until
-  // all have agreed. Unload prompts are answered by the waiver, so agreement
-  // cannot wait on a question nobody can see.
-  const cancelCloseTransaction = beginAppWindowCloseTransaction()
+  // Restart to Update is explicit consent and the workspace is already saved,
+  // so the restart does not wait for every window to agree: no vote quorum,
+  // no unload prompt. Ordinary Quit keeps the voting close transaction.
   const generation = ++updateRestartCloseGeneration
   updateRestartWindowCloseGuarded = true
-  appQuitPresentation.begin(BrowserWindow.getAllWindows()
-    .filter(window => !window.isDestroyed() && getWindowContext(window).mode === 'browser'))
   return () => {
-    cancelCloseTransaction()
     if (generation !== updateRestartCloseGeneration) return
     updateRestartWindowCloseGuarded = false
     ++updateRestartCloseGeneration
@@ -8347,10 +8343,10 @@ app.whenReady().then(async () => {
     },
     armRestartWindowCloseGuard: armUpdateRestartWindowCloseGuard,
     closeWindowsBeforeInstall: () => {
-      // Capture session handles before their owning windows close. This flush
-      // is best effort and cannot introduce another user decision.
+      // Capture session handles before destroying their owning windows. This
+      // flush is best effort and cannot introduce another user decision.
       flushSessionsStorage(liveWindowSessions())
-      return updateRestartWindowClose.closeAll()
+      return updateRestartWindowClose.closeAll({ force: true })
     },
   })
   onAgentAuthChanged(() => {
