@@ -1,3 +1,5 @@
+import React from 'react'
+
 import { parseAppearanceSnapshot } from '@shared/appearance/contracts'
 
 export type InternalPageTheme = 'light' | 'dark'
@@ -111,4 +113,22 @@ export function registerInternalPageThemeBootstrap(): void {
     const offTheRecord = (payload as { offTheRecord?: unknown } | null)?.offTheRecord === true
     applyInternalPagePrivateState(offTheRecord)
   })
+}
+
+export function useInternalPageAppearanceBridge(): void {
+  React.useEffect(() => {
+    const bridge = window.contentViewPage
+    if (!bridge) return undefined
+    const offTheme = bridge.onMessage('theme:changed', (rawPayload) => {
+      applyInternalPageAppearance(rawPayload)
+    })
+    const offProfiles = bridge.onMessage('profiles:updated', (rawPayload) => {
+      const payload = rawPayload as { offTheRecord?: unknown }
+      applyInternalPagePrivateState(payload.offTheRecord === true)
+    })
+    return () => {
+      offTheme()
+      offProfiles()
+    }
+  }, [])
 }

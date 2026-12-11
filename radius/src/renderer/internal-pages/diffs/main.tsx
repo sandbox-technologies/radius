@@ -14,9 +14,8 @@ import {
   PROJECT_GIT_DIFF_SET_TURN_FILES_CHANNEL,
 } from '@shared/internal-pages/contracts/diffs'
 import {
-  applyInternalPagePrivateState,
-  applyInternalPageAppearance,
   registerInternalPageThemeBootstrap,
+  useInternalPageAppearanceBridge,
 } from '@renderer/lib/internal-pages/theme'
 import { installRadiusCoreSurfaceBrowserShellShim } from '@renderer/features/radius-core-surfaces/browser-shell-shim'
 import { ProjectGitDiffPanel } from '@renderer/features/project-git/diff/components/project-git-diff-panel'
@@ -49,24 +48,6 @@ function logDiffsPageDebug(event: string, details: Record<string, unknown> = {})
     hasContentViewPage: Boolean(window.contentViewPage),
     ...details,
   })
-}
-
-function useInternalPageAppearanceBridge() {
-  React.useEffect(() => {
-    const bridge = window.contentViewPage
-    if (!bridge) return undefined
-    const offTheme = bridge.onMessage('theme:changed', (rawPayload) => {
-      applyInternalPageAppearance(rawPayload)
-    })
-    const offProfiles = bridge.onMessage('profiles:updated', (rawPayload) => {
-      const payload = rawPayload as { offTheRecord?: unknown }
-      applyInternalPagePrivateState(payload.offTheRecord === true)
-    })
-    return () => {
-      offTheme()
-      offProfiles()
-    }
-  }, [])
 }
 
 function DiffsPage() {

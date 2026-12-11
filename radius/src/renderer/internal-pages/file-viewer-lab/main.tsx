@@ -4,9 +4,8 @@ import { createRoot } from 'react-dom/client'
 import { Check, Copy, ExternalLink, FileCode2, PanelRightOpen, Play, Rows3 } from 'lucide-react'
 
 import {
-  applyInternalPageAppearance,
-  applyInternalPagePrivateState,
   registerInternalPageThemeBootstrap,
+  useInternalPageAppearanceBridge,
 } from '@renderer/lib/internal-pages/theme'
 import { SentryErrorBoundary } from '@renderer/lib/observability/SentryErrorBoundary'
 import { buildFileViewerLabTargets, type FileViewerLabTarget } from './file-viewer-lab-targets'
@@ -40,22 +39,6 @@ const FIXTURES: FixtureDefinition[] = [
 
 function joinPath(root: string, relativePath: string): string {
   return `${root.replace(/\/+$/u, '')}/${relativePath.replace(/^\/+/, '')}`
-}
-
-function useInternalPageAppearanceBridge() {
-  React.useEffect(() => {
-    const bridge = window.contentViewPage
-    if (!bridge) return undefined
-    const offTheme = bridge.onMessage('theme:changed', applyInternalPageAppearance)
-    const offProfiles = bridge.onMessage('profiles:updated', (rawPayload) => {
-      const payload = rawPayload as { offTheRecord?: unknown }
-      applyInternalPagePrivateState(payload.offTheRecord === true)
-    })
-    return () => {
-      offTheme()
-      offProfiles()
-    }
-  }, [])
 }
 
 function initialLabValues() {

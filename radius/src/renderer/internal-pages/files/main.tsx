@@ -4,8 +4,7 @@ import { createRoot } from 'react-dom/client'
 
 import { parseFileViewerPageUrl } from '@shared/internal-pages/urls'
 import {
-  applyInternalPagePrivateState,
-  applyInternalPageAppearance,
+  useInternalPageAppearanceBridge,
 } from '@renderer/lib/internal-pages/theme'
 import { installRadiusCoreSurfaceBrowserShellShim } from '@renderer/features/radius-core-surfaces/browser-shell-shim'
 import { FileViewerPanel } from '@renderer/features/file-viewer/components/file-viewer-panel'
@@ -14,24 +13,6 @@ import '@renderer/shared/styles/browser-shell.css'
 
 initSentryRenderer()
 installRadiusCoreSurfaceBrowserShellShim()
-
-function useInternalPageAppearanceBridge() {
-  React.useEffect(() => {
-    const bridge = window.contentViewPage
-    if (!bridge) return undefined
-    const offTheme = bridge.onMessage('theme:changed', (rawPayload) => {
-      applyInternalPageAppearance(rawPayload)
-    })
-    const offProfiles = bridge.onMessage('profiles:updated', (rawPayload) => {
-      const payload = rawPayload as { offTheRecord?: unknown }
-      applyInternalPagePrivateState(payload.offTheRecord === true)
-    })
-    return () => {
-      offTheme()
-      offProfiles()
-    }
-  }, [])
-}
 
 function FilesPage() {
   useInternalPageAppearanceBridge()
