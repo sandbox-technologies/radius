@@ -26,7 +26,7 @@ test('main and AppKit share native group annotations, identities and leaf positi
   assert.deepEqual(groups.map(group => group.tabIds), [[], [2]])
   assert.deepEqual(state.tabGroups.map(({ id, nativeOrderIndex, kind, projectId, workspaceKind, pinned, managed }) =>
     ({ id, nativeOrderIndex, kind, projectId, workspaceKind, pinned, managed })), [
-    { id: 'project', nativeOrderIndex: 0, kind: 'project-chat', projectId: 'project:%2Fwork', workspaceKind: 'project', pinned: true, managed: true },
+    { id: 'project', nativeOrderIndex: 0, kind: 'project-chat', projectId: 'project:%2Fwork', workspaceKind: 'project', pinned: false, managed: true },
     { id: 'native-9', nativeOrderIndex: 1, kind: undefined, projectId: undefined, workspaceKind: undefined, pinned: false, managed: false },
   ])
   assert.equal(sanitizeNativeBrowserShellState(state).tabGroups[0].nativeOrderIndex, 0)

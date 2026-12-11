@@ -1,6 +1,5 @@
 import type { BrowserWindowModel } from '@inspector/browser-runtime'
 import type { TabGroup } from './tab-group-observation'
-import { isProjectFolderTabGroup } from './tab-group-observation'
 
 const record = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
@@ -27,13 +26,16 @@ export function nativeProductGroups(model: BrowserWindowModel, options: { reject
     }
     const annotation = record(record(root.radius).group)
     const persistent = record(root.electronPersistentTabGroup)
-    const placement = record(root.electronPersistentTabGroupPlacement)
-    const order = annotation.pinned === true ? placement.sectionOrder : annotation.sectionOrder
+    const order = annotation.sectionOrder
     if (Number.isSafeInteger(order) && Number(order) >= 0) sectionOrder.set(native.id, Number(order))
     return {
       id: named(annotation.id) ? annotation.id : named(persistent.id) ? persistent.id : `native-${native.id}`,
       nativeGroupId: native.id, name: native.title ?? '', collapsed: native.collapsed,
-      color: native.color, pinned: annotation?.pinned === true, managed: annotation?.managed === true,
+      // Wrecking ball has no pinned-groups section: every folder lives in the
+      // single Tabs list. Legacy sessions may still carry `pinned: true` in
+      // metadata; treating them as pinned splits them out of group drag/drop
+      // targets and causes nativeGroupMovePlan to reject drops above them.
+      color: native.color, pinned: false, managed: annotation?.managed === true,
       createdAt: typeof annotation?.createdAt === 'number' && Number.isFinite(annotation.createdAt) ? annotation.createdAt : 0,
       tabIds: members.get(native.id) ?? [],
       ...(Number.isSafeInteger(native.index) && Number(native.index) >= 0 ? { nativeOrderIndex: native.index } : {}),
@@ -47,16 +49,10 @@ export function nativeProductGroups(model: BrowserWindowModel, options: { reject
   // This is application section policy from native-owned metadata, not a
   // renderer order store. Real group positions still follow native leaves.
   return groups.sort((left, right) => {
-    if (left.pinned !== right.pinned) return left.pinned ? -1 : 1
-    if (left.pinned) {
-      const rank = Number(!isProjectFolderTabGroup(left)) - Number(!isProjectFolderTabGroup(right))
-      if (rank) return rank
-    } else {
-      const position = (group: TabGroup) => group.nativeOrderIndex
-        ?? (group.tabIds.length ? model.ids.indexOf(group.tabIds[0]) : model.ids.length)
-      const boundary = position(left) - position(right)
-      if (boundary) return boundary
-    }
+    const position = (group: TabGroup) => group.nativeOrderIndex
+      ?? (group.tabIds.length ? model.ids.indexOf(group.tabIds[0]) : model.ids.length)
+    const boundary = position(left) - position(right)
+    if (boundary) return boundary
     return (sectionOrder.get(left.nativeGroupId ?? -1) ?? Number.MAX_SAFE_INTEGER)
       - (sectionOrder.get(right.nativeGroupId ?? -1) ?? Number.MAX_SAFE_INTEGER)
   })
