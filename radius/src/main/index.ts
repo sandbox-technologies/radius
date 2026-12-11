@@ -8337,7 +8337,6 @@ app.whenReady().then(async () => {
     beforeInstall: async targetVersion => {
       // A Quit in progress already owns every window's close transaction.
       if (appQuitRequested) return false
-      answerOpenUnloadPrompts()
       await saveWorkspaceBeforeUpdateRestart(targetVersion)
       if (appQuitRequested) return false
       if (process.platform === 'darwin' && app.isPackaged) await updateRestartExitGuard.arm(targetVersion)
@@ -8350,6 +8349,10 @@ app.whenReady().then(async () => {
     },
     armRestartWindowCloseGuard: armUpdateRestartWindowCloseGuard,
     closeWindowsBeforeInstall: () => {
+      // The restart is final only here, after the save and the automatic
+      // restart's activity recheck. Open "Leave site?" questions stay open
+      // until then, so a cancelled restart never discards page changes.
+      answerOpenUnloadPrompts()
       // Capture session handles before destroying their owning windows. This
       // flush is best effort and cannot introduce another user decision.
       flushSessionsStorage(liveWindowSessions())

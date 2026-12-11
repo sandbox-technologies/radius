@@ -19,6 +19,7 @@ function visit(node) {
       for (const property of node.arguments[0].properties) {
         if (property.name?.getText(tree) === 'beforeInstall') callbacks.prepare = property.initializer
         if (property.name?.getText(tree) === 'cancelInstall') callbacks.cancel = property.initializer
+        if (property.name?.getText(tree) === 'closeWindowsBeforeInstall') callbacks.closeWindows = property.initializer
       }
     }
     if (name === 'app.on' && node.arguments[0]?.text === 'before-quit'
@@ -47,6 +48,8 @@ function fixture({ platform = 'darwin', packaged = true, restartPending = false,
     appQuitLifecycle: { phase, beforeQuit: () => calls.push(['ordinary-quit']) },
     quitDiagnostics: { begin: () => {}, record: () => {} }, startupDebug: () => {},
     startupWindowLifecycleSnapshot: () => ({}),
+    flushSessionsStorage: () => calls.push(['flush']), liveWindowSessions: () => [],
+    updateRestartWindowClose: { closeAll: options => { calls.push(['close-all', options]); return Promise.resolve(true) } },
   })
   const functions = Object.fromEntries(Object.entries(callbacks).map(([key, callback]) => {
     const executable = ts.transpileModule(`(${callback.getText(tree)})`, {
@@ -54,14 +57,14 @@ function fixture({ platform = 'darwin', packaged = true, restartPending = false,
     }).outputText
     return [key, vm.runInContext(executable, context)]
   }))
-  assert.deepEqual(Object.keys(functions).sort(), ['beforeQuit', 'cancel', 'handoff', 'prepare', 'verificationFailed'])
+  assert.deepEqual(Object.keys(functions).sort(), ['beforeQuit', 'cancel', 'closeWindows', 'handoff', 'prepare', 'verificationFailed'])
   return { ...functions, context, calls }
 }
 
 test('Restart to Update saves, then arms the exit proof, with no warning of its own', async () => {
   const f = fixture()
   assert.equal(await f.prepare('v2'), undefined, 'no explicit true: automatic restarts keep their activity recheck')
-  assert.deepEqual(f.calls, [['answer-open-prompts'], ['save', 'v2'], ['arm', 'v2']])
+  assert.deepEqual(f.calls, [['save', 'v2'], ['arm', 'v2']], 'open questions stay open until the restart is final')
   f.handoff()
   assert.deepEqual(f.calls.at(-1), ['handoff-intent'])
   let prevented = false
@@ -69,6 +72,12 @@ test('Restart to Update saves, then arms the exit proof, with no warning of its 
   assert.equal(prevented, true)
   f.cancel()
   assert.deepEqual(f.calls.slice(-2), [['disarm'], ['clear-intent']])
+})
+
+test('once the restart is final, open leave questions are answered before every window is destroyed', async () => {
+  const f = fixture()
+  assert.equal(await f.closeWindows(), true)
+  assert.deepEqual(JSON.parse(JSON.stringify(f.calls)), [['answer-open-prompts'], ['flush'], ['close-all', { force: true }]])
 })
 
 test('Restart to Update refuses while a Quit already owns the windows', async () => {
@@ -103,7 +112,7 @@ test('production verification timeout reports and cancels through SDK, without r
 for (const options of [{ platform: 'linux' }, { packaged: false }]) test(`ShipIt proof is packaged-macOS only: ${JSON.stringify(options)}`, async () => {
   const f = fixture(options)
   assert.equal(await f.prepare('v2'), undefined)
-  assert.deepEqual(f.calls, [['answer-open-prompts'], ['save', 'v2']])
+  assert.deepEqual(f.calls, [['save', 'v2']])
 })
 
 function sourceCallArgument(callee) {
