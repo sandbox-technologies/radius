@@ -283,6 +283,7 @@ import { installRadiusCoreSurfaceBrowserShellShim } from '@renderer/features/rad
 import { chatBootstrapSnapshot } from './bootstrap-snapshot'
 import { chatPageContextBootstrap } from './page-context-bootstrap'
 import { saveSideChatSelectionDraft } from './side-chat-selection'
+import { DEFAULT_BROWSER_PROMPT_ENABLED } from './default-browser-prompt'
 import {
   dismissPrelaunchBootShell,
   isPrelaunchBootShellDismissed,
@@ -4536,8 +4537,7 @@ function ChatInternalPage({
       )
     : (
         <div ref={cardRef}>
-          {/* Wrecking ball: no default-browser banner on new chats; it pops in and out as chats are created. */}
-          {false && isStartSurface && (defaultBrowserPromptState === 'visible' || defaultBrowserPromptState === 'pending') &&
+          {DEFAULT_BROWSER_PROMPT_ENABLED && isStartSurface && (defaultBrowserPromptState === 'visible' || defaultBrowserPromptState === 'pending') &&
           !isTerminalOpen &&
           !isStartTransitioning ? (
             <section className="newtab-default-browser-prompt" aria-label="Default browser suggestion">

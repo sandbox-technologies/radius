@@ -39,6 +39,7 @@ globals.requestAnimationFrame = (callback: () => void) => setTimeout(callback, 0
 globals.cancelAnimationFrame = (id: ReturnType<typeof setTimeout>) => clearTimeout(id)
 
 const { mountChatBootShell } = await import('../../src/renderer/internal-pages/chat/boot-shell')
+const { DEFAULT_BROWSER_PROMPT_ENABLED } = await import('../../src/renderer/internal-pages/chat/default-browser-prompt')
 
 function seed(runtime: Partial<NewtabPresentationSeed['runtime']> = {}, selection: Partial<NewtabPresentationSeed['runtime']['selection']> = {}): NewtabPresentationSeed {
   return {
@@ -140,7 +141,9 @@ test('the project start greeting shows only the heading and its project picker',
 
 test('the default-browser banner appears only on a start surface whose creation seed says visible', () => {
   const selector = '.newtab-default-browser-prompt'
-  assert.ok(mount({ startSurface: true, creationSeed: creationSeed('visible') }).querySelector(selector))
+  // Wrecking ball: the banner is switched off for every new chat.
+  assert.equal(mount({ startSurface: true, creationSeed: creationSeed('visible') }).querySelector(selector) !== null,
+    DEFAULT_BROWSER_PROMPT_ENABLED)
   assert.equal(mount({ startSurface: true, creationSeed: creationSeed('unknown') }).querySelector(selector), null)
   assert.equal(mount({ startSurface: true, creationSeed: creationSeed('dismissed') }).querySelector(selector), null)
   assert.equal(mount({ startSurface: true }).querySelector(selector), null)
