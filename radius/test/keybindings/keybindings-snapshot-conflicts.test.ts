@@ -71,4 +71,16 @@ test('a user binding on a newer default keeps the whole config and takes that ke
   config.shortcuts = {}
   const fresh = new Map(store.getBrowserKeybindingsSnapshot('darwin').commands.map(entry => [entry.id, entry]))
   assert.equal(fresh.get('tabs.new-web')?.accelerator, 'CommandOrControl+Alt+T')
+  // Losing the main default keeps the remaining default keys working.
+  config.shortcuts = { 'tabs.close': ['CommandOrControl+-'] }
+  for (const platform of ['darwin', 'linux'] as const) {
+    const zoomOut = store.getBrowserKeybindingsSnapshot(platform).commands.find(entry => entry.id === 'page.zoom-out')
+    assert.equal(zoomOut?.accelerator, 'CommandOrControl+Shift+-', platform)
+    assert.deepEqual(zoomOut?.normalizedAlternateAccelerators, [], platform)
+  }
+  // A binding for an action this platform does not offer claims no key.
+  config.shortcuts = { 'history.open': ['Control+T'] }
+  const linux = new Map(store.getBrowserKeybindingsSnapshot('linux').commands.map(entry => [entry.id, entry]))
+  assert.equal(linux.get('tabs.new')?.accelerator, 'CommandOrControl+T')
+  assert.equal(linux.has('history.open'), false)
 })
