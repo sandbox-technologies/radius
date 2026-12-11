@@ -34,12 +34,24 @@ if (!cacheRoot) {
 
 const arch = process.env.RELEASE_KIT_MATRIX_ARCH || process.env.RELEASE_KIT_ARCH || process.arch
 const cacheDir = path.join(cacheRoot, 'radius-native', arch)
-const addons = existsSync(nativeRoot)
-  ? readdirSync(nativeRoot, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && existsSync(path.join(nativeRoot, entry.name, 'binding.gyp')))
-      .map((entry) => entry.name)
-      .sort()
-  : []
+// The same addons rebuild-native-addons builds: Radius's own under native/,
+// plus the two dependencies it compiles against Electron's headers. Radius's
+// addons are cached under their folder name, dependencies under their path.
+const addonDirs = [
+  ...(existsSync(nativeRoot)
+    ? readdirSync(nativeRoot, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => path.join(nativeRoot, entry.name))
+    : []),
+  path.join(appRoot, 'node_modules', 'node-pty'),
+  path.join(appRoot, 'node_modules', '@sentry-internal', 'node-cpu-profiler'),
+].filter((addonDir) => existsSync(path.join(addonDir, 'binding.gyp'))).sort()
+const addons = addonDirs.map((addonDir) => ({
+  addonDir,
+  key: path.dirname(addonDir) === nativeRoot
+    ? path.basename(addonDir)
+    : path.relative(appRoot, addonDir).split(path.sep).join('__'),
+}))
 
 // Copies a build directory's Release output and stamp, keeping file times and
 // the symlinks inside resource bundles.
@@ -59,9 +71,9 @@ const hasBuild = (buildDir) => existsSync(path.join(buildDir, STAMP)) && existsS
 let count = 0
 const touched = []
 try {
-  for (const name of addons) {
-    const addonBuildDir = path.join(nativeRoot, name, 'build')
-    const cachedBuildDir = path.join(cacheDir, name)
+  for (const { addonDir, key } of addons) {
+    const addonBuildDir = path.join(addonDir, 'build')
+    const cachedBuildDir = path.join(cacheDir, key)
     if (mode === 'restore') {
       if (!hasBuild(cachedBuildDir) || existsSync(addonBuildDir)) continue
       touched.push(addonBuildDir)
