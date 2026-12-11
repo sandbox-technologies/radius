@@ -67,6 +67,7 @@ public enum RadiusNativeShellProtocol {
       "muted",
       "favicons",
       "agentControlId",
+      "agentOwnership",
     ],
     "tabGroup": [
       "id",

@@ -122,7 +122,8 @@
       "audible",
       "muted",
       "favicons",
-      "agentControlId"
+      "agentControlId",
+      "agentOwnership"
     ],
     "tabGroup": [
       "id",
@@ -643,6 +644,7 @@
         "audible": true,
         "muted": false,
         "agentControlId": "agent-control-primary",
+        "agentOwnership": "owned",
         "favicons": [
           "data:image/png;base64,AA=="
         ]
