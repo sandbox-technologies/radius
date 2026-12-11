@@ -25,6 +25,7 @@ import {
   type RadiusWebUiBrandingOptions,
 } from '../../../shared/browser-branding.ts'
 import { respondToBrowserSurfacePrompt } from '../../browser-surfaces/browser-surface-prompt-router'
+import { showSelectionTranslationResult } from '../../translation/selection-translation'
 import { requestContentViewHtmlFullscreenSync } from '../../contentview/lib/html-fullscreen-events'
 import { installRadiusCoreSurfaceHostApiBridge } from '../../radius-core-surfaces/host-api-bridge'
 import { metadataWithRadiusCoreSurfaceInstance } from '../../../../shared/radius-core-surfaces/surface-metadata.ts'
@@ -2708,6 +2709,7 @@ export class TabManager {
     wc.addEventListener('loading-state-changed', refreshExtensionPageFavicon)
     wc.addEventListener('new-window', onNewWindow)
     wc.addEventListener('prompt-request', onPromptRequest)
+    wc.addEventListener('selection-translated', showSelectionTranslationResult)
     wc.addEventListener('enter-html-full-screen', onEnterHtmlFullScreen)
     wc.addEventListener('leave-html-full-screen', onLeaveHtmlFullScreen)
     wc.addEventListener('destroyed', onDestroyed)
@@ -2729,6 +2731,7 @@ export class TabManager {
       () => wc.removeEventListener('loading-state-changed', refreshExtensionPageFavicon),
       () => wc.removeEventListener('new-window', onNewWindow),
       () => wc.removeEventListener('prompt-request', onPromptRequest),
+      () => wc.removeEventListener('selection-translated', showSelectionTranslationResult),
       () => wc.removeEventListener('enter-html-full-screen', onEnterHtmlFullScreen),
       () => wc.removeEventListener('leave-html-full-screen', onLeaveHtmlFullScreen),
       () => wc.removeEventListener('destroyed', onDestroyed),
