@@ -26,6 +26,7 @@ import { nuxLegalDocumentUrl } from '@shared/nux/legal-document'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
+import { release as osRelease } from 'node:os'
 import { textFileRevision, writeBrowserShellTextFile } from '@main/lib/files/write-text-file'
 import { existsSync, mkdirSync, promises as fsPromises, readFileSync, writeFileSync, type Dirent, type Stats } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
@@ -707,7 +708,8 @@ import {
   WINDOW_CONTROLS_GET_FULLSCREEN_STATE_CHANNEL,
   WINDOW_CONTROLS_SET_TRAFFIC_LIGHTS_VISIBLE_CHANNEL,
 } from '@shared/window-controls/contracts'
-import { createAppIconController } from '@main/features/appearance/app-icon-controller'
+import { createAppIconController, shouldUseAdaptiveBundleIcon } from '@main/features/appearance/app-icon-controller'
+import { DEFAULT_APP_ICON_ID } from '@shared/settings/app-icons'
 import { keepRadiusInDock, scheduleMacOSDockRepair } from '@main/lib/macos-dock-integration'
 import { browserSyncLifecycle as browserSync } from '@main/features/sync/sync-lifecycle'
 import { refreshSyncSettingsWindow } from '@main/features/settings/settings-runtime'
@@ -7920,9 +7922,22 @@ function registerPagePopupHandlers(): void {
 installTextContextMenu()
 registerWorkOSAuthProtocol()
 
+const dockUsesAdaptiveBundleIcon = shouldUseAdaptiveBundleIcon({
+  isPackaged: app.isPackaged,
+  platform: process.platform,
+  osRelease: osRelease(),
+})
+
+// Electron's DockSetIcon treats null as an empty image, which sets
+// NSApp.applicationIconImage to nil and restores the bundle icon. Electron's
+// typings only list NativeImage | string, so expose the null form locally.
+const dockIconReset: { setIcon(image: Electron.NativeImage | string | null): void } | undefined = app.dock
+
 const updateDockIcon = createAppIconController({
   load: (id) => nativeImage.createFromPath(resolveBrowserShellAssetPath(`app-icons/${id}.png`)),
   apply: (image) => app.dock?.setIcon(image),
+  usesBundleIcon: (id) => dockUsesAdaptiveBundleIcon && id === DEFAULT_APP_ICON_ID,
+  restoreBundleIcon: () => dockIconReset?.setIcon(null),
 })
 
 function applySelectedAppIcon(): void {
