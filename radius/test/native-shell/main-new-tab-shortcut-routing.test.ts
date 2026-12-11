@@ -37,11 +37,15 @@ for (const source of ['keyboard', 'menu'] as const) {
         const window = { id: 7, webContents: {} }
         const run = vm.runInNewContext(executable, {
           focusedBrowserShellWindowForShortcut: () => window,
-          browserWindowRuntimes: new Map(managed ? [[7, { executeWhenReady: (command: unknown) => {
-            assert.equal(JSON.stringify(command), JSON.stringify({ type: 'capability', capability: 'omnibox', command: 'new-tab' }))
-            calls.push('main-window-palette')
-            return Promise.resolve()
-          } }]] : []),
+          // Wrecking ball: Cmd+T in a managed window is a new chat in the
+          // current folder, not the omnibox palette (now tabs.new-web).
+          browserWindowRuntimes: new Map(managed ? [[7, {
+            executeWhenReady: () => assert.fail('tabs.new must not open the omnibox palette'),
+            openChatInCurrentFolder: () => {
+              calls.push('main-folder-chat')
+              return Promise.resolve()
+            },
+          }]] : []),
           getNativeBrowserShellIdForWebContents: () => nativeShell ? 'shell-7' : null,
           isBrowserTabShortcutTerminalFocused: () => terminalFocused,
           dispatchBrowserShortcut: (id: string, options: { source: string; targetWindow: unknown }) => {
@@ -55,7 +59,7 @@ for (const source of ['keyboard', 'menu'] as const) {
           scheduleNativeBlankBrowserTabShortcut: () => calls.push('legacy-warm-create'),
         })
         run({ source })
-        assert.deepEqual(calls, managed && !terminalFocused ? ['main-window-palette'] : nativeShell || terminalFocused
+        assert.deepEqual(calls, managed && !terminalFocused ? ['main-folder-chat'] : nativeShell || terminalFocused
           ? ['renderer-palette-or-terminal']
           : source === 'menu' ? ['legacy-create', 'legacy-focus'] : ['legacy-warm-create'])
       })
