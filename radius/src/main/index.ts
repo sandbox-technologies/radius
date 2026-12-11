@@ -934,6 +934,7 @@ import {
 } from '@shared/chat/history-contracts'
 import { chatTurnService } from '@main/lib/chat/chat-turn-runtime'
 import { registerChatVisualizationHandlers } from '@main/lib/chat/chat-visualization-ipc'
+import { registerChatInspectorHandlers } from '@main/lib/chat/chat-inspector-ipc'
 import { claudeSessionRuntime, closeAllClaudeCodeSessions } from '@main/lib/claude-code/session-runtime'
 import { createBrowserShellFilePreviewUrl } from '@main/lib/files/file-preview-stream'
 import { prewarmPi, resetIdlePiSessions, hasActivePiRuns, stopPiPrewarming } from '@main/lib/pi/pi-runtime-lifecycle'
@@ -8680,6 +8681,7 @@ app.whenReady().then(async () => {
   registerBookmarkHandlers()
   browserSync.subscribe(refreshSyncSettingsWindow)
   registerChatVisualizationHandlers(chatStorage)
+  registerChatInspectorHandlers()
   // Chat history saves fire frequently during an active turn, and each one
   // would otherwise rebuild the entire native menu via Menu.setApplicationMenu.
   // The menu's visible content doesn't change between saves within a turn, so

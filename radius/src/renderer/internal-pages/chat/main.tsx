@@ -5,6 +5,8 @@ import { recordChatCreationSeedCheck } from './creation-monitoring'
 import { chatCreationSeed } from './creation-bootstrap'
 import { creationBranchLabel, chatCreationScopeKey } from '@shared/chat/chat-creation-seed'
 import type { ReadSubagents, SendSubagentMessage } from '@inspector/chat-core'
+import type { ChatInspectorApi } from '@shared/chat/inspector'
+import { requestChatInspectorOpen, type ChatInspectorOpenTarget } from '@renderer/features/chat/inspector/inspector-navigation'
 import { SubagentChatSurface } from './subagent-chat-surface'
 import { useComposerKeybindings } from '@renderer/features/chat/runtime/use-composer-keybindings'
 import { useChatModelFavorites } from '@renderer/features/chat/runtime/use-chat-model-favorites'
@@ -627,6 +629,8 @@ type RadiusCoreChatApi = {
     request: BrowserShellAgentHarnessConnectRequest,
   ): Promise<BrowserShellAgentHarnessConnectResponse>
   getSubagents?: ReadSubagents
+  inspector?: ChatInspectorApi
+  onInspectorOpen?: (listener: (payload: { conversationId: string; target?: ChatInspectorOpenTarget }) => void) => () => void
   sendSubagentMessage?: SendSubagentMessage
   getBackgroundTasks?(
     request: BrowserShellChatBackgroundTasksGetRequest,
@@ -643,6 +647,11 @@ const readInternalPageSubagents: ReadSubagents = async request => {
   const api = getRadiusCoreChatApi()
   if (!api?.getSubagents) return { ok: false, agents: [], error: 'Subagent history is unavailable.' }
   return api.getSubagents(request)
+}
+const readInternalPageInspector: ChatInspectorApi = request => {
+  const api = getRadiusCoreChatApi()
+  if (!api?.inspector) return Promise.reject(new Error('Chat inspector is unavailable.'))
+  return api.inspector(request)
 }
 
 const sendInternalPageSubagentMessage: SendSubagentMessage = async request => {
@@ -863,6 +872,9 @@ function ChatInternalPage({
   chatId: string | null
   surfaceId: string | null
 }) {
+  React.useEffect(() => getRadiusCoreChatApi()?.onInspectorOpen?.(payload => {
+    requestChatInspectorOpen(payload.conversationId, payload.target)
+  }), [chatId])
   // The boot script subscribes before React loads; paint the snapshot it
   // already holds instead of one skeleton frame before the effect replays it.
   const [snapshot, setSnapshot] = React.useState<ChatPageSnapshot | null>(() => chatBootstrapSnapshot.read(chatId))
@@ -4255,19 +4267,8 @@ function ChatInternalPage({
       : pendingPermissionSurface.pendingPermissionItem?.permissionRequest
         ? <PermissionApprovalCard key={pendingPermissionSurface.pendingPermissionItem.permissionRequest.permissionId} item={pendingPermissionSurface.pendingPermissionItem} />
         : asyncQuestion.content,
-    activityContent: planProgressState.activePlan || backgroundTaskEntries.length > 0
-      ? (
-          <PlanProgressActivity plan={planProgressState.activePlan}>
-            {backgroundTaskEntries.length > 0 ? (
-              <div className="px-2 pb-1">
-                <BackgroundTasksStrip
-                  tasks={backgroundTaskEntries}
-                  onStopTask={handleStopBackgroundTask}
-                />
-              </div>
-            ) : null}
-          </PlanProgressActivity>
-        )
+    activityContent: planProgressState.activePlan
+      ? <PlanProgressActivity plan={planProgressState.activePlan} />
       : null,
     input: draft,
     setInput: updateDraft,
@@ -4309,7 +4310,6 @@ function ChatInternalPage({
   }), [
     attachmentFeature,
     attachments.hasPendingAttachments,
-    backgroundTaskEntries,
     branchDropdownProjectGit,
     composerProjectPath,
     composerBranchName,
@@ -4324,7 +4324,6 @@ function ChatInternalPage({
     isStartingChat,
     surfaceTurns.isStreaming,
     snapshot?.session?.activeTurnId,
-    handleStopBackgroundTask,
     modelsFeature,
     modesFeature,
     newtabGlobalSnapshot.enterDuringTurn,
@@ -4836,6 +4835,9 @@ function ChatInternalPage({
         fadeOutContent: false,
         inputContent: composerInputContent,
         subagents: { runs: transcriptAgentRuns, read: readInternalPageSubagents },
+        inspector: { api: readInternalPageInspector, chatTitle: snapshot?.conversation?.label ?? snapshot?.route.label,
+          inSplitPane: hostVisibilityState?.inSplitPane === true, plan: planProgressState.activePlan, sources: citationSources,
+          backgroundTasks: backgroundTaskEntries.length ? <BackgroundTasksStrip tasks={backgroundTaskEntries} onStopTask={handleStopBackgroundTask} presentation="inline" /> : null },
         toolHost: {
           conversationId: resolvedChatId ?? undefined,
           onVisualizationFollowUp: async prompt => {

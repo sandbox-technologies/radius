@@ -247,6 +247,11 @@ export function ensureAgentChatSchema(db: AgentChatDatabase): void {
     CREATE INDEX IF NOT EXISTS idx_agent_chat_codex_bridge_threads_updated_at
       ON codex_bridge_threads(updated_at DESC);
 
+    CREATE TABLE IF NOT EXISTS codex_bridge_thread_homes (
+      codex_thread_id TEXT PRIMARY KEY,
+      home_path TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS codex_bridge_thread_recoveries (
       conversation_id TEXT PRIMARY KEY,
       source_thread_id TEXT NOT NULL,

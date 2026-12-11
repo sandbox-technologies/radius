@@ -33,6 +33,14 @@ class BrowserHarnessService {
     const context = payload.params?.context
     const input = payload.params?.input
     const method = payload.method ?? ''
+    if (method === 'chat_inspector') {
+      assertBrowserHarnessControlLeaseActive(context?.controlLease, method)
+      const conversationId = context?.identity?.conversationId
+      if (!conversationId || !input || typeof input !== 'object') throw new Error('Chat context is required.')
+      const { getChatInspectorService } = await import('@main/lib/chat/chat-inspector-service')
+      return getChatInspectorService().request({ ...input, conversationId,
+        workspacePath: context?.identity?.cwdPath ?? context?.identity?.projectPath } as import('@shared/chat/inspector').ChatInspectorRequest)
+    }
     return observeBrowserTool(method, context, input, async (admitted) => {
       if (!READ_ONLY_BROWSER_HARNESS_METHODS.has(method)) {
         assertBrowserHarnessControlLeaseActive(context?.controlLease, method || 'browser_harness')
