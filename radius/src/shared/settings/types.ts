@@ -442,7 +442,6 @@ export type NativeSettingsAction =
         | 'keepMacAwake'
         | 'warnBeforeQuitting'
         | 'spaceSwipeHaptics'
-        | 'animatePaneInsertion'
         | 'stackSplitTabFavicons'
         | 'fitPdfsInSplitView'
         | 'updateAutomatically'
