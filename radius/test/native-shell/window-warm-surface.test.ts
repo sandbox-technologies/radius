@@ -120,6 +120,29 @@ test('production refill scheduler waits briefly after presentation without waiti
   f.service.dispose()
 })
 
+test('burst hold cancelling a queued 50 ms refill creates no surface and still refills after 50 ms on release', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const f = fixture(true)
+  f.port.schedule = undefined
+  f.service.refresh()
+  t.mock.timers.tick(250)
+  const id = [...f.guests.keys()][0]
+  assert(id)
+  f.ready(id)
+  assert.equal(f.service.promote({}), true)
+  f.events.emit('presented')
+  t.mock.timers.tick(20)
+  f.service.hold('burst')
+  t.mock.timers.tick(200)
+  assert.equal(f.guests.size, 1, 'cancelling the 50 ms timer must not allocate a surface')
+  f.service.release('burst')
+  t.mock.timers.tick(49)
+  assert.equal(f.guests.size, 1)
+  t.mock.timers.tick(1)
+  assert.equal(f.guests.size, 2, 'releasing the burst hold must still use the 50 ms refill timer, not 2,000 ms')
+  f.service.dispose()
+})
+
 test('a queued prewarm cannot allocate after window authority is revoked', () => {
   const f = fixture()
   f.service.refresh()
