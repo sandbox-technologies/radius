@@ -183,6 +183,8 @@ const shellReadiness = new NativeShellReadiness()
 const GEOMETRY_RETRY_DELAY_MILLISECONDS = 25
 const GEOMETRY_RETRY_LIMIT = 80
 const NATIVE_SHELL_TRACE = typeof process !== 'undefined' && process.env?.RADIUS_NATIVE_SHELL_TRACE === '1'
+// Read once: applyViewportGeometry runs on every geometry reconcile.
+const HOLD_SIDEBAR_FOR_CREATION = typeof process !== 'undefined' && process.env?.RADIUS_WB_HOLD_SIDEBAR === '1'
 function traceNativeShell(event: string, detail: Record<string, unknown>): void {
   if (!NATIVE_SHELL_TRACE) return
   console.log(`[native-shell-trace] ${event} ${JSON.stringify(detail)}`)
@@ -511,7 +513,7 @@ function applyViewportGeometry(
   // Wrecking ball: sidebar rows appear immediately, but if the newly active
   // tab is a cold (unpainted) chat page, hold only the content viewport swap
   // until its boot shell paints so rapid Cmd+T never flashes blank white.
-  if (process.env.RADIUS_WB_HOLD_SIDEBAR !== '1') {
+  if (!HOLD_SIDEBAR_FOR_CREATION) {
     const pending = pendingChatCreationDocuments(owner.state)
     if (pending.length > 0) {
       const holdGeneration = (owner.viewportCreationHoldGeneration ?? 0) + 1
@@ -1063,7 +1065,7 @@ export function registerNativeBrowserShellHandlers(options: {
         // Wrecking ball: the sidebar does not wait for a new chat's page. The
         // row appears at once; the page follows when its document is ready.
         // RADIUS_WB_HOLD_SIDEBAR=1 restores the old all-at-once presentation.
-        if (process.env.RADIUS_WB_HOLD_SIDEBAR !== '1') return []
+        if (!HOLD_SIDEBAR_FOR_CREATION) return []
         return pendingChatCreationDocuments(next)
       }, state => {
         if (owners.get(state.shellId) !== owner || owner.sender.isDestroyed() || owner.sourceWindow.isDestroyed()) return false
