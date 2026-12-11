@@ -33,6 +33,7 @@ function fixture({ platform = 'darwin', packaged = true, restartPending = false,
   const calls = []
   const context = vm.createContext({
     saveWorkspaceBeforeUpdateRestart: async version => { calls.push(['save', version]) },
+    answerOpenUnloadPrompts: () => { calls.push(['answer-open-prompts']); return 0 },
     isBrowserShellUpdateRestartPending: () => restartPending,
     updateRestartWindowCloseGuarded: guarded,
     appQuitRequested: quitting,
@@ -60,7 +61,7 @@ function fixture({ platform = 'darwin', packaged = true, restartPending = false,
 test('Restart to Update saves, then arms the exit proof, with no warning of its own', async () => {
   const f = fixture()
   assert.equal(await f.prepare('v2'), undefined, 'no explicit true: automatic restarts keep their activity recheck')
-  assert.deepEqual(f.calls, [['save', 'v2'], ['arm', 'v2']])
+  assert.deepEqual(f.calls, [['answer-open-prompts'], ['save', 'v2'], ['arm', 'v2']])
   f.handoff()
   assert.deepEqual(f.calls.at(-1), ['handoff-intent'])
   let prevented = false
@@ -102,7 +103,7 @@ test('production verification timeout reports and cancels through SDK, without r
 for (const options of [{ platform: 'linux' }, { packaged: false }]) test(`ShipIt proof is packaged-macOS only: ${JSON.stringify(options)}`, async () => {
   const f = fixture(options)
   assert.equal(await f.prepare('v2'), undefined)
-  assert.deepEqual(f.calls, [['save', 'v2']])
+  assert.deepEqual(f.calls, [['answer-open-prompts'], ['save', 'v2']])
 })
 
 function sourceCallArgument(callee) {

@@ -1149,7 +1149,7 @@ import { beginWindowCloseTransaction } from '@main/windows/window-close-transact
 import { UpdateRestartWindowClose } from '@main/windows/update-restart-window-close'
 import { observeWindowSessionRetention } from '@main/windows/window-close-session-retention'
 import { appQuitPresentation } from '@main/windows/app-quit-presentation'
-import { setUnloadPromptWaiver, unloadPromptsWaived } from '@main/windows/unload-prompt-waiver'
+import { answerOpenUnloadPrompts, setUnloadPromptWaiver, unloadPromptsWaived } from '@main/windows/unload-prompt-waiver'
 import { UpdateRestartExitGuard, createShipItProofReader } from '@main/lib/updates/restart-exit-guard'
 import {
   applyTrafficLightPositionForPagePopup,
@@ -1965,7 +1965,13 @@ const appQuitLifecycle = new AppQuitLifecycle({
     quitDiagnostics.record('confirmation', { skipped: false, accepted: result.response === 1 })
     return result.response === 1
   },
-  prepare: prepareAppQuit,
+  prepare: async () => {
+    // Quit is confirmed: a "Leave site?" already on screen is answered now, so
+    // its own close settles before Quit's close transaction begins.
+    const answered = answerOpenUnloadPrompts()
+    if (answered) quitDiagnostics.record('open-unload-prompts-answered', { count: answered })
+    await prepareAppQuit()
+  },
   closingWindows: () => {
     quitDiagnostics.setPhase('hiding-windows')
     cancelAppQuitWindowCloseTransaction = beginAppWindowCloseTransaction()
@@ -8331,6 +8337,7 @@ app.whenReady().then(async () => {
     beforeInstall: async targetVersion => {
       // A Quit in progress already owns every window's close transaction.
       if (appQuitRequested) return false
+      answerOpenUnloadPrompts()
       await saveWorkspaceBeforeUpdateRestart(targetVersion)
       if (appQuitRequested) return false
       if (process.platform === 'darwin' && app.isPackaged) await updateRestartExitGuard.arm(targetVersion)

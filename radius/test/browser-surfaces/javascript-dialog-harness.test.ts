@@ -214,6 +214,32 @@ test('an accepted Quit or update restart answers beforeunload itself and shows n
   await confirm
 })
 
+test('a leave question already open when shutdown is decided is answered Leave and taken down', async () => {
+  const h = harness()
+  const response = h.open('beforeunload')
+  const hidesBefore = h.hides
+  assert.equal(unloadPromptWaiver.answerOpenUnloadPrompts(), 1)
+  assert.equal((await response).action, 'accept')
+  assert.equal(h.hides, hidesBefore + 1, 'the native dialog is removed')
+  assert.equal(unloadPromptWaiver.answerOpenUnloadPrompts(), 0, 'an answered question is not tracked any more')
+})
+
+test('an answered leave question is not answered again by a later shutdown', async () => {
+  const h = harness()
+  const response = h.open('beforeunload')
+  h.decide('cancel')
+  assert.equal((await response).action, 'cancel')
+  assert.equal(unloadPromptWaiver.answerOpenUnloadPrompts(), 0)
+})
+
+test('other page dialogs are left for the user', async () => {
+  const h = harness()
+  const response = h.open('confirm')
+  assert.equal(unloadPromptWaiver.answerOpenUnloadPrompts(), 0)
+  h.decide('cancel')
+  assert.equal((await response).action, 'cancel')
+})
+
 test('a waiver predicate that throws keeps the prompt', () => {
   unloadPromptWaiver.setUnloadPromptWaiver(() => { throw new Error('torn down') })
   try { assert.equal(unloadPromptWaiver.unloadPromptsWaived(), false) }
