@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { CONFIG, decideAssign, decideStale, decideUnassign, parseCommand, warningMessage } from './issue-claims.mjs'
+import {
+  CONFIG,
+  decideAssign,
+  decideStale,
+  decideUnassign,
+  parseCommand,
+  resolveClaimRace,
+  warningMessage,
+} from './issue-claims.mjs'
 
 const DAY = 24 * 60 * 60 * 1000
 const NOW = Date.parse('2026-12-31T00:00:00Z')
@@ -92,4 +100,31 @@ test('decideStale releases only after the grace period following a warning', () 
   assert.equal(stale([assigned(30), warn(10), commented(9, 'alice')]), 'none')
   // A re-claim after an old warning starts fresh.
   assert.equal(stale([assigned(40), warn(20), assigned(2)]), 'none')
+})
+
+test('decideStale ignores warning markers not posted by the bot', () => {
+  const forged = commented(CONFIG.graceAfterWarningDays + 1, 'mallory', warningMessage('alice'))
+  assert.equal(stale([assigned(5), forged]), 'none')
+  assert.equal(stale([assigned(CONFIG.staleAfterDays), forged]), 'warn')
+})
+
+test('decideStale ignores historical connected events', () => {
+  const connected = { event: 'connected', actor: { login: 'alice' }, created_at: ago(20) }
+  assert.equal(stale([assigned(30), connected]), 'warn')
+})
+
+test('resolveClaimRace keeps the earliest claimant on the same issue', () => {
+  const events = [assigned(0.002, BOT, 'bob'), assigned(0.001, BOT, 'alice')]
+  const base = { assignees: ['alice', 'bob'], assignedEvents: events, activeClaimCount: 1, isMaintainer: false }
+  assert.deepEqual(resolveClaimRace({ ...base, commenter: 'bob' }), { keep: true })
+  const lost = resolveClaimRace({ ...base, commenter: 'alice' })
+  assert.equal(lost.keep, false)
+  assert.match(lost.message, /@bob/)
+})
+
+test('resolveClaimRace undoes claims past the limit for contributors only', () => {
+  const base = { commenter: 'alice', assignees: ['alice'], assignedEvents: [assigned(0)], isMaintainer: false }
+  assert.equal(resolveClaimRace({ ...base, activeClaimCount: CONFIG.maxActiveClaims }).keep, true)
+  assert.equal(resolveClaimRace({ ...base, activeClaimCount: CONFIG.maxActiveClaims + 1 }).keep, false)
+  assert.equal(resolveClaimRace({ ...base, activeClaimCount: CONFIG.maxActiveClaims + 1, isMaintainer: true }).keep, true)
 })

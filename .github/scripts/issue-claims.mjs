@@ -108,12 +108,11 @@ export function decideStale({ assignee, timeline, now, config = CONFIG }) {
   if (!sameLogin(by(assignment), config.botLogin)) return { action: 'none', reason: 'assigned manually' }
   const assignedAt = time(assignment)
 
+  // `source.issue` carries the PR's current state, so a PR that was later closed stops counting.
+  // (`connected` events are ignored: they record a link at a point in time, not whether it still exists.)
   const hasOpenPr = timeline.some((e) => {
-    if (e.event === 'cross-referenced') {
-      const src = e.source?.issue
-      return Boolean(src?.pull_request) && src.state === 'open' && sameLogin(src.user?.login ?? '', assignee)
-    }
-    return e.event === 'connected' && sameLogin(by(e), assignee) && time(e) >= assignedAt
+    const src = e.event === 'cross-referenced' ? e.source?.issue : null
+    return Boolean(src?.pull_request) && src.state === 'open' && sameLogin(src.user?.login ?? '', assignee)
   })
   if (hasOpenPr) return { action: 'none', reason: 'linked open pull request' }
 
@@ -121,7 +120,11 @@ export function decideStale({ assignee, timeline, now, config = CONFIG }) {
   const lastActivity = assigneeComments.reduce((max, e) => Math.max(max, time(e)), assignedAt)
 
   const warnings = timeline.filter(
-    (e) => e.event === 'commented' && String(e.body ?? '').includes(WARNING_MARKER(assignee)) && time(e) > lastActivity,
+    (e) =>
+      e.event === 'commented' &&
+      sameLogin(by(e), config.botLogin) &&
+      String(e.body ?? '').includes(WARNING_MARKER(assignee)) &&
+      time(e) > lastActivity,
   )
   if (warnings.length > 0) {
     const warnedAt = Math.max(...warnings.map(time))
@@ -134,6 +137,46 @@ export function decideStale({ assignee, timeline, now, config = CONFIG }) {
     return { action: 'warn', reason: `no linked pull request or activity for ${config.staleAfterDays} days` }
   }
   return { action: 'none', reason: 'claim is fresh' }
+}
+
+/**
+ * Commands on different issues (or two people on one issue) can run in parallel, so the
+ * pre-check can pass twice. After assigning, re-read state and decide whether this claim survives.
+ *
+ * @param {object} input
+ * @param {string} input.commenter
+ * @param {string[]} input.assignees current assignees of the issue, after our assignment
+ * @param {object[]} input.assignedEvents `assigned` timeline events of the issue
+ * @param {number} input.activeClaimCount open issues assigned to the commenter, including this one
+ * @param {boolean} input.isMaintainer
+ * @returns {{keep: boolean, message?: string}}
+ */
+export function resolveClaimRace({ commenter, assignees, assignedEvents, activeClaimCount, isMaintainer, config = CONFIG }) {
+  const others = assignees.filter((a) => !sameLogin(a, commenter))
+  if (others.length > 0) {
+    const firstAssignedAt = (login) =>
+      Math.min(
+        ...assignedEvents
+          .filter((e) => sameLogin(e.assignee?.login ?? '', login))
+          .map((e) => Date.parse(e.created_at)),
+      )
+    const mine = firstAssignedAt(commenter)
+    // Ties (same second) go to the alphabetically first login so exactly one claimant survives.
+    const earlier = others.filter((o) => {
+      const theirs = firstAssignedAt(o)
+      return theirs < mine || (theirs === mine && o.toLowerCase() < commenter.toLowerCase())
+    })
+    if (earlier.length > 0) {
+      return { keep: false, message: `@${commenter} ${earlier.map((o) => `@${o}`).join(', ')} claimed this issue moments before you, so it stays with them.` }
+    }
+  }
+  if (!isMaintainer && activeClaimCount > config.maxActiveClaims) {
+    return {
+      keep: false,
+      message: `@${commenter} you already have ${config.maxActiveClaims} open claimed issues, so this claim was undone. Finish or \`/unassign\` one of them before claiming another.`,
+    }
+  }
+  return { keep: true }
 }
 
 export function warningMessage(assignee, config = CONFIG) {
@@ -186,8 +229,9 @@ function client() {
   return { repo, request, paginate }
 }
 
-async function isMaintainer(gh, login, association) {
-  if (['OWNER', 'MEMBER', 'COLLABORATOR'].includes(association)) return true
+// Author association (MEMBER, COLLABORATOR) doesn't imply write access, so always ask for the
+// actual repository permission. Any lookup failure falls back to the contributor rules.
+async function isMaintainer(gh, login) {
   try {
     const { status, data } = await gh.request('GET', `/repos/${gh.repo}/collaborators/${encodeURIComponent(login)}/permission`)
     return status === 200 && MAINTAINER_PERMISSIONS.has(data?.permission)
@@ -228,9 +272,12 @@ async function runCommand() {
     return
   }
 
-  const maintainer = await isMaintainer(gh, commenter, event.comment.author_association)
-  const assigned = await gh.paginate(`/repos/${gh.repo}/issues?state=open&assignee=${encodeURIComponent(commenter)}`)
-  const activeClaims = assigned.filter((i) => !i.pull_request && i.number !== number).map((i) => i.number)
+  const maintainer = await isMaintainer(gh, commenter)
+  const listClaims = async () =>
+    (await gh.paginate(`/repos/${gh.repo}/issues?state=open&assignee=${encodeURIComponent(commenter)}`))
+      .filter((i) => !i.pull_request)
+      .map((i) => i.number)
+  const activeClaims = (await listClaims()).filter((n) => n !== number)
 
   const decision = decideAssign({ issue, commenter, isMaintainer: maintainer, activeClaims })
   if (decision.action === 'assign') {
@@ -238,6 +285,20 @@ async function runCommand() {
     // GitHub silently skips users it can't assign; confirm before announcing.
     if (!data?.assignees?.some((a) => sameLogin(a.login, commenter))) {
       await comment(gh, number, `@${commenter} GitHub wouldn't let the bot assign you here. A maintainer will assign you manually.`)
+      return
+    }
+    const { data: after } = await gh.request('GET', `/repos/${gh.repo}/issues/${number}`)
+    const timeline = await gh.paginate(`/repos/${gh.repo}/issues/${number}/timeline`)
+    const race = resolveClaimRace({
+      commenter,
+      assignees: after.assignees.map((a) => a.login),
+      assignedEvents: timeline.filter((e) => e.event === 'assigned'),
+      activeClaimCount: (await listClaims()).length,
+      isMaintainer: maintainer,
+    })
+    if (!race.keep) {
+      await gh.request('DELETE', `/repos/${gh.repo}/issues/${number}/assignees`, { assignees: [commenter] })
+      await comment(gh, number, race.message)
       return
     }
   }

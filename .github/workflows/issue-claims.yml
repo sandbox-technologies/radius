@@ -3,6 +3,7 @@ name: Issue Claims
 # `/assign` and `/unassign` comment commands on issues, plus a daily sweep that
 # warns on and then releases claims with no linked pull request.
 # Logic and tests live in .github/scripts/issue-claims.mjs.
+# The `contains` filter below is only a cheap prefilter; parseCommand decides.
 
 on:
   pull_request:
@@ -49,15 +50,14 @@ jobs:
       github.event_name == 'issue_comment' &&
       !github.event.issue.pull_request &&
       github.event.comment.user.type != 'Bot' &&
-      (startsWith(github.event.comment.body, '/assign') || startsWith(github.event.comment.body, '/unassign'))
+      (contains(github.event.comment.body, '/assign') || contains(github.event.comment.body, '/unassign'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
       issues: write
-    concurrency:
-      group: issue-claims-${{ github.event.issue.number }}
-      cancel-in-progress: false
+    # No concurrency group: GitHub keeps only one pending run per group and cancels the rest,
+    # which would drop commands. Races are resolved after assigning (resolveClaimRace).
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
