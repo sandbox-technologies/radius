@@ -8338,6 +8338,7 @@ app.whenReady().then(async () => {
       await saveWorkspaceBeforeUpdateRestart(targetVersion)
       if (appQuitRequested) return false
       if (process.platform === 'darwin' && app.isPackaged) await updateRestartExitGuard.arm(targetVersion)
+      return undefined
     },
     cancelInstall: () => {
       updateRestartExitGuard.disarm()
