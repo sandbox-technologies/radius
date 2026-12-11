@@ -48,3 +48,27 @@ test('real main snapshots preserve live config, custom actions, disabled binding
   for (const store of [indexed, reference]) store.clearShortcutRegistrationStatuses()
   assert.deepEqual(indexed.getBrowserKeybindingsSnapshot(), reference.getBrowserKeybindingsSnapshot())
 })
+
+test('a user binding on a newer default keeps the whole config and takes that key from the default', async () => {
+  const { validateRadiusConfiguration } = await import('../../src/main/features/settings/radius-config-file.ts')
+  const source = readFileSync(new URL('../../src/main/lib/keybindings/keybindings-store.ts', import.meta.url), 'utf8')
+  const executable = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
+  // tabs.new-web defaults to CommandOrControl+Alt+T; this user owned that key first.
+  const config: RadiusConfiguration = { appearance: { theme: 'dark' }, shortcuts: { 'tabs.new': ['Command+T', 'Command+Alt+T'] } }
+  assert.doesNotThrow(() => validateRadiusConfiguration(config))
+  const store = {} as typeof import('../../src/main/lib/keybindings/keybindings-store')
+  new Function('require', 'exports', 'process', executable)((name: string) => {
+    if (name === '@shared/actions/contracts') return actions
+    if (name === '@main/features/settings/radius-config') return { getRadiusConfig: () => ({ read: () => config }) }
+    return contracts
+  }, store, { platform: 'darwin' })
+  const byId = new Map(store.getBrowserKeybindingsSnapshot('darwin').commands.map(entry => [entry.id, entry]))
+  assert.equal(byId.get('tabs.new-web')?.accelerator, null, 'the colliding default yields to the user')
+  assert.equal(byId.get('tabs.new')?.accelerator, 'Command+T')
+  assert.deepEqual(byId.get('tabs.new')?.normalizedAlternateAccelerators, ['alt+command+t'])
+  assert.ok(!byId.get('tabs.new')?.conflicts?.some(conflict => conflict.id === 'tabs.new-web'))
+  // Without the user's binding the default is untouched.
+  config.shortcuts = {}
+  const fresh = new Map(store.getBrowserKeybindingsSnapshot('darwin').commands.map(entry => [entry.id, entry]))
+  assert.equal(fresh.get('tabs.new-web')?.accelerator, 'CommandOrControl+Alt+T')
+})

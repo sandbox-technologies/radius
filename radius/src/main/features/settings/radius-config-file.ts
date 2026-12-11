@@ -4,7 +4,7 @@ import { constants, copyFileSync, existsSync, readFileSync, statSync, watch, typ
 import { dirname, join } from 'node:path'
 import { parse } from 'smol-toml'
 import { writeUtf8Atomic } from '@main/lib/encoding/safe-utf8'
-import { BROWSER_SHORTCUTS, buildConflictList, getDefaultShortcutAccelerator, isShortcutEnabledOnPlatform, isShortcutRemappable, normalizeAcceleratorForElectron, parseAccelerator, type BrowserShortcutId } from '@shared/shortcuts/contracts'
+import { BROWSER_SHORTCUTS, buildConflictList, isShortcutRemappable, normalizeAcceleratorForElectron, parseAccelerator, type BrowserShortcutId } from '@shared/shortcuts/contracts'
 import { isConfigRecord, validateActionsConfiguration, type ActionsConfiguration } from '@shared/actions/contracts'
 import { patchConfigToml } from './config-toml-edit'
 import { migrateRetiredTerminalConfig } from './retired-terminal-config'
@@ -106,14 +106,10 @@ export function validateRadiusConfiguration(config: unknown): asserts config is 
       used.set(normalized, id)
     }
   }
-  for (const action of BROWSER_SHORTCUTS) {
-    if (!isShortcutEnabledOnPlatform(action) || isConfigRecord(config.shortcuts) && Object.hasOwn(config.shortcuts, action.id)) continue
-    for (const defaultKey of [getDefaultShortcutAccelerator(action.id), ...(action.alternateAccelerators ?? [])]) {
-      const key = normalizeAcceleratorForElectron(defaultKey)
-      const conflict = key && used.get(key)
-      if (conflict && conflict !== action.id) throw new Error(`Shortcut conflict: ${conflict} uses the default for ${action.id}. Rebind ${action.id} or set it to [].`)
-    }
-  }
+  // A user binding that collides with another action's default is valid: the
+  // user's key wins and that default is dropped when bindings are resolved
+  // (keybindings-store). Rejecting here would discard the whole config, and a
+  // newly added default must never wipe an existing user's settings.
   if (isConfigRecord(config.shortcut_conflicts)) for (const [id, policy] of Object.entries(config.shortcut_conflicts)) {
     if (!ids.has(id) || !['radius-first', 'website-first', 'prompt-after-website'].includes(String(policy))) throw new Error(`Invalid shortcut conflict policy for ${id}.`)
   }

@@ -142,15 +142,30 @@ function getEffectiveAccelerators(
   definitions = getShortcutDefinitions(),
 ): Partial<Record<BrowserShortcutId, string | null>> {
   const platformStore = getPlatformStore(store, platform)
+  const claimed = userClaimedAccelerators(getRadiusConfig().read(), platform)
   const result: Partial<Record<BrowserShortcutId, string | null>> = {}
   for (const shortcut of definitions) {
     if (!isShortcutEnabledOnPlatform(shortcut, platform)) continue
     const override = platformStore.overrides?.[shortcut.id]
-    result[shortcut.id] = override === undefined
-      ? getDefaultShortcutAccelerator(shortcut.id, platform)
-      : override
+    if (override !== undefined) { result[shortcut.id] = override; continue }
+    // A default the user has bound to another action yields to the user.
+    const fallback = getDefaultShortcutAccelerator(shortcut.id, platform)
+    const owner = claimed.get(normalizeAcceleratorForCompare(fallback, platform) ?? '')
+    result[shortcut.id] = owner && owner !== shortcut.id ? null : fallback
   }
   return result
+}
+
+/** Every key the user's config binds explicitly, mapped to the action it binds. */
+function userClaimedAccelerators(config: RadiusConfiguration, platform: NodeJS.Platform): Map<string, string> {
+  const claimed = new Map<string, string>()
+  for (const [id, keys] of Object.entries(config.shortcuts ?? {})) {
+    for (const key of keys) {
+      const normalized = normalizeAcceleratorForCompare(key, platform)
+      if (normalized && !claimed.has(normalized)) claimed.set(normalized, id)
+    }
+  }
+  return claimed
 }
 
 function getNormalizedAlternateAccelerators(
@@ -165,6 +180,7 @@ function getNormalizedAlternateAccelerators(
   if (configured) return configured.slice(1).map(key => normalizeAcceleratorForCompare(key, platform)).filter((key): key is string => Boolean(key))
   if (!accelerator || accelerator !== defaultAccelerator) return []
   const normalizedPrimary = normalizeAcceleratorForCompare(accelerator, platform)
+  const claimed = userClaimedAccelerators(config, platform)
   const seen = new Set<string>()
   return (shortcut?.alternateAccelerators ?? [])
     .map((alternate) => normalizeAcceleratorForCompare(alternate, platform))
@@ -172,6 +188,8 @@ function getNormalizedAlternateAccelerators(
       if (!normalized || normalized === normalizedPrimary || seen.has(normalized)) {
         return false
       }
+      const owner = claimed.get(normalized)
+      if (owner && owner !== id) return false
       seen.add(normalized)
       return true
     })
