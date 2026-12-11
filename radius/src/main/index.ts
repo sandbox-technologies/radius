@@ -5488,6 +5488,7 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
         const groupWindow = nativeWindow as import('./browser-runtime/electron-window-driver').NativeSessionWindow
         const titles = new WindowGroupTitles({
           read: () => runtime.session.getSnapshot().model,
+          readFresh: () => runtime.session.synchronize().model,
           subscribe: listener => runtime.session.subscribe(() => listener()),
           authorize: () => runtime.captureAuthorization(),
           privateWindow: () => currentProfile().offTheRecord === true,
