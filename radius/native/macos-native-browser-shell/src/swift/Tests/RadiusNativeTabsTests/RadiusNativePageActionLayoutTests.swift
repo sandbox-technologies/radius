@@ -119,7 +119,7 @@ final class RadiusNativePageActionLayoutTests: XCTestCase {
         XCTAssertTrue(grid.bounds.contains(button.convert(button.bounds, to: grid)))
         if index < 9 {
           XCTAssertEqual(button.image?.size, CGSize(width: 24, height: 24))
-          XCTAssertEqual(button.toolTip, "Extension \(index) — Action \(index)")
+          XCTAssertEqual(RadiusNativeTooltip.content(for: button)?.title, "Extension \(index) — Action \(index)")
         }
         if index % 4 > 0 { XCTAssertTrue(button.superview === buttons[index-1].superview) }
         else if index > 0 { XCTAssertFalse(button.superview === buttons[index-1].superview) }

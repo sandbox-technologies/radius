@@ -326,7 +326,7 @@ final class RadiusNativeGroupHeaderView: NSView {
 private final class RadiusNativeGroupWorktreeMark: NSView {
   var dark = false { didSet { if dark != oldValue { needsDisplay = true } } }
   override init(frame: NSRect) {
-    super.init(frame: frame); toolTip = "Radius-managed worktree"; setAccessibilityElement(false)
+    super.init(frame: frame); RadiusNativeTooltip.install(on: self, title: "Radius-managed worktree"); setAccessibilityElement(false)
   }
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
   override var isFlipped: Bool { true }

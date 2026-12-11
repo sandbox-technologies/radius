@@ -139,7 +139,7 @@ final class RadiusNativeSpacePicker: NSPopUpButton, RadiusNativeSidebarPointerTa
     symbol.contentTintColor = foreground.withAlphaComponent(0.65)
     disclosure.contentTintColor = foreground.withAlphaComponent(0.65)
     alphaValue = isEnabled ? 1 : 0.5
-    toolTip = text.stringValue
+    RadiusNativeTooltip.install(on: self, title: text.stringValue)
     refreshBackground()
     needsLayout = true; needsDisplay = true
   }

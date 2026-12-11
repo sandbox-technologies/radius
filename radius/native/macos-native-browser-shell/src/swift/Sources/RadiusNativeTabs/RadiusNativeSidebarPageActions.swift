@@ -145,7 +145,7 @@ final class RadiusNativeSidebarPageActions: NSObject, NSPopoverDelegate {
       button.image?.size = CGSize(width: iconSize, height: iconSize)
       button.imagePosition = .imageLeading; button.alignment = .left
       button.imageScaling = .scaleProportionallyDown; button.isEnabled = enabled
-      button.setAccessibilityLabel(title); button.toolTip = title
+      button.setAccessibilityLabel(title); RadiusNativeTooltip.install(on: button, title: title)
       button.update(dark: dark, surface: surface)
       button.focusRingType = .exterior
       button.target = self; button.action = #selector(pressed(_:))
@@ -190,7 +190,7 @@ final class RadiusNativeSidebarPageActions: NSObject, NSPopoverDelegate {
     manage.imagePosition = .noImage; manage.alignment = .right
     manage.widthAnchor.constraint(equalToConstant: 54).isActive = true
     manage.setAccessibilityIdentifier("radius.page-actions.manage-extensions")
-    manage.setAccessibilityLabel("Manage Extensions…"); manage.toolTip = "Manage Extensions…"
+    manage.setAccessibilityLabel("Manage Extensions…"); RadiusNativeTooltip.install(on: manage, title: "Manage Extensions…")
     let header = NSStackView(views: [heading, NSView(), manage])
     header.orientation = .horizontal; header.alignment = .firstBaseline; header.spacing = 8
     header.widthAnchor.constraint(equalToConstant: contentWidth).isActive = true
@@ -220,7 +220,7 @@ final class RadiusNativeSidebarPageActions: NSObject, NSPopoverDelegate {
       b.setAccessibilityIdentifier("radius.page-actions.extension.\(action.extensionId)")
       b.setAccessibilityLabel(action.accessibilityLabel)
       b.setAccessibilityValue(action.badgeText.isEmpty ? (action.popupOpen ? "Popup open" : "Popup closed") : action.badgeText)
-      b.toolTip = action.extensionName.isEmpty || title == action.extensionName ? title : "\(action.extensionName) — \(title)"
+      RadiusNativeTooltip.install(on: b, title: action.extensionName.isEmpty || title == action.extensionName ? title : "\(action.extensionName) — \(title)")
       if action.iconUrl.utf8.count <= 128_000,
         action.iconUrl.lowercased().hasPrefix("data:image/"),
         let comma = action.iconUrl.firstIndex(of: ","),

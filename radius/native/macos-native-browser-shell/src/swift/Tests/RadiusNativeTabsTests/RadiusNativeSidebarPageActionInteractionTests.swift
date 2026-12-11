@@ -83,7 +83,7 @@ final class RadiusNativeSidebarPageActionInteractionTests: XCTestCase {
         XCTAssertEqual(bookmark.imagePosition, .imageOnly)
         XCTAssertNotNil(bookmark.image)
         XCTAssertEqual(bookmark.accessibilityLabel(), bookmarked ? "Edit Bookmark…" : "Bookmark Page…")
-        XCTAssertEqual(bookmark.toolTip, bookmark.accessibilityLabel())
+        XCTAssertEqual(RadiusNativeTooltip.content(for: bookmark)?.title, bookmark.accessibilityLabel())
         XCTAssertEqual(bookmark.accessibilityValue() as? String, bookmarked ? "Bookmarked" : "Not bookmarked")
         XCTAssertEqual(bookmark.isEnabled, enabled)
         bookmark.performClick(nil)
