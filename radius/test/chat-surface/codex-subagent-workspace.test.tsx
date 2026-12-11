@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import * as React from 'react'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -266,4 +268,46 @@ it('matches desktop interruption and message receipts without counting stopped c
     expect(container.textContent).toContain('Active · 0')
     expect(container.textContent).toContain('Done · 0')
   } finally { await act(async () => root.unmount()) }
+})
+
+it('reserves summary pill clearance inside the scroll container rather than outside the chat surface', async () => {
+  const style = document.createElement('style')
+  style.textContent = readFileSync(
+    path.resolve(import.meta.dirname, '../../../packages/chat-ui/src/tools/Subagent/codex-subagents.css'),
+    'utf8',
+  )
+  document.head.appendChild(style)
+  const container = document.createElement('div')
+  document.body.appendChild(container)
+  const root = createRoot(container)
+  const item = receipt('completed')
+  const read = async () => ({ ok: true, agents: collectCodexSubagents([run([item])]) })
+  try {
+    await act(async () => root.render(
+      <CodexSubagentWorkspace conversationId="chat" runs={[run([item])]} isStreaming={false} read={read}>
+        <div data-chat-surface="">
+          <div data-streaming-style-part="chat-scroll-container">First message</div>
+        </div>
+      </CodexSubagentWorkspace>,
+    ))
+    const parent = container.querySelector('.codex-subagent-parent') as HTMLElement
+    const scrollContainer = container.querySelector('[data-streaming-style-part="chat-scroll-container"]') as HTMLElement
+    expect(parent.getAttribute('data-has-subagent-summary')).toBe('true')
+    expect(getComputedStyle(parent).paddingTop).not.toBe('48px')
+    expect(getComputedStyle(scrollContainer).paddingTop).toBe('48px')
+
+    await act(async () => root.render(
+      <CodexSubagentWorkspace conversationId="empty" runs={[]} isStreaming={false} read={async () => ({ ok: true, agents: [] })}>
+        <div data-chat-surface="">
+          <div data-streaming-style-part="chat-scroll-container">First message</div>
+        </div>
+      </CodexSubagentWorkspace>,
+    ))
+    expect(parent.hasAttribute('data-has-subagent-summary')).toBe(false)
+    expect(getComputedStyle(scrollContainer).paddingTop).not.toBe('48px')
+  } finally {
+    await act(async () => root.unmount())
+    container.remove()
+    style.remove()
+  }
 })
