@@ -19,12 +19,21 @@ export type MainBlockDetail = {
 
 const finite = (value: number, digits = 0) => Number.isFinite(value) ? Number(value.toFixed(digits)) : null
 
+/** The newest startup phase when the block was reported, with its process uptime. */
+export type MainBlockPhase = { event: string; atMs: number }
+
 /** A recovered block is measurable without a native sampler or debugger session. */
-export function createMainBlockReporter(Sentry: Pick<SentryMainSdk, 'captureEvent'>, now = Date.now) {
+export function createMainBlockReporter(
+  Sentry: Pick<SentryMainSdk, 'captureEvent'>,
+  now = Date.now,
+  phase: () => MainBlockPhase | undefined = () => undefined,
+) {
   let lastReportedAt = -Infinity
   return (blockedMs: number, detail?: MainBlockDetail): void => {
     if (!Number.isFinite(blockedMs) || blockedMs < MAIN_BLOCK_REPORT_THRESHOLD_MS || now() - lastReportedAt < 3_600_000) return
     lastReportedAt = now()
+    let lastPhase: MainBlockPhase | undefined
+    try { lastPhase = phase() } catch { lastPhase = undefined }
     Sentry.captureEvent({
       level: 'error',
       message: 'Main process event loop recovered after blocking',
@@ -38,6 +47,7 @@ export function createMainBlockReporter(Sentry: Pick<SentryMainSdk, 'captureEven
           uptimeSeconds: finite(detail.uptimeSeconds),
           nativeModalMs: finite(detail.nativeModalMs),
         } : {}),
+        ...(lastPhase ? { lastStartupPhase: lastPhase.event, lastStartupPhaseAtMs: finite(lastPhase.atMs) } : {}),
       },
     })
   }

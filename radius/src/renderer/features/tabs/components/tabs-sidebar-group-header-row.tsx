@@ -1,6 +1,6 @@
 import { ChevronDown, SquarePen, X } from 'lucide-react'
 import { memo } from 'react'
-import { projectFolderIconDataUri } from '@shared/icons/project-folder'
+import { projectFolderIconDataUri } from '@inspector/brand-icons/file-icons'
 
 import Tooltip from '@renderer/components/native-tooltip'
 import { TabGroupNameInlineEditor } from '@renderer/features/tabs/components/tab-group-name-inline-editor'

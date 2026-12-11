@@ -78,9 +78,11 @@ static void ApplyFixtureAction(NSDictionary* action) {
     row[@"checkboxValue"] = action[@"value"]; row[@"actionPayload"][@"value"] = @(![action[@"value"] boolValue]);
   }
   if ([type isEqual:@"set-update-channel"]) {
-    NSMutableDictionary* row = (NSMutableDictionary*)RowWithId(generalRows,@"nightly-builds");
-    BOOL nightly = [action[@"channel"] isEqual:@"nightly"];
-    row[@"checkboxValue"] = @(nightly); row[@"actionPayload"][@"channel"] = nightly ? @"stable" : @"nightly";
+    NSMutableDictionary* row = (NSMutableDictionary*)RowWithId(generalRows, @"update-channel");
+    for (NSMutableDictionary* option in row[@"segmentOptions"]) {
+      option[@"selected"] = @([option[@"id"] isEqual:action[@"channel"]]);
+      if ([option[@"selected"] boolValue]) row[@"description"] = option[@"description"] ?: @"";
+    }
   }
   if ([type isEqual:@"check-for-updates"]) {
     NSMutableDictionary* row = (NSMutableDictionary*)RowWithId(generalRows,@"general-update");

@@ -207,6 +207,32 @@ final class RadiusNativeGroupHeaderHoverTests: XCTestCase {
     }
   }
 
+  func testProjectDisclosureHidesAfterPointerClickAndReappearsWithKeyboardFocus() throws {
+    try withShell { controller, window, headers, tabs in
+      let header = headers[0]
+      let disclosure = try XCTUnwrap(header.accessibleControls.first {
+        $0.accessibilityIdentifier().hasSuffix(".disclosure")
+      } as? RadiusNativeTabChromeButton)
+      try move(to: header, controller: controller, window: window)
+      let down = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: window.pointer,
+        modifierFlags: [], timestamp: 1, windowNumber: window.windowNumber, context: nil,
+        eventNumber: 1, clickCount: 1, pressure: 0))
+      XCTAssertTrue(window.makeFirstResponder(disclosure))
+      disclosure.onInput?(down)
+      disclosure.performClick(nil)
+      XCTAssertEqual(disclosure.alphaValue, 1)
+
+      try move(to: tabs[0], controller: controller, window: window)
+      XCTAssertTrue(window.firstResponder === disclosure)
+      XCTAssertEqual(disclosure.alphaValue, 0)
+
+      XCTAssertTrue(window.makeFirstResponder(nil))
+      XCTAssertTrue(window.makeFirstResponder(disclosure))
+      header.refreshFocus()
+      XCTAssertEqual(disclosure.alphaValue, 1)
+    }
+  }
+
   func testKeyWindowRefreshCannotRevealControlsForUnrelatedHeaders() throws {
     try withShell { controller, window, headers, tabs in
       try move(to: tabs[1], controller: controller, window: window)

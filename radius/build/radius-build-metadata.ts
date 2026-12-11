@@ -1,5 +1,6 @@
 import type { RadiusBrowserBuildMetadata } from '../src/shared/updates/contracts'
-import { readReleaseKitBuildMetadata } from '@sandbox-technologies/release-kit/desktop'
+import { readReleaseKitBuildMetadata, releaseKitChannelForLane } from '@sandbox-technologies/release-kit/desktop'
+import { radiusReleaseKitProduct } from '../src/main/lib/updates/release-kit-product.ts'
 
 export function readRadiusBrowserBuildMetadata(
   packageMetadata: Record<string, unknown>,
@@ -54,5 +55,12 @@ export function readRadiusBrowserBuildMetadata(
       RELEASE_KIT_UPDATE_CHECKS_ENABLED: updateChecksEnabled ? '1' : '0',
     },
   })
-  return metadata
+  // A lane named after one of the product's own channels (wrecking-ball) ships
+  // that channel. Builders that predate the lane stamp `stable` for it, so the
+  // lane wins. Lanes the SDK already maps (production, nightly, preview) keep
+  // their stamped channel.
+  const laneChannel = metadata.releaseLane.trim().toLowerCase()
+  const laneIsChannel = !releaseKitChannelForLane(laneChannel, '')
+    && Object.hasOwn(radiusReleaseKitProduct.appConfig.channels, laneChannel)
+  return laneIsChannel ? { ...metadata, releaseChannel: laneChannel } : metadata
 }

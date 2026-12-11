@@ -21,7 +21,7 @@ import { BrowserActivityIcon } from './BrowserActivityIcon';
 import { createAssistantMarkdownComponents } from '../markdown/assistantMarkdownComponents';
 import { bytesWrittenFromToolContent, commandOutputToString, deriveFileResultViewModel, deriveIsNewFile, extractFileResults, fileContentFromToolContent, getDomain, getFileName, mergeToolResultDetails, toolContentToString, } from '../helpers/toolViewUtils';
 import { normalizeLanguage } from '../helpers/diffUtils';
-import { getSetiIconData } from './setiFileIcon';
+import { ChatPathIcon } from '../components/ChatPathIcon';
 import { useToolHostContext } from '../tools/ToolHostContext';
 import { AsyncQuestionChip } from '../tools/AsyncQuestionChip';
 const defaultAssistantMarkdownComponents = createAssistantMarkdownComponents();
@@ -207,10 +207,8 @@ function SharedToolItemView({ item, nestedInSharedHeading, }) {
             return (<div className="space-y-1.5">
           {fileResults.map((fileSuccess, index) => {
                     const view = deriveFileResultViewModel(fileSuccess, index);
-                    const iconData = getSetiIconData(view.filePath);
-                    const IconComponent = iconData.component;
                     const renderKey = fileResultRenderKey(fileSuccess, view);
-                    return (<EditToolPresentation key={renderKey} active={active} wasCancelled={wasCancelled} fileName={getFileName(view.filePath || 'file')} language={normalizeLanguage(view.filePath.split('.').pop() || 'text')} diffContent={view.diffContent || undefined} oldContent={view.beforeContent} newContent={view.afterContent} hasError={hasError} leading={<IconComponent className={`size-4 ${iconData.colorClass}`} fontSize="1.85em"/>} newFile={view.isNewFile} linesAdded={view.linesAdded} linesRemoved={view.linesRemoved} replacements={view.replacements} debugFilePath={view.filePath} embeddedInDisclosure={nestedInSharedHeading}/>);
+                    return (<EditToolPresentation key={renderKey} active={active} wasCancelled={wasCancelled} fileName={getFileName(view.filePath || 'file')} language={normalizeLanguage(view.filePath.split('.').pop() || 'text')} diffContent={view.diffContent || undefined} oldContent={view.beforeContent} newContent={view.afterContent} hasError={hasError} leading={<ChatPathIcon path={view.filePath}/>} newFile={view.isNewFile} linesAdded={view.linesAdded} linesRemoved={view.linesRemoved} replacements={view.replacements} debugFilePath={view.filePath} embeddedInDisclosure={nestedInSharedHeading}/>);
                 })}
         </div>);
         }
@@ -228,9 +226,7 @@ function SharedToolItemView({ item, nestedInSharedHeading, }) {
             fileContentFromToolContent(success.content) ||
             streamingOutput ||
             undefined;
-        const iconData = getSetiIconData(filePath);
-        const IconComponent = iconData.component;
-        const leading = (<IconComponent className={`size-4 ${iconData.colorClass}`} fontSize="1.85em"/>);
+        const leading = <ChatPathIcon path={filePath}/>;
         const linesAdded = typeof success.linesAdded === 'number' ? success.linesAdded : undefined;
         const linesRemoved = typeof success.linesRemoved === 'number' ? success.linesRemoved : undefined;
         const replacements = typeof success.replacements === 'number' ? success.replacements : undefined;

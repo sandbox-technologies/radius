@@ -1,7 +1,7 @@
 import * as React from 'react'
 
 import { ExpandableResultListView } from '../../ExpandableResultListView'
-import { getLanguageIconData } from '../../agent-items/languageIcon'
+import { ChatPathIcon } from '../../components/ChatPathIcon'
 import type { ToolItem } from '@inspector/chat-core'
 import { extractSearchPattern, getDirectoryPath, getFileName, type CodexSearchPayloadShape } from '../helpers'
 import { useToolHostContext } from '../ToolHostContext'
@@ -110,16 +110,10 @@ export const CodexSearchTool: React.FC<{ item: ToolItem; payload: CodexSearchPay
       items={Array.from(fileGroups.entries()).map(([file, count], idx) => {
         const fileName = getFileName(file)
         const dirPath = getDirectoryPath(file)
-        const iconData = getLanguageIconData(file)
-        const IconComponent = iconData.component
 
         return {
           key: `${file}-${idx}`,
-          leading: (
-            <span className={iconData.colorClass}>
-              {IconComponent ? <IconComponent size="1em" className="inline-block" /> : iconData.fallback}
-            </span>
-          ),
+          leading: <ChatPathIcon path={file} className="size-3.5" />,
           primary: fileName,
           secondary: dirPath ?? undefined,
           trailing: count > 0 ? (

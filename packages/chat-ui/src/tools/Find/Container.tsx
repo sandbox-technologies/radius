@@ -1,7 +1,7 @@
 import * as React from 'react'
 
 import { ExpandableResultListView } from '../../ExpandableResultListView'
-import { getLanguageIconData } from '../../agent-items/languageIcon'
+import { ChatPathIcon } from '../../components/ChatPathIcon'
 import type { ToolItem } from '@inspector/chat-core'
 import { getDirectoryPath, getFileName } from '../helpers'
 import { useToolHostContext } from '../ToolHostContext'
@@ -22,6 +22,7 @@ export const FindTool: React.FC<{ item: ToolItem; payload: any }> = ({ item, pay
   const args = payload?.args ?? {}
   const result = payload?.result ?? {}
   const success = result?.success
+  const error = result?.error ?? payload?.error
 
   const command: string = success?.command ?? args.command ?? ''
   const stdout: string = success?.stdout ?? ''
@@ -46,12 +47,12 @@ export const FindTool: React.FC<{ item: ToolItem; payload: any }> = ({ item, pay
           <span className="text-neutral-400 dark:text-neutral-500"> in {searchPath}</span>
         </>
       }
-      errorLabel={
+      errorLabel={error ? (
         <>
           <span className="text-neutral-500 dark:text-neutral-400">Find failed</span>
           <span className="text-neutral-400 dark:text-neutral-500"> in {searchPath}</span>
         </>
-      }
+      ) : undefined}
       emptyLabel={
         <>
           <span className="text-neutral-500 dark:text-neutral-400">{title}</span>
@@ -69,15 +70,9 @@ export const FindTool: React.FC<{ item: ToolItem; payload: any }> = ({ item, pay
       items={files.map((file, idx) => {
         const fileName = getFileName(file)
         const dirPath = getDirectoryPath(file)
-        const iconData = getLanguageIconData(file)
-        const IconComponent = iconData.component
         return {
           key: `${file}-${idx}`,
-          leading: (
-            <span className={iconData.colorClass}>
-              {IconComponent ? <IconComponent size="1em" className="inline-block" /> : iconData.fallback}
-            </span>
-          ),
+          leading: <ChatPathIcon path={file} className="size-3.5" />,
           primary: fileName,
           secondary: dirPath ?? undefined,
         }

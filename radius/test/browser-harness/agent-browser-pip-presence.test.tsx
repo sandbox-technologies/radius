@@ -43,13 +43,21 @@ async function harness(run: (h: {
   show: (targets?: number[]) => Promise<void>
   visible: (target?: number) => void
   settle: () => Promise<void>
-}) => Promise<void>, { corner = 'bottom-right', height = 800 }: { corner?: geometry.PipCorner; height?: number } = {}) {
+}) => Promise<void>, {
+  corner = 'bottom-right', width = 1000, height = 800, savedWidth, frameSizes,
+}: {
+  corner?: geometry.PipCorner
+  width?: number
+  height?: number
+  savedWidth?: number
+  frameSizes?: Record<number, geometry.PipSize>
+} = {}) {
   const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'https://local.test' })
-  dom.window.localStorage.setItem('radius.agentBrowserPip.placement', JSON.stringify({ corner }))
+  dom.window.localStorage.setItem('radius.agentBrowserPip.placement', JSON.stringify({ corner, width: savedWidth }))
   const keys = ['window', 'document', 'HTMLElement', 'ResizeObserver', 'requestAnimationFrame', 'cancelAnimationFrame', 'IS_REACT_ACT_ENVIRONMENT'] as const
   const saved = new Map(keys.map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]))
   const raf = new Map<number, FrameRequestCallback>(); let next = 0
-  Object.defineProperties(dom.window.HTMLElement.prototype, { clientWidth: { get: () => 1000 }, clientHeight: { get: () => height } })
+  Object.defineProperties(dom.window.HTMLElement.prototype, { clientWidth: { get: () => width }, clientHeight: { get: () => height } })
   Object.assign(globalThis, {
     window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true,
     ResizeObserver: class { observe() {} disconnect() {} },
@@ -68,7 +76,7 @@ async function harness(run: (h: {
     await act(async () => root.render(<AgentBrowserPip conversationId="chat" />))
     await run({ document: dom.window.document,
       show: async (targets = [7]) => {
-        await act(async () => { for (const target of targets) store.pushFrame(frame(target)) })
+        await act(async () => { for (const target of targets) store.pushFrame({ ...frame(target), ...frameSizes?.[target] }) })
         await settle()
         assert.equal(dom.window.document.querySelector<HTMLElement>('[data-agent-browser-pip]')?.style.opacity, '1')
       },
@@ -137,13 +145,85 @@ test('offscreen previews stagger diagonally as the stack grows', async () => {
   })
 })
 
-test('previews stagger down from a top corner and fit a short chat', async () => {
+test('a small chat reduces the cascade and keeps the controls inside the pane', async () => {
   await harness(async h => {
     await h.show([7, 8, 9])
-    const tiles = h.document.querySelectorAll<HTMLElement>('[data-pip-tile]')
-    assert.equal(tiles[1].style.transform, 'translate(28px, 6px) scale(1)')
-    assert.equal(tiles[2].style.transform, 'translate(56px, 12px) scale(1)')
-  }, { corner: 'top-left', height: 300 })
+    const pip = h.document.querySelector<HTMLElement>('[data-agent-browser-pip]')!
+    const tiles = pip.querySelectorAll<HTMLElement>('[data-pip-tile]')
+    assert.equal(tiles[1].style.transform, 'translate(15px, 7px) scale(1)')
+    assert.equal(tiles[2].style.transform, 'translate(30px, 14px) scale(1)')
+
+    const expand = pip.querySelector<HTMLButtonElement>('[aria-label="Make preview larger"]')!
+    const controls = expand.parentElement!
+    const checkControlBounds = () => {
+      const [x, y] = pip.style.transform.match(/^translate3d\(([-.\d]+)px, ([-.\d]+)px, 0\) scale\(1\)$/)!.slice(1).map(Number)
+      const width = parseFloat(controls.style.width)
+      const right = x + parseFloat(pip.style.width) - parseFloat(controls.style.right)
+      const top = y + parseFloat(controls.style.top)
+      assert.equal(width, 52, 'both buttons retain their full widths and gap')
+      assert.ok(right - width >= 0 && right <= 160, 'both controls fit horizontally')
+      assert.ok(top >= 0 && top + parseFloat(controls.style.height) <= 150, 'both controls fit vertically')
+    }
+    assert.ok(parseFloat(pip.style.width) < 52, 'the preview is narrower than its controls')
+    checkControlBounds()
+
+    await act(async () => { expand.click() })
+    assert.equal(expand.getAttribute('aria-label'), 'Make preview smaller')
+    checkControlBounds()
+    const close = controls.querySelector<HTMLButtonElement>('[aria-label="Close browser preview"]')!
+    await act(async () => { close.click() })
+    assert.equal(pip.getAttribute('aria-hidden'), 'true')
+  }, { corner: 'top-left', width: 160, height: 150 })
+})
+
+test('a narrow chat bounds the whole mixed-aspect stack through promotion, expand, and resize', async () => {
+  await harness(async h => {
+    await h.show([7, 8, 9])
+    const pip = h.document.querySelector<HTMLElement>('[data-agent-browser-pip]')!
+    const { PointerEvent } = h.document.defaultView!
+    const pointer = (target: HTMLElement, type: string, clientX = 300) => target.dispatchEvent(
+      new PointerEvent(type, { bubbles: true, pointerId: 1, button: 0, clientX, clientY: 350 }),
+    )
+    const checkStack = (maxWidth: number, maxHeight: number) => {
+      const boxes = Array.from(pip.querySelectorAll<HTMLElement>('[data-pip-tile]'))
+        .filter(tile => tile.style.opacity === '1')
+        .map(tile => tile.style.transform.match(/^translate\((-?\d+)px, (-?\d+)px\) scale\(1\)$/)!)
+      assert.equal(boxes.length, 3)
+      const spreadX = Math.max(...boxes.map(box => Math.abs(Number(box[1]))))
+      const spreadY = Math.max(...boxes.map(box => Math.abs(Number(box[2]))))
+      assert.ok(parseFloat(pip.style.width) + spreadX <= maxWidth, 'all three cards fit horizontally')
+      assert.ok(parseFloat(pip.style.height) + spreadY <= maxHeight, 'all three cards fit vertically')
+    }
+    checkStack(300, 200)
+    const portrait = pip.querySelector<HTMLElement>('[data-pip-tile="8"]')!
+    pip.setPointerCapture = () => {}
+    await act(async () => { pointer(portrait, 'pointerdown') })
+    await act(async () => { pointer(portrait, 'pointerup') })
+    assert.equal(pip.getAttribute('aria-label'), 'Agent browser preview: target-8')
+    checkStack(300, 200)
+    const compactHeight = parseFloat(pip.style.height)
+    assert.equal(compactHeight, Math.round(parseFloat(pip.style.width) * 16 / 9))
+
+    const expand = pip.querySelector<HTMLButtonElement>('[aria-label="Make preview larger"]')!
+    await act(async () => { expand.click() })
+    assert.ok(parseFloat(pip.style.height) > compactHeight)
+    checkStack(340, 300)
+
+    const handle = pip.querySelector<HTMLElement>('[data-pip-resize-handle]')!
+    handle.setPointerCapture = () => {}
+    await act(async () => { pointer(handle, 'pointerdown') })
+    await act(async () => { pointer(handle, 'pointermove', -300) })
+    await act(async () => { pointer(handle, 'pointerup', -300) })
+    checkStack(340, 300)
+    const shrink = pip.querySelector<HTMLButtonElement>('[aria-label="Make preview smaller"]')!
+    await act(async () => { shrink.click() })
+    checkStack(300, 200)
+  }, {
+    width: 400,
+    height: 500,
+    savedWidth: 640,
+    frameSizes: { 7: { width: 1600, height: 900 }, 8: { width: 900, height: 1600 } },
+  })
 })
 
 test('a trackpad pan follows the gesture off the PiP and saves its snapped corner', async () => {
@@ -157,16 +237,16 @@ test('a trackpad pan follows the gesture off the PiP and saves its snapped corne
     assert.equal(wheel(h.document.body, { deltaY: 200 }), true)
     assert.equal(wheel(tile, { ctrlKey: true, deltaY: 200 }), true)
     assert.equal(wheel(tile, { deltaMode: 1, deltaY: 3 }), true)
-    assert.match(pip.style.transform, /^translate3d\(708px, 415px, 0\)/)
+    assert.match(pip.style.transform, /^translate3d\(758\.5px, 482px, 0\)/)
 
     await act(async () => {
       assert.equal(wheel(tile, { deltaX: 200, deltaY: 180 }), false)
     })
-    assert.match(pip.style.transform, /^translate3d\(508px, 235px, 0\)/)
+    assert.match(pip.style.transform, /^translate3d\(558\.5px, 302px, 0\)/)
     await act(async () => {
       assert.equal(wheel(h.document.body, { deltaX: 180, deltaY: 180 }), false)
     })
-    assert.match(pip.style.transform, /^translate3d\(328px, 55px, 0\)/)
+    assert.match(pip.style.transform, /^translate3d\(378\.5px, 122px, 0\)/)
     assert.equal(pip.style.transition, 'none')
 
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 170)) })
@@ -194,11 +274,11 @@ test('grabbing the PiP during a trackpad pan keeps its position until the pointe
     await act(async () => {
       flushSync(() => {
         tile.dispatchEvent(new WheelEvent('wheel', {
-          bubbles: true, cancelable: true, deltaX: 380, deltaY: 360,
+          bubbles: true, cancelable: true, deltaX: 410, deltaY: 360,
         }))
       })
       const pannedTransform = pip.style.transform
-      assert.match(pannedTransform, /^translate3d\(328px, 55px, 0\)/)
+      assert.match(pannedTransform, /^translate3d\(338px, 108px, 0\)/)
 
       flushSync(() => { pointer('pointerdown', 400, 100) })
       assert.equal(pip.style.transform, pannedTransform)
@@ -209,7 +289,7 @@ test('grabbing the PiP during a trackpad pan keeps its position until the pointe
     })), true)
 
     await act(async () => { pointer('pointermove', 425, 115) })
-    assert.match(pip.style.transform, /^translate3d\(353px, 70px, 0\)/)
+    assert.match(pip.style.transform, /^translate3d\(363px, 123px, 0\)/)
 
     // Cancel the drag to settle at the nearest corner without flick velocity.
     await act(async () => { pointer('pointercancel', 425, 115) })

@@ -1,7 +1,6 @@
 import * as React from 'react';
-import { Folder } from 'lucide-react';
 import { ToolDisclosureView } from '../../ToolDisclosureView';
-import { getLanguageIconData } from '../../agent-items/languageIcon';
+import { ChatPathIcon } from '../../components/ChatPathIcon';
 import { getDirectoryName } from '../helpers';
 import { useToolHostContext } from '../ToolHostContext';
 function extractInnerCommand(command) {
@@ -36,43 +35,27 @@ function extractPathFromCommand(command, cwd) {
         return treeMatch[1].trim();
     return cwd ?? '.';
 }
-function parseLsOutput(output) {
-    if (!output)
-        return [];
-    return output
-        .split('\n')
-        .map((line) => line.trim())
-        .filter((line) => line.length > 0)
-        .map((name) => {
-        const isDirectory = name.endsWith('/') ||
-            (!name.includes('.') && !name.startsWith('.')) ||
-            ['node_modules', 'src', 'lib', 'dist', 'build', 'public', 'assets', 'components', 'pages', 'app', 'api', 'utils', 'hooks', 'styles', 'tests', '__tests__', 'spec', 'docs', 'config', 'scripts', 'bin', 'vendor', 'packages'].includes(name.toLowerCase());
-        return {
-            name: name.replace(/\/$/, ''),
-            isDirectory,
-        };
-    });
+const COMMON_DIRECTORY_NAMES = new Set([
+    'node_modules', 'src', 'lib', 'dist', 'build', 'public', 'assets', 'components',
+    'pages', 'app', 'api', 'utils', 'hooks', 'styles', 'tests', '__tests__', 'spec',
+    'docs', 'config', 'scripts', 'bin', 'vendor', 'packages',
+]);
+function parseLsOutput(output, classify) {
+    const names = output.split('\n').map((line) => line.trim()).filter(Boolean);
+    const hasDirectoryMarkers = classify || names.some((name) => name.endsWith('/'));
+    return names.map((name) => ({
+        // A trailing slash is the only indicator that cannot be part of a filename.
+        name: name.replace(/\/$/u, ''),
+        isDirectory: name.endsWith('/') || (!hasDirectoryMarkers
+            && (COMMON_DIRECTORY_NAMES.has(name.toLowerCase()) || (!name.includes('.') && !name.startsWith('.')))),
+    }));
 }
 const FileList = ({ files }) => {
     return (<div className="whitespace-pre">
-      {files.map((file, index) => {
-            if (file.isDirectory) {
-                return (<div key={`${file.name}-${index}`} className="flex items-center">
-              <span className="shrink-0 text-neutral-400 dark:text-neutral-500">
-                <Folder size="0.875em" className="inline-block"/>
-              </span>
-              <span className="ml-1">{file.name}</span>
-            </div>);
-            }
-            const iconData = getLanguageIconData(file.name);
-            const IconComponent = iconData.component;
-            return (<div key={`${file.name}-${index}`} className="flex items-center">
-            <span className={`${iconData.colorClass} shrink-0`}>
-              {IconComponent ? (<IconComponent size="0.875em" className="inline-block"/>) : (iconData.fallback)}
-            </span>
-            <span className="ml-1">{file.name}</span>
-          </div>);
-        })}
+      {files.map((file, index) => (<div key={`${file.name}-${index}`} className="flex items-center gap-0.5">
+          <ChatPathIcon path={file.name} kind={file.isDirectory ? 'folder' : 'file'} className="size-3.5"/>
+          <span>{file.name}</span>
+        </div>))}
     </div>);
 };
 export const CodexLsTool = ({ item, payload }) => {
@@ -88,7 +71,8 @@ export const CodexLsTool = ({ item, payload }) => {
     const output = filterSandboxNoise(rawOutput);
     const path = extractPathFromCommand(command, cwd);
     const directoryName = getDirectoryName(path);
-    const files = parseLsOutput(output);
+    const classify = /(?:^|;)\s*ls\s+(?:-[A-Za-z]+\s+)*-[A-Za-z]*F[A-Za-z]*(?=\s|$)/u.test(extractInnerCommand(command));
+    const files = parseLsOutput(output, classify);
     const totalFiles = files.length;
     const inner = extractInnerCommand(command);
     const isPwd = /^\s*pwd\s*$/.test(inner);

@@ -4,3 +4,23 @@
   font-weight: normal;
   font-style: normal;
 }
+
+.dark .chat-path-icon[data-chat-path-icon='file'] {
+  content: var(--chat-path-icon-dark);
+}
+
+/* Inline middle alignment follows x-height. Lift the tile toward mixed-case text. */
+[data-chat-file-link-icon] > .chat-path-icon[data-chat-path-icon='file'],
+.chat-composer-file-link-icon[data-chat-path-icon='file'] {
+  translate: 0 -0.5px;
+}
+
+/* The folder body carries more visual weight below the tab. */
+.chat-path-icon:is([data-chat-path-icon='folder'], [data-chat-path-icon='open-folder']),
+.chat-path-icon-worktree {
+  translate: 0 -1px;
+}
+
+[data-attachment-card]:has(.chat-path-icon) {
+  column-gap: 0.5rem;
+}

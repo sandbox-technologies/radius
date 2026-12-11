@@ -496,8 +496,7 @@ describe('assistant markdown shell blocks', () => {
     expect(rendered).toContain('text-[#339CFF]')
     expect(rendered).toContain('decoration-[#339CFF]')
     expect(rendered).toContain('hover:decoration-dotted')
-    expect(rendered).toContain('color:currentColor')
-    expect(rendered).toContain('font-size:1.45em')
+    expect(rendered).toContain('data-chat-path-icon="file"')
     expect(rendered).toContain('align-middle')
 
     const markdownRendered = renderToStaticMarkup(
@@ -508,8 +507,20 @@ describe('assistant markdown shell blocks', () => {
         })}
       </>,
     )
-    expect(markdownRendered).toContain('\uE04D')
-    expect(markdownRendered).not.toContain('\uE060')
+    expect(markdownRendered).toContain('data-chat-path-icon="file"')
+    expect(markdownRendered).toContain('markdown%7C')
+  })
+
+  it('renders a folder icon for a path ending in a slash', () => {
+    const path = '/repo/radius/src/'
+    const components = createAssistantMarkdownComponents({
+      fileLinkFromHref: filePath => ({ filePath }),
+    })
+    const rendered = renderToStaticMarkup(<>{components.a?.({ href: path, children: 'radius/src/' })}</>)
+
+    expect(rendered).toContain('data-chat-path-icon="folder"')
+    expect(rendered).toContain('href="/repo/radius/src/"')
+    expect(rendered).toContain('radius/src/</a>')
   })
 
   it('uses a Git folder icon only for resolved worktree roots', async () => {
@@ -526,7 +537,8 @@ describe('assistant markdown shell blocks', () => {
       })
       const link = container.querySelector('a')
       expect(link?.getAttribute('href')).toBe(path)
-      expect(Boolean(link?.querySelector('.lucide-folder-git-2'))).toBe(path === worktree)
+      expect(link?.querySelector('[data-chat-path-icon]')?.getAttribute('data-chat-path-icon'))
+        .toBe(path === worktree ? 'worktree' : 'file')
     }
     await act(async () => root.unmount())
   })

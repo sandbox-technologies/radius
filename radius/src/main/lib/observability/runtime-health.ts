@@ -4,6 +4,7 @@ import type { SentryMainSdk } from './sentry-runtime'
 import { createMainBlockMonitor, MAIN_BLOCK_TICK_MS } from './main-block-monitor'
 import { createMainBlockReporter } from './main-block-reporter'
 import { onNativeModalInterval } from './native-modal-interval'
+import { lastStartupPhase } from './startup-readiness'
 
 export function startRuntimeHealth(Sentry: SentryMainSdk): () => void {
   const delay = monitorEventLoopDelay({ resolution: 100 })
@@ -14,7 +15,7 @@ export function startRuntimeHealth(Sentry: SentryMainSdk): () => void {
   // Sleep and marked native modals stall the loop without blocking it; the
   // monitor keeps them out of the block report. It measures gaps between its
   // own ticks, because the histogram cannot subtract a modal from one delay.
-  const blocks = createMainBlockMonitor({ report: createMainBlockReporter(Sentry) })
+  const blocks = createMainBlockMonitor({ report: createMainBlockReporter(Sentry, Date.now, lastStartupPhase) })
   const ticker = setInterval(blocks.tick, MAIN_BLOCK_TICK_MS)
   ticker.unref()
   const onSuspend = () => blocks.powerEvent('suspend')

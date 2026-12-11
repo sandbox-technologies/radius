@@ -9,7 +9,7 @@ function getWriteStatusLabel({ active, hasError, wasCancelled, isNewFile, }) {
         return 'Cancelled';
     return isNewFile ? 'Created' : 'Wrote';
 }
-export function WriteToolPresentation({ active, wasCancelled, hasError, fileName, isNewFile = true, shimmerStyle, }) {
+export function WriteToolPresentation({ active, wasCancelled, hasError, fileName, isNewFile = true, shimmerStyle, leading, }) {
     const displayName = fileName || 'file';
     const statusLabel = getWriteStatusLabel({ active, hasError, wasCancelled, isNewFile });
     return (<div className="inline-flex w-fit max-w-full items-center gap-1 self-start text-left leading-5 text-neutral-400 dark:text-neutral-500">
@@ -19,8 +19,11 @@ export function WriteToolPresentation({ active, wasCancelled, hasError, fileName
           <span className="shrink-0 text-current" style={active ? shimmerStyle : undefined}>
             {statusLabel}
           </span>
-          <span className="truncate text-[#339CFF] decoration-[#339CFF] underline-offset-2 hover:underline" style={active ? shimmerStyle : undefined}>
-            {displayName}
+          <span className="flex min-w-0 items-center gap-0.5">
+            {leading}
+            <span className="truncate text-[#339CFF] decoration-[#339CFF] underline-offset-2 hover:underline" style={active ? shimmerStyle : undefined}>
+              {displayName}
+            </span>
           </span>
         </span>
       </span>

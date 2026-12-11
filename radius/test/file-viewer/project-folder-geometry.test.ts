@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { projectFolderArtwork } from '../../src/shared/icons/project-folder.generated.ts'
+import { projectFolderArtwork } from '../../../packages/brand-icons/src/file-icons/project-folder.generated.mts'
 
 test('original upright folder artwork is shared unchanged by web and native icons', () => {
   const native = readFileSync(new URL('../../native/macos-native-browser-shell/src/swift/Sources/RadiusNativeTabs/RadiusNativeProjectFolderArtwork.generated.swift', import.meta.url), 'utf8')

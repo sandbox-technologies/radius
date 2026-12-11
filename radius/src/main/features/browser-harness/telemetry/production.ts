@@ -50,6 +50,8 @@ export function observeBrowserTool<T>(method: string, context: RadiusAgentHostBr
       ...dimensions,
       tool: normalizeBrowserTelemetryTool(method), provider: normalizeBrowserTelemetryProvider(browserHarnessLeaseProvider(context?.controlLease)),
       app_version: app.getVersion(), build_sha: metadata.source?.commitSha ?? 'unknown',
+      // The backend rejects an event whose channel is outside its own copy of this list, so newer
+      // channels (wrecking-ball) stay 'unknown' here until it accepts them. app_version still names them.
       release_channel: ['stable', 'nightly', 'beta', 'dev'].includes(metadata.releaseChannel) ? metadata.releaseChannel as BrowserTelemetryProperties['release_channel'] : 'unknown',
       environment: process.env.INSPECTOR_AGENT_HARNESS === '1' ? 'eval' : app.isPackaged ? 'production' : 'development',
       timeout_ms: timeoutMs,

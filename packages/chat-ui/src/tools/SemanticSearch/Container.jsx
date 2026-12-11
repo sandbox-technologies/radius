@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { ExpandableResultListView } from '../../ExpandableResultListView';
-import { getLanguageIconData } from '../../agent-items/languageIcon';
+import { ChatPathIcon } from '../../components/ChatPathIcon';
 import { getDirectoryPath, getFileName } from '../helpers';
 import { ShimmerText } from '../ShimmerText';
 import { useToolHostContext } from '../ToolHostContext';
@@ -10,19 +10,20 @@ export const SemanticSearchTool = ({ item, payload }) => {
     const args = payload?.args;
     const result = payload?.result;
     const success = result?.success;
+    const error = result?.error ?? payload?.error;
     const query = args?.query ?? '';
     const codeResults = React.useMemo(() => {
         if (!success?.codeResults || !Array.isArray(success.codeResults))
             return [];
         return success.codeResults;
     }, [success]);
-    return (<ExpandableResultListView active={active} activeLabel={<ShimmerText>Searching codebase</ShimmerText>} errorLabel={<div title={query}>
+    return (<ExpandableResultListView active={active} activeLabel={<ShimmerText>Searching codebase</ShimmerText>} errorLabel={error ? (<div title={query}>
           <span>Searched</span>
           <span className="ml-1 inline-block max-w-[200px] truncate align-bottom text-neutral-400 dark:text-neutral-500">
             {query || 'codebase'}
           </span>
           <span className="ml-1">- failed</span>
-        </div>} emptyLabel={<div title={query}>
+        </div>) : undefined} emptyLabel={<div title={query}>
           <span>Searched</span>
           <span className="ml-1 inline-block max-w-[200px] truncate align-bottom text-neutral-400 dark:text-neutral-500">
             {query || 'codebase'}
@@ -35,17 +36,13 @@ export const SemanticSearchTool = ({ item, payload }) => {
             const filePath = codeResult.codeBlock?.relativeWorkspacePath ?? '';
             const fileName = getFileName(filePath);
             const dirPath = getDirectoryPath(filePath);
-            const iconData = getLanguageIconData(filePath);
-            const IconComponent = iconData.component;
             const startLine = codeResult.codeBlock?.range?.startPosition?.line;
             const endLine = codeResult.codeBlock?.range?.endPosition?.line;
             const lineInfo = startLine != null && endLine != null ? `L${startLine + 1}-${endLine + 1}` : null;
             const scorePercent = Math.round(codeResult.score * 100);
             return {
                 key: `${filePath}-${idx}`,
-                leading: (<span className={iconData.colorClass}>
-              {IconComponent ? <IconComponent size="0.9em" className="inline-block"/> : iconData.fallback}
-            </span>),
+                leading: <ChatPathIcon path={filePath} className="size-3.5"/>,
                 primary: fileName,
                 secondary: lineInfo ? `${lineInfo}${dirPath ? ` ${dirPath}` : ''}` : (dirPath ?? undefined),
                 trailing: scorePercent > 0 ? (<span className="rounded bg-neutral-200 px-1 py-px text-[8px] font-medium text-neutral-700 dark:bg-neutral-700 dark:text-neutral-200">

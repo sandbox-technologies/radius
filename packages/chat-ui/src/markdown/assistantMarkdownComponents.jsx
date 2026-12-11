@@ -1,10 +1,9 @@
 import * as React from 'react';
-import { FolderGit2 } from 'lucide-react';
 import { CodeBlock } from './CodeBlock';
 import { MarkdownImage } from './MarkdownImage';
 import { MARKDOWN_BLOCK_FRAME_CLASS, MarkdownBlockCopyButton, } from './MarkdownBlockChrome';
 import { FileTreeView } from '../agent-items/FileTreeView';
-import { getSetiIconData } from '../agent-items/setiFileIcon';
+import { ChatPathIcon } from '../components/ChatPathIcon';
 import { parseCodeReferenceLanguage } from '../helpers/markdownHelpers';
 import { capOutputForDisplay } from '../tools/output-cap';
 const MermaidBlock = React.lazy(async () => {
@@ -181,7 +180,8 @@ function AssistantFileLink({ children, fileLink, href, onOpenHref, rest, }) {
         });
         return () => { active = false; };
     }, [filePath, line, resolveIsWorktree]);
-    const { component: Icon } = getSetiIconData(filePath);
+    const isWorktree = !line && resolveIsWorktree && worktreePath === filePath;
+    const iconKind = isWorktree ? 'worktree' : !line && filePath.endsWith('/') ? 'folder' : 'file';
     const childText = textFromReactNode(children);
     const shouldAppendLine = Boolean(fileLink.line && !/\(\s*line\s+\d+\s*\)/iu.test(childText));
     return (<a href={href} className="inline break-words text-[#339CFF] decoration-[#339CFF] underline-offset-2 no-underline hover:underline hover:decoration-dotted" target="_blank" rel="noopener noreferrer" data-chat-file-link="" {...rest} onClick={(event) => {
@@ -191,10 +191,8 @@ function AssistantFileLink({ children, fileLink, href, onOpenHref, rest, }) {
                 return;
             event.preventDefault();
         }}>
-      <span className="mr-1.5 inline-flex size-[1.1em] items-center justify-center align-middle text-current" data-chat-file-link-icon="" aria-hidden="true">
-        {resolveIsWorktree && worktreePath === filePath && !line
-            ? <FolderGit2 className="size-[1.1em]"/>
-            : <Icon className="size-[1.1em]" color="currentColor" fontSize="1.45em"/>}
+      <span className="mr-0.5 inline-flex size-[1.1em] items-center justify-center align-middle text-current" data-chat-file-link-icon="" aria-hidden="true">
+        <ChatPathIcon path={filePath} kind={iconKind} className="size-[1.1em]"/>
       </span>
       {children}
       {shouldAppendLine ? ` (line ${fileLink.line})` : null}

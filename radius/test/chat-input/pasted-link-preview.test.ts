@@ -149,12 +149,11 @@ test('composer file links match chat chrome and expose link actions', async () =
     menuSource,
     /rounded-full bg-\[var\(--chat-input-send-bg\)\] text-\[var\(--chat-input-send-fg\)\][\s\S]*hover:bg-\[var\(--chat-input-send-bg-hover\)\]/,
   )
-  assert.match(decorationsSource, /getSetiIconData\(filePath\)/)
-  assert.match(decorationsSource, /glyphElement\.className = 'chat-composer-file-link-glyph'/)
+  assert.match(decorationsSource, /getChatPathIconSources\(filePath, line \? 'file' : undefined\)/)
+  assert.match(decorationsSource, /icon\.className = 'chat-composer-file-link-icon chat-path-icon'/)
   assert.match(decorationsSource, /suffix\.textContent = ` \(line \$\{line\}\)`/)
   assert.match(cssSource, /a\[data-chat-composer-link-active\][^{]*\{[^}]*text-decoration-style:\s*dotted;/)
-  assert.match(cssSource, /\.chat-composer-file-link-icon\s*\{[\s\S]*font-size:\s*inherit;/)
-  assert.match(cssSource, /\.chat-composer-file-link-glyph\s*\{[\s\S]*font-family:\s*'seti';[\s\S]*font-size:\s*1\.45em;/)
+  assert.match(cssSource, /\.chat-composer-file-link-icon\s*\{[^}]*vertical-align:\s*middle;/)
 })
 
 test('newtab composer routes web and deep links through browser-shell navigation', async () => {

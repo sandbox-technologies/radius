@@ -5,24 +5,26 @@ import { fileURLToPath } from 'node:url'
 
 export const EXPECTED_BOT_LOGIN = 'releasekit-cloud[bot]'
 export const ALLOWED_COMMITTER_LOGINS = new Set(['web-flow', EXPECTED_BOT_LOGIN])
-export const ALLOWED_BASE_BRANCHES = new Set(['main', 'stable'])
+// Base branch -> the prerelease label its versions carry (null: final X.Y.Z only).
+const BRANCH_PRERELEASE_LABEL = new Map([['main', 'nightly'], ['stable', null], ['wrecking-ball', 'wrecking-ball']])
+export const ALLOWED_BASE_BRANCHES = new Set(BRANCH_PRERELEASE_LABEL.keys())
 export const ALLOWED_FILE_PATH = 'radius/package.json'
-export const REQUIRED_CHECK_NAME = 'Build & Unit Tests (macOS)'
+export const REQUIRED_CHECK_NAME = 'Verify ReleaseKit Version Bump'
 
-const BRANCH_RE = /^release-kit\/version\/(main|stable)\/([^/]+)\/([0-9a-f]{12})$/
-const NIGHTLY_VERSION_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-nightly\.(0|[1-9]\d*)$/
-const STABLE_VERSION_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
+const BRANCH_RE = /^release-kit\/version\/(main|stable|wrecking-ball)\/([^/]+)\/([0-9a-f]{12})$/
+const CORE_VERSION_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
+const PRERELEASE_RE = /^(nightly|wrecking-ball)\.(0|[1-9]\d*)$/
 
+// Split at the first hyphen only: a prerelease label may itself contain one.
 function parseSemver(version) {
-  const stable = STABLE_VERSION_RE.exec(version)
-  if (stable) {
-    return { major: Number(stable[1]), minor: Number(stable[2]), patch: Number(stable[3]), nightly: null }
+  const hyphen = version.indexOf('-')
+  const core = CORE_VERSION_RE.exec(hyphen < 0 ? version : version.slice(0, hyphen))
+  const prerelease = hyphen < 0 ? null : PRERELEASE_RE.exec(version.slice(hyphen + 1))
+  if (!core || (hyphen >= 0 && !prerelease)) return null
+  return {
+    major: Number(core[1]), minor: Number(core[2]), patch: Number(core[3]),
+    label: prerelease ? prerelease[1] : null, build: prerelease ? Number(prerelease[2]) : null,
   }
-  const nightly = NIGHTLY_VERSION_RE.exec(version)
-  if (nightly) {
-    return { major: Number(nightly[1]), minor: Number(nightly[2]), patch: Number(nightly[3]), nightly: Number(nightly[4]) }
-  }
-  return null
 }
 
 export function compareSemver(a, b) {
@@ -32,10 +34,11 @@ export function compareSemver(a, b) {
   if (pa.major !== pb.major) return pa.major - pb.major
   if (pa.minor !== pb.minor) return pa.minor - pb.minor
   if (pa.patch !== pb.patch) return pa.patch - pb.patch
-  if (pa.nightly === pb.nightly) return 0
-  if (pa.nightly === null) return 1
-  if (pb.nightly === null) return -1
-  return pa.nightly - pb.nightly
+  if (pa.label === null || pb.label === null) return pa.label === pb.label ? 0 : pa.label === null ? 1 : -1
+  // SemVer precedence across labels (ASCII order): a branch cut from main
+  // starts on a nightly version, and its first bump must still move forward.
+  if (pa.label !== pb.label) return pa.label < pb.label ? -1 : 1
+  return pa.build - pb.build
 }
 
 function isPlainObject(value) {
@@ -74,7 +77,7 @@ export function validateReleaseKitVersionBump(input) {
 
   const baseBranch = pr.base?.ref || ''
   if (!ALLOWED_BASE_BRANCHES.has(baseBranch)) {
-    return fail(`PR #${pr.number} base branch "${baseBranch}" is not in [main, stable].`)
+    return fail(`PR #${pr.number} base branch "${baseBranch}" is not in [${[...ALLOWED_BASE_BRANCHES].join(', ')}].`)
   }
 
   const headBranch = pr.head?.ref || ''
@@ -87,8 +90,8 @@ export function validateReleaseKitVersionBump(input) {
     return fail(`PR #${pr.number} head branch targets "${branchLane}" but PR base is "${baseBranch}".`)
   }
 
-  const versionRe = baseBranch === 'main' ? NIGHTLY_VERSION_RE : STABLE_VERSION_RE
-  if (!versionRe.test(version)) {
+  const parsedVersion = parseSemver(version)
+  if (!parsedVersion || parsedVersion.label !== BRANCH_PRERELEASE_LABEL.get(baseBranch)) {
     return fail(`PR #${pr.number} version "${version}" is not valid for base branch "${baseBranch}".`)
   }
 

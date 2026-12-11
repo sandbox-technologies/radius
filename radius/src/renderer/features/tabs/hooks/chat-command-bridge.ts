@@ -20,10 +20,6 @@ import {
 } from '@shared/internal-pages/contracts/chat'
 import { computeChatSnapshotSignature } from '@shared/internal-pages/chat-snapshot-signature'
 import { capAgentRunsForSnapshot } from '@shared/internal-pages/chat-snapshot-agentruns-cap'
-import {
-  PROJECT_GIT_DIFF_SET_TURN_FILES_CHANNEL,
-  type ProjectGitDiffSetTurnFilesMessage,
-} from '@shared/internal-pages/contracts/diffs'
 import type { CommandOutcome } from '@shared/internal-pages/chat-command-handling'
 import { isChatPageUrl, parseChatPageUrl } from '@shared/chat/chat-url'
 import {
@@ -106,6 +102,7 @@ import { browserShellTabExtrasStore } from '@renderer/features/tabs/state/tab-ex
 import { rendererChatRuntimeService } from '@renderer/features/chat/host/renderer-chat-runtime-service'
 import { normalizeRuntimeSelection } from '@shared/internal-pages/newtab-presentation-seed'
 import { fanOutInternalPageMessage } from '@renderer/features/tabs/internal-pages/newtab-host-bridge-helpers'
+import { postReviewDiffTurnFilesToSplit } from '@renderer/features/tabs/internal-pages/post-review-diff-turn-files'
 import { postAppearanceToInternalPage } from '@renderer/shared/appearance/internal-page-appearance-registry'
 import { dispatchNewtabReady } from '@renderer/features/tabs/internal-pages/newtab-events'
 import {
@@ -2118,69 +2115,6 @@ export function installChatCommandBridge(
     })
   }
 
-  const waitForInternalPageReady = async (
-    promise: Promise<unknown> | undefined,
-    timeoutMs: number,
-  ): Promise<void> => {
-    if (!promise) return
-    await new Promise<void>((resolve) => {
-      const timer = window.setTimeout(resolve, timeoutMs)
-      void promise
-        .catch(() => undefined)
-        .then(() => {
-          window.clearTimeout(timer)
-          resolve()
-        })
-    })
-  }
-
-  const postReviewDiffTurnFilesToSplit = async (
-    tabId: number,
-    payload: ProjectGitDiffSetTurnFilesMessage,
-  ): Promise<void> => {
-    let posted = false
-    for (let attempt = 0; attempt < 40; attempt += 1) {
-      if (disposed) return
-      const target = getDeps().getWebContentsById(tabId) as ChatBridgeWebContents | null
-      if (target) {
-        await waitForInternalPageReady(target.internalPages?.refreshInfo?.(), 75)
-        if (disposed) return
-        await waitForInternalPageReady(target.internalPages?.whenReady?.(), 75)
-        if (disposed) return
-        const canPost =
-          typeof target.internalPages?.postMessage === 'function' ||
-          typeof target.internalPages?.send === 'function' ||
-          typeof target.sendToInternalPage === 'function' ||
-          typeof target.executeJavaScript === 'function'
-        if (canPost) {
-          fanOutInternalPageMessage(target, PROJECT_GIT_DIFF_SET_TURN_FILES_CHANNEL, payload)
-          if (!posted) {
-            posted = true
-            logChatSendDebug('chat-bridge:review-diff-turn-files-posted', {
-              tabId,
-              projectPath: payload.projectPath,
-              conversationId: payload.conversationId ?? null,
-              turnId: payload.turnId ?? null,
-              fileCount: payload.files.length,
-              attempt,
-            })
-          }
-          if (attempt >= 12) return
-        }
-      }
-      await new Promise((resolve) => setTimeout(resolve, 50))
-    }
-    if (!posted) {
-      warnChatSendDebug('chat-bridge:review-diff-turn-files-post-failed', {
-        tabId,
-        projectPath: payload.projectPath,
-        conversationId: payload.conversationId ?? null,
-        turnId: payload.turnId ?? null,
-        fileCount: payload.files.length,
-      })
-    }
-  }
-
   // Exhaustive handler map: the mapped type forces one entry per
   // ChatPageCommand variant, so a new command cannot compile until it is
   // either handled here or declared a gap in CHAT_COMMAND_HANDLING.
@@ -2587,12 +2521,12 @@ export function installChatCommandBridge(
         })
         if (tabId === null || command.files.length === 0) return
         setProjectGitDiffTabStatsFromFiles(tabId, command.files)
-        void postReviewDiffTurnFilesToSplit(tabId, {
+        return postReviewDiffTurnFilesToSplit(tabId, {
           projectPath,
           conversationId,
           turnId,
           files: command.files,
-        })
+        }, (id) => getDeps().getWebContentsById(id), () => disposed)
       }).catch((error) => {
         warnChatSendDebug('chat-bridge:review-diff-split-error', {
           chatId: command.chatId,

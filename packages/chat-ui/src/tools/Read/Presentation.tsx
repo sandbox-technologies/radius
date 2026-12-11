@@ -1,5 +1,7 @@
 import * as React from 'react'
 
+import { ChatPathIcon } from '../../components/ChatPathIcon'
+
 export interface ReadToolMeta {
   isEmpty?: boolean
   exceededLimit?: boolean
@@ -34,21 +36,29 @@ export function ReadToolPresentation({
   className = 'flex min-w-0 items-center gap-1.5 text-xs text-(--browser-chrome-icon)',
   renderPath,
 }: ReadToolPresentationProps) {
+  const fileIcon = path ? <ChatPathIcon path={path} className="size-3.5" /> : null
+
   return (
     <div className={className}>
       {active ? (
         <span style={shimmerStyle} className="flex min-w-0 items-center gap-1">
           <span className="shrink-0 text-(--chat-browser-accent)">{title}</span>
-          <span className="truncate text-(--browser-chrome-icon)">{displayName}</span>
+          <span className="flex min-w-0 items-center gap-0.5">
+            {fileIcon}
+            <span className="truncate text-(--browser-chrome-icon)">{displayName}</span>
+          </span>
         </span>
       ) : (
         <>
           <span className="shrink-0 text-(--browser-chrome-icon)">{title}</span>
-          {path && renderPath ? (
-            renderPath(displayName, path)
-          ) : (
-            <span className="truncate text-(--browser-chrome-icon)">{displayName}</span>
-          )}
+          <span className="flex min-w-0 items-center gap-0.5">
+            {fileIcon}
+            {path && renderPath ? (
+              renderPath(displayName, path)
+            ) : (
+              <span className="truncate text-(--browser-chrome-icon)">{displayName}</span>
+            )}
+          </span>
         </>
       )}
       {range ? (

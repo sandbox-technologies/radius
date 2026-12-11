@@ -200,10 +200,10 @@ export function parseBrowserRunKeyCombo(value: unknown, extraModifiers: unknown[
     throw new Error('keypress expects a non-empty key string.')
   }
   const segments = value.trim().split('+').map((segment) => segment.trim()).filter(Boolean)
-  // A single "+" key (no modifiers) should still be typable.
-  if (segments.length === 0) return { key: normalizeSingleBrowserRunKey('+'), modifiers: [] }
-  const keyToken = segments[segments.length - 1]
-  const modifierTokens = segments.slice(0, -1)
+  // A "+" key stays typable bare ("+") or after modifiers ("Control++").
+  const endsWithPlusKey = /\+\s*\+$/.test(value.trim()) || segments.length === 0
+  const keyToken = endsWithPlusKey ? '+' : segments[segments.length - 1]
+  const modifierTokens = endsWithPlusKey ? segments : segments.slice(0, -1)
   const modifiers = [...modifierTokens, ...extraModifiers]
     .map(normalizeBrowserRunKeyModifier)
     .filter((modifier): modifier is 'alt' | 'control' | 'meta' | 'shift' => Boolean(modifier))

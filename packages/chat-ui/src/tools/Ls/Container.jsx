@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { ToolDisclosureView } from '../../ToolDisclosureView';
-import { getLanguageIconData } from '../../agent-items/languageIcon';
+import { ChatPathIcon } from '../../components/ChatPathIcon';
 import { getDirectoryName } from '../helpers';
 import { ShimmerText } from '../ShimmerText';
 import { useToolHostContext } from '../ToolHostContext';
@@ -8,17 +8,17 @@ export const TreeNode = ({ node, basePath, depth }) => {
     const indent = ' '.repeat(depth * 2);
     const name = depth === 0 ? '.' : (node.absPath ?? '').replace(basePath, '').replace(/^\/?/, '') || '.';
     return (<div className="whitespace-pre">
-      <div>{indent}{name}/</div>
+      <div className="flex items-center gap-0.5">
+        {indent && <span>{indent}</span>}
+        <ChatPathIcon path={name} kind="open-folder" className="size-3.5"/>
+        {name}/
+      </div>
       {node.childrenFiles?.map((file) => {
             const filePath = `${node.absPath}/${file.name}`;
-            const iconData = getLanguageIconData(filePath);
-            const IconComponent = iconData.component;
             return (<div key={`${node.absPath}-${file.name}`} className="flex items-center">
             <span className="whitespace-pre">{indent}  </span>
-            <span className={`${iconData.colorClass} shrink-0`}>
-              {IconComponent ? (<IconComponent size="0.875em" className="inline-block"/>) : (iconData.fallback)}
-            </span>
-            <span className="ml-1">{file.name}</span>
+            <ChatPathIcon path={filePath} className="size-3.5"/>
+            <span className="ml-0.5">{file.name}</span>
           </div>);
         })}
       {node.childrenDirs?.map((dir) => (<TreeNode key={dir.absPath} node={dir} basePath={basePath} depth={depth + 1}/>))}
@@ -27,13 +27,9 @@ export const TreeNode = ({ node, basePath, depth }) => {
 export const GlobFileList = ({ files }) => {
     return (<div className="whitespace-pre">
       {files.map((filePath, index) => {
-            const iconData = getLanguageIconData(filePath);
-            const IconComponent = iconData.component;
             return (<div key={`${filePath}-${index}`} className="flex items-center">
-            <span className={`${iconData.colorClass} shrink-0`}>
-              {IconComponent ? (<IconComponent size="0.875em" className="inline-block"/>) : (iconData.fallback)}
-            </span>
-            <span className="ml-1">{filePath}</span>
+            <ChatPathIcon path={filePath} className="size-3.5"/>
+            <span className="ml-0.5">{filePath}</span>
           </div>);
         })}
     </div>);

@@ -421,7 +421,7 @@ function RadiusDiffPreview({ patch, metadata, themeType, }) {
         return null;
     return (<PatchDiff patch={patch} options={options} style={RADIUS_DIFF_STYLE} disableWorkerPool/>);
 }
-export function EditToolPresentation({ active, wasCancelled, hasError, fileName, newFile = false, diffContent: rawDiffContent = '', oldContent: rawOldContent = '', newContent: rawNewContent = '', streamingOutput: rawStreamingOutput = '', linesAdded, linesRemoved, replacements, shimmerStyle, actionSlot, fileNameSlot, debugFilePath, embeddedInDisclosure = false, }) {
+export function EditToolPresentation({ active, wasCancelled, hasError, fileName, newFile = false, diffContent: rawDiffContent = '', oldContent: rawOldContent = '', newContent: rawNewContent = '', streamingOutput: rawStreamingOutput = '', linesAdded, linesRemoved, replacements, shimmerStyle, leading, actionSlot, fileNameSlot, debugFilePath, embeddedInDisclosure = false, }) {
     const [contentVisible, setContentVisible] = React.useState(true);
     const streamingContainerRef = React.useRef(null);
     const isDarkMode = useIsDarkMode();
@@ -544,8 +544,11 @@ export function EditToolPresentation({ active, wasCancelled, hasError, fileName,
             <span className="shrink-0 text-current" style={active ? shimmerStyle : undefined}>
               {statusLabel}
             </span>
-            <span className="truncate text-[#339CFF] decoration-[#339CFF] underline-offset-2 hover:underline" style={active ? shimmerStyle : undefined}>
-              {displayName}
+            <span className="flex min-w-0 items-center gap-0.5">
+              {leading}
+              <span className="truncate text-[#339CFF] decoration-[#339CFF] underline-offset-2 hover:underline" style={active ? shimmerStyle : undefined}>
+                {displayName}
+              </span>
             </span>
             {changeCounts}
           </span>
@@ -555,9 +558,12 @@ export function EditToolPresentation({ active, wasCancelled, hasError, fileName,
     if (showDiff) {
         const diffCard = (<div className="min-w-0 max-w-full overflow-hidden rounded-lg border border-(--chat-surface-border) text-xs">
         <header className="flex min-h-7 min-w-0 items-center gap-1 bg-(--chat-surface-muted) px-2 py-1 text-[13px] leading-4">
-          {fileNameSlot ?? (<span className="min-w-0 truncate font-normal text-(--theme-fg-muted)">
-              {displayName}
-            </span>)}
+          <span className="flex min-w-0 items-center gap-0.5">
+            {leading}
+            {fileNameSlot ?? (<span className="min-w-0 truncate font-normal text-(--theme-fg-muted)">
+                {displayName}
+              </span>)}
+          </span>
           {changeCounts}
           {copyButton ? (<>
               <div className="flex-1"/>
@@ -584,8 +590,11 @@ export function EditToolPresentation({ active, wasCancelled, hasError, fileName,
             {contentVisible ? (active ? statusLabel : expandedStatusLabel) : statusLabel}
           </span>
           {!contentVisible ? (<>
-              <span className="min-w-0 truncate text-[#339CFF] decoration-[#339CFF] underline-offset-2 hover:underline">
-                {displayName}
+              <span className="flex min-w-0 items-center gap-0.5">
+                {leading}
+                <span className="min-w-0 truncate text-[#339CFF] decoration-[#339CFF] underline-offset-2 hover:underline">
+                  {displayName}
+                </span>
               </span>
               {changeCounts}
             </>) : null}
@@ -609,8 +618,11 @@ export function EditToolPresentation({ active, wasCancelled, hasError, fileName,
           {showStatusLabel ? (<span className="shrink-0 text-(--browser-chrome-icon)" style={active ? shimmerStyle : undefined}>
               {statusLabel}
             </span>) : null}
-          <span className="truncate font-normal text-[#339CFF] decoration-[#339CFF] underline-offset-2 hover:underline" style={active ? shimmerStyle : undefined}>
-            {displayName}
+          <span className="flex min-w-0 items-center gap-0.5">
+            {leading}
+            <span className="truncate font-normal text-[#339CFF] decoration-[#339CFF] underline-offset-2 hover:underline" style={active ? shimmerStyle : undefined}>
+              {displayName}
+            </span>
           </span>
         </span>
 

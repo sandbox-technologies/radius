@@ -10,7 +10,7 @@ import type {
   WebContentsHandle,
   WebContentsObservedState,
 } from '../../src/renderer/features/tabs/runtime/tab-manager.ts'
-import { fileIconDataUri } from '../../src/shared/icons/file-icon.ts'
+import { fileIconDataUri } from '@inspector/brand-icons/file-icons'
 import { getChatPageDoneFaviconDataUri } from '../../src/renderer/features/tabs/lib/chat-page-favicon.ts'
 import {
   clearFaviconCacheForTest,

@@ -204,6 +204,7 @@ type AuthFormProps = {
   error?: string | null
   initialMode?: AuthMode
   onAuthenticated?: (session: BrowserShellWorkOSAuthSession) => void
+  onClearError?: () => void
   /** Verification started elsewhere (e.g. Settings OAuth) that this form should finish. */
   pendingEmailVerification?: BrowserShellWorkOSAuthPendingEmailVerification | null
   requireTerms?: boolean
@@ -249,6 +250,7 @@ export function AuthForm({
   error: externalError = null,
   initialMode = 'signup',
   onAuthenticated,
+  onClearError,
   pendingEmailVerification: externalEmailVerification = null,
   requireTerms = false,
   showSocialAuth = true,
@@ -409,6 +411,7 @@ export function AuthForm({
       provider: 'GoogleOAuth',
       hasLoginHint: Boolean(email.trim()),
     })
+    onClearError?.()
     setPending('google')
     setError(null)
     try {
@@ -456,7 +459,7 @@ export function AuthForm({
       })
       setPending(null)
     }
-  }, [email, mode])
+  }, [email, mode, onClearError])
 
   const startGitHubAuth = React.useCallback(async () => {
     const debugRequestId = `oauth-github-${crypto.randomUUID()}`
@@ -466,6 +469,7 @@ export function AuthForm({
       provider: 'GitHubOAuth',
       hasLoginHint: Boolean(email.trim()),
     })
+    onClearError?.()
     setPending('github')
     setError(null)
     try {
@@ -513,7 +517,7 @@ export function AuthForm({
       })
       setPending(null)
     }
-  }, [email, mode])
+  }, [email, mode, onClearError])
 
   return (
     <form
@@ -522,6 +526,7 @@ export function AuthForm({
       data-auth-step={emailVerification ? 'verify-email' : 'credentials'}
       onSubmit={(event) => {
         event.preventDefault()
+        onClearError?.()
         if (emailVerification) {
           void startEmailVerification()
         } else {
@@ -804,6 +809,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
             busy={checking}
             error={error}
             onAuthenticated={rendererAuthSessionStore.acceptSession}
+            onClearError={rendererAuthSessionStore.clearError}
             pendingEmailVerification={session.pendingEmailVerification ?? null}
           />
         </div>

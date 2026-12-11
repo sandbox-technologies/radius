@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, type MessageBoxOptions, type MessageBoxReturnValue } from 'electron'
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import {
   existsSync,
   lstatSync,
@@ -84,17 +84,41 @@ function configuredLoginShell(): string {
   return process.env.SHELL?.trim() || '/bin/zsh'
 }
 
-function loginShellOutput(command: string, shellPath = configuredLoginShell()): string {
-  return execFileSync(shellPath, ['-lic', command], {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'ignore'],
-    timeout: RADIUS_COMMAND_PROBE_TIMEOUT_MS,
+type CommandOutputError = Error & { stderr?: string; stdout?: string }
+
+// Probes run in child processes without blocking the main-process event loop:
+// a login shell or a launcher can take seconds, and every probe has a timeout.
+function commandOutput(
+  file: string,
+  args: string[],
+  options: { env?: NodeJS.ProcessEnv; captureStderr: boolean },
+): Promise<string> {
+  return new Promise((resolvePromise, reject) => {
+    const child = execFile(file, args, {
+      encoding: 'utf8',
+      env: options.env,
+      timeout: RADIUS_COMMAND_PROBE_TIMEOUT_MS,
+    }, (error, stdout, stderr) => {
+      if (!error) {
+        resolvePromise(stdout)
+        return
+      }
+      const failure = error as CommandOutputError
+      failure.stdout = stdout
+      if (options.captureStderr) failure.stderr = stderr
+      reject(failure)
+    })
+    child.stdin?.end()
   })
 }
 
-function commandFromLoginShell(): string | undefined {
+function loginShellOutput(command: string, shellPath = configuredLoginShell()): Promise<string> {
+  return commandOutput(shellPath, ['-lic', command], { captureStderr: false })
+}
+
+async function commandFromLoginShell(): Promise<string | undefined> {
   try {
-    const output = loginShellOutput('command -v radius')
+    const output = await loginShellOutput('command -v radius')
     return output
       .split(/\r?\n/u)
       .map((line) => line.trim())
@@ -105,9 +129,9 @@ function commandFromLoginShell(): string | undefined {
   }
 }
 
-function loginShellPathValue(): string | undefined {
+async function loginShellPathValue(): Promise<string | undefined> {
   try {
-    return loginShellOutput('/usr/bin/printenv PATH').trim() || undefined
+    return (await loginShellOutput('/usr/bin/printenv PATH')).trim() || undefined
   } catch {
     return undefined
   }
@@ -135,46 +159,44 @@ function commandFailureDetail(error: unknown): string {
   return stderr || stdout || error.message
 }
 
-function probeRadiusCommand(commandPath: string): RadiusCommandProbe {
+async function probeRadiusCommand(commandPath: string): Promise<RadiusCommandProbe> {
   let expectedVersion: string
   try {
     expectedVersion = expectedBundledRadiusCliVersion()
   } catch (error) {
     return { kind: 'failed', message: commandFailureDetail(error) }
   }
-  return probeRadiusCommandVersion(expectedVersion, () => {
-    try {
-      return execFileSync(commandPath, ['--version'], {
-        encoding: 'utf8',
-        env: { ...process.env, RADIUS_CLI_DISTRIBUTION: 'app' },
-        stdio: ['ignore', 'pipe', 'pipe'],
-        timeout: RADIUS_COMMAND_PROBE_TIMEOUT_MS,
-      })
-    } catch (error) {
-      throw new Error(commandFailureDetail(error))
-    }
-  })
+  let output: string
+  try {
+    output = await commandOutput(commandPath, ['--version'], {
+      env: { ...process.env, RADIUS_CLI_DISTRIBUTION: 'app' },
+      captureStderr: true,
+    })
+  } catch (error) {
+    return { kind: 'failed', message: commandFailureDetail(error) }
+  }
+  return probeRadiusCommandVersion(expectedVersion, () => output)
 }
 
-function preflightBundledRadiusCliLauncher(): RadiusCommandProbe {
+async function preflightBundledRadiusCliLauncher(): Promise<RadiusCommandProbe> {
   const temporaryRoot = mkdtempSync(join(tmpdir(), 'radius-cli-preflight-'))
   const temporaryLauncher = join(temporaryRoot, 'radius')
   try {
     symlinkSync(resolveBundledRadiusCliLauncherPath(), temporaryLauncher)
-    return probeRadiusCommand(temporaryLauncher)
+    return await probeRadiusCommand(temporaryLauncher)
   } finally {
     rmSync(temporaryRoot, { recursive: true, force: true })
   }
 }
 
-export function inspectRadiusCommandInstall(): RadiusCommandInstallStatus {
+export async function inspectRadiusCommandInstall(): Promise<RadiusCommandInstallStatus> {
   if (process.platform !== 'darwin') return { kind: 'unsupported' }
   const target = resolve(resolveBundledRadiusCliLauncherPath())
   const entry = inspectInstallEntry(RADIUS_COMMAND_INSTALL_PATH)
   const probe = entry.kind === 'symlink' && entry.target === target
-    ? probeRadiusCommand(RADIUS_COMMAND_INSTALL_PATH)
+    ? await probeRadiusCommand(RADIUS_COMMAND_INSTALL_PATH)
     : undefined
-  const resolvedCommand = commandFromLoginShell()
+  const resolvedCommand = await commandFromLoginShell()
   return classifyRadiusCommandInstall({
     entry,
     entryTargetIsRadiusOwned: entry.kind === 'symlink' && commandTargetIsRadiusOwned(entry.target),
@@ -214,8 +236,8 @@ function restoreShellProfile(snapshot: ShellProfileSnapshot): void {
   }
 }
 
-function configureRadiusCommandPath(forceManagedBlock: boolean): ShellProfileSnapshot | undefined {
-  const currentPath = loginShellPathValue()
+async function configureRadiusCommandPath(forceManagedBlock: boolean): Promise<ShellProfileSnapshot | undefined> {
+  const currentPath = await loginShellPathValue()
   if (!forceManagedBlock && currentPath && pathContainsDirectory(currentPath, RADIUS_COMMAND_BIN_DIRECTORY)) {
     return undefined
   }
@@ -276,12 +298,12 @@ async function repairRadiusCommand(status: InstallableRadiusCommandStatus): Prom
   const target = resolve(status.target)
   if (!commandTargetIsRadiusOwned(target)) throw new Error('Refusing to install an invalid Radius command target.')
 
-  const preflight = preflightBundledRadiusCliLauncher()
+  const preflight = await preflightBundledRadiusCliLauncher()
   if (preflight.kind === 'failed') {
     throw new Error(`The command bundled with Radius could not run through a launcher: ${preflight.message}`)
   }
 
-  const activeCommandBeforeInstall = commandFromLoginShell()
+  const activeCommandBeforeInstall = await commandFromLoginShell()
   const forceManagedBlock = status.kind === 'not-on-path'
     || status.kind === 'shadowed'
     || Boolean(activeCommandBeforeInstall && resolve(activeCommandBeforeInstall) !== resolve(status.installPath))
@@ -289,8 +311,8 @@ async function repairRadiusCommand(status: InstallableRadiusCommandStatus): Prom
   let profileSnapshot: ShellProfileSnapshot | undefined
   try {
     previousEntry = prepareRadiusCommandLink(status, target)
-    profileSnapshot = configureRadiusCommandPath(forceManagedBlock)
-    const installedStatus = inspectRadiusCommandInstall()
+    profileSnapshot = await configureRadiusCommandPath(forceManagedBlock)
+    const installedStatus = await inspectRadiusCommandInstall()
     if (installedStatus.kind === 'installed') return installedStatus.version
     throw new Error(describeRadiusCommandInstallStatus(installedStatus))
   } catch (error) {
@@ -327,7 +349,7 @@ export function describeRadiusCommandInstallStatus(status: RadiusCommandInstallS
 
 async function runRadiusCommandEnsure(): Promise<RadiusCommandOperationResult> {
   try {
-    const initialStatus = inspectRadiusCommandInstall()
+    const initialStatus = await inspectRadiusCommandInstall()
     if (initialStatus.kind === 'installed') {
       return { ok: true, version: initialStatus.version }
     }
@@ -397,7 +419,7 @@ async function repairFromMenu(): Promise<void> {
 
 export async function showRadiusTerminalCommandRepair(): Promise<void> {
   try {
-    const status = inspectRadiusCommandInstall()
+    const status = await inspectRadiusCommandInstall()
     if (status.kind === 'unsupported') {
       await showMessageBox({
         type: 'info',

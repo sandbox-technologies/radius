@@ -1,5 +1,5 @@
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
-import { getSetiIconData } from '../agent-items/setiFileIcon';
+import { getChatPathIconSources } from '../components/chatPathIconSources';
 import { composerFileLinkFromHref } from './pastedLinks';
 function composerFileLinkRanges(doc) {
     const ranges = [];
@@ -26,17 +26,19 @@ function composerFileLinkRanges(doc) {
     });
     return ranges;
 }
-function createFileIcon(filePath) {
-    const { glyph } = getSetiIconData(filePath);
-    const icon = document.createElement('span');
-    const glyphElement = document.createElement('span');
-    icon.className = 'chat-composer-file-link-icon';
+function createFileIcon({ filePath, line }) {
+    const { src, darkImage, kind } = getChatPathIconSources(filePath, line ? 'file' : undefined);
+    const icon = document.createElement('img');
+    icon.className = 'chat-composer-file-link-icon chat-path-icon';
+    icon.src = src;
+    icon.alt = '';
+    icon.draggable = false;
     icon.dataset.chatFileLinkIcon = '';
+    icon.dataset.chatPathIcon = kind;
     icon.setAttribute('aria-hidden', 'true');
     icon.setAttribute('contenteditable', 'false');
-    glyphElement.className = 'chat-composer-file-link-glyph';
-    glyphElement.textContent = glyph;
-    icon.append(glyphElement);
+    if (darkImage)
+        icon.style.setProperty('--chat-path-icon-dark', darkImage);
     return icon;
 }
 function createLineSuffix(line) {
@@ -51,7 +53,7 @@ function createLineSuffix(line) {
 export function createComposerLinkDecorations(state) {
     const decorations = [];
     for (const range of composerFileLinkRanges(state.doc)) {
-        decorations.push(Decoration.widget(range.from, () => createFileIcon(range.filePath), {
+        decorations.push(Decoration.widget(range.from, () => createFileIcon(range), {
             key: `chat-file-icon:${range.from}:${range.href}`,
             marks: [range.mark],
             side: 1,

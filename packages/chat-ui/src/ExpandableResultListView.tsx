@@ -60,8 +60,10 @@ export function ExpandableResultListView({
           {items.map((item) => (
             <div key={item.key} className="flex items-center justify-between text-xs leading-5 text-neutral-600 dark:text-neutral-400">
               <div className="flex min-w-0 flex-1 items-center gap-2">
-                {item.leading ? <span className="shrink-0">{item.leading}</span> : null}
-                <span className="truncate">{item.primary}</span>
+                <span className="flex min-w-0 items-center gap-0.5">
+                  {item.leading ? <span className="shrink-0">{item.leading}</span> : null}
+                  <span className="truncate">{item.primary}</span>
+                </span>
                 {item.secondary ? <span className="truncate text-neutral-500 dark:text-neutral-500">{item.secondary}</span> : null}
               </div>
               {item.trailing ? <span className="ml-2 shrink-0">{item.trailing}</span> : null}

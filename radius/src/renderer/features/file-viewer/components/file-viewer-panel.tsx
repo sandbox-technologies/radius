@@ -6,12 +6,15 @@ import { EditProvider, File as PierreFile, VirtualizerContext, WorkerPoolContext
 import { useFileViewerEditing } from '../use-file-viewer-editing'
 import { InternalPageLoading } from '@renderer/internal-pages/shared/internal-page-loading'
 import { FileViewerEditBar } from './file-viewer-edit-bar'
+import { FileViewerMarkdown } from './file-viewer-markdown'
+import './file-viewer-markdown.css'
 import DiffsWorkerUrl from '../../project-git/project-git-diffs-worker.ts?worker&url'
 import {
   ChevronDown,
   ChevronRight,
   Code2,
   Copy,
+  Eye,
   FileText,
   FolderOpen,
   MoreHorizontal,
@@ -43,6 +46,8 @@ import { DIFF_STYLE, DIFF_THEME } from '@renderer/features/project-git/diff/lib/
 import type { FileEntry } from '@renderer/features/project-git/diff/lib/project-git-diff-panel-types'
 import { commitFileViewerNavigation, createFileViewerHistory } from '../lib/file-viewer-navigation'
 import { connectFileViewerFocus, focusFileViewerEditor } from '../lib/file-viewer-focus'
+
+const FileViewerMarkdownEditor = React.lazy(() => import('./file-viewer-markdown-editor'))
 
 type FileViewerWindow = Window & {
   chrome?: {
@@ -220,12 +225,8 @@ function getWorkspaceRootPath(filePath: string, workspacePath?: string | null): 
   return getParentPath(filePath)
 }
 
-function shouldOpenFileTreeForPayload(payload: FileViewerPageUrlPayload): boolean {
-  return Boolean(payload.workspacePath?.trim())
-}
-
 function fileTreeScrollRequestKeyForPayload(payload: FileViewerPageUrlPayload): string | null {
-  return shouldOpenFileTreeForPayload(payload) ? normalizeAbsolutePath(payload.filePath) : null
+  return payload.workspacePath?.trim() ? normalizeAbsolutePath(payload.filePath) : null
 }
 
 function clampNumber(value: number, min: number, max: number): number {
@@ -578,7 +579,7 @@ function useDismissableFileViewerPopover<T extends HTMLElement>({
   }, [onClose, open, rootRef])
 }
 
-type FileViewerCodeHandle = { focus: () => void }
+type FileViewerEditorHandle = { focus: () => void }
 
 const FileViewerCode = React.memo(function FileViewerCode({
   cacheKey,
@@ -602,7 +603,7 @@ const FileViewerCode = React.memo(function FileViewerCode({
   onRendered?: () => void
   editing: boolean
   onEditChange: FileEditChangeHandler<undefined, undefined>
-  focusRef: React.Ref<FileViewerCodeHandle>
+  focusRef: React.Ref<FileViewerEditorHandle>
   isDarkMode: boolean
 }) {
   const editorRef = React.useRef<Editor<'file'> | null>(null)
@@ -717,6 +718,10 @@ const FileViewerMedia = React.memo(function FileViewerMedia({
 export function FileViewerPanel({ payload }: FileViewerPanelProps) {
   const isDarkMode = useIsDarkMode()
   const [activePayload, setActivePayload] = React.useState(payload)
+  const [markdownViewOverride, setMarkdownViewOverride] = React.useState<{
+    payload: FileViewerPageUrlPayload
+    preview: boolean
+  } | null>(null)
   const filePath = activePayload.filePath
   const targetLine = activePayload.line ?? null
   const workspaceRootPath = React.useMemo(
@@ -733,7 +738,8 @@ export function FileViewerPanel({ payload }: FileViewerPanelProps) {
   const fileListRequestIdRef = React.useRef(0)
   const contentGridRef = React.useRef<HTMLDivElement | null>(null)
   const scrollerRef = React.useRef<HTMLDivElement | null>(null)
-  const codeRef = React.useRef<FileViewerCodeHandle | null>(null)
+  const codeRef = React.useRef<FileViewerEditorHandle | null>(null)
+  const markdownEditorRef = React.useRef<FileViewerEditorHandle | null>(null)
   const navigationHistoryRef = React.useRef<ReturnType<typeof createFileViewerHistory> | null>(null)
   const [codeVirtualizer] = React.useState(() => new Virtualizer())
   const scrollerCallbackRef = React.useCallback((node: HTMLDivElement | null) => {
@@ -742,7 +748,7 @@ export function FileViewerPanel({ payload }: FileViewerPanelProps) {
     else codeVirtualizer.cleanUp()
   }, [codeVirtualizer])
   const [contentGridWidthPx, setContentGridWidthPx] = React.useState(0)
-  const [fileTreeOpen, setFileTreeOpen] = React.useState(() => shouldOpenFileTreeForPayload(payload))
+  const [fileTreeOpen, setFileTreeOpen] = React.useState(false)
   const [selectedFileTreeScrollRequestKey, setSelectedFileTreeScrollRequestKey] = React.useState(() => fileTreeScrollRequestKeyForPayload(payload))
   const [fileTreeWidthPx, setFileTreeWidthPx] = React.useState(DEFAULT_FILE_VIEWER_FILE_TREE_WIDTH_PX)
   const [isFileTreeResizeHandleHovered, setIsFileTreeResizeHandleHovered] = React.useState(false)
@@ -905,8 +911,24 @@ export function FileViewerPanel({ payload }: FileViewerPanelProps) {
   const fileCacheKey = textResponse
     ? `file-viewer:${textResponse.path}:${textResponse.mtimeMs ?? 'unknown'}:${textResponse.readBytes}`
     : null
-  const restoreEditorFocus = React.useCallback(() => codeRef.current?.focus(), [])
-  const editing = useFileViewerEditing({ file: textResponse, onSaved: setResponse, onDiscard: loadFile, onDiscardCancelled: restoreEditorFocus })
+  const restoreEditorFocus = React.useCallback(() => {
+    const editor = markdownEditorRef.current ?? codeRef.current
+    editor?.focus()
+  }, [])
+  const canPreviewMarkdown = Boolean(textResponse && /\.(?:md|mdx|markdown|mdown|mkd)$/i.test(filePath))
+  const showMarkdownPreview = canPreviewMarkdown && (
+    markdownViewOverride?.payload === activePayload ? markdownViewOverride.preview : targetLine === null
+  )
+  const editing = useFileViewerEditing({
+    file: textResponse,
+    autoSave: showMarkdownPreview,
+    onSaved: setResponse,
+    onDiscard: loadFile,
+    onDiscardCancelled: restoreEditorFocus,
+  })
+  const showMarkdownEditor = showMarkdownPreview && editing.editing
+  const hasMarkdownDraft = showMarkdownEditor && (editing.dirty || editing.saving)
+  const waitingForMarkdownSave = hasMarkdownDraft && !editing.saveError
   const allowFileNavigation = editing.allowNavigation
   const copyDraft = editing.copyDraft
 
@@ -929,7 +951,8 @@ export function FileViewerPanel({ payload }: FileViewerPanelProps) {
       if (!nextPayload) return
       const history = navigationHistoryRef.current
       if (!history) return
-      const navigation = history.traverse(() => nextPayload.filePath === filePath || allowFileNavigation())
+      const sameFile = nextPayload.filePath === filePath
+      const navigation = history.traverse(() => (sameFile && !hasMarkdownDraft) || allowFileNavigation())
       if (navigation.error) {
         console.warn('[file-viewer] failed to reconcile browser history', {
           error: navigation.error,
@@ -938,13 +961,12 @@ export function FileViewerPanel({ payload }: FileViewerPanelProps) {
       }
       if (!navigation.accepted) return
       setActivePayload(nextPayload)
-      const shouldOpenFileTree = shouldOpenFileTreeForPayload(nextPayload)
+      if (sameFile && hasMarkdownDraft) void loadFile()
       setSelectedFileTreeScrollRequestKey(fileTreeScrollRequestKeyForPayload(nextPayload))
-      if (shouldOpenFileTree) setFileTreeOpen(true)
     }
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
-  }, [allowFileNavigation, filePath])
+  }, [allowFileNavigation, filePath, hasMarkdownDraft, loadFile])
 
   // Virtualized target lines may not exist in the DOM, so the scroll offset
   // is computed from the fixed line height instead of an element lookup.
@@ -1081,6 +1103,25 @@ export function FileViewerPanel({ payload }: FileViewerPanelProps) {
             />
           </div>
           <div data-file-viewer-toolbar-actions="" className="flex shrink-0 items-center gap-1">
+            {canPreviewMarkdown ? (
+              <FileViewerToolbarIconButton
+                active={showMarkdownPreview}
+                disabled={editing.dirty || editing.saving}
+                label="Markdown preview"
+                pressed={showMarkdownPreview}
+                title={editing.dirty || editing.saving
+                  ? waitingForMarkdownSave
+                    ? 'Waiting for automatic save'
+                    : 'Save or discard changes to switch views'
+                  : showMarkdownPreview ? 'Show Markdown source' : 'Show Markdown preview'}
+                onClick={() => {
+                  scrolledPayloadKeyRef.current = null
+                  setMarkdownViewOverride({ payload: activePayload, preview: !showMarkdownPreview })
+                }}
+              >
+                {showMarkdownPreview ? <Code2 className="size-4" /> : <Eye className="size-4" />}
+              </FileViewerToolbarIconButton>
+            ) : null}
             <div ref={moreMenuRootRef} className="relative shrink-0">
               <button
                 type="button"
@@ -1125,15 +1166,17 @@ export function FileViewerPanel({ payload }: FileViewerPanelProps) {
                       >
                         Copy file contents
                       </FileViewerMenuItem>
-                      <FileViewerMenuItem
-                        icon={<WrapText className="size-4" strokeWidth={1.8} />}
-                        onSelect={() => {
-                          setWordWrapEnabled((current) => !current)
-                          setMoreMenuOpen(false)
-                        }}
-                      >
-                        {wordWrapEnabled ? 'Disable word wrap' : 'Enable word wrap'}
-                      </FileViewerMenuItem>
+                      {!showMarkdownPreview ? (
+                        <FileViewerMenuItem
+                          icon={<WrapText className="size-4" strokeWidth={1.8} />}
+                          onSelect={() => {
+                            setWordWrapEnabled((current) => !current)
+                            setMoreMenuOpen(false)
+                          }}
+                        >
+                          {wordWrapEnabled ? 'Disable word wrap' : 'Enable word wrap'}
+                        </FileViewerMenuItem>
+                      ) : null}
                     </>
                   ) : null}
                 </div>
@@ -1241,6 +1284,18 @@ export function FileViewerPanel({ payload }: FileViewerPanelProps) {
                 key={`${mediaResponse.path}:${mediaResponse.mtimeMs ?? 'unknown'}:${mediaResponse.sizeBytes}`}
                 response={mediaResponse}
               />
+            ) : textResponse && showMarkdownPreview ? (
+              <div className={FILE_VIEWER_SCROLLER_CLASS_NAME} style={FILE_VIEWER_SCROLLER_STYLE}>
+                {showMarkdownEditor ? (
+                  <React.Suspense fallback={<FileViewerMarkdown content={textResponse.content} truncated={textResponse.truncated} />}>
+                    <FileViewerMarkdownEditor
+                      content={textResponse.content}
+                      focusRef={markdownEditorRef}
+                      onChange={editing.updateDraft}
+                    />
+                  </React.Suspense>
+                ) : <FileViewerMarkdown content={textResponse.content} truncated={textResponse.truncated} />}
+              </div>
             ) : textResponse && fileCacheKey ? (
               <div ref={scrollerCallbackRef} inert={editing.saving} className={FILE_VIEWER_SCROLLER_CLASS_NAME} style={FILE_VIEWER_SCROLLER_STYLE}>
                 <WorkerPoolContextProvider
@@ -1325,7 +1380,7 @@ export function FileViewerPanel({ payload }: FileViewerPanelProps) {
       </main>
       {textResponse ? (
         <FileViewerEditBar
-          canEdit={editing.canEdit}
+          canEdit={editing.canEdit && (!showMarkdownEditor || Boolean(editing.saveError))}
           dirty={editing.dirty}
           saving={editing.saving}
           saveError={editing.saveError}

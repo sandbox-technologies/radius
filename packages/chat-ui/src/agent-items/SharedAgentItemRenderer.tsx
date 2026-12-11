@@ -41,7 +41,7 @@ import {
   toolContentToString,
 } from '../helpers/toolViewUtils'
 import { normalizeLanguage } from '../helpers/diffUtils'
-import { getSetiIconData } from './setiFileIcon'
+import { ChatPathIcon } from '../components/ChatPathIcon'
 import { useToolHostContext } from '../tools/ToolHostContext'
 import { AsyncQuestionChip } from '../tools/AsyncQuestionChip'
 
@@ -362,8 +362,6 @@ function SharedToolItemView({
         <div className="space-y-1.5">
           {fileResults.map((fileSuccess, index) => {
             const view = deriveFileResultViewModel(fileSuccess, index)
-            const iconData = getSetiIconData(view.filePath)
-            const IconComponent = iconData.component
             const renderKey = fileResultRenderKey(fileSuccess, view)
 
             return (
@@ -377,9 +375,7 @@ function SharedToolItemView({
                 oldContent={view.beforeContent}
                 newContent={view.afterContent}
                 hasError={hasError}
-                leading={
-                  <IconComponent className={`size-4 ${iconData.colorClass}`} fontSize="1.85em" />
-                }
+                leading={<ChatPathIcon path={view.filePath} />}
                 newFile={view.isNewFile}
                 linesAdded={view.linesAdded}
                 linesRemoved={view.linesRemoved}
@@ -409,11 +405,7 @@ function SharedToolItemView({
       streamingOutput ||
       undefined
 
-    const iconData = getSetiIconData(filePath)
-    const IconComponent = iconData.component
-    const leading = (
-      <IconComponent className={`size-4 ${iconData.colorClass}`} fontSize="1.85em" />
-    )
+    const leading = <ChatPathIcon path={filePath} />
     const linesAdded = typeof success.linesAdded === 'number' ? success.linesAdded : undefined
     const linesRemoved = typeof success.linesRemoved === 'number' ? success.linesRemoved : undefined
     const replacements = typeof success.replacements === 'number' ? success.replacements : undefined

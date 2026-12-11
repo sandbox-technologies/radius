@@ -3,7 +3,7 @@ import * as React from 'react'
 import { EditToolPresentation } from '../Edit/Presentation'
 import { WriteToolPresentation } from './Presentation'
 import { detectLanguageFromPath } from '../../agent-items/languageIcon'
-import { getSetiIconData } from '../../agent-items/setiFileIcon'
+import { ChatPathIcon } from '../../components/ChatPathIcon'
 import { normalizeLanguage } from '../../helpers/diffUtils'
 import {
   bytesWrittenFromToolContent,
@@ -48,12 +48,8 @@ export const WriteTool: React.FC<{
     fileContentFromToolContent(successView?.content)
 
   const fileName = React.useMemo(() => getFileName(path), [path])
-  const iconData = React.useMemo(() => getSetiIconData(path), [path])
-  const IconComponent = iconData.component
   const language = React.useMemo(() => normalizeLanguage(detectLanguageFromPath(path)), [path])
-  const leading = IconComponent ? (
-    <IconComponent className={`size-4 ${iconData.colorClass}`} fontSize="1.85em" />
-  ) : undefined
+  const leading = <ChatPathIcon path={path} />
 
   if (!active && !wasCancelled && !error && (diffContent || afterContent)) {
     return (

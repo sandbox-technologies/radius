@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { BrowserTabLayoutNode, BrowserWindowCommand, BrowserWindowModel } from '@inspector/browser-runtime'
 import type { SplitWithTabMenuShowRequest, SplitWithTabMenuShowResponse } from '@shared/split-with-tab/contracts'
 import { buildSplitWithTabMenuCommands, buildSplitWithTabMenuEntries } from '@shared/split-with-tab/menu'
+import { MAX_SPLIT_URL_LENGTH } from '@shared/internal-pages/urls'
 import { nativeProductGroups } from './tab-creation-policy'
 import { captureWindowSplitPlaceholder } from './window-split-placeholder'
 
@@ -148,14 +149,14 @@ export class WindowSplitService {
     }
     if (command === 'move') return this.port.execute({ type: 'split-command', command: { ...fence, type: 'move', direction: direction as 'left' | 'right' } })
     if (command === 'open-url') {
-      if (typeof value.url !== 'string' || !value.url || value.url.length > 16384) throw Error('Invalid split URL')
+      if (typeof value.url !== 'string' || !value.url || value.url.length > MAX_SPLIT_URL_LENGTH) throw Error('Invalid split URL')
       if (!this.port.openUrl) throw Error('The window split creation policy is unavailable')
       return this.port.openUrl({ model, tabId, direction, url: value.url, tabExtras: value.tabExtras,
         ...size, ...(value.activeTab === undefined ? {} : { activeTab: value.activeTab as 'anchor' | 'created' }),
         authorized: () => !this.disposed && authorized() })
     }
     if (command === 'open') {
-      if (value.url !== undefined && (typeof value.url !== 'string' || !value.url || value.url.length > 16384)) throw Error('Invalid split URL')
+      if (value.url !== undefined && (typeof value.url !== 'string' || !value.url || value.url.length > MAX_SPLIT_URL_LENGTH)) throw Error('Invalid split URL')
       // The main creation policy seeds workspace metadata; clients cannot pass
       // preloads, partitions, replacement layouts or arbitrary tab metadata.
       return this.port.execute({ type: 'open', ...(value.url === undefined ? {} : { url: value.url as string }),

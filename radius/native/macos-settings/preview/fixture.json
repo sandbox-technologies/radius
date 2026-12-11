@@ -987,15 +987,42 @@
           }
         },
         {
-          "id": "nightly-builds",
-          "label": "Nightly builds",
-          "description": "Install new builds before Stable.",
-          "kind": "checkbox",
-          "checkboxValue": false,
-          "actionPayload": {
-            "type": "set-update-channel",
-            "channel": "nightly"
-          }
+          "id": "update-channel",
+          "label": "Update channel",
+          "description": "Recommended releases.",
+          "segmentControlWidth": 300,
+          "segmentOptions": [
+            {
+              "id": "stable",
+              "label": "Stable",
+              "description": "Recommended releases.",
+              "selected": true,
+              "actionPayload": {
+                "type": "set-update-channel",
+                "channel": "stable"
+              }
+            },
+            {
+              "id": "nightly",
+              "label": "Nightly",
+              "description": "Install new builds before Stable.",
+              "selected": false,
+              "actionPayload": {
+                "type": "set-update-channel",
+                "channel": "nightly"
+              }
+            },
+            {
+              "id": "wrecking-ball",
+              "label": "Wrecking Ball",
+              "description": "Experimental builds from the wrecking-ball branch. Expect breakage.",
+              "selected": false,
+              "actionPayload": {
+                "type": "set-update-channel",
+                "channel": "wrecking-ball"
+              }
+            }
+          ]
         },
         {
           "id": "update-automatically",

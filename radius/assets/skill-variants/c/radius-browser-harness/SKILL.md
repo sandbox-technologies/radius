@@ -98,6 +98,8 @@ The messages you send before tool calls should describe what is immediately abou
 - If an error says a method is not part of the browser_run/Playwright/locator subset, classify it as an unsupported API, do not retry that same call, and switch immediately to a documented method in this skill or `tab.capabilities`.
 
 ### Tabs And Targets
+- When the user is working in a tab, such as editing a Google Doc, prefer a separate background tab for navigation, clicks, or typing. Select it before using browser_navigate or running an action in browser_run, even when side chat already names the user’s tab. An idle tab, such as a dashboard, can be reused when it fits the task.
+- For read-only work on the attached page, use the supplied page context or browser_observe without explicitly claiming the tab. If the task requires acting on the user’s current selection or unsaved state, ask before taking control of that exact tab.
 - Create new Radius tabs with the `radius` CLI, not `browser.tabs.open(...)` and not `browser_navigate` from a chat-page target.
 - Radius supplies `RADIUS_TAB_ID` to the agent shell. In side chat it identifies the attached/focused page; in full-screen chat it identifies the chat tab whose group should contain newly created tabs.
 - Before opening a tab, run `radius tab get "$RADIUS_TAB_ID" --json` and inspect `groupId`.
@@ -105,7 +107,7 @@ The messages you send before tool calls should describe what is immediately abou
 - Open the new tab with `radius tab open "$url" --group "$group_id" --background`. Existing normal and pinned groups are reused as-is; the new tab must not take focus.
 - If later browser interaction is needed, call `browser_claim_tab` with the returned `tab_...` id. Claiming the tab selects it for browser tools without focusing it.
 - Browser-use agents cannot foreground tabs. Never call `radius tab focus`, `radius window focus`, or any equivalent foreground/presentation command.
-- If authentication or another user interaction is required, leave the tab backgrounded, release it, and report the tab title and id so the user can choose when to open it.
+- If sign-in or another step requires user interaction in a background tab you opened, leave the tab backgrounded, release it, give the user the tab title, and ask them to open it and complete the required step there.
 - Do not call `radius tab split`, `radius tab separate`, or any tab-moving command unless the user explicitly requests that layout change.
 - Do not rename, regroup, or move an existing group when it is already available. Navigating, claiming, or acting on an existing user tab must preserve its current tab and group layout.
 - Use browser.tabs.claim({ targetId }) (or { tabId } / { url } when there is no targetId) only for existing user tabs or popups you did not just open.
@@ -150,6 +152,7 @@ The messages you send before tool calls should describe what is immediately abou
 
 ### CAPTCHA And Authentication
 - Use existing browser authentication when available: logged-in sessions, browser-owned cookies, autofilled credentials, password-manager suggestions that appear after focusing username/password fields, and already-open Duo/2FA/device prompts that can be confirmed without knowing or exposing a secret.
+- If a passkey or OAuth flow cannot continue with an existing session, check for “Try another way” and choose “Use password instead” or the equivalent when the site offers it. Try browser-owned password autofill if available. If a password is still needed, leave the password form open and ask the user to complete it there. Use a phone or QR-code handoff only when the site requires it or the user asks for it.
 - Do not ask the user to take over just because a site shows a login form. You may proceed through login when the browser provides the needed credentials or confirmation UI. Never read, reveal, copy, return, or store passwords, tokens, OTPs, recovery codes, or hidden values.
 - Ask the user only for genuine blockers: a newly requested 2FA/OTP code, a Duo/device approval that requires action on another device, a missing autofill credential, a passkey/biometric prompt requiring user presence, or any other manual verification that cannot be completed from the current browser UI.
 - If a page shows a CAPTCHA, reCAPTCHA, hCaptcha, Turnstile, "I'm not a robot", "verify you are human", Cloudflare challenge, image CAPTCHA, slider/puzzle, press-and-hold button, or similar challenge, attempt it before reporting a blocker. Tool results on a challenge page include captchaSkill with the captcha-solver instructions; if it is absent, read the captcha-solver skill yourself. Use captcha.click, captcha.drag, captcha.hold, or captcha.readText as appropriate and verify the post-action snapshot/page state. Ask the user to complete it only after an attempt has failed, when those helpers are unavailable, or when the challenge requires user-owned credentials, email, device approval, or other manual verification.

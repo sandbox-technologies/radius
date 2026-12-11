@@ -8,6 +8,7 @@ import type {
   InterleavedItem,
   ToolItem,
 } from '@inspector/chat-core'
+import { ChatPathIcon } from '../components/ChatPathIcon'
 import { CappedPre } from '../tools/CappedPre'
 import { CommandOutputArchive } from '../tools/CommandOutputArchive'
 import {
@@ -49,7 +50,7 @@ import { BrowserActivityIcon } from './BrowserActivityIcon'
 import { MeasuredDisclosure } from '../components/MeasuredDisclosure'
 import { ChatVirtualRowGeometryContext } from '../contexts/ChatVirtualRowGeometryContext'
 
-const FILE_LINK_CLASS_NAME = 'inline-flex min-w-0 truncate text-left text-[#339CFF] decoration-[#339CFF] underline-offset-2 hover:underline focus-visible:underline'
+const FILE_LINK_CLASS_NAME = 'inline-flex min-w-0 items-center gap-0.5 truncate text-left text-[#339CFF] decoration-[#339CFF] underline-offset-2 hover:underline focus-visible:underline'
 
 function isToolVisible(tool: ToolItem): boolean {
   // Claude's ToolSearch only materializes deferred tool definitions. It is
@@ -488,7 +489,7 @@ function classifyTool(item: ToolItem): WorkDetail {
         tool: item,
       }
     }
-    if (file) return { key: item.key, verb: 'explored', label: getFileName(file) || file, tool: item }
+    if (file) return { key: item.key, verb: 'explored', label: getFileName(file) || file, filePath: file, tool: item }
     if (command) return { key: item.key, verb: 'ran', label: command, tool: item }
     return { key: item.key, verb: 'explored', label: 'file', tool: item }
   }
@@ -816,6 +817,13 @@ function FileNameLink({
   const filePath = detail.filePath?.trim()
   const workspacePath = detail.workspacePath ?? hostWorkspacePath
 
+  const content = (
+    <>
+      <ChatPathIcon path={filePath ?? detail.fileName} className="size-3.5" />
+      <span className="truncate">{detail.fileName}</span>
+    </>
+  )
+
   if (filePath && openInEditor && mode === 'target') {
     return (
       <span
@@ -824,7 +832,7 @@ function FileNameLink({
         className={`${FILE_LINK_CLASS_NAME} cursor-pointer`}
         title={`Open ${filePath}`}
       >
-        {detail.fileName}
+        {content}
       </span>
     )
   }
@@ -843,12 +851,12 @@ function FileNameLink({
         }}
         onKeyDown={(event) => event.stopPropagation()}
       >
-        {detail.fileName}
+        {content}
       </button>
     )
   }
 
-  return <span data-interleaved-file-link="" className={FILE_LINK_CLASS_NAME}>{detail.fileName}</span>
+  return <span data-interleaved-file-link="" className={FILE_LINK_CLASS_NAME}>{content}</span>
 }
 
 function filePathFromEventTarget(target: EventTarget | null): string | null {
@@ -886,7 +894,10 @@ function WorkDetailContent({
   return (
     <>
       <span className="shrink-0 text-(--browser-chrome-icon)">{prefix}</span>
-      <span className="min-w-0 truncate text-(--browser-chrome-icon)" title={detail.label}>{detail.label}</span>
+      <span className="flex min-w-0 items-center gap-0.5">
+        {detail.filePath ? <ChatPathIcon path={detail.filePath} className="size-3.5" /> : null}
+        <span className="truncate text-(--browser-chrome-icon)" title={detail.label}>{detail.label}</span>
+      </span>
     </>
   )
 }

@@ -232,6 +232,10 @@ function hasExplicitScheme(input: string): boolean {
   return /^[a-z][a-z\d+\-.]*:/i.test(input)
 }
 
+function isHostWithPort(input: string): boolean {
+  return /^[^\s/:?#]+:\d{1,5}(?=[/?#]|$)/.test(input) && hasDottedHost(input)
+}
+
 function hasDottedHost(input: string): boolean {
   if (/\s/.test(input)) return false
 
@@ -279,7 +283,7 @@ export function classifyNavigationInput(
     }
   }
 
-  if (hasExplicitScheme(input)) {
+  if (hasExplicitScheme(input) && !isHostWithPort(input)) {
     return {
       input,
       url: input,

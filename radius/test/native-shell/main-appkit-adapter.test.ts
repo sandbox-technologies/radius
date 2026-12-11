@@ -6,6 +6,11 @@ import { MainAppKitAdapter } from '../../src/main/browser-runtime/main-appkit-ad
 import { projectAppKitWindow } from '../../src/shared/browser-runtime/appkit-projection'
 import { sanitizeNativeBrowserShellState } from '../../src/shared/native-shell/sanitize'
 import { buildRadiusCoreExtensionSurfaceUrl } from '../../src/shared/radius-core-surfaces'
+import {
+  getChatPageConversationFaviconDataUri,
+  getChatPageDoneFaviconDataUri,
+  getRadiusInternalPageFaviconDataUri,
+} from '../../src/shared/tabs/page-favicon'
 import type { BrowserWindowCommand, BrowserWindowModel } from '../../src/shared/browser-runtime/window-session'
 import type { NativeBrowserShellCommandResult, NativeBrowserShellIntent, NativeBrowserShellState } from '../../src/shared/native-shell/contracts'
 import type { TabContextMenuShowResponse } from '../../src/shared/tabs/tab-context-menu'
@@ -24,6 +29,32 @@ test('main projection provides product icons and native cached website pixels wi
   assert.notEqual(state.tabs[0].favicons[0], state.tabs[1].favicons[0])
   assert.equal(state.tabs[2].favicons[0], images.get(33))
   assert.equal('favicons' in state, false)
+  f.adapter.dispose(); f.session.dispose()
+})
+
+test('AppKit keeps the chat bubble when the renderer clears the unread indicator', () => {
+  const f = setup()
+  const chatUrl = 'radius://chat/?id=first'
+  f.change({ states: [{ id: 11, url: buildRadiusCoreExtensionSurfaceUrl('chat', { query: { id: 'first' } })! }] })
+  const model = f.session.getSnapshot().model
+  const native = projectAppKitWindow(model, presentation, 1)
+  const rendererChat = { ...native.tabs[0], url: chatUrl }
+  const darkPresentation = { ...presentation, dark: true }
+  const unread = projectAppKitWindow(model, darkPresentation, 2, {
+    ...native,
+    tabs: [{ ...rendererChat, faviconStatus: 'done', favicons: [getChatPageDoneFaviconDataUri()] }],
+  })
+  assert.deepEqual(unread.tabs[0].favicons, [getChatPageDoneFaviconDataUri(null, 'dark')])
+
+  const readChat = { ...rendererChat, favicons: [getChatPageConversationFaviconDataUri()] }
+  const read = projectAppKitWindow(model, darkPresentation, 3, { ...native, tabs: [readChat] })
+  assert.deepEqual(read.tabs[0].favicons, [getChatPageConversationFaviconDataUri('dark')])
+  assert.equal(read.tabs[0].faviconStatus, undefined)
+
+  const stale = projectAppKitWindow(model, darkPresentation, 4, {
+    ...native, tabs: [{ ...readChat, url: 'radius://chat/?id=previous' }],
+  })
+  assert.deepEqual(stale.tabs[0].favicons, [getRadiusInternalPageFaviconDataUri('dark')])
   f.adapter.dispose(); f.session.dispose()
 })
 

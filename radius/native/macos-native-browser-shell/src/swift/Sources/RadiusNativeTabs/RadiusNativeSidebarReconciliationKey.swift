@@ -14,6 +14,7 @@ struct RadiusNativeSidebarReconciliationKey: Equatable {
   let style: RadiusNativeTabStyle
   let metrics: RadiusNativeTabMetrics
   let motion: RadiusNativeMotionConfiguration
+  let groupOverlayOwnsSelection: Bool
   let draggedItemID: String?
   let dragSourceGroupID: String?
   let previewGroupID: String?
@@ -22,7 +23,8 @@ struct RadiusNativeSidebarReconciliationKey: Equatable {
 
   init(scene: RadiusSidebarScene, state: RadiusNativeBrowserShellState,
     style: RadiusNativeTabStyle, metrics: RadiusNativeTabMetrics,
-    motion: RadiusNativeMotionConfiguration, draggedItemID: String? = nil,
+    motion: RadiusNativeMotionConfiguration, groupOverlayOwnsSelection: Bool = false,
+    draggedItemID: String? = nil,
     dragSourceGroupID: String? = nil, previewGroupID: String? = nil,
     suppressGroupBackgrounds: Bool = false, rowMotionDuration: Double? = nil,
     observedActiveTabId: Int? = nil) {
@@ -31,6 +33,7 @@ struct RadiusNativeSidebarReconciliationKey: Equatable {
     stackSplitTabFavicons = state.stackSplitTabFavicons
     self.observedActiveTabId = observedActiveTabId
     self.style = style; self.metrics = metrics; self.motion = motion
+    self.groupOverlayOwnsSelection = groupOverlayOwnsSelection
     self.draggedItemID = draggedItemID; self.dragSourceGroupID = dragSourceGroupID
     self.previewGroupID = previewGroupID; self.suppressGroupBackgrounds = suppressGroupBackgrounds
     self.rowMotionDuration = rowMotionDuration

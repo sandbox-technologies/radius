@@ -244,6 +244,14 @@ public struct RadiusTabDragPlacementMachine: Equatable, Sendable {
       )
     }
 
+    // The pinned tiles sit above the scroll viewport. A clipped group can
+    // overlap this band in window coordinates as the document scrolls.
+    if point.y < pinnedSectionBoundary {
+      memory = RadiusTabDragMemory()
+      placeholderSide = nil
+      return acceptPinnedTile(point: point, direction: direction, items: items)
+    }
+
     let geometries = Self.groupGeometries(
       state: state,
       items: items
@@ -253,7 +261,6 @@ public struct RadiusTabDragPlacementMachine: Equatable, Sendable {
     let candidateGroup = Self.candidateGroup(
       center: center,
       pointY: point.y,
-      projectsHeaderTop: pinnedSectionBoundary,
       projectsBoundaryMaxY: projectsBoundaryMaxY,
       geometries: geometries,
       allowedCollapsedGroupIds: allowedCollapsedGroupIds,
@@ -281,7 +288,6 @@ public struct RadiusTabDragPlacementMachine: Equatable, Sendable {
         Self.candidateGroup(
           center: center,
           pointY: point.y,
-          projectsHeaderTop: pinnedSectionBoundary,
           projectsBoundaryMaxY: projectsBoundaryMaxY,
           geometries: geometries.filter { $0.group.id != currentGroupId },
           allowedCollapsedGroupIds: allowedCollapsedGroupIds,
@@ -300,7 +306,6 @@ public struct RadiusTabDragPlacementMachine: Equatable, Sendable {
         direction: direction,
         state: state,
         items: items,
-        projectsHeaderTop: pinnedSectionBoundary,
         exitingGroupId: nextGroup == nil ? currentGroupId : nil
       )
     }
@@ -328,8 +333,7 @@ public struct RadiusTabDragPlacementMachine: Equatable, Sendable {
           center: center,
           direction: direction,
           state: state,
-          items: items,
-          projectsHeaderTop: pinnedSectionBoundary
+          items: items
         )
       }
       memory = RadiusTabDragMemory()
@@ -349,8 +353,7 @@ public struct RadiusTabDragPlacementMachine: Equatable, Sendable {
       center: center,
       direction: direction,
       state: state,
-      items: items,
-      projectsHeaderTop: pinnedSectionBoundary
+      items: items
     )
   }
 
@@ -427,47 +430,50 @@ public struct RadiusTabDragPlacementMachine: Equatable, Sendable {
     )
   }
 
+  private mutating func acceptPinnedTile(
+    point: CGPoint,
+    direction: RadiusTabDragDirection,
+    items: [RadiusTabPresentationItem]
+  ) -> RadiusTabDragPlacementDecision {
+    let pinnedRows =
+      items
+      .filter { $0.kind == .pinnedTab && Set($0.tabIds).isDisjoint(with: Set(draggedTabIds)) }
+      .sorted {
+        abs($0.frame.minY - $1.frame.minY) < 0.5
+          ? $0.frame.minX < $1.frame.minX
+          : $0.frame.minY < $1.frame.minY
+      }
+    let nearest = pinnedRows.min {
+      // Row widths differ when the last row is partial. Choose the row
+      // vertically first: a pointer inside a wide last-row tile must not
+      // target a narrow tile above it just because that center is closer.
+      let firstRowDistance = abs($0.frame.midY - point.y)
+      let secondRowDistance = abs($1.frame.midY - point.y)
+      if firstRowDistance != secondRowDistance { return firstRowDistance < secondRowDistance }
+      return abs($0.frame.midX - point.x) < abs($1.frame.midX - point.x)
+    }
+    let baseIndex =
+      nearest.flatMap { target in pinnedRows.firstIndex(where: { $0.id == target.id }) }
+      ?? pinnedRows.count
+    let after = nearest.map { point.x > $0.frame.midX } ?? true
+    return accept(
+      placement: .pinnedTab(index: min(pinnedRows.count, baseIndex + (after ? 1 : 0))),
+      direction: direction,
+      point: point,
+      targetItemID: nearest?.id,
+      targetPosition: after ? .after : .before,
+      previewKind: .outside
+    )
+  }
+
   private mutating func acceptOutside(
     point: CGPoint,
     center: CGFloat,
     direction: RadiusTabDragDirection,
     state: RadiusNativeBrowserShellState,
     items: [RadiusTabPresentationItem],
-    projectsHeaderTop: CGFloat,
     exitingGroupId: String? = nil
   ) -> RadiusTabDragPlacementDecision {
-    if point.y < projectsHeaderTop {
-      let pinnedRows =
-        items
-        .filter { $0.kind == .pinnedTab && Set($0.tabIds).isDisjoint(with: Set(draggedTabIds)) }
-        .sorted {
-          abs($0.frame.minY - $1.frame.minY) < 0.5
-            ? $0.frame.minX < $1.frame.minX
-            : $0.frame.minY < $1.frame.minY
-        }
-      let nearest = pinnedRows.min {
-        // Row widths differ when the last row is partial. Choose the row
-        // vertically first: a pointer inside a wide last-row tile must not
-        // target a narrow tile above it just because that center is closer.
-        let firstRowDistance = abs($0.frame.midY - point.y)
-        let secondRowDistance = abs($1.frame.midY - point.y)
-        if firstRowDistance != secondRowDistance { return firstRowDistance < secondRowDistance }
-        return abs($0.frame.midX - point.x) < abs($1.frame.midX - point.x)
-      }
-      let baseIndex =
-        nearest.flatMap { target in pinnedRows.firstIndex(where: { $0.id == target.id }) }
-        ?? pinnedRows.count
-      let after = nearest.map { point.x > $0.frame.midX } ?? true
-      return accept(
-        placement: .pinnedTab(index: min(pinnedRows.count, baseIndex + (after ? 1 : 0))),
-        direction: direction,
-        point: point,
-        targetItemID: nearest?.id,
-        targetPosition: after ? .after : .before,
-        previewKind: .outside
-      )
-    }
-
     let normal = Self.normalPlacement(
       center: center,
       draggedTabIds: draggedTabIds,
@@ -620,19 +626,17 @@ public struct RadiusTabDragPlacementMachine: Equatable, Sendable {
   private static func candidateGroup(
     center: CGFloat,
     pointY: CGFloat,
-    projectsHeaderTop: CGFloat,
     projectsBoundaryMaxY: CGFloat,
     geometries: [RadiusTabDragGroupGeometry],
     allowedCollapsedGroupIds: Set<String>,
     policy: RadiusTabInteractionPolicy
   ) -> RadiusTabDragGroupGeometry? {
-    let wantsPinnedGroup = pointY >= projectsHeaderTop && pointY < projectsBoundaryMaxY
-    let wantsNormalGroup = pointY >= projectsBoundaryMaxY
+    let wantsPinnedGroup = pointY < projectsBoundaryMaxY
     return geometries.filter { geometry in
       guard !geometry.group.collapsed || allowedCollapsedGroupIds.contains(geometry.group.id) else {
         return false
       }
-      guard geometry.group.pinned ? wantsPinnedGroup : wantsNormalGroup else { return false }
+      guard geometry.group.pinned == wantsPinnedGroup else { return false }
       return center >= geometry.top + policy.groupTopEntryCenterInset
         && center <= geometry.bottom - policy.groupBottomEntryCenterInset
     }.min { left, right in
@@ -865,7 +869,6 @@ public enum RadiusTabDragSceneProjector {
       profileName: state.profileName,
       spaces: state.spaces,
       spaceSwipeHaptics: state.spaceSwipeHaptics,
-      animatePaneInsertion: state.animatePaneInsertion,
       stackSplitTabFavicons: state.stackSplitTabFavicons,
       accentColor: state.accentColor,
       dark: state.dark,
@@ -1008,7 +1011,6 @@ public enum RadiusGroupDragSceneProjector {
       profileName: state.profileName,
       spaces: state.spaces,
       spaceSwipeHaptics: state.spaceSwipeHaptics,
-      animatePaneInsertion: state.animatePaneInsertion,
       stackSplitTabFavicons: state.stackSplitTabFavicons,
       accentColor: state.accentColor,
       dark: state.dark,

@@ -25,7 +25,7 @@ test('Settings, shortcuts, custom commands and legacy stores share one configura
       build.onLoad({ filter: /.*/, namespace: 'fixture' }, args => ({ contents: args.path === 'electron'
         ? `module.exports={app:{getPath:()=>${JSON.stringify(userData)}}, session:{}};`
         : args.path.startsWith('@sentry/') ? 'module.exports = new Proxy({}, {get: () => () => undefined});'
-          : 'module.exports={normalizeReleaseKitSelectableUpdateChannel:value=>value||"stable",readReleaseKitBuildMetadata:()=>({})};' }))
+          : 'module.exports={normalizeReleaseKitSelectableUpdateChannel:value=>value||"stable",readReleaseKitBuildMetadata:()=>({}),releaseKitProduct:input=>({appConfig:{channels:input.channels}})};' }))
     } }],
   })
   const module = { exports: {} }
@@ -39,12 +39,9 @@ test('Settings, shortcuts, custom commands and legacy stores share one configura
   assert.throws(() => api.getRadiusConfig().update([{ path: ['preferences', 'fit_pdfs_in_split_view'], value: 'yes' }]))
   api.updateNativeSettingsPreferences({ fitPdfsInSplitView: true })
   assert.equal(api.getNativeSettingsPreferences().spaceSwipeHaptics, true)
-  assert.equal(api.getNativeSettingsPreferences().animatePaneInsertion, true)
-  api.updateNativeSettingsPreferences({ animatePaneInsertion: false })
-  assert.equal(api.getNativeSettingsPreferences().animatePaneInsertion, false)
-  assert.equal((parse(readFileSync(join(home, 'config.toml'), 'utf8')).preferences as Record<string, unknown>).animate_pane_insertion, false)
-  assert.throws(() => api.getRadiusConfig().update([{ path: ['preferences', 'animate_pane_insertion'], value: 'yes' }]))
-  api.updateNativeSettingsPreferences({ animatePaneInsertion: true })
+  api.getRadiusConfig().update([{ path: ['preferences', 'animate_pane_insertion'], value: true }])
+  assert.ok(!Object.hasOwn(api.getNativeSettingsPreferenceOverrides(), 'animatePaneInsertion'))
+  assert.ok(!Object.hasOwn(api.getNativeSettingsPreferences(), 'animatePaneInsertion'))
   api.updateNativeSettingsPreferences({ spaceSwipeHaptics: false })
   assert.equal(api.getNativeSettingsPreferences().spaceSwipeHaptics, false)
   assert.equal((parse(readFileSync(join(home, 'config.toml'), 'utf8')).preferences as Record<string, unknown>).space_swipe_haptics, false)

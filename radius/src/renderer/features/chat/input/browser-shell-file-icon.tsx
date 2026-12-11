@@ -1,4 +1,4 @@
-import { getSetiIconData } from '@inspector/chat-ui/agent-items/seti-file-icon'
+import { ChatPathIcon } from '@inspector/chat-ui/components'
 
 export function BrowserShellFileIcon({
   path,
@@ -7,6 +7,5 @@ export function BrowserShellFileIcon({
   path: string
   className?: string
 }) {
-  const { component: Icon, colorClass } = getSetiIconData(path)
-  return <Icon className={`${className} ${colorClass}`} />
+  return <ChatPathIcon path={path} className={className} />
 }

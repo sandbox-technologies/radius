@@ -16,7 +16,7 @@ assert.ok(route)
 
 function harness(updated = true) {
   const events: unknown[] = []
-  const exports: Record<string, Function> = {}
+  const exports: Record<string, (...args: unknown[]) => unknown> = {}
   const js = ts.transpileModule(`export ${route!.getText(ast)}`, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText
@@ -44,7 +44,7 @@ test('successful auth directly presents agents without an account-ready click', 
 
 test('successful auth honors an earlier global Skip only after the auth callback finishes', async () => {
   const events: string[] = []
-  const exports: Record<string, Function> = {}
+  const exports: Record<string, (...args: unknown[]) => unknown> = {}
   runInNewContext(ts.transpileModule(`export ${route!.getText(ast)}`, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText, { exports, startupNativeNuxAuthOnly: false, nativeNuxSkip: { requested: () => true, request: () => { events.push('skip') } } })
@@ -55,7 +55,7 @@ test('successful auth honors an earlier global Skip only after the auth callback
 })
 
 test('returning native auth completes the existing browser instead of restarting optional setup', () => {
-  const exports: Record<string, Function> = {}
+  const exports: Record<string, (...args: unknown[]) => unknown> = {}
   let completed = 0
   runInNewContext(ts.transpileModule(`export ${route!.getText(ast)}`, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -90,8 +90,56 @@ test('password, verification and OAuth success branches all use the guarded dire
     ts.forEachChild(node, visit)
   }
   visit(ast)
-  assert.deepEqual(calls.sort(), ['handleNativeNuxOAuthAuth', 'handleNativeNuxPasswordAuth', 'handleNativeNuxVerifyEmail'].sort())
+  assert.deepEqual(calls.sort(), ['applyNativeNuxOAuthResult', 'handleNativeNuxPasswordAuth', 'handleNativeNuxVerifyEmail', 'restoreNativeNuxOAuthCallback'].sort())
   assert.doesNotMatch(main, /phase: 'welcome'/)
+})
+
+test('relaunch callbacks route success and verification to the mounted native onboarding window', () => {
+  const handlers = ['restoreNativeNuxOAuthCallback', 'showNativeNuxOAuthEmailVerification']
+    .map(name => {
+      const handler = ast.statements.find((node): node is import('typescript').FunctionDeclaration =>
+        ts.isFunctionDeclaration(node) && node.name?.text === name)
+      assert.ok(handler)
+      return `export ${handler.getText(ast)}`
+    })
+  const exports: Record<string, (...args: unknown[]) => unknown> = {}
+  const events: unknown[] = []
+  const state = {
+    exports,
+    startupNativeNuxInProgress: false,
+    startupNativeNuxAuthOnly: true,
+    startupNativeNuxBrowserWindow: { isDestroyed: () => false },
+    nativeNuxPendingEmailVerification: null,
+    nativeNuxAnalytics: { markAuthenticated: () => events.push('authenticated') },
+    createMacNativeSettingsBridge: () => ({
+      updateNuxWindow: (data: unknown) => events.push(structuredClone(data)),
+      focusNuxWindow: () => events.push('focus'),
+    }),
+    showNativeNuxAgentAfterAuth: (_bridge: unknown, session: unknown) => events.push(session),
+  }
+  runInNewContext(ts.transpileModule(handlers.join('\n'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, state)
+
+  const restoredSession = { authenticated: true }
+  const success = { success: true, session: restoredSession }
+  assert.equal(exports.restoreNativeNuxOAuthCallback(success), false)
+  state.startupNativeNuxInProgress = true
+  assert.equal(exports.restoreNativeNuxOAuthCallback(success), true)
+  assert.deepEqual(events.splice(0), ['authenticated', restoredSession])
+
+  const verification = { email: 'test@example.test', pendingAuthenticationToken: 'test-token' }
+  assert.equal(exports.restoreNativeNuxOAuthCallback({
+    success: false, error: 'Verification required', pendingEmailVerification: verification,
+  }), true)
+  assert.deepEqual(structuredClone(state.nativeNuxPendingEmailVerification), {
+    ...verification, mode: 'signin',
+  })
+  assert.deepEqual(events, [{
+    phase: 'auth', authMode: 'signin', authStep: 'verify-email', email: verification.email,
+    busy: false, error: '',
+  }, 'focus'])
+  assert.match(main, /bridge\.focusNuxWindow\(\)\s+startWorkOSAuthCallbackRouting\(\)/)
 })
 
 function method(source: string, signature: string): string {

@@ -1,6 +1,8 @@
 import { app, BrowserWindow, shell } from 'electron'
+import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
+import { promisify } from 'node:util'
 
 import {
   WORKOS_AUTH_CHANGED_EVENT,
@@ -46,7 +48,7 @@ import {
 } from './scoped-vm-session'
 
 export { isWorkOSAuthCallbackUrl, isWorkOSAuthConfigured, WORKOS_AUTH_PROTOCOL } from './auth'
-export { getAccessToken as getWorkOSAuthAccessToken } from './auth'
+export { getAccessToken as getWorkOSAuthAccessToken, type WorkOSAuthCallbackResult } from './auth'
 export {
   hasScopedVmScope,
   isControlActionForbiddenInVm,
@@ -74,10 +76,14 @@ type WorkOSAuthRuntime = {
 
 type WorkOSAuthCallbackOptions = {
   focusFirstWindowOnSuccess?: boolean
+  openInDefaultBrowser?: boolean
+  onExternalCallback?: (result: WorkOSAuthCallbackResult) => void
 }
 
 type WorkOSAuthSignInOptions = {
   focusFirstWindowOnCallback?: boolean
+  openInDefaultBrowser?: boolean
+  onExternalCallback?: WorkOSAuthCallbackOptions['onExternalCallback']
   signal?: AbortSignal
   surface?: WorkOSAuthDebugContext['surface']
 }
@@ -89,10 +95,16 @@ type WorkOSAuthAuthorizationLaunchResult =
   | { type: 'error'; error: string }
 
 let runtime: WorkOSAuthRuntime = {}
+const execFileAsync = promisify(execFile)
 const AUTH_BYPASS_ENABLED = process.env.RADIUS_AUTH_BYPASS === '1' && !app.isPackaged
 const LOGOUT_HTTP_TIMEOUT_MS = 10_000
 const HANDLED_CALLBACK_TTL_MS = 60_000
 const handledWorkOSAuthCallbackUrls = new Map<string, number>()
+let externalAuthAttempt: {
+  state: string
+  context: WorkOSAuthDebugContext
+  options: WorkOSAuthCallbackOptions
+} | undefined
 
 function authDebug(event: string, detail: Record<string, unknown> = {}): void {
   workOSAuthDebug(event, detail)
@@ -260,23 +272,29 @@ async function emitWorkOSAuthChanged(): Promise<void> {
 }
 
 /**
- * Surfaces (e.g. Settings) that start OAuth but have no code-entry UI hand the
- * pending verification to the renderer AuthGate, which owns the verify-email
- * step. Broadcast on the auth-changed channel as an unauthenticated session so
- * existing subscribers need no new IPC.
+ * Hand pending OAuth email verification to the renderer AuthGate, which owns
+ * the code-entry UI. Broadcast it as an unauthenticated session so existing
+ * auth-changed subscribers can show the verify-email step.
  */
 export function handOffWorkOSAuthPendingEmailVerification(
   pendingEmailVerification: BrowserShellWorkOSAuthPendingEmailVerification,
+): void {
+  handOffWorkOSAuthSignInState({ pendingEmailVerification })
+}
+
+function handOffWorkOSAuthSignInState(
+  state: Pick<BrowserShellWorkOSAuthSession, 'pendingEmailVerification' | 'signInError'>,
 ): void {
   const session: BrowserShellWorkOSAuthSession = {
     authenticated: false,
     user: null,
     expiresAt: null,
     sessionId: null,
-    pendingEmailVerification,
+    ...state,
   }
-  authDebug('auth-changed:pending-email-verification', {
-    provider: pendingEmailVerification.provider,
+  authDebug('auth-changed:sign-in-result', {
+    provider: state.pendingEmailVerification?.provider,
+    hasError: Boolean(state.signInError),
     windows: authWindowSnapshot(),
   })
   for (const window of BrowserWindow.getAllWindows()) {
@@ -322,7 +340,7 @@ async function openWorkOSAuthorizationUrl(
   options: WorkOSAuthSignInOptions = {},
 ): Promise<WorkOSAuthAuthorizationLaunchResult> {
   if (options.signal?.aborted) return { type: 'canceled' }
-  if (runtime.openAuthWindow) {
+  if (runtime.openAuthWindow && !options.openInDefaultBrowser) {
     const context = getWorkOSAuthDebugContext()
     authDebug('sign-in:radius-window:start', {
       ...authNavigationUrlSummary(url),
@@ -346,11 +364,35 @@ async function openWorkOSAuthorizationUrl(
     return result
   }
 
-  authDebug('sign-in:external-browser:fallback-start', authNavigationUrlSummary(url))
+  const navigationUrl = new URL(url)
+  // Provider retries can first visit WorkOS logout, which wraps the authorization URL.
+  const returnTo = navigationUrl.searchParams.get('return_to')
+  const state = (returnTo ? new URL(returnTo) : navigationUrl).searchParams.get('state')
+  const attempt = state ? {
+    state,
+    context: getWorkOSAuthDebugContext(),
+    options: {
+      focusFirstWindowOnSuccess: options.focusFirstWindowOnCallback,
+      onExternalCallback: options.onExternalCallback,
+    },
+  } : undefined
+  externalAuthAttempt = attempt
+  authDebug('sign-in:external-browser:start', authNavigationUrlSummary(url))
+  try {
+    // A signed-out Radius cannot present its own browser tab during sign-in.
+    if (process.platform === 'darwin' && app.isDefaultProtocolClient('https')) {
+      authDebug('sign-in:external-browser:radius-is-default')
+      await execFileAsync('/usr/bin/open', ['-b', 'com.apple.Safari', url])
+    } else {
+      await shell.openExternal(url)
+    }
+  } catch {
+    if (externalAuthAttempt === attempt) externalAuthAttempt = undefined
+    authDebug('sign-in:external-browser:failed')
+    return { type: 'error', error: 'Radius could not open a browser for sign-in.' }
+  }
   if (options.signal?.aborted) return { type: 'canceled' }
-  await shell.openExternal(url)
-  if (options.signal?.aborted) return { type: 'canceled' }
-  authDebug('sign-in:external-browser:fallback-opened')
+  authDebug('sign-in:external-browser:opened')
   return { type: 'external-browser' }
 }
 
@@ -387,7 +429,7 @@ export async function signInToWorkOSAuth(
     try {
     authDebug('sign-in:start', {
       provider,
-      launchStrategy: runtime.openAuthWindow ? 'radius-window' : 'external-browser-fallback',
+      launchStrategy: runtime.openAuthWindow && !options.openInDefaultBrowser ? 'radius-window' : 'external-browser',
       hasLoginHint: Boolean(request.loginHint?.trim()),
       screenHint: request.screenHint,
     })
@@ -582,6 +624,8 @@ export async function handleWorkOSAuthCallbackUrl(
     })
     const retryResult = await openWorkOSAuthorizationUrl(result.retryExternalUrl, {
       focusFirstWindowOnCallback: options.focusFirstWindowOnSuccess,
+      openInDefaultBrowser: options.openInDefaultBrowser,
+      onExternalCallback: options.onExternalCallback,
     })
     if (retryResult.type === 'callback') {
       return handleWorkOSAuthCallbackUrl(retryResult.callbackUrl, options)
@@ -592,16 +636,48 @@ export async function handleWorkOSAuthCallbackUrl(
     if (retryResult.type === 'error') {
       return { success: false, error: retryResult.error }
     }
-    authDebug('callback-url:retry-external-browser:fallback-opened')
+    authDebug('callback-url:retry-external-browser:opened')
   }
   return result
+}
+
+export async function handleExternalWorkOSAuthCallbackUrl(
+  url: string,
+  onUnclaimedCallback?: (result: WorkOSAuthCallbackResult) => boolean,
+): Promise<WorkOSAuthCallbackResult> {
+  const state = new URL(url).searchParams.get('state')
+  const attempt = externalAuthAttempt?.state === state
+    ? externalAuthAttempt
+    : undefined
+  if (attempt) externalAuthAttempt = undefined
+  const onExternalCallback = attempt?.options.onExternalCallback ?? ((result: WorkOSAuthCallbackResult) => {
+    if (!attempt && onUnclaimedCallback?.(result)) return
+    if (!result.success) {
+      if (result.pendingEmailVerification) {
+        handOffWorkOSAuthPendingEmailVerification(result.pendingEmailVerification)
+      } else if (attempt) {
+        // An unsolicited deep link cannot publish an error to the sign-in form.
+        handOffWorkOSAuthSignInState({ signInError: result.error })
+      }
+    }
+  })
+  return runWithWorkOSAuthDebugContext(attempt?.context ?? { surface: 'callback' }, async () => {
+    // Carry the completion handler across any WorkOS provider retry.
+    const result = await handleWorkOSAuthCallbackUrl(url, {
+      ...attempt?.options,
+      onExternalCallback,
+      openInDefaultBrowser: true,
+    })
+    if (result.success || !result.retryExternalUrl) onExternalCallback(result)
+    return result
+  })
 }
 
 export function registerWorkOSAuthIpcHandlers(options: WorkOSAuthRuntime = {}): void {
   runtime = options
   const handlers: WorkOSAuthIpcHandlers = {
     getSession: getWorkOSAuthSession,
-    signIn: signInToWorkOSAuth,
+    signIn: (request) => signInToWorkOSAuth(request, { openInDefaultBrowser: true }),
     passwordSignIn: passwordSignInToWorkOSAuth,
     passwordSignUp: passwordSignUpToWorkOSAuth,
     verifyEmail: verifyWorkOSAuthEmail,

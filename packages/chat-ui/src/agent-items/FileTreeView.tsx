@@ -1,7 +1,8 @@
 import * as React from 'react'
-import { File, Folder, FolderOpen } from 'lucide-react'
 
 import { cn } from '@inspector/ui'
+
+import { ChatPathIcon } from '../components/ChatPathIcon'
 
 interface TreeNode {
   id: string
@@ -140,32 +141,11 @@ function TreeNodeComponent({ node, depth }: { node: TreeNode; depth: number }) {
   const isExpandable = node.isDirectory && hasChildren
   const rowContent = (
     <>
-      <span className="relative flex size-4 shrink-0 items-center justify-center text-neutral-500 dark:text-neutral-400">
-        {node.isDirectory ? (
-          isExpanded && hasChildren ? (
-            <FolderOpen
-              aria-hidden="true"
-              className="size-3.5"
-              data-file-tree-icon="directory-open"
-              strokeWidth={1.8}
-            />
-          ) : (
-            <Folder
-              aria-hidden="true"
-              className="size-3.5"
-              data-file-tree-icon="directory"
-              strokeWidth={1.8}
-            />
-          )
-        ) : (
-          <File
-            aria-hidden="true"
-            className="size-3.5"
-            data-file-tree-icon="file"
-            strokeWidth={1.8}
-          />
-        )}
-      </span>
+      <ChatPathIcon
+        path={node.name}
+        kind={node.isDirectory ? (isExpanded && hasChildren ? 'open-folder' : 'folder') : 'file'}
+        className="size-4"
+      />
       <span className={cn('shrink-0', node.isDirectory ? 'font-medium text-neutral-800 dark:text-neutral-200' : 'text-neutral-700 dark:text-neutral-300')}>
         {node.name}
       </span>
@@ -186,13 +166,13 @@ function TreeNodeComponent({ node, depth }: { node: TreeNode; depth: number }) {
             type="button"
             aria-expanded={isExpanded}
             aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${node.name}`}
-            className="flex items-center gap-1.5 bg-transparent py-[1px] text-left [font:inherit]"
+            className="flex items-center gap-0.5 bg-transparent py-[1px] text-left [font:inherit]"
             onClick={() => setIsExpanded((current) => !current)}
           >
             {rowContent}
           </button>
         ) : (
-          <div className="flex items-center gap-1.5 py-[1px]">
+          <div className="flex items-center gap-0.5 py-[1px]">
             {rowContent}
           </div>
         )}

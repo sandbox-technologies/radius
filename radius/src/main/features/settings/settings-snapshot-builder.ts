@@ -71,6 +71,7 @@ import { getWorkOSAuthUserDisplayName } from '@shared/workos-auth/user'
 import { buildShortcutReference } from '@shared/settings/shortcut-reference'
 import { getBrowserKeybindingsSnapshot } from '@main/lib/keybindings/keybindings-store'
 import {
+  getBrowserShellUpdateChannelOptions,
   getBrowserShellUpdateState,
 } from '@main/lib/updates/update-controller'
 import {
@@ -1673,6 +1674,7 @@ export async function buildNativeSettingsSnapshot(
       downloads: generalDownloadSession(options?.profileId).getDownloadPrefs(),
       openAtLogin: process.platform === 'darwin' && app.isPackaged ? app.getLoginItemSettings().openAtLogin : false,
       loginSupported: process.platform === 'darwin' && app.isPackaged,
+      updateChannels: getBrowserShellUpdateChannelOptions(),
     }),
   }
   arrangeNativeSettingsPanes(panes)

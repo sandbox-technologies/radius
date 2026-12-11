@@ -36,6 +36,7 @@ export function WriteToolPresentation({
   fileName,
   isNewFile = true,
   shimmerStyle,
+  leading,
 }: WriteToolPresentationProps) {
   const displayName = fileName || 'file'
   const statusLabel = getWriteStatusLabel({ active, hasError, wasCancelled, isNewFile })
@@ -54,8 +55,11 @@ export function WriteToolPresentation({
           <span className="shrink-0 text-current" style={active ? shimmerStyle : undefined}>
             {statusLabel}
           </span>
-          <span className="truncate text-[#339CFF] decoration-[#339CFF] underline-offset-2 hover:underline" style={active ? shimmerStyle : undefined}>
-            {displayName}
+          <span className="flex min-w-0 items-center gap-0.5">
+            {leading}
+            <span className="truncate text-[#339CFF] decoration-[#339CFF] underline-offset-2 hover:underline" style={active ? shimmerStyle : undefined}>
+              {displayName}
+            </span>
           </span>
         </span>
       </span>

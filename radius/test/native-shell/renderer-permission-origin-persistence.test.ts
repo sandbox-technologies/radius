@@ -57,15 +57,15 @@ function fixture(origin: string, storedSetting = 'ask') {
 
 for (const [origin, expectedPattern] of [
   ['http://127.0.0.1:18779/page', 'http://127.0.0.1:18779'],
-  ['https://192.0.2.1/path', 'https://192.0.2.1'],
+  ['https://192.0.2.1/path', 'https://192.0.2.1:443'],
   ['http://127.1:18779/path', 'http://127.0.0.1:18779'],
   ['http://0x7f000001:18779/path', 'http://127.0.0.1:18779'],
   ['http://2130706433:18779/path', 'http://127.0.0.1:18779'],
   ['http://[::1]:18779/path', 'http://[::1]:18779'],
   ['https://[2001:db8::1]:8443/path', 'https://[2001:db8::1]:8443'],
-  ['https://EXAMPLE.test:8443/path', '[*.]example.test'],
-  ['https://sub.example.test/page', '[*.]sub.example.test'],
-  ['http://localhost:18779/page', '[*.]localhost'],
+  ['https://EXAMPLE.test:8443/path', 'https://example.test:8443'],
+  ['https://sub.example.test/page', 'https://sub.example.test:443'],
+  ['http://localhost:18779/page', 'http://localhost:18779'],
 ]) {
   test(`permission session persists the requesting origin's exact pattern: ${origin}`, async t => {
     const f = fixture(origin)

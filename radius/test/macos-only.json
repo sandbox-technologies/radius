@@ -40,6 +40,7 @@
     "test/native-shell/paused-renderer-electron.test.mjs",
     "test/native-shell/pinned-tab-corners-electron.test.mjs",
     "test/native-shell/restored-pinned-favicons-electron.test.mjs",
+    "test/native-shell/site-permission-grant-scope-electron.test.mjs",
     "test/native-shell/split-glass-electron.test.mjs",
     "test/native-shell/tab-close-layout-electron.test.mjs",
     "test/native-shell/text-suggestion-anchor-radius-e2e.test.mjs",
@@ -130,7 +131,7 @@
     "test/windows/quit-close-retention-private-last-two-spaces-radius-e2e.test.mjs",
     "test/windows/retained-space-quit-electron.test.mjs",
     "test/windows/terminal-space-quit-radius-e2e.test.mjs",
-    "test/workos-auth/oauth-popup-completion-radius-e2e.test.mjs"
+    "test/workos-auth/oauth-default-browser-radius-e2e.test.mjs"
   ],
   "e2e": [
     "test/agent-runtime/macho-architecture.test.ts",

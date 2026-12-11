@@ -26,6 +26,7 @@ import {
   type RadiusAutomationRequest,
   type RadiusAutomationResponse,
 } from '@sandbox-technologies/radius-cli/protocol'
+import { WRECKING_BALL_UPDATE_CHANNEL } from '@shared/updates/channels'
 import { findHostBrowserShellWindow, isBrowserShellWindow } from '@main/lib/browser-shell-windows'
 import { resolveAutomationSocketPath } from '@main/features/automation/automation-socket-path'
 import { activeProfileSpaceWindow } from '@main/features/profiles/window-manager/profile-space-presentation'
@@ -46,6 +47,7 @@ import {
   type RadiusAutomationAccess,
 } from './automation-access-policy'
 import { executeChatCommand, isMainChatCommand, type ChatAutomationHost } from './chat-automation'
+import { appMachines } from './machines-automation'
 import { executeOutsideBrowserCommand, isOutsideBrowserCommand } from './outside-browser-automation'
 import { closeAllOutsideBrowserSessions, closeOutsideBrowserSessionsForSocket, type OutsideBrowserHost } from './outside-browser-sessions'
 import {
@@ -74,6 +76,7 @@ let spaces: AutomationSpaces<BrowserWindow>
 function appChannel(): string {
   const version = app.getVersion()
   if (version.includes('nightly')) return 'nightly'
+  if (version.includes(WRECKING_BALL_UPDATE_CHANNEL)) return WRECKING_BALL_UPDATE_CHANNEL
   if (version.includes('preview')) return 'preview'
   return app.isPackaged ? 'stable' : 'development'
 }
@@ -224,6 +227,7 @@ async function executeCommand(
         windows: browserWindows().map(serializeWindow),
       }
     }
+    if (command.verb === 'machines') return await appMachines()
     throw Object.assign(new Error(`Unsupported app command: ${command.verb}`), { code: 'CAPABILITY_UNAVAILABLE' })
   }
 

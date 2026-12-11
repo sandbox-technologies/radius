@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { ExpandableResultListView } from '../../ExpandableResultListView';
-import { getLanguageIconData } from '../../agent-items/languageIcon';
+import { ChatPathIcon } from '../../components/ChatPathIcon';
 import { extractSearchPattern, getDirectoryPath, getFileName } from '../helpers';
 import { useToolHostContext } from '../ToolHostContext';
 function parseSearchOutput(output) {
@@ -74,13 +74,9 @@ export const CodexSearchTool = ({ item, payload }) => {
         </>} items={Array.from(fileGroups.entries()).map(([file, count], idx) => {
             const fileName = getFileName(file);
             const dirPath = getDirectoryPath(file);
-            const iconData = getLanguageIconData(file);
-            const IconComponent = iconData.component;
             return {
                 key: `${file}-${idx}`,
-                leading: (<span className={iconData.colorClass}>
-              {IconComponent ? <IconComponent size="1em" className="inline-block"/> : iconData.fallback}
-            </span>),
+                leading: <ChatPathIcon path={file} className="size-3.5"/>,
                 primary: fileName,
                 secondary: dirPath ?? undefined,
                 trailing: count > 0 ? (<span className="rounded bg-neutral-200 px-1 py-0.5 text-[11px] font-medium text-neutral-700 dark:bg-neutral-700 dark:text-neutral-200">

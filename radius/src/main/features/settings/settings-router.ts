@@ -820,8 +820,11 @@ async function handleMacNativeActionImpl(action: NativeSettingsAction): Promise<
       macPresenter?.refreshUpdateState(getBrowserShellUpdateState())
       return
     case 'set-update-channel':
-      if (!getNativeUpdatePresentation(getBrowserShellUpdateState()).enabled) return
-      await setBrowserShellUpdateChannel(action.channel, { showNativePrompt: false })
+      // AppKit has already moved the segment. Republish even when the switch is
+      // refused, so the control returns to the channel actually in use.
+      if (getNativeUpdatePresentation(getBrowserShellUpdateState()).enabled) {
+        await setBrowserShellUpdateChannel(action.channel, { showNativePrompt: false })
+      }
       macPresenter?.refreshUpdateState(getBrowserShellUpdateState())
       return
     case 'open-url':

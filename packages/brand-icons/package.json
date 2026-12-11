@@ -6,7 +6,8 @@
   "types": "./src/index.tsx",
   "exports": {
     ".": "./src/index.tsx",
-    "./glyphs": "./src/glyphs.ts"
+    "./glyphs": "./src/glyphs.ts",
+    "./file-icons": "./src/file-icons/index.mts"
   },
   "peerDependencies": {
     "react": "*"

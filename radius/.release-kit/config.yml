@@ -53,6 +53,9 @@ jobs:
       preview:
         arch:
           - arm64
+      wrecking-ball:
+        arch:
+          - arm64
     secrets:
       - SENTRY_AUTH_TOKEN
       - SENTRY_ORG
@@ -160,9 +163,9 @@ jobs:
           DMG_COUNT="$(find "$STAGED_DIR" -type f -name '*.dmg' -size +0c | wc -l | tr -d ' ')"
           ZIP_COUNT="$(find "$STAGED_DIR" -type f -name '*-mac.zip' -size +0c | wc -l | tr -d ' ')"
           BLOCKMAP_COUNT="$(find "$STAGED_DIR" -type f -name '*.blockmap' -size +0c | wc -l | tr -d ' ')"
-          YML_COUNT="$(find "$STAGED_DIR" -type f -name 'latest-mac.yml' -size +0c | wc -l | tr -d ' ')"
+          YML_COUNT="$(find "$STAGED_DIR" -type f -name '*-mac.yml' -size +0c | wc -l | tr -d ' ')"
           CONTRACT_COUNT="$(find "$STAGED_DIR" -type f -name 'release-kit-update-contract-darwin-*.json' -size +0c | wc -l | tr -d ' ')"
-          echo "[release-kit] staged counts: dmg=$DMG_COUNT zip=$ZIP_COUNT blockmap=$BLOCKMAP_COUNT latest-mac.yml=$YML_COUNT contract=$CONTRACT_COUNT"
+          echo "[release-kit] staged counts: dmg=$DMG_COUNT zip=$ZIP_COUNT blockmap=$BLOCKMAP_COUNT mac-yml=$YML_COUNT contract=$CONTRACT_COUNT"
           test "$DMG_COUNT" -gt 0
           test "$ZIP_COUNT" -gt 0
           test "$BLOCKMAP_COUNT" -gt 0

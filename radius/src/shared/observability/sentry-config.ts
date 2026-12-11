@@ -1,3 +1,5 @@
+import { WRECKING_BALL_UPDATE_CHANNEL } from '../updates/channels.ts'
+
 export const RADIUS_BROWSER_APP_ID = 'radiusbrowser'
 export const RADIUS_BROWSER_SENTRY_DSN =
   ''
@@ -62,6 +64,7 @@ export function getRadiusBrowserSentryEnvironment(
   // but its reports are not a release channel's users.
   if (metadata.releaseLane?.trim() === 'development') return 'local'
   if (metadata.version?.includes('-nightly.')) return 'nightly'
+  if (metadata.version?.includes(`-${WRECKING_BALL_UPDATE_CHANNEL}.`)) return WRECKING_BALL_UPDATE_CHANNEL
   const env = metadata.releaseChannel?.trim()
   if (env) return env
   return 'stable'
