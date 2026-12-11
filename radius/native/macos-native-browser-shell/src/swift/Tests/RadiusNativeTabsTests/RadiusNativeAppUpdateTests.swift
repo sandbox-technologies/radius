@@ -167,7 +167,7 @@ final class RadiusNativeAppUpdateTests: XCTestCase {
       XCTAssertEqual(control.button.title, "")
       XCTAssertEqual(control.button.frame.size, CGSize(width: 24, height: 24))
       XCTAssertEqual(control.button.layer?.cornerRadius, 12)
-      XCTAssertEqual(control.button.toolTip, "Update to nightly.5")
+      XCTAssertEqual(RadiusNativeTooltip.content(for: control.button)?.title, "Update to nightly.5")
       control.button.performClick(nil)
       XCTAssertEqual(actions.last, .downloadUpdate)
       XCTAssertFalse(control.button.isEnabled, "disable immediately until main acknowledges")

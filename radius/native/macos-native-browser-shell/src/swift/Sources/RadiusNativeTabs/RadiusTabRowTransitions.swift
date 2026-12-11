@@ -39,6 +39,7 @@ final class RadiusTabRowTransitions {
     _ plan: [RadiusTabMotionInstruction], rows: [String: NSView],
     nextIDs: Set<String>, freshIDs: Set<String>, draggedID: String?,
     animated: Bool, adoptedFrames: [String: CGRect] = [:],
+    immediateOpacityIDs: Set<String> = [],
     durationMilliseconds: Double? = nil, groupTransition: Bool = false,
     configuration: RadiusNativeMotionConfiguration,
     remove: @escaping (String, NSView) -> Void
@@ -83,12 +84,13 @@ final class RadiusTabRowTransitions {
           continue
         }
         let fresh = freshIDs.contains(id)
-        if fresh { row.alphaValue = 0 }
+        let immediateOpacity = immediateOpacityIDs.contains(id)
+        if fresh && !immediateOpacity { row.alphaValue = 0 }
         let insertionFrame = ordinaryMutation && !groupTransition ? to : from
         driver.positionRow(row, id: id, frame: to, initialFrame: fresh ? insertionFrame : nil, animated: animated,
           durationMilliseconds: durationMilliseconds, configuration: configuration,
           preserveActiveAnimation: false, completion: nil)
-        driver.fadeRow(row, id: id, opacity: 1, animated: animated,
+        driver.fadeRow(row, id: id, opacity: 1, animated: animated && !immediateOpacity,
           configuration: configuration, durationMilliseconds: fadeDuration, completion: nil)
       case .move(let id, _, let to):
         guard let row = rows[id], draggedID != id else { continue }

@@ -139,7 +139,7 @@ final class RadiusNativeSpacePicker: NSPopUpButton, RadiusNativeSidebarPointerTa
     symbol.contentTintColor = foreground.withAlphaComponent(0.65)
     disclosure.contentTintColor = foreground.withAlphaComponent(0.65)
     alphaValue = isEnabled ? 1 : 0.5
-    toolTip = text.stringValue
+    RadiusNativeTooltip.install(on: self, title: text.stringValue)
     refreshBackground()
     needsLayout = true; needsDisplay = true
   }
@@ -380,7 +380,7 @@ final class RadiusNativeSpaceCreationView: NSView, NSTextFieldDelegate, NSPopove
     profileIcon.setAccessibilityElement(false)
     profileInfoButton.title = ""
     profileInfoButton.imagePosition = .imageOnly
-    profileInfoButton.toolTip = "About Profiles"
+    RadiusNativeTooltip.install(on: profileInfoButton, title: "About Profiles")
     profileInfoButton.image = NSImage(systemSymbolName: "info.circle", accessibilityDescription: nil)?
       .withSymbolConfiguration(.init(pointSize: 12, weight: .regular))
     profileInfoButton.target = self

@@ -14,6 +14,7 @@ final class RadiusNativeCopyLinkButton: RadiusNativeSidebarActionButton {
   private var tabId: Int?
   private var url = ""
   private var reducedMotion = false
+  private var configuredDark: Bool?
   private(set) var showsCopyConfirmation = false
 
   var writeLink: (String) -> Bool = { url in
@@ -44,6 +45,8 @@ final class RadiusNativeCopyLinkButton: RadiusNativeSidebarActionButton {
   override var isFlipped: Bool { true }
 
   override func update(dark: Bool, surface: Surface = .plain) {
+    guard configuredDark != dark else { return }
+    configuredDark = dark
     super.update(dark: dark, surface: .urlBar)
     // Give the AppKit symbol and the custom stroke the same explicit tint.
     contentTintColor = NSColor(cgColor: RadiusNativeURLBarTheme(dark: dark).muted.chromeCGColor)

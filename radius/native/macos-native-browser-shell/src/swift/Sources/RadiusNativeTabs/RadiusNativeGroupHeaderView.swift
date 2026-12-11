@@ -12,9 +12,7 @@ final class RadiusNativeGroupHeaderView: NSView {
   private let label = RadiusNativeTabLabel()
   private var naturalTitleWidth: CGFloat = 0
   private let worktree = RadiusNativeGroupWorktreeMark()
-  private let folderIcon = RadiusNativeProjectFolderIconView(frame: .zero)
   private let emojiIcon = RadiusNativeGroupEmojiIdentityView(frame: .zero)
-  private let preview: RadiusNativeGroupFaviconPreviewView
   private var state: RadiusNativeGroupHeaderChrome?
   private var area: NSTrackingArea?
   private var keyObservers: [NSObjectProtocol] = []
@@ -35,8 +33,7 @@ final class RadiusNativeGroupHeaderView: NSView {
   var onInput: ((NSEvent) -> Void)?
   private let nameSkeleton = RadiusNativeGroupNameSkeletonView(frame: .zero)
 
-  init(rasterizer: RadiusNativeGroupFaviconRasterizer) {
-    preview = RadiusNativeGroupFaviconPreviewView(rasterizer: rasterizer)
+  init(rasterizer _: RadiusNativeGroupFaviconRasterizer) {
     super.init(frame: .zero)
     wantsLayer = true
     setAccessibilityElement(false)
@@ -52,10 +49,6 @@ final class RadiusNativeGroupHeaderView: NSView {
       guard let self else { return }
       self.label.isHidden = self.nameSkeleton.replacesTitle
     }
-    preview.onArtworkChanged = { [weak self] in
-      guard let self, self.nameSkeleton.phase != .idle else { return }
-      self.needsLayout = true
-    }
     projectMenu.title = ""
     projectMenu.image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: nil)
     projectMenu.imagePosition = .imageOnly
@@ -67,12 +60,8 @@ final class RadiusNativeGroupHeaderView: NSView {
       DispatchQueue.main.async { [weak self] in self?.refreshFocus() }
     }
     RadiusNativeTooltip.install(on: projectMenu, title: "Project settings")
-    leading.addSubview(preview)
-    leading.addSubview(folderIcon)
     leading.addSubview(emojiIcon)
     emojiIcon.isHidden = true
-    folderIcon.isHidden = true
-    leading.onHoverChanged = { [weak preview = preview] hovered in preview?.alphaValue = hovered ? 1 : 0.75 }
     for button in [leading, disclosure, trailing] {
       button.target = self
       button.onFocusChanged = { [weak self, weak button] in
@@ -98,9 +87,7 @@ final class RadiusNativeGroupHeaderView: NSView {
   override var isFlipped: Bool { true }
   override var isHidden: Bool {
     didSet {
-      // An ancestor's hidden state does not call the preview's observer.
-      // Resume only from apply, after the current group value is installed.
-      if isHidden { preview.isHidden = true; nameSkeleton.stopMotion() }
+      if isHidden { nameSkeleton.stopMotion() }
     }
   }
 
@@ -140,12 +127,10 @@ final class RadiusNativeGroupHeaderView: NSView {
     }
     leading.setGlyph(next.leadingGlyph ?? .chevronDown, size: next.leadingSize, stroke: next.leadingStroke, label: next.toggleLabel)
     leading.setGlyphHidden(next.leadingGlyph == nil)
-    folderIcon.expanded = !next.collapsed
-    folderIcon.isHidden = true
     leading.setAccessibilityExpanded(!next.collapsed)
     leading.setAccessibilityValue(next.collapsed ? 0 : 1)
     leading.setAccessibilityLabel("\(next.toggleLabel): \(next.title)")
-    leading.toolTip = next.toggleLabel
+    RadiusNativeTooltip.install(on: leading, title: next.toggleLabel)
     projectMenu.isHidden = !next.showsProjectMenu
     projectMenu.update(dark: dark)
     projectMenu.contentTintColor = NSColor(cgColor: RadiusNativeGroupHeaderPalette.foreground(dark: dark).withAlpha(0.75).chromeCGColor)
@@ -154,19 +139,13 @@ final class RadiusNativeGroupHeaderView: NSView {
     disclosure.setAccessibilityLabel(next.toggleLabel)
     disclosure.setAccessibilityExpanded(!next.collapsed)
     disclosure.setAccessibilityValue(next.collapsed ? 0 : 1)
-    disclosure.toolTip = next.toggleLabel
+    RadiusNativeTooltip.install(on: disclosure, title: next.toggleLabel)
     disclosure.setGlyphRotation(next.disclosureRotation, animated: previous?.groupID == next.groupID)
     trailing.setGlyph(next.trailingGlyph, size: next.trailingSize, stroke: next.trailingStroke, label: next.trailingLabel)
     trailing.setGlyphRotation(next.trailingRotation, animated: false)
-    trailing.toolTip = next.trailingLabel
+    RadiusNativeTooltip.install(on: trailing, title: next.trailingLabel)
     worktree.isHidden = !next.worktree
     worktree.dark = dark
-    let previewVisible = false
-    if previewVisible {
-      preview.apply(next.preview, dark: dark)
-      preview.alphaValue = leading.isPointerHovered ? 1 : 0.75
-    }
-    preview.isHidden = !previewVisible
     if previous?.groupID != next.groupID { pointerFocusOwner = nil; refreshPointer() }
     else if visibilityContextChanged { updateVisibility(animated: false) }
     // Lifetime is updated only after current title/icon metadata. Artwork waits
@@ -186,11 +165,7 @@ final class RadiusNativeGroupHeaderView: NSView {
     nameSkeleton.frame = bounds
     disclosure.frame = boxes.disclosure; trailing.frame = boxes.trailing; worktree.frame = boxes.worktree
     projectMenu.frame = boxes.projectMenu
-    preview.frame = CGRect(x: 2, y: 1, width: 22, height: 22)
-    emojiIcon.frame = preview.frame
-    // 20pt canvas / 17pt visible ink, centered on the existing favicon column.
-    // The 26×24 disclosure hit target and title edge are unchanged.
-    folderIcon.frame = CGRect(x: leading.bounds.midX - 10, y: leading.bounds.midY - 10, width: 20, height: 20)
+    emojiIcon.frame = CGRect(x: 2, y: 1, width: 22, height: 22)
     refreshNamingArtwork()
   }
 
@@ -246,10 +221,10 @@ final class RadiusNativeGroupHeaderView: NSView {
         bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
     else { nameSkeleton.cancel(); return }
     // Draw the leaf icon itself, never NSButton/ancestor hover/background ink.
-    for view in [preview, folderIcon, emojiIcon] where !view.isHidden && view.alphaValue > 0 {
-      guard let image = RadiusNativeTransparentArtwork.render(view, scale: scale) else { continue }
-      let box = view.convert(view.bounds, to: self)
-      context.setAlpha(view.alphaValue)
+    if !emojiIcon.isHidden && emojiIcon.alphaValue > 0,
+      let image = RadiusNativeTransparentArtwork.render(emojiIcon, scale: scale) {
+      let box = emojiIcon.convert(emojiIcon.bounds, to: self)
+      context.setAlpha(emojiIcon.alphaValue)
       context.draw(image, in: CGRect(x: box.minX * scale,
         y: (bounds.height - box.maxY) * scale, width: box.width * scale, height: box.height * scale))
     }
@@ -351,7 +326,7 @@ final class RadiusNativeGroupHeaderView: NSView {
 private final class RadiusNativeGroupWorktreeMark: NSView {
   var dark = false { didSet { if dark != oldValue { needsDisplay = true } } }
   override init(frame: NSRect) {
-    super.init(frame: frame); toolTip = "Radius-managed worktree"; setAccessibilityElement(false)
+    super.init(frame: frame); RadiusNativeTooltip.install(on: self, title: "Radius-managed worktree"); setAccessibilityElement(false)
   }
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
   override var isFlipped: Bool { true }

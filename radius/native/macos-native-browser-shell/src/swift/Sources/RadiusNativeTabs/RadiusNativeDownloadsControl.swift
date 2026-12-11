@@ -248,7 +248,7 @@ final class RadiusNativeDownloadsControlView: NSView {
     button.image?.isTemplate = true
     button.target = self
     button.action = #selector(openDownloads)
-    button.toolTip = "Downloads"
+    RadiusNativeTooltip.install(on: button, title: "Downloads")
     button.setAccessibilityLabel("Downloads")
     button.setAccessibilityIdentifier("radius.native-shell.downloads")
     addSubview(button)
@@ -293,12 +293,19 @@ final class RadiusNativeDownloadsControlView: NSView {
     renderWater()
   }
 
+  private var configured = false
+
   func update(presentation: RadiusNativeDownloadsPresentation, dark: Bool, reducedMotion: Bool? = nil) {
+    let nextReducedMotion = reducedMotion ?? NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    guard !configured || self.presentation != presentation || self.dark != dark || self.reducedMotion != nextReducedMotion else {
+      return
+    }
+    configured = true
     let previous = self.presentation
     let wasDraining = isDraining
     self.presentation = presentation
     self.dark = dark
-    self.reducedMotion = reducedMotion ?? NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    self.reducedMotion = nextReducedMotion
     if presentation.showProgress || !presentation.visible || self.reducedMotion {
       isDraining = false
     } else if presentation.shimmering {

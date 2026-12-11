@@ -178,27 +178,16 @@ final class RadiusNativeTabSelectionSurface: NSView {
     // interruption and Reduced Motion path. Never start per-layer animations.
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    let nativeSelection = paint != nil && surfaceStyle == .selectedTab && components == .all &&
-      !reduceTransparency && !increaseContrast
-    if surfaceStyle == .selectedTab && components == .fill {
-      // A newly created active row can be handed to the shared glide after
-      // initialization. Retire its standalone effect rather than retaining one
-      // hidden material per formerly selected tab.
+    // Wrecking ball: rows are flat. Never mount a SwiftUI-backed
+    // NSGlassEffectView inside repeating sidebar rows.
+    let nativeSelection = false
+    if glassView != nil {
       glassView?.removeFromSuperview()
       glassView = nil
     }
-    if nativeSelection {
-      if glassView == nil {
-        // Only the shared selection and standalone drag replicas need an effect.
-        // Hover fills never allocate a backdrop filter for every sidebar row.
-        let glass = RadiusNativeGlassEffectView(frame: bounds, placement: .overlay, cornerRadius: radius)
-        addSubview(glass)
-        glassView = glass
-      }
-      glassView?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-      glassView?.applyEnvironment(reduceTransparency: false, increaseContrast: false)
-    }
-    glassView?.isHidden = !nativeSelection
+    let rimWasHidden = rim.isHidden
+    let bevelWasHidden = bevel?.isHidden ?? true
+    let shadowsWereHidden = !shadows.contains(where: { !$0.isHidden })
     fill.isHidden = paint == nil || nativeSelection
     rim.isHidden = paint == nil || components == .fill || nativeSelection
     for shadow in shadows { shadow.isHidden = paint == nil || components == .fill || nativeSelection }
@@ -227,6 +216,11 @@ final class RadiusNativeTabSelectionSurface: NSView {
       }
     }
     bevel?.isHidden = paint?.bevel == nil || components == .fill || nativeSelection
+    if (rimWasHidden && !rim.isHidden)
+      || (bevelWasHidden && bevel?.isHidden == false)
+      || (shadowsWereHidden && shadows.contains(where: { !$0.isHidden })) {
+      needsLayout = true
+    }
     CATransaction.commit()
   }
 
@@ -236,18 +230,18 @@ final class RadiusNativeTabSelectionSurface: NSView {
     CATransaction.setDisableActions(true)
     layer?.masksToBounds = false
     layer?.cornerRadius = radius
-    glassView?.frame = bounds
-    glassView?.setCornerRadius(radius)
-    fill.frame = bounds
-    fill.cornerRadius = radius
+    if fill.frame != bounds { fill.frame = bounds }
+    if fill.cornerRadius != radius { fill.cornerRadius = radius }
     updateFillExclusion()
-    rim.frame = bounds
-    rimMask.frame = bounds
-    let inset = rimMask.lineWidth / 2
-    let edge = bounds.insetBy(dx: inset, dy: inset)
-    rimMask.path = CGPath(roundedRect: edge, cornerWidth: max(0, radius - inset),
-      cornerHeight: max(0, radius - inset), transform: nil)
-    if let bevel {
+    if !rim.isHidden {
+      rim.frame = bounds
+      rimMask.frame = bounds
+      let inset = rimMask.lineWidth / 2
+      let edge = bounds.insetBy(dx: inset, dy: inset)
+      rimMask.path = CGPath(roundedRect: edge, cornerWidth: max(0, radius - inset),
+        cornerHeight: max(0, radius - inset), transform: nil)
+    }
+    if let bevel, !bevel.isHidden {
       bevel.frame = bounds.insetBy(dx: rimMask.lineWidth, dy: rimMask.lineWidth)
       bevel.cornerRadius = max(0, radius - rimMask.lineWidth)
       // Do not stretch a 6-point highlight over the entire results list.
@@ -255,10 +249,12 @@ final class RadiusNativeTabSelectionSurface: NSView {
       bevel.locations = [0, NSNumber(value: Double(6 / height)),
         NSNumber(value: Double(1 - 4 / height)), 1]
     }
-    let outline = CGPath(roundedRect: bounds, cornerWidth: radius, cornerHeight: radius, transform: nil)
-    for shadow in shadows {
-      shadow.frame = bounds
-      shadow.shadowPath = outline
+    if shadows.contains(where: { !$0.isHidden }) {
+      let outline = CGPath(roundedRect: bounds, cornerWidth: radius, cornerHeight: radius, transform: nil)
+      for shadow in shadows where !shadow.isHidden {
+        shadow.frame = bounds
+        shadow.shadowPath = outline
+      }
     }
     CATransaction.commit()
   }

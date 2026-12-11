@@ -115,7 +115,20 @@ final class RadiusNativeAddSpaceButton: RadiusNativeSidebarActionButton {
   }
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+  private var configured = false
+  private var lastDark = false
+  private var lastCreatingSpace = false
+  private var lastAccent: NSColor?
+  private var lastEnabled = true
+
   func update(dark: Bool, creatingSpace: Bool, accent: NSColor, enabled: Bool) {
+    guard !configured || lastDark != dark || lastCreatingSpace != creatingSpace
+      || lastEnabled != enabled || !(lastAccent?.isEqual(accent) ?? false) else { return }
+    configured = true
+    lastDark = dark
+    lastCreatingSpace = creatingSpace
+    lastAccent = accent
+    lastEnabled = enabled
     isEnabled = enabled
     super.update(dark: dark, surface: .toolbar)
     contentTintColor = !enabled ? .disabledControlTextColor

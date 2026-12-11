@@ -307,22 +307,17 @@ private final class RadiusNativeProjectsToggleButton: NSButton {
   }
 }
 
-private final class RadiusNativeProjectsHeaderView: NSView, RadiusNativeSidebarPointerTarget {
-  var alwaysShowsDisclosure = false { didSet { updatePresentation() } }
-  var collapsed = false { didSet { updatePresentation() } }
-  var addingProject = false { didSet { updatePresentation() } }
-  var dark = false { didSet { updatePresentation() } }
+private final class RadiusNativeProjectsHeaderView: NSView {
+  var addingProject = false { didSet { if addingProject != oldValue { updatePresentation() } } }
+  var dark = false { didSet { if dark != oldValue { updatePresentation() } } }
   var visualStyle = RadiusNativeTabAppearance.radiusDefaults {
-    didSet { updatePresentation() }
+    didSet { if visualStyle != oldValue { updatePresentation() } }
   }
-  var onToggle: (() -> Void)?
   var onAdd: (() -> Void)?
 
   private let toggleButton = RadiusNativeProjectsToggleButton()
   private let addButton = NSButton()
   private let spinner = NSProgressIndicator()
-  private var trackingAreaRef: NSTrackingArea?
-  private var hovered = false { didSet { RadiusNativeSidebarPointer.record(self, hovered: hovered) } }
 
   override init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
@@ -331,9 +326,8 @@ private final class RadiusNativeProjectsHeaderView: NSView, RadiusNativeSidebarP
     toggleButton.alignment = .left
     toggleButton.imagePosition = .imageTrailing
     toggleButton.font = .systemFont(ofSize: 13)
-    toggleButton.target = self
-    toggleButton.action = #selector(togglePressed)
-    toggleButton.onKeyboardFocusChanged = { [weak self] in self?.updatePresentation() }
+    toggleButton.title = "Tabs"
+    toggleButton.setAccessibilityLabel("Tabs")
     toggleButton.setAccessibilityIdentifier("radius.native-shell.projects-toggle")
     addSubview(toggleButton)
 
@@ -364,37 +358,6 @@ private final class RadiusNativeProjectsHeaderView: NSView, RadiusNativeSidebarP
 
   override var isFlipped: Bool { true }
 
-  func reconcileSidebarPointerHover(at point: NSPoint?) {
-    let next = RadiusNativeSidebarPointer.contains(point, in: self)
-    guard hovered != next else { return }
-    hovered = next
-    updatePresentation()
-  }
-
-  override func updateTrackingAreas() {
-    if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
-    let area = NSTrackingArea(
-      rect: RadiusNativeSidebarPointer.hoverRect(for: self),
-      options: [.mouseEnteredAndExited, .activeAlways, .enabledDuringMouseDrag],
-      owner: self,
-      userInfo: nil
-    )
-    addTrackingArea(area)
-    trackingAreaRef = area
-    super.updateTrackingAreas()
-    reconcileSidebarPointerHover(at: window?.mouseLocationOutsideOfEventStream)
-  }
-
-  override func mouseEntered(with event: NSEvent) {
-    hovered = !RadiusNativeSidebarPointer.hoverRect(for: self).isEmpty
-    updatePresentation()
-  }
-
-  override func mouseExited(with event: NSEvent) {
-    hovered = false
-    updatePresentation()
-  }
-
   override func layout() {
     super.layout()
     toggleButton.frame = CGRect(
@@ -403,18 +366,15 @@ private final class RadiusNativeProjectsHeaderView: NSView, RadiusNativeSidebarP
     spinner.frame = CGRect(x: bounds.width - 27, y: 8, width: 14, height: 14)
   }
 
-  @objc private func togglePressed() {}
   @objc private func addPressed() { if !addingProject { onAdd?() } }
 
   private func updatePresentation() {
     // Wrecking ball: one "Tabs" root. Its plus creates a folder; the title is
     // a label, not a section disclosure.
-    toggleButton.title = "Tabs"
+    let secondary = visualStyle.secondaryText(dark: dark).nsColor
     toggleButton.font = .systemFont(ofSize: CGFloat(visualStyle.headerFontSize), weight: .regular)
-    toggleButton.contentTintColor = visualStyle.secondaryText(dark: dark).nsColor
-    toggleButton.image = nil
-    toggleButton.setAccessibilityLabel("Tabs")
-    addButton.contentTintColor = visualStyle.secondaryText(dark: dark).nsColor
+    toggleButton.contentTintColor = secondary
+    addButton.contentTintColor = secondary
     addButton.isHidden = addingProject
     addButton.isEnabled = !addingProject
     spinner.isHidden = !addingProject
@@ -667,6 +627,7 @@ private final class RadiusNativeSidebarChromeRowView: RadiusNativeInteractiveVie
         CGFloat(secondary.alpha) * CGFloat(item.enabled ? 1 : 0.45)
       )
       actionButton.setAccessibilityLabel("Clear tabs")
+      RadiusNativeTooltip.install(on: actionButton, title: "Clear tabs")
       actionButton.setAccessibilityIdentifier("radius.native-shell.clear-tabs")
       setAccessibilityElement(false)
     case .newTab:
@@ -755,6 +716,7 @@ private final class RadiusNativeSplitSegmentView: RadiusNativeInteractiveView, R
     addSubview(titleLabel)
     titleLabel.onEditingChanged = { [weak self] in self?.updatePresentation() }
 
+    RadiusNativeTooltip.install(on: closeButton, title: "Close Tab")
     closeButton.target = self
     closeButton.action = #selector(closePressed)
     closeButton.onHoverChanged = { [weak self] _ in self?.updateClosePresentation() }
@@ -1267,13 +1229,13 @@ final class RadiusNativeTabRowView: RadiusNativeInteractiveView, RadiusNativeTab
   private var faviconStack: RadiusNativeSplitFaviconStackView?
   private lazy var splitFaviconImageCaches = (0..<2).map { _ in RadiusNativeTabFaviconImageCache() }
   private let titleLabel = RadiusNativeInlineTabTitle()
-  private let closeButton = RadiusNativeTabChromeButton()
-  private let activityView = RadiusNativeChatActivityView()
-  private let shortcutHintView = RadiusNativeTabShortcutHintView(frame: .zero)
+  private var closeButton: RadiusNativeTabChromeButton?
+  private var activityView: RadiusNativeChatActivityView?
+  private var shortcutHintView: RadiusNativeTabShortcutHintView?
   private let titleFadeMask = CAGradientLayer()
   private var titleFadeMaskBounds: CGRect?
   private var titleFadeMaskInteractive = false
-  private let statusView = RadiusNativeTabAudioButton()
+  private var statusView: RadiusNativeTabAudioButton?
   private var splitSegmentViews: [String: RadiusNativeSplitSegmentView] = [:]
   private var groupHeaderView: RadiusNativeGroupHeaderView?
   private let groupFaviconRasterizer: RadiusNativeGroupFaviconRasterizer
@@ -1320,24 +1282,54 @@ final class RadiusNativeTabRowView: RadiusNativeInteractiveView, RadiusNativeTab
     addSubview(titleLabel)
     titleLabel.onEditingChanged = { [weak self] in self?.updatePresentation() }
 
-    RadiusNativeTooltip.install(on: closeButton, title: "Close Tab")
-    closeButton.target = self
-    closeButton.action = #selector(closePressed)
-    closeButton.onHoverChanged = { [weak self] _ in self?.updateClosePresentation() }
-    closeButton.onFocusChanged = { [weak self] in self?.updateClosePresentation() }
-    addSubview(closeButton)
-    addSubview(activityView)
-    addSubview(shortcutHintView)
+    setAccessibilityElement(true)
+    updatePresentation()
+  }
 
-    statusView.onPress = { [weak self] in
+  private func ensureCloseButton() -> RadiusNativeTabChromeButton {
+    if let closeButton { return closeButton }
+    let button = RadiusNativeTabChromeButton()
+    RadiusNativeTooltip.install(on: button, title: "Close Tab")
+    button.target = self
+    button.action = #selector(closePressed)
+    button.onHoverChanged = { [weak self] _ in self?.updateClosePresentation() }
+    button.onFocusChanged = { [weak self] in self?.updateClosePresentation() }
+    addSubview(button)
+    closeButton = button
+    if !bounds.isEmpty { layout() } else { needsLayout = true }
+    return button
+  }
+
+  private func ensureActivityView() -> RadiusNativeChatActivityView {
+    if let activityView { return activityView }
+    let view = RadiusNativeChatActivityView()
+    addSubview(view)
+    activityView = view
+    if !bounds.isEmpty { layout() } else { needsLayout = true }
+    return view
+  }
+
+  private func ensureShortcutHintView() -> RadiusNativeTabShortcutHintView {
+    if let shortcutHintView { return shortcutHintView }
+    let view = RadiusNativeTabShortcutHintView(frame: .zero)
+    addSubview(view)
+    shortcutHintView = view
+    needsLayout = true
+    return view
+  }
+
+  private func ensureStatusView() -> RadiusNativeTabAudioButton {
+    if let statusView { return statusView }
+    let view = RadiusNativeTabAudioButton()
+    view.onPress = { [weak self] in
       guard let self, let tab = self.tab else { return }
       self.onCommand?(self.item, tab.muted ? "unmute" : "mute")
     }
-    statusView.onVisibilityProgressChanged = { [weak self] in self?.needsLayout = true }
-    addSubview(statusView)
-
-    setAccessibilityElement(true)
-    updatePresentation()
+    view.onVisibilityProgressChanged = { [weak self] in self?.needsLayout = true }
+    addSubview(view)
+    statusView = view
+    if !bounds.isEmpty { layout() } else { needsLayout = true }
+    return view
   }
 
   required init?(coder: NSCoder) {
@@ -1385,8 +1377,8 @@ final class RadiusNativeTabRowView: RadiusNativeInteractiveView, RadiusNativeTab
       }
       return nearestSplitSegment(at: localPoint) ?? self
     }
-    if !statusView.isHidden, statusView.frame.contains(localPoint) { return statusView }
-    if !closeButton.isHidden {
+    if let statusView, !statusView.isHidden, statusView.frame.contains(localPoint) { return statusView }
+    if let closeButton, !closeButton.isHidden {
       let closePoint = closeButton.convert(localPoint, from: self)
       if closeButton.bounds.contains(closePoint) { return closeButton }
     }
@@ -1398,7 +1390,10 @@ final class RadiusNativeTabRowView: RadiusNativeInteractiveView, RadiusNativeTab
   override func accessibilityChildren() -> [Any]? {
     if titleLabel.isEditing { return [titleLabel.renameField] }
     if item.kind == .groupHeader { return groupHeaderView?.accessibleControls }
-    guard showsSplitSegments else { return statusView.isHidden ? nil : [statusView] }
+    guard showsSplitSegments else {
+      guard let statusView, !statusView.isHidden else { return nil }
+      return [statusView]
+    }
     return item.segments.compactMap { splitSegmentViews[$0.id] }
   }
   override func accessibilityRole() -> NSAccessibility.Role? {
@@ -1477,7 +1472,7 @@ final class RadiusNativeTabRowView: RadiusNativeInteractiveView, RadiusNativeTab
       bounds: bounds,
       variant: variant,
       statusVisible: !titleLabel.isEditing && item.kind == .tab && (tab?.audible == true || tab?.muted == true),
-      statusProgress: statusView.visibilityProgress,
+      statusProgress: statusView?.visibilityProgress ?? 0,
       appearance: visualStyle
     )
     selectionSurfaceBounds = geometry.surfaceFrame
@@ -1495,20 +1490,22 @@ final class RadiusNativeTabRowView: RadiusNativeInteractiveView, RadiusNativeTab
         height: RadiusNativeSplitFaviconStackView.height
       )
     }
-    closeButton.frame = geometry.closeFrame
+    if let closeButton { closeButton.frame = geometry.closeFrame }
     // Pinned tiles have no close control; keep their favicon and place a small
     // activity badge at its lower trailing edge.
-    activityView.frame = isPinnedTile
-      ? CGRect(x: geometry.iconFrame.maxX - 3, y: geometry.iconFrame.maxY - 5, width: 10, height: 10)
-      : geometry.closeFrame
-    shortcutHintView.layoutBadge(anchor: isPinnedTile ? geometry.iconFrame : geometry.closeFrame,
+    if let activityView {
+      activityView.frame = isPinnedTile
+        ? CGRect(x: geometry.iconFrame.maxX - 3, y: geometry.iconFrame.maxY - 5, width: 10, height: 10)
+        : geometry.closeFrame
+    }
+    shortcutHintView?.layoutBadge(anchor: isPinnedTile ? geometry.iconFrame : geometry.closeFrame,
       centered: isPinnedTile)
-    statusView.frame = geometry.statusFrame.offsetBy(dx: stackOverflow, dy: 0)
+    if let statusView { statusView.frame = geometry.statusFrame.offsetBy(dx: stackOverflow, dy: 0) }
     var titleFrame = geometry.titleFrame
     titleFrame.origin.x += stackOverflow
     titleFrame.size.width = max(0, titleFrame.width - stackOverflow)
     titleLabel.frame = isPinnedTile ? titleFrame
-      : shortcutHintView.titleFrameAvoidingBadge(titleFrame)
+      : (shortcutHintView?.titleFrameAvoidingBadge(titleFrame) ?? titleFrame)
     if isPinnedTile && titleLabel.isEditing { titleLabel.frame = bounds.insetBy(dx: 5, dy: 0) }
     titleLabel.isHidden = (isPinnedTile && !titleLabel.isEditing) || isSpacer || isSplit || (isHeader && groupHeaderView?.isHidden == false)
     if isSplit {
@@ -1945,32 +1942,38 @@ final class RadiusNativeTabRowView: RadiusNativeInteractiveView, RadiusNativeTab
       && tab?.loading == true, hasFavicon: debugHasFaviconImage,
       dark: dark, reducedMotion: motionConfiguration.reducedMotion)
 
-    if let tab { statusView.update(muted: tab.muted, tabId: tab.tabId) }
-    shortcutHintView.number = (isPinnedTile || supportsClose) && !titleLabel.isEditing ? shortcutNumber : nil
-    shortcutHintView.font = .systemFont(ofSize: CGFloat(visualStyle.tabTitleFontSize), weight: .regular)
-    shortcutHintView.dark = dark
-    shortcutHintView.textColor = visualStyle.secondaryText(dark: dark).nsColor
-    let showsActivity = shortcutHintView.isHidden && !titleLabel.isEditing && !isHeader && !isSpacer && !isEmpty
+    let nextShortcutNumber = (isPinnedTile || supportsClose) && !titleLabel.isEditing ? shortcutNumber : nil
+    if nextShortcutNumber != nil || shortcutHintView != nil {
+      let hint = ensureShortcutHintView()
+      hint.number = nextShortcutNumber
+      if nextShortcutNumber != nil {
+        hint.font = .systemFont(ofSize: CGFloat(visualStyle.tabTitleFontSize), weight: .regular)
+        hint.dark = dark
+        hint.textColor = visualStyle.secondaryText(dark: dark).nsColor
+      }
+    }
+    let hintHidden = shortcutHintView?.isHidden ?? true
+    let showsActivity = hintHidden && !titleLabel.isEditing && !isHeader && !isSpacer && !isEmpty
       && !isSplit && !item.isPinnedSplit && tab?.faviconStatus == .streaming
-    let closeLabel = showsFaviconStack ? "Close Pane" : "Close Tab"
-    closeButton.setAccessibilityLabel(closeLabel)
-    RadiusNativeTooltip.install(on: closeButton, title: closeLabel)
-    closeButton.configure(kind: showsFaviconStack ? .closeSplit : .closeTab,
-      active: item.active, dark: dark, profileTint: radiusChromeTint(accentColor),
-      reducedMotion:motionConfiguration.reducedMotion,appearance:visualStyle)
-    let hidesPinnedIcon = isPinnedTile && (titleLabel.isEditing || !shortcutHintView.isHidden)
+    if showsActivity || activityView != nil {
+      ensureActivityView().setActivity(showsActivity ? .streaming : nil,
+        dark: dark, reducedMotion: motionConfiguration.reducedMotion)
+    }
+    let hidesPinnedIcon = isPinnedTile && (titleLabel.isEditing || !hintHidden)
     iconView.isHidden = isHeader || isSpacer || isEmpty || isSplit || showsFaviconStack || hidesPinnedIcon
     faviconStack?.isHidden = !showsFaviconStack || hidesPinnedIcon
-    activityView.setActivity(showsActivity ? .streaming : nil,
-      dark: dark, reducedMotion: motionConfiguration.reducedMotion)
     updateClosePresentation()
     titleLabel.isHidden = (isPinnedTile && !titleLabel.isEditing) || isSpacer || isSplit || (isHeader && groupHeaderView?.isHidden == false)
-    statusView.configure(kind: .closeTab, active: item.active, dark: dark,
-      profileTint: radiusChromeTint(accentColor), reducedMotion: motionConfiguration.reducedMotion,
-      appearance: visualStyle)
     let supportsAudio = !titleLabel.isEditing && item.kind == .tab && !isSplit
-    statusView.setPresented(supportsAudio && (tab?.audible == true || tab?.muted == true),
-      animated: supportsAudio)
+    let wantsAudio = supportsAudio && (tab?.audible == true || tab?.muted == true)
+    if wantsAudio || statusView != nil {
+      let status = ensureStatusView()
+      if let tab { status.update(muted: tab.muted, tabId: tab.tabId) }
+      status.configure(kind: .closeTab, active: item.active, dark: dark,
+        profileTint: radiusChromeTint(accentColor), reducedMotion: motionConfiguration.reducedMotion,
+        appearance: visualStyle)
+      status.setPresented(wantsAudio, animated: supportsAudio)
+    }
 
     // Wrecking ball: hover and selection fills land on the next frame.
     updateBackground(animated: false)
@@ -1998,13 +2001,28 @@ final class RadiusNativeTabRowView: RadiusNativeInteractiveView, RadiusNativeTab
     // a parent-first hover exit may have painted with the previous child state.
     let supportsClose = !showsSplitSegments && item.kind != .groupHeader
       && item.kind != .pinnedTab && item.kind != .groupSpacer && item.kind != .groupEmpty
-    closeButton.isHidden = !supportsClose || titleLabel.isEditing || !shortcutHintView.isHidden
-      || !(hovered || draggingPresentation || window?.firstResponder === self || activityView.isStreaming
-        || closeButton.isPointerHovered || closeButton.isKeyboardFocused)
-    let revealsClose = !closeButton.isHidden
-      && (closeButton.isPointerHovered || closeButton.isKeyboardFocused)
-    closeButton.setGlyphHidden(activityView.isStreaming && !revealsClose)
-    activityView.isHidden = !activityView.isStreaming || revealsClose
+    let hintHidden = shortcutHintView?.isHidden ?? true
+    let streaming = activityView?.isStreaming == true
+    let buttonHoveredOrFocused = closeButton?.isPointerHovered == true || closeButton?.isKeyboardFocused == true
+    let wantsClose = supportsClose && !titleLabel.isEditing && hintHidden
+      && (hovered || draggingPresentation || window?.firstResponder === self || streaming || buttonHoveredOrFocused)
+    if wantsClose || closeButton != nil {
+      let button = ensureCloseButton()
+      if wantsClose {
+        let closeLabel = showsFaviconStack ? "Close Pane" : "Close Tab"
+        button.setAccessibilityLabel(closeLabel)
+        RadiusNativeTooltip.install(on: button, title: closeLabel)
+        button.configure(kind: showsFaviconStack ? .closeSplit : .closeTab,
+          active: item.active, dark: dark, profileTint: radiusChromeTint(accentColor),
+          reducedMotion: motionConfiguration.reducedMotion, appearance: visualStyle)
+      }
+      button.isHidden = !wantsClose
+      let revealsClose = wantsClose && (button.isPointerHovered || button.isKeyboardFocused)
+      button.setGlyphHidden(streaming && !revealsClose)
+      activityView?.isHidden = !streaming || revealsClose
+    } else {
+      activityView?.isHidden = !streaming
+    }
   }
 
   private func updateBackground(animated: Bool) {
@@ -2083,7 +2101,7 @@ final class RadiusNativeTabRowView: RadiusNativeInteractiveView, RadiusNativeTab
     }
     let focused = window?.firstResponder === self
     let width = titleLabel.bounds.width
-    let interactive = hovered || focused || draggingPresentation || !activityView.isHidden
+    let interactive = hovered || focused || draggingPresentation || (activityView?.isHidden == false)
     let fadeWidth: CGFloat = interactive ? 34 : 18
     let transparentTailWidth: CGFloat = interactive ? 22 : 0
     guard width > fadeWidth else {
@@ -2333,16 +2351,10 @@ final class RadiusNativeBrowserShellController: NSObject {
   private let diffControlView = RadiusNativeDiffControlView(frame: .zero)
   private let omniboxEditorView = RadiusNativeOmniboxEditorView(frame: .zero)
   private let motionCoordinator: RadiusTabMotionCoordinator
-  private let selectionGlide: RadiusNativeTabSelectionGlide
-  private weak var selectionRow: RadiusNativeTabRowView?
-  private var selectionOccludedRows: [RadiusNativeTabRowView] = []
   private var reconcilingSelectionGeometry = false
   private lazy var rowTransitions = RadiusTabRowTransitions(driver: motionCoordinator)
   private let disclosureClip = RadiusSidebarDisclosureClip()
   private var disclosureClipActive = false
-  /// The selected chat of a folder that is closing: its selection pill stays
-  /// with it, fading under the drawer edge, until the drawer finishes.
-  private weak var disclosureRetiringSelectionRow: RadiusNativeTabRowView?
   private lazy var chromeTransitions = RadiusTabRowTransitions(driver: motionCoordinator)
 
   private var rowViews: [String: RadiusNativeTabRowView] = [:]
@@ -2939,8 +2951,8 @@ final class RadiusNativeBrowserShellController: NSObject {
     _ = addProjectDialogSession?.dismiss(notify: .cancel); addProjectDialogSession = nil
   }
 
-  var debugSelectionGlideFrame: CGRect? { selectionGlide.selectedID == nil ? nil : selectionGlide.frame }
-  var debugSelectionGlideAnimating: Bool { selectionGlide.isAnimating }
+  var debugSelectionGlideFrame: CGRect? { nil }
+  var debugSelectionGlideAnimating: Bool { false }
   var debugDragSessionID: String? { dragCoordinator.current?.id }
   var debugDragArtifact: RadiusNativeDragSession.Artifact { dragCoordinator.current?.artifact ?? .none }
 
@@ -3537,7 +3549,6 @@ final class RadiusNativeBrowserShellController: NSObject {
     else { return }
     sidebarPresentationState.toggleSection(sectionID)
     sidebarPreferenceStore.save(sidebarPresentationState)
-    projectsHeaderView.collapsed = sidebarPresentationState.projectsCollapsed
     layoutChrome(animated: true)
   }
 
@@ -3607,7 +3618,6 @@ final class RadiusNativeBrowserShellController: NSObject {
     self.sourceView = sourceView
     self.modelSourceView = modelSourceView ?? sourceView
     self.motionCoordinator = motionCoordinator ?? RadiusTabMotionCoordinator()
-    selectionGlide = RadiusNativeTabSelectionGlide(clock: selectionAnimationClock)
     selectedTabRevealScroll = RadiusNativeTabRevealScroll(clock: revealAnimationClock)
     self.state = state
     self.intentDelivery = intentDelivery
@@ -3914,9 +3924,6 @@ final class RadiusNativeBrowserShellController: NSObject {
     appUpdateControl.autoresizingMask = [.minYMargin]
     sidebarView.addSubview(appUpdateControl)
 
-    projectsHeaderView.onToggle = { [weak self] in
-      self?.toggleSidebarSection(RadiusNativeSidebarPresentationState.projectsSectionID)
-    }
     projectsHeaderView.onAdd = { [weak self] in self?.emit(.addProject) }
     projectsHeaderView.wantsLayer = true
     tabDocumentView.addSubview(projectsHeaderView)
@@ -3946,8 +3953,6 @@ final class RadiusNativeBrowserShellController: NSObject {
       self?.showCommandFailure("The display could not start drag autoscroll.", action: .reorderTab)
     }
     sidebarPageView.addSubview(tabScrollView)
-    selectionGlide.attach(sidebar: sidebarPageView, document: tabDocumentView, scrollView: tabScrollView)
-    selectionGlide.onPresentationChanged = { [weak self] in self?.refreshSelectionFillOcclusion() }
     sidebarPageView.addSubview(selectedTabIndicator)
     selectedTabIndicator.layer?.zPosition = 2
     selectedTabIndicator.onReveal = { [weak self] in self?.revealSelectedTab() }
@@ -4321,7 +4326,6 @@ final class RadiusNativeBrowserShellController: NSObject {
       presentation: state.downloadsPresentation,
       dark: state.dark
     )
-    projectsHeaderView.collapsed = sidebarPresentationState.projectsCollapsed
     projectsHeaderView.addingProject = isCommandPending(.addProject)
     projectsHeaderView.dark = state.dark
     projectsHeaderView.visualStyle = style.appearance
@@ -4482,8 +4486,6 @@ final class RadiusNativeBrowserShellController: NSObject {
       return true
     case .reconcile:
       if dragCoordinator.ownsSidebarSelection {
-        selectionRow = nil
-        selectionGlide.clear()
         clearTabPointerHover()
       }
       sidebarReconciliationKey = nil
@@ -4992,8 +4994,6 @@ final class RadiusNativeBrowserShellController: NSObject {
     NSWorkspace.shared.notificationCenter.removeObserver(self)
     rowTransitions.cancelAll()
     chromeTransitions.cancelAll()
-    selectionRow = nil
-    selectionGlide.detach()
     selectedTabRevealRow = nil
     selectedTabIndicator.reset()
     selectedTabRevealScroll.cancel()
@@ -5908,27 +5908,35 @@ final class RadiusNativeBrowserShellController: NSObject {
     // even when Downloads has nothing to show. All controls share one baseline.
     layoutSidebarFooter()
     let sidebarAddress = RadiusNativeSidebarBrowserGeometry.address(sidebarWidth: sidebarWidth)
-    sidebarSearchView.frame = sidebarAddress
-    sidebarSearchView.isHidden = creatingSpace || activePaneToolbarPresentation != nil || !sidebarVisuallyPresented || browserChromeHidden
+    if sidebarSearchView.frame != sidebarAddress { sidebarSearchView.frame = sidebarAddress }
+    let searchHidden = creatingSpace || activePaneToolbarPresentation != nil || !sidebarVisuallyPresented || browserChromeHidden
+    if sidebarSearchView.isHidden != searchHidden { sidebarSearchView.isHidden = searchHidden }
     sidebarSearchView.update(presentation: state.addressBarPresentation, activeTab: activeTab,
       dark: state.dark, accentColor: accent, accessibilityScope: "sidebar")
     sidebarSearchView.configureURLSurface(nil, theme: .init(dark: state.dark), trailingTextReserve: 60)
     sidebarSearchView.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(state.dark ? 0.12 : 0.07).cgColor
     sidebarCopyFrame = CGRect(x: sidebarAddress.maxX - 58 + sidebarInset,
       y: sidebarAddress.midY - 12 + sidebarInset, width: 24, height: 24)
-    sidebarCopyButton.frame = sidebarCopyFrame
-    sidebarPageButton.frame = CGRect(x: sidebarAddress.maxX - 30, y: sidebarAddress.midY - 12, width: 24, height: 24)
-    sidebarPageButton.isHidden = creatingSpace || activePaneToolbarPresentation != nil
+    if sidebarCopyButton.frame != sidebarCopyFrame { sidebarCopyButton.frame = sidebarCopyFrame }
+    let pageButtonFrame = CGRect(x: sidebarAddress.maxX - 30, y: sidebarAddress.midY - 12, width: 24, height: 24)
+    if sidebarPageButton.frame != pageButtonFrame { sidebarPageButton.frame = pageButtonFrame }
+    let pageButtonHidden = creatingSpace || activePaneToolbarPresentation != nil
+    if sidebarPageButton.isHidden != pageButtonHidden { sidebarPageButton.isHidden = pageButtonHidden }
     sidebarCopyButton.updateLink(tabId: activeTab?.tabId, url: activeTab?.url ?? "", reducedMotion: reducedMotion)
     sidebarPageButton.update(dark: state.dark, enabled: activePaneToolbarPresentation != nil)
     sidebarCopyButton.update(dark: state.dark)
     // The single-pane URL surface is a root sibling, so keep its Copy control
     // above that surface, not underneath it in the sidebar subtree.
-    if sidebarCopyButton.superview !== rootView { rootView.addSubview(sidebarCopyButton) }
-    rootView.addSubview(sidebarCopyButton, positioned: .above, relativeTo: nil)
-    sidebarCopyButton.layer?.zPosition = floatingSidebar
+    if sidebarCopyButton.superview !== rootView || rootView.subviews.last !== sidebarCopyButton {
+      rootView.addSubview(sidebarCopyButton, positioned: .above, relativeTo: nil)
+    }
+    let copyZPosition: CGFloat = floatingSidebar
       ? RadiusNativeChromeLayer.floatingSidebarControls : RadiusNativeChromeLayer.controls
-    sidebarCopyButton.isHidden = creatingSpace || !sidebarVisuallyPresented || browserChromeHidden
+    if sidebarCopyButton.layer?.zPosition != copyZPosition {
+      sidebarCopyButton.layer?.zPosition = copyZPosition
+    }
+    let copyHidden = creatingSpace || !sidebarVisuallyPresented || browserChromeHidden
+    if sidebarCopyButton.isHidden != copyHidden { sidebarCopyButton.isHidden = copyHidden }
 
     reconcileRows(
       scene: scene,
@@ -8769,7 +8777,7 @@ final class RadiusNativeBrowserShellController: NSObject {
       dragSourceGroupID: dragSourceItem?.groupId, previewGroupID: previewGroupId,
       suppressGroupBackgrounds: suppressCommittedGroupBackgrounds,
       rowMotionDuration: rowMotionDurationMilliseconds, observedActiveTabId: state.activeTabId)
-    guard sidebarReconciliationKey != key else { refreshSelectionGlideGeometry(); return }
+    guard sidebarReconciliationKey != key else { return }
     let landingRow = sidebarPreviewSession.consumePaneCommit(rows: scene.rows,
       layoutRevision: UInt64(renderState.nativeLayoutRevision))
     var adoptedFrames: [String: CGRect] = [:]
@@ -8831,7 +8839,6 @@ final class RadiusNativeBrowserShellController: NSObject {
     let projectMenuSectionIDs = RadiusNativeGroupHeaderChrome.projectMenuSectionIDs(state: renderState)
     let accent = NSColor.radiusHex(renderState.accentColor, fallback: .controlAccentColor)
     let previewOwnsSelection = dragPreviewOwnsSidebarSelection
-    let sharedSelection = !previewOwnsSelection && draggedItemID == nil && dragLanding == nil && finishingTearOutSources.isEmpty
 
     let presentedFrames = (groupTransition ? rowViews : [:]).reduce(into: [String: CGRect]()) { frames, pair in
       guard pair.value.superview != nil else { return }
@@ -8939,7 +8946,6 @@ final class RadiusNativeBrowserShellController: NSObject {
         row.onPointerHoverChanged = { [weak self] in self?.reconcileTabPointerHover() }
         row.onSelectionGeometryChanged = { [weak self, weak row] in
           guard let self, let row else { return }
-          if self.selectionRow === row { self.refreshSelectionGlideGeometry() }
           if self.selectedTabRevealRow === row { self.refreshSelectedTabIndicator() }
         }
         row.onActivateSplitSegment = { [weak self] in self?.activateSplitSegment($0) }
@@ -8993,7 +8999,7 @@ final class RadiusNativeBrowserShellController: NSObject {
         metrics: metrics,
         visualStyle: style.appearance,
         motion: motion,
-        selectionManagedExternally: sharedSelection && (item.kind == .tab || item.kind == .pinnedTab),
+        selectionManagedExternally: false,
         splitFaviconSources: stack.sources
       )
       // Rows crossing the Projects/Tabs boundary travel above its divider and
@@ -9055,10 +9061,19 @@ final class RadiusNativeBrowserShellController: NSObject {
         self.motionCoordinator.remove(key: "opacity:\(id)")
       }
 
+    // A newly created active tab must appear at full opacity on the same frame
+    // the previous tab loses its selection pill, avoiding a 1-frame pill blink.
+    let immediateOpacityRowIDs: Set<String> = groupTransition ? [] : Set(
+      nextItems.compactMap { item in
+        freshRowIDs.contains(item.id) && item.active && (item.kind == .tab || item.kind == .pinnedTab)
+          ? item.id : nil
+      }
+    )
     rowTransitions.apply(
       motionPlan, rows: rowViews, nextIDs: nextIDs, freshIDs: freshRowIDs,
       draggedID: draggedItemID, animated: animated,
       adoptedFrames: adoptedFrames,
+      immediateOpacityIDs: immediateOpacityRowIDs,
       durationMilliseconds: rowMotionDurationMilliseconds,
       groupTransition: groupTransition,
       configuration: transitionMotion
@@ -9206,7 +9221,6 @@ final class RadiusNativeBrowserShellController: NSObject {
         )
       )
     }
-    updateSelectionPresentation(enabled: sharedSelection, dark: renderState.dark, animated: animated)
     // Resolve once per reconciliation. Scroll notifications only inspect this
     // row's live frame, independent of the number of tabs in the sidebar.
     selectedTabRevealRow = scene.rows.first {
@@ -9224,40 +9238,6 @@ final class RadiusNativeBrowserShellController: NSObject {
 
   private var dragPreviewOwnsSidebarSelection: Bool {
     dragCoordinator.ownsSidebarSelection || sidebarPreviewSession.isCommittingPane || groupDragOverlayView != nil
-  }
-
-  private func updateSelectionPresentation(enabled: Bool, dark: Bool, animated: Bool) {
-    for row in rowViews.values where row.item.kind == .tab || row.item.kind == .pinnedTab {
-      row.selectionManagedExternally = enabled
-    }
-    if enabled,
-      let active = presentationItems.first(where: { $0.active && ($0.kind == .tab || $0.kind == .pinnedTab) }),
-      let row = rowViews[active.id] {
-      selectionRow = row
-      row.layoutSubtreeIfNeeded()
-      selectionGlide.select(id: active.id, frame: row.selectionFrame(in: sidebarPageView),
-        pinned: active.kind == .pinnedTab,
-        cornerRadius: CGFloat(active.kind == .pinnedTab ? metrics.pinnedTileCornerRadius : metrics.rowCornerRadius),
-        // Wrecking ball: switching tabs is instant. The pill never glides.
-        dark: dark, appearance: style.appearance, animated: false, reducedMotion: reducedMotion)
-    } else if disclosureClipActive, selectionGlide.selectedID != nil, let row = selectionRow,
-      row.superview != nil, rowTransitions.isRemoving(row, id: row.item.id) {
-      disclosureRetiringSelectionRow = row
-      selectionRow = nil
-    } else {
-      selectionRow = nil
-      disclosureRetiringSelectionRow = nil
-      selectionGlide.documentSurface.alphaValue = 1
-      selectionGlide.clear()
-    }
-    // The pill of a chat that is fading in or out shares that chat's opacity
-    // from the first frame, not from the first clock tick.
-    if disclosureClipActive { refreshDisclosureClip() }
-  }
-
-  private func refreshSelectionGlideGeometry() {
-    guard !reconcilingSelectionGeometry, let row = selectionRow, row.superview != nil else { return }
-    selectionGlide.track(frame: row.selectionFrame(in: sidebarPageView))
   }
 
   private func refreshSelectedTabIndicator() {
@@ -9292,30 +9272,10 @@ final class RadiusNativeBrowserShellController: NSObject {
     refreshSelectedTabIndicator()
   }
 
-  private func refreshSelectionFillOcclusion() {
-    var next: [RadiusNativeTabRowView] = []
-    if selectionGlide.selectedID != nil {
-      for case let row? in [selectionRow, disclosureRetiringSelectionRow, pointerHoveredRow]
-        where row.selectionManagedExternally && !next.contains(where: { $0 === row }) {
-        next.append(row)
-      }
-    }
-    for row in selectionOccludedRows where !next.contains(where: { $0 === row }) {
-      row.excludeSelectionFill(under: nil)
-    }
-    for row in next {
-      row.excludeSelectionFill(under: row.item.kind == .pinnedTab
-        ? selectionGlide.pinnedSurface : selectionGlide.documentSurface,
-        cornerRadius: selectionGlide.cornerRadius)
-    }
-    selectionOccludedRows = next
-  }
-
   private func clearTabPointerHover() {
     let previous = pointerHoveredRow
     pointerHoveredRow = nil
     previous?.reconcilePointerHover(at: nil)
-    refreshSelectionFillOcclusion()
   }
 
   private func reconcileSidebarChromePointerHover(at point: NSPoint) {
@@ -9347,7 +9307,6 @@ final class RadiusNativeBrowserShellController: NSObject {
       pointerHoveredRow = row
     }
     row?.reconcilePointerHover(at: point)
-    refreshSelectionFillOcclusion()
   }
 
   private func activate(_ item: RadiusTabPresentationItem) {
@@ -9550,9 +9509,6 @@ final class RadiusNativeBrowserShellController: NSObject {
     disclosureClipActive = false
     motionCoordinator.afterRowClockAdvance = nil
     disclosureClip.clear()
-    if disclosureRetiringSelectionRow != nil, selectionRow == nil { selectionGlide.clear() }
-    disclosureRetiringSelectionRow = nil
-    selectionGlide.documentSurface.alphaValue = 1
   }
 
   private func refreshDisclosureClip() {
@@ -9565,22 +9521,9 @@ final class RadiusNativeBrowserShellController: NSObject {
       let rows = rowsByGroup[groupId] ?? []
       // A collapsed folder keeps no chat, so every row belongs to the drawer.
       let anchor: RadiusNativeTabRowView? = nil
-      // The selection pill is drawn outside its row: give it the row's band,
-      // opacity and position so it opens and closes with the chat it marks.
-      let pillRow = disclosureRetiringSelectionRow ?? selectionRow
-      let pill = selectionGlide.documentSurface
-      if let pillRow, pillRow.item.groupId == groupId, pillRow.superview != nil, !pill.isHidden {
-        CATransaction.begin(); CATransaction.setDisableActions(true)
-        pill.alphaValue = pillRow.alphaValue
-        if pillRow === disclosureRetiringSelectionRow, let host = pill.superview {
-          pill.frame = host.convert(pillRow.selectionFrame(in: sidebarPageView), from: sidebarPageView)
-        }
-        CATransaction.commit()
-      }
       return .init(surface: surface, header: rows.first { $0.item.kind == .groupHeader }, anchor: anchor,
         members: rows.filter { $0.item.kind != .groupHeader && $0 !== anchor }.map {
-          .init(row: $0, companions: ($0.detachedBackgroundView.map { [$0] } ?? [])
-            + ($0 === pillRow && !pill.isHidden ? [pill] : []))
+          .init(row: $0, companions: $0.detachedBackgroundView.map { [$0] } ?? [])
         })
     })
   }
@@ -9800,10 +9743,7 @@ final class RadiusNativeBrowserShellController: NSObject {
       emit(.leaveTab(tabId: tabId))
     }
     draggedItemID = item.id
-    selectionRow = nil
-    selectionGlide.clear()
     for row in rowViews.values {
-      row.selectionManagedExternally = false
       row.dragPreviewOwnsSelection = true
     }
     clearTabPointerHover()
@@ -11025,7 +10965,6 @@ final class RadiusNativeBrowserShellController: NSObject {
         self.finishingTearOutSources.isEmpty, !self.dragPreviewOwnsSidebarSelection {
         // Keep the projected row order while the reorder waits for acknowledgement.
         for row in self.rowViews.values { row.dragPreviewOwnsSelection = false }
-        self.updateSelectionPresentation(enabled: true, dark: self.state.dark, animated: false)
       }
     }
     if motion.reducedMotion {
@@ -11070,7 +11009,7 @@ final class RadiusNativeBrowserShellController: NSObject {
       ghost.frame = visible
     }
     dragLanding = (ghost, sourceRow, landingRow)
-    updateSelectionPresentation(enabled: false, dark: state.dark, animated: false)
+    for row in rowViews.values { row.dragPreviewOwnsSelection = !rowKeepsSelectionDuringDrag(row.item) }
     sourceRow.frame = sourceTargetFrame
     hideDragLandingRows(for: ghost)
     let initialScale = ghost.prepareDragLanding()
@@ -11124,7 +11063,7 @@ final class RadiusNativeBrowserShellController: NSObject {
     landing.ghost.removeFromSuperview()
     if dragGhostView === landing.ghost { dragGhostView = nil }
     if isAttached && draggedItemID == nil && finishingTearOutSources.isEmpty {
-      updateSelectionPresentation(enabled: true, dark: state.dark, animated: false)
+      for row in rowViews.values { row.dragPreviewOwnsSelection = false }
     }
   }
 
@@ -11331,7 +11270,6 @@ final class RadiusNativeBrowserShellController: NSObject {
     selectedTabRevealScroll.boundsDidChange()
     refreshSelectedTabIndicator()
     if let window = parentWindow { RadiusNativeSidebarPointer.reconcile(in: window) }
-    refreshSelectionGlideGeometry()
     onNativeHoverInvalidated?()
     reconcileTabPointerHover()
     if isAttached, translateDragScrollGeometry() { reevaluateDragAfterScroll() }
@@ -11452,23 +11390,24 @@ final class RadiusNativeBrowserShellController: NSObject {
     var addSpaceFrame = RadiusNativeSpacesLayout.utilityControlFrame(in: footer.addSpace)
     // Align the bubble with the address field and ordinary tab rows.
     addSpaceFrame.origin.x = CGFloat(metrics.sidebarWidth - metrics.normalRightInset) - addSpaceFrame.width
-    addSpaceButton.frame = addSpaceFrame
-    addSpaceButton.isHidden = !canCreateSpace
-    addSpaceGlass.isHidden = !canCreateSpace
-    addSpaceGlass.setControlFrame(addSpaceButton.frame)
-    addSpaceGlass.updateControlAppearance(dark: state.dark)
+    if addSpaceButton.frame != addSpaceFrame { addSpaceButton.frame = addSpaceFrame }
+    if addSpaceButton.isHidden != !canCreateSpace { addSpaceButton.isHidden = !canCreateSpace }
+    if addSpaceGlass.isHidden != !canCreateSpace { addSpaceGlass.isHidden = !canCreateSpace }
+    if canCreateSpace {
+      addSpaceGlass.setControlFrame(addSpaceButton.frame)
+      addSpaceGlass.updateControlAppearance(dark: state.dark)
+    }
     addSpaceButton.update(dark: state.dark, creatingSpace: creatingSpace,
       accent: NSColor.radiusHex(spaceCreationView.colorHex, fallback: .controlAccentColor),
       enabled: canCreateSpace && !spaceCreationView.pending)
-    appUpdateControl.frame = footer.update
+    if appUpdateControl.frame != footer.update { appUpdateControl.frame = footer.update }
     // Updates are window-level chrome, including while a temporary Space is open.
     appUpdateControl.update(appUpdatePresentation, dark: state.dark, pending: isCommandPending(.runAppUpdate))
-    spacesView.frame = footer.spaces
+    if spacesView.frame != footer.spaces { spacesView.frame = footer.spaces }
     let displayedSpaces = creatingSpace
       ? state.spaces.map { RadiusNativeSpace(id: $0.id, name: $0.name, color: $0.color, active: false, icon: $0.icon, shortcut: $0.shortcut) }
       : state.spaces
     spacesView.update(spaces: displayedSpaces, dark: state.dark)
-    RadiusNativeSidebarTooltips.update(in: [navigationControlsView, sidebarView, sidebarPageView])
   }
 
   @objc private func openDownloads() {

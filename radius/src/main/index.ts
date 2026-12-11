@@ -2887,10 +2887,29 @@ function refreshNewtabOverrideSessionRefreshListeners(): void {
   })
 }
 
+let cachedNativeShellVisualPrefs: {
+  spaceSwipeHaptics: boolean
+  animatePaneInsertion: boolean
+  stackSplitTabFavicons: boolean
+} | null = null
+
+function getCachedNativeShellVisualPrefs() {
+  if (!cachedNativeShellVisualPrefs) {
+    const prefs = getNativeSettingsPreferences()
+    cachedNativeShellVisualPrefs = {
+      spaceSwipeHaptics: prefs.spaceSwipeHaptics,
+      animatePaneInsertion: prefs.animatePaneInsertion,
+      stackSplitTabFavicons: prefs.stackSplitTabFavicons,
+    }
+  }
+  return cachedNativeShellVisualPrefs
+}
+
 function handleSettingsPreferenceSideEffects(updates: Partial<NativeSettingsPreferences>): void {
   applyGeneralRuntimeSettings(updates)
   if ('appIcon' in updates) applySelectedAppIcon()
   if ('spaceSwipeHaptics' in updates || 'animatePaneInsertion' in updates || 'stackSplitTabFavicons' in updates) {
+    cachedNativeShellVisualPrefs = null
     publishNativeProfileSpaces()
   }
   if ('updateAutomatically' in updates) refreshAutomaticUpdateSettings()
@@ -5102,7 +5121,7 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
         }),
       } : {}),
       options: url => {
-        const snapshot = (nativeWindow as import('./browser-runtime/electron-window-driver').NativeSessionWindow).getBrowserTabModelSnapshot()
+        const snapshot = runtime.session.getSnapshot().model
         const prepared = prepareWindowCreationUrl(snapshot, undefined, url,
           undefined, currentProfile().id, policy.seed())
         const options = newTabOptions(prepared.url)
@@ -5548,6 +5567,49 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
   })
   browserWindowRuntimes.set(createdWindow.id, runtime)
   runtime.chatWarmAvailable = () => nativeWindowNewtabServices.get(createdWindow.id)?.surface.hasAvailable() === true
+  // Wrecking ball: Cmd+T in a folder promotes the preloaded chat, puts it in
+  // the folder and activates it in one native transaction, so the sidebar
+  // never sees an ungrouped intermediate and no second select is issued.
+  runtime.promoteChatIntoFolder = nativeGroupId => {
+    const service = nativeWindowNewtabServices.get(createdWindow.id)
+    if (!service || !runtime.isAuthorized()) return null
+    const target = resolveInternalPageAlias(withProfileNewtabOverride(currentProfile())?.newtabOverride?.url ?? NEWTAB_URL)
+    if (stripNewtabPresentationSeedFromUrl(resolveInternalPageAlias(NEWTAB_URL)) !== stripNewtabPresentationSeedFromUrl(target)) return null
+    const window = nativeWindow as import('./browser-runtime/electron-window-driver').NativeSessionWindow
+    const model = window.getBrowserTabModelSnapshot()
+    const nativeGroup = model.groups.find(group => group.id === nativeGroupId)
+    if (!nativeGroup) return null
+    // Agent groups are protected and project/worktree folders need workspace-scoped seeds.
+    if (nativeGroup.metadataJson) {
+      try {
+        const groupMeta = (JSON.parse(nativeGroup.metadataJson) as { radius?: { group?: { kind?: string; projectId?: string; workspacePath?: string } } })?.radius?.group
+        if (groupMeta?.kind === 'agent' || groupMeta?.kind === 'project-chat' || groupMeta?.projectId || groupMeta?.workspacePath) {
+          return null
+        }
+      } catch {
+        return null
+      }
+    }
+    const memberSet = new Set(model.states.filter(tab => tab.groupId === nativeGroupId).map(tab => tab.id))
+    let lastMemberIndex = -1
+    for (let i = 0; i < model.ids.length; i++) {
+      if (memberSet.has(model.ids[i])) lastMemberIndex = i
+    }
+    const anchor = model.activeTabId ?? model.ids[0]
+    if (lastMemberIndex < 0 || anchor === undefined || anchor === null) return null
+    const toIndex = lastMemberIndex + 1
+    const tabId = service.surface.promoteTabWith(wcId => {
+      const result = nativeWindow.applyBrowserTabModelTransaction({ expectedRevision: model.revision, operations: [
+        { type: 'promoteDetachedTab', wcId, anchorWcId: anchor, toIndex, pinned: false, highlighted: true, destroyOnRollback: false },
+        { type: 'groupTabs', wcIds: [wcId], groupId: nativeGroupId },
+        { type: 'activateTab', wcId },
+      ] })
+      if (!result.success) console.warn('[wrecking-ball] folder promotion refused', result.error)
+      return result.success === true
+    })
+    if (tabId !== null) requestWindowSelectionFocus(tabId, 'default')
+    return tabId
+  }
   onWindowClosed(createdWindow, () => { void undo?.then(service => service.dispose(), () => {}) })
   const agents = new NativeAgentTabsService({
     read: () => (nativeWindow as import('./browser-runtime/electron-window-driver').NativeSessionWindow).getBrowserTabModelSnapshot(), execute: command => runtime.session.execute(command),
@@ -8723,9 +8785,9 @@ app.whenReady().then(async () => {
     },
     selectSpace: async (source, spaceId) => { await selectBrowserSpace(source, spaceId) },
     createSpace: async (source, input, draftId, signal) => { await createBrowserSpace(source, input, draftId, signal) },
-    spaceSwipeHaptics: () => getNativeSettingsPreferences().spaceSwipeHaptics,
-    animatePaneInsertion: () => getNativeSettingsPreferences().animatePaneInsertion,
-    stackSplitTabFavicons: () => getNativeSettingsPreferences().stackSplitTabFavicons,
+    spaceSwipeHaptics: () => getCachedNativeShellVisualPrefs().spaceSwipeHaptics,
+    animatePaneInsertion: () => getCachedNativeShellVisualPrefs().animatePaneInsertion,
+    stackSplitTabFavicons: () => getCachedNativeShellVisualPrefs().stackSplitTabFavicons,
     spacesForSender: sender => {
       const window = BrowserWindow.fromWebContents(sender)
       const activeId = window ? spaceForWindow(window)?.id ?? null : null

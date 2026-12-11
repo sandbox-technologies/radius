@@ -550,7 +550,7 @@ public final class RadiusNuxPrototypeView: NSView {
         for view in document.subviews where view.frame.intersects(oldFrame) { view.removeFromSuperview() }
         let section = RadiusNativeProjectsHeaderView(frame: CGRect(x: 0, y: oldFrame.minY,
             width: document.bounds.width, height: metrics.projectsHeaderHeight))
-        section.dark = dark; section.collapsed = false; section.alwaysShowsDisclosure = true
+        section.dark = dark
         document.addSubview(section)
         section.layoutSubtreeIfNeeded()
         if !projectOpened {

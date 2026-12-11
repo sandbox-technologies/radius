@@ -15,6 +15,7 @@ class RadiusNativeSidebarActionButton: NSButton, RadiusNativeSidebarPointerTarge
   private var dark = false
   private var menuOpen = false
   private var surface: Surface = .plain
+  private var configuredSurface = false
   var retainsDisabledHover: Bool { surface == .siteControl }
   var onFocusChanged: ((Bool) -> Void)?
   var onHoverChanged: ((Bool) -> Void)?
@@ -27,12 +28,12 @@ class RadiusNativeSidebarActionButton: NSButton, RadiusNativeSidebarPointerTarge
       updateTrackingAreas()
     }
   }
-  var interactionReducedMotion = false { didSet { refreshPaint() } }
+  var interactionReducedMotion = false { didSet { if interactionReducedMotion != oldValue { refreshPaint() } } }
   var accentColor = NSColor(srgbRed: 10 / 255, green: 132 / 255, blue: 1, alpha: 1) {
-    didSet { if surface == .accent { refreshPaint() } }
+    didSet { if surface == .accent && !accentColor.isEqual(oldValue) { refreshPaint() } }
   }
-  var leadingContentInset: CGFloat = 0 { didSet { needsDisplay = true } }
-  var trailingContentInset: CGFloat = 0 { didSet { needsDisplay = true } }
+  var leadingContentInset: CGFloat = 0 { didSet { if leadingContentInset != oldValue { needsDisplay = true } } }
+  var trailingContentInset: CGFloat = 0 { didSet { if trailingContentInset != oldValue { needsDisplay = true } } }
 
   override init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
@@ -43,6 +44,8 @@ class RadiusNativeSidebarActionButton: NSButton, RadiusNativeSidebarPointerTarge
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
   func update(dark: Bool, surface: Surface = .plain) {
+    guard !configuredSurface || self.dark != dark || self.surface != surface else { return }
+    configuredSurface = true
     self.dark = dark; self.surface = surface
     if surface == .raised { clipsToBounds = false }
     if surface == .text || surface == .placeholder || surface == .accent { (cell as? NSButtonCell)?.highlightsBy = [] }
@@ -52,7 +55,7 @@ class RadiusNativeSidebarActionButton: NSButton, RadiusNativeSidebarPointerTarge
     super.layout()
     updateShadowPath()
   }
-  override var isEnabled: Bool { didSet { refreshPaint() } }
+  override var isEnabled: Bool { didSet { if isEnabled != oldValue { refreshPaint() } } }
   override var mouseDownCanMoveWindow: Bool { false }
   override var alignmentRectInsets: NSEdgeInsets {
     // NSButton's standard bezel adds invisible, symbol-dependent alignment

@@ -73,15 +73,18 @@ export class MainAppKitAdapter {
     this.shown = false
     this.state = null
     this.publishedContent = null
+    this.coalescedDirty = false
+    this.coalescedForce = false
     this.seen.clear()
     this.splitResize.reset()
     this.moveFences.clear()
   }
 
-  refresh(): void { if (this.off) this.publish(true) }
+  refresh(force = false): void { if (this.off) this.publish(force) }
 
   private coalescing = 0
   private coalescedDirty = false
+  private coalescedForce = false
   /**
    * Wrecking ball: run a multi-step native change (create a tab, then place it
    * in its folder) and show AppKit only the final state. Without this the new
@@ -96,8 +99,10 @@ export class MainAppKitAdapter {
       open = false
       clearTimeout(timer)
       if (--this.coalescing === 0 && this.coalescedDirty) {
+        const force = this.coalescedForce
         this.coalescedDirty = false
-        if (this.off) this.publish()
+        this.coalescedForce = false
+        if (this.off) this.publish(force)
       }
     }
     const timer = setTimeout(release, 250)
@@ -108,7 +113,11 @@ export class MainAppKitAdapter {
   private publishedContent: string | null = null
 
   private publish(force = false): boolean {
-    if (this.coalescing > 0) { this.coalescedDirty = true; return true }
+    if (this.coalescing > 0) {
+      this.coalescedDirty = true
+      if (force) this.coalescedForce = true
+      return true
+    }
     const model = this.session.getSnapshot().model
     const next = projectAppKitWindow(model, this.presentation(), this.revision + 1, this.supplemental)
     Object.assign(next, this.sidebar)

@@ -254,6 +254,12 @@ export class RadiusWindowRuntime {
 
   /** Set by the window owner: whether a preloaded chat page can be promoted now. */
   chatWarmAvailable: (() => boolean) | null = null
+  /**
+   * Set by the window owner: promote the preloaded chat page straight into a
+   * native folder in one transaction, and hand it focus. Returns its tab id,
+   * or null when there is no page or native refused.
+   */
+  promoteChatIntoFolder: ((nativeGroupId: number) => number | null) | null = null
 
   /**
    * Wrecking ball: Cmd+T opens a chat in the folder that holds the active tab.
@@ -306,13 +312,15 @@ export class RadiusWindowRuntime {
       }
       const place = (): Promise<boolean> => this.adapter ? this.adapter.coalesce(openAndPlace) : openAndPlace()
       if (this.chatWarmAvailable?.() === true) {
+        // One native step: promote, join the folder and activate together.
+        if (this.promoteChatIntoFolder?.(groupId) != null) return
         if (await place() || await openInFolder()) return
       } else if (await openInFolder() || await place()) return
     }
     await this.openFirstFolderChat()
   }
 
-  refreshPresentation(): void { this.adapter?.refresh() }
+  refreshPresentation(): void { this.adapter?.refresh(true) }
   private notifyAuthorization(): void {
     this.terminal?.refresh()
     try { this.policy.authorizationChanged?.(this.isAuthorized()) }

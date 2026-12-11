@@ -29,15 +29,15 @@ enum RadiusNativeTransparentArtwork {
 /// box supplied by RadiusTabChromeLayoutEngine.
 @MainActor
 class RadiusNativeTabLabel: RadiusNativeTextView {
-  var stringValue = "" { didSet { needsDisplay = true } }
+  var stringValue = "" { didSet { if stringValue != oldValue { needsDisplay = true } } }
   var font = NSFont.systemFont(ofSize: CGFloat(RadiusNativeTabAppearance.radiusDefaults.tabTitleFontSize)) {
-    didSet { needsDisplay = true }
+    didSet { if !font.isEqual(oldValue) { needsDisplay = true } }
   }
-  var textColor = NSColor.labelColor { didSet { needsDisplay = true } }
-  var lineBreakMode: NSLineBreakMode = .byClipping { didSet { needsDisplay = true } }
-  var lineHeight: CGFloat = 18 { didSet { needsDisplay = true } }
+  var textColor = NSColor.labelColor { didSet { if !textColor.isEqual(oldValue) { needsDisplay = true } } }
+  var lineBreakMode: NSLineBreakMode = .byClipping { didSet { if lineBreakMode != oldValue { needsDisplay = true } } }
+  var lineHeight: CGFloat = 18 { didSet { if lineHeight != oldValue { needsDisplay = true } } }
   /// Optical correction: raises the text above the geometric centre of its box.
-  var verticalLift: CGFloat = 0 { didSet { needsDisplay = true } }
+  var verticalLift: CGFloat = 0 { didSet { if verticalLift != oldValue { needsDisplay = true } } }
 
   override var isFlipped: Bool { true }
   override var isOpaque: Bool { false }

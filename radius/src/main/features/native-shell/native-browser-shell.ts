@@ -101,6 +101,7 @@ type NativeBrowserShellOwner = {
   publishedThemeColor?: string
   latestGeometry: NativeBrowserShellGeometry | null
   creationPresentation?: LatestPresentation<NativeBrowserShellState>
+  viewportCreationHoldGeneration?: number
   requestedRevision?: number
   spaceCommands?: NativeSpaceCommandRouter | null
   panePreviewPolicyCleanup?: () => void
@@ -182,6 +183,8 @@ const shellReadiness = new NativeShellReadiness()
 const GEOMETRY_RETRY_DELAY_MILLISECONDS = 25
 const GEOMETRY_RETRY_LIMIT = 80
 const NATIVE_SHELL_TRACE = typeof process !== 'undefined' && process.env?.RADIUS_NATIVE_SHELL_TRACE === '1'
+// Read once: applyViewportGeometry runs on every geometry reconcile.
+const HOLD_SIDEBAR_FOR_CREATION = typeof process !== 'undefined' && process.env?.RADIUS_WB_HOLD_SIDEBAR === '1'
 function traceNativeShell(event: string, detail: Record<string, unknown>): void {
   if (!NATIVE_SHELL_TRACE) return
   console.log(`[native-shell-trace] ${event} ${JSON.stringify(detail)}`)
@@ -487,6 +490,55 @@ function clearGeometryRetry(owner: NativeBrowserShellOwner): void {
   owner.geometryRetryTimer = null
 }
 
+function pendingChatCreationDocuments(next: NativeBrowserShellState): Promise<void>[] {
+  if (next.browserContentHidden || next.contentFullscreen) return []
+  const leaves = (node: NativeBrowserShellState['splitLayout']['slots'][number]['root']): number[] =>
+    node.kind === 'leaf' ? [node.tabId] : node.children.flatMap(leaves)
+  const slot = next.splitLayout.slots.find(slot => slot.id === next.splitLayout.activeSlotId)
+  const visible = new Set(next.singlePaneLayout.enabled
+    ? [next.singlePaneLayout.targetWebContentsId] : slot ? leaves(slot.root) : [])
+  return next.tabs.flatMap(tab => {
+    if (!visible.has(tab.tabId)) return []
+    const seed = readChatCreationSeed(tab.url)
+    const contents = electronWebContents.fromId(tab.tabId)
+    const pending = contents ? prepareChatCreationDocument(contents, seed) : null
+    return pending ? [pending] : []
+  })
+}
+
+function applyViewportGeometry(
+  owner: NativeBrowserShellOwner,
+  geometry?: NativeBrowserShellGeometry,
+): ReturnType<NativeBrowserShellViewportGeometryController['reconcile']> {
+  // Wrecking ball: sidebar rows appear immediately, but if the newly active
+  // tab is a cold (unpainted) chat page, hold only the content viewport swap
+  // until its boot shell paints so rapid Cmd+T never flashes blank white.
+  if (!HOLD_SIDEBAR_FOR_CREATION) {
+    const pending = pendingChatCreationDocuments(owner.state)
+    if (pending.length > 0) {
+      const holdGeneration = (owner.viewportCreationHoldGeneration ?? 0) + 1
+      owner.viewportCreationHoldGeneration = holdGeneration
+      void Promise.all(pending).then(() => {
+        if (
+          owners.get(owner.state.shellId) !== owner
+          || owner.sender.isDestroyed()
+          || owner.sourceWindow.isDestroyed()
+          || owner.viewportCreationHoldGeneration !== holdGeneration
+        ) return
+        reconcileGeometry(owner)
+      })
+      return 'applied'
+    }
+  }
+  owner.viewportCreationHoldGeneration = (owner.viewportCreationHoldGeneration ?? 0) + 1
+  const targetGeometry = geometry ?? owner.latestGeometry
+  if (targetGeometry) {
+    const received = owner.viewportGeometry.receive(targetGeometry, owner.state)
+    if (received !== 'ignored') return received
+  }
+  return owner.viewportGeometry.reconcile(owner.state)
+}
+
 function scheduleGeometryRetry(owner: NativeBrowserShellOwner): void {
   if (
     owner.geometryRetryTimer !== null
@@ -497,7 +549,7 @@ function scheduleGeometryRetry(owner: NativeBrowserShellOwner): void {
     owner.geometryRetryTimer = null
     if (owners.get(owner.state.shellId) !== owner) return
     const mainRendererResult = applyMainRendererGeometry(owner)
-    const viewportResult = owner.viewportGeometry.reconcile(owner.state)
+    const viewportResult = applyViewportGeometry(owner)
     notifyPresentation(owner)
     if (mainRendererResult === 'pending' || viewportResult === 'pending') {
       scheduleGeometryRetry(owner)
@@ -514,7 +566,7 @@ function applyMainRendererGeometry(
 
 function reconcileGeometry(owner: NativeBrowserShellOwner): void {
   const mainRendererResult = applyMainRendererGeometry(owner)
-  const viewportResult = owner.viewportGeometry.reconcile(owner.state)
+  const viewportResult = applyViewportGeometry(owner)
   notifyPresentation(owner)
   if (mainRendererResult === 'pending' || viewportResult === 'pending') {
     scheduleGeometryRetry(owner)
@@ -938,7 +990,7 @@ export function registerNativeBrowserShellHandlers(options: {
             const mainRendererResult = applyMainRendererGeometry(owner)
             clearGeometryRetry(owner)
             owner.geometryRetryAttempts = 0
-            const viewportResult = owner.viewportGeometry.receive(geometry, owner.state)
+            const viewportResult = applyViewportGeometry(owner, geometry)
             traceNativeShell('geometry', { sequence: geometry.sequence, nativeLayoutRevision: geometry.nativeLayoutRevision, layoutRevision: geometry.layoutRevision, enabled: geometry.enabled, target: geometry.targetWebContentsId, managed: geometry.managedViewportTargetWebContentsIds, visible: geometry.visibleViewportTargetWebContentsIds, authoritative: geometry.viewportVisibilityAuthoritative, mainRendererResult, viewportResult, state: traceStateSummary(owner.state) })
             notifyPresentation(owner)
             if (mainRendererResult === 'pending' || viewportResult === 'pending') {
@@ -1010,23 +1062,11 @@ export function registerNativeBrowserShellHandlers(options: {
       }
       owner.requestedRevision = state.revision
       owner.creationPresentation ??= new LatestPresentation(next => {
-        const leaves = (node: NativeBrowserShellState['splitLayout']['slots'][number]['root']): number[] =>
-          node.kind === 'leaf' ? [node.tabId] : node.children.flatMap(leaves)
-        const slot = next.splitLayout.slots.find(slot => slot.id === next.splitLayout.activeSlotId)
-        const visible = new Set(next.singlePaneLayout.enabled
-          ? [next.singlePaneLayout.targetWebContentsId] : slot ? leaves(slot.root) : [])
-        if (next.browserContentHidden || next.contentFullscreen) return []
         // Wrecking ball: the sidebar does not wait for a new chat's page. The
         // row appears at once; the page follows when its document is ready.
         // RADIUS_WB_HOLD_SIDEBAR=1 restores the old all-at-once presentation.
-        if (process.env.RADIUS_WB_HOLD_SIDEBAR !== '1') return []
-        return next.tabs.flatMap(tab => {
-          if (!visible.has(tab.tabId)) return []
-          const seed = readChatCreationSeed(tab.url)
-          const contents = electronWebContents.fromId(tab.tabId)
-          const pending = contents ? prepareChatCreationDocument(contents, seed) : null
-          return pending ? [pending] : []
-        })
+        if (!HOLD_SIDEBAR_FOR_CREATION) return []
+        return pendingChatCreationDocuments(next)
       }, state => {
         if (owners.get(state.shellId) !== owner || owner.sender.isDestroyed() || owner.sourceWindow.isDestroyed()) return false
         const previousState = owner.state

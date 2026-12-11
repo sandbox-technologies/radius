@@ -92,7 +92,7 @@ final class RadiusNativeSelectedTabIndicator: NSView {
         containerSize: 16, appearance: appearance))
     arrow.contentTintColor = .secondaryLabelColor
     let label = "Show selected tab: \(title)"
-    button.toolTip = label
+    RadiusNativeTooltip.install(on: button, title: label)
     button.setAccessibilityLabel(label)
   }
 

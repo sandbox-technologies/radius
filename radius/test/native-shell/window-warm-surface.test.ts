@@ -100,7 +100,7 @@ test('presentation does not release a live burst hold or allocate after disposal
   assert.equal(f.guests.size, 1)
 })
 
-test('production refill scheduler yields after presentation without waiting two seconds', async t => {
+test('production refill scheduler waits briefly after presentation without waiting two seconds', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const f = fixture(true)
   f.port.schedule = undefined
@@ -113,7 +113,9 @@ test('production refill scheduler yields after presentation without waiting two 
   assert.equal(f.guests.size, 1)
   f.events.emit('presented')
   assert.equal(f.guests.size, 1, 'allocation must not happen in the frame callback')
-  await new Promise<void>(resolve => setImmediate(resolve))
+  t.mock.timers.tick(49)
+  assert.equal(f.guests.size, 1, 'allocation stays out of the immediate post-creation busy window')
+  t.mock.timers.tick(1)
   assert.equal(f.guests.size, 2)
   f.service.dispose()
 })
