@@ -3357,6 +3357,21 @@ export function ChatScrollableTranscript({ userMessageEntries, agentRunEntries, 
                 }
             });
         viewportObserver?.observe(container, { box: 'border-box' });
+        // Toggling the floating subagent summary inset on `.codex-subagent-parent`
+        // changes `container`'s top padding (growing or shrinking `scrollHeight`)
+        // without mutating its children or changing its border-box height.
+        const subagentParent = container.closest('.codex-subagent-parent');
+        const subagentInsetObserver = subagentParent
+            ? new MutationObserver(() => {
+                if (!shouldAutoScrollRef.current || pinnedScrollTopRef.current !== null || rejoinGlideRef.current)
+                    return;
+                pinTranscriptToBottom();
+            })
+            : undefined;
+        subagentInsetObserver?.observe(subagentParent, {
+            attributes: true,
+            attributeFilter: ['data-has-subagent-summary'],
+        });
         // Belt for growth the observer cannot see (fonts, images, late layout):
         // when the document becomes visible while still following, make sure the
         // bottom is pinned before any deferred work runs. A no-op when the hidden
@@ -3373,6 +3388,7 @@ export function ChatScrollableTranscript({ userMessageEntries, agentRunEntries, 
         return () => {
             observer.disconnect();
             viewportObserver?.disconnect();
+            subagentInsetObserver?.disconnect();
             if (typeof document !== 'undefined')
                 document.removeEventListener('visibilitychange', handleVisibilityChange);
         };

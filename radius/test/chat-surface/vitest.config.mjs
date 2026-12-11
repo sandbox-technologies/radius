@@ -69,6 +69,7 @@ export default {
     'packages/chat-ui/src/shells/__tests__/ChatScrollableTranscript.footer.test.tsx',
     'packages/chat-ui/src/visualization/__tests__/VisualizationPreview.capabilities.test.tsx',
     'packages/chat-ui/src/shells/__tests__/ChatScrollableTranscript.background-steer.test.tsx',
+    'packages/chat-ui/src/shells/__tests__/ChatScrollableTranscript.subagent-inset.test.tsx',
     'packages/chat-core/src/__tests__/chat-turn-render-manifest.test.ts',
     'packages/chat-core/src/__tests__/canonical-radius-events.test.ts',
     'packages/chat-ui/src/shells/__tests__/chatTurnDeterministicLayout.test.ts',
