@@ -79,7 +79,11 @@ final class RadiusNativeUpdateControlView: NSView {
     self.presentation = presentation
     isHidden = !presentation.visible
     button.isEnabled = presentation.visible && !presentation.busy
-    button.toolTip = presentation.tooltip
+    if presentation.tooltip.isEmpty {
+      RadiusNativeTooltip.remove(from: button)
+    } else {
+      RadiusNativeTooltip.install(on: button, title: presentation.tooltip)
+    }
     button.setAccessibilityLabel(presentation.tooltip)
     button.setAccessibilityValue(presentation.busy ? "In progress" : nil)
     glass.updateControlAppearance(dark: dark)

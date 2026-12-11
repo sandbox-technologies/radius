@@ -53,7 +53,7 @@ final class RadiusNativeSiteControlButton: RadiusNativeSidebarActionButton {
     detail = value.map { ($0 ? "On" : "Off") + (host.map { " for \($0)" } ?? "") } ?? "Unavailable"
     isEnabled = value != nil
     setAccessibilityValue(detail)
-    toolTip = "\(rowTitle): \(detail)"
+    RadiusNativeTooltip.install(on: self, title: "\(rowTitle): \(detail)")
     needsDisplay = true
     // Initial loading, refreshes and unavailable states must not look like a toggle.
     if changed || value == nil { presentIcon(animated: changed) }
