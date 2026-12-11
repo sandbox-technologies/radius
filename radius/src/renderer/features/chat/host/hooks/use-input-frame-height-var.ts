@@ -128,6 +128,18 @@ export function useInputFrameHeightVar({
         '--chat-transcript-bottom-inset',
         `${Math.max(nextHeight + bottomInsetExtra + 16, 96)}px`,
       )
+      // How much of the transcript's bottom edge the floating input actually
+      // hides. The transcript subtracts it from its bottom inset to know how
+      // far above the scroll end it still looks scrolled to the bottom. Measure
+      // the opaque input card, not the frame: the frame's top padding is
+      // transparent, and text behind it stays readable.
+      const surfaceBottom = surface.getBoundingClientRect().bottom || window.innerHeight
+      const occluder = inputFrame.querySelector<HTMLElement>('[data-chat-input-shell]') ?? inputFrame
+      const inputFrameTop = occluder.getBoundingClientRect().top
+      surface.style.setProperty(
+        '--chat-transcript-bottom-occlusion',
+        `${Math.max(0, Math.ceil(surfaceBottom - inputFrameTop))}px`,
+      )
     }
 
     sync()

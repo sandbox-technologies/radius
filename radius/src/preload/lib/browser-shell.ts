@@ -973,60 +973,6 @@ function onOpenChatFromHistory(callback: (request: ChatConversationOpenFromHisto
   }
 }
 
-function tracePermissionSitePreload(
-  message: string,
-  data: Record<string, unknown> = {},
-): void {
-  console.info('[permission-site-trace][radius.preload.browser-shell]', message, data)
-}
-
-function summarizePermissionPopoverRequest(
-  request: PermissionPopoverRequest,
-): Record<string, unknown> {
-  return {
-    kind: request?.kind,
-    host: request?.host,
-    anchorRect: request?.anchorRect,
-    browserSurface: request?.browserSurface
-      ? {
-        type: request.browserSurface.type,
-        permissionKind: request.browserSurface.permissionKind,
-        anchorHint: request.browserSurface.anchorHint,
-        ownerTabId: request.browserSurface.ownerTabId,
-        ownerWindowId: request.browserSurface.ownerWindowId,
-      }
-      : undefined,
-  }
-}
-
-function summarizeChooserRequest(
-  request: BrowserShellChooserDialogRequest,
-): Record<string, unknown> {
-  return {
-    promptId: request?.promptId,
-    kind: request?.kind,
-    origin: request?.origin,
-    certificateCount: request?.certificates?.length ?? 0,
-  }
-}
-
-function summarizeFileDialogRequest(
-  request: BrowserShellFileDialogRequest,
-): Record<string, unknown> {
-  return {
-    kind: request?.kind,
-    origin: request?.origin,
-    mode: request?.mode,
-    multiple: request?.multiple,
-    acceptCount: request?.accept?.length ?? 0,
-    typeCount: request?.types?.length ?? 0,
-    hasDefaultFileName: Boolean(request?.defaultFileName),
-    hasSuggestedName: Boolean(request?.suggestedName),
-    hasStartIn: Boolean(request?.startIn),
-    hasHandlePath: Boolean(request?.handlePath),
-  }
-}
-
 const terminalEventSubscriptionCounts = new Map<string, number>()
 const terminalReplayCursors = new Map<string, number>()
 
@@ -2108,39 +2054,22 @@ export const browserShell = {
     }
   },
   showChooserDialog: (request: BrowserShellChooserDialogRequest) => {
-    tracePermissionSitePreload('showChooserDialog invoke', summarizeChooserRequest(request))
     const pending = ipcRenderer.invoke(
       CHOOSERS_SHOW_DIALOG_CHANNEL,
       request,
     ) as Promise<BrowserShellChooserDialogResponse>
     return pending.then((response) => {
-      tracePermissionSitePreload('showChooserDialog resolved', {
-        kind: request?.kind,
-        action: response?.action,
-      })
       return response
     })
   },
   hideChooserDialog: (promptId: string) => {
-    tracePermissionSitePreload('hideChooserDialog invoke', { promptId })
     return ipcRenderer.invoke(CHOOSERS_HIDE_DIALOG_CHANNEL, promptId) as Promise<boolean>
   },
   updateChooserDialog: (promptId: string, request: BrowserShellChooserDialogRequest) =>
     ipcRenderer.invoke(CHOOSERS_UPDATE_DIALOG_CHANNEL, promptId, request) as Promise<boolean>,
   showFileDialog: (request: BrowserShellFileDialogRequest) => {
-    tracePermissionSitePreload('showFileDialog invoke', summarizeFileDialogRequest(request))
     const pending = ipcRenderer.invoke(FILE_DIALOG_SHOW_CHANNEL, request) as Promise<BrowserShellFileDialogResponse>
     return pending.then((response) => {
-      tracePermissionSitePreload('showFileDialog resolved', {
-        kind: request?.kind,
-        action: response?.action,
-        pathCount: response?.action === 'select-paths'
-          ? response.paths.length
-          : response?.action === 'select-path'
-            ? 1
-            : 0,
-        decision: response?.action === 'decision' ? response.decision : undefined,
-      })
       return response
     })
   },
@@ -2448,25 +2377,17 @@ export const browserShell = {
     },
   },
   showPermissionPopover: (request: PermissionPopoverRequest) => {
-    tracePermissionSitePreload('showPermissionPopover invoke', summarizePermissionPopoverRequest(request))
     const pending = ipcRenderer.invoke(
       PERMISSIONS_SHOW_PROMPT_CHANNEL,
       request,
     ) as Promise<PermissionPopoverDecision>
     return pending.then((decision) => {
-      tracePermissionSitePreload('showPermissionPopover resolved', {
-        kind: request?.kind,
-        host: request?.host,
-        decision,
-      })
       return decision
     })
   },
   hidePermissionPopover: () => {
-    tracePermissionSitePreload('hidePermissionPopover invoke')
     const pending = ipcRenderer.invoke(PERMISSIONS_HIDE_PROMPT_CHANNEL) as Promise<boolean>
     return pending.then((ok) => {
-      tracePermissionSitePreload('hidePermissionPopover resolved', { ok })
       return ok
     })
   },

@@ -188,84 +188,6 @@ app.on('browser-window-created', (_event, window) => {
   installWindowQuitCancellationHandler(window)
   // Attach before any per-window Space-close coordinator.
   installLastBrowserSurfaceCloseHandler(window)
-  const createdAt = Date.now()
-  const windowId = window.id
-  const webContentsId = window.webContents.id
-  startupDebug('global-window:created', {
-    window: startupWindowLifecycleSummary(window),
-    appQuitRequested,
-    windows: startupWindowLifecycleSnapshot(),
-  })
-  window.on('close', (event) => {
-    startupDebug('global-window:close', {
-      windowId,
-      webContentsId,
-      defaultPrevented: event.defaultPrevented,
-      appQuitRequested,
-      elapsedMs: Date.now() - createdAt,
-      window: startupWindowLifecycleSummary(window),
-      windows: startupWindowLifecycleSnapshot(),
-    })
-    queueMicrotask(() => {
-      startupDebug('global-window:close-after-dispatch', {
-        windowId,
-        webContentsId,
-        defaultPrevented: event.defaultPrevented,
-        appQuitRequested,
-        destroyed: window.isDestroyed(),
-        windows: startupWindowLifecycleSnapshot(),
-      })
-    })
-  })
-  window.on('hide', () => {
-    startupDebug('global-window:hide', {
-      windowId,
-      webContentsId,
-      appQuitRequested,
-      window: startupWindowLifecycleSummary(window),
-      windows: startupWindowLifecycleSnapshot(),
-    })
-  })
-  window.on('show', () => {
-    startupDebug('global-window:show', {
-      windowId,
-      webContentsId,
-      window: startupWindowLifecycleSummary(window),
-    })
-  })
-  window.on('focus', () => {
-    startupDebug('global-window:focus', {
-      windowId,
-      webContentsId,
-      window: startupWindowLifecycleSummary(window),
-    })
-  })
-  window.on('blur', () => {
-    startupDebug('global-window:blur', {
-      windowId,
-      webContentsId,
-      window: startupWindowLifecycleSummary(window),
-    })
-  })
-  window.webContents.once('destroyed', () => {
-    startupDebug('global-window:webcontents-destroyed', {
-      windowId,
-      webContentsId,
-      appQuitRequested,
-      elapsedMs: Date.now() - createdAt,
-      windowDestroyed: window.isDestroyed(),
-      windows: startupWindowLifecycleSnapshot(),
-    })
-  })
-  window.once('closed', () => {
-    startupDebug('global-window:closed', {
-      windowId,
-      webContentsId,
-      appQuitRequested,
-      elapsedMs: Date.now() - createdAt,
-      windows: startupWindowLifecycleSnapshot(),
-    })
-  })
 })
 
 function normalizeReadTextFileMaxBytes(value: unknown): number {
@@ -7870,8 +7792,11 @@ function extractWorkOSAuthCallbackUrlsFromArgv(argv: readonly string[]): string[
 }
 
 function registerBrowserShellDebugLogHandlers(): void {
+  // The buffer is only readable through the dev-only debug-log server, so skip
+  // it otherwise instead of retaining up to 1000 payloads nobody reads.
+  const bufferDebugLogs = !app.isPackaged && BROWSER_SHELL_DEBUG_LOG_PORT > 0
   ipcMain.handle(DEBUG_LOG_RECORD_CHANNEL, (_event, payload: BrowserShellDebugLogPayload): boolean => {
-    recordBrowserShellDebugLog(payload)
+    if (bufferDebugLogs) recordBrowserShellDebugLog(payload)
     return true
   })
 }

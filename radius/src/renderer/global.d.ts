@@ -582,8 +582,6 @@ declare global {
     readonly VITE_INSPECTOR_PROJECT_GIT_AUTO_RELOAD?: string
     readonly VITE_SIDEBAR_DRAG_DEBUG?: string
     readonly VITE_SIDEBAR_DRAG_DEBUG_ALWAYS?: string
-    readonly VITE_RADIUS_TAB_CLOSE_GROUP_DEBUG?: string
-    readonly VITE_RADIUS_TAB_CLOSE_GROUP_DEBUG_URL?: string
     readonly VITE_RADIUS_TAB_FLICKER_DEBUG?: string
     readonly VITE_RADIUS_TAB_FLICKER_DEBUG_URL?: string
     readonly VITE_RADIUS_NATIVE_SHELL?: string

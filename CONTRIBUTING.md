@@ -10,7 +10,15 @@ If you're looking for a place to start, browse open issues by label:
 - **[`help wanted`](https://github.com/sandbox-technologies/radius/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22)** — well-defined bugs and improvements ready to pick up.
 - **[`bug`](https://github.com/sandbox-technologies/radius/issues?q=is%3Aissue+is%3Aopen+label%3Abug)** — confirmed bugs with reproduction steps.
 
-Before starting on an issue, leave a short comment on the thread so we can assign it and avoid duplicate work.
+### Claiming an Issue
+
+Comment `/assign` on an issue to claim it. A bot assigns it to you right away so nobody else starts the same work.
+
+- **One person per issue.** If an issue is already assigned, pick another one or ask on the thread.
+- **Up to 2 open claims at a time.** Finish or release one before claiming another.
+- **Link your pull request.** Put `Fixes #123` in the PR description. A claim with no linked pull request gets a reminder after 14 days and is released 3 days later if there's no reply.
+- **Changed your mind?** Comment `/unassign` to release the issue.
+- Issues labeled `needs-discussion` can't be claimed yet. Discuss the approach on the thread first.
 
 ## Pull Requests
 

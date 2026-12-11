@@ -8,7 +8,7 @@
 //   RADIUS_TEST_SHARD=2/4 node scripts/run-test-suites.mjs   shard 2 of 4, balanced by test/ci-timings.json (CI)
 //
 // RADIUS_TEST_TIMINGS_FILE=<path> also writes each suite's seconds there as
-// JSON (CI uploads it; scripts/update-ci-timings.mjs folds it back in).
+// JSON for later inspection.
 
 import { spawnSync } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
