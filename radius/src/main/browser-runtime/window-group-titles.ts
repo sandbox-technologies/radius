@@ -4,6 +4,9 @@ import { nativeProductGroups } from './tab-creation-policy'
 
 export interface WindowGroupTitlesPort {
   read(): BrowserWindowModel
+  /** Fresh native read used on explicit registration/rename when queued session
+   * observations may not yet contain a just-created group. Defaults to `read()`. */
+  readFresh?(): BrowserWindowModel
   subscribe(listener: () => void): () => void
   authorize(): () => boolean
   privateWindow(): boolean
@@ -22,6 +25,7 @@ export class WindowGroupTitles {
   private readonly stop: () => void
   private disposed = false
   private committing = false
+  private hadEligible = false
   private readonly progress = new Map<string, { loading: boolean; generation: number }>()
   private model: BrowserWindowModel
 
@@ -56,7 +60,7 @@ export class WindowGroupTitles {
   register(id: string, nativeId: number, name: string): void {
     if (this.disposed) return
     this.eligible.set(id, { nativeId, name })
-    this.changed()
+    this.changed(true)
   }
 
   /** Even an explicit rename to the same default text revokes eligibility. */
@@ -84,15 +88,17 @@ export class WindowGroupTitles {
       && !group.tabIds.some(tabId => this.port.excludedTabIds().has(tabId)))
   }
 
-  private changed(): void {
+  private changed(fresh = false): void {
     if (this.disposed || this.committing) return
-    this.model = this.port.read()
+    if (!fresh && this.eligible.size === 0 && !this.hadEligible) return
+    this.model = fresh && this.port.readFresh ? this.port.readFresh() : this.port.read()
     for (const id of this.eligible.keys()) if (!this.canName(id)) this.eligible.delete(id)
+    this.hadEligible = this.eligible.size > 0
     for (const listener of this.listeners) listener()
   }
 
   private rename(id: string, name: string, expectedRevision: number): boolean {
-    this.model = this.port.read()
+    this.model = this.port.readFresh ? this.port.readFresh() : this.port.read()
     if (!this.canName(id)) return false
     const model = this.model, candidate = this.eligible.get(id)
     if (!candidate) return false
