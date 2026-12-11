@@ -6,6 +6,7 @@ import { MainAppKitAdapter } from '../../src/main/browser-runtime/main-appkit-ad
 import { projectAppKitWindow } from '../../src/shared/browser-runtime/appkit-projection'
 import { sanitizeNativeBrowserShellState } from '../../src/shared/native-shell/sanitize'
 import { buildRadiusCoreExtensionSurfaceUrl } from '../../src/shared/radius-core-surfaces'
+import { getAgentBrandFaviconDataUri } from '../../src/shared/tabs/agent-favicon'
 import {
   getChatPageConversationFaviconDataUri,
   getChatPageDoneFaviconDataUri,
@@ -54,7 +55,10 @@ test('AppKit keeps the chat bubble when the renderer clears the unread indicator
   const stale = projectAppKitWindow(model, darkPresentation, 4, {
     ...native, tabs: [{ ...readChat, url: 'radius://chat/?id=previous' }],
   })
-  assert.deepEqual(stale.tabs[0].favicons, [getRadiusInternalPageFaviconDataUri('dark')])
+  // Wrecking ball: a chat whose renderer presentation is stale wears an agent
+  // mark (Claude's until a renderer resolves one), never the Radius logo.
+  assert.deepEqual(stale.tabs[0].favicons, [getAgentBrandFaviconDataUri('claude', 'dark')])
+  assert.notDeepEqual(stale.tabs[0].favicons, [getRadiusInternalPageFaviconDataUri('dark')])
   f.adapter.dispose(); f.session.dispose()
 })
 

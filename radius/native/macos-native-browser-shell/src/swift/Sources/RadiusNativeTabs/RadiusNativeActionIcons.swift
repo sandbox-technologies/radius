@@ -13,6 +13,7 @@ enum RadiusNativeActionIcons {
     "help.shortcuts": "keyboard",
 
     "tabs.new": "plus.rectangle.on.rectangle",
+    "tabs.new-web": "globe",
     "tabs.new-in-active-group": "folder.badge.plus",
     "tabs.close": "xmark.square",
     "tabs.reopen-closed": "arrow.uturn.backward",

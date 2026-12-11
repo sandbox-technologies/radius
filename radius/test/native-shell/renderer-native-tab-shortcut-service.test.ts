@@ -61,6 +61,7 @@ for (const stopBeforeReply of [false, true]) {
     }), () => false, { reportFailure: (_id, error) => { throw error } }, {
       openNewTabSearch: async () => true,
       addTabToActiveGroupFromShortcut: async () => null,
+      newChatInCurrentFolder: async () => null,
     })
     service.update({ getSnapshot: () => current })
     registry.get('tabs.close')?.()
@@ -84,6 +85,7 @@ test('every Command+number selects its native slot without terminal interception
   { reportFailure: (id, error) => { assert.fail(`${id}: ${String(error)}`) } }, {
     openNewTabSearch: async () => false,
     addTabToActiveGroupFromShortcut: async () => null,
+    newChatInCurrentFolder: async () => null,
   })
   service.update({ getSnapshot: () => snapshot() })
   for (let number = 1; number <= 9; number += 1) {
@@ -122,6 +124,7 @@ test('native tab shortcuts preserve local then content terminal precedence', asy
     {
       openNewTabSearch: async () => { calls.push('open-search'); return true },
       addTabToActiveGroupFromShortcut: async () => null,
+      newChatInCurrentFolder: async () => { calls.push('new-chat'); return 4 },
     },
   )
   service.update({
@@ -158,11 +161,17 @@ test('native tab shortcuts preserve local then content terminal precedence', asy
   assert.deepEqual(calls, [
     'local:new-tab',
     'content:new-tab',
-    'open-search',
+    'new-chat',
     'local:close-tab',
     'content:close-tab',
     'close-tab',
   ])
+
+  // Command+Option+T keeps the old new-tab search and is not terminal-routed.
+  calls.length = 0
+  registry.get('tabs.new-web')?.()
+  await Promise.resolve()
+  assert.deepEqual(calls, ['open-search'])
 })
 
 test('native close preserves pinned-tab selection policy before normal close', async () => {
@@ -286,8 +295,9 @@ test('native tab shortcut registrations retarget to the latest source', async ()
     () => false,
     { reportFailure: () => {} },
     {
-      openNewTabSearch: async () => { calls.push(generation); return true },
+      openNewTabSearch: async () => true,
       addTabToActiveGroupFromShortcut: async () => null,
+      newChatInCurrentFolder: async () => { calls.push(generation); return generation },
     },
   )
 

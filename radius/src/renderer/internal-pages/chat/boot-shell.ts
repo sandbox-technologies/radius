@@ -49,6 +49,7 @@ import { hostnameOrUrl } from '@renderer/features/chat/input/browser-shell-url-l
 import { connectPageFocus, pageFocus } from '../shared/page-focus'
 import { internalPageLoadingMarkup } from '../shared/loading-placeholder'
 import { brandIconMarkup, type BrandIconName } from '@inspector/brand-icons/glyphs'
+import { DEFAULT_BROWSER_PROMPT_ENABLED } from './default-browser-prompt'
 
 const BOOT_SHELL_ELEMENT_ID = 'radius-chat-boot-shell'
 
@@ -265,8 +266,7 @@ function composerCardMarkup(presentationSeed?: BootRuntimePresentation | null, p
   const permissionMode = presentationSeed?.runtime.selection.permissionMode ?? 'default'
   return (
     `<div class="pointer-events-auto relative mx-auto w-full max-w-3xl">`
-    // Wrecking ball: no default-browser banner on new chats (see chat/main.tsx).
-    + (false && startSurface && creationSeed?.defaultBrowserPrompt === 'visible' ? defaultBrowserPromptMarkup() : '')
+    + (DEFAULT_BROWSER_PROMPT_ENABLED && startSurface && creationSeed?.defaultBrowserPrompt === 'visible' ? defaultBrowserPromptMarkup() : '')
     + (startSurface ? startProjectControlsMarkup(projectAttachment, creationSeed) : '')
     + `<div data-chat-input-drop-zone="" class="pointer-events-none rounded-2xl transition-colors">`
     + `<div class="pointer-events-none relative overflow-visible px-2 pb-0.5 transition-all duration-120 ease-in-out">`
