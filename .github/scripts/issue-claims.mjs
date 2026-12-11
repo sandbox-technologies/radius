@@ -154,16 +154,21 @@ export function decideStale({ assignee, timeline, now, config = CONFIG }) {
 export function resolveClaimRace({ commenter, assignees, assignedEvents, activeClaimCount, isMaintainer, config = CONFIG }) {
   const others = assignees.filter((a) => !sameLogin(a, commenter))
   if (others.length > 0) {
-    const firstAssignedAt = (login) =>
-      Math.min(
+    // Rank by each assignee's *current* assignment (their latest `assigned` event), so an older,
+    // since-released claim never outranks a live one. Every racing job computes the same order,
+    // and each loser removes itself. An assignee whose event isn't visible yet counts as earlier
+    // (we yield rather than risk two claimants).
+    const currentAssignedAt = (login) =>
+      Math.max(
+        -Infinity,
         ...assignedEvents
           .filter((e) => sameLogin(e.assignee?.login ?? '', login))
           .map((e) => Date.parse(e.created_at)),
       )
-    const mine = firstAssignedAt(commenter)
+    const mine = currentAssignedAt(commenter)
     // Ties (same second) go to the alphabetically first login so exactly one claimant survives.
     const earlier = others.filter((o) => {
-      const theirs = firstAssignedAt(o)
+      const theirs = currentAssignedAt(o)
       return theirs < mine || (theirs === mine && o.toLowerCase() < commenter.toLowerCase())
     })
     if (earlier.length > 0) {
@@ -288,11 +293,19 @@ async function runCommand() {
       return
     }
     const { data: after } = await gh.request('GET', `/repos/${gh.repo}/issues/${number}`)
-    const timeline = await gh.paginate(`/repos/${gh.repo}/issues/${number}/timeline`)
+    const assignees = after.assignees.map((a) => a.login)
+    // The timeline can lag the assignees list briefly; wait until every assignee's event shows up.
+    let assignedEvents = []
+    for (let attempt = 0; attempt < 4; attempt++) {
+      if (attempt > 0) await new Promise((r) => setTimeout(r, 3000))
+      const timeline = await gh.paginate(`/repos/${gh.repo}/issues/${number}/timeline`)
+      assignedEvents = timeline.filter((e) => e.event === 'assigned')
+      if (assignees.every((a) => assignedEvents.some((e) => sameLogin(e.assignee?.login ?? '', a)))) break
+    }
     const race = resolveClaimRace({
       commenter,
-      assignees: after.assignees.map((a) => a.login),
-      assignedEvents: timeline.filter((e) => e.event === 'assigned'),
+      assignees,
+      assignedEvents,
       activeClaimCount: (await listClaims()).length,
       isMaintainer: maintainer,
     })

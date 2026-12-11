@@ -128,3 +128,16 @@ test('resolveClaimRace undoes claims past the limit for contributors only', () =
   assert.equal(resolveClaimRace({ ...base, activeClaimCount: CONFIG.maxActiveClaims + 1 }).keep, false)
   assert.equal(resolveClaimRace({ ...base, activeClaimCount: CONFIG.maxActiveClaims + 1, isMaintainer: true }).keep, true)
 })
+
+test('resolveClaimRace ranks by current assignment, not an older released claim', () => {
+  // Alice claimed and released long ago; Bob claimed just before Alice re-claimed.
+  const events = [assigned(30, BOT, 'alice'), assigned(0.002, BOT, 'bob'), assigned(0.001, BOT, 'alice')]
+  const base = { assignees: ['alice', 'bob'], assignedEvents: events, activeClaimCount: 1, isMaintainer: false }
+  assert.equal(resolveClaimRace({ ...base, commenter: 'alice' }).keep, false)
+  assert.equal(resolveClaimRace({ ...base, commenter: 'bob' }).keep, true)
+})
+
+test('resolveClaimRace yields when the other claimant has no visible event yet', () => {
+  const base = { assignees: ['alice', 'bob'], assignedEvents: [assigned(0, BOT, 'alice')], activeClaimCount: 1, isMaintainer: false }
+  assert.equal(resolveClaimRace({ ...base, commenter: 'alice' }).keep, false)
+})
