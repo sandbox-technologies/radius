@@ -22,6 +22,7 @@ export class WindowGroupTitles {
   private readonly stop: () => void
   private disposed = false
   private committing = false
+  private hadEligible = false
   private readonly progress = new Map<string, { loading: boolean; generation: number }>()
   private model: BrowserWindowModel
 
@@ -86,8 +87,10 @@ export class WindowGroupTitles {
 
   private changed(): void {
     if (this.disposed || this.committing) return
+    if (this.eligible.size === 0 && !this.hadEligible) return
     this.model = this.port.read()
     for (const id of this.eligible.keys()) if (!this.canName(id)) this.eligible.delete(id)
+    this.hadEligible = this.eligible.size > 0
     for (const listener of this.listeners) listener()
   }
 

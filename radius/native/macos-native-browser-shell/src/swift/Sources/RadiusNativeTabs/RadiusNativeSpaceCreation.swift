@@ -529,7 +529,13 @@ final class RadiusNativeSpaceCreationView: NSView, NSTextFieldDelegate, NSPopove
     if focusNameField { window?.makeFirstResponder(nameField) }
   }
 
+  private var configuredPresentation = false
+
   func update(options: RadiusNativeSpaceCreationOptions, dark: Bool, resetProfile: Bool = false) {
+    guard resetProfile || !configuredPresentation || self.options != options || self.dark != dark else {
+      return
+    }
+    configuredPresentation = true
     let selected = resetProfile ? options.profileId : profilePicker.selectedItem?.representedObject as? String
     if resetProfile || options.profiles != self.options.profiles {
       profilePicker.removeAllItems()
