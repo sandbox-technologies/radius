@@ -159,8 +159,8 @@
 
   /* Tab-specific colors */
   --window-c-tab-active-bg: rgba(255, 255, 255, 0.6);
-  --window-c-tab-active-text: #000;
-  --window-c-tab-inactive-text: #000;
+  --window-c-tab-active-text: #1F2328;
+  --window-c-tab-inactive-text: #696D71;
   --window-c-tab-favicon-bg: rgba(0, 0, 0, 0.06);
   --window-c-tab-active-favicon-bg: rgba(0, 0, 0, 0.08);
   --window-c-tab-diff-addition-text: #0EA54F;
@@ -850,8 +850,8 @@
 
   /* Tab-specific colors */
   --window-c-tab-active-bg: rgba(36, 36, 44, 0.58);
-  --window-c-tab-active-text: #fff;
-  --window-c-tab-inactive-text: rgba(255, 255, 255, 0.7);
+  --window-c-tab-active-text: #E6EDF3;
+  --window-c-tab-inactive-text: #82878C;
   --window-c-tab-favicon-bg: rgba(255, 255, 255, 0.08);
   --window-c-tab-active-favicon-bg: rgba(255, 255, 255, 0.1);
   --window-c-tab-diff-addition-text: #5ECC71;

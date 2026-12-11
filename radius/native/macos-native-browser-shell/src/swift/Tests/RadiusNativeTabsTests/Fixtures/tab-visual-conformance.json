@@ -21,8 +21,8 @@
     "springDampingRatio": 0.82
   },
   "light": {
-    "activeText": [0, 0, 0, 1],
-    "inactiveText": [0, 0, 0, 1],
+    "activeText": [31, 35, 40, 1],
+    "inactiveText": [105, 109, 113, 1],
     "secondaryText": [64, 64, 64, 0.76],
     "mutedText": [115, 115, 115, 1],
     "hoverSurface": [255, 255, 255, 0.5],
@@ -33,8 +33,8 @@
     ]
   },
   "dark": {
-    "activeText": [255, 255, 255, 1],
-    "inactiveText": [255, 255, 255, 0.7],
+    "activeText": [230, 237, 243, 1],
+    "inactiveText": [130, 135, 140, 1],
     "secondaryText": [212, 212, 212, 0.76],
     "mutedText": [163, 163, 163, 1],
     "hoverSurface": [255, 255, 255, 0.105],
