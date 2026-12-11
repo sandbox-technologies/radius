@@ -38,6 +38,7 @@
     "check:native-shell-protocol": "node ./scripts/generate-native-shell-protocol.mjs --check",
     "generate:alternate-app-icons": "node ./scripts/build-alternate-app-icons.mjs",
     "generate:app-icons": "node ./scripts/export-radius-app-icon.mjs",
+    "generate:app-icon-catalog": "node ./scripts/compile-radius-app-icon-catalog.mjs",
     "generate:file-icons": "node ./scripts/file-icons/generate-native-file-icons.mjs",
     "check:file-icons": "node ./scripts/file-icons/generate-native-file-icons.mjs --check",
     "test:project-folder-fill": "node --test test/file-viewer/project-folder-fill-electron.test.mjs",
