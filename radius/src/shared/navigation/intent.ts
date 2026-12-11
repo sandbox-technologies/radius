@@ -236,6 +236,24 @@ function isHostWithPort(input: string): boolean {
   return /^[^\s/:?#]+:\d{1,5}(?=[/?#]|$)/.test(input) && hasDottedHost(input)
 }
 
+function hasIpv4Host(input: string): boolean {
+  if (/\s/.test(input)) return false
+  const match = /^((?:\d{1,3}\.){3}\d{1,3})(?::\d{1,5})?(?=[/?#]|$)/.exec(input)
+  if (!match) return false
+  const host = match[1]
+  // A part with a leading zero is read as octal by the URL parser (`099` is
+  // invalid, `010` is 8), so only plain decimal parts count as an address.
+  if (!host.split('.').every((octet) => /^(?:0|[1-9]\d{0,2})$/.test(octet) && Number(octet) <= 255)) {
+    return false
+  }
+  // The URL must open as typed: a port above 65535 makes it invalid.
+  try {
+    return new URL(`http://${input}`).hostname === host
+  } catch {
+    return false
+  }
+}
+
 function hasDottedHost(input: string): boolean {
   if (/\s/.test(input)) return false
 
@@ -289,6 +307,17 @@ export function classifyNavigationInput(
       url: input,
       direct: true,
       reason: 'explicit-scheme',
+    }
+  }
+
+  // Routers and local servers rarely have a certificate for their address, so
+  // an address goes to http, as it does in Chrome.
+  if (hasIpv4Host(input)) {
+    return {
+      input,
+      url: `http://${input}`,
+      direct: true,
+      reason: 'hostname',
     }
   }
 
