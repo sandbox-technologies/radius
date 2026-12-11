@@ -57,31 +57,6 @@ type WithWindowButtonControls = BrowserWindow & {
 
 const requestedTrafficLightVisibility = new WeakMap<BrowserWindow, boolean>()
 
-const PERMISSION_SITE_TRACE_ENABLED = process.env.RADIUS_PERMISSION_SITE_TRACE === '1'
-
-function traceContentViewHtmlFullscreen(
-  message: string,
-  data: Record<string, unknown> = {},
-): void {
-  if (!PERMISSION_SITE_TRACE_ENABLED) return
-  console.info('[permission-site-trace][radius.main.window-controls]', message, data)
-}
-
-function browserWindowBoundsForDebug(window: BrowserWindow): Record<string, unknown> {
-  if (window.isDestroyed()) return { destroyed: true }
-  const bounds = window.getBounds()
-  const contentBounds = window.getContentBounds()
-  const size = window.getSize()
-  const contentSize = window.getContentSize()
-  return {
-    isFullScreen: window.isFullScreen(),
-    bounds,
-    contentBounds,
-    size,
-    contentSize,
-  }
-}
-
 type BrowserTabSessionWindowOptions = BrowserWindowConstructorOptions & {
   profilePersistentTabs?: boolean
   browserTabSessionWindow?: BrowserShellTabSessionSnapshot
@@ -205,16 +180,10 @@ export function keepTrafficLightsVisibleInFullscreen(
   onFullscreenChanged?: (fullscreen: boolean) => void,
 ): void {
   window.on('enter-full-screen', () => {
-    traceContentViewHtmlFullscreen('[H18][H20] browser-window enter-full-screen event', {
-      window: browserWindowBoundsForDebug(window),
-    })
     refreshTrafficLightVisibilityForFullscreenState(window)
     onFullscreenChanged?.(true)
   })
   window.on('leave-full-screen', () => {
-    traceContentViewHtmlFullscreen('[H18][H20] browser-window leave-full-screen event', {
-      window: browserWindowBoundsForDebug(window),
-    })
     refreshTrafficLightVisibilityForFullscreenState(window)
     onFullscreenChanged?.(false)
   })

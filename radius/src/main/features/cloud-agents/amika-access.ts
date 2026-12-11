@@ -39,9 +39,11 @@ const AMIKA_UPKEEP_INTERVAL_MS = 5 * 60_000
 /**
  * How often a Mac looks for the person's other Macs, and for a newly added
  * Mac's key: two small requests to Amika, so a Mac that signs in elsewhere
- * shows up here within about this long. Amika has no events to wait on.
+ * shows up here within about this long. Amika has no events to wait on yet
+ * (webhooks are coming); until then Amika asks us to poll no faster than
+ * every 1-2 seconds, so stay at 2 seconds.
  */
-const AMIKA_QUICK_CHECK_INTERVAL_MS = 30_000
+const AMIKA_QUICK_CHECK_INTERVAL_MS = 2_000
 
 /**
  * Whether this Mac lets the person's other Macs reach it. On for everyone

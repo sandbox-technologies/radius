@@ -1,7 +1,7 @@
 {
   "name": "radiusbrowser",
   "productName": "Radius",
-  "version": "0.1.106-nightly.11",
+  "version": "0.1.106-nightly.17",
   "private": true,
   "packageManager": "pnpm@10.24.0",
   "type": "module",
@@ -198,7 +198,7 @@
     "@inspector/chat-agents": "workspace:*",
     "@inspector/chat-ui": "workspace:*",
     "@inspector/ui": "workspace:*",
-    "@openai/codex": "0.171.0",
+    "@openai/codex": "0.177.1",
     "@pierre/diffs": "^1.4.1",
     "@sandbox-technologies/electron": "44.2.0-sandbox.2.0.57",
     "@sandbox-technologies/radius-cli": "workspace:0.1.63",
