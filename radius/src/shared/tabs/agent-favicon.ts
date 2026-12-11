@@ -1,7 +1,13 @@
-import { BRAND_ICON_GLYPHS, type BrandIconName } from '@inspector/brand-icons/glyphs'
+import * as glyphs from '@inspector/brand-icons/glyphs'
+import type { BrandIconName } from '@inspector/brand-icons/glyphs'
 
 // Kept out of page-favicon.ts: that module is also loaded by plain Node build
 // scripts, which cannot read the glyph table's named exports.
+// Under plain Node ESM (tsx tests, scripts) the package's .ts glyph module
+// loads as CommonJS, whose named exports are not statically detectable, so
+// read the table through the namespace's default (as
+// browser-shell-runtime-providers.ts does) instead of a named import.
+const { BRAND_ICON_GLYPHS } = (Reflect.get(glyphs, 'default') ?? glyphs) as typeof glyphs
 
 const LIGHT_THEME_MARK_COLOR = '#22201A'
 const DARK_THEME_MARK_COLOR = '#FFFFFF'
