@@ -98,8 +98,10 @@ export class WindowWarmSurface {
       // the new tab, instead of right inside that busy window (or after a full
       // two-second quiet window). Failures still use the bounded recovery backoff.
       if (!initial && this.refillPresented) {
-        this.refillPresented = false
-        const timer = setTimeout(callback, 50)
+        const timer = setTimeout(() => {
+          this.refillPresented = false
+          callback()
+        }, 50)
         timer.unref()
         return () => clearTimeout(timer)
       }

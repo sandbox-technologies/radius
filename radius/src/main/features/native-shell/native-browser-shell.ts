@@ -102,6 +102,8 @@ type NativeBrowserShellOwner = {
   latestGeometry: NativeBrowserShellGeometry | null
   creationPresentation?: LatestPresentation<NativeBrowserShellState>
   viewportCreationHoldGeneration?: number
+  viewportCreationHoldPromises?: readonly Promise<void>[]
+  lastForwardedViewportGeometrySequence?: number
   requestedRevision?: number
   spaceCommands?: NativeSpaceCommandRouter | null
   panePreviewPolicyCleanup?: () => void
@@ -494,7 +496,10 @@ function pendingChatCreationDocuments(next: NativeBrowserShellState): Promise<vo
   if (next.browserContentHidden || next.contentFullscreen) return []
   const leaves = (node: NativeBrowserShellState['splitLayout']['slots'][number]['root']): number[] =>
     node.kind === 'leaf' ? [node.tabId] : node.children.flatMap(leaves)
-  const slot = next.splitLayout.slots.find(slot => slot.id === next.splitLayout.activeSlotId)
+  const slot = (next.activeTabId !== null
+    ? next.splitLayout.slots.find(candidate => leaves(candidate.root).includes(next.activeTabId as number))
+    : undefined)
+    ?? next.splitLayout.slots.find(candidate => candidate.id === next.splitLayout.activeSlotId)
   const visible = new Set(next.singlePaneLayout.enabled
     ? [next.singlePaneLayout.targetWebContentsId] : slot ? leaves(slot.root) : [])
   return next.tabs.flatMap(tab => {
@@ -506,35 +511,62 @@ function pendingChatCreationDocuments(next: NativeBrowserShellState): Promise<vo
   })
 }
 
+function canHoldViewportForColdChat(
+  owner: NativeBrowserShellOwner,
+  effectiveGeometry: NativeBrowserShellGeometry | null,
+): boolean {
+  if (HOLD_SIDEBAR_FOR_CREATION) return false
+  if (!owner.state.singlePaneLayout.enabled) return false
+  if (effectiveGeometry?.spaceCreationActive === true) return false
+  const retained = owner.viewportGeometry.retainedVisibleWebContentsIds
+  if (retained.length > 0) {
+    const liveTabIds = new Set(owner.state.tabs.map(tab => tab.tabId))
+    if (retained.some(id => !liveTabIds.has(id))) return false
+  }
+  return true
+}
+
 function applyViewportGeometry(
   owner: NativeBrowserShellOwner,
   geometry?: NativeBrowserShellGeometry,
 ): ReturnType<NativeBrowserShellViewportGeometryController['reconcile']> {
+  const targetGeometry = geometry ?? owner.latestGeometry
   // Wrecking ball: sidebar rows appear immediately, but if the newly active
   // tab is a cold (unpainted) chat page, hold only the content viewport swap
   // until its boot shell paints so rapid Cmd+T never flashes blank white.
-  if (!HOLD_SIDEBAR_FOR_CREATION) {
+  if (canHoldViewportForColdChat(owner, targetGeometry)) {
     const pending = pendingChatCreationDocuments(owner.state)
     if (pending.length > 0) {
-      const holdGeneration = (owner.viewportCreationHoldGeneration ?? 0) + 1
-      owner.viewportCreationHoldGeneration = holdGeneration
-      void Promise.all(pending).then(() => {
-        if (
-          owners.get(owner.state.shellId) !== owner
-          || owner.sender.isDestroyed()
-          || owner.sourceWindow.isDestroyed()
-          || owner.viewportCreationHoldGeneration !== holdGeneration
-        ) return
-        reconcileGeometry(owner)
-      })
+      const previous = owner.viewportCreationHoldPromises
+      const samePending = previous !== undefined
+        && previous.length === pending.length
+        && previous.every((promise, index) => promise === pending[index])
+      if (!samePending) {
+        owner.viewportCreationHoldPromises = pending
+        const holdGeneration = (owner.viewportCreationHoldGeneration ?? 0) + 1
+        owner.viewportCreationHoldGeneration = holdGeneration
+        void Promise.allSettled(pending).then(() => {
+          if (
+            owners.get(owner.state.shellId) !== owner
+            || owner.sender.isDestroyed()
+            || owner.sourceWindow.isDestroyed()
+            || owner.viewportCreationHoldGeneration !== holdGeneration
+          ) return
+          owner.viewportCreationHoldPromises = undefined
+          reconcileGeometry(owner)
+        })
+      }
       return 'applied'
     }
   }
+  owner.viewportCreationHoldPromises = undefined
   owner.viewportCreationHoldGeneration = (owner.viewportCreationHoldGeneration ?? 0) + 1
-  const targetGeometry = geometry ?? owner.latestGeometry
-  if (targetGeometry) {
-    const received = owner.viewportGeometry.receive(targetGeometry, owner.state)
-    if (received !== 'ignored') return received
+  if (targetGeometry && targetGeometry.sequence > (owner.lastForwardedViewportGeometrySequence ?? -1)) {
+    owner.lastForwardedViewportGeometrySequence = targetGeometry.sequence
+    return owner.viewportGeometry.receive(targetGeometry, owner.state)
+  }
+  if (geometry && geometry.sequence <= (owner.lastForwardedViewportGeometrySequence ?? -1)) {
+    return 'ignored'
   }
   return owner.viewportGeometry.reconcile(owner.state)
 }
@@ -654,7 +686,12 @@ export function presentNativeBrowserShellSpace(source: WebContents, target: WebC
   // valid. Renew it here rather than waiting for navigation/reload to repaint.
   const owner = ownerForSender(target)
   if (owner) {
-    const result = owner.viewportGeometry.resumePresentation(owner.state)
+    const hasUnforwardedGeometry = owner.latestGeometry !== null
+      && owner.latestGeometry.sequence > (owner.lastForwardedViewportGeometrySequence ?? -1)
+    const result = hasUnforwardedGeometry || (canHoldViewportForColdChat(owner, owner.latestGeometry)
+      && pendingChatCreationDocuments(owner.state).length > 0)
+      ? applyViewportGeometry(owner)
+      : owner.viewportGeometry.resumePresentation(owner.state)
     if (result === 'pending') scheduleGeometryRetry(owner)
   }
   return true

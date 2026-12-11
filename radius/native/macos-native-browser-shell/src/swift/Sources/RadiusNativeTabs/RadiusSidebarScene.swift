@@ -155,6 +155,8 @@ public enum RadiusSidebarSceneBuilder {
       )
     }
 
+    let lastContentBottom = rows.last(where: { $0.kind != .groupSpacer })?.frame.maxY
+      ?? CGFloat(metrics.projectsHeaderHeight)
     return RadiusSidebarScene(
       pinnedRows: pinnedRows,
       rows: rows,
@@ -162,7 +164,7 @@ public enum RadiusSidebarSceneBuilder {
       groupSurfaces: groupSurfaces,
       pinnedSectionHeight: pinnedSectionHeight,
       projectsHeaderTop: projectsHeaderTop,
-      scrollContentHeight: max(1, y)
+      scrollContentHeight: max(1, lastContentBottom + CGFloat(metrics.listBottomInset))
     )
   }
 

@@ -9063,7 +9063,7 @@ final class RadiusNativeBrowserShellController: NSObject {
 
     // A newly created active tab must appear at full opacity on the same frame
     // the previous tab loses its selection pill, avoiding a 1-frame pill blink.
-    let immediateOpacityRowIDs: Set<String> = groupTransition ? [] : Set(
+    let immediateOpacityRowIDs: Set<String> = groupDisclosure ? [] : Set(
       nextItems.compactMap { item in
         freshRowIDs.contains(item.id) && item.active && (item.kind == .tab || item.kind == .pinnedTab)
           ? item.id : nil
@@ -9182,7 +9182,7 @@ final class RadiusNativeBrowserShellController: NSObject {
       let revealStart = performanceTrace.beginSpan()
       let visibleBefore = performanceTrace.enabled ? tabDocumentView.visibleRect : nil
       let previousRevealedTabId = lastScrolledActiveTabId
-      let requestedRect = activeRow.frame.insetBy(dx: 0, dy: -4)
+      let requestedRect = activeRow.frame.insetBy(dx: 0, dy: -CGFloat(metrics.listBottomInset))
       // A visible successor does not need another four points of reveal
       // padding. At the top edge that would nudge every row before its reflow.
       let returned = tabDocumentView.visibleRect.contains(activeRow.frame)
