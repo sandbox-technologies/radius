@@ -56,6 +56,7 @@ export default {
     'packages/chat-ui/src/composer/__tests__/ChatInput.test.tsx',
     'packages/chat-ui/src/composer/__tests__/T3RuntimePicker.test.tsx',
     'packages/chat-ui/src/composer/__tests__/QueuedMessagesPanel.test.tsx',
+    'packages/chat-ui/src/composer/__tests__/PreSendNoticePanel.test.tsx',
     'packages/chat-ui/src/tools/__tests__/codex-command-output.test.tsx',
     'packages/chat-ui/src/agent-items/__tests__/SharedInterleavedExploreView.test.tsx',
     'radius/test/chat-surface/async-question-flow.test.tsx',
