@@ -27,25 +27,6 @@ import {
 } from '@sandbox-technologies/radius-cli/protocol'
 import { createPendingTabTearOutCache } from './pending-tab-tearout-cache'
 import { createPendingOpenUrlQueue } from './pending-open-url-queue'
-import type {
-  BeginTearOutPreviewLiftRequest,
-  BeginTearOutPreviewRequest,
-  BeginTearOutPreviewResponse,
-  CancelTearOutPreviewRequest,
-  CommitTearOutPreviewRequest,
-  GetTearOutSplitIntentRequest,
-  PendingTearOutAdoption,
-  ReturnTearOutToDockedReplicaRequest,
-  TargetTearOutAdoptedRequest,
-  TearOutHapticPattern,
-  TearOutSourceHoverStateEvent,
-  TearOutTargetBarLayoutRequest,
-  TearOutTargetCommitEvent,
-  TearOutTargetHoverEnterEvent,
-  TearOutTargetHoverLeaveEvent,
-  TearOutTargetHoverUpdateEvent,
-  UpdateTearOutPreviewRequest,
-} from '@shared/tabs/tab-tearout'
 import {
   TEAROUT_PENDING_AVAILABLE_EVENT,
   TEAROUT_PERFORM_HAPTIC_CHANNEL,
@@ -66,18 +47,33 @@ import {
   TEAROUT_TARGET_HOVER_ENTER_EVENT,
   TEAROUT_TARGET_HOVER_LEAVE_EVENT,
   TEAROUT_TARGET_HOVER_UPDATE_EVENT,
+  type BeginTearOutPreviewLiftRequest,
+  type BeginTearOutPreviewRequest,
+  type BeginTearOutPreviewResponse,
+  type CancelTearOutPreviewRequest,
+  type CommitTearOutPreviewRequest,
+  type GetTearOutSplitIntentRequest,
+  type PendingTearOutAdoption,
+  type ReturnTearOutToDockedReplicaRequest,
+  type TargetTearOutAdoptedRequest,
+  type TearOutHapticPattern,
+  type TearOutSourceHoverStateEvent,
+  type TearOutTargetBarLayoutRequest,
+  type TearOutTargetCommitEvent,
+  type TearOutTargetHoverEnterEvent,
+  type TearOutTargetHoverLeaveEvent,
+  type TearOutTargetHoverUpdateEvent,
+  type UpdateTearOutPreviewRequest,
 } from '@shared/tabs/tab-tearout'
-import type {
-  DeepPartial,
-  TabTearOutDebugConfig,
-  TabTearOutDebugExportFormat,
-} from '@shared/tabs/tab-tearout-debug'
 import {
   TEAROUT_DEBUG_GET_CONFIG_CHANNEL,
   TEAROUT_DEBUG_GET_EXPORT_CHANNEL,
   TEAROUT_DEBUG_GET_RUNS_CHANNEL,
   TEAROUT_DEBUG_RESET_CONFIG_CHANNEL,
   TEAROUT_DEBUG_UPDATE_CONFIG_CHANNEL,
+  type DeepPartial,
+  type TabTearOutDebugConfig,
+  type TabTearOutDebugExportFormat,
 } from '@shared/tabs/tab-tearout-debug'
 import type { ParsedTabTearOutProbeRun } from '@shared/tabs/tab-tearout-probe-parser'
 import {
@@ -91,17 +87,10 @@ import {
   NEW_TAB_ADDRESS_BAR_FOCUS_REQUEST_CHANNEL,
   type NewTabAddressBarFocusRequest,
 } from '@shared/tabs/new-tab-focus'
-import type {
-  TabSwitcherEndRequest,
-  TabSwitcherSetIndexRequest,
-  TabSwitcherStartRequest,
-  TabSwitcherUpdateRequest,
-} from '@shared/tabs/tab-switcher'
 import {
   CHAT_RESOLVE_APPLICATION_ICON_CHANNEL,
   type ChatApplicationIconRequest,
 } from '@shared/chat/application-icons'
-import type { TabSwitcherInputEvent } from '@shared/tabs/tab-switcher'
 import {
   SIDEBAR_DRAG_DEBUG_MARKER_CHANNEL,
   type SidebarDragDebugMarkerEvent,
@@ -113,6 +102,11 @@ import {
   TAB_SWITCHER_SET_INDEX_CHANNEL,
   TAB_SWITCHER_START_CHANNEL,
   TAB_SWITCHER_UPDATE_CHANNEL,
+  type TabSwitcherEndRequest,
+  type TabSwitcherInputEvent,
+  type TabSwitcherSetIndexRequest,
+  type TabSwitcherStartRequest,
+  type TabSwitcherUpdateRequest,
 } from '@shared/tabs/tab-switcher'
 import {
   BROWSER_KEYBINDINGS_GET_SNAPSHOT_CHANNEL,
@@ -1819,7 +1813,7 @@ export const browserShell = {
   // @shared/tabs/warm-newtab-surface for the protocol.
   warmNewtabSurface: {
     isDisabled: () => isWarmNewtabSurfaceDisabled(process.env),
-    stagePresentationSeedSync: (presentationSeed: NewtabPresentationSeed) => {
+    stagePresentationSeedSync: (presentationSeed: WarmNewtabStagePresentationSeedPayload['presentationSeed']) => {
       try {
         return ipcRenderer.sendSync(
           WARM_NEWTAB_STAGE_PRESENTATION_SEED_CHANNEL,
