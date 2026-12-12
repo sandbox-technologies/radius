@@ -1,3 +1,4 @@
+import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -120,7 +121,11 @@ test('Radius composer prepares queued payloads once and drains them after the ac
     readFile(join(repoRoot, 'radius/src/renderer/features/chat/host/hooks/use-chat-send.ts'), 'utf8'),
     readFile(join(repoRoot, 'radius/src/renderer/features/chat/host/hooks/use-browser-shell-chat-session.ts'), 'utf8'),
     readFile(join(repoRoot, 'packages/chat-core/src/StreamingSessionService.ts'), 'utf8'),
-    readFile(join(repoRoot, 'radius/src/renderer/internal-pages/chat/main.tsx'), 'utf8'),
+    readChatPageSource(
+      'chat-editor-content.ts', 'use-chat-composer-state.ts', 'use-chat-session.ts',
+      'use-chat-history.ts', 'use-chat-submission.ts', 'use-chat-queue.ts',
+      'use-chat-composer.tsx',
+    ),
   ])
 
   assert.match(sendHookSource, /export interface PreparedChatSend/)

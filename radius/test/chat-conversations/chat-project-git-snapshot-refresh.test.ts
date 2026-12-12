@@ -1,3 +1,4 @@
+import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -39,10 +40,7 @@ test('chat branch controls prefer a resolved workflow status over a stale surfac
     resolve(repoRoot, 'src/renderer/features/project-git/hooks/use-project-git-branch-workflow.ts'),
     'utf8',
   )
-  const chatPageSource = readFileSync(
-    resolve(repoRoot, 'src/renderer/internal-pages/chat/main.tsx'),
-    'utf8',
-  )
+  const chatPageSource = readChatPageSource('use-chat-project.tsx', 'use-chat-page-bridge.ts')
   const dropdownSource = readFileSync(
     resolve(repoRoot, 'src/renderer/features/chat/components/chat-branch-dropdown.tsx'),
     'utf8',
@@ -65,10 +63,7 @@ test('chat branch controls show the requested branch while checkout is pending',
     resolve(repoRoot, 'src/renderer/features/project-git/hooks/use-project-git-branch-workflow.ts'),
     'utf8',
   )
-  const chatPageSource = readFileSync(
-    resolve(repoRoot, 'src/renderer/internal-pages/chat/main.tsx'),
-    'utf8',
-  )
+  const chatPageSource = readChatPageSource('use-chat-project.tsx', 'use-chat-page-bridge.ts')
   const dropdownSource = readFileSync(
     resolve(repoRoot, 'src/renderer/features/chat/components/chat-branch-dropdown.tsx'),
     'utf8',
@@ -105,10 +100,7 @@ test('chat branch state cannot cross project boundaries before effects reset', (
     resolve(repoRoot, 'src/renderer/features/project-git/hooks/use-project-git-branch-workflow.ts'),
     'utf8',
   )
-  const chatPageSource = readFileSync(
-    resolve(repoRoot, 'src/renderer/internal-pages/chat/main.tsx'),
-    'utf8',
-  )
+  const chatPageSource = readChatPageSource('use-chat-project.tsx', 'use-chat-page-bridge.ts')
   const dropdownSource = readFileSync(
     resolve(repoRoot, 'src/renderer/features/chat/components/chat-branch-dropdown.tsx'),
     'utf8',

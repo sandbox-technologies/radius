@@ -1,3 +1,4 @@
+import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -50,10 +51,6 @@ const inputFrameHeightVarHookPath = join(
 const newtabPagePath = join(
   import.meta.dirname,
   '../../src/renderer/internal-pages/newtab/NewTab.tsx',
-)
-const chatInternalPagePath = join(
-  import.meta.dirname,
-  '../../src/renderer/internal-pages/chat/main.tsx',
 )
 const chatBootShellPath = join(
   import.meta.dirname,
@@ -152,7 +149,7 @@ test('attachment cards and icon tiles use opaque surfaces in every chat theme', 
 test('private side chat matches main dark chat sent surfaces', async () => {
   const [cssSource, surfaceSource] = await Promise.all([
     readFile(browserShellCssPath, 'utf8'),
-    readFile(chatInternalPagePath, 'utf8'),
+    readChatPageSource('main.tsx', 'use-chat-composer.tsx'),
   ])
 
   assert.match(
@@ -206,28 +203,14 @@ test('chat surface input wrapper matches desktop docked and fullscreen geometry'
   )
   assert.match(
     cssSource,
-    /--internal-chat-start-input-top: calc\(50vh \+ 34px\);/,
-    'internal chat start surface should default near exact centered group geometry before measurement',
+    /\.internal-chat-start-greeting \{[^}]*var\(--chat-start-greeting-bottom-inset,[^}]*justify-content: center;/,
+    'the greeting should center in the space above the docked composer',
   )
-  assert.match(
-    cssSource,
-    /\.internal-chat-start-logo \{[\s\S]*top: calc\([\s\S]*var\(--internal-chat-start-input-top\)[\s\S]*- var\(--chat-input-frame-half-height, 58px\)[\s\S]*- var\(--internal-chat-start-logo-height\)[\s\S]*- var\(--internal-chat-start-logo-gap\)[\s\S]*\);/,
-    'internal chat start logo should anchor above the measured composer top edge instead of using a fixed center offset',
-  )
-  assert.match(
-    inputFrameHeightVarSource,
-    /const groupHeight = logoHeight \+ START_LOGO_GAP_PX \+ inputFrameHeight[\s\S]*const groupTop = \(surfaceHeight - groupHeight\) \/ 2 \+ START_GROUP_VERTICAL_OFFSET_PX[\s\S]*const inputTop = groupTop \+ logoHeight \+ START_LOGO_GAP_PX/,
-    'measured fullscreen composer geometry should exactly center the logo-gap-composer group',
-  )
-  assert.match(
-    inputFrameHeightVarSource,
-    /surface\.style\.setProperty\(\s*'--internal-chat-start-input-top',\s*`\$\{startGeometry\.inputCenterY\}px`,\s*\)/,
-    'measured fullscreen composer geometry should publish the resolved start anchor for the logo',
-  )
+  assert.doesNotMatch(inputFrameHeightVarSource, /--internal-chat-start-input-(top|translate-y)/)
   assert.match(
     inputFrameHeightVarSource,
     /resizeObserver\.observe\(inputFrame\)[\s\S]*resizeObserver\.observe\(surface\)/,
-    'centered start geometry should resync when the page surface itself resizes',
+    'composer geometry should resync when the page surface itself resizes',
   )
   assert.doesNotMatch(
     source,
@@ -281,12 +264,12 @@ test('fullscreen composer backing stays anchored to the input card and covers th
   )
   assert.match(
     inputFrameHeightVarSource,
-    /measureChatInputBackingBottomExtensionPx\(inputFrame\)[\s\S]*surface\.style\.setProperty\(\s*'--chat-input-backing-bottom-extension',\s*`\$\{inputBackingBottomExtension\}px`,\s*\)/,
+    /syncChatInputFrameGeometry\(surface, inputFrame(?:, bottomInsetExtra)?\)/,
     'the hydrated composer should measure the distance from the input card through the frame footer',
   )
   assert.match(
     bootShellSource,
-    /measureChatInputBackingBottomExtensionPx\(inputFrame\)[\s\S]*surface\.style\.setProperty\(\s*'--chat-input-backing-bottom-extension',\s*`\$\{inputBackingBottomExtension\}px`,\s*\)/,
+    /syncChatInputFrameGeometry\(surface, inputFrame(?:, bottomInsetExtra)?\)/,
     'the prelaunch composer should publish the same measured footer coverage',
   )
   assert.doesNotMatch(
@@ -445,7 +428,7 @@ test('chat surface fullscreen bottom dock bumps input and transcript instead of 
 })
 
 test('project diff drawer is a shared browser-cell right dock', async () => {
-  const chatSurfaceSource = await readFile(chatInternalPagePath, 'utf8')
+  const chatSurfaceSource = readChatPageSource('main.tsx')
   const splitCellSource = await readFile(splitCellPath, 'utf8')
   const diffDockSource = await readFile(diffDockPath, 'utf8')
   const drawerSource = await readFile(diffDrawerPath, 'utf8')
@@ -597,7 +580,7 @@ test('composer activity and queued messages share one above-composer stack', asy
   const [chatSurfaceSource, chatInputSource, internalChatSource] = await Promise.all([
     readFile(chatSurfacePath, 'utf8'),
     readFile(chatInputPath, 'utf8'),
-    readFile(chatInternalPagePath, 'utf8'),
+    readChatPageSource('use-chat-composer.tsx', 'main.tsx'),
   ])
 
   assert.match(
@@ -758,7 +741,7 @@ test('browser shell has no host start-chat composer surface', async () => {
 test('internal start-chat permissions menu stacks above project controls without hiding branch controls', async () => {
   const [css, chatPageSource, permissionSelectorSource] = await Promise.all([
     readFile(browserShellCssPath, 'utf8'),
-    readFile(chatInternalPagePath, 'utf8'),
+    readChatPageSource('use-chat-composer.tsx', 'use-chat-project.tsx', 'use-chat-model-controls.ts'),
     readFile(permissionSelectorPath, 'utf8'),
   ])
 
@@ -844,7 +827,7 @@ test('branch pickers cap and reveal long branch names with matching tooltips', a
     nativeTooltipSource,
   ] = await Promise.all([
     readFile(browserShellCssPath, 'utf8'),
-    readFile(chatInternalPagePath, 'utf8'),
+    readChatPageSource('use-chat-composer.tsx', 'use-chat-project.tsx', 'use-chat-model-controls.ts'),
     readFile(newtabPagePath, 'utf8'),
     readFile(chatBranchDropdownPath, 'utf8'),
     readFile(projectGitBranchMenuPath, 'utf8'),
@@ -932,7 +915,10 @@ test('branch popup keeps a compact scrollable height', async () => {
 })
 
 test('internal start-chat composer opens provider menu downward and model menu upward', async () => {
-  const chatPageSource = await readFile(chatInternalPagePath, 'utf8')
+  const chatPageSource = readChatPageSource(
+    'use-chat-history.ts', 'use-chat-submission.ts', 'main.tsx',
+    'use-chat-composer.tsx',
+  )
 
   assert.match(
     chatPageSource,
@@ -977,7 +963,7 @@ test('first fullscreen chat message gets a single page-spanning rise and fade', 
     /\[data-first-user-message-entrance\]\s*\{[^}]*animation:\s*browserShellFirstUserMessageEnter var\(--internal-chat-start-motion-duration, var\(--interaction-duration\)\)\s*var\(--internal-chat-start-motion-easing, cubic-bezier\(0\.22, 1, 0\.36, 1\)\) backwards;[^}]*\}/s,
     'the message should share the page-transition timing without a delayed second fade',
   )
-  assert.match(css, /--internal-chat-start-motion-duration:\s*520ms/)
+  assert.match(css, /--internal-chat-start-motion-duration:\s*var\(--interaction-duration, 80ms\)/)
   assert.match(css, /--chat-composer-bottom-motion-duration:\s*180ms/)
   assert.match(
     css,

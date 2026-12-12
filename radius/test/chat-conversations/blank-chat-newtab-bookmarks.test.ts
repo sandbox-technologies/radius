@@ -1,3 +1,4 @@
+import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -11,7 +12,7 @@ function readRadiusSource(path: string): string {
 
 test('blank chat newtabs stay idle until the user submits', () => {
   const bridgeSource = readRadiusSource('src/renderer/features/tabs/hooks/chat-command-bridge.ts')
-  const chatPageSource = readRadiusSource('src/renderer/internal-pages/chat/main.tsx')
+  const chatPageSource = readChatPageSource('use-chat-submission.ts', 'use-chat-composer.tsx')
   const topBarSource = readRadiusSource('src/renderer/features/shell/components/browser-top-bar.tsx')
 
   assert.match(

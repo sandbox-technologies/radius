@@ -1,3 +1,4 @@
+import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -241,7 +242,9 @@ test('browser-shell empty skill suggestions can submit as literal text', () => {
   const skillSuggestionSource = readRadiusSource(
     'src/renderer/features/chat/input/browser-shell-skill-suggestion.tsx',
   )
-  const internalChatSource = readRadiusSource('src/renderer/internal-pages/chat/main.tsx')
+  const internalChatSource = readChatPageSource(
+    'use-chat-composer.tsx', 'chat-editor-content.ts', 'use-chat-attachments.tsx',
+  )
   const newtabSource = readRadiusSource('src/renderer/internal-pages/newtab/NewTab.tsx')
 
   assert.match(skillSuggestionSource, /export function isBrowserShellSkillSuggestionSendBlocked/)
@@ -257,7 +260,9 @@ test('browser-shell composer lifecycle explicitly exits body-level suggestions',
   const exitHelperSource = readRadiusSource(
     'src/renderer/features/chat/input/browser-shell-editor-suggestions.ts',
   )
-  const internalChatSource = readRadiusSource('src/renderer/internal-pages/chat/main.tsx')
+  const internalChatSource = readChatPageSource(
+    'use-chat-composer.tsx', 'chat-editor-content.ts', 'use-chat-attachments.tsx',
+  )
   const newtabSource = readRadiusSource('src/renderer/internal-pages/newtab/NewTab.tsx')
 
   assert.match(exitHelperSource, /exitSuggestion\(view, browserShellSkillSuggestionPluginKey\)/)

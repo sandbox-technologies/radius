@@ -46,10 +46,9 @@ test('the shared composer prioritizes queued edits and both surfaces provide sco
     join(repoRoot, 'radius/src/renderer/features/chat/components/chat-surface.tsx'),
     'utf8',
   )
-  const pageSurfaceSource = readFileSync(
-    join(repoRoot, 'radius/src/renderer/internal-pages/chat/main.tsx'),
-    'utf8',
-  )
+  const pageSurfaceSource = ['use-chat-composer.tsx', 'host-queue-feature.ts', 'use-chat-queue.ts']
+    .map(file => readFileSync(join(repoRoot, 'radius/src/renderer/internal-pages/chat', file), 'utf8'))
+    .join('\n')
 
   const queuedEditIndex = inputSource.indexOf('const lastQueuedMessage =')
   const historyNavigationIndex = inputSource.indexOf('const navigation = resolvePromptHistoryNavigation(')

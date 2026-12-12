@@ -1,3 +1,4 @@
+import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -97,12 +98,9 @@ test('runtime model-selection helper switches to the explicit harness provider',
 })
 
 test('fresh chat start composer preserves harness selection before first send', async () => {
-  const internalChatSource = await readFile(
-    join(
-      import.meta.dirname,
-      '../../src/renderer/internal-pages/chat/main.tsx',
-    ),
-    'utf8',
+  const internalChatSource = readChatPageSource(
+    'use-chat-model-controls.ts', 'use-chat-submission.ts', 'use-chat-runtime-selection.ts',
+    'chat-send-payload.ts', 'use-chat-queue.ts',
   )
 
   const modelChangeStart = internalChatSource.indexOf('const handleModelChange')
@@ -112,7 +110,7 @@ test('fresh chat start composer preserves harness selection before first send', 
   assert.match(internalChatSource, /const \[startRuntimeOverride, setStartRuntimeOverride\]/)
   assert.match(internalChatSource, /const \[conversationRuntimeOverride, setConversationRuntimeOverride\]/)
   assert.match(internalChatSource, /const localRuntimeOverride = conversationRuntimeOverride\?\.chatId === resolvedChatId/)
-  assert.match(internalChatSource, /const runtime = React\.useMemo\(\(\) => \{[\s\S]*overrideRevision > snapshotRevision \? localRuntimeOverride : snapshotRuntime/)
+  assert.match(internalChatSource, /resolveChatPageRuntime\(\{[\s\S]*?localRuntimeOverride, firstSubmitRuntime/)
   assert.match(internalChatSource, /resolveBrowserShellRuntimeSelectionForModelSelection\({/)
   assert.match(internalChatSource, /const applyOptimisticRuntimePatch = React\.useCallback/)
   assert.match(modelChangeBlock, /applyOptimisticRuntimePatch\(runtimePatch, 'model'\)[\s\S]*if \(!resolvedChatId\) return/)
@@ -139,12 +137,9 @@ test('existing chat pages defer settings-triggered snapshot refresh until host r
 
 test('internal chat page uses select-runtime and host pushes runtime revision snapshots', async () => {
   const [internalChatSource, bridgeSource, bridgeRuntimeSource, bridgeBootstrapSource] = await Promise.all([
-    readFile(
-      join(
-        import.meta.dirname,
-        '../../src/renderer/internal-pages/chat/main.tsx',
-      ),
-      'utf8',
+    readChatPageSource(
+      'use-chat-model-controls.ts', 'use-chat-submission.ts', 'use-chat-runtime-selection.ts',
+      'chat-send-payload.ts', 'use-chat-queue.ts',
     ),
     readFile(
       join(
@@ -190,12 +185,9 @@ test('chat page send commands carry the selected runtime and bridge applies it b
       ),
       'utf8',
     ),
-    readFile(
-      join(
-        import.meta.dirname,
-        '../../src/renderer/internal-pages/chat/main.tsx',
-      ),
-      'utf8',
+    readChatPageSource(
+      'use-chat-model-controls.ts', 'use-chat-submission.ts', 'use-chat-runtime-selection.ts',
+      'chat-send-payload.ts', 'use-chat-queue.ts',
     ),
     readFile(
       join(

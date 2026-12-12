@@ -1,3 +1,4 @@
+import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -182,7 +183,9 @@ test('draft html normalization drops empty and oversized rich drafts', () => {
 })
 
 test('Radius composer forwards rich draft HTML from TipTap for sending and queueing', () => {
-  const chatSurfaceSource = readRepoSource('src/renderer/internal-pages/chat/main.tsx')
+  const chatSurfaceSource = readChatPageSource(
+    'use-chat-attachments.tsx', 'use-chat-submission.ts', 'use-chat-composer.tsx',
+  )
   const chatInputSource = readRepoSource('../packages/chat-ui/src/composer/ChatInput.tsx')
   const tipTapEditorSource = readRepoSource('../packages/chat-ui/src/composer/TipTapEditor.tsx')
   const draftInputSource = readRepoSource('src/renderer/features/chat/host/hooks/use-draft-input.ts')

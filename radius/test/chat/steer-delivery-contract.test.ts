@@ -1,3 +1,4 @@
+import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -96,7 +97,7 @@ test('chat turn service collapses all steer failures into one honest result', as
 
 test('renderer policy points re-deliver a refused steer instead of dropping it', async () => {
   const [surfaceSource, sessionSource, transportSource, bridgeSource] = await Promise.all([
-    readFile(join(repoRoot, 'radius/src/renderer/internal-pages/chat/main.tsx'), 'utf8'),
+    readChatPageSource('use-chat-queue.ts', 'host-queue-feature.ts', 'use-chat-submission.ts'),
     readFile(join(repoRoot, 'radius/src/renderer/features/chat/host/hooks/use-browser-shell-chat-session.ts'), 'utf8'),
     readFile(join(repoRoot, 'radius/src/renderer/features/chat/transport/browser-shell-chat-transport.ts'), 'utf8'),
     readFile(join(repoRoot, 'radius/src/renderer/features/tabs/hooks/chat-command-bridge.ts'), 'utf8'),
@@ -129,7 +130,7 @@ test('renderer policy points re-deliver a refused steer instead of dropping it',
 test('renderer retains explicit context and failed attachment steers in the queue', async () => {
   const [sendHookSource, pageSource, bridgeSource] = await Promise.all([
     readFile(join(repoRoot, 'radius/src/renderer/features/chat/host/hooks/use-chat-send.ts'), 'utf8'),
-    readFile(join(repoRoot, 'radius/src/renderer/internal-pages/chat/main.tsx'), 'utf8'),
+    readChatPageSource('use-chat-queue.ts', 'host-queue-feature.ts', 'use-chat-submission.ts'),
     readFile(join(repoRoot, 'radius/src/renderer/features/tabs/hooks/chat-command-bridge.ts'), 'utf8'),
   ])
 

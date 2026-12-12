@@ -16,7 +16,7 @@ const CHAT_SURFACE_SOURCE = readFileSync(
 )
 const BRIDGE = readFileSync(join(process.cwd(), 'src/renderer/features/tabs/hooks/chat-command-bridge.ts'), 'utf8')
 const INTERNAL_CHAT_SOURCE = readFileSync(
-  join(process.cwd(), 'src/renderer/internal-pages/chat/main.tsx'),
+  join(process.cwd(), 'src/renderer/internal-pages/chat/use-chat-transcript.tsx'),
   'utf8',
 )
 const INTERNAL_DIFFS_SOURCE = readFileSync(

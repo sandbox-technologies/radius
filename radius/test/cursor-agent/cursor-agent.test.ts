@@ -53,7 +53,7 @@ const CURSOR_AGENT_HARNESS_MANIFEST_PATH = fileURLToPath(
   new URL('../../src/main/extensions/agent-harnesses/cursor/manifest.yaml', import.meta.url),
 )
 const INTERNAL_CHAT_PAGE_PATH = fileURLToPath(
-  new URL('../../src/renderer/internal-pages/chat/main.tsx', import.meta.url),
+  new URL('../../src/renderer/internal-pages/chat/use-chat-model-controls.ts', import.meta.url),
 )
 const CURSOR_AGENT_RUNNER_PATH = fileURLToPath(
   new URL('../../src/main/lib/cursor/cursor-agent-runner.ts', import.meta.url),

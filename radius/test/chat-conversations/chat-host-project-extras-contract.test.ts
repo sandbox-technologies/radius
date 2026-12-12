@@ -82,7 +82,7 @@ test('worktree creation opens through the workspace-tab orchestration path', () 
   const projectCommandSource = readRadiusSource('src/renderer/features/tabs/runtime/renderer-project-command-service.ts')
   const projectWorkspaceSource = readRadiusSource('src/renderer/features/tabs/runtime/project-workspace-service.ts')
   const newtabAttachProjectSource = readRadiusSource('src/renderer/features/tabs/runtime/renderer-newtab-attachment-service.ts')
-  const chatPageSource = readRadiusSource('src/renderer/internal-pages/chat/main.tsx')
+  const chatPageSource = readRadiusSource('src/renderer/internal-pages/chat/use-chat-project.tsx')
   const workspaceDescriptorSource = readRadiusSource('src/renderer/features/tabs/lib/workspace-tab-descriptor.ts')
   const openWorkspaceTabSource = sourceBetween(
     projectCommandSource,

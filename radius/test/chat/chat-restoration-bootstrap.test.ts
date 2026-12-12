@@ -1,3 +1,4 @@
+import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
@@ -64,7 +65,7 @@ test('boot and app share the early snapshot subscription and place branch contro
   const read = (path: string) => readFileSync(new URL(`../../src/renderer/${path}`, import.meta.url), 'utf8')
   const boot = read('internal-pages/chat/boot.ts')
   assert.ok(boot.indexOf('chatBootstrapSnapshot.connect(') < boot.lastIndexOf("import('./main')"))
-  const main = read('internal-pages/chat/main.tsx')
+  const main = readChatPageSource('use-chat-page-bridge.ts', 'use-chat-session.ts')
   assert.match(main, /useState<ChatPageSnapshot \| null>\(\(\) => chatBootstrapSnapshot.read\(chatId\)\)/)
   assert.match(main, /chatBootstrapSnapshot.subscribe/)
   // #1001 (969628552d) replaced the empty branch footer reservation with a

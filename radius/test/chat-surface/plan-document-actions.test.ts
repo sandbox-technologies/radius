@@ -1,3 +1,4 @@
+import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -62,8 +63,9 @@ test('native plan document keeps artifact controls and exposes harness-declared 
 })
 
 test('Radius plan actions replace the composer input and queue the correct mode', () => {
-  const internalChatPageSource = readSource(
-    resolve(radiusRoot, 'src/renderer/internal-pages/chat/main.tsx'),
+  const internalChatPageSource = readChatPageSource(
+    'use-chat-recovery.ts', 'use-chat-composer.tsx', 'use-chat-transcript.tsx',
+    'main.tsx',
   )
   const internalChatBridgeSource = readSource(
     resolve(radiusRoot, 'src/renderer/features/tabs/runtime/renderer-chat-internal-page-runtime.ts'),

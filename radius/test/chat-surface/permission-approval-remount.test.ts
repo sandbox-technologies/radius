@@ -1,3 +1,4 @@
+import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -9,7 +10,7 @@ const radiusRoot = resolve(import.meta.dirname, '../..')
 function readSource(path: string): string { return readFileSync(path, 'utf8') }
 
 test('chat page anchors every permission type in the composer and keys it by request', () => {
-  const source = readSource(resolve(radiusRoot, 'src/renderer/internal-pages/chat/main.tsx'))
+  const source = readChatPageSource('main.tsx', 'use-chat-composer.tsx')
   assert.match(source, /permissionBanner: null/)
   assert.match(source, /questionContent[=:][\s\S]{0,500}pendingPermissionSurface\.pendingPermissionItem\?\.permissionRequest\s*\n\s*\? <PermissionApprovalCard key=\{pendingPermissionSurface\.pendingPermissionItem\.permissionRequest\.permissionId\}/)
 })
@@ -18,9 +19,7 @@ test('an active chat page with a pending question or plan action requests native
   const contractSource = readSource(
     resolve(radiusRoot, 'src/shared/internal-pages/contracts/chat.ts'),
   )
-  const pageSource = readSource(
-    resolve(radiusRoot, 'src/renderer/internal-pages/chat/main.tsx'),
-  )
+  const pageSource = readChatPageSource('use-chat-history.ts', 'use-chat-recovery.ts')
   const bridgeSource = readSource(
     resolve(radiusRoot, 'src/renderer/features/tabs/hooks/chat-command-bridge.ts'),
   )

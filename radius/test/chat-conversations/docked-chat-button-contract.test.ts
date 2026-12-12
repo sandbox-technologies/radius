@@ -1,3 +1,4 @@
+import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -25,7 +26,7 @@ function readRendererSources(dir = rendererRoot): string[] {
 test('fullscreen chat terminal button lives in chrome beside the address bar', () => {
   const topBarSource = readBrowserShellSource('src/renderer/features/shell/components/browser-top-bar.tsx')
   const cellTopBarSource = readBrowserShellSource('src/renderer/features/shell/components/browser-cell-top-bar.tsx')
-  const chatSurfaceSource = readBrowserShellSource('src/renderer/internal-pages/chat/main.tsx')
+  const chatSurfaceSource = readChatPageSource('main.tsx', 'use-chat-page-bridge.ts', 'use-chat-focus.ts')
   const chatProjectTerminalDockSource = readBrowserShellSource('src/renderer/features/chat/hooks/use-chat-project-terminal-dock.ts')
   const chatCommandBridgeSource = readBrowserShellSource('src/renderer/features/tabs/hooks/chat-command-bridge.ts')
   const shortcutProviderSource = readBrowserShellSource('src/renderer/lib/shortcuts/browser-shortcuts-provider.tsx')
@@ -135,7 +136,7 @@ test('terminal popout URLs render through the Radius Core extension contentview'
 })
 
 test('chat URL cells promote route ids into the active conversation surface', () => {
-  const page = readBrowserShellSource('src/renderer/internal-pages/chat/main.tsx')
+  const page = readChatPageSource('use-chat-page-bridge.ts', 'use-chat-session.ts', 'main.tsx')
   const chatHostSource = readBrowserShellSource('src/renderer/features/chat/host/browser-shell-chat-host.tsx')
   const conversationServiceSource = readBrowserShellSource(
     'src/renderer/features/chat/host/renderer-chat-conversation-service.ts',

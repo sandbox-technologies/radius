@@ -292,7 +292,7 @@ test('tab mention menu previews the selected browser tab in tab chrome', () => {
     'renderer/features/chat/input/browser-shell-chat-input-extensions.ts',
   ), 'utf8')
   const internalChatSource = readFileSync(sourcePath(
-    'renderer/internal-pages/chat/main.tsx',
+    'renderer/internal-pages/chat/use-chat-attachments.tsx',
   ), 'utf8')
   const chatBridgeSource = readFileSync(sourcePath(
     'renderer/features/tabs/hooks/chat-command-bridge.ts',

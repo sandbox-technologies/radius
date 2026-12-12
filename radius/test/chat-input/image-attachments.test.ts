@@ -1,3 +1,4 @@
+import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -399,7 +400,7 @@ test('chat input file drag keeps the composer visible and uses the input border 
 test('typed chat sends are not disabled by image attachment cache state', async () => {
   const [attachmentSource, chatSurfaceSource, newtabSource, sendHookSource] = await Promise.all([
     readFile(join(repoRoot, 'radius/src/renderer/features/chat/input/browser-shell-image-attachments.ts'), 'utf8'),
-    readFile(join(repoRoot, 'radius/src/renderer/internal-pages/chat/main.tsx'), 'utf8'),
+    readChatPageSource('use-chat-submission.ts', 'use-chat-composer.tsx', 'use-chat-attachments.tsx'),
     readFile(join(repoRoot, 'radius/src/renderer/internal-pages/newtab/NewTab.tsx'), 'utf8'),
     readFile(join(repoRoot, 'radius/src/renderer/features/chat/host/hooks/use-chat-send.ts'), 'utf8'),
   ])
@@ -477,7 +478,7 @@ test('hung IndexedDB never wedges attachment storage or send materialization', a
 test('seeded image attachments are persisted before sent-message metadata is stripped', async () => {
   const [attachmentSource, internalChatSource, sendHookSource] = await Promise.all([
     readFile(join(repoRoot, 'radius/src/renderer/features/chat/input/browser-shell-image-attachments.ts'), 'utf8'),
-    readFile(join(repoRoot, 'radius/src/renderer/internal-pages/chat/main.tsx'), 'utf8'),
+    readChatPageSource('use-chat-submission.ts', 'use-chat-history.ts', 'use-chat-transcript.tsx'),
     readFile(join(repoRoot, 'radius/src/renderer/features/chat/host/hooks/use-chat-send.ts'), 'utf8'),
   ])
 
@@ -515,7 +516,10 @@ test('browser-shell edited user messages accept dragged image attachments', asyn
 
 test('sidechat sends current page cards as sent message page references', async () => {
   const [chatSurfaceSource, pageAttachmentSource, sendHookSource, userMessageSource] = await Promise.all([
-    readFile(join(repoRoot, 'radius/src/renderer/internal-pages/chat/main.tsx'), 'utf8'),
+    readChatPageSource(
+      'use-chat-submission.ts', 'use-chat-queue.ts', 'chat-send-payload.ts',
+      'use-chat-attachments.tsx',
+    ),
     readFile(join(repoRoot, 'radius/src/renderer/features/chat/input/browser-shell-page-attachment.tsx'), 'utf8'),
     readFile(join(repoRoot, 'radius/src/renderer/features/chat/host/hooks/use-chat-send.ts'), 'utf8'),
     readFile(join(repoRoot, 'radius/src/renderer/features/chat/components/browser-shell-user-message.tsx'), 'utf8'),
@@ -536,7 +540,7 @@ test('sidechat sends current page cards as sent message page references', async 
 
 test('sidechat treats every non-empty tab URL as attachable page context', async () => {
   const [chatSurfaceSource, pageAttachmentSource] = await Promise.all([
-    readFile(join(repoRoot, 'radius/src/renderer/internal-pages/chat/main.tsx'), 'utf8'),
+    readChatPageSource('use-chat-attachments.tsx', 'chat-send-payload.ts'),
     readFile(join(repoRoot, 'radius/src/renderer/features/chat/input/browser-shell-page-attachment.tsx'), 'utf8'),
   ])
 

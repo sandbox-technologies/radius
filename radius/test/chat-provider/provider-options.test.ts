@@ -1,3 +1,4 @@
+import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -671,9 +672,8 @@ test('browser-shell Codex harness exposes models through its extension catalog',
 })
 
 test('browser-shell chat wires Codex intelligence and speed settings into the composer', async () => {
-  const source = await readFile(
-    join(import.meta.dirname, '../../src/renderer/internal-pages/chat/main.tsx'),
-    'utf8',
+  const source = readChatPageSource(
+    'use-chat-model-controls.ts', 'use-chat-composer.tsx', 'use-chat-runtime-selection.ts',
   )
 
   assert.match(source, /intelligenceOptionsForRuntimeModel/)
@@ -691,10 +691,7 @@ test('browser-shell chat wires Codex intelligence and speed settings into the co
 })
 
 test('browser-shell chat composer keeps Pi implicit and uses the newtab-style left context control', async () => {
-  const source = await readFile(
-    join(import.meta.dirname, '../../src/renderer/internal-pages/chat/main.tsx'),
-    'utf8',
-  )
+  const source = readChatPageSource('use-chat-model-controls.ts', 'use-chat-composer.tsx', 'use-chat-project.tsx')
 
   assert.doesNotMatch(source, /providers=\{providersFeature\}/)
   assert.doesNotMatch(source, /PROVIDER_OPTIONS/)
@@ -764,10 +761,7 @@ test('composer runtime picker groups models by harness and keeps runtime chips a
       join(import.meta.dirname, '../../../packages/chat-ui/src/composer/composerTypes.ts'),
       'utf8',
     ),
-    readFile(
-      join(import.meta.dirname, '../../src/renderer/internal-pages/chat/main.tsx'),
-      'utf8',
-    ),
+    readChatPageSource('use-chat-model-controls.ts', 'use-chat-composer.tsx', 'use-chat-runtime-selection.ts'),
     readFile(runtimeProvidersPath, 'utf8'),
     readFile(runtimeProviderDataPath, 'utf8'),
     readFile(
@@ -1040,13 +1034,7 @@ test('composer places add-context before runtime controls on the left', async ()
 test('browser-shell chat composer exposes modes instead of runtime providers', async () => {
   const [runtimeSource, chatSurfaceSource, inputSource, planToggleSource, tooltipSource] = await Promise.all([
     readFile(runtimeProvidersPath, 'utf8'),
-    readFile(
-      join(
-        import.meta.dirname,
-        '../../src/renderer/internal-pages/chat/main.tsx',
-      ),
-      'utf8',
-    ),
+    readChatPageSource('use-chat-model-controls.ts', 'use-chat-composer.tsx', 'use-chat-runtime-selection.ts'),
     readFile(
       join(import.meta.dirname, '../../../packages/chat-ui/src/composer/ChatInput.tsx'),
       'utf8',
@@ -1190,13 +1178,7 @@ test('fresh chat start composer seeds from the declared toml defaults', async ()
       ),
       'utf8',
     ),
-    readFile(
-      join(
-        import.meta.dirname,
-        '../../src/renderer/internal-pages/chat/main.tsx',
-      ),
-      'utf8',
-    ),
+    readChatPageSource('use-chat-model-controls.ts', 'use-chat-composer.tsx', 'use-chat-runtime-selection.ts'),
   ])
 
   assert.match(bridgeSource, /function buildStartRuntimeSelection\(/)

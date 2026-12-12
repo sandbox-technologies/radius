@@ -65,7 +65,7 @@ function chatPage(f: ReturnType<typeof fixture>, chatId: string | null, isStartS
   let runtime = f.service.getRuntimeSelection(chatId)
   const commands: ChatPageCommand[] = []
   const stagedDefaults: Partial<BrowserShellRuntimeSelection>[] = []
-  const select = pickerCallback('internal-pages/chat/main.tsx', 'handleIntelligenceChange', {
+  const select = pickerCallback('internal-pages/chat/use-chat-model-controls.ts', 'handleIntelligenceChange', {
     runtime,
     resolvedChatId: chatId,
     shouldUpdateSharedRuntimeDefaults: !chatId || isStartSurface,

@@ -1,3 +1,4 @@
+import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -64,7 +65,7 @@ test('newtab start-chat forces a fresh conversation in the current tab', () => {
 })
 
 test('fullscreen start submit is optimistic while delivery stays host-owned', () => {
-  const chatPageSource = readRadiusSource('src/renderer/internal-pages/chat/main.tsx')
+  const chatPageSource = readRadiusSource('src/renderer/internal-pages/chat/use-chat-submission.ts')
   const queueSource = readRadiusSource(
     'src/renderer/features/chat/host/browser-shell-queued-messages-store.ts',
   )
@@ -83,23 +84,16 @@ test('fullscreen start submit is optimistic while delivery stays host-owned', ()
 })
 
 test('presentation seed cannot authorize a chat turn before Radius runtime state arrives', () => {
-  const chatPageSource = readRadiusSource('src/renderer/internal-pages/chat/main.tsx')
+  const chatPageSource = readChatPageSource(
+    'use-chat-runtime-selection.ts', 'use-chat-submission.ts', 'use-chat-composer.tsx',
+  )
   const snapshotSource = readRadiusSource('src/renderer/internal-pages/newtab/use-newtab-snapshot.ts')
 
   assert.match(
     snapshotSource,
     /const runtimeDefaultsAuthoritative = authoritativeSettingsApplied \|\| hostGlobalApplied/,
   )
-  assert.match(
-    chatPageSource,
-    // Shared defaults authorize a new chat. An existing chat also needs its own
-    // snapshot, so a send never carries a default or remembered runtime over it.
-    /const runtimeSelectionAuthoritative = Boolean\(snapshot\?\.runtime\)\s*\|\| \(runtimeDefaultsAuthoritative && !presentingRememberedRuntime && !awaitingChatSnapshot\)/,
-  )
-  assert.match(
-    chatPageSource,
-    /const awaitingChatSnapshot = Boolean\(resolvedChatId\) && !snapshot && !sendsOwnChoice/,
-  )
+  assert.match(chatPageSource, /const \{ runtime, runtimeSelectionAuthoritative \} = resolveChatPageRuntime\(/)
   assert.match(
     chatPageSource,
     /if \(!runtimeSelectionAuthoritative\) \{\s*return false\s*\}/,
@@ -111,10 +105,10 @@ test('presentation seed cannot authorize a chat turn before Radius runtime state
 })
 
 test('fullscreen start transition respects reduced motion', () => {
-  const chatPageSource = readRadiusSource('src/renderer/internal-pages/chat/main.tsx')
+  const chatPageSource = readRadiusSource('src/renderer/internal-pages/chat/use-chat-submission.ts')
 
   assert.match(chatPageSource, /matchMedia\?\.\('\(prefers-reduced-motion: reduce\)'\)\.matches/)
-  assert.match(chatPageSource, /requestAnimationFrame\(\(\) => \{/)
+  assert.match(chatPageSource, /requestAnimationFrame\(\(\) => resolveFromLogoAnimation\(false\)\)/)
   assert.match(chatPageSource, /document\.getAnimations\(\)\.filter/)
   assert.match(chatPageSource, /Promise\.all\(exits\.map/)
   assert.match(chatPageSource, /completionStates\.some\(Boolean\)/)
@@ -123,7 +117,7 @@ test('fullscreen start transition respects reduced motion', () => {
 })
 
 test('blank Radius Core chat start surface keeps a fallback terminal dock identity', () => {
-  const chatPageSource = readRadiusSource('src/renderer/internal-pages/chat/main.tsx')
+  const chatPageSource = readChatPageSource('use-chat-focus.ts', 'use-chat-page-bridge.ts', 'main.tsx')
 
   assert.match(chatPageSource, /const \[fallbackNewtabTerminalId\] = React\.useState\(\(\) => `newtab-terminal-\$\{createClientMessageId\(\)\}`\)/)
   assert.match(chatPageSource, /const browserTabId = snapshot\?\.conversation\?\.browserTabId[\s\S]*\?\? newtabTabSnapshot\.browserTabId/)
@@ -143,7 +137,12 @@ test('blank Radius Core chat start surface keeps a fallback terminal dock identi
 
 test('Radius Core chat page owns the newtab UI and conversation chats', () => {
   const chatContractSource = readRadiusSource('src/shared/internal-pages/contracts/chat.ts')
-  const chatPageSource = readRadiusSource('src/renderer/internal-pages/chat/main.tsx')
+  const chatPageSource = readChatPageSource(
+    'main.tsx', 'use-chat-composer.tsx', 'use-chat-page-bridge.ts',
+    'use-chat-history.ts', 'use-chat-session.ts', 'use-chat-transcript.tsx',
+    'use-chat-project.tsx', 'use-chat-focus.ts', 'use-chat-queue.ts',
+    'use-chat-submission.ts', 'use-chat-attachments.tsx',
+  )
   const mainSource = readRadiusSource('src/main/index.ts')
   const buildInternalPagesSource = readRadiusSource('scripts/build-internal-pages.cjs')
   const urlSource = readRadiusSource('src/shared/internal-pages/urls.ts')
@@ -289,7 +288,7 @@ test('Radius Core chat page owns the newtab UI and conversation chats', () => {
   assert.doesNotMatch(chatPageSource, /surfaceMessagesContent = isStartSurface/)
   assert.doesNotMatch(stylesSource, /internalChatFirstUserMessageLift/,
     'start-screen cleanup must not switch the user row between entrance animations')
-  assert.match(stylesSource, /--internal-chat-start-input-translate-y/)
+  assert.doesNotMatch(stylesSource, /--internal-chat-start-input-translate-y/)
   assert.match(stylesSource, /:root\[data-page='chat'\] \{[\s\S]*--newtab-control-hover-bg:/)
   assert.match(stylesSource, /\.internal-chat-surface--start \{[\s\S]*--newtab-control-hover-bg:/)
   assert.match(stylesSource, /\.internal-chat-surface \[data-chat-input-shell\] button:not\(:disabled\):not\(\[aria-label='Send message'\]\):not\(\[aria-label='Stop run'\]\):not\(\.t3-composer-control\):hover,[\s\S]*background: var\(--newtab-control-hover-bg\)/)
@@ -303,25 +302,16 @@ test('Radius Core chat page owns the newtab UI and conversation chats', () => {
     /\.internal-chat-surface--start\[data-browser-shell-chat-presentation='fullscreen'\] \[data-chat-input-frame\] \{\s*transform: none;\s*\}/,
     'start chat input placement should stay bottom-anchored and docked',
   )
-  assert.match(
-    stylesSource,
-    /:root\[data-internal-chat-start-transition='true'\][\s\S]*\[data-chat-input-frame\] \{[\s\S]*transform var\(--internal-chat-start-motion-duration/,
-    'the composer transform transition should only run during the send transition, not when the start page opens',
-  )
-  assert.match(stylesSource, /internalChatStartLogoEnter/)
-  assert.match(stylesSource, /translate3d\(-50%, 150px, 0\)/)
+  assert.match(stylesSource, /\.internal-chat-start-screen--exiting \.internal-chat-start-greeting \{\s*animation: internalChatStartGreetingExit/)
+  assert.doesNotMatch(stylesSource, /internalChatStartLogo(?:Enter|Exit)/)
   assert.match(
     stylesSource,
     /\.internal-chat-surface \[data-chat-input-shell\] button:not\(:disabled\):not\(\[aria-label='Send message'\]\):not\(\[aria-label='Stop run'\]\):not\(\.t3-composer-control\):hover/,
     'internal-page chat controls should keep newtab hover parity even when rendered by the shared chat-ui composer',
   )
   assert.doesNotMatch(stylesSource, /bottom:\s*auto\s*!important/)
-  assert.match(inputFrameHeightSource, /--chat-input-frame-half-height/)
-  assert.match(inputFrameHeightSource, /--internal-chat-start-input-translate-y/)
-  assert.match(inputFrameHeightSource, /startBottomRef/)
-  assert.match(inputFrameHeightSource, /const groupHeight = logoHeight \+ START_LOGO_GAP_PX \+ inputFrameHeight/)
-  assert.match(inputFrameHeightSource, /const groupTop = \(surfaceHeight - groupHeight\) \/ 2 \+ START_GROUP_VERTICAL_OFFSET_PX/)
-  assert.match(inputFrameHeightSource, /restingInputBottom/)
+  assert.match(inputFrameHeightSource, /syncChatInputFrameGeometry\(surface, inputFrame, bottomInsetExtra\)/)
+  assert.doesNotMatch(inputFrameHeightSource, /--internal-chat-start-input-translate-y|startBottomRef/)
   assert.match(stylesSource, /--internal-chat-start-motion-duration:\s*var\(--interaction-duration, 80ms\)/)
   assert.match(urlSource, /export const NEWTAB_URL = 'radius:\/\/chat\/'/)
   assert.match(urlSource, /return url\.hostname === 'chat' && !url\.searchParams\.has\('id'\)/)
@@ -358,7 +348,7 @@ test('rich chat composer is promoted to a reusable core implementation', () => {
 
   assert.match(chatSurfaceSource, /export interface ChatComposerCoreProps/)
   assert.match(chatSurfaceSource, /export interface ChatComposerController/)
-  const page = readRadiusSource('src/renderer/internal-pages/chat/main.tsx')
+  const page = readChatPageSource('use-chat-composer.tsx', 'use-chat-page-bridge.ts')
   assert.match(chatSurfaceSource, /export const ChatComposerCore = React\.memo/)
   assert.match(page, /<ChatComposerCore/)
   assert.doesNotMatch(chatSurfaceSource, /<BrowserShellChatComposer/)
@@ -380,7 +370,11 @@ test('chat internal-page bridge exposes one snapshot stream and one command lane
   const turnHydrationSource = readRadiusSource('src/renderer/features/chat/host/browser-shell-chat-turn-hydration.ts')
   const turnStoreSource = readRadiusSource('src/renderer/features/chat/host/browser-shell-radius-turn-store.ts')
   const chatContractSource = readRadiusSource('src/shared/internal-pages/contracts/chat.ts')
-  const chatPageSource = readRadiusSource('src/renderer/internal-pages/chat/main.tsx')
+  const chatPageSource = readChatPageSource(
+    'use-chat-page-bridge.ts', 'use-chat-session.ts', 'use-chat-history.ts',
+    'use-chat-submission.ts', 'use-chat-transcript.tsx', 'use-chat-attachments.tsx',
+    'use-chat-queue.ts', 'chat-send-payload.ts',
+  )
   const hostSyncSource = readRadiusSource(
     'src/renderer/features/tabs/runtime/renderer-chat-browser-state-service.ts',
   )

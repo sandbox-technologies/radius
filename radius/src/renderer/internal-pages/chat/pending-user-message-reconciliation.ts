@@ -1,3 +1,4 @@
+import type { UserMessageEntry } from '@renderer/features/chat/components/chat-surface.helpers'
 import type { ChatAttachment, ChatMessage, ChatQuoteAttachment } from '@inspector/contracts'
 import type { PageReferenceLike } from '@inspector/chat-ui'
 
@@ -57,4 +58,31 @@ export function isPendingUserMessageConfirmed(
   confirmedClientMessageIds: ReadonlySet<string>,
 ): boolean {
   return confirmedClientMessageIds.has(pendingMessage.clientMessageId)
+}
+
+export function pendingMessageToEntry(
+  message: PendingUserMessage,
+  index: number,
+  baseMessageIndex: number,
+  baseTurnIndex: number,
+): UserMessageEntry {
+  // An optimistic steer renders inline in the turn it steers (delivery + that
+  // turn's index/id), not as a brand-new top-level turn.
+  const isSteer = message.delivery === 'steer'
+  return {
+    key: message.clientMessageId,
+    turnIndex: isSteer ? message.turnIndex ?? Math.max(0, baseTurnIndex - 1) : baseTurnIndex + index,
+    ...(message.turnId ? { turnId: message.turnId } : {}),
+    messageIndex: baseMessageIndex + index,
+    text: message.htmlContent ?? message.displayText,
+    htmlContent: message.htmlContent,
+    contentAsHTML: Boolean(message.htmlContent),
+    ...(isSteer ? { delivery: 'steer' as const } : {}),
+    providerId: message.providerId,
+    modelId: message.modelId,
+    sentAt: message.createdAt,
+    imageAttachments: message.imageAttachments,
+    quoteAttachments: message.quoteAttachments,
+    pageReferences: message.pageReferences,
+  }
 }

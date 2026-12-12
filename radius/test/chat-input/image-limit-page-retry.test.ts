@@ -22,7 +22,7 @@ function declaration(path: string, name: string): string {
   return `${ts.isVariableDeclaration(found) ? 'const ' : ''}${found.getText(ast)};`
 }
 
-const pagePath = '../../src/renderer/internal-pages/chat/main.tsx'
+const pagePath = '../../src/renderer/internal-pages/chat/use-chat-recovery.ts'
 const bridgePath = '../../src/renderer/features/tabs/hooks/chat-command-bridge.ts'
 const declarations = [
   ...['toMessagePayload', 'toChatAttachments', 'toQuoteAttachments', 'toTabAttachments',
@@ -95,7 +95,7 @@ function harness() {
   return { sandbox, waiter, commands, sends, history, receipts, resubmits,
     accept: () => accept(), reject: (error: Error) => reject(error),
     draftClears: () => draftClears, firstRetries: () => firstRetries,
-    visibleError: () => vm.runInContext(`${declaration(pagePath, 'visibleError')} visibleError`, sandbox) as Error | null }
+    visibleError: () => vm.runInContext(`${declaration('../../src/renderer/internal-pages/chat/use-chat-history.ts', 'visibleError')} visibleError`, sandbox) as Error | null }
 }
 
 test('full-page Try again carries legacy image recovery through the wire and preserves history and draft', async t => {

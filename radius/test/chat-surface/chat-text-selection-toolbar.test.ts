@@ -1,3 +1,4 @@
+import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -217,9 +218,10 @@ test('the shared chat shell owns the selection toolbar for host and internal cha
     new URL('../../src/renderer/features/chat/components/chat-surface.tsx', import.meta.url),
     'utf8',
   )
-  const internalChatSource = readFileSync(
-    new URL('../../src/renderer/internal-pages/chat/main.tsx', import.meta.url),
-    'utf8',
+  const internalChatSource = readChatPageSource(
+    'use-chat-transcript.tsx', 'use-chat-attachments.tsx', 'use-chat-composer-state.ts',
+    'use-chat-session.ts', 'use-chat-composer.tsx', 'use-chat-submission.ts',
+    'use-chat-queue.ts', 'main.tsx',
   )
   const preloadSource = readFileSync(
     new URL('../../src/preload/contentview-keybindings.ts', import.meta.url),

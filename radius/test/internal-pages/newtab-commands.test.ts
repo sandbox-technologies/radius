@@ -1,3 +1,4 @@
+import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFile } from 'node:fs/promises'
@@ -57,9 +58,9 @@ const newtabPagePath = join(
   import.meta.dirname,
   '../../src/renderer/internal-pages/newtab/NewTab.tsx',
 )
-const internalChatPagePath = join(
+const chatComposerPath = join(
   import.meta.dirname,
-  '../../src/renderer/internal-pages/chat/main.tsx',
+  '../../src/renderer/internal-pages/chat/use-chat-composer.tsx',
 )
 const newtabHostBridgePath = join(
   import.meta.dirname,
@@ -561,7 +562,7 @@ test('newtab file attachments flow from picker and drop into the seeded chat sen
 test('newtab default-browser prompt uses typed bridge commands', async () => {
   const posted: Array<{ channel: string; payload: unknown }> = []
   const pageSource = await readFile(newtabPagePath, 'utf8')
-  const internalChatSource = await readFile(internalChatPagePath, 'utf8')
+  const internalChatSource = readChatPageSource('use-chat-page-bridge.ts')
   const commandHandlerSource = await readFile(commandHandlersPath, 'utf8')
   const runtimeSource = await readFile(newtabCommandServicePath, 'utf8')
   const previousWindow = (globalThis as typeof globalThis & { window?: unknown }).window
@@ -632,7 +633,7 @@ test('newtab default-browser prompt uses typed bridge commands', async () => {
 })
 
 test('default-browser prompts share a compact layout based on available width', async () => {
-  for (const pagePath of [newtabPagePath, internalChatPagePath]) {
+  for (const pagePath of [newtabPagePath, chatComposerPath]) {
     const source = await readFile(pagePath, 'utf8')
     assert.match(source, /className="newtab-default-browser-copy-full">Radius works best as your default browser/)
     assert.match(source, /className="newtab-default-browser-copy-compact">Make Radius your default/)

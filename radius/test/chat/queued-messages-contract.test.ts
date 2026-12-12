@@ -1,3 +1,4 @@
+import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -96,7 +97,7 @@ test('backgrounded chat-page tabs keep a live command bridge with own-tab resolu
 
 test('chat page preserves quote attachments when queueing and editing a message', async () => {
   const surfaceSource = await readFile(
-    join(repoRoot, 'radius/src/renderer/internal-pages/chat/main.tsx'),
+    join(repoRoot, 'radius/src/renderer/internal-pages/chat/use-chat-queue.ts'),
     'utf8',
   )
 
@@ -108,7 +109,7 @@ test('chat page preserves quote attachments when queueing and editing a message'
 test('chat pages queue through the bridge and render chips from the snapshot projection', async () => {
   const [bridgeSource, pageSource, contractsSource, handlingSource, storeSource] = await Promise.all([
     readFile(join(repoRoot, 'radius/src/renderer/features/tabs/hooks/chat-command-bridge.ts'), 'utf8'),
-    readFile(join(repoRoot, 'radius/src/renderer/internal-pages/chat/main.tsx'), 'utf8'),
+    readChatPageSource('use-chat-page-bridge.ts', 'use-chat-queue.ts', 'host-queue-feature.ts'),
     readFile(join(repoRoot, 'radius/src/shared/internal-pages/contracts/chat.ts'), 'utf8'),
     readFile(join(repoRoot, 'radius/src/shared/internal-pages/chat-command-handling.ts'), 'utf8'),
     readFile(
@@ -163,11 +164,9 @@ test('chat pages queue through the bridge and render chips from the snapshot pro
   assert.match(pageSource, /type: 'queue-remove', chatId: resolvedChatId, queuedMessageId: id/)
   assert.match(pageSource, /type: 'queue-clear', chatId: resolvedChatId/)
   assert.match(pageSource, /if \(hostOwnsQueue\) return/)
-  const hostOwnedQueueSource = pageSource.slice(
-    pageSource.indexOf('if (hostOwnsQueue) {'),
-    pageSource.indexOf('    return {\n      messages: queuedMessages.map'),
-  )
-  assert.match(hostOwnedQueueSource, /attachments\.restoreAttachments\(queued\.imageAttachments\)/)
+  assert.match(pageSource, /createHostQueueFeature\(\{[\s\S]*?restoreQueuedMessage,/)
+  assert.match(pageSource, /type: 'queue-remove'.*\n\s+restoreQueuedMessage\(queued\)/)
+  assert.match(pageSource, /attachments\.restoreAttachments\(queued\.imageAttachments\)/)
   assert.match(pageSource, /quoteAttachments: queued\.quoteAttachments/)
   assert.match(pageSource, /setQuoteAttachments\(\(current\) => \[\.\.\.current, \.\.\.queued\.quoteAttachments\]\)/)
   assert.match(bridgeSource, /chatSteerAttachments\(queued\.prepared\.body\)/)
@@ -206,6 +205,6 @@ test('chat pages queue through the bridge and render chips from the snapshot pro
   assert.match(bridgeSource, /\.\.\.\(command\.runtime \? \{ runtime: session\.context\.runtime \} : \{\}\)/)
   assert.match(bridgeSource, /\.\.\.\(entry\.prepared\.runtime \? \{ runtime: entry\.prepared\.runtime \} : \{\}\)/)
   assert.match(pageSource, /\.\.\.\(queued\.modelSelection\s*\n\s*\? \{ runtime: runtimeCommandSnapshot\(runtimeForModelSelection\(queued\.modelSelection\)\) \}/)
-  assert.match(pageSource, /if \(queued\.runtime\) \{[\s\S]*?handleModelChange\(queued\.runtime\.model/)
+  assert.match(pageSource, /if \('runtime' in queued && queued\.runtime\) \{[\s\S]*?handleModelChange\(queued\.runtime\.model/)
   assert.match(bridgeSource, /\.\.\.\(queued\.prepared\.runtime \? \{ runtime: queued\.prepared\.runtime \} : \{\}\)/)
 })
