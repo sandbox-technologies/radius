@@ -37,11 +37,11 @@ test('bootstrap retries share history, completed ready replays reuse it, and rel
   const context = { identity: { scopeId: 'scope', sessionId: 'chat', persistenceRootPath: '/test' } }
   const selected = { conversation: { id: 'chat', label: 'test' } }
   const sandbox = {
-    completedConversationLookups: new Set(), unsubscribeHydratedActiveTurn: null,
+    completedConversationLookups: new Set(),
     deliveredSnapshot: { supportsMessageReferences: true, messageRevision: 'previous' },
     pendingHistoryLoads: new Map(), loadedHistorySessions: new Set(), initializingHistorySessions: new Set(['key']),
     historyBindingGeneration: 0, boundSessionKey: 'key', disposed: false,
-    readyHandledForCurrentLoad: false, lastObservedReady: false, turnHydrationMode: 'surface-owned',
+    readyHandledForCurrentLoad: false, lastObservedReady: false,
     hasReadyChatDocument: false, pageReadyForDocument: true, hostReadySnapshotFallbackTimer: null,
     clearTimeout,
     getTab: () => ({ url: 'radius://chat/?id=chat' }), sessionKeyForContext: () => 'key',

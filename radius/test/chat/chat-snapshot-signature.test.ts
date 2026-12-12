@@ -30,7 +30,6 @@ function base() {
       ],
       activeTurnId: null as string | null,
       activeTurnIndex: null as number | null,
-      agentRuns: [{ runId: 'r0', key: 'k0', turnIndex: 0, items: [{ text: 'thinking...' }] }],
     },
     surface: {
       project: { projectPath: '/x' },
@@ -95,19 +94,10 @@ test('activeTurnId / activeTurnIndex changes the signature', () => {
   assert.notDeepEqual(sig(base()), sig(byIndex))
 })
 
-test('agent run item growth changes the signature', () => {
+test('snapshot signatures never traverse page-owned run data', () => {
   const b = base()
-  b.session.agentRuns[0].items.push({ text: 'tool output' })
-  assert.notDeepEqual(sig(base()), sig(b))
-})
-
-test('a same-shape run swap (only runId differs) changes the signature', () => {
-  // AgentRunEntry has no `id` field — only runId/key. The fold must use those
-  // for last-row identity, else a same-shape run swap (identical run count, item
-  // count, and text) would leave lastId empty and dedup-skip the update.
-  const b = base()
-  b.session.agentRuns[0].runId = 'r9'
-  assert.notDeepEqual(sig(base()), sig(b))
+  Object.defineProperty(b.session, 'agentRuns', { get() { throw new Error('unexpected run traversal') } })
+  assert.deepEqual(sig(base()), sig(b))
 })
 
 test('git status / branch changes change the signature', () => {

@@ -79,13 +79,13 @@ export function fixture(enableSnapshots = false, starting = false) {
     send: async (): Promise<void> => assert.fail('Queue must not drain during the steer'),
   }
   let streaming = true
-  let turnSnapshot = { activeTurnId: starting ? null : 'turn', activeRequestId: starting ? null : 'request', isStreaming: !starting, agentRuns: [] }
+  let turnSnapshot = { activeTurnId: starting ? null : 'turn', activeRequestId: starting ? null : 'request', isStreaming: !starting }
   const turnListeners = new Set<() => void>()
   const sessionListeners = new Set<(state: { messages: ChatMessage[] }) => void>()
   vm.runInNewContext(compiled, {
     exports, Error, webMessageBuilder, chatSteerAttachments, chatSteerFileAttachments, chatSteerBlockReason,
     enableSnapshots, setTimeout, clearTimeout, computeChatSnapshotSignature, sameChatSnapshot, isChatPageUrl, parseChatPageUrl,
-    disposed: false, turnHydrationMode: 'surface-owned', pendingHistoryLoads: new Set(), initializingHistorySessions: new Set(),
+    disposed: false, pendingHistoryLoads: new Set(), initializingHistorySessions: new Set(),
     historyBindingGeneration: 0, getRequest: () => ({ profileId: 'profile' }),
     probe,
     logChatSendDebug() {}, warnChatSendDebug() {}, debugChatSend() {}, warnChatSend() {},

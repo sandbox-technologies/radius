@@ -20,7 +20,6 @@ import {
 } from './pending-user-message-reconciliation'
 import {
   buildHistoricalMessageAgentRuns,
-  maskPendingHistoricalAgentRuns,
   mergeHistoricalAndLiveAgentRuns,
   recoverHistoricalAssistantText,
   updateHistoricalReply,
@@ -117,15 +116,13 @@ export function useChatHistory({ bridge, composerState }: {
       const updated = updateHistoricalReply(previous.current.runs, previous.current.last, confirmedMessages.at(-1))
       if (updated) return { runs: updated, mapping: previous.current.mapping }
     }
-    const runs = buildHistoricalMessageAgentRuns(confirmedMessages, projection.isStreaming)
-    // Keep offscreen placeholders stable as the virtual range moves.
-    const pending = new Set(runs.map(run => run.turnIndex))
-    for (const index of projection.rootIndexes) pending.delete(index)
-    for (const index of projection.viewportProjectionUnavailableTurnIndexes) pending.delete(index)
-    const masked = maskPendingHistoricalAgentRuns(
-      runs, pending, projection.viewportRenderManifestsByTurnIndex, confirmedMessages, projection.viewportLayoutPlansByTurnIndex,
-    )
-    return { runs: masked, mapping: {} }
+    // Hydrated roots and turns with no rich version are already displayable.
+    const runs = buildHistoricalMessageAgentRuns(confirmedMessages, projection.isStreaming, {
+      unmasked: new Set([...projection.rootIndexes, ...projection.viewportProjectionUnavailableTurnIndexes]),
+      manifests: projection.viewportRenderManifestsByTurnIndex,
+      layouts: projection.viewportLayoutPlansByTurnIndex,
+    })
+    return { runs, mapping: {} }
   }, [confirmedMessages, projection])
   React.useLayoutEffect(() => {
     previous.current = { projection, last: confirmedMessages.at(-1), runs: masked, mapping }

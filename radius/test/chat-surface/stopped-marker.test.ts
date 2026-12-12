@@ -120,33 +120,45 @@ for (const stop of [false, true]) {
       assert.equal(snapshots[1].activeRequestId, null)
       assert.equal(snapshots[1].isStreaming, false)
       assert.equal(snapshots[1].end?.ok, !stop)
-      assert.equal(store.hasHistory(scopeId, sessionId), false)
+      store.endTurn({ ...ref, end: { ok: true } })
+      assert.equal(snapshots.length, 2, 'a late end cannot republish the turn')
     } finally { off(); done() }
   })
 }
 
-test('only a subscribed legacy page can retain hydration and reduce it on demand', () => {
-  const ref = { scopeId: 'legacy', sessionId: 'one', conversationId: 'chat', projectPath: null }
-  const event = createCanonicalRadiusAgentEvent({
-    conversationId: 'chat', turnId: 'turn', seq: 4, kind: 'system.notice', runId: 'run',
-    payload: { ...buildStoppedChatStatusNoticePayload(9000) },
+test('detached turns retain only their own events across replacement and reentrant completion', () => {
+  const ref = { scopeId: 'scope', sessionId: 'replace' }
+  const begin = (turnId: string) => store.beginTurn({
+    ...ref, turnId, requestId: turnId, conversationId: 'chat', projectPath: null, activeTurnIndex: 3,
   })
-  const hydrate = () => store.hydrateSession({ ...ref, turns: [{
-    turnId: 'turn', requestId: 'request', status: 'completed', activeTurnIndex: 3, events: [event],
-  }] })
-  const modern = store.subscribe('legacy', 'one', () => {})
-  hydrate()
-  assert.equal(store.hasHistory('legacy', 'one'), false)
-  const legacy = store.subscribe('legacy', 'one', () => {}, () => true)
+  const apply = (turnId: string, seq: number) => store.applyEvents({
+    ...ref, turnId, events: [createCanonicalRadiusAgentEvent({
+      conversationId: 'chat', turnId, seq, kind: 'turn.started', runId: turnId,
+    })],
+  })
+  const complete = (turnId: string) => store.endTurn({ ...ref, turnId, end: { ok: true } })
+  const received: number[][] = []
+  const done = store.subscribeTurnCompleted(turn => received.push(turn.events.map(event => event.seq)))
+  const detach = store.subscribe(ref.scopeId, ref.sessionId, () => {})
+  begin('superseded')
+  detach()
+  apply('superseded', 4)
+  begin('current')
+  complete('superseded')
+  apply('current', 2)
+  apply('superseded', 3)
+  apply('current', 1)
+  const off = store.subscribe(ref.scopeId, ref.sessionId, () => {
+    if (store.getSnapshot(ref.scopeId, ref.sessionId).end) begin('next')
+  })
   try {
-    hydrate()
-    const runs = store.getLegacyAgentRuns('legacy', 'one')
-    assert.equal(runs[0].turnIndex, 3)
-    assert.equal(runs[0].items[0].kind, 'system')
-    assert.equal(store.lastSequence('legacy', 'one', 'turn'), 4)
-    legacy()
-    assert.equal(store.hasHistory('legacy', 'one'), false)
-  } finally { legacy(); modern() }
+    complete('current')
+    off()
+    apply('next', 7)
+    complete('next')
+    assert.deepEqual(received, [[1, 2], [7]])
+    assert.equal(store.getSnapshot(ref.scopeId, ref.sessionId).version, 0)
+  } finally { off(); done(); store.resetSession(ref.scopeId, ref.sessionId) }
 })
 
 test('chat turn service persists stopped status before completed history is collected', async () => {

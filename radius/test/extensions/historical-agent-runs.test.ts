@@ -9,7 +9,6 @@ import * as layoutModule from '../../../packages/chat-ui/src/shells/chatTurnDete
 import {
   buildHistoricalMessageAgentRuns,
   updateHistoricalReply,
-  maskPendingHistoricalAgentRuns,
   mergeHistoricalAndLiveAgentRuns,
   prioritizeLayoutPlanTurnIndexes,
 } from '../../src/renderer/internal-pages/chat/historical-agent-runs'
@@ -216,10 +215,10 @@ test('uses only the final text part from a persisted assistant message', () => {
 })
 
 test('masks a pending rich projection with a bounded status row', () => {
-  const historical = buildHistoricalMessageAgentRuns([
+  const messages = [
     message('user-0', 'user', 'question'),
     message('assistant-0', 'assistant', 'interim '.repeat(10_000)),
-  ], false)
+  ]
 
   const renderManifest = {
     version: 1 as const,
@@ -231,11 +230,9 @@ test('masks a pending rich projection with a bounded status row', () => {
     compactionToolCount: 0,
     fileSummaryCounts: [],
   }
-  const masked = maskPendingHistoricalAgentRuns(
-    historical,
-    new Set([0]),
-    new Map([[0, renderManifest]]),
-  )
+  const masked = buildHistoricalMessageAgentRuns(messages, false, {
+    unmasked: new Set(), manifests: new Map([[0, renderManifest]]),
+  })
 
   assert.equal(masked[0]?.items.length, 1)
   assert.equal(masked[0]?.items[0]?.kind, 'system')
@@ -255,10 +252,10 @@ test('masks a pending rich projection with a bounded status row', () => {
 })
 
 test('attaches deterministic layout geometry to a pending projection', () => {
-  const historical = buildHistoricalMessageAgentRuns([
+  const messages = [
     message('user-0', 'user', 'question'),
     message('assistant-0', 'assistant', 'answer'),
-  ], false)
+  ]
   const layoutPlan: ChatTurnLayoutPlan = {
     version: CHAT_TURN_LAYOUT_PLAN_VERSION,
     width: 760,
@@ -266,13 +263,9 @@ test('attaches deterministic layout geometry to a pending projection', () => {
     height: 144,
     blocks: [{ kind: 'final-assistant', blockIndex: 0, height: 104 }],
   }
-  const masked = maskPendingHistoricalAgentRuns(
-    historical,
-    new Set([0]),
-    new Map(),
-    [],
-    new Map([[0, layoutPlan]]),
-  )
+  const masked = buildHistoricalMessageAgentRuns(messages, false, {
+    unmasked: new Set(), layouts: new Map([[0, layoutPlan]]),
+  })
   const pending = masked[0]?.items[0]
   assert.equal(pending?.kind, 'system')
   if (pending?.kind !== 'system') throw new Error('Expected pending historical projection')
@@ -294,12 +287,7 @@ test('uses durable steer metadata to preserve Worked ordering before rich projec
     },
   ]
   const historical = buildHistoricalMessageAgentRuns(messages, false)
-  const masked = maskPendingHistoricalAgentRuns(
-    historical,
-    new Set([0]),
-    new Map(),
-    messages,
-  )
+  const masked = buildHistoricalMessageAgentRuns(messages, false, { unmasked: new Set() })
 
   assert.equal(historical[0]?.turnId, turnId)
   const pending = masked[0]?.items[0]
@@ -332,13 +320,7 @@ test('sizes a steering fallback from the final assistant part instead of progres
       metadata: { delivery: 'steer', turnId },
     },
   ]
-  const historical = buildHistoricalMessageAgentRuns(messages, false)
-  const masked = maskPendingHistoricalAgentRuns(
-    historical,
-    new Set([0]),
-    new Map(),
-    messages,
-  )
+  const masked = buildHistoricalMessageAgentRuns(messages, false, { unmasked: new Set() })
   const pending = masked[0]?.items[0]
 
   assert.equal(pending?.kind, 'system')
@@ -361,7 +343,8 @@ test('a last-reply update matches a full projection, preserving earlier rows and
     assert.deepEqual(runs, buildHistoricalMessageAgentRuns([...prefix, before], streaming))
     assert.equal(updateHistoricalReply(runs, before, { ...after, metadata: { turnId: 'replacement' } }), undefined)
     assert.equal(updateHistoricalReply(runs, before, { ...after, parts: [] }), undefined)
-    const pending = maskPendingHistoricalAgentRuns(runs, new Set([1]))
+    const pending = buildHistoricalMessageAgentRuns([...prefix, before], streaming, { unmasked: new Set([0]) })
+    assert.deepEqual(pending[0], runs[0])
     assert.equal(updateHistoricalReply(pending, before, after), undefined)
   }
 })

@@ -48,6 +48,12 @@ export function updateHistoricalReply(
   return next
 }
 
+interface HistoryProjection {
+  unmasked: ReadonlySet<number>
+  manifests?: ReadonlyMap<number, ChatTurnRenderManifest>
+  layouts?: ReadonlyMap<number, ChatTurnLayoutPlan>
+}
+
 /**
  * Project the durable, lightweight assistant messages into transcript runs.
  *
@@ -58,18 +64,22 @@ export function updateHistoricalReply(
 export function buildHistoricalMessageAgentRuns(
   messages: readonly ChatMessage[],
   isStreaming: boolean,
+  projection?: HistoryProjection,
 ): AgentRunEntry[] {
   let nextTurnIndex = 0
   let currentTurnIndex = -1
   const runs: AgentRunEntry[] = []
   const runIndexByTurnIndex = new Map<number, number>()
   const turnIdByTurnIndex = new Map<number, string>()
+  const steers: Array<{ turnId?: string; index: number }> = []
+  const restoredLayouts = new Map<string, { turnId?: string; source?: unknown }>()
   messages.forEach((message, messageIndex) => {
     if (message.role === 'user') {
       if (message.metadata?.delivery === 'steer') {
         const turnId = typeof message.metadata.turnId === 'string'
           ? message.metadata.turnId
           : undefined
+        steers.push({ turnId, index: Math.max(0, currentTurnIndex) })
         if (turnId && currentTurnIndex >= 0) {
           turnIdByTurnIndex.set(currentTurnIndex, turnId)
           const existingRunIndex = runIndexByTurnIndex.get(currentTurnIndex)
@@ -106,7 +116,7 @@ export function buildHistoricalMessageAgentRuns(
       ? message.metadata.callId
       : `message-segment-${message.id}`
     const turnIndex = Math.max(0, currentTurnIndex)
-    const restoredLayout = message.metadata?.restoredTurnLayout as { turnId?: unknown } | undefined
+    const restoredLayout = message.metadata?.restoredTurnLayout as { turnId?: unknown; source?: unknown } | undefined
     const turnId = message.metadata?.turnId ?? restoredLayout?.turnId
     if (typeof turnId === 'string') turnIdByTurnIndex.set(turnIndex, turnId)
     const run: AgentRunEntry = {
@@ -125,6 +135,10 @@ export function buildHistoricalMessageAgentRuns(
         },
       ],
     }
+    if (projection && restoredLayout) restoredLayouts.set(run.key, {
+      turnId: typeof restoredLayout.turnId === 'string' ? restoredLayout.turnId : undefined,
+      source: restoredLayout.source,
+    })
     const existingRunIndex = runIndexByTurnIndex.get(turnIndex)
     if (existingRunIndex === undefined) {
       runIndexByTurnIndex.set(turnIndex, runs.length)
@@ -142,10 +156,22 @@ export function buildHistoricalMessageAgentRuns(
   // Steers can be persisted after the assistant placeholder even though they
   // arrived before its final text. A settled fallback must consume those
   // boundaries before the answer, just like the rich event projection.
-  const steeringCounts = steeringMessageCountsByTurnIndex(messages, runs)
+  if (!steers.length && !projection) return runs
+  const steeringCounts = new Map<number, number>()
+  if (steers.length) {
+    const turnIndexes = new Map<string, number>()
+    for (const run of runs) if (run.turnId) turnIndexes.set(run.turnId, run.turnIndex)
+    for (const { turnId, index } of steers) {
+      const target = turnId ? turnIndexes.get(turnId) ?? index : index
+      steeringCounts.set(target, (steeringCounts.get(target) ?? 0) + 1)
+    }
+  }
   return runs.map(run => {
-    if (isStreaming && run.turnIndex === currentTurnIndex) return run
     const count = steeringCounts.get(run.turnIndex) ?? 0
+    if (projection && !projection.unmasked.has(run.turnIndex)) {
+      return pendingHistoricalRun(run, count, restoredLayouts.get(run.key), projection)
+    }
+    if (isStreaming && run.turnIndex === currentTurnIndex) return run
     if (!count) return run
     return { ...run, items: [
       ...Array.from({ length: count }, (_, ordinal) => ({
@@ -156,38 +182,6 @@ export function buildHistoricalMessageAgentRuns(
       ...run.items,
     ] }
   })
-}
-
-function steeringMessageCountsByTurnIndex(
-  messages: readonly ChatMessage[],
-  historicalRuns: readonly AgentRunEntry[],
-): Map<number, number> {
-  const turnIndexByTurnId = new Map<string, number>()
-  for (const run of historicalRuns) {
-    if (run.turnId) turnIndexByTurnId.set(run.turnId, run.turnIndex)
-  }
-
-  let nextTurnIndex = 0
-  let currentTurnIndex = 0
-  const counts = new Map<number, number>()
-  for (const message of messages) {
-    if (message.role !== 'user') continue
-    if (message.metadata?.delivery !== 'steer') {
-      const stampedIndex = message.metadata?.activeTurnIndex
-      currentTurnIndex = typeof stampedIndex === 'number' && Number.isInteger(stampedIndex) && stampedIndex >= 0
-        ? stampedIndex : nextTurnIndex
-      nextTurnIndex = Math.max(nextTurnIndex, currentTurnIndex + 1)
-      continue
-    }
-    const stampedTurnId = typeof message.metadata.turnId === 'string'
-      ? message.metadata.turnId
-      : undefined
-    const turnIndex = stampedTurnId
-      ? turnIndexByTurnId.get(stampedTurnId) ?? currentTurnIndex
-      : currentTurnIndex
-    counts.set(turnIndex, (counts.get(turnIndex) ?? 0) + 1)
-  }
-  return counts
 }
 
 function steeringAwareFallbackManifest(
@@ -235,66 +229,45 @@ function steeringAwareFallbackManifest(
  * the rich surface collapses those segments into Worked. Showing the obsolete
  * text during projection creates both a wall of text and a height collapse.
  */
-export function maskPendingHistoricalAgentRuns(
-  historicalRuns: readonly AgentRunEntry[],
-  pendingTurnIndexes: ReadonlySet<number>,
-  renderManifestsByTurnIndex: ReadonlyMap<number, ChatTurnRenderManifest> = new Map(),
-  messages: readonly ChatMessage[] = [],
-  layoutPlansByTurnIndex: ReadonlyMap<number, ChatTurnLayoutPlan> = new Map(),
-): AgentRunEntry[] {
-  if (pendingTurnIndexes.size === 0) return historicalRuns as AgentRunEntry[]
-  const steeringCounts = steeringMessageCountsByTurnIndex(messages, historicalRuns)
-  const restoredLayoutByRunKey = new Map<string, unknown>()
-  for (const message of messages) {
-    if (message.role === 'assistant' && message.metadata?.restoredTurnLayout) {
-      restoredLayoutByRunKey.set(`message-run-${message.id}`, message.metadata.restoredTurnLayout)
-    }
+function pendingHistoricalRun(
+  run: AgentRunEntry,
+  steeringCount: number,
+  restoredLayout: { turnId?: string; source?: unknown } | undefined,
+  projection: HistoryProjection,
+): AgentRunEntry {
+  const assistant = run.items[0]
+  const fallbackAssistantText = assistant?.kind === 'assistant' ? assistant.text : ''
+  const fallbackLineCount = fallbackAssistantText.split('\n').length
+  const restoredSource = isChatTurnRestorationSource(restoredLayout?.source) ? restoredLayout.source : undefined
+  const layout = projection.layouts?.get(run.turnIndex)
+  const manifest = projection.manifests?.get(run.turnIndex)
+  const renderSource = manifest || layout ? undefined : restoredSource
+  const renderManifest = manifest
+    ?? (restoredSource ? buildChatTurnRenderManifestFromSource(restoredSource) : undefined)
+    ?? steeringAwareFallbackManifest(fallbackAssistantText, steeringCount)
+  return {
+    ...run,
+    ...(restoredLayout?.turnId ? { turnId: restoredLayout.turnId } : {}),
+    key: `projection-pending-${run.key}`,
+    items: [{
+      kind: 'system',
+      key: `projection-pending-${run.runId}`,
+      runId: run.runId,
+      level: 'info',
+      message: 'Loading earlier response…',
+      display: 'status',
+      // Reuse saved visible structure until runtime-owned geometry arrives.
+      // Older/unavailable records retain the bounded text-metrics fallback.
+      details: {
+        projectionPending: true,
+        projectionPendingCharacterCount: fallbackAssistantText.length,
+        projectionPendingLineCount: fallbackLineCount,
+        ...(renderManifest ? { projectionPendingRenderManifest: renderManifest } : {}),
+        ...(renderSource ? { projectionPendingRenderSource: renderSource } : {}),
+        ...(layout ? { projectionPendingLayoutPlan: layout } : {}),
+      },
+    }],
   }
-  return historicalRuns.map((run) => {
-    if (!pendingTurnIndexes.has(run.turnIndex)) return run
-    const fallbackAssistantText = [...run.items]
-      .reverse()
-      .find((item) => item.kind === 'assistant')?.text ?? ''
-    const fallbackLineCount = fallbackAssistantText
-      ? fallbackAssistantText.split('\n').length
-      : 1
-    const restoredLayout = restoredLayoutByRunKey.get(run.key) as { turnId?: string; source?: unknown } | undefined
-    const restoredSource = isChatTurnRestorationSource(restoredLayout?.source) ? restoredLayout.source : undefined
-    const hasPreparedGeometry = renderManifestsByTurnIndex.has(run.turnIndex)
-      || layoutPlansByTurnIndex.has(run.turnIndex)
-    const renderSource = hasPreparedGeometry ? undefined : restoredSource
-    const renderManifest = renderManifestsByTurnIndex.get(run.turnIndex)
-      ?? (restoredSource ? buildChatTurnRenderManifestFromSource(restoredSource) : undefined)
-      ?? steeringAwareFallbackManifest(
-        fallbackAssistantText,
-        steeringCounts.get(run.turnIndex) ?? 0,
-      )
-    return {
-      ...run,
-      ...(restoredLayout?.turnId ? { turnId: restoredLayout.turnId } : {}),
-      key: `projection-pending-${run.key}`,
-      items: [{
-        kind: 'system',
-        key: `projection-pending-${run.runId}`,
-        runId: run.runId,
-        level: 'info',
-        message: 'Loading earlier response…',
-        display: 'status',
-        // Reuse saved visible structure until runtime-owned geometry arrives.
-        // Older/unavailable records retain the bounded text-metrics fallback.
-        details: {
-          projectionPending: true,
-          projectionPendingCharacterCount: fallbackAssistantText.length,
-          projectionPendingLineCount: fallbackLineCount,
-          ...(renderManifest ? { projectionPendingRenderManifest: renderManifest } : {}),
-          ...(renderSource ? { projectionPendingRenderSource: renderSource } : {}),
-          ...(layoutPlansByTurnIndex.has(run.turnIndex)
-            ? { projectionPendingLayoutPlan: layoutPlansByTurnIndex.get(run.turnIndex) }
-            : {}),
-        },
-      }],
-    }
-  })
 }
 
 /**

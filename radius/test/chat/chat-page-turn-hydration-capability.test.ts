@@ -25,13 +25,11 @@ test('visible chat pages start viewport hydration before host visibility replay'
   )
 })
 
-test('host bridge keeps historical reduction and agentRuns behind the legacy ready path', async () => {
+test('the page alone restores turn events and the host negotiates message patches', async () => {
   const bridgeSource = await readFile(bridgePath, 'utf8')
-  assert.match(bridgeSource, /turnHydrationMode:\s*'unknown'\s*\|\s*'surface-owned'\s*\|\s*'legacy'/)
-  assert.match(bridgeSource, /if \(turnHydrationMode !== 'legacy'\) return/)
-  assert.match(bridgeSource, /const includeLegacyAgentRuns = turnHydrationMode === 'legacy'/)
-
-  const signatureIndex = bridgeSource.indexOf('computeChatSnapshotSignature(signaturePayload,')
-  const capIndex = bridgeSource.indexOf('capAgentRunsForSnapshot(rawAgentRuns)')
-  assert.ok(signatureIndex >= 0 && capIndex > signatureIndex, 'dedup identity is computed before fallback cloning')
+  assert.doesNotMatch(bridgeSource, /hydrateTurnJournal|getLegacyAgentRuns|\.agentRuns\b/)
+  assert.match(bridgeSource, /command\.capabilities\?\.messageReferences === true/)
+  const runtime = readChatPageSource('surface-chat-turn-runtime.ts')
+  assert.match(runtime, /api\.hydrateConversation\(/)
+  assert.match(runtime, /api\.resumeTurn\(/)
 })

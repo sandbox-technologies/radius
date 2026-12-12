@@ -15,7 +15,6 @@ import {
   type ChatPageSnapshot,
 } from '@shared/internal-pages/contracts/chat'
 import { computeChatSnapshotSignature, sameChatSnapshot, type ChatSnapshotSignature } from '@shared/internal-pages/chat-snapshot-signature'
-import { capAgentRunsForSnapshot } from '@shared/internal-pages/chat-snapshot-agentruns-cap'
 import type { CommandOutcome } from '@shared/internal-pages/chat-command-handling'
 import { isChatPageUrl, parseChatPageUrl } from '@shared/chat/chat-url'
 import {
@@ -58,10 +57,6 @@ import { browserShellRadiusTurnStore } from '@renderer/features/chat/host/browse
 import { waitForBrowserShellSteerTarget } from '@renderer/features/chat/host/browser-shell-steer-target'
 import { browserShellPendingSteersStore } from '@renderer/features/chat/host/browser-shell-pending-steers-store'
 import { webMessageBuilder } from '@renderer/features/chat/transport/web-message-builder'
-import {
-  hydrateBrowserShellChatTurnJournal,
-  subscribeHydratedBrowserShellActiveTurn,
-} from '@renderer/features/chat/host/browser-shell-chat-turn-hydration'
 import { browserShellChatPersistence } from '@renderer/features/chat/transport/browser-shell-chat-persistence'
 import { mergeRestoredChatHistory } from '@renderer/features/chat/transport/merge-restored-chat-history'
 import { maybeGenerateConversationTitle } from '@renderer/features/chat/services/chat-title-service'
@@ -420,7 +415,6 @@ export function installChatCommandBridge(
   let disposed = false
   let unsubscribeSession: (() => void) | null = null
   let unsubscribeRadiusTurn: (() => void) | null = null
-  let unsubscribeHydratedActiveTurn: (() => void) | null = null
   let unsubscribeProjectGitLiveStatus: (() => void) | null = null
   let liveProjectGitPath: string | null = null
   let saveTimer: ReturnType<typeof setTimeout> | null = null
@@ -454,8 +448,6 @@ export function installChatCommandBridge(
     supportsMessageReferences?: boolean
   } = {}
   const resetDocumentReadyState = () => {
-    unsubscribeHydratedActiveTurn?.()
-    unsubscribeHydratedActiveTurn = null
     deliveredSnapshot.signature = undefined
     deliveredSnapshot.messageRevision = undefined
     deliveredSnapshot.supportsMessageReferences = false
@@ -480,12 +472,6 @@ export function installChatCommandBridge(
     return false
   }
   const lastFaviconStatusByConversationId = new Map<string, 'streaming' | 'done' | null>()
-  // Unknown is intentionally lightweight: native readiness can race ahead of
-  // the page's ready command, and assuming "legacy" in that gap would put the
-  // dangerous fallback on the very first snapshot. An explicit ready without
-  // the capability opts an older bundle into the bounded compatibility path.
-  let turnHydrationMode: 'unknown' | 'surface-owned' | 'legacy' = 'unknown'
-
   const bindProjectGitLiveStatus = (projectPath: string | null) => {
     const normalizedProjectPath = projectPath?.trim() || null
     if (liveProjectGitPath === normalizedProjectPath) return
@@ -592,10 +578,6 @@ export function installChatCommandBridge(
     }
     const pendingActiveTurnIndex = resolvePendingReplacementIndex(sessionState?.lifecycle)
     const surfaceBinding = getSurfaceBinding()
-    const includeLegacyAgentRuns = turnHydrationMode === 'legacy'
-    const rawAgentRuns = includeLegacyAgentRuns && context
-      ? browserShellRadiusTurnStore.getLegacyAgentRuns(context.identity.scopeId, context.identity.sessionId)
-      : []
     const snapshotTabId = selected?.browserTabId ?? activeTab?.tabId
     // A draft seeded from a remembered pick reports it, so its page never
     // falls back to a shared default that a later pick elsewhere could move.
@@ -633,7 +615,7 @@ export function installChatCommandBridge(
         messageCount: messages.length,
         messages,
         // The active turn id lets the surface attach its local reducer to the
-        // raw event stream. Modern pages never receive agentRuns here.
+        // raw event stream.
         activeTurnId: radiusTurnSnapshot?.activeTurnId ?? null,
         activeTurnIndex: radiusTurnSnapshot?.activeTurnIndex ?? pendingActiveTurnIndex,
       },
@@ -674,14 +656,7 @@ export function installChatCommandBridge(
     }
     const baseSession = basePayload.session
     if (!baseSession) return
-    // Deduplicate before cloning legacy runs or serializing the transcript.
-    const signaturePayload = includeLegacyAgentRuns
-      ? {
-          ...basePayload,
-          session: { ...baseSession, agentRuns: rawAgentRuns },
-        }
-      : basePayload
-    const snapshotSignature = computeChatSnapshotSignature(signaturePayload, deliveredSnapshot.signature,
+    const snapshotSignature = computeChatSnapshotSignature(basePayload, deliveredSnapshot.signature,
       state?.messageChange && {
         ...state.messageChange,
         confirmed: confirmedMessages.length,
@@ -705,9 +680,7 @@ export function installChatCommandBridge(
     }
     // Only an opted-in document can reuse a prefix. The signature includes
     // the binding, so a different session or a forced replay always starts at 0.
-    if (includeLegacyAgentRuns) {
-      baseSession.agentRuns = capAgentRunsForSnapshot(rawAgentRuns)
-    } else if (chatId && messages.length && deliveredSnapshot.supportsMessageReferences) {
+    if (chatId && messages.length && deliveredSnapshot.supportsMessageReferences) {
       const baseRevision = deliveredSnapshot.messageRevision
       const start = snapshotSignature.unchangedMessageCount
       baseSession.messageRevision = sameMessages && baseRevision ? baseRevision : crypto.randomUUID()
@@ -723,7 +696,6 @@ export function installChatCommandBridge(
       exists,
       isStreaming,
       messageCount: messages.length,
-      agentRunCount: rawAgentRuns.length,
       hasError: Boolean(baseSession.errorMessage),
       hasSeed: Boolean(seed?.prompt),
       projectPath: project.projectPath,
@@ -885,62 +857,6 @@ export function installChatCommandBridge(
     return { identity: selected, context }
   }
 
-  const bindHydratedActiveTurn = (context: ResolvedChatContext) => {
-    unsubscribeHydratedActiveTurn?.()
-    unsubscribeHydratedActiveTurn = subscribeHydratedBrowserShellActiveTurn({
-      scopeId: context.identity.scopeId,
-      sessionId: context.identity.sessionId,
-      conversationId: context.identity.conversationId,
-    })
-  }
-
-  const hydrateTurnJournal = async (
-    selected: ActiveConversationIdentity,
-    context: ResolvedChatContext,
-    seed?: ChatPageSeedSnapshot,
-  ) => {
-    // The current internal page owns bounded event hydration and reduction.
-    // Only an explicitly detected old bundle needs the host-side fallback.
-    if (turnHydrationMode !== 'legacy') return
-    const existingTurnSnapshot = browserShellRadiusTurnStore.getSnapshot(
-      context.identity.scopeId,
-      context.identity.sessionId,
-    )
-    if (existingTurnSnapshot.activeTurnHydrated && existingTurnSnapshot.isStreaming) {
-      bindHydratedActiveTurn(context)
-    }
-    if (existingTurnSnapshot.isStreaming || browserShellRadiusTurnStore.hasHistory(context.identity.scopeId, context.identity.sessionId)) return
-
-    try {
-      const generation = historyBindingGeneration
-      const current = () => !disposed && turnHydrationMode === 'legacy' && generation === historyBindingGeneration
-        && boundSessionKey === sessionKeyForContext(context)
-      const hydrated = await hydrateBrowserShellChatTurnJournal({
-        shouldHydrate: current,
-        conversationId: selected.conversation.id,
-        projectPath: context.identity.projectPath ?? context.identity.cwdPath ?? null,
-        scopeId: context.identity.scopeId,
-        sessionId: context.identity.sessionId,
-      })
-      if (!hydrated || !current()) return
-      bindHydratedActiveTurn(context)
-      const latestSession = latestSessionForSnapshot(selected, context)
-      sendChatSnapshot(
-        latestSession.identity.conversation.id,
-        true,
-        latestSession.identity.conversation.label,
-        latestSession.identity,
-        latestSession.context,
-        seed,
-      )
-    } catch (error) {
-      warnChatSendDebug('chat-bridge:hydrate-turn-journal-failed', {
-        chatId: selected.conversation.id,
-        message: error instanceof Error ? error.message : String(error),
-      })
-    }
-  }
-
   const refreshSessionHistory = (
     selected: ActiveConversationIdentity,
     context: ResolvedChatContext,
@@ -1014,7 +930,6 @@ export function installChatCommandBridge(
     // subscriptions: that re-pushes/flickers the surface and can drop an
     // in-flight send. selectedSession/context were already refreshed above.
     if (sameSessionLive) {
-      if (turnHydrationMode === 'legacy') void hydrateTurnJournal(selected, context, seed)
       if (refreshHistory) await refreshSessionHistory(selected, context, seed)
       return
     }
@@ -1027,8 +942,6 @@ export function installChatCommandBridge(
     }
     unsubscribeSession?.()
     unsubscribeRadiusTurn?.()
-    unsubscribeHydratedActiveTurn?.()
-    unsubscribeHydratedActiveTurn = null
     boundSessionKey = sessionKey
     historyBindingGeneration += 1
     loadedHistorySessions.clear()
@@ -1070,28 +983,11 @@ export function installChatCommandBridge(
       },
       context.identity.cwdPath,
     )
-    // The surface now reduces agent runs locally from the raw turn event
-    // stream, so the host no longer pushes a snapshot on every reduced event
-    // (the high-frequency, paint-coupled push that froze streaming). We only
-    // notify the surface when the turn LIFECYCLE changes — a turn starts
-    // (activeTurnId appears, so the surface can subscribe) or ends — which is
-    // low-frequency and safe.
-    let lastTurnLifecycleKey: string | null = null
+    // Only turn lifecycle changes publish here. Pages consume event batches directly.
     unsubscribeRadiusTurn = browserShellRadiusTurnStore.subscribe(
       context.identity.scopeId,
       context.identity.sessionId,
       () => {
-        const turnSnapshot = browserShellRadiusTurnStore.getSnapshot(
-          context.identity.scopeId,
-          context.identity.sessionId,
-        )
-        if (!turnSnapshot.activeTurnHydrated) {
-          unsubscribeHydratedActiveTurn?.()
-          unsubscribeHydratedActiveTurn = null
-        }
-        const lifecycleKey = `${turnSnapshot.activeTurnId ?? ''}|${turnSnapshot.activeTurnIndex ?? ''}|${turnSnapshot.isStreaming}|${turnSnapshot.end ? 'ended' : 'live'}`
-        if (lifecycleKey === lastTurnLifecycleKey) return
-        lastTurnLifecycleKey = lifecycleKey
         const latestSession = latestSessionForSnapshot(selected, context)
         sendChatSnapshot(
           latestSession.identity.conversation.id,
@@ -1102,9 +998,7 @@ export function installChatCommandBridge(
           seed,
         )
       },
-      () => turnHydrationMode === 'legacy',
     )
-    if (turnHydrationMode === 'legacy') void hydrateTurnJournal(selected, context, seed)
 
     await refreshSessionHistory(selected, context, seed)
   }
@@ -1923,12 +1817,8 @@ export function installChatCommandBridge(
     [K in ChatPageCommand['type']]: (command: Extract<ChatPageCommand, { type: K }>) => CommandOutcome
   } = {
     ready: (command) => {
-      turnHydrationMode =
-        (command.capabilities?.surfaceOwnedTurnHydration ?? 0) >=
-          CHAT_PAGE_SURFACE_OWNED_TURN_HYDRATION_VERSION
-          ? 'surface-owned'
-          : 'legacy'
-      deliveredSnapshot.supportsMessageReferences = turnHydrationMode === 'surface-owned'
+      deliveredSnapshot.supportsMessageReferences =
+        (command.capabilities?.surfaceOwnedTurnHydration ?? 0) >= CHAT_PAGE_SURFACE_OWNED_TURN_HYDRATION_VERSION
         && command.capabilities?.messageReferences === true
       if (command.requireMessages) deliveredSnapshot.signature = undefined
       handleReady(command.chatId, true, 'page')
@@ -2355,7 +2245,7 @@ export function installChatCommandBridge(
 
   // whenReady() and observeState() both report the *same* initial ready event
   // when the bridge installs before the contentview is ready (a fresh load),
-  // which would run handleReady — and thus bindLiveSession/hydrateTurnJournal —
+  // which would run handleReady — and thus bindLiveSession —
   // twice in one tick. Dedupe with a per-load flag that is reset whenever the
   // page leaves the ready state (a reload), so reload recovery still re-fires.
   let readyHandledForCurrentLoad = false
@@ -2379,7 +2269,6 @@ export function installChatCommandBridge(
     hasReadyChatDocument = false
     readyHandledForCurrentLoad = false
     lastObservedReady = false
-    turnHydrationMode = 'unknown'
     historyBindingGeneration += 1
     loadedHistorySessions.clear()
     resetDocumentReadyState()
@@ -2400,7 +2289,6 @@ export function installChatCommandBridge(
     // flag so the next becameReady transition recovers the restored chat.
     if (!ready) {
       readyHandledForCurrentLoad = false
-      turnHydrationMode = 'unknown'
       if (lastObservedReady) {
         hasReadyChatDocument = false
         historyBindingGeneration += 1
@@ -2472,7 +2360,6 @@ export function installChatCommandBridge(
     disposed = true
     unsubscribeSession?.()
     unsubscribeRadiusTurn?.()
-    unsubscribeHydratedActiveTurn?.()
     unsubscribeProjectGitLiveStatus?.()
     if (saveTimer) clearTimeout(saveTimer)
     if (activeTabSnapshotRefreshTimer) clearTimeout(activeTabSnapshotRefreshTimer)

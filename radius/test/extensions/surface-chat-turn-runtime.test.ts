@@ -914,6 +914,33 @@ test('switching conversations does not re-attach the previous turn via a stale h
   runtime.endConversation()
 })
 
+test('a live end supersedes an older resume and duplicate ends share one final drain', async (t) => {
+  const api = new FakeChatTurnApi()
+  const requests: Array<(value: BrowserShellChatTurnResumeResponse) => void> = []
+  api.resumeTurn = () => new Promise(resolve => requests.push(resolve))
+  const runtime = new SurfaceChatTurnRuntime(() => api)
+  t.after(() => runtime.endConversation())
+  runtime.beginConversation('conversation-1')
+  runtime.setVolatileInputs('turn-final', 'session-1')
+  await flush()
+  assert.equal(requests.length, 1)
+  api.emitEnd('turn-final', COMPLETED_END)
+  api.emitEnd('turn-final', COMPLETED_END)
+  assert.equal(requests.length, 2)
+  requests[0]({ ok: true, events: [], end: { ok: false, reason: 'aborted' } })
+  await flush()
+  assert.equal(runtime.getSnapshot().isStreaming, true)
+  requests[1]({ ok: true, events: [
+    event('turn-final', 1, 'turn.started'),
+    event('turn-final', 2, 'message.completed', { itemId: 'last', text: 'final reply' }),
+  ] })
+  await flush()
+  assert.equal(runtime.getSnapshot().isStreaming, false)
+  assert.deepEqual(runtime.getSnapshot().end, COMPLETED_END)
+  assert.equal(runtime.getSnapshot().agentRuns.length, 1)
+  assert.equal(api.isSubscribed('turn-final'), false)
+})
+
 test('drains journaled events via resume before honoring an end', async () => {
   const api = new FakeChatTurnApi()
   api.activeResponse = { ok: true, turnId: 'turn-9' }
@@ -938,7 +965,6 @@ test('drains journaled events via resume before honoring an end', async () => {
   api.emitEnd('turn-9', COMPLETED_END)
   await flush()
 
-  // finalizeEnd issued at least one resume to drain before ending.
   assert.ok(api.resumeCalls.filter((call) => call.turnId === 'turn-9').length > resumeCallsBeforeEnd)
   assert.equal(runtime.getSnapshot().isStreaming, false)
   assert.equal(runtime.getSnapshot().agentRuns.length, 1)

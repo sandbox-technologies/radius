@@ -111,18 +111,6 @@ function messageSignature(payload: ChatPageSnapshot, prior?: ChatSnapshotSignatu
   }
 }
 
-// Keep scalar values, including references to immutable strings, instead of
-// retaining mutable messages or serializing a second copy of the transcript.
-// Counts delimit variable-length lists. Equal-sized replacements still differ.
-function appendParts(fields: Field[], parts: readonly unknown[] | undefined): void {
-  fields.push(parts?.length ?? 0)
-  for (const part of parts ?? []) {
-    const item = part as { type?: unknown; text?: unknown } | null
-    fields.push(typeof item?.type === 'string' ? item.type : undefined,
-      typeof item?.text === 'string' ? item.text : undefined)
-  }
-}
-
 export function computeChatSnapshotSignature(payload: ChatPageSnapshot, previous?: ChatSnapshotSignature, source?: MessageSource): ChatSnapshotSignature {
   const s = payload.session
   const g = payload.surface?.git
@@ -158,11 +146,6 @@ export function computeChatSnapshotSignature(payload: ChatPageSnapshot, previous
     fields.push(entry.id, entry.text, entry.inputText, entry.html, entry.steerError,
       entry.steerBlockedReason, entry.imageAttachments?.length, entry.quoteAttachments?.length,
       entry.mentionContexts?.length, entry.runtime?.provider, entry.runtime?.model)
-  }
-  fields.push(s?.agentRuns?.length ?? 0)
-  for (const run of s?.agentRuns ?? []) {
-    fields.push(run.runId, run.key, run.turnIndex)
-    appendParts(fields, run.items)
   }
   return { fields, ...messageSignature(payload, previous, source) }
 }

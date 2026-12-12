@@ -6,7 +6,6 @@ import type {
   ChatMessage,
   MentionContextDescriptor,
 } from '@inspector/contracts'
-import type { AgentRunEntry } from '@inspector/chat-core'
 import type {
   BrowserShellChatContextPayload,
   BrowserShellChatEndPayload,
@@ -148,12 +147,6 @@ export interface ChatPageSessionSnapshot {
    * immediately when a resubmit restarts from an earlier user message.
    */
   activeTurnIndex?: number | null
-  /**
-   * @deprecated The surface now reduces agent runs locally from the raw turn
-   * event stream (chrome.corona.agent.onTurnEvents). The host no longer pushes live
-   * runs here; retained only for back-compat with older surface bundles.
-   */
-  agentRuns?: AgentRunEntry[]
 }
 
 export interface ChatPageSeedSnapshot {
@@ -269,16 +262,8 @@ export interface ChatPageCommandResult {
   queued?: boolean
 }
 
-/**
- * Versioned capabilities announced by a chat page when it is ready. Keeping
- * this on the page -> host handshake lets a current host serve an older cached
- * internal-page bundle without putting legacy data in every modern snapshot.
- */
 export interface ChatPageReadyCapabilities {
-  /**
-   * Version 1 means the page hydrates and reduces canonical turn events itself
-   * and must not receive the deprecated `session.agentRuns` snapshot fallback.
-   */
+  /** Advertise local event reduction to older hosts before requesting message patches. */
   surfaceOwnedTurnHydration?: number
   /** Can reconstruct updates against the previous full transcript. */
   messageReferences?: boolean

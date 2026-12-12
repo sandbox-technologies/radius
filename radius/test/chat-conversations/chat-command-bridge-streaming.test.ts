@@ -37,7 +37,7 @@ function fixture() {
     cwdPath: '/test/worktree', projectPath: '/test/worktree' }, runtime: { provider: 'codex', model: 'test' } }
   const selected = { browserTabId: 1, conversation: { id: 'chat', label: 'Test' } }
   const turn = { isStreaming: false, activeTurnId: null as string | null, activeTurnIndex: null as number | null,
-    end: null as null | { ok: boolean; message?: string }, agentRuns: [] }
+    end: null as null | { ok: boolean; message?: string } }
   const session = { isStreaming: false, messages, error: null, lifecycle: { phase: 'submitted', activeTurnIndex: 0 } }
   const favicon: Record<string, string | null> = {}
   const snapshots: ChatPageSnapshot[] = []
@@ -58,7 +58,7 @@ function fixture() {
     buildProjectSnapshot: () => ({ projectPath: '/test/worktree' }), bindProjectGitLiveStatus: noop,
     buildGitSnapshot: () => ({ currentBranch: `branch-${branch}`, status: 'ready' }),
     debugProjectGitBranchSync: noop, resolvePendingReplacementIndex: () => 0, getSurfaceBinding: () => null,
-    turnHydrationMode: 'surface-owned', toConversationSnapshot: (value: unknown) => value,
+    toConversationSnapshot: (value: unknown) => value,
     browserShellPendingSteersStore: { project: (_scope: string, _session: string, rows: unknown) => rows },
     rendererChatRuntimeService: { getDraftSeededRuntimeForTab: noop },
     browserShellQueuedMessagesStore: { getQueue: () => [] },
@@ -154,6 +154,16 @@ test('metadata updates reuse this document’s messages and recover a dropped fu
   assert.notEqual(switched.messageRevision, replay.session?.messageRevision)
   messages.length = 0
   assert.deepEqual(push().messages, [], 'clearing history is explicit')
+})
+
+test('a ready message without capabilities gets full messages without host reduction', () => {
+  const { ready, push, messages } = fixture()
+  ready({ type: 'ready', chatId: 'chat' })
+  const session = push()
+  assert.deepEqual(session.messages, messages)
+  assert.equal('agentRuns' in session, false)
+  assert.equal(session.messagePatch, undefined)
+  assert.equal(session.messageRevision, undefined)
 })
 
 test('pages without message reference support always receive complete snapshots', () => {

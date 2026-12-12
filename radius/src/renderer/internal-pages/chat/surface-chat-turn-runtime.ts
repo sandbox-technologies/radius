@@ -1229,7 +1229,8 @@ export class SurfaceChatTurnRuntime {
       reducer.getState().events,
       turnId,
     )
-    let backfillInFlight: Promise<void> | null = null
+    let reading = false
+    let finalizing = false
     let pendingLiveEvents: CanonicalRadiusAgentEvent[] = []
     let firstPendingEventAt: number | null = null
     let eventFlushSchedule: CoalescedSchedule | null = null
@@ -1281,88 +1282,47 @@ export class SurfaceChatTurnRuntime {
     }
 
     let hiddenBackfillTimeoutCount = 0
-    const backfill = (): Promise<void> => {
-      if (backfillInFlight) return backfillInFlight
-      backfillInFlight = (async () => {
-        let progressed = false
-        try {
-          const afterSeq = sequenceCursor.afterSeq()
-          const response = (await api.resumeTurn({ turnId, afterSeq })) as
-            | BrowserShellChatTurnResumeResponse
-            | undefined
-          if (!live()) return
-          if (!response?.ok) {
-            recordChatDeliveryDiagnostic('stream.backfill_failed', { conversationId, turnId, afterSeq, reason: 'rejected' })
-            return
-          }
+    const backfill = async (liveEnd?: BrowserShellChatEndPayload): Promise<void> => {
+      // A live end is sent after the journal commits. It needs one fresh
+      // read, even if an older poll is still in flight. Only that final read
+      // may detach the subscription once we have received the end.
+      if (!live() || finalizing || (reading && !liveEnd)) return
+      reading = true
+      finalizing = !!liveEnd
+      const afterSeq = sequenceCursor.afterSeq()
+      let end = liveEnd
+      let progressed = false
+      const failure = liveEnd ? 'stream.final_backfill_failed' : 'stream.backfill_failed'
+      try {
+        const response = (await api.resumeTurn({ turnId, afterSeq })) as BrowserShellChatTurnResumeResponse | undefined
+        if (!live()) return
+        if (response?.ok) {
           hiddenBackfillTimeoutCount = 0
           applyEvents(response.events)
           progressed = sequenceCursor.afterSeq() > afterSeq
-          if (response.end) {
-            flushPendingEvents(false)
-            this.markEnded(turnId, response.end)
-          }
-        } catch (error) {
-          if (live()) {
-            const reason = chatStreamFailureReason(error)
-            const hiddenTimeout = reason === 'REQUEST_TIMEOUT'
-              && typeof document !== 'undefined'
-              && document.visibilityState === 'hidden'
-            if (hiddenTimeout) {
-              hiddenBackfillTimeoutCount++
-              if (hiddenBackfillTimeoutCount >= 2) {
-                recordChatDeliveryDiagnostic('stream.backfill_failed', {
-                  conversationId, turnId, afterSeq: sequenceCursor.afterSeq(), reason,
-                })
-              }
-            } else {
-              hiddenBackfillTimeoutCount = 0
-              recordChatDeliveryDiagnostic('stream.backfill_failed', {
-                conversationId, turnId, afterSeq: sequenceCursor.afterSeq(), reason,
-              })
-            }
-          }
-          // Live subscription remains the primary path.
-        } finally {
-          backfillInFlight = null
-          // A live gap can appear while an earlier resume request is in flight.
-          // If that response advanced the contiguous cursor but did not close
-          // the gap, immediately request the next slice instead of waiting for
-          // the two-second safety poll. No-progress responses fall back to the
-          // poll so an incomplete journal cannot spin a hot retry loop.
-          if (live() && progressed && sequenceCursor.hasGap()) void backfill()
+          end ??= response.end
+        } else {
+          recordChatDeliveryDiagnostic(failure, { conversationId, turnId, afterSeq, reason: 'rejected' })
         }
-      })()
-      return backfillInFlight
-    }
-
-    // Marking a turn ended trips the resurrection guard, which tears this
-    // attachment (and its resume poll) down. So before ending, drain any
-    // journaled events we have not applied yet — a surface that attached after
-    // the final event batch was broadcast but before `end` would otherwise lose
-    // the last deltas and turn.completed, leaving an incomplete run. Main
-    // journals those and completes the turn before broadcasting end, so one
-    // resume here is enough; the live payload stays authoritative even if the
-    // resume fails.
-    const finalizeEnd = async (endPayload: BrowserShellChatEndPayload): Promise<void> => {
-      try {
-        const afterSeq = sequenceCursor.afterSeq()
-        const response = (await api.resumeTurn({ turnId, afterSeq })) as
-          | BrowserShellChatTurnResumeResponse
-          | undefined
-        if (live()) {
-          if (response?.ok) applyEvents(response.events)
-          else recordChatDeliveryDiagnostic('stream.final_backfill_failed', { conversationId, turnId, afterSeq, reason: 'rejected' })
+      } catch (error) {
+        if (!live()) return
+        const reason = chatStreamFailureReason(error)
+        const hiddenTimeout = !liveEnd && reason === 'REQUEST_TIMEOUT'
+          && typeof document !== 'undefined' && document.visibilityState === 'hidden'
+        hiddenBackfillTimeoutCount = hiddenTimeout ? hiddenBackfillTimeoutCount + 1 : 0
+        if (!hiddenTimeout || hiddenBackfillTimeoutCount >= 2) {
+          recordChatDeliveryDiagnostic(failure, { conversationId, turnId, afterSeq, reason })
         }
-      } catch {
-        if (live()) recordChatDeliveryDiagnostic('stream.final_backfill_failed', {
-          conversationId, turnId, afterSeq: sequenceCursor.afterSeq(), reason: 'exception',
-        })
-        // Fall through to the live end payload below.
       }
-      if (!live()) return
-      flushPendingEvents(false)
-      this.markEnded(turnId, endPayload)
+      if (!live() || (finalizing && !liveEnd)) return
+      reading = false
+      if (end) {
+        flushPendingEvents(false)
+        this.markEnded(turnId, end)
+      } else if (progressed && sequenceCursor.hasGap()) {
+        // No-progress gaps wait for the poll so an incomplete journal cannot spin.
+        void backfill()
+      }
     }
 
     const offEvents = api.onTurnEvents(turnId, (payload) => {
@@ -1386,7 +1346,7 @@ export class SurfaceChatTurnRuntime {
     }
     this.offEnd = api.onTurnEnd(turnId, (payload) => {
       const parsed = asEndPayload(payload)
-      if (parsed) void finalizeEnd(parsed)
+      if (parsed) void backfill(parsed)
     })
     void backfill()
     this.poll = setInterval(() => { void backfill() }, RESUME_POLL_INTERVAL_MS)
