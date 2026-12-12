@@ -32,6 +32,8 @@ import { MacNativeSettingsPresenter } from './settings-presenter'
 import { buildSettingsImportPane } from './settings-snapshot-builder'
 import { getNativeSettingsPreferences, updateNativeSettingsPreferences } from './settings-preferences-store'
 import { getRadiusConfig } from './radius-config'
+import { syncRadiusLanguage } from '@shared/i18n'
+import { refreshApplicationMenu as refreshInstalledApplicationMenu } from '@main/lib/application-menu'
 import { setConfiguredContentBlocking } from './content-blocking-config'
 import {
   broadcastSettingsPreferences,
@@ -928,6 +930,17 @@ async function handleMacNativeActionImpl(action: NativeSettingsAction): Promise<
         return
       }
       updateNativeSettingsPreferences({ [action.key]: action.value })
+      if (action.key === 'language') {
+        if (typeof syncRadiusLanguage === 'function') {
+          syncRadiusLanguage(
+            getNativeSettingsPreferences().language,
+            typeof app?.getLocale === 'function' ? app.getLocale() : undefined,
+          )
+        }
+        if (typeof refreshInstalledApplicationMenu === 'function') {
+          refreshInstalledApplicationMenu()
+        }
+      }
       // The macOS traffic-light position is owned by AppKit, so the
       // renderer can't move it via CSS. The IPC handler in `main/
       // index.ts` re-applies the position when the renderer fires

@@ -13,6 +13,7 @@ import {
   type BookmarkOverflowMenuShowRequest,
   type BookmarkOverflowMenuShowResponse,
 } from '@shared/bookmarks/contracts'
+import { t, type RadiusPlainTranslationKey } from '@shared/i18n'
 import type { BookmarkBarVisibilityPreference } from '@shared/settings/contracts'
 import {
   BrowserSurfacePopupHost,
@@ -128,39 +129,42 @@ export function showBookmarkContextMenuAt(
   y: number,
   kind: 'bookmark' | 'folder' = 'bookmark',
 ): Promise<BookmarkContextMenuShowResponse> {
+  const tr = (key: RadiusPlainTranslationKey, fallback: string): string =>
+    typeof t === 'function' ? t(key) : fallback
+
   return new Promise<BookmarkContextMenuShowResponse>((resolve) => {
     const resolveAction = (action: BookmarkContextMenuAction) => resolve({ action })
     const items: MenuItemConstructorOptions[] = [
       {
-        label: 'Rename...',
+        label: tr('contextMenu.bookmark.rename', 'Rename...'),
         click: () => resolveAction('rename'),
       },
       ...(kind === 'bookmark' ? [{
-        label: 'Edit Address...',
+        label: tr('contextMenu.bookmark.editAddress', 'Edit Address...'),
         click: () => resolveAction('edit-address'),
       } satisfies MenuItemConstructorOptions] : []),
       {
-        label: 'Move To',
+        label: tr('contextMenu.bookmark.moveTo', 'Move To'),
         submenu: [
           {
-            label: 'Other Bookmarks',
+            label: tr('contextMenu.bookmark.otherBookmarks', 'Other Bookmarks'),
             click: () => resolveAction('move-to-other-bookmarks'),
           },
           { type: 'separator' },
           {
-            label: 'New Folder...',
+            label: tr('contextMenu.bookmark.newFolder', 'New Folder...'),
             click: () => resolveAction('new-folder'),
           },
         ],
       },
       { type: 'separator' },
       {
-        label: 'Delete',
+        label: tr('contextMenu.bookmark.delete', 'Delete'),
         click: () => resolveAction('delete'),
       },
       { type: 'separator' },
       {
-        label: 'Manage Bookmarks...',
+        label: tr('contextMenu.bookmark.manageBookmarks', 'Manage Bookmarks...'),
         click: () => resolveAction('manage-bookmarks'),
       },
     ]
@@ -186,25 +190,28 @@ export function showBookmarkBarContextMenuAt(
   y: number,
   visibility: unknown,
 ): Promise<BookmarkBarContextMenuShowResponse> {
+  const tr = (key: RadiusPlainTranslationKey, fallback: string): string =>
+    typeof t === 'function' ? t(key) : fallback
+
   return new Promise<BookmarkBarContextMenuShowResponse>((resolve) => {
     const currentVisibility = normalizeBookmarkBarVisibility(visibility)
     const options: Array<{ label: string; visibility: BookmarkBarVisibilityPreference }> = [
-      { label: 'Always', visibility: 'always' },
-      { label: 'On New Tab Only', visibility: 'newtab' },
-      { label: 'Never', visibility: 'never' },
+      { label: tr('contextMenu.bookmark.always', 'Always'), visibility: 'always' },
+      { label: tr('contextMenu.bookmark.onNewTabOnly', 'On New Tab Only'), visibility: 'newtab' },
+      { label: tr('contextMenu.bookmark.never', 'Never'), visibility: 'never' },
     ]
     const menu = Menu.buildFromTemplate([
       {
-        label: 'New Folder...',
+        label: tr('contextMenu.bookmark.newFolder', 'New Folder...'),
         click: () => resolve({ action: 'new-folder', visibility: null }),
       },
       {
-        label: 'Manage Bookmarks...',
+        label: tr('contextMenu.bookmark.manageBookmarks', 'Manage Bookmarks...'),
         click: () => resolve({ action: 'manage-bookmarks', visibility: null }),
       },
       { type: 'separator' },
       {
-        label: 'Show Bookmarks Bar',
+        label: tr('contextMenu.bookmark.showBookmarksBar', 'Show Bookmarks Bar'),
         submenu: options.map((option) => ({
           label: option.label,
           type: 'radio',
@@ -510,7 +517,7 @@ export async function showBookmarkOverflowMenu(
       ownerWindow: sourceWindow,
       browserSession: event.sender.session,
       url: bookmarkOverflowDataUrl(items, appearance),
-      title: 'Bookmarks',
+      title: typeof t === 'function' ? t('contextMenu.bookmark.title') : 'Bookmarks',
       anchorRect: normalizedAnchor,
       requestedWidth: BOOKMARK_OVERFLOW_DEFAULT_WIDTH,
       requestedHeight: bookmarkOverflowHeightForItemCount(items.length),

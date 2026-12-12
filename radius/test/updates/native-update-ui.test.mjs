@@ -769,6 +769,7 @@ for (const platform of ['darwin', 'win32']) {
       '@main/lib/keybindings/keybindings-store': { getEffectiveShortcutEntries: () => [] },
       '@main/lib/replay/replay-menu': {},
       '@main/lib/chat/chat-history-menu-groups': {},
+      '@shared/i18n': {},
       '@shared/updates/native-update-presentation': presentationModule,
     }, platform)
     module.installApplicationMenu({
