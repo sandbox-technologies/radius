@@ -2371,6 +2371,7 @@ final class RadiusNativeBrowserShellController: NSObject {
   private var pendingSplitChromeHidden = false
   private var paneDragPresenter: RadiusNativePaneDragPresenter?
   private var paneInsertionPresenter: RadiusNativePaneInsertionPresenter?
+  private var paneResizePresenter: RadiusNativePaneResizePresenter?
   private var paneColorClient: NativeBrowserClient?
   private let paneColorClientFactory: @MainActor (NSView) throws -> NativeBrowserClient
   private var paneColorTargets: [Int32] = []
@@ -2745,6 +2746,7 @@ final class RadiusNativeBrowserShellController: NSObject {
     // Revoke that presentation lease before hiding the outgoing Space.
     source.paneDragPresenter?.cancel()
     source.paneInsertionPresenter?.cancel()
+    source.paneResizePresenter?.cancel()
     source.dismissTransientSpaceUI(preservingSidebar: true)
     performanceTrace.finishSpan(.spaceDismiss, startedAt: dismissStart, nativeRevision: state.nativeRevision)
     let prepareStart = performanceTrace.beginSpan()
@@ -2826,6 +2828,7 @@ final class RadiusNativeBrowserShellController: NSObject {
     if !presented {
       paneDragPresenter?.cancel()
       paneInsertionPresenter?.cancel()
+      paneResizePresenter?.cancel()
       sidebarPageView.transitionOwner?.cancel(); spaceTransition.cancel()
       dismissTransientSpaceUI()
     }
@@ -3679,6 +3682,16 @@ final class RadiusNativeBrowserShellController: NSObject {
       return false
     }
     parentWindow = window
+    if NativeBrowserClient.supportsPaneResizeHandoff {
+      let presenter = RadiusNativePaneResizePresenter(root: rootView, source: modelSourceView)
+      presenter.performanceTrace = performanceTrace
+      presenter.geometryAccepted = { [weak self] in self?.paneGeometryAccepted == true }
+      presenter.geometryRejected = { [weak self] in self?.browserCardPresentationGate.pendingRejected == true }
+      presenter.onPrepareHandoff = { [weak self] in self?.preparePanePresentationHandoff(resizedPanesOnly: true) }
+      presenter.onPresentation = { [weak self] in self?.setPanePresentationActive($0) }
+      presenter.makeChrome = { [weak self] pane in self?.makePaneInsertionChrome(pane) }
+      paneResizePresenter = presenter
+    }
     if RadiusNativePaneInsertionPresenter.enabled && RadiusNativePaneInsertionPresenter.supported {
       let presenter = RadiusNativePaneInsertionPresenter(root: rootView, source: modelSourceView)
       presenter.canFinish = { [weak self] in self?.panePresentationReadyForHandoff == true }
@@ -4975,6 +4988,9 @@ final class RadiusNativeBrowserShellController: NSObject {
     paneInsertionPresenter?.onPresentation = nil
     paneInsertionPresenter?.cancel()
     paneInsertionPresenter = nil
+    paneResizePresenter?.onPresentation = nil
+    paneResizePresenter?.cancel()
+    paneResizePresenter = nil
     paneDragPresenter?.cancel()
     paneChromePresentation = .idle
     paneControlVisibility.restore()
@@ -5615,7 +5631,7 @@ final class RadiusNativeBrowserShellController: NSObject {
         sidebarGeometry: preparedSidebarGeometry, visibleFrames: visiblePaneFrames,
         layoutRevision: UInt64(max(0, state.nativeLayoutRevision)))
       publishPreparedPaneInput()
-      if let presenter = paneInsertionPresenter {
+      if paneInsertionPresenter != nil || paneResizePresenter != nil {
         var panes: [String: RadiusNativePaneInsertionLayout.Pane] = [:]
         if let configuration {
           for (cellID, frame) in configuration.panes {
@@ -5633,8 +5649,10 @@ final class RadiusNativeBrowserShellController: NSObject {
           guard panes[String(tab.tabId)] != nil, let url = URL(string: tab.url) else { return false }
           return url.scheme == "radius" && url.host == "terminal"
         }
-        presenter.configure(next, enabled: !reducedMotion &&
+        paneInsertionPresenter?.configure(next, enabled: !reducedMotion &&
           !hasNativeTerminal && paneDragPresenter?.active != true)
+        paneResizePresenter?.configure(next, enabled: viewportPresentationEnabled &&
+          !hasNativeTerminal && paneDragPresenter?.active != true && paneInsertionPresenter?.active != true)
       }
       if paneChromePresentation == .retained { browserCardChromeView.isHidden = true; paneBackingView.isHidden = true }
       if paneChromePresentation == .retained { hidePaneControlsForPresentation() }
@@ -6303,6 +6321,8 @@ final class RadiusNativeBrowserShellController: NSObject {
   var debugPaneInsertionWidths: [Double] { paneInsertionPresenter?.firstTransitionWidths ?? [] }
 
   private func updateSplitTitleHeaders(_ contexts: [RadiusNativeFocusedSplitPaneToolbarContext], hidden: Bool) {
+    let traceStart = performanceTrace.beginSpan()
+    defer { performanceTrace.finishSpan(.splitHeaders, startedAt: traceStart, nativeRevision: state.nativeRevision) }
     browserCardChromeView.retainHeaderAppearances(keys: Set(contexts.map {
       RadiusNativeURLBarTarget(tabID: $0.presentation.tabId, cellID: $0.presentation.cellId).identity
     }))
@@ -6493,6 +6513,7 @@ final class RadiusNativeBrowserShellController: NSObject {
       !state.contentFullscreen, !state.browserContentHidden,
       paneDragPresenter?.active != true,
       paneInsertionPresenter?.active != true,
+      paneResizePresenter?.active != true,
       let window = parentWindow, window.isVisible, !window.isMiniaturized,
       window.occlusionState.contains(.visible),
       let modelSourceView, !state.singlePaneLayout.enabled,
@@ -8502,12 +8523,21 @@ final class RadiusNativeBrowserShellController: NSObject {
   func acknowledgeBrowserCardGeometry(_ geometry: RadiusNativeBrowserGeometry, succeeded: Bool) {
     guard case .native = intentDelivery,
       browserCardPresentationGate.acknowledge(.init(geometry), succeeded: succeeded) else { return }
+    // A matching terminal rejection must not strand retained cards/input.
+    // tick distinguishes rejection from pending/slow successful geometry.
+    if !succeeded { paneResizePresenter?.tick() }
+    updateChromePresentationDeferral()
     presentBrowserCardChrome()
   }
 
   var panePresentationReadyForHandoff: Bool {
-    if case .native = intentDelivery, !browserCardPresentationGate.mayPaint { return false }
+    if !paneGeometryAccepted { return false }
     return !viewportPresentationEnabled || viewportPresentation.pending.isEmpty
+  }
+
+  private var paneGeometryAccepted: Bool {
+    if case .native = intentDelivery { return browserCardPresentationGate.mayPaint }
+    return true
   }
 
   func setPanePresentationActive(_ active: Bool) {
@@ -8536,11 +8566,14 @@ final class RadiusNativeBrowserShellController: NSObject {
   private func hidePaneControlsForPresentation() {
     paneControlVisibility.hide(splitTitleHeaders.values.map { $0 as NSView }
       + splitResizeHandleViews.values.map { $0 as NSView }
-      + (paneInsertionPresenter?.active == true ? blankPageViews.values.map { $0 as NSView } : []))
+      + (paneInsertionPresenter?.active == true || paneResizePresenter?.active == true
+        ? blankPageViews.values.map { $0 as NSView } : []))
   }
 
-  func preparePanePresentationHandoff() {
-    guard panePresentationReadyForHandoff else { return }
+  func preparePanePresentationHandoff(resizedPanesOnly: Bool = false) {
+    // The resize lease checks the exact existing panes' new-size surfaces.
+    // Newly inserted pages keep their independent loading/input fence.
+    guard resizedPanesOnly ? paneGeometryAccepted : panePresentationReadyForHandoff else { return }
     // Publish accepted chrome BEFORE releasing the retained compositor. Native
     // finish can present the guest synchronously, ahead of our cleanup callback;
     // restoring chrome only from that callback leaves a one-frame header/gutter
@@ -8564,7 +8597,10 @@ final class RadiusNativeBrowserShellController: NSObject {
       header.displayIfNeeded()
     }
     rootView.displayIfNeeded()
-    CATransaction.flush()
+    // The resize lease removes its old pose immediately after this call. Keep
+    // that compositor change and native chrome in one CA transaction; flushing
+    // here would expose new native gutters through the still-retained cards.
+    if !resizedPanesOnly { CATransaction.flush() }
   }
 
   func setViewportPresentationEnabled(_ enabled: Bool) -> Bool {
@@ -8595,20 +8631,21 @@ final class RadiusNativeBrowserShellController: NSObject {
   }
 
   private func updateChromePresentationDeferral() {
-    // Adding/rearranging split panes retains chrome until their frames arrive.
-    // A newly selected singleton is different: its accepted native geometry
-    // already has compositor-owned loading coverage. Keeping the old split's
-    // headers/dividers here makes search look like it never left that split
-    // for the entire network wait. Paint the single loading layout immediately
-    // after geometry acceptance, without claiming the page itself is ready.
-    let singlePageLoading = state.singlePaneLayout.enabled
-      && viewportPresentation.panes.count == 1
-      && !viewportPresentation.pending.isEmpty
-    chromeDeferredForPresentation = viewportPresentationEnabled
-      && browserCardChromePlan != nil && hasPresentedBrowserCardChrome
-      && !spaceCreationActive && !state.browserContentHidden
-      && !singlePageLoading
-      && !viewportPresentation.pending.isEmpty
+    // Geometry acceptance already resized the live guests and installed native
+    // loading coverage. Waiting for an incoming page's first paint leaves old
+    // headers, dividers and focus borders over those new bounds for the entire
+    // network wait. Retain chrome only until the matching geometry is accepted.
+    // Page receipts still gate input and retained drag/transition handoff.
+    if case .native = intentDelivery {
+      chromeDeferredForPresentation = viewportPresentationEnabled && browserCardChromePlan != nil
+        && hasPresentedBrowserCardChrome && !spaceCreationActive
+        && !state.browserContentHidden && !browserCardPresentationGate.mayPaint
+        && !RadiusNativeWindowBackdropGeometry.hasEmptyCanvas(state)
+        && presentedBrowserCardChromePlan?.protectedContent.isEmpty == false
+    } else {
+      // The legacy adapter installs geometry directly; it has no native receipt.
+      chromeDeferredForPresentation = false
+    }
     if ProcessInfo.processInfo.environment["RADIUS_NATIVE_SHELL_TRACE"] == "1" {
       print("[native-shell-trace] chrome defer=\(chromeDeferredForPresentation) enabled=\(viewportPresentationEnabled) hasPresented=\(hasPresentedBrowserCardChrome) plan=\(browserCardChromePlan != nil) pending=\(viewportPresentation.pending.map(\.tabID))")
     }
@@ -11489,6 +11526,8 @@ final class RadiusNativeBrowserShellController: NSObject {
   }
 
   private func layoutSidebarFooter() {
+    let traceStart = performanceTrace.beginSpan()
+    defer { performanceTrace.finishSpan(.sidebarFooter, startedAt: traceStart, nativeRevision: state.nativeRevision) }
     let creatingSpace = spaceCreationActive && !spaceCreationEntering
     let canCreateSpace = !state.spaceCreation.profiles.isEmpty && !state.contentFullscreen
     // The floating sidebar adds a trailing glass gutter, not content width.
