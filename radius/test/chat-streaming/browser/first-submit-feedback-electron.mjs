@@ -5,6 +5,7 @@ import process from 'node:process'
 import { writeFile } from 'node:fs/promises'
 import { setTimeout as delay } from 'node:timers/promises'
 
+app.commandLine.appendSwitch('use-mock-keychain')
 app.setPath('userData', process.argv[3])
 app.whenReady().then(async () => {
   app.dock?.hide()
@@ -91,7 +92,9 @@ app.whenReady().then(async () => {
       document.querySelector('[contenteditable="true"]').focus()
       for (const char of 'xyz') document.execCommand('insertText', false, char)
     })()`)
-    await until(`JSON.parse(localStorage.getItem('browser-shell.chat.page-state.v1:feedback-chat'))?.composer.draft === 'xyz'`)
+    const localDraft = "JSON.parse(localStorage.getItem('browser-shell.chat.page-state.v1:feedback-chat'))?.composer.draft"
+    assert.equal(await run(localDraft), 'xyz', 'Closing immediately can recover the final keystroke')
+    await until("window.feedbackTest.posts.filter(p => p.payload?.type === 'set-draft').at(-1)?.payload.value === 'xyz'")
     const writes = await run(draftPosts) - beforeTyping
     assert.equal(writes, 1, 'Typing a burst sends one draft to the host')
     await run("document.querySelector('[contenteditable=true]').blur(); localStorage.removeItem('browser-shell.chat.page-state.v1:feedback-chat')")
