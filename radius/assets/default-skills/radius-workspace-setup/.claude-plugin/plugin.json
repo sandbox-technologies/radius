@@ -1,0 +1,12 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "radius-workspace-setup",
+  "version": "0.1.0",
+  "description": "Bring existing browser data and projects into a Radius workspace.",
+  "author": {
+    "name": "Radius Browser"
+  },
+  "skills": [
+    "./"
+  ]
+}
