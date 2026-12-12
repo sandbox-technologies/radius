@@ -3174,11 +3174,11 @@ export class ChatTurnService {
     })
   }
 
-  private releaseAgentControlledTabsAtTurnEnd(active: ActiveTurn): void {
+  private async releaseAgentControlledTabsAtTurnEnd(active: ActiveTurn): Promise<void> {
     const context = browserHarnessContextForTurn(active.request, active.controlLease)
     const session = browserSessions.peek(context)
     if (!session) return
-    void session.releaseAgentControlledTabsAtTurnEnd(context).catch((error) => {
+    await session.releaseAgentControlledTabsAtTurnEnd(context).catch((error) => {
       warnChatSendDebug('chat-turn-service:release-claimed-tabs-failed', {
         requestId: active.requestId,
         turnId: active.turnId,
@@ -3201,8 +3201,9 @@ export class ChatTurnService {
       pendingPermissionCount: active.pendingPermissions.size,
     })
     const context = browserHarnessContextForTurn(active.request, active.controlLease)
-    void agentTabsController.releaseOwner(context).catch(() => undefined)
-    this.releaseAgentControlledTabsAtTurnEnd(active)
+    void this.releaseAgentControlledTabsAtTurnEnd(active)
+      .finally(() => agentTabsController.releaseOwner(context))
+      .catch(() => undefined)
     void active.worktreeBaselinePromise
       .then((snapshot) => disposeTurnWorktreeSnapshot(snapshot))
       .catch(() => undefined)
