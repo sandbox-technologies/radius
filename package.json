@@ -2,9 +2,10 @@
   "name": "radius-browser",
   "version": "0.1.64",
   "private": true,
-  "packageManager": "pnpm@10.24.0",
+  "packageManager": "pnpm@10.34.10",
   "scripts": {
     "build": "turbo run build",
+    "check:dependencies": "node .github/scripts/check-dependencies.mjs",
     "dev": "pnpm --filter ./radius run dev",
     "lint": "turbo run lint",
     "docs:dev": "cd docs && npx --yes --package=node@22.23.4 --package=mint@4.2.830 --call 'mint dev'",

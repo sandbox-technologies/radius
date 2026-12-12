@@ -35,7 +35,7 @@ Using coding agents is welcome, as long as you:
 
 ## Local Setup
 
-See [DEVELOPMENT.md](./DEVELOPMENT.md) for prerequisites (macOS, Xcode Command Line Tools, Node.js 22+, pnpm 10.24+).
+See [DEVELOPMENT.md](./DEVELOPMENT.md) for prerequisites (macOS, Xcode Command Line Tools, Node.js 22+, the pinned pnpm version).
 
 ```bash
 git clone https://github.com/sandbox-technologies/radius.git

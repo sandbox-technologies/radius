@@ -1,26 +1,31 @@
-# Dependabot configuration.
-#
-# Security updates only. Routine version-update PRs are turned off
-# (open-pull-requests-limit: 0); raise the limit to turn them on.
-#
-# Security fixes that are patch or minor bumps arrive together in one PR
-# instead of one PR per package, so they do not conflict with each other
-# on pnpm-lock.yaml. Major bumps still arrive as separate PRs.
-#
-# Dependabot reads x.y.z as major.minor.patch, so a 0.x minor bump (for
-# example sharp 0.34 -> 0.35), which can be breaking, lands in the group.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: weekly
-    open-pull-requests-limit: 0
+    open-pull-requests-limit: 0 # Security updates only.
+    # Group related alerts only. Unmatched packages get individual PRs.
+    # A group can still include transitive major changes. Check the lockfile.
     groups:
-      security-minor-and-patch:
+      tiptap:
         applies-to: security-updates
         patterns:
-          - "*"
-        update-types:
-          - minor
-          - patch
+          - "@tiptap/*"
+        update-types: [minor, patch]
+      electron-builder:
+        applies-to: security-updates
+        patterns:
+          - "electron-builder"
+          - "electron-builder-squirrel-windows"
+          - "app-builder-lib"
+          - "dmg-builder"
+          - "builder-util"
+          - "electron-publish"
+        update-types: [minor, patch]
+      react:
+        applies-to: security-updates
+        patterns:
+          - "react"
+          - "react-dom"
+        update-types: [minor, patch]

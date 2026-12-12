@@ -90,7 +90,7 @@ All shortcuts can be customized in **Settings → Shortcuts** or `config.toml`.
 
 ## Build from Source
 
-Requires **macOS** (Apple Silicon recommended), **Xcode Command Line Tools** (`xcode-select --install`), **Node.js 22+**, and **pnpm 10.24+**.
+Requires **macOS** (Apple Silicon recommended), **Xcode Command Line Tools** (`xcode-select --install`), **Node.js 22+**, and the **pnpm** version pinned in [package.json](./package.json).
 
 ```bash
 git clone https://github.com/sandbox-technologies/radius.git

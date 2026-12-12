@@ -2,6 +2,37 @@ packages:
   - "radius"
   - "packages/*"
 
+# Keep each family on one release. Tiptap extensions require exact peers.
+catalog:
+  "@tiptap/core": 3.22.5
+  "@tiptap/extension-list": 3.22.5
+  "@tiptap/extension-mention": 3.22.5
+  "@tiptap/extension-placeholder": 3.22.5
+  "@tiptap/extension-table": 3.22.5
+  "@tiptap/extensions": 3.22.5
+  "@tiptap/markdown": 3.22.5
+  "@tiptap/pm": 3.22.5
+  "@tiptap/react": 3.22.5
+  "@tiptap/starter-kit": 3.22.5
+  "@tiptap/suggestion": 3.22.5
+  dmg-builder: 26.8.1
+  electron-builder: 26.8.1
+  electron-builder-squirrel-windows: 26.8.1
+
+# Existing upstream peer constraints. Keep exceptions scoped to the exact
+# consumer and installed peer so new conflicts still fail strict resolution.
+peerDependencyRules:
+  allowedVersions:
+    "@emoji-mart/react@1.1.1>react": 19.2.5
+    "typescript-eslint@8.56.1>typescript": 6.0.3
+    "@typescript-eslint/parser@8.56.1>typescript": 6.0.3
+    "@typescript-eslint/typescript-estree@8.56.1>typescript": 6.0.3
+    "@typescript-eslint/tsconfig-utils@8.56.1>typescript": 6.0.3
+    "@typescript-eslint/project-service@8.56.1>typescript": 6.0.3
+    "@typescript-eslint/utils@8.56.1>typescript": 6.0.3
+    "@typescript-eslint/eslint-plugin@8.56.1>typescript": 6.0.3
+    "@typescript-eslint/type-utils@8.56.1>typescript": 6.0.3
+
 minimumReleaseAgeExclude:
   - '@sandbox-technologies/electron@44.2.0-sandbox.2.0.55'
 
@@ -25,6 +56,9 @@ onlyBuiltDependencies:
   - workerd
 
 overrides:
+  # @tiptap/react permits newer optional menus that require a newer core.
+  "@tiptap/react>@tiptap/extension-bubble-menu": 3.22.5
+  "@tiptap/react>@tiptap/extension-floating-menu": 3.22.5
   "@types/react": "^19"
   "@types/react-dom": "^19"
   picomatch: 4.0.4

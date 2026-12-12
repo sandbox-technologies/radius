@@ -5,7 +5,7 @@
 - **macOS** (Apple Silicon recommended)
 - **Xcode Command Line Tools** (`xcode-select --install`)
 - **Node.js** 22+
-- **pnpm** 10.24+ (`corepack enable` or `brew install pnpm`)
+- **pnpm** at the version pinned in the root `package.json` (run `corepack enable`)
 - **clang-format** (optional, for `pnpm lint:native`)
 
 ## Quickstart
@@ -33,6 +33,15 @@ pnpm dev
 | Run unit test suites | `cd radius && pnpm test` |
 | Run chat-surface Vitest suite | `cd radius && pnpm test:chat-surface` |
 | Docs dev server | `pnpm docs:dev` |
+
+## Updating dependencies
+
+Run `pnpm check:dependencies` after changing dependencies. It checks coordinated versions, runs a same-version update of `ws` in a temporary workspace, and checks peer dependencies. It may need registry access. A same-version update should leave the lockfile unchanged.
+
+- When upgrading pnpm, update the root and Radius `packageManager` fields and the ReleaseKit runtime in `radius/.release-kit/config.yml`. Regenerate the lockfile with `pnpm install --resolution-only` and review any platform metadata changes separately.
+- Update each Tiptap or Electron Builder family together in the `pnpm-workspace.yaml` catalog. Include both Tiptap menu overrides. For Electron Builder, rebase the versioned `app-builder-lib` patch as needed.
+- Dependabot groups related security alerts. If a PR updates only part of a family, complete the update before merging. Review transitive major changes even on minor or patch PRs.
+- Remove the version-specific peer exceptions when Emoji Mart supports the installed React version or typescript-eslint supports the installed TypeScript version.
 
 ## Native macOS Addons (`radius/native/`)
 

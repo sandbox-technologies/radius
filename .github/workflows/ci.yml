@@ -34,8 +34,6 @@ jobs:
 
       - name: Setup pnpm
         uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
-        with:
-          version: 10.24.0
 
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -108,8 +106,6 @@ jobs:
 
       - name: Setup pnpm
         uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
-        with:
-          version: 10.24.0
 
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -119,6 +115,9 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Check dependency versions, peers and lockfile stability
+        run: pnpm check:dependencies
 
       - name: ESLint
         working-directory: radius
@@ -148,8 +147,6 @@ jobs:
 
       - name: Setup pnpm
         uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
-        with:
-          version: 10.24.0
 
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -170,7 +167,8 @@ jobs:
         run: npm install --no-save --no-package-lock --prefix "$RUNNER_TEMP/turnstile-select" @withturnstile/select
       - name: Chat surface unit tests
         working-directory: radius
-        run: $RUNNER_TEMP/turnstile-select/node_modules/.bin/tu-select-js vitest --config test/chat-surface/vitest.config.mjs
+        run: |
+          "$RUNNER_TEMP/turnstile-select/node_modules/.bin/tu-select-js" vitest --config test/chat-surface/vitest.config.mjs
 
   radius-tests-linux:
     name: Radius Tests (Linux ${{ matrix.shard }}/4)
@@ -195,8 +193,6 @@ jobs:
 
       - name: Setup pnpm
         uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
-        with:
-          version: 10.24.0
 
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
