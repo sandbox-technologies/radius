@@ -3,10 +3,12 @@ import test from 'node:test'
 
 import {
   CONFIG,
+  claimStatusTarget,
   decideAssign,
   decideStale,
   decideUnassign,
   parseCommand,
+  releaseStatusTarget,
   resolveClaimRace,
   warningMessage,
 } from './issue-claims.mjs'
@@ -140,4 +142,33 @@ test('resolveClaimRace ranks by current assignment, not an older released claim'
 test('resolveClaimRace yields when the other claimant has no visible event yet', () => {
   const base = { assignees: ['alice', 'bob'], assignedEvents: [assigned(0, BOT, 'alice')], activeClaimCount: 1, isMaintainer: false }
   assert.equal(resolveClaimRace({ ...base, commenter: 'alice' }).keep, false)
+})
+
+const STATUSES = [
+  { id: 'backlog', name: 'Backlog', category: 'backlog' },
+  { id: 'todo', name: 'Todo', category: 'planned' },
+  { id: 'progress', name: 'In progress', category: 'started' },
+  { id: 'review', name: 'In review', category: 'started' },
+  { id: 'done', name: 'Done', category: 'completed' },
+]
+
+test('claimStatusTarget moves not-yet-started issues to In progress', () => {
+  assert.equal(claimStatusTarget('planned', STATUSES)?.id, 'progress')
+  assert.equal(claimStatusTarget('backlog', STATUSES)?.id, 'progress')
+  assert.equal(claimStatusTarget(null, STATUSES)?.id, 'progress')
+  // Picks "In progress" by name even if another started status comes first.
+  assert.equal(claimStatusTarget('planned', [STATUSES[3], ...STATUSES])?.id, 'progress')
+})
+
+test('claimStatusTarget leaves issues that are already further along', () => {
+  assert.equal(claimStatusTarget('started', STATUSES), null)
+  assert.equal(claimStatusTarget('completed', STATUSES), null)
+  assert.equal(claimStatusTarget('planned', STATUSES.filter((s) => s.category !== 'started')), null)
+})
+
+test('releaseStatusTarget resets In progress to Todo only when nobody is left', () => {
+  assert.equal(releaseStatusTarget('progress', 0, STATUSES)?.id, 'todo')
+  assert.equal(releaseStatusTarget('progress', 1, STATUSES), null)
+  assert.equal(releaseStatusTarget('review', 0, STATUSES), null)
+  assert.equal(releaseStatusTarget('todo', 0, STATUSES), null)
 })

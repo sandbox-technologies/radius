@@ -184,6 +184,34 @@ export function resolveClaimRace({ commenter, assignees, assignedEvents, activeC
   return { keep: true }
 }
 
+/**
+ * Issue status (GitHub's native planning status) to set when a claim lands. Only issues that
+ * haven't started yet move; one already "In review" or further along is left where it is.
+ *
+ * @param {string|null|undefined} currentCategory category key of the issue's status (REST `status.category`)
+ * @param {{id: string, name: string, category: string}[]} statuses the repo's planning statuses, in order
+ */
+export function claimStatusTarget(currentCategory, statuses) {
+  if (currentCategory && !['backlog', 'planned'].includes(currentCategory)) return null
+  return inProgressStatus(statuses)
+}
+
+/**
+ * Status to set when the last assignee is released: back to the first planned status ("Todo"),
+ * but only if the claim's own "In progress" is still showing.
+ */
+export function releaseStatusTarget(currentStatusId, remainingAssignees, statuses) {
+  if (remainingAssignees > 0) return null
+  const inProgress = inProgressStatus(statuses)
+  if (!inProgress || currentStatusId !== inProgress.id) return null
+  return statuses.find((s) => s.category === 'planned') ?? null
+}
+
+function inProgressStatus(statuses) {
+  const started = statuses.filter((s) => s.category === 'started')
+  return started.find((s) => s.name.toLowerCase() === 'in progress') ?? started[0] ?? null
+}
+
 export function warningMessage(assignee, config = CONFIG) {
   return `${WARNING_MARKER(assignee)}
 @${assignee} it's been ${config.staleAfterDays} days since you claimed this issue and there's no linked pull request yet. Are you still working on it? Reply here (or open a PR with \`Fixes #ISSUE\` in the description) to keep the claim; otherwise it will be released in ${config.graceAfterWarningDays} days so someone else can pick it up.`
@@ -231,7 +259,54 @@ function client() {
     return out
   }
 
-  return { repo, request, paginate }
+  async function graphql(query, variables) {
+    const { data } = await request('POST', '/graphql', { query, variables })
+    if (!data || data.errors?.length) throw new Error(`GraphQL: ${JSON.stringify(data?.errors ?? data)}`)
+    return data.data
+  }
+
+  return { repo, request, paginate, graphql }
+}
+
+// Status updates are best-effort: a failure is logged, never allowed to undo or block a claim.
+async function listPlanningStatuses(gh) {
+  const [owner, name] = gh.repo.split('/')
+  const data = await gh.graphql(
+    `query($owner: String!, $name: String!) {
+      repository(owner: $owner, name: $name) { planningStatuses(first: 50) { nodes { id name category { key } } } }
+    }`,
+    { owner, name },
+  )
+  return (data.repository?.planningStatuses?.nodes ?? []).map((s) => ({ id: s.id, name: s.name, category: s.category.key }))
+}
+
+async function readIssueStatusId(gh, issueNodeId) {
+  const data = await gh.graphql(`query($id: ID!) { node(id: $id) { ... on Issue { status { id } } } }`, { id: issueNodeId })
+  return data.node?.status?.id ?? null
+}
+
+async function setIssueStatus(gh, number, issueNodeId, decide) {
+  try {
+    const target = await decide(await listPlanningStatuses(gh))
+    if (!target) return
+    await gh.graphql(
+      `mutation($issueId: ID!, $statusId: ID!) { setIssueStatus(input: { issueId: $issueId, statusId: $statusId }) { issue { id } } }`,
+      { issueId: issueNodeId, statusId: target.id },
+    )
+    console.log(`#${number}: status -> ${target.name}`)
+  } catch (err) {
+    console.warn(`#${number}: could not update status: ${err.message}`)
+  }
+}
+
+async function unassignAndResetStatus(gh, number, login) {
+  const { data } = await gh.request('DELETE', `/repos/${gh.repo}/issues/${number}/assignees`, { assignees: [login] })
+  const remaining = data?.assignees?.length ?? 0
+  const nodeId = data?.node_id
+  if (!nodeId) return
+  await setIssueStatus(gh, number, nodeId, async (statuses) =>
+    releaseStatusTarget(await readIssueStatusId(gh, nodeId), remaining, statuses),
+  )
 }
 
 // Author association (MEMBER, COLLABORATOR) doesn't imply write access, so always ask for the
@@ -271,7 +346,7 @@ async function runCommand() {
   if (command === 'unassign') {
     const decision = decideUnassign({ issue, commenter })
     if (decision.action === 'unassign') {
-      await gh.request('DELETE', `/repos/${gh.repo}/issues/${number}/assignees`, { assignees: [commenter] })
+      await unassignAndResetStatus(gh, number, commenter)
     }
     await comment(gh, number, decision.message)
     return
@@ -314,6 +389,7 @@ async function runCommand() {
       await comment(gh, number, race.message)
       return
     }
+    await setIssueStatus(gh, number, after.node_id, (statuses) => claimStatusTarget(after.status?.category, statuses))
   }
   await comment(gh, number, decision.message.replace('#ISSUE', `#${number}`))
 }
@@ -334,7 +410,7 @@ async function runSweep() {
       if (decision.action === 'warn') {
         await comment(gh, issue.number, warningMessage(login).replace('#ISSUE', `#${issue.number}`))
       } else if (decision.action === 'release') {
-        await gh.request('DELETE', `/repos/${gh.repo}/issues/${issue.number}/assignees`, { assignees: [login] })
+        await unassignAndResetStatus(gh, issue.number, login)
         await comment(gh, issue.number, releaseMessage(login))
       }
     }
