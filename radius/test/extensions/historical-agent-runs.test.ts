@@ -8,6 +8,7 @@ import * as layoutModule from '../../../packages/chat-ui/src/shells/chatTurnDete
 
 import {
   buildHistoricalMessageAgentRuns,
+  updateHistoricalReply,
   maskPendingHistoricalAgentRuns,
   mergeHistoricalAndLiveAgentRuns,
   prioritizeLayoutPlanTurnIndexes,
@@ -345,4 +346,22 @@ test('sizes a steering fallback from the final assistant part instead of progres
   assert.equal(pending.details?.projectionPendingCharacterCount, 'Concise final answer.'.length)
   const manifest = pending.details?.projectionPendingRenderManifest as ChatTurnRenderManifest
   assert.equal(manifest.finalAssistantBlocks[0]?.proseCharacterCount, 'Concise final answer.'.length)
+})
+
+test('a last-reply update matches a full projection, preserving earlier rows and steer markers', () => {
+  const before = message('last', 'assistant', 'Answer A')
+  const after = message('last', 'assistant', 'Answer B')
+  const prefix = [message('q1', 'user', 'Q1'), message('a1', 'assistant', 'A1'), message('q2', 'user', 'Q2'),
+    { ...message('steer', 'user', 'Wait'), metadata: { delivery: 'steer' as const } }]
+  for (const streaming of [true, false]) {
+    const runs = buildHistoricalMessageAgentRuns([...prefix, before], streaming)
+    const updated = updateHistoricalReply(runs, before, after)
+    assert.deepEqual(updated, buildHistoricalMessageAgentRuns([...prefix, after], streaming))
+    assert.equal(updated?.[0], runs[0])
+    assert.deepEqual(runs, buildHistoricalMessageAgentRuns([...prefix, before], streaming))
+    assert.equal(updateHistoricalReply(runs, before, { ...after, metadata: { turnId: 'replacement' } }), undefined)
+    assert.equal(updateHistoricalReply(runs, before, { ...after, parts: [] }), undefined)
+    const pending = maskPendingHistoricalAgentRuns(runs, new Set([1]))
+    assert.equal(updateHistoricalReply(pending, before, after), undefined)
+  }
 })

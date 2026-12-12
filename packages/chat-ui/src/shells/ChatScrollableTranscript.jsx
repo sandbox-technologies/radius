@@ -2357,7 +2357,9 @@ export function ChatScrollableTranscript({ userMessageEntries, agentRunEntries, 
         }
         return height;
     }, [hiddenTurnGroupCount, topLevel, measurements.history]);
-    const { history: groupedRuns, live } = useTranscriptRuns(agentRunEntries, isStreaming ? topLevel.at(-1)?.turnIndex : undefined);
+    // A settled reply can still change during restoration and final delivery.
+    // Keep it separate under the same single-root rules as a streaming reply.
+    const { history: groupedRuns, live } = useTranscriptRuns(agentRunEntries, topLevel.at(-1)?.turnIndex);
     const liveTurnId = live?.turnId;
     const liveTurnIndex = live?.turnIndex;
     const placeholderTurnIndex = isAwaitingAgentEvent || isCompacting || isStreaming

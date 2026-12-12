@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
 import type { ChatMessage } from '@inspector/contracts'
 import type { AgentRunEntry } from '@inspector/chat-core'
+import { createChatBootstrapSnapshot } from '../../src/renderer/internal-pages/chat/bootstrap-snapshot'
 import { useChatHistory, type ChatHistory } from '../../src/renderer/internal-pages/chat/use-chat-history'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -109,5 +110,65 @@ it('skips settled message work on deltas and reconciles projections, retries and
     expect(recovered.surfaceAgentRuns[1].items[0]).toMatchObject({ text: 'Saved', isFinal: true })
   } finally {
     await act(async () => root.unmount())
+  }
+})
+
+it('reuses settled rows on a final reply patch and invalidates them on viewport changes', async () => {
+  const inbox = createChatBootstrapSnapshot()
+  let receive!: (message: unknown) => void
+  inbox.connect({
+    onMessage(_channel, callback) { receive = callback; return () => {} },
+    postMessage() {},
+  }, 'chat', null)
+  const route = { chatId: 'chat', exists: true }
+  const reply = (text: string) => ({ id: 'last', role: 'assistant', parts: [{ type: 'text', text }] })
+  const messages = [
+    { id: 'one', role: 'user', parts: [{ type: 'text', text: 'First' }] },
+    { id: 'answer', role: 'assistant', parts: [{ type: 'text', text: 'Prior answer' }] },
+    { id: 'two', role: 'user', parts: [{ type: 'text', text: 'Second' }] },
+    reply('Original'),
+  ]
+  receive({ route, session: { messages, messageRevision: 'a', messageCount: 4 } })
+  const saved = { ...turns }
+  turns.isStreaming = false
+  turns.agentRuns = []
+  turns.viewportProjectionUnavailableTurnIndexes = [0, 1]
+  const root = createRoot(document.createElement('div'))
+  let result: ChatHistory
+  function Probe() {
+    const snapshot = inbox.read('chat')!
+    result = useChatHistory({
+      bridge: {
+        snapshot, confirmedMessages: snapshot.session!.messages, resolvedChatId: 'chat',
+        firstChatSubmit: { finishStarting: vi.fn() }, chatCommandResultWaiter: { reconcile: vi.fn() },
+        setPendingUserMessages: vi.fn(), pendingUserMessages: [], isInternalChatPageVisible: true,
+        pageContextBootstrap: {},
+      },
+      composerState: { firstMessageSourceTopRef: { current: null }, setRecoveryRetryError: vi.fn() },
+    } as unknown as Parameters<typeof useChatHistory>[0])
+    return null
+  }
+  async function render() {
+    await act(async () => root.render(<Probe />))
+    return result.visibleTranscriptAgentRuns
+  }
+  try {
+    const original = await render()
+    receive({ route, session: { messageRevision: 'b', messageCount: 4,
+      messagePatch: { baseRevision: 'a', start: 3, messages: [reply('Final')] } } })
+    const edited = await render()
+    expect(edited[0]).toBe(original[0])
+    expect(edited[1].items[0]).toMatchObject({ text: 'Final', isFinal: true })
+    expect(original[1].items[0]).toMatchObject({ text: 'Original' })
+    turns.viewportProjectionUnavailableTurnIndexes = [1]
+    const pending = await render()
+    expect(pending[0].items[0].kind).toBe('system')
+    expect(pending[1].items[0]).toMatchObject({ text: 'Final' })
+    receive({ route, session: { messageRevision: 'c', messageCount: 4,
+      messagePatch: { baseRevision: 'b', start: 3, messages: [reply('')] } } })
+    expect(await render()).toHaveLength(1)
+  } finally {
+    await act(async () => root.unmount())
+    Object.assign(turns, saved)
   }
 })

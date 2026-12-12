@@ -125,7 +125,7 @@ export function fixture(enableSnapshots = false, starting = false) {
         injected.push([scope, session, input])
         messages.push(webMessageBuilder.createUserMessage(input))
         for (const listener of sessionListeners) listener({ messages })
-      }, getMessages: () => messages,
+      }, getSession: () => ({ state: { messages } }), getMessages: () => messages,
       // sendChatSnapshot consults the live session for streaming state (32de949d17).
       isStreaming: () => streaming,
       subscribe: (_scope: string, _session: string, listener: (state: { messages: ChatMessage[] }) => void) => {

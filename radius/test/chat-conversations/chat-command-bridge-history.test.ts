@@ -37,7 +37,7 @@ test('bootstrap retries share history, completed ready replays reuse it, and rel
   const context = { identity: { scopeId: 'scope', sessionId: 'chat', persistenceRootPath: '/test' } }
   const selected = { conversation: { id: 'chat', label: 'test' } }
   const sandbox = {
-    completedConversationLookups: new Set(),
+    completedConversationLookups: new Set(), unsubscribeHydratedActiveTurn: null,
     deliveredSnapshot: { supportsMessageReferences: true, messageRevision: 'previous' },
     pendingHistoryLoads: new Map(), loadedHistorySessions: new Set(), initializingHistorySessions: new Set(['key']),
     historyBindingGeneration: 0, boundSessionKey: 'key', disposed: false,

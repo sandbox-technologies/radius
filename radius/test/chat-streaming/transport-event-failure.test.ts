@@ -23,7 +23,7 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
-async function fixture(options: { failReduce?: boolean; failCancel?: boolean; failEnd?: boolean; duringContinue?: 'complete' | 'fail' } = {}) {
+async function fixture(options: { assigned?: number; failReduce?: boolean; failCancel?: boolean; failEnd?: boolean; duringContinue?: 'complete' | 'fail' } = {}) {
   let onEvents!: (payload: { events: Event[] }) => void
   let onEnd!: (end: End) => void
   let resumeTick!: () => void
@@ -73,7 +73,7 @@ async function fixture(options: { failReduce?: boolean; failCancel?: boolean; fa
     exports, require: () => imports, Error, Date, Math, Promise, Set, Map,
     performance, TextEncoder, Response, ReadableStream,
     window: { browserShell: {
-      chatTurnStart: async () => ({ ok: true, turnId: 'turn', requestId: 'request', events: [] }),
+      chatTurnStart: async () => ({ ok: true, turnId: 'turn', requestId: 'request', activeTurnIndex: options.assigned, events: [] }),
       chatTurnContinue: async () => {
         if (options.duringContinue === 'complete') onEnd({ ok: true })
         if (options.duringContinue === 'fail') {
@@ -91,7 +91,8 @@ async function fixture(options: { failReduce?: boolean; failCancel?: boolean; fa
     } },
   })
   const controller = new AbortController()
-  const iterable = await exports.browserShellChatTransport.sendEvents({ id: 'session', scopeId: 'scope', messages: [] }, { signal: controller.signal })
+  const user = Object.freeze({ id: 'question', role: 'user', metadata: { clientMessageId: 'client' } })
+  const iterable = await exports.browserShellChatTransport.sendEvents({ id: 'session', scopeId: 'scope', messages: [user] }, { signal: controller.signal })
   const chunks: unknown[] = []
   let settled = false
   let failure: Error | null = null
@@ -216,4 +217,13 @@ test('a failed completion listener cannot strand the transport consumer', async 
   assert.equal(f.snapshot().settled, true)
   assert.equal(f.snapshot().failure?.message, 'Reducer failed')
   assert(f.warnings.includes('chat-transport:event-processing-cleanup-failed'))
+})
+
+test('a main-assigned index updates the session through a chunk without mutating published messages', async () => {
+  const f = await fixture({ assigned: 5 })
+  f.end()
+  await f.consumed
+  assert.deepEqual(structuredClone(f.chunks[0]), {
+    type: 'update-message', message: { id: 'question', metadata: { clientMessageId: 'client', turnId: 'turn', activeTurnIndex: 5 } },
+  })
 })

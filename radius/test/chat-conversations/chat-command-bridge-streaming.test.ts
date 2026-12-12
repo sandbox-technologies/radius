@@ -49,7 +49,7 @@ function fixture() {
     getDeps: () => ({ conversationFaviconStatusById: favicon, getBrowserTabExtras: () => ({ projectPath: '/test/worktree' }),
       setConversationHoverPreviewText: noop, setConversationFaviconStatus: (id: string, status: string | null) => { favicon[id] = status } }),
     getTab: () => ({ tabId: 1 }),
-    BrowserShellStreamingSessionService: { getMessages: () => messages, isStreaming: () => session.isStreaming },
+    BrowserShellStreamingSessionService: { getSession: () => ({ state: session }), isStreaming: () => session.isStreaming },
     browserShellRadiusTurnStore: { getSnapshot: () => turn },
     pendingHistoryLoads: new Set(), initializingHistorySessions: new Set(), sessionKeyForContext: () => 'worktree:chat',
     lastFaviconStatusByConversationId: new Map(),
@@ -208,4 +208,25 @@ test('the page reconstructs appends, edits, truncations and a gap in the patch s
   assert.notEqual(snapshots.at(-1), missed)
   assert.deepEqual(snapshots.at(-1)!.session!.messages, messages)
   deliver()
+})
+
+test('tracked publications skip history, replay gaps and reject cross-session prefixes', () => {
+  const { ready, session, messages, push, context } = fixture()
+  const publish = (revision: number, previous: number, start: number) => {
+    Object.assign(session, { messageChange: { revision, previous, start } })
+  }
+  messages.push({ id: 'a', role: 'assistant', parts: [{ type: 'text', text: 'first' }] })
+  publish(1, 0, 0)
+  ready({ type: 'ready', chatId: 'chat', capabilities: { surfaceOwnedTurnHydration: 1, messageReferences: true } })
+  const user = messages[0]
+  messages[0] = new Proxy(user, { get() { throw Error('read unchanged prefix') } })
+  assert.equal(push().messagePatch?.start, 2)
+  messages[1] = { ...messages[1], parts: [{ type: 'text', text: 'other' }] }
+  publish(2, 1, 1)
+  assert.deepEqual(push().messagePatch?.messages, [messages[1]])
+  messages[0] = user
+  publish(4, 3, 1)
+  assert.deepEqual(push().messages, messages)
+  context.identity.sessionId = 'another'
+  assert.deepEqual(push().messages, messages)
 })

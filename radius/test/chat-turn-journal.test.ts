@@ -1587,3 +1587,45 @@ test('a late append cannot be hidden by deferred viewport projection persistence
     assert.equal(journal.getStoredViewportProjection('conversation-1', 0, 14)?.projectionJson, '{"schema":"current"}')
   })
 })
+
+test('bounded history preserves chronological ties, exact indexes, and scoped plan lookup', async () => {
+  await withJournal((journal, db) => {
+    for (const [id, activeTurnIndex, createdAt] of [['d', 2, 1], ['b', 1, 3], ['a', 1, 3], ['c', 3, 2]] as const) {
+      journal.createTurn({ id, conversationId: 'one', requestId: 'request-' + id, status: 'completed', model: 'test', activeTurnIndex, createdAt })
+    }
+    const pending = { ...event(1, 'turn.started'), conversationId: 'one', turnId: 'b' }
+    journal.appendEvents([pending, pending])
+    assert.equal(journal.getTurnForRequest('other', 'request-b'), null)
+    assert.deepEqual(journal.getTurnForRequest('one', 'request-b')?.events, [pending])
+    assert.equal(journal.countConversationTurns('one'), 4)
+    assert.equal(journal.maxActiveTurnIndex('one'), 3)
+    assert.deepEqual(journal.listConversationTurns('one').map(turn => turn.id), ['d', 'c', 'a', 'b'])
+    assert.equal(db.prepare('SELECT seq FROM events WHERE turn_id = ?').get('b'), undefined)
+    const recent = journal.getConversationTurnsPage('one', { recentTurnLimit: 2 })
+    assert.deepEqual(recent.turns.map(turn => turn.id), ['a', 'b'])
+    assert.equal(recent.totalTurns, 4)
+    assert.equal(recent.hasEarlierTurns, true)
+    const exact = journal.getConversationTurnsPage('one', { turnIndex: 1, recentTurnLimit: 2 })
+    assert.deepEqual(exact.turns.map(turn => turn.id), ['a', 'b'])
+    assert.equal(exact.hasEarlierTurns, false)
+    const earlier = journal.getConversationTurnsPage('one', { beforeTurnIndex: 3, recentTurnLimit: 2 })
+    assert.equal(earlier.hasEarlierTurns, true)
+    assert.equal(earlier.totalTurns, 4)
+    assert.deepEqual(earlier.turns.map(turn => turn.id), ['a', 'b'])
+  })
+})
+
+test('a failed journal transaction leaves queued events available for retry', async () => {
+  await withJournal((journal, db) => {
+    journal.createTurn({ id: 'turn-1', conversationId: 'conversation-1', requestId: 'req', model: 'test',
+      status: 'running', activeTurnIndex: 0, createdAt: 1 })
+    journal.appendEvents([event(1, 'turn.started'), event(2, 'message.delta', { text: 'reply' })])
+    db.exec("CREATE TEMP TRIGGER fail_write BEFORE INSERT ON events WHEN NEW.seq = 2 BEGIN SELECT RAISE(ABORT, 'write failed'); END")
+    assert.throws(() => journal.flushTurn('turn-1'), /write failed/)
+    assert.throws(() => journal.flushAll(), /write failed/)
+    assert.deepEqual(journal.getEventsAfter('turn-1', 0).map(row => row.seq), [1, 2])
+    db.exec('DROP TRIGGER fail_write')
+    journal.flushAll()
+    assert.equal(db.prepare('SELECT seq FROM events').all().length, 2)
+  })
+})

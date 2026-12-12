@@ -1,7 +1,17 @@
 import type { ChatPageSnapshot } from './contracts/chat'
 
 type Field = string | number | boolean | null | undefined | symbol
+interface MessageSource {
+  revision: number
+  previous?: number
+  start: number
+  confirmed: number
+  // Only a pending steer has a projection, cached until its inputs change.
+  projection?: readonly unknown[]
+}
+
 export interface ChatSnapshotSignature {
+  source?: MessageSource
   fields: readonly Field[]
   messages: readonly Field[]
   unchangedMessageCount: number
@@ -12,7 +22,8 @@ function sameFields(left: readonly Field[], right: readonly Field[]): boolean {
 }
 
 export function sameChatSnapshot(previous: ChatSnapshotSignature | undefined, next: ChatSnapshotSignature): boolean {
-  return !!previous && sameFields(previous.fields, next.fields) && sameFields(previous.messages, next.messages)
+  return !!previous && previous.source?.projection === next.source?.projection
+    && sameFields(previous.fields, next.fields) && sameFields(previous.messages, next.messages)
 }
 
 const OBJECT = Symbol('object')
@@ -23,7 +34,24 @@ const LAYOUT = Symbol('layout')
 // Compare the wire values as we walk them. Allocate a new vector only at
 // the first difference. The session can edit text or attachments in place,
 // so retaining the original objects would also mutate our comparison base.
-function messageSignature(payload: ChatPageSnapshot, previous: readonly Field[] = []) {
+function messageSignature(payload: ChatPageSnapshot, prior?: ChatSnapshotSignature, source?: MessageSource) {
+  const binding = [
+    payload.route.chatId, payload.conversation?.scopeId, payload.context?.identity?.scopeId,
+    payload.context?.identity?.sessionId, payload.presentation?.surfaceId,
+  ]
+  // Only the session writer can vouch for an unchanged prefix. Revisions
+  // never cross the wire. A missed publication or rebind forces a full replay.
+  if (source) {
+    const before = prior?.source
+    const bound = before && binding.every((value, i) => prior.messages[i] === value)
+    if (bound && before.revision === source.revision && before.projection === source.projection) {
+      return { source, messages: prior.messages, unchangedMessageCount: payload.session?.messages?.length ?? 0 }
+    }
+    const start = bound && before.revision === source.revision ? source.confirmed
+      : bound && before.revision === source.previous ? source.start : 0
+    return { source, messages: [...binding, source.revision], unchangedMessageCount: start }
+  }
+  const previous = prior && !prior.source ? prior.messages : []
   let unchangedMessageCount = 0
   let changed: Field[] | undefined
   let index = 0
@@ -57,11 +85,7 @@ function messageSignature(payload: ChatPageSnapshot, previous: readonly Field[] 
       append(END)
     }
   }
-  append(payload.route.chatId)
-  append(payload.conversation?.scopeId)
-  append(payload.context?.identity?.scopeId)
-  append(payload.context?.identity?.sessionId)
-  append(payload.presentation?.surfaceId)
+  for (const value of binding) append(value)
   // Read the fixed message and text-part fields directly. Only extensible
   // metadata and data parts need the structured walk.
   for (const message of payload.session?.messages ?? []) {
@@ -99,7 +123,7 @@ function appendParts(fields: Field[], parts: readonly unknown[] | undefined): vo
   }
 }
 
-export function computeChatSnapshotSignature(payload: ChatPageSnapshot, previous?: ChatSnapshotSignature): ChatSnapshotSignature {
+export function computeChatSnapshotSignature(payload: ChatPageSnapshot, previous?: ChatSnapshotSignature, source?: MessageSource): ChatSnapshotSignature {
   const s = payload.session
   const g = payload.surface?.git
   const seed = payload.composer?.pendingSeed
@@ -140,5 +164,5 @@ export function computeChatSnapshotSignature(payload: ChatPageSnapshot, previous
     fields.push(run.runId, run.key, run.turnIndex)
     appendParts(fields, run.items)
   }
-  return { fields, ...messageSignature(payload, previous?.messages) }
+  return { fields, ...messageSignature(payload, previous, source) }
 }

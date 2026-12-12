@@ -1,6 +1,7 @@
 import { useAsyncQuestionFlow } from '@renderer/features/chat/components/use-async-question-flow'
 import React from 'react'
 import { useTranscriptRuns } from '@inspector/chat-ui/hooks'
+import { messagePrefix } from './bootstrap-snapshot'
 import { positionFirstMessageEntrance } from './first-message-entrance'
 import type { ChatPageCommand } from '@shared/internal-pages/contracts/chat'
 import { shouldPersistChatRuntimeDefault } from '@shared/internal-pages/chat-runtime-default-routing'
@@ -22,6 +23,7 @@ import {
   maskPendingHistoricalAgentRuns,
   mergeHistoricalAndLiveAgentRuns,
   recoverHistoricalAssistantText,
+  updateHistoricalReply,
 } from './historical-agent-runs'
 import { createClientMessageId } from './chat-send-payload'
 import type { ChatPageBridge } from './use-chat-page-bridge'
@@ -95,41 +97,52 @@ export function useChatHistory({ bridge, composerState }: {
       || snapshot?.session?.errorMessage) firstChatSubmit.finishStarting()
   }, [firstChatSubmit, surfaceTurns.isStreaming, surfaceTurns.end,
     snapshot?.session?.lastTurnEnd, snapshot?.session?.errorMessage])
-  const historicalMessageAgentRuns = React.useMemo(
-    () => buildHistoricalMessageAgentRuns(confirmedMessages, isStreaming),
-    [confirmedMessages, isStreaming],
-  )
+  const { viewportProjectionUnavailableTurnIndexes, viewportRenderManifestsByTurnIndex,
+    viewportLayoutPlansByTurnIndex } = surfaceTurns
+  const rootIndexes = useRootTurnIndexes(liveAgentRuns)
+  const prefix = messagePrefix(confirmedMessages)
+  const projection = React.useMemo(() => ({
+    prefix, isStreaming, rootIndexes, viewportProjectionUnavailableTurnIndexes,
+    viewportRenderManifestsByTurnIndex, viewportLayoutPlansByTurnIndex,
+  }), [prefix, isStreaming, rootIndexes, viewportProjectionUnavailableTurnIndexes,
+    viewportRenderManifestsByTurnIndex, viewportLayoutPlansByTurnIndex])
+  const previous = React.useRef<{
+    projection: typeof projection
+    last: (typeof confirmedMessages)[number] | undefined
+    runs: ReturnType<typeof buildHistoricalMessageAgentRuns>
+  } | null>(null)
+  const masked = React.useMemo(() => {
+    if (previous.current?.projection === projection) {
+      const updated = updateHistoricalReply(previous.current.runs, previous.current.last, confirmedMessages.at(-1))
+      if (updated) return updated
+    }
+    const runs = buildHistoricalMessageAgentRuns(confirmedMessages, projection.isStreaming)
+    // Keep offscreen placeholders stable as the virtual range moves.
+    const pending = new Set(runs.map(run => run.turnIndex))
+    for (const index of projection.rootIndexes) pending.delete(index)
+    for (const index of projection.viewportProjectionUnavailableTurnIndexes) pending.delete(index)
+    return maskPendingHistoricalAgentRuns(
+      runs, pending, projection.viewportRenderManifestsByTurnIndex, confirmedMessages, projection.viewportLayoutPlansByTurnIndex,
+    )
+  }, [confirmedMessages, projection])
+  React.useLayoutEffect(() => {
+    previous.current = { projection, last: confirmedMessages.at(-1), runs: masked }
+  }, [confirmedMessages, masked, projection])
   const activeTurnIndex = snapshot?.session?.activeTurnIndex
   const activeTurnId = snapshot?.session?.activeTurnId
   // Only detach the last root when it belongs at the end of the merged
   // transcript. A retry can leave later durable turns until pruning finishes.
   const streamingIndex = React.useMemo(() => (
     isStreaming && activeTurnIndex != null
-      && !historicalMessageAgentRuns.some(run => run.turnIndex > activeTurnIndex)
+      && !masked.some(run => run.turnIndex > activeTurnIndex)
       ? activeTurnIndex : undefined
-  ), [activeTurnIndex, historicalMessageAgentRuns, isStreaming])
+  ), [activeTurnIndex, masked, isStreaming])
   const { history, live } = useTranscriptRuns(
     liveAgentRuns,
     activeTurnId && liveAgentRuns.at(-1)?.turnId === activeTurnId ? streamingIndex : undefined,
   )
   const liveIndex = live?.turnIndex
   const liveId = live?.turnId
-  const { viewportProjectionUnavailableTurnIndexes, viewportRenderManifestsByTurnIndex,
-    viewportLayoutPlansByTurnIndex } = surfaceTurns
-  const rootIndexes = useRootTurnIndexes(liveAgentRuns)
-  const masked = React.useMemo(() => {
-    // Mask every historical-only row until hydrated, even offscreen. Masking
-    // just the viewport makes heights oscillate as the virtual range moves.
-    const pending = new Set(historicalMessageAgentRuns.map(run => run.turnIndex))
-    for (const index of rootIndexes) pending.delete(index)
-    for (const index of viewportProjectionUnavailableTurnIndexes) pending.delete(index)
-    return maskPendingHistoricalAgentRuns(
-      historicalMessageAgentRuns, pending, viewportRenderManifestsByTurnIndex,
-      confirmedMessages, viewportLayoutPlansByTurnIndex,
-    )
-  }, [confirmedMessages, historicalMessageAgentRuns, rootIndexes, viewportProjectionUnavailableTurnIndexes,
-    viewportRenderManifestsByTurnIndex, viewportLayoutPlansByTurnIndex])
-
   // Exclude the detached root along with the hydrated roots, and hide
   // superseded runs before the surface reducer's prune effect.
   const priorRuns = React.useMemo(() => filterReplacedAgentRuns(

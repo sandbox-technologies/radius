@@ -47,8 +47,8 @@ class StreamingSessionServiceImpl {
     telemetry;
     titleGenerator;
     syncBus;
-    // Batching state
-    pendingUpdates = new Map();
+    // Unique across sessions, including a cleared and re-created session.
+    nextMessageRevision = 1;
     constructor(options) {
         this.transport = options.transport;
         this.hostCapabilities = options.hostCapabilities;
@@ -169,6 +169,7 @@ class StreamingSessionServiceImpl {
             const newState = { ...session.state };
             if (payload.messages !== undefined) {
                 newState.messages = payload.messages;
+                newState.messageChange = { revision: this.nextMessageRevision++, start: 0 };
                 stateChanged = true;
             }
             if (payload.isStreaming !== undefined) {
@@ -230,9 +231,17 @@ class StreamingSessionServiceImpl {
             ttftMetrics: update.ttftMetrics,
         });
     }
-    updateState(session, update) {
+    updateState(session, update, start = 0) {
+        if (update.messages) {
+            update.messageChange = {
+                revision: this.nextMessageRevision++,
+                previous: session.state.messageChange?.revision,
+                start,
+            };
+        }
         session.state = { ...session.state, ...update };
-        this.telemetry.onTtftUpdate?.(session.state.ttftMetrics);
+        if (update.ttftMetrics !== undefined)
+            this.telemetry.onTtftUpdate?.(session.state.ttftMetrics);
         this.notifyListeners(session);
         this.broadcastState(session, update);
     }
@@ -243,65 +252,6 @@ class StreamingSessionServiceImpl {
      */
     playCompletionSoundIfEnabled() {
         this.telemetry.playCompletionSound?.();
-    }
-    /**
-     * Batched update for high-frequency streaming updates (messages only)
-     * Collects updates and flushes them at ~60fps to reduce React re-renders
-     */
-    updateMessagesBatched(session, messages, runToken) {
-        const key = this.getKey(session.scopeId, session.id);
-        let pending = this.pendingUpdates.get(key);
-        if (!pending) {
-            pending = { messages: undefined, timer: null, batchCount: 0, runToken: undefined };
-            this.pendingUpdates.set(key, pending);
-        }
-        // Store latest messages
-        pending.messages = messages;
-        pending.runToken = runToken;
-        pending.batchCount++;
-        // Force flush if batch is too large
-        if (pending.batchCount >= MAX_BATCH_SIZE) {
-            this.flushBatchedUpdates(session, key, runToken);
-            return;
-        }
-        // Schedule flush if not already scheduled
-        if (!pending.timer) {
-            pending.timer = setTimeout(() => {
-                this.flushBatchedUpdates(session, key);
-            }, BATCH_INTERVAL_MS);
-        }
-    }
-    flushBatchedUpdates(session, key, runToken) {
-        const pending = this.pendingUpdates.get(key);
-        if (!pending || !pending.messages)
-            return;
-        const pendingRunToken = runToken ?? pending.runToken;
-        if (pendingRunToken && session.abortController !== pendingRunToken) {
-            if (pending.timer) {
-                clearTimeout(pending.timer);
-            }
-            pending.messages = undefined;
-            pending.timer = null;
-            pending.batchCount = 0;
-            pending.runToken = undefined;
-            return;
-        }
-        // Clear timer
-        if (pending.timer) {
-            clearTimeout(pending.timer);
-        }
-        // Apply the batched update, preserving any mid-turn injected user messages
-        // (the streaming rebuild works from a frozen snapshot and would otherwise
-        // drop them). No-op when nothing was injected.
-        const messages = this.withInjectedMessages(session, pending.messages);
-        session.state = { ...session.state, messages };
-        this.notifyListeners(session);
-        this.broadcastState(session, { messages });
-        // Reset batch state
-        pending.messages = undefined;
-        pending.timer = null;
-        pending.batchCount = 0;
-        pending.runToken = undefined;
     }
     /**
      * Set messages directly (for history loading)
@@ -316,30 +266,9 @@ class StreamingSessionServiceImpl {
         this.updateContextState(session, messages, { skipCompaction: true });
     }
     /**
-     * Merge mid-turn injected user messages into a message list, skipping any
-     * already present by id, appending the rest at the end. No-op when none.
-     */
-    withInjectedMessages(session, messages) {
-        const injected = session.injectedUserMessages;
-        if (!injected || injected.length === 0)
-            return messages;
-        // Dedup by id, but only consider defined ids — otherwise an undefined id in
-        // `messages` would land in the Set and cause any injected message that also
-        // lacks an id to be dropped as a false "already present". An injected message
-        // without an id is always kept.
-        const present = new Set(messages
-            .map((message) => message.id)
-            .filter((id) => id !== undefined));
-        const missing = injected.filter((message) => {
-            const id = message.id;
-            return id === undefined || !present.has(id);
-        });
-        return missing.length === 0 ? messages : [...messages, ...missing];
-    }
-    /**
      * Inject a user message into a conversation while a turn is streaming (e.g. a
      * steer). Unlike setMessages, the message is tracked so the streaming rebuild
-     * cannot clobber it (see withInjectedMessages / flushBatchedUpdates) and it
+     * cannot clobber it (see processChunkStream) and it
      * persists with the conversation on stream end. This is the durable, service-
      * owned home for a mid-turn user message — parallel to sendMessage's optimistic
      * user-message add, but for an already-running turn.
@@ -353,7 +282,7 @@ class StreamingSessionServiceImpl {
             metadata: input.metadata,
         });
         session.injectedUserMessages = [...(session.injectedUserMessages ?? []), userMessage];
-        this.updateState(session, { messages: [...session.state.messages, userMessage] });
+        this.updateState(session, { messages: [...session.state.messages, userMessage] }, session.state.messages.length);
         return userMessage;
     }
     /**
@@ -657,7 +586,7 @@ class StreamingSessionServiceImpl {
                 activeTurnIndex: Math.max(0, Math.floor(replacedTurnIndex)),
             };
         }
-        let messagesWithUser = [...baseMessages, userMessage];
+        const messagesWithUser = [...baseMessages, userMessage];
         const activeTurnIndex = this.getUserTurnIndex(messagesWithUser);
         session.providerContextState = null;
         this.updateContextState(session, messagesWithUser, { skipCompaction: true });
@@ -713,7 +642,7 @@ class StreamingSessionServiceImpl {
                 firstChunkTimestamp: null,
                 ttftMs: null,
             },
-        });
+        }, baseMessages === session.state.messages ? baseMessages.length : 0);
         // Generate title immediately when first user message is sent (don't wait for response)
         this.maybeGenerateTitleAsync(session, messagesWithUser);
         try {
@@ -882,8 +811,15 @@ class StreamingSessionServiceImpl {
         await this.processChunkStream(session, parseSSEStream(reader), initialMessages, isCurrentRun);
     }
     async processChunkStream(session, chunks, initialMessages, isCurrentRun = () => true) {
-        const runToken = session.abortController ?? undefined;
-        let currentMessages = [...initialMessages];
+        // Only this run writes the working array. Publish once per batch, so
+        // neither a superseded timer nor another turn can flush this run's edits.
+        const currentMessages = initialMessages.slice();
+        let published = initialMessages;
+        let injected;
+        let missing = [];
+        let timer;
+        let firstChanged = Infinity;
+        let batchSize = 0;
         let assistantMessage = null;
         let currentTextSegment = null;
         let messageMetadata;
@@ -897,262 +833,284 @@ class StreamingSessionServiceImpl {
             }
             return assistantMessage;
         };
-        // Helper to update messages array with current assistant message
-        // Uses batched updates during streaming for better performance
+        const flush = () => {
+            clearTimeout(timer);
+            timer = undefined;
+            if (!batchSize || !isCurrentRun())
+                return;
+            // A restore, replacement or injected message can change the base
+            // between chunks. Fall back to a complete publication in that case.
+            const start = session.state.messages === published ? firstChanged : 0;
+            const messages = currentMessages.slice();
+            for (let i = firstChanged; i < messages.length; i++) {
+                const message = messages[i];
+                if (assistantMessage && message.parts === assistantMessage.parts) {
+                    messages[i] = { ...message, parts: message.parts.slice() };
+                }
+            }
+            // Steers are appended outside the provider stream. Their identities
+            // only need reconciling when a steer or a provider message is added.
+            if (injected !== session.injectedUserMessages) {
+                injected = session.injectedUserMessages;
+                missing = injected?.filter(entry => entry.id === undefined || !currentMessages.some(m => m.id === entry.id)) ?? [];
+            }
+            for (const message of missing)
+                messages.push(message);
+            published = messages;
+            batchSize = 0;
+            firstChanged = Infinity;
+            this.updateState(session, { messages: published }, start);
+        };
+        const schedule = (index) => {
+            firstChanged = Math.min(firstChanged, index);
+            if (++batchSize >= MAX_BATCH_SIZE)
+                flush();
+            else
+                timer ??= setTimeout(flush, BATCH_INTERVAL_MS);
+        };
         const updateMessagesWithAssistant = () => {
             if (!assistantMessage)
                 return;
-            const lastIsAssistant = currentMessages[currentMessages.length - 1]?.role === 'assistant';
-            if (lastIsAssistant) {
-                currentMessages = [
-                    ...currentMessages.slice(0, -1),
-                    { ...assistantMessage },
-                ];
-            }
-            else {
-                currentMessages = [...currentMessages, { ...assistantMessage }];
-            }
-            // Use batched updates during streaming for better performance
-            if (isCurrentRun()) {
-                this.updateMessagesBatched(session, currentMessages, runToken);
-            }
+            const index = currentMessages.at(-1)?.role === 'assistant' ? currentMessages.length - 1 : currentMessages.length;
+            currentMessages[index] = { ...assistantMessage };
+            schedule(index);
         };
-        for await (const chunk of chunks) {
-            if (!isCurrentRun()) {
-                return;
-            }
-            const chunkType = chunk.type;
-            // Handle data-* types (agent events, thinking, status, etc.)
-            // e.g., 'data-normalizedAgentEvent' for pre-normalized agent events
-            if (chunkType.startsWith('data-')) {
-                const dataChunk = chunk;
-                if (chunkType === 'data-retractedTextSegments') {
-                    const ids = dataChunk.data?.ids;
-                    const currentAssistant = assistantMessage;
-                    if (Array.isArray(ids) && currentAssistant) {
-                        const removed = new Set(ids.filter((id) => typeof id === 'string'));
-                        currentAssistant.parts = currentAssistant.parts.filter((part) => part.type !== 'text' || !removed.has(part.id ?? ''));
-                        if (currentTextSegment && removed.has(currentTextSegment.id))
-                            currentTextSegment = null;
-                        updateMessagesWithAssistant();
-                    }
-                    continue;
+        try {
+            for await (const chunk of chunks) {
+                if (!isCurrentRun()) {
+                    return;
                 }
-                if (chunkType === 'data-normalizedAgentEvent' && dataChunk.data) {
-                    const event = dataChunk.data;
-                    const sessionKey = this.getKey(session.scopeId, session.id);
-                    if (typeof event.__adapter === 'string') {
-                        this.telemetry.onAdapterDetected?.({ sessionKey, adapter: event.__adapter });
-                    }
-                    if (event.type === 'context') {
-                        this.applyProviderContextEvent(session, event);
-                    }
-                    if (event.type === 'tool_call') {
-                        const subtype = event.subtype;
-                        if (subtype === 'started' || subtype === 'pending') {
-                            this.telemetry.onToolCallStarted?.({ sessionKey, callId: event.callId });
+                const chunkType = chunk.type;
+                // Handle data-* types (agent events, thinking, status, etc.)
+                // e.g., 'data-normalizedAgentEvent' for pre-normalized agent events
+                if (chunkType.startsWith('data-')) {
+                    const dataChunk = chunk;
+                    if (chunkType === 'data-retractedTextSegments') {
+                        const ids = dataChunk.data?.ids;
+                        const currentAssistant = assistantMessage;
+                        if (Array.isArray(ids) && currentAssistant) {
+                            const removed = new Set(ids.filter((id) => typeof id === 'string'));
+                            currentAssistant.parts = currentAssistant.parts.filter((part) => part.type !== 'text' || !removed.has(part.id ?? ''));
+                            if (currentTextSegment && removed.has(currentTextSegment.id))
+                                currentTextSegment = null;
+                            updateMessagesWithAssistant();
                         }
-                        else if (subtype === 'completed') {
-                            this.telemetry.onToolCallCompleted?.({
-                                sessionKey,
-                                callId: event.callId,
-                                toolName: event.toolName,
-                                args: event.args,
-                                result: event.result,
-                            });
+                        continue;
+                    }
+                    if (chunkType === 'data-normalizedAgentEvent' && dataChunk.data) {
+                        const event = dataChunk.data;
+                        const sessionKey = this.getKey(session.scopeId, session.id);
+                        if (typeof event.__adapter === 'string') {
+                            this.telemetry.onAdapterDetected?.({ sessionKey, adapter: event.__adapter });
                         }
-                    }
-                }
-                ensureAssistantMessage();
-                // Add data part to assistant message - preserve the full type
-                assistantMessage.parts.push({
-                    type: chunkType, // Keep the full 'data-*' type
-                    data: dataChunk.data,
-                });
-                updateMessagesWithAssistant();
-                continue;
-            }
-            // Handle standard chunk types
-            switch (chunkType) {
-                case 'start':
-                    messageMetadata = chunk.messageMetadata;
-                    break;
-                case 'text-start':
-                    currentTextSegment = { id: chunk.id, text: '' };
-                    break;
-                case 'text-delta': {
-                    const textDeltaChunk = chunk;
-                    if (currentTextSegment && currentTextSegment.id === textDeltaChunk.id) {
-                        currentTextSegment.text += textDeltaChunk.delta;
-                    }
-                    else {
-                        // Handle delta without explicit start
-                        currentTextSegment = { id: textDeltaChunk.id, text: textDeltaChunk.delta };
-                    }
-                    const m = session.state.ttftMetrics;
-                    if (m && m.firstChunkTimestamp === null) {
-                        const firstChunkTimestamp = typeof performance !== 'undefined' && typeof performance.now === 'function'
-                            ? performance.now()
-                            : Date.now();
-                        if (isCurrentRun()) {
-                            this.updateState(session, {
-                                ttftMetrics: {
-                                    ...m,
-                                    firstChunkTimestamp,
-                                    ttftMs: firstChunkTimestamp - m.sendTimestamp,
-                                },
-                            });
+                        if (event.type === 'context') {
+                            this.applyProviderContextEvent(session, event);
+                        }
+                        if (event.type === 'tool_call') {
+                            const subtype = event.subtype;
+                            if (subtype === 'started' || subtype === 'pending') {
+                                this.telemetry.onToolCallStarted?.({ sessionKey, callId: event.callId });
+                            }
+                            else if (subtype === 'completed') {
+                                this.telemetry.onToolCallCompleted?.({
+                                    sessionKey,
+                                    callId: event.callId,
+                                    toolName: event.toolName,
+                                    args: event.args,
+                                    result: event.result,
+                                });
+                            }
                         }
                     }
                     ensureAssistantMessage();
-                    // Update assistant message parts - include id so we can find and update this part
-                    const textPartIndex = assistantMessage.parts.findIndex(p => p.type === 'text' && p.id === textDeltaChunk.id);
-                    if (textPartIndex >= 0) {
-                        assistantMessage.parts[textPartIndex] = {
-                            type: 'text',
-                            text: currentTextSegment.text,
-                            id: textDeltaChunk.id, // Preserve id for subsequent deltas
-                        };
-                    }
-                    else {
-                        assistantMessage.parts.push({
-                            type: 'text',
-                            text: currentTextSegment.text,
-                            id: textDeltaChunk.id, // Include id so we can find this part for subsequent deltas
-                        });
-                    }
+                    // Add data part to assistant message - preserve the full type
+                    assistantMessage.parts.push({
+                        type: chunkType, // Keep the full 'data-*' type
+                        data: dataChunk.data,
+                    });
                     updateMessagesWithAssistant();
-                    break;
+                    continue;
                 }
-                case 'text-end':
-                    currentTextSegment = null;
-                    break;
-                case 'message-metadata': {
-                    const metaChunk = chunk;
-                    messageMetadata = { ...messageMetadata, ...metaChunk.messageMetadata };
-                    if (assistantMessage) {
-                        const msg = assistantMessage;
-                        msg.metadata = { ...msg.metadata, ...messageMetadata };
+                // Handle standard chunk types
+                switch (chunkType) {
+                    case 'start':
+                        messageMetadata = chunk.messageMetadata;
+                        break;
+                    case 'text-start':
+                        currentTextSegment = { id: chunk.id, text: '' };
+                        break;
+                    case 'text-delta': {
+                        const textDeltaChunk = chunk;
+                        if (currentTextSegment && currentTextSegment.id === textDeltaChunk.id) {
+                            currentTextSegment.text += textDeltaChunk.delta;
+                        }
+                        else {
+                            // Handle delta without explicit start
+                            currentTextSegment = { id: textDeltaChunk.id, text: textDeltaChunk.delta };
+                        }
+                        const m = session.state.ttftMetrics;
+                        if (m && m.firstChunkTimestamp === null) {
+                            const firstChunkTimestamp = typeof performance !== 'undefined' && typeof performance.now === 'function'
+                                ? performance.now()
+                                : Date.now();
+                            if (isCurrentRun()) {
+                                this.updateState(session, {
+                                    ttftMetrics: {
+                                        ...m,
+                                        firstChunkTimestamp,
+                                        ttftMs: firstChunkTimestamp - m.sendTimestamp,
+                                    },
+                                });
+                            }
+                        }
+                        ensureAssistantMessage();
+                        // Update assistant message parts - include id so we can find and update this part
+                        const textPartIndex = assistantMessage.parts.findIndex(p => p.type === 'text' && p.id === textDeltaChunk.id);
+                        if (textPartIndex >= 0) {
+                            assistantMessage.parts[textPartIndex] = {
+                                type: 'text',
+                                text: currentTextSegment.text,
+                                id: textDeltaChunk.id, // Preserve id for subsequent deltas
+                            };
+                        }
+                        else {
+                            assistantMessage.parts.push({
+                                type: 'text',
+                                text: currentTextSegment.text,
+                                id: textDeltaChunk.id, // Include id so we can find this part for subsequent deltas
+                            });
+                        }
                         updateMessagesWithAssistant();
+                        break;
                     }
-                    break;
-                }
-                case 'append-message': {
-                    const appendChunk = chunk;
-                    if (appendChunk.message.role === 'user') {
-                        assistantMessage = null;
+                    case 'text-end':
                         currentTextSegment = null;
+                        break;
+                    case 'message-metadata': {
+                        const metaChunk = chunk;
+                        messageMetadata = { ...messageMetadata, ...metaChunk.messageMetadata };
+                        if (assistantMessage) {
+                            const msg = assistantMessage;
+                            msg.metadata = { ...msg.metadata, ...messageMetadata };
+                            updateMessagesWithAssistant();
+                        }
+                        break;
                     }
-                    currentMessages = [...currentMessages, appendChunk.message];
-                    this.updateMessagesBatched(session, currentMessages, runToken);
-                    break;
-                }
-                case 'update-message': {
-                    const updateChunk = chunk;
-                    const msgIndex = currentMessages.findIndex(m => m.id === updateChunk.message.id);
-                    if (msgIndex >= 0) {
-                        TokenCounterService.invalidateCache(updateChunk.message.id);
-                        currentMessages = [
-                            ...currentMessages.slice(0, msgIndex),
-                            { ...currentMessages[msgIndex], ...updateChunk.message },
-                            ...currentMessages.slice(msgIndex + 1),
-                        ];
-                        this.updateMessagesBatched(session, currentMessages, runToken);
+                    case 'append-message': {
+                        const appendChunk = chunk;
+                        if (appendChunk.message.role === 'user') {
+                            assistantMessage = null;
+                            currentTextSegment = null;
+                        }
+                        currentMessages.push(appendChunk.message);
+                        injected = undefined;
+                        schedule(currentMessages.length - 1);
+                        break;
                     }
-                    break;
-                }
-                case 'finish': {
-                    // Stream completed successfully
-                    const finishMeta = chunk.messageMetadata;
-                    if (finishMeta && assistantMessage) {
-                        const msg = assistantMessage;
-                        msg.metadata = {
-                            ...msg.metadata,
-                            ...finishMeta,
-                        };
-                        updateMessagesWithAssistant();
+                    case 'update-message': {
+                        const updateChunk = chunk;
+                        const msgIndex = currentMessages.findIndex(m => m.id === updateChunk.message.id);
+                        if (msgIndex >= 0) {
+                            TokenCounterService.invalidateCache(updateChunk.message.id);
+                            currentMessages[msgIndex] = { ...currentMessages[msgIndex], ...updateChunk.message };
+                            schedule(msgIndex);
+                        }
+                        break;
                     }
-                    break;
+                    case 'finish': {
+                        // Stream completed successfully
+                        const finishMeta = chunk.messageMetadata;
+                        if (finishMeta && assistantMessage) {
+                            const msg = assistantMessage;
+                            msg.metadata = {
+                                ...msg.metadata,
+                                ...finishMeta,
+                            };
+                            updateMessagesWithAssistant();
+                        }
+                        break;
+                    }
+                    case 'error': {
+                        const errorChunk = chunk;
+                        throw new Error(errorChunk.errorText);
+                    }
+                    default:
+                    // Unknown chunk type
                 }
-                case 'error': {
-                    const errorChunk = chunk;
-                    throw new Error(errorChunk.errorText);
+            }
+            flush();
+            if (!isCurrentRun()) {
+                return;
+            }
+            // Update context state after stream completes
+            this.updateContextState(session, currentMessages);
+            // Notify telemetry: streaming completed
+            this.telemetry.onStreamingCompleted?.({
+                sessionId: session.id,
+                messageCount: currentMessages.length,
+            });
+            // TS can't track mutations through the ensureAssistantMessage() closure,
+            // so it narrows assistantMessage to `never` here. Cast to reset narrowing.
+            const completedMessage = assistantMessage;
+            const textFromTextParts = completedMessage?.parts
+                ?.filter(p => p.type === 'text')
+                ?.map(p => p.text)
+                ?.join('') ?? '';
+            const assistantEventParts = completedMessage?.parts?.filter((p) => p.type === 'data-normalizedAgentEvent' && p.data?.type === 'assistant') ?? [];
+            const finalTextBySegment = new Map();
+            const deltaTextBySegment = new Map();
+            for (const p of assistantEventParts) {
+                const data = p.data;
+                const segmentKey = data?.modelCallId ?? '_default';
+                if (!data?.text)
+                    continue;
+                if (data.isFinal) {
+                    finalTextBySegment.set(segmentKey, data.text);
                 }
-                default:
-                // Unknown chunk type
+                else {
+                    const arr = deltaTextBySegment.get(segmentKey) ?? [];
+                    arr.push(data.text);
+                    deltaTextBySegment.set(segmentKey, arr);
+                }
             }
-        }
-        // Flush any pending batched updates before completing
-        const key = this.getKey(session.scopeId, session.id);
-        this.flushBatchedUpdates(session, key, runToken);
-        if (!isCurrentRun()) {
-            return;
-        }
-        // Update context state after stream completes
-        this.updateContextState(session, currentMessages);
-        // Notify telemetry: streaming completed
-        this.telemetry.onStreamingCompleted?.({
-            sessionId: session.id,
-            messageCount: currentMessages.length,
-        });
-        // TS can't track mutations through the ensureAssistantMessage() closure,
-        // so it narrows assistantMessage to `never` here. Cast to reset narrowing.
-        const completedMessage = assistantMessage;
-        const textFromTextParts = completedMessage?.parts
-            ?.filter(p => p.type === 'text')
-            ?.map(p => p.text)
-            ?.join('') ?? '';
-        const assistantEventParts = completedMessage?.parts?.filter((p) => p.type === 'data-normalizedAgentEvent' && p.data?.type === 'assistant') ?? [];
-        const finalTextBySegment = new Map();
-        const deltaTextBySegment = new Map();
-        for (const p of assistantEventParts) {
-            const data = p.data;
-            const segmentKey = data?.modelCallId ?? '_default';
-            if (!data?.text)
-                continue;
-            if (data.isFinal) {
-                finalTextBySegment.set(segmentKey, data.text);
+            const allSegmentKeys = new Set([...finalTextBySegment.keys(), ...deltaTextBySegment.keys()]);
+            const textFromAgentEvents = [...allSegmentKeys]
+                .map(key => finalTextBySegment.get(key) ?? (deltaTextBySegment.get(key) ?? []).join(''))
+                .join('');
+            const responseText = textFromTextParts || textFromAgentEvents;
+            const sessionKey = this.getKey(session.scopeId, session.id);
+            // Engine reads a structural subset of metadata for telemetry. Hosts that
+            // include these fields get richer reporting; others see undefined.
+            const meta = messageMetadata;
+            if (meta?.tokenUsage) {
+                this.telemetry.onTokenUsage?.({
+                    sessionKey,
+                    inputTokens: meta.tokenUsage.inputTokens,
+                    outputTokens: meta.tokenUsage.outputTokens,
+                    cachedTokens: meta.tokenUsage.cachedTokens,
+                });
             }
-            else {
-                const arr = deltaTextBySegment.get(segmentKey) ?? [];
-                arr.push(data.text);
-                deltaTextBySegment.set(segmentKey, arr);
-            }
-        }
-        const allSegmentKeys = new Set([...finalTextBySegment.keys(), ...deltaTextBySegment.keys()]);
-        const textFromAgentEvents = [...allSegmentKeys]
-            .map(key => finalTextBySegment.get(key) ?? (deltaTextBySegment.get(key) ?? []).join(''))
-            .join('');
-        const responseText = textFromTextParts || textFromAgentEvents;
-        const sessionKey = this.getKey(session.scopeId, session.id);
-        // Engine reads a structural subset of metadata for telemetry. Hosts that
-        // include these fields get richer reporting; others see undefined.
-        const meta = messageMetadata;
-        if (meta?.tokenUsage) {
-            this.telemetry.onTokenUsage?.({
+            void this.telemetry.endRun?.({
                 sessionKey,
-                inputTokens: meta.tokenUsage.inputTokens,
-                outputTokens: meta.tokenUsage.outputTokens,
-                cachedTokens: meta.tokenUsage.cachedTokens,
+                response: responseText,
+                model: meta?.model,
+                provider: meta?.provider,
+            });
+            // Play notification sound if enabled
+            this.playCompletionSoundIfEnabled();
+            // Generate title for the chat if this is the first message exchange
+            // Only trigger when we have exactly 2 messages (user + assistant)
+            this.maybeGenerateTitleAsync(session, currentMessages);
+            // Stream completed
+            this.updateState(session, {
+                isStreaming: false,
+                status: 'ready',
+                lifecycle: createIdleLifecycle(),
             });
         }
-        void this.telemetry.endRun?.({
-            sessionKey,
-            response: responseText,
-            model: meta?.model,
-            provider: meta?.provider,
-        });
-        // Play notification sound if enabled
-        this.playCompletionSoundIfEnabled();
-        // Generate title for the chat if this is the first message exchange
-        // Only trigger when we have exactly 2 messages (user + assistant)
-        this.maybeGenerateTitleAsync(session, currentMessages);
-        // Stream completed
-        this.updateState(session, {
-            isStreaming: false,
-            status: 'ready',
-            lifecycle: createIdleLifecycle(),
-        });
+        finally {
+            clearTimeout(timer);
+        }
     }
     /**
      * Stop streaming for a session
@@ -1256,15 +1214,9 @@ class StreamingSessionServiceImpl {
         for (const session of this.sessions.values()) {
             if (session.abortController) {
                 session.abortController.abort();
+                session.abortController = null;
             }
         }
-        // Clear pending batch timers
-        for (const pending of this.pendingUpdates.values()) {
-            if (pending.timer) {
-                clearTimeout(pending.timer);
-            }
-        }
-        this.pendingUpdates.clear();
         // Cleanup sync subscriptions
         for (const unsubscribe of this.syncUnsubscribers.values()) {
             unsubscribe();

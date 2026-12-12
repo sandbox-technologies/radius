@@ -838,6 +838,8 @@ export function installChatCommandBridge(
     supportsMessageReferences?: boolean
   } = {}
   const resetDocumentReadyState = () => {
+    unsubscribeHydratedActiveTurn?.()
+    unsubscribeHydratedActiveTurn = null
     deliveredSnapshot.signature = undefined
     deliveredSnapshot.messageRevision = undefined
     deliveredSnapshot.supportsMessageReferences = false
@@ -925,16 +927,17 @@ export function installChatCommandBridge(
     selected?: SelectedConversation,
     context?: MaybeChatContext,
     seed?: ChatPageSeedSnapshot,
-    sessionState?: Pick<StreamingSessionState<ChatMessage>, 'messages' | 'isStreaming' | 'error' | 'lifecycle'>,
+    sessionState?: Pick<StreamingSessionState<ChatMessage>, 'messages' | 'messageChange' | 'isStreaming' | 'error' | 'lifecycle'>,
   ) => {
     const { conversationFaviconStatusById, getBrowserTabExtras, setConversationHoverPreviewText } = getDeps()
     const activeTab = getTab()
     const storedFaviconStatus = chatId ? conversationFaviconStatusById[chatId] ?? null : null
-    const confirmedMessages = sessionState?.messages ?? (context
-      ? BrowserShellStreamingSessionService.getMessages(context.identity.scopeId, context.identity.sessionId)
-      : [])
+    const state = sessionState ?? (context
+      ? BrowserShellStreamingSessionService.getSession(context.identity.scopeId, context.identity.sessionId)?.state
+      : undefined)
+    const confirmedMessages = state?.messages ?? []
     const messages = context
-      ? browserShellPendingSteersStore.project(context.identity.scopeId, context.identity.sessionId, confirmedMessages)
+      ? browserShellPendingSteersStore.project(context.identity.scopeId, context.identity.sessionId, confirmedMessages, state?.messageChange)
       : confirmedMessages
     if (context && messages.length === 0 && (
       pendingHistoryLoads.has(sessionKeyForContext(context)) || initializingHistorySessions.has(sessionKeyForContext(context))
@@ -973,8 +976,10 @@ export function installChatCommandBridge(
     }
     const pendingActiveTurnIndex = resolvePendingReplacementIndex(sessionState?.lifecycle)
     const surfaceBinding = getSurfaceBinding()
-    const rawAgentRuns = radiusTurnSnapshot?.agentRuns ?? []
     const includeLegacyAgentRuns = turnHydrationMode === 'legacy'
+    const rawAgentRuns = includeLegacyAgentRuns && context
+      ? browserShellRadiusTurnStore.getLegacyAgentRuns(context.identity.scopeId, context.identity.sessionId)
+      : []
     const snapshotTabId = selected?.browserTabId ?? activeTab?.tabId
     // A draft seeded from a remembered pick reports it, so its page never
     // falls back to a shared default that a later pick elsewhere could move.
@@ -1060,7 +1065,12 @@ export function installChatCommandBridge(
           session: { ...baseSession, agentRuns: rawAgentRuns },
         }
       : basePayload
-    const snapshotSignature = computeChatSnapshotSignature(signaturePayload, deliveredSnapshot.signature)
+    const snapshotSignature = computeChatSnapshotSignature(signaturePayload, deliveredSnapshot.signature,
+      state?.messageChange && {
+        ...state.messageChange,
+        confirmed: confirmedMessages.length,
+        projection: messages === confirmedMessages ? undefined : messages,
+      })
     const sameMessages = deliveredSnapshot.signature?.messages === snapshotSignature.messages
     if (chatId && sameMessages && sameChatSnapshot(deliveredSnapshot.signature, snapshotSignature)) {
       debugProjectGitBranchSync('chat-host:snapshot-skipped-unchanged', {
@@ -1097,7 +1107,7 @@ export function installChatCommandBridge(
       exists,
       isStreaming,
       messageCount: messages.length,
-      agentRunCount: radiusTurnSnapshot?.agentRuns.length ?? 0,
+      agentRunCount: rawAgentRuns.length,
       hasError: Boolean(baseSession.errorMessage),
       hasSeed: Boolean(seed?.prompt),
       projectPath: project.projectPath,
@@ -1283,16 +1293,20 @@ export function installChatCommandBridge(
     if (existingTurnSnapshot.activeTurnHydrated && existingTurnSnapshot.isStreaming) {
       bindHydratedActiveTurn(context)
     }
-    if (existingTurnSnapshot.isStreaming || existingTurnSnapshot.state.events.length > 0) return
+    if (existingTurnSnapshot.isStreaming || browserShellRadiusTurnStore.hasHistory(context.identity.scopeId, context.identity.sessionId)) return
 
     try {
+      const generation = historyBindingGeneration
+      const current = () => !disposed && turnHydrationMode === 'legacy' && generation === historyBindingGeneration
+        && boundSessionKey === sessionKeyForContext(context)
       const hydrated = await hydrateBrowserShellChatTurnJournal({
+        shouldHydrate: current,
         conversationId: selected.conversation.id,
         projectPath: context.identity.projectPath ?? context.identity.cwdPath ?? null,
         scopeId: context.identity.scopeId,
         sessionId: context.identity.sessionId,
       })
-      if (!hydrated) return
+      if (!hydrated || !current()) return
       bindHydratedActiveTurn(context)
       const latestSession = latestSessionForSnapshot(selected, context)
       sendChatSnapshot(
@@ -1397,6 +1411,8 @@ export function installChatCommandBridge(
     }
     unsubscribeSession?.()
     unsubscribeRadiusTurn?.()
+    unsubscribeHydratedActiveTurn?.()
+    unsubscribeHydratedActiveTurn = null
     boundSessionKey = sessionKey
     historyBindingGeneration += 1
     loadedHistorySessions.clear()
@@ -1453,6 +1469,10 @@ export function installChatCommandBridge(
           context.identity.scopeId,
           context.identity.sessionId,
         )
+        if (!turnSnapshot.activeTurnHydrated) {
+          unsubscribeHydratedActiveTurn?.()
+          unsubscribeHydratedActiveTurn = null
+        }
         const lifecycleKey = `${turnSnapshot.activeTurnId ?? ''}|${turnSnapshot.activeTurnIndex ?? ''}|${turnSnapshot.isStreaming}|${turnSnapshot.end ? 'ended' : 'live'}`
         if (lifecycleKey === lastTurnLifecycleKey) return
         lastTurnLifecycleKey = lifecycleKey
@@ -1466,6 +1486,7 @@ export function installChatCommandBridge(
           seed,
         )
       },
+      () => turnHydrationMode === 'legacy',
     )
     if (turnHydrationMode === 'legacy') void hydrateTurnJournal(selected, context, seed)
 

@@ -23,6 +23,31 @@ function getFinalAssistantMessageText(message: Pick<ChatMessage, 'parts'>): stri
   return ''
 }
 
+// The caller has already verified the prefix and the viewport inputs.
+// A masked row, a retraction or a change in turn mapping needs a full rebuild.
+export function updateHistoricalReply(
+  runs: AgentRunEntry[],
+  before: ChatMessage | undefined,
+  after: ChatMessage | undefined,
+): AgentRunEntry[] | undefined {
+  const run = runs.at(-1)
+  const item = run?.items.at(-1)
+  if (!run || item?.kind !== 'assistant' || before?.role !== 'assistant' || after?.role !== 'assistant'
+    || before.id !== after.id || run.key !== `message-run-${after.id}`
+    || before.metadata?.turnId !== after.metadata?.turnId
+    || before.metadata?.runId !== after.metadata?.runId
+    || before.metadata?.callId !== after.metadata?.callId
+    || before.metadata?.restoredTurnLayout || after.metadata?.restoredTurnLayout) return
+  const text = getFinalAssistantMessageText(after)
+  if (!text || item.text !== getFinalAssistantMessageText(before)) return
+  if (item.text === text) return runs
+  const items = run.items.slice()
+  items[items.length - 1] = { ...item, text }
+  const next = runs.slice()
+  next[next.length - 1] = { ...run, items }
+  return next
+}
+
 /**
  * Project the durable, lightweight assistant messages into transcript runs.
  *

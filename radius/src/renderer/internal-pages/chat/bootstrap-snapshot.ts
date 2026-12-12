@@ -1,3 +1,4 @@
+import { reuseUnchangedConfirmations } from './pending-user-message-reconciliation'
 import {
   CHAT_PAGE_SURFACE_OWNED_TURN_HYDRATION_VERSION,
   type ChatPageSnapshot,
@@ -10,6 +11,14 @@ type SnapshotBridge = {
 
 type BootstrapSnapshotOptions = {
   scheduleRetry?: (callback: () => void, delayMs: number) => () => void
+}
+
+// A token proves that every message except the last came from the same
+// validated prefix. Tokens have no links to previous arrays or snapshots.
+const prefixes = new WeakMap<readonly unknown[], object>()
+
+export function messagePrefix(messages: readonly unknown[]): object {
+  return prefixes.get(messages) ?? messages
 }
 
 /** Subscribe before loading React so the first host snapshot cannot be lost. */
@@ -45,6 +54,7 @@ export function createChatBootstrapSnapshot({
         let next = payload as ChatPageSnapshot
         if (!next?.route) return
         const session = next.session
+        if (session?.messages != null && !Array.isArray(session.messages)) return
         if (session?.messagePatch) {
           const { baseRevision, start, messages } = session.messagePatch
           const previous = snapshot?.session
@@ -66,8 +76,17 @@ export function createChatBootstrapSnapshot({
             }
             return
           }
-          const complete = start === previous.messages.length && !messages.length
-            ? previous.messages : previous.messages.slice(0, start).concat(messages)
+          let complete = previous.messages
+          if (start !== complete.length || messages.length) {
+            // A replacement needs just one new array. Preserve every previous
+            // snapshot, including when shortening the transcript.
+            complete = complete.slice(0, start + messages.length)
+            for (let i = 0; i < messages.length; i++) complete[start + i] = messages[i]
+            reuseUnchangedConfirmations(previous.messages, complete, start)
+            if (start === previous.messages.length - 1 && messages.length === 1) {
+              prefixes.set(complete, messagePrefix(previous.messages))
+            }
+          }
           next = { ...next, session: { ...session, messagePatch: undefined, messages: complete } }
         }
         if (next.route.chatId === requestedChatId) {
@@ -75,6 +94,7 @@ export function createChatBootstrapSnapshot({
           cancelRetry?.()
           cancelRetry = undefined
         }
+        if (next.session?.messages && !prefixes.has(next.session.messages)) prefixes.set(next.session.messages, {})
         snapshot = next
         for (const listener of listeners) listener(next)
       })

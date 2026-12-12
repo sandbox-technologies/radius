@@ -155,3 +155,18 @@ test('a failed background drain stops after three attempts and preserves the edi
   assert.equal(queue[0]!.prepared, queued.prepared)
   assert.equal(queue[0]!.html, queued.html)
 })
+
+test('a pending steer reuses its projection and reconciles only newly confirmed messages', () => {
+  const { pending } = fixture()
+  const message = { id: 'queued', role: 'user' as const, parts: [], metadata: { clientMessageId: 'pending' } }
+  pending.put('scope', 'session', message)
+  const old = { ...message, id: 'old', metadata: { clientMessageId: 'old' } }
+  const change = { revision: 1, start: 0 }
+  const first = pending.project('scope', 'session', [old], change)
+  assert.deepEqual(first, [old, message])
+  const guarded = new Proxy(old, { get() { throw Error('revisited unchanged message') } })
+  assert.equal(pending.project('scope', 'session', [guarded], change), first)
+  const confirmed = [guarded, message]
+  assert.equal(pending.project('scope', 'session', confirmed, { revision: 2, previous: 1, start: 1 }), confirmed)
+  assert.deepEqual(pending.project('scope', 'session', [message], { revision: 4, previous: 3, start: 1 }), [message])
+})

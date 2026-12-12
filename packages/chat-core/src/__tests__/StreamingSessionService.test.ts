@@ -177,6 +177,38 @@ describe('StreamingSessionServiceImpl', () => {
     await sent
     expect(service.getMessages('scope', 'session').map(getText)).toEqual(['question', 'Keep.Replacement.'])
   })
+  it('publishes one immutable suffix per batch and invalidates earlier edits', async () => {
+    const chunks = createControlledChunks<UIMessageChunk<ChatMessage>>()
+    const service = new StreamingSessionServiceImpl<ChatMessage, ChatMessageMetadata>({
+      transport: { async send() { throw new Error('unused') }, async sendEvents() { return chunks.iterable } },
+      hostCapabilities: {}, messageBuilder: createMessageBuilder(),
+    })
+    const sent = service.sendMessage('scope', 'session', { text: 'question' })
+    const state = () => service.getSession('scope', 'session')!.state
+    chunks.push({ type: 'text-delta', id: 'text', delta: 'one' })
+    await waitFor(() => state().messages.length === 2, 'first publication')
+    const first = state()
+    expect(first.messageChange?.start).toBe(1)
+    chunks.push({ type: 'text-delta', id: 'text', delta: ' two' })
+    chunks.push({ type: 'text-delta', id: 'text', delta: ' three' })
+    await waitFor(() => state().messages !== first.messages, 'second publication')
+    const second = state()
+    expect(second.messageChange).toMatchObject({ previous: first.messageChange!.revision, start: 1 })
+    expect(first.messages.map(getText)).toEqual(['question', 'one'])
+    expect(second.messages.map(getText)).toEqual(['question', 'one two three'])
+    chunks.push({ type: 'update-message', message: { id: first.messages[0].id, parts: [{ type: 'text', text: 'changed' }] } })
+    chunks.push({ type: 'text-delta', id: 'text', delta: ' four' })
+    chunks.finish()
+    await sent
+    expect(state().messageChange).toMatchObject({ previous: second.messageChange!.revision, start: 0 })
+    expect(state().messages.map(getText)).toEqual(['changed', 'one two three four'])
+    expect(second.messages.map(getText)).toEqual(['question', 'one two three'])
+    const revision = state().messageChange!.revision
+    service.setMessages('scope', 'session', state().messages)
+    expect(state().messageChange).toMatchObject({ previous: revision, start: 0 })
+    expect(state().messageChange!.revision).not.toBe(revision)
+  })
+
   it('reports transport acceptance before the response stream completes', async () => {
     const chunks = createControlledChunks<UIMessageChunk<ChatMessage>>()
     const transport: ChatTransport<ChatRequest<ChatMessage>, ChatMessage, ChatMessageMetadata> = {

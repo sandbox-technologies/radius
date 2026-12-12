@@ -395,7 +395,7 @@ test('chat internal-page bridge exposes one snapshot stream and one command lane
   assert.match(turnHydrationSource, /browserShellRadiusTurnStore\.hydrateSession/)
   assert.match(turnHydrationSource, /activeTurnIndex: turn\.activeTurnIndex/)
   assert.match(turnStoreSource, /activeTurnIndex = Math\.max\(0, Math\.floor\(turn\.activeTurnIndex\)\)/)
-  assert.match(turnStoreSource, /session\.turnIndexByTurnId\.set\(turn\.turnId, activeTurnIndex\)/)
+  assert.match(turnStoreSource, /session\.turns\.set\(turn\.turnId, stored\)/)
   assert.match(turnHydrationSource, /window\.browserShell\.chatTurnResume/)
   assert.match(turnHydrationSource, /window\.browserShell\.onChatTurnEvents/)
   assert.match(bridgeSource, /BrowserShellStreamingSessionService\.subscribe/)

@@ -32,6 +32,7 @@ import {
   type BrowserShellChatTurnCancelRequest,
   type BrowserShellChatTurnEventsPayload,
   type BrowserShellChatTurnHydrateRequest,
+  type BrowserShellChatTurnHydratedTurn,
   type BrowserShellChatTurnHydrateResponse,
   type BrowserShellChatTurnResumeRequest,
   type BrowserShellChatTurnResumeResponse,
@@ -163,6 +164,7 @@ import {
   openChatTurnJournal,
   type ChatTurnJournal,
   type ChatTurnEventVisitResult,
+  type ChatTurnEventVisitRecord,
   type ChatTurnRecord,
   type ChatTurnStatus,
   type ChatTurnFileChangeRecord,
@@ -1163,12 +1165,32 @@ export class ChatTurnService {
     return response
   }
 
+  private hydratedTurn(
+    turn: ChatTurnEventVisitRecord,
+    events: CanonicalRadiusAgentEvent[],
+    projection?: ChatTurnViewportProjection,
+  ): BrowserShellChatTurnHydratedTurn {
+    const stale = turn.status === 'running' && !this.activeByTurnId.has(turn.id)
+    const error = stale ? turn.error ?? 'Chat turn ended before Radius recorded completion.' : turn.error
+    return {
+      turnId: turn.id, requestId: turn.requestId, activeTurnIndex: turn.activeTurnIndex,
+      model: turn.model, createdAt: turn.createdAt, completedAt: turn.completedAt,
+      status: stale ? 'failed' : turn.status, error, events,
+      end: turn.end ?? (stale ? { ok: false, reason: 'error', message: error } : undefined),
+      ...(projection ? {
+        agentRuns: projection.agentRuns, planProgress: projection.planProgress,
+        renderManifest: projection.renderManifest,
+        projectionRetainedBytesEstimate: projection.retainedBytesEstimate,
+      } : {}),
+    }
+  }
+
   async hydrateConversation(request: BrowserShellChatTurnHydrateRequest): Promise<BrowserShellChatTurnHydrateResponse> {
     const conversationId = request.conversationId.trim()
     if (!conversationId) return { ok: false, turns: [], error: 'Missing conversation id.' }
     const boundedPositive = (value: unknown, maximum: number): number =>
       typeof value === 'number' && Number.isFinite(value) && value > 0
-        ? Math.min(maximum, Math.floor(value))
+        ? Math.min(maximum, Math.max(1, Math.floor(value)))
         : maximum
     const turnIndex =
       typeof request.turnIndex === 'number' && Number.isFinite(request.turnIndex)
@@ -1207,22 +1229,7 @@ export class ChatTurnService {
             hasEarlierTurns: false,
             oldestHydratedTurnIndex: turn.activeTurnIndex,
             omittedEventCount: 0,
-            turns: [{
-              turnId: turn.id,
-              requestId: turn.requestId,
-              status: turn.status,
-              model: turn.model,
-              createdAt: turn.createdAt,
-              completedAt: turn.completedAt,
-              error: turn.error,
-              events: [],
-              agentRuns: projection.agentRuns,
-              planProgress: projection.planProgress,
-              renderManifest: projection.renderManifest,
-              projectionRetainedBytesEstimate: projection.retainedBytesEstimate,
-              end: turn.end,
-              activeTurnIndex: turn.activeTurnIndex,
-            }],
+            turns: [this.hydratedTurn(turn, [], projection)],
           }
         }
       }
@@ -1247,12 +1254,6 @@ export class ChatTurnService {
       }
 
       const turn = visit.turn
-      const isLiveRunningTurn = turn.status === 'running' && this.activeByTurnId.has(turn.id)
-      const status = turn.status === 'running' && !isLiveRunningTurn ? 'failed' : turn.status
-      const staleError = 'Chat turn ended before Radius recorded completion.'
-      const error = status === 'failed' && turn.status === 'running'
-        ? turn.error ?? staleError
-        : turn.error
       const projection = projector.finish()
       this.deferViewportProjectionPersistence(visit, projection)
       return {
@@ -1263,24 +1264,7 @@ export class ChatTurnService {
         hasEarlierTurns: false,
         oldestHydratedTurnIndex: turn.activeTurnIndex,
         omittedEventCount: 0,
-        turns: [{
-          turnId: turn.id,
-          requestId: turn.requestId,
-          status,
-          model: turn.model,
-          createdAt: turn.createdAt,
-          completedAt: turn.completedAt,
-          error,
-          events: [],
-          agentRuns: projection.agentRuns,
-          planProgress: projection.planProgress,
-          renderManifest: projection.renderManifest,
-          projectionRetainedBytesEstimate: projection.retainedBytesEstimate,
-          end: turn.end ?? (status === 'failed' && turn.status === 'running'
-            ? { ok: false, reason: 'error', message: error }
-            : undefined),
-          activeTurnIndex: turn.activeTurnIndex,
-        }],
+        turns: [this.hydratedTurn(turn, [], projection)],
       }
     }
     const page = this.journal.getConversationTurnsPage(conversationId, {
@@ -1300,29 +1284,7 @@ export class ChatTurnService {
         ? { oldestHydratedTurnIndex: page.oldestHydratedTurnIndex }
         : {}),
       omittedEventCount: page.omittedEventCount,
-      turns: page.turns.flatMap((turn) => {
-        if (typeof turn.activeTurnIndex !== 'number') return []
-        const isLiveRunningTurn = turn.status === 'running' && this.activeByTurnId.has(turn.id)
-        const status = turn.status === 'running' && !isLiveRunningTurn ? 'failed' : turn.status
-        const staleError = 'Chat turn ended before Radius recorded completion.'
-        const error = status === 'failed' && turn.status === 'running'
-          ? turn.error ?? staleError
-          : turn.error
-        const hydratedTurn = {
-          turnId: turn.id,
-          requestId: turn.requestId,
-          status,
-          model: turn.model,
-          createdAt: turn.createdAt,
-          completedAt: turn.completedAt,
-          error,
-          events: turn.events,
-          end: turn.end ?? (status === 'failed' && turn.status === 'running'
-            ? { ok: false, reason: 'error', message: error }
-            : undefined),
-        }
-        return { ...hydratedTurn, activeTurnIndex: turn.activeTurnIndex }
-      }),
+      turns: page.turns.map(turn => this.hydratedTurn(turn, turn.events)),
     }
   }
 
@@ -1670,8 +1632,9 @@ export class ChatTurnService {
     // Blocking-current-turn harnesses emit their own authoritative resolution
     // event through the still-live sink before resuming the native agent loop.
     if (response.continuation.kind === 'current-turn') return true
-    const turns = this.journal.getConversationTurns(payload.conversationId)
-    const event = buildPostTurnPlanResolutionEvent(turns, payload, response)
+    const turn = this.journal.getTurnForRequest(payload.conversationId, payload.requestId)
+    if (!turn) return false
+    const event = buildPostTurnPlanResolutionEvent(turn, payload, response)
     if (!event) return false
     this.journal.appendEvents([event])
     this.journal.flushTurn(event.turnId)

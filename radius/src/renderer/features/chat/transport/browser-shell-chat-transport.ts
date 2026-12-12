@@ -409,7 +409,6 @@ export const browserShellChatTransport: ChatTransport<ChatRequest<ChatMessage>> 
           sessionId,
           turnId,
           events: acceptedEvents,
-          isStreaming: true,
         })
       }
     }
@@ -753,7 +752,11 @@ export const browserShellChatTransport: ChatTransport<ChatRequest<ChatMessage>> 
       for (let index = request.messages.length - 1; index >= 0; index -= 1) {
         const message = request.messages[index]
         if (message.role !== 'user' || message.metadata?.delivery === 'steer') continue
-        message.metadata = { ...message.metadata, turnId: activeTurnId, activeTurnIndex: assignedTurnIndex }
+        // The request can share its user message with a published session.
+        // Let the session writer invalidate that suffix for every subscriber.
+        queue.push({ type: 'update-message', message: {
+          id: message.id, metadata: { ...message.metadata, turnId: activeTurnId, activeTurnIndex: assignedTurnIndex },
+        } })
         break
       }
     }
@@ -767,7 +770,6 @@ export const browserShellChatTransport: ChatTransport<ChatRequest<ChatMessage>> 
       turnId: activeTurnId,
       requestId: activeRequestId,
       activeTurnIndex: assignedTurnIndex,
-      sendStartedAt,
       conversationId: context.identity.conversationId,
       projectPath: context.identity.projectPath ?? context.identity.cwdPath ?? null,
     })
