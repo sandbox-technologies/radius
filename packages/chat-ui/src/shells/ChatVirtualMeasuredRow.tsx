@@ -42,8 +42,6 @@ export function ChatVirtualMeasuredRow({
   const disclosureLayoutUrgentUntilRef = React.useRef(0)
   const disclosureSettleTimerRef = React.useRef<number | null>(null)
   const [cullingSuspended, setCullingSuspended] = React.useState(false)
-  const isTailRef = React.useRef(isTail)
-  isTailRef.current = isTail
 
   const beginDisclosureTransition = React.useCallback(() => {
     disclosureLayoutUrgentUntilRef.current = Date.now() + CHAT_VIRTUAL_DISCLOSURE_LAYOUT_SETTLE_MS
@@ -93,7 +91,7 @@ export function ChatVirtualMeasuredRow({
       // keep easing; only a jump larger than that gap takes this path.
       if (
         !urgent
-        && isTailRef.current
+        && isTail
         && height - row.getBoundingClientRect().height > TAIL_URGENT_GROWTH_PX
       ) {
         urgent = true
@@ -126,7 +124,7 @@ export function ChatVirtualMeasuredRow({
     return () => {
       resizeObserver?.disconnect()
     }
-  }, [measurementIdentity, onMeasure, rowKey])
+  }, [isTail, measurementIdentity, onMeasure, rowKey])
 
   // A replacement subtree can be taller than its reservation for the one
   // frame before ResizeObserver commits the new measured height. Clip that

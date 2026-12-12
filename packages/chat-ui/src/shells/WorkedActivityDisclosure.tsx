@@ -105,8 +105,7 @@ export const WorkedActivityDisclosure: React.FC<{
   const collapseFrameIdsRef = React.useRef<number[]>([])
   const [activeNowMs, setActiveNowMs] = React.useState<number | undefined>(() => (isActive ? Date.now() : undefined))
   const virtualRowGeometry = React.useContext(ChatVirtualRowGeometryContext)
-  const beginDisclosureTransitionRef = React.useRef(virtualRowGeometry?.beginDisclosureTransition)
-  beginDisclosureTransitionRef.current = virtualRowGeometry?.beginDisclosureTransition
+  const beginDisclosureTransition = virtualRowGeometry?.beginDisclosureTransition
   const cancelPendingCollapseFrames = React.useCallback(() => {
     for (const frameId of collapseFrameIdsRef.current) cancelAnimationFrame(frameId)
     collapseFrameIdsRef.current = []
@@ -125,9 +124,9 @@ export const WorkedActivityDisclosure: React.FC<{
     }
     if (openRef.current === nextOpen) return
     openRef.current = nextOpen
-    beginDisclosureTransitionRef.current?.()
+    beginDisclosureTransition?.()
     setOpen(nextOpen)
-  }, [clearSettledClosed])
+  }, [beginDisclosureTransition, clearSettledClosed])
   // A hidden document runs no animation frames, so an armed or in-flight
   // collapse would otherwise resume on the first frame after tab return.
   // Remount AnimatePresence under a new generation for this closed state
@@ -141,17 +140,17 @@ export const WorkedActivityDisclosure: React.FC<{
     collapsePendingRef.current = false
     if (openRef.current) {
       openRef.current = false
-      beginDisclosureTransitionRef.current?.()
+      beginDisclosureTransition?.()
       setOpen(false)
     } else if (wasCollapsePending) {
-      beginDisclosureTransitionRef.current?.()
+      beginDisclosureTransition?.()
     }
     setPresenceGeneration((generation) => generation + 1)
     if (!settledClosedRef.current) {
       settledClosedRef.current = true
       setSettledClosed(true)
     }
-  }, [cancelPendingCollapseFrames])
+  }, [beginDisclosureTransition, cancelPendingCollapseFrames])
 
   // Active work stays expanded. A final answer can settle this disclosure
   // before the provider finishes its hooks and ends the actual turn.
