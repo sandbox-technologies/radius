@@ -26,7 +26,6 @@ import {
   type ChatFileChangeSummaryActionContext,
   type ChatInputEditorContent,
   type ChatInputModelSelection,
-  type ChatVirtualTurnRangeIntent,
 } from '@inspector/chat-ui'
 import { AsyncQuestionProvider, PermissionApprovalCard, PlanReplyCard, QuestionPromptCard } from '@inspector/chat-ui/tools'
 import {
@@ -144,6 +143,8 @@ import { FirstChatSubmit, matchesSubmittedChatDraft } from './first-chat-submit'
 import { FirstChatSubmitErrorBanner } from './first-chat-submit-error-banner'
 import { startComposerMotion } from './start-composer-motion'
 import { resolveResubmitAttachments } from './resubmit-attachments'
+import { useChatPageDraft } from './use-chat-page-draft'
+import { useChatViewport } from './use-chat-viewport'
 import { useSurfaceChatTurns } from './use-surface-chat-turns'
 import {
   applyInternalPagePrivateState,
@@ -279,7 +280,6 @@ import {
   buildHistoricalMessageAgentRuns,
   maskPendingHistoricalAgentRuns,
   mergeHistoricalAndLiveAgentRuns,
-  prioritizeLayoutPlanTurnIndexes,
 } from './historical-agent-runs'
 import { installRadiusCoreSurfaceBrowserShellShim } from '@renderer/features/radius-core-surfaces/browser-shell-shim'
 import { chatBootstrapSnapshot } from './bootstrap-snapshot'
@@ -466,7 +466,17 @@ type ChatPageNewtabSnapshotHandlers = {
   applyTabSnapshot: ReturnType<typeof useNewtabSnapshot>['applyTabSnapshot']
 }
 
-function startComposerDropdownController(controller: ChatComposerController): ChatComposerController {
+type PageComposerController = Omit<ChatComposerController, 'input'>
+
+const ChatPageComposer = React.memo(function ChatPageComposer({ controller, draft }: {
+  controller: PageComposerController
+  draft: ReturnType<typeof useChatPageDraft>['draft']
+}) {
+  const input = React.useSyncExternalStore(draft.subscribe, draft.getSnapshot)
+  return <ChatComposerCore controller={{ ...controller, input }} />
+})
+
+function startComposerDropdownController(controller: PageComposerController): PageComposerController {
   return {
     ...controller,
     showBranchDropdown: false,
@@ -881,8 +891,6 @@ function ChatInternalPage({
   const pageContextBootstrap = React.useSyncExternalStore(
     chatPageContextBootstrap.subscribe, chatPageContextBootstrap.read, chatPageContextBootstrap.read,
   )
-  const [draft, setDraft] = React.useState('')
-  const draftLatestRef = useLatestValue(draft)
   const [startSubmitError, setStartSubmitError] = React.useState<string | null>(null)
   const [acceptedStartChatId, setAcceptedStartChatId] = React.useState<string | null>(null)
   const [firstChatSubmit] = React.useState(() => new FirstChatSubmit())
@@ -1215,7 +1223,7 @@ function ChatInternalPage({
   // the document-visible page to hydrate only its current runway. Kicking off
   // a full-history layout preload in every restored ContentView would make
   // background tabs compete for main/renderer time during startup.
-  const canPreloadFullTranscript = hostVisibilityState !== null && isInternalChatPageVisible
+  const canPreloadLayoutPlans = hostVisibilityState !== null && isInternalChatPageVisible
   // Bottom-follow must survive a hidden interval. Dropping the transcript's
   // follow flag with the tab left the hidden transcript at the scroll offset it
   // had when it was hidden while the answer grew below it; re-enabling follow on
@@ -1350,6 +1358,9 @@ function ChatInternalPage({
     post('chat:command', command)
   }, [post])
 
+  const resolvedChatId = snapshot?.route.chatId ?? chatId ?? acceptedStartChatId
+  const { draft: pageDraft, edit: editDraft } = useChatPageDraft(resolvedChatId, surfaceId, postChatCommand)
+
   const handleOpenLink = React.useCallback((target: ChatLinkNavigationTarget) => {
     postChatCommand({
       type: 'open-link',
@@ -1368,7 +1379,7 @@ function ChatInternalPage({
       attachments.clearAttachments()
       clearQuoteAttachments()
       setQueuedMessages([])
-      setDraft('')
+      pageDraft.restore('')
       draftHtmlRef.current = undefined
       setIsTerminalOpen(false)
       setIsTerminalResizing(false)
@@ -1382,7 +1393,7 @@ function ChatInternalPage({
     setDismissedPageContextId(stored?.composer.dismissedPageContextId ?? null)
     const storedDraft = stored?.composer.draft ?? ''
     setQueuedMessages(queuedMessagesFromPersisted(stored?.composer.queuedMessages ?? []))
-    setDraft(storedDraft)
+    pageDraft.restore(storedDraft)
     draftHtmlRef.current = undefined
     setIsTerminalOpen(stored?.ui.terminalOpen ?? false)
     setIsTerminalResizing(false)
@@ -1394,10 +1405,10 @@ function ChatInternalPage({
     if (stored?.composer.imageAttachments.length) {
       void attachments.restoreAttachments(stored.composer.imageAttachments)
     }
-    if (storedDraft) {
+    if (storedDraft && !surfaceId) {
       postChatCommand({ type: 'set-draft', chatId: nextChatId, value: storedDraft })
     }
-  }, [attachments, clearQuoteAttachments, postChatCommand, surfaceId])
+  }, [attachments, clearQuoteAttachments, pageDraft, postChatCommand, surfaceId])
 
   // --- Warm newtab adoption (Cmd+T primary path) ---------------------------
   // The hidden warm surface is a fully hydrated bare start page. On
@@ -1462,6 +1473,12 @@ function ChatInternalPage({
   React.useEffect(() => clearWarmAdoptReadyRetries, [clearWarmAdoptReadyRetries])
 
   useChatPageRouteChange(chatId, (previousChatId) => {
+    if (previousChatId === chatId) {
+      // Same transcript, different surface. Keep the stream and restore only
+      // the local workspace (draft, uploads, queue and terminal).
+      restoreStoredPageState(chatId)
+      return
+    }
     setAcceptedStartChatId(null)
     if (chatId && !firstChatSubmit.pendingClientMessageId) {
       startSubmitPendingRef.current = false
@@ -1494,7 +1511,7 @@ function ChatInternalPage({
     setPendingUserMessages([])
     firstChatSubmit.dispose()
     restoreStoredPageState(chatId)
-  })
+  }, surfaceId)
 
   React.useEffect(() => {
     chatBootstrapSnapshot.connect(window.contentViewPage, chatId, BOOTSTRAP_PRESENTATION_SEED?.generation ?? null)
@@ -1512,12 +1529,12 @@ function ChatInternalPage({
         setIsStartSubmitPending(false)
       }
       setSnapshot(payload)
-      if (!draftHydratedRef.current && typeof payload.composer?.draft === 'string') {
+      if (!surfaceId && !draftHydratedRef.current && typeof payload.composer?.draft === 'string') {
         draftHydratedRef.current = true
-        setDraft((current) => current || payload.composer?.draft || '')
+        if (!pageDraft.getSnapshot()) pageDraft.restore(payload.composer.draft)
       }
     })
-  }, [chatId, firstChatSubmit])
+  }, [chatId, firstChatSubmit, pageDraft, surfaceId])
 
   React.useEffect(() => () => {
     startTransitionCleanupRef.current?.()
@@ -1539,7 +1556,6 @@ function ChatInternalPage({
   }, [post])
 
   const state = snapshot?.route ?? null
-  const resolvedChatId = snapshot?.route.chatId ?? chatId ?? acceptedStartChatId
   const context = snapshot?.context
   const contextProjectAttachment = React.useMemo(
     () => projectAttachmentFromChatContext(context),
@@ -1797,7 +1813,7 @@ function ChatInternalPage({
     }
     saveChatPageState(resolvedChatId, {
       composer: {
-        draft,
+        draft: pageDraft.getSnapshot(),
         queuedMessages,
         imageAttachments: persistedComposerImageAttachments,
         quoteAttachments,
@@ -1812,7 +1828,7 @@ function ChatInternalPage({
   }, [
     dismissedErrorMessage,
     dismissedPageContextId,
-    draft,
+    pageDraft,
     isTerminalOpen,
     persistedComposerImageAttachments,
     quoteAttachments,
@@ -1984,20 +2000,6 @@ function ChatInternalPage({
     () => buildChatInputPromptHistoryEntries(userMessageEntries),
     [userMessageEntries],
   )
-  const transcriptTurnIndexesSignature = React.useMemo(() => {
-    const turnIndexes = new Set<number>()
-    for (const entry of userMessageEntries) {
-      if (Number.isFinite(entry.turnIndex)) turnIndexes.add(entry.turnIndex)
-    }
-    return [...turnIndexes].join(',')
-  }, [userMessageEntries])
-  const transcriptTurnIndexes = React.useMemo(
-    () => transcriptTurnIndexesSignature
-      ? transcriptTurnIndexesSignature.split(',').map(Number)
-      : [],
-    [transcriptTurnIndexesSignature],
-  )
-
   // These memos read the module-level catalog registry, which the async
   // newtab snapshot mutates after first render — the version dep is what
   // recomputes them when host catalogs (e.g. the fetched Cursor account
@@ -2126,86 +2128,13 @@ function ChatInternalPage({
     [activePlanTurn?.turnId, activePlanTurn?.turnIndex, surfaceTurns.planProgress, transcriptAgentRuns],
   )
   const visibleTranscriptAgentRuns = planProgressState.transcriptAgentRuns
-  const ensureRichSurfaceTurns = surfaceTurns.ensureRichTurns
-  const preloadSurfaceTurnLayoutPlans = surfaceTurns.preloadLayoutPlans
-  const lastPreloadedLayoutWidthRef = React.useRef<number | null>(null)
-  const lastLayoutPlanPreloadRef = React.useRef<{
-    turnIndexes: readonly number[]
-    layoutWidth: number
-    includeAgentRunActions: boolean
-  } | null>(null)
-  const pendingLayoutPlanPreloadRef = React.useRef<ChatVirtualTurnRangeIntent | null>(null)
-  const layoutPlanPreloadTimerRef = React.useRef<number | null>(null)
-  React.useEffect(() => () => {
-    if (layoutPlanPreloadTimerRef.current !== null) {
-      window.clearTimeout(layoutPlanPreloadTimerRef.current)
-    }
-  }, [])
-  const preloadTranscriptLayoutPlans = React.useCallback((intent: ChatVirtualTurnRangeIntent) => {
-    const run = (nextIntent: ChatVirtualTurnRangeIntent) => {
-      const previous = lastLayoutPlanPreloadRef.current
-      if (
-        previous?.turnIndexes === transcriptTurnIndexes
-        && previous.layoutWidth === nextIntent.layoutWidth
-        && previous.includeAgentRunActions === nextIntent.includeAgentRunActions
-      ) return
-      lastPreloadedLayoutWidthRef.current = nextIntent.layoutWidth
-      lastLayoutPlanPreloadRef.current = {
-        turnIndexes: transcriptTurnIndexes,
-        layoutWidth: nextIntent.layoutWidth,
-        includeAgentRunActions: nextIntent.includeAgentRunActions,
-      }
-      void preloadSurfaceTurnLayoutPlans(prioritizeLayoutPlanTurnIndexes(
-        transcriptTurnIndexes,
-        nextIntent.prefetchTurnIndexes,
-        nextIntent.direction,
-      ), {
-        layoutWidth: nextIntent.layoutWidth,
-        includeAgentRunActions: nextIntent.includeAgentRunActions,
-      })
-    }
-    const previousWidth = lastPreloadedLayoutWidthRef.current
-    if (previousWidth === null || previousWidth === intent.layoutWidth) {
-      pendingLayoutPlanPreloadRef.current = null
-      if (layoutPlanPreloadTimerRef.current !== null) {
-        window.clearTimeout(layoutPlanPreloadTimerRef.current)
-        layoutPlanPreloadTimerRef.current = null
-      }
-      run(intent)
-      return
-    }
-    pendingLayoutPlanPreloadRef.current = intent
-    if (layoutPlanPreloadTimerRef.current !== null) {
-      window.clearTimeout(layoutPlanPreloadTimerRef.current)
-    }
-    layoutPlanPreloadTimerRef.current = window.setTimeout(() => {
-      layoutPlanPreloadTimerRef.current = null
-      const pending = pendingLayoutPlanPreloadRef.current
-      pendingLayoutPlanPreloadRef.current = null
-      if (pending) run(pending)
-    }, 120)
-  }, [preloadSurfaceTurnLayoutPlans, transcriptTurnIndexes])
-  React.useEffect(() => {
-    if (canPreloadFullTranscript || layoutPlanPreloadTimerRef.current === null) return
-    window.clearTimeout(layoutPlanPreloadTimerRef.current)
-    layoutPlanPreloadTimerRef.current = null
-    pendingLayoutPlanPreloadRef.current = null
-  }, [canPreloadFullTranscript])
-  const handleVirtualizedTurnIndexesChange = React.useCallback((intent: ChatVirtualTurnRangeIntent) => {
-    void ensureRichSurfaceTurns(intent.prefetchTurnIndexes, {
-      visibleTurnIndexes: intent.visibleTurnIndexes,
-      // Projection can proceed in main while the compositor scrolls, but
-      // mounting markdown/tool/editor subtrees is delayed until the gesture
-      // settles. The runtime then publishes one prepared turn per frame.
-      deferPublication: intent.isScrolling,
-      incrementalPublication: true,
-      layoutWidth: intent.layoutWidth,
-      includeAgentRunActions: intent.includeAgentRunActions,
-    })
-    if (canPreloadFullTranscript) {
-      preloadTranscriptLayoutPlans(intent)
-    }
-  }, [canPreloadFullTranscript, ensureRichSurfaceTurns, preloadTranscriptLayoutPlans])
+  const handleVirtualizedTurnIndexesChange = useChatViewport({
+    chatId: resolvedChatId,
+    entries: userMessageEntries,
+    canPreloadLayoutPlans,
+    ensureRichSurfaceTurns: surfaceTurns.ensureRichTurns,
+    preloadSurfaceTurnLayoutPlans: surfaceTurns.preloadLayoutPlans,
+  })
   // Keep the same bounded virtual DOM mounted while the native tab is hidden.
   // Replacing every visible agent body with a placeholder saved little beyond
   // row virtualization, but guaranteed a blank/skeleton frame on tab return.
@@ -2536,7 +2465,7 @@ function ChatInternalPage({
     const path = composerProjectPath?.trim()
       || context?.identity.workspaceRootPath?.trim()
       || context?.identity.cwdPath?.trim()
-    return path ? [{ path, label: projectAttachment.projectLabel ?? context?.identity.projectLabel }] : []
+    return path ? [{ path, label: projectAttachment.projectLabel ?? context?.identity.projectLabel ?? undefined }] : []
   }, [
     composerProjectPath,
     context?.identity.cwdPath,
@@ -2607,11 +2536,9 @@ function ChatInternalPage({
 
   const updateDraft = React.useCallback((value: string) => {
     draftHydratedRef.current = true
-    setDraft(value)
     draftHtmlRef.current = undefined
-    if (!resolvedChatId) return
-    postChatCommand({ type: 'set-draft', chatId: resolvedChatId, value })
-  }, [postChatCommand, resolvedChatId])
+    editDraft(value)
+  }, [editDraft])
 
   const handleDraftContentChange = React.useCallback((content: { html: string }) => {
     const html = content.html.trim()
@@ -2962,8 +2889,8 @@ function ChatInternalPage({
           // Late receipts must not clear a new draft, even with identical text.
           if (!shouldClearComposer()) return
           if (matchesSubmittedChatDraft({
-            text: draftLatestRef.current,
-            html: editorHtmlFromContent(draftHtmlRef.current, draftLatestRef.current),
+            text: pageDraft.getSnapshot(),
+            html: editorHtmlFromContent(draftHtmlRef.current, pageDraft.getSnapshot()),
           }, submittedDraft)) {
             updateDraft('')
             clearEditorContent(editorRef.current)
@@ -3078,7 +3005,7 @@ function ChatInternalPage({
   }, [
     attachments,
     chatCommandResultWaiter,
-    draftLatestRef,
+    pageDraft,
     firstChatSubmit,
     clearQuoteAttachments,
     confirmedMessages,
@@ -3779,8 +3706,9 @@ function ChatInternalPage({
   }, [completePrelaunchComposerHandoff, focusChatInput, isTerminalOpen])
 
   const handleComposerBlur = React.useCallback(() => {
+    pageDraft.flush()
     exitBrowserShellComposerSuggestions(editorRef.current)
-  }, [])
+  }, [pageDraft])
 
   const handleModelChange = React.useCallback((nextModel: string, selection?: ChatInputModelSelection) => {
     const inferredProvider = providerForRuntimeModel(nextModel)
@@ -3902,7 +3830,7 @@ function ChatInternalPage({
     const attachmentText = await attachments.readAttachmentText(id)
     if (!attachmentText) return
 
-    const existingText = draft.trim()
+    const existingText = pageDraft.getSnapshot().trim()
     const nextDraft = existingText ? `${existingText}\n\n${attachmentText}` : attachmentText
     updateDraft(nextDraft)
     attachments.removeAttachment(id)
@@ -3913,7 +3841,7 @@ function ChatInternalPage({
       editor?.commands?.setContent?.(restoredHtml || nextDraft, { emitUpdate: true })
       if (pageFocus.canFocus(focusRevision) && !omnibarFocusLeaseRef.current.isActive()) focusPageEditor(editor, 'end')
     })
-  }, [attachments, draft, updateDraft])
+  }, [attachments, pageDraft, updateDraft])
 
   const baseAttachmentFeature = React.useMemo(
     () => buildChatInputAttachmentFeature(attachments, {
@@ -4086,6 +4014,7 @@ function ChatInternalPage({
           const queued = hostQueuedMessages?.[hostQueuedMessages.length - 1]
           if (!queued || queued.id !== id || !resolvedChatId) return
           postChatCommand({ type: 'queue-remove', chatId: resolvedChatId, queuedMessageId: id })
+          const draft = pageDraft.getSnapshot()
           const nextDraft = [queued.inputText, draft]
             .flatMap((part) => {
               const trimmed = part.trim()
@@ -4167,6 +4096,7 @@ function ChatInternalPage({
         const queued = queuedMessages[queuedMessages.length - 1]
         if (!queued || queued.id !== id) return
         setQueuedMessages((current) => current.filter((message) => message.id !== id))
+        const draft = pageDraft.getSnapshot()
         const nextDraft = [queued.inputText, draft]
           .flatMap((part) => {
             const trimmed = part.trim()
@@ -4244,7 +4174,7 @@ function ChatInternalPage({
   }, [
     attachments,
     canSteerActiveTurn,
-    draft,
+    pageDraft,
     restoreQueuedPageContext,
     handleModelChange,
     hostOwnsQueue,
@@ -4261,7 +4191,7 @@ function ChatInternalPage({
     updateDraft,
   ])
 
-  const composerController = React.useMemo<ChatComposerController>(() => ({
+  const composerController = React.useMemo<PageComposerController>(() => ({
     questionContent: pendingPermissionSurface.pendingPermissionItem?.permissionRequest?.kind === 'question'
       ? <QuestionPromptCard key={pendingPermissionSurface.pendingPermissionItem.permissionRequest.permissionId} item={pendingPermissionSurface.pendingPermissionItem} />
       : pendingPermissionSurface.pendingPermissionItem?.permissionRequest
@@ -4270,7 +4200,6 @@ function ChatInternalPage({
     activityContent: planProgressState.activePlan
       ? <PlanProgressActivity plan={planProgressState.activePlan} />
       : null,
-    input: draft,
     setInput: updateDraft,
     isStreaming,
     enterDuringTurn: newtabGlobalSnapshot.enterDuringTurn,
@@ -4278,7 +4207,7 @@ function ChatInternalPage({
       if (!resolvedChatId) return
       postChatCommand({ type: 'cancel', chatId: resolvedChatId })
     },
-    sendDisabled: attachments.hasPendingAttachments || isStartSubmitPending || isStartingChat || isWorktreeUnavailable,
+    sendDisabled: isStartSubmitPending || isStartingChat || isWorktreeUnavailable,
     projectContext: projectContextFeature,
     permissions: permissionsFeature,
     providers: modesFeature,
@@ -4309,11 +4238,9 @@ function ChatInternalPage({
     branchProjectPath: isWorktreeUnavailable ? null : composerProjectPath,
   }), [
     attachmentFeature,
-    attachments.hasPendingAttachments,
     branchDropdownProjectGit,
     composerProjectPath,
     composerBranchName,
-    draft,
     editorFeature,
     intelligenceFeature,
     isWorktreeCreating,
@@ -4342,7 +4269,7 @@ function ChatInternalPage({
     agentConnectGate.banner,
     updateDraft,
   ])
-  const visibleComposerController = React.useMemo<ChatComposerController>(
+  const visibleComposerController = React.useMemo<PageComposerController>(
     () => shouldUseStartComposerController
       ? startComposerDropdownController(composerController)
       : composerController,
@@ -4577,7 +4504,7 @@ function ChatInternalPage({
           ) : null}
           {worktreeFailureMessage}
           {startComposerProjectControls}
-          <ChatComposerCore controller={visibleComposerController} />
+          <ChatPageComposer controller={visibleComposerController} draft={pageDraft} />
         </div>
       )
 

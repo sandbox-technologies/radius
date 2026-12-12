@@ -4,17 +4,15 @@ import { resolve } from 'node:path'
 import test from 'node:test'
 
 // Runtime card behavior is covered by chat-ui's PermissionApproval tests.
-// These contracts cover the two separately built Radius chat hosts.
+// The internal chat page owns the permission card for every chat surface.
 const radiusRoot = resolve(import.meta.dirname, '../..')
 function readSource(path: string): string { return readFileSync(path, 'utf8') }
 
-for (const host of ['src/renderer/features/chat/components/chat-surface.tsx', 'src/renderer/internal-pages/chat/main.tsx']) {
-  test(`${host} anchors every permission type in the composer and keys it by request`, () => {
-    const source = readSource(resolve(radiusRoot, host))
-    assert.match(source, /permissionBanner: null/)
-    assert.match(source, /questionContent[=:][\s\S]{0,500}pendingPermissionSurface\.pendingPermissionItem\?\.permissionRequest\s*\n\s*\? <PermissionApprovalCard key=\{pendingPermissionSurface\.pendingPermissionItem\.permissionRequest\.permissionId\}/)
-  })
-}
+test('chat page anchors every permission type in the composer and keys it by request', () => {
+  const source = readSource(resolve(radiusRoot, 'src/renderer/internal-pages/chat/main.tsx'))
+  assert.match(source, /permissionBanner: null/)
+  assert.match(source, /questionContent[=:][\s\S]{0,500}pendingPermissionSurface\.pendingPermissionItem\?\.permissionRequest\s*\n\s*\? <PermissionApprovalCard key=\{pendingPermissionSurface\.pendingPermissionItem\.permissionRequest\.permissionId\}/)
+})
 
 test('an active chat page with a pending question or plan action requests native guest focus', () => {
   const contractSource = readSource(

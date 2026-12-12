@@ -96,14 +96,14 @@ test('chat turn service collapses all steer failures into one honest result', as
 
 test('renderer policy points re-deliver a refused steer instead of dropping it', async () => {
   const [surfaceSource, sessionSource, transportSource, bridgeSource] = await Promise.all([
-    readFile(join(repoRoot, 'radius/src/renderer/features/chat/components/chat-surface.tsx'), 'utf8'),
+    readFile(join(repoRoot, 'radius/src/renderer/internal-pages/chat/main.tsx'), 'utf8'),
     readFile(join(repoRoot, 'radius/src/renderer/features/chat/host/hooks/use-browser-shell-chat-session.ts'), 'utf8'),
     readFile(join(repoRoot, 'radius/src/renderer/features/chat/transport/browser-shell-chat-transport.ts'), 'utf8'),
     readFile(join(repoRoot, 'radius/src/renderer/features/tabs/hooks/chat-command-bridge.ts'), 'utf8'),
   ])
 
   // Composer: failed steer → queue, so the message drains as the next turn.
-  assert.match(surfaceSource, /const steered = await handleSteerWithContent\(content\)\s*\n\s*if \(!steered\) \{[\s\S]*?await handleQueueWithContent\(content, 'The active turn could not accept this message\.'/)
+  assert.match(surfaceSource, /if \(isStreaming && !canSteerActiveTurn\) \{[\s\S]*?await queueContent\(content\)/)
 
   // Session hook: a throwing steer reports "not steered" (the composer's
   // queue policy recovers) instead of propagating.

@@ -1462,3 +1462,67 @@ test('chat turn journal yields while visiting a large viewport turn', async () =
     assert.deepEqual(visited.slice(-3), [128, 129, 130])
   })
 })
+
+test('batched hydration preserves sparse sequence order and charges UTF-8 bytes only for intact turns', async () => {
+  await withJournal((journal, db) => {
+    for (const index of [0, 1]) {
+      const id = 'batch-' + index
+      journal.createTurn({
+        id, conversationId: 'conversation-1', requestId: id, status: 'completed',
+        model: 'pi', activeTurnIndex: index, createdAt: index + 1,
+      })
+      journal.appendEvents([7, 2].map(seq => ({
+        ...event(seq, 'message.delta', { text: '🪐', itemId: id }),
+        turnId: id, eventId: id + ':' + seq,
+      })))
+    }
+    journal.flushAll()
+    db.prepare("UPDATE events SET payload_json = '{' WHERE turn_id = 'batch-1' AND seq = 7").run()
+    const page = journal.getConversationTurnsPage('conversation-1', { maxEventCount: 2 })
+    assert.equal(page.omittedEventCount, 2)
+    assert.equal(page.hydratedEventCount, 2)
+    assert.deepEqual(page.turns.map(turn => turn.id), ['batch-0'])
+    assert.deepEqual(page.turns[0].events.map(entry => entry.seq), [2, 7])
+    const bytes = page.turns[0].events.reduce((sum, entry) => sum + Buffer.byteLength(JSON.stringify(entry)), 0)
+    assert.equal(page.hydratedPayloadBytes, bytes)
+    assert.equal(journal.getConversationTurnsPage('conversation-1', { maxPayloadBytes: bytes - 1 }).turns.length, 0)
+  })
+})
+
+test('an append from another connection cannot change an admitted hydration page', async () => {
+  await withJournal((writer, db, dir) => {
+    writer.createTurn({
+      id: 'turn-1', conversationId: 'conversation-1', requestId: 'request-1',
+      status: 'running', model: 'pi', activeTurnIndex: 0, createdAt: 1,
+    })
+    writer.appendEvents([event(1, 'turn.started')])
+    writer.flushAll()
+    const reader = openAgentChatDatabase({ dbPath: join(dir, 'agent-chat.sqlite') })
+    const prepare = reader.prepare.bind(reader)
+    let appended = false
+    reader.prepare = sql => {
+      const statement = prepare(sql)
+      if (/SUM\(octet_length\(payload_json\)\)/i.test(sql)) {
+        const get = statement.get.bind(statement)
+        statement.get = (...args) => {
+          const result = get(...args)
+          if (!appended) {
+            appended = true
+            writer.appendEvents([event(2, 'message.delta', { text: 'new' })])
+            writer.flushAll()
+          }
+          return result
+        }
+      }
+      return statement
+    }
+    const journal = openChatTurnJournal({ db: reader, blobDir: join(dir, 'chat-blobs') })
+    const page = journal.getConversationTurnsPage('conversation-1', { maxEventCount: 1 })
+    assert.ok(appended)
+    assert.deepEqual(page.turns[0].events.map(row => row.seq), [1])
+    assert.equal(journal.getConversationTurnsPage('conversation-1').hydratedEventCount, 2)
+    db.transaction(() => {
+      assert.equal(writer.getConversationTurnsPage('conversation-1').hydratedEventCount, 2)
+    })()
+  })
+})

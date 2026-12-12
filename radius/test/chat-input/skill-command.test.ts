@@ -241,9 +241,6 @@ test('browser-shell empty skill suggestions can submit as literal text', () => {
   const skillSuggestionSource = readRadiusSource(
     'src/renderer/features/chat/input/browser-shell-skill-suggestion.tsx',
   )
-  const chatSurfaceSource = readRadiusSource(
-    'src/renderer/features/chat/components/chat-surface.tsx',
-  )
   const internalChatSource = readRadiusSource('src/renderer/internal-pages/chat/main.tsx')
   const newtabSource = readRadiusSource('src/renderer/internal-pages/newtab/NewTab.tsx')
 
@@ -252,7 +249,6 @@ test('browser-shell empty skill suggestions can submit as literal text', () => {
   // Disabled harness-command rows must not count toward the Enter block.
   assert.match(skillSuggestionSource, /recordSkillSuggestionItems\(editor, query, countSelectableSuggestionItems\(items\)\)/)
   assert.match(skillSuggestionSource, /recordSkillSuggestionItems\(props\.editor, props\.query, countSelectableSuggestionItems\(props\.items\)\)/)
-  assert.match(chatSurfaceSource, /return isBrowserShellSkillSuggestionSendBlocked\(editor\)/)
   assert.match(internalChatSource, /return isBrowserShellSkillSuggestionSendBlocked\(editor\)/)
   assert.match(newtabSource, /isBrowserShellSkillSuggestionSendBlocked\(inputRef\.current\)/)
 })
@@ -261,23 +257,16 @@ test('browser-shell composer lifecycle explicitly exits body-level suggestions',
   const exitHelperSource = readRadiusSource(
     'src/renderer/features/chat/input/browser-shell-editor-suggestions.ts',
   )
-  const chatSurfaceSource = readRadiusSource(
-    'src/renderer/features/chat/components/chat-surface.tsx',
-  )
   const internalChatSource = readRadiusSource('src/renderer/internal-pages/chat/main.tsx')
   const newtabSource = readRadiusSource('src/renderer/internal-pages/newtab/NewTab.tsx')
 
   assert.match(exitHelperSource, /exitSuggestion\(view, browserShellSkillSuggestionPluginKey\)/)
   assert.match(exitHelperSource, /exitSuggestion\(view, browserTabMentionPluginKey\)/)
 
-  const chatSurfaceClearIndex = chatSurfaceSource.indexOf('exitBrowserShellComposerSuggestions(editor)')
-  const chatSurfaceSetContentIndex = chatSurfaceSource.indexOf("setContent?.('', { emitUpdate: false })")
   const internalChatClearIndex = internalChatSource.indexOf('exitBrowserShellComposerSuggestions(richEditor)')
   const internalChatSetContentIndex = internalChatSource.indexOf("setContent?.('', { emitUpdate: false })")
 
-  assert.ok(chatSurfaceClearIndex >= 0 && chatSurfaceSetContentIndex > chatSurfaceClearIndex)
   assert.ok(internalChatClearIndex >= 0 && internalChatSetContentIndex > internalChatClearIndex)
-  assert.match(chatSurfaceSource, /onBlur: handleComposerBlur/)
   assert.match(internalChatSource, /onBlur: handleComposerBlur/)
   assert.match(newtabSource, /exitBrowserShellComposerSuggestions\(editor\)/)
   assert.match(newtabSource, /onBlur=\{handleEditorBlur\}/)

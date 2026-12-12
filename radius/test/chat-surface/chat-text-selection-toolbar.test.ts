@@ -221,10 +221,6 @@ test('the shared chat shell owns the selection toolbar for host and internal cha
     new URL('../../src/renderer/internal-pages/chat/main.tsx', import.meta.url),
     'utf8',
   )
-  const commandBridgeSource = readFileSync(
-    new URL('../../src/renderer/features/tabs/hooks/chat-command-bridge.ts', import.meta.url),
-    'utf8',
-  )
   const preloadSource = readFileSync(
     new URL('../../src/preload/contentview-keybindings.ts', import.meta.url),
     'utf8',
@@ -238,18 +234,9 @@ test('the shared chat shell owns the selection toolbar for host and internal cha
     chatInputSource,
     /attachmentItem\.kind === 'quote'[\s\S]*<QuoteReferenceCard/,
   )
-  assert.match(surfaceSource, /<ChatScrollableTranscript/)
-  assert.match(surfaceSource, /handleAddSelectionToChat[\s\S]*addQuoteAttachment\(text\)/)
-  assert.match(surfaceSource, /mergeQuoteAttachmentsIntoFeature/)
-  assert.match(
-    surfaceSource,
-    /useState<\s*Record<string, ChatSurfaceQuoteAttachment\[\]>/,
-  )
-  assert.match(
-    surfaceSource,
-    /\[resolvedSurfaceId\]: \[\.\.\.\(current\[resolvedSurfaceId\] \?\? \[\]\), attachment\]/,
-  )
-  assert.doesNotMatch(surfaceSource, /quoteAttachmentState\.surfaceId/)
+  assert.match(internalChatSource, /<ChatScrollableTranscript/)
+  assert.match(internalChatSource, /loadChatPageState\(nextChatId, surfaceId\)/)
+  assert.match(internalChatSource, /setQuoteAttachments\(stored\?\.composer\.quoteAttachments/)
   assert.match(internalChatSource, /handleAddSelectionToChat[\s\S]*addQuoteAttachment\(text\)/)
   assert.match(
     surfaceSource,

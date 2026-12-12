@@ -85,7 +85,17 @@ app.whenReady().then(async () => {
     await until(`window.feedbackTest.capture().action === 'Send message'`)
     await run('window.feedbackTest.stopSampling()')
     assert.equal((await run('window.feedbackTest.capture()')).generating, false)
-    results.push({ reduced, firstBubble, thinkingVisibleAtMs: visible.elapsedMs, local, accepted, live })
+    const draftPosts = "window.feedbackTest.posts.filter(p => p.payload?.type === 'set-draft').length"
+    const beforeTyping = await run(draftPosts)
+    await run(`(() => {
+      document.querySelector('[contenteditable="true"]').focus()
+      for (const char of 'xyz') document.execCommand('insertText', false, char)
+    })()`)
+    await until(`JSON.parse(localStorage.getItem('browser-shell.chat.page-state.v1:feedback-chat'))?.composer.draft === 'xyz'`)
+    const writes = await run(draftPosts) - beforeTyping
+    assert.equal(writes, 1, 'Typing a burst sends one draft to the host')
+    await run("document.querySelector('[contenteditable=true]').blur(); localStorage.removeItem('browser-shell.chat.page-state.v1:feedback-chat')")
+    results.push({ reduced, writes, firstBubble, thinkingVisibleAtMs: visible.elapsedMs, local, accepted, live })
   }
   if (process.env.RADIUS_CHAT_FEEDBACK_EVIDENCE_DIR) {
     await writeFile(`${process.env.RADIUS_CHAT_FEEDBACK_EVIDENCE_DIR}/measurements.json`, JSON.stringify(results, null, 2))

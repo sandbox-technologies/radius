@@ -275,7 +275,8 @@ export function maskPendingHistoricalAgentRuns(
 /**
  * Order compact layout-plan hydration around the current rich-projection
  * runway. Exact geometry for the rows the user can reach now wins first; the
- * plan-only lane then walks outward from that runway in the current direction.
+ * remaining slots cover nearby rows. Budget half the 24-turn rich cache
+ * for speculative layout so opening a long chat never walks all of history.
  */
 export function prioritizeLayoutPlanTurnIndexes(
   allTurnIndexes: readonly number[],
@@ -290,31 +291,30 @@ export function prioritizeLayoutPlanTurnIndexes(
     .filter((turnIndex) => Number.isFinite(turnIndex))
     .map((turnIndex) => Math.max(0, Math.floor(turnIndex))))]
     .filter((turnIndex) => allTurnIndexSet.has(turnIndex))
-  if (normalizedPrefetch.length === 0) return normalizedAll
+  if (normalizedPrefetch.length === 0) return []
 
-  const prefetchSet = new Set(normalizedPrefetch)
-  const firstPrefetch = Math.min(...normalizedPrefetch)
-  const lastPrefetch = Math.max(...normalizedPrefetch)
-  const remaining = normalizedAll.filter((turnIndex) => !prefetchSet.has(turnIndex))
-  remaining.sort((left, right) => {
-    const leftDistance = left < firstPrefetch
-      ? firstPrefetch - left
-      : left - lastPrefetch
-    const rightDistance = right < firstPrefetch
-      ? firstPrefetch - right
-      : right - lastPrefetch
-    if (leftDistance !== rightDistance) return leftDistance - rightDistance
-
-    const leftIsBefore = left < firstPrefetch
-    const rightIsBefore = right < firstPrefetch
-    if (leftIsBefore !== rightIsBefore) {
-      if (direction === 'up') return leftIsBefore ? -1 : 1
-      if (direction === 'down') return leftIsBefore ? 1 : -1
+  const first = Math.min(...normalizedPrefetch)
+  const last = Math.max(...normalizedPrefetch)
+  const result = [...normalizedPrefetch]
+  // User turns are in transcript order. Walk actual neighbors, since
+  // background turns and replacements can leave gaps in the indexes.
+  let before = normalizedAll.indexOf(first) - 1
+  let after = normalizedAll.indexOf(last) + 1
+  while (result.length < normalizedPrefetch.length + 12) {
+    const left = normalizedAll[before]
+    const right = normalizedAll[after]
+    if (left === undefined && right === undefined) break
+    if (right === undefined || (left !== undefined && (
+      first - left < right - last || (first - left === right - last && direction === 'up')
+    ))) {
+      result.push(left)
+      before--
+    } else {
+      result.push(right)
+      after++
     }
-    return direction === 'up' ? right - left : left - right
-  })
-
-  return [...normalizedPrefetch, ...remaining]
+  }
+  return result
 }
 
 function transcriptTurnIndex(run: AgentRunEntry): number {

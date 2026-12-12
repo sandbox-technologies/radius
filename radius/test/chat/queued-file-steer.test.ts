@@ -7,7 +7,7 @@ import ts from 'typescript'
 import { chatSteerAttachments, chatSteerFileAttachments } from '../../src/shared/chat/steer-attachments'
 import { chatSteerBlockReason } from '../../src/renderer/features/chat/host/chat-steer-policy'
 import { isChatPageUrl, parseChatPageUrl } from '../../src/shared/chat/chat-url'
-import { computeChatSnapshotSignature } from '../../src/shared/internal-pages/chat-snapshot-signature'
+import { computeChatSnapshotSignature, sameChatSnapshot } from '../../src/shared/internal-pages/chat-snapshot-signature'
 import type { ChatPageSnapshot } from '../../src/shared/internal-pages/contracts/chat'
 import type { BrowserShellChatTurnSteerRequest, BrowserShellChatTurnSteerResponse } from '../../src/shared/chat/contracts'
 import type { ChatMessage } from '@inspector/contracts'
@@ -25,7 +25,7 @@ const handlers = install.body!.statements.filter(node => ts.isVariableStatement(
   && node.declarationList.declarations.some(declaration => ['handleSteerCommand', 'handleQueueSteerCommand'].includes(declaration.name.getText(bridge))))
 const snapshotFlow = install.body!.statements.filter(node => ts.isVariableStatement(node)
   && node.declarationList.declarations.some(declaration => [
-    'lastSnapshotSignatureByConversationId', 'sendChatSnapshot', 'handleReady',
+    'deliveredSnapshot', 'sendChatSnapshot', 'handleReady',
     'runChatReadyForUrl', 'activeTabSnapshotRefreshTimer', 'scheduleActiveTabSnapshotRefresh',
     'pageReadyForDocument', 'hostReadySnapshotFallbackTimer', 'clearHostReadySnapshotFallback',
     'resetDocumentReadyState',
@@ -80,7 +80,7 @@ function fixture(enableSnapshots = false, starting = false) {
   const sessionListeners = new Set<(state: { messages: ChatMessage[] }) => void>()
   vm.runInNewContext(compiled, {
     exports, Error, webMessageBuilder, chatSteerAttachments, chatSteerFileAttachments, chatSteerBlockReason,
-    enableSnapshots, setTimeout, clearTimeout, computeChatSnapshotSignature, isChatPageUrl, parseChatPageUrl,
+    enableSnapshots, setTimeout, clearTimeout, computeChatSnapshotSignature, sameChatSnapshot, isChatPageUrl, parseChatPageUrl,
     disposed: false, turnHydrationMode: 'surface-owned', pendingHistoryLoads: new Set(), initializingHistorySessions: new Set(),
     historyBindingGeneration: 0, getRequest: () => ({ profileId: 'profile' }),
     probe: { isStreaming: () => true, subscribe: () => () => {}, send: () => assert.fail('Queue must not drain during the steer') },

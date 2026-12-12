@@ -648,6 +648,8 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
   private readonly selectUserTurnIndexCountByConversation: StatementLike
   private readonly selectFileChangeEventsForTurn: StatementLike
   private readonly selectSubagentIdsForTurn: StatementLike
+  private readonly selectTurnPayloadSize: StatementLike
+  private readonly selectTurnPayloads: StatementLike
   private readonly selectEventHydrationMetadataForTurn: StatementLike
   private readonly selectEventPayloadForTurnSeq: StatementLike
   private readonly selectViewportProjectionByTurn: StatementLike
@@ -804,6 +806,13 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
     // aggregate event and byte budgets, so excluded history never enters a JS
     // string or JSON.parse in main. octet_length() is answered from the record
     // header; length(CAST(... AS BLOB)) would read every payload page.
+    this.selectTurnPayloadSize = this.db.prepare(`
+      SELECT COUNT(*) AS event_count, COALESCE(SUM(octet_length(payload_json)), 0) AS payload_bytes
+      FROM events WHERE turn_id = ?
+    `)
+    this.selectTurnPayloads = this.db.prepare(`
+      SELECT payload_json FROM events WHERE turn_id = ? ORDER BY seq ASC
+    `)
     this.selectEventHydrationMetadataForTurn = this.db.prepare(`
       SELECT seq, octet_length(payload_json) AS payload_bytes
       FROM events
@@ -1083,6 +1092,21 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
     options: ChatTurnHydrationOptions = {},
   ): ChatTurnHydrationPage {
     this.flushAll()
+    // Keep admission and payload reads on the same SQLite snapshot. A writer
+    // appending a delta between them must not push the page over its budget.
+    // A read savepoint also works inside a caller's existing transaction.
+    this.db.exec('SAVEPOINT chat_hydration')
+    try {
+      return this.readConversationTurnsPage(conversationId, options)
+    } finally {
+      this.db.exec('RELEASE chat_hydration')
+    }
+  }
+
+  private readConversationTurnsPage(
+    conversationId: string,
+    options: ChatTurnHydrationOptions,
+  ): ChatTurnHydrationPage {
     const allRows = this.selectTurnsByConversation.all(conversationId)
     let rows = allRows
     const exactTurnIndex = options.turnIndex
@@ -1143,18 +1167,8 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
         completed_at?: number | null
         error?: string | null
       }
-      const metadata = this.selectEventHydrationMetadataForTurn.all(record.id) as Array<{
-        seq: number
-        payload_bytes?: number | null
-      }>
-      const admitted = metadata.map((eventRow) => ({
-        seq: eventRow.seq,
-        payloadBytes: typeof eventRow.payload_bytes === 'number'
-          ? Math.max(0, eventRow.payload_bytes)
-          : Number.POSITIVE_INFINITY,
-      }))
-      const turnEventCount = admitted.length
-      const turnPayloadBytes = admitted.reduce((total, eventRow) => total + eventRow.payloadBytes, 0)
+      const { event_count: turnEventCount, payload_bytes: turnPayloadBytes } =
+        this.selectTurnPayloadSize.get(record.id) as { event_count: number; payload_bytes: number }
       const exceedsWholePageBudget = turnEventCount > maxEventCount || turnPayloadBytes > maxPayloadBytes
       if (exceedsWholePageBudget) {
         omittedEventCount += turnEventCount
@@ -1164,33 +1178,24 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
         hasEarlierTurns = true
         break
       }
-      remainingEvents -= turnEventCount
-      remainingBytes -= turnPayloadBytes
 
+      const payloads = this.selectTurnPayloads.all(record.id) as Array<{ payload_json: string }>
       const events: CanonicalRadiusAgentEvent[] = []
-      let parseFailed = false
-      for (const admittedRow of admitted) {
-        const eventRow = this.selectEventPayloadForTurnSeq.get(record.id, admittedRow.seq) as
-          | { payload_json?: string }
-          | undefined
-        if (typeof eventRow?.payload_json !== 'string') {
-          parseFailed = true
-          continue
-        }
+      for (const row of payloads) {
         try {
-          events.push(JSON.parse(eventRow.payload_json) as CanonicalRadiusAgentEvent)
+          events.push(JSON.parse(row.payload_json) as CanonicalRadiusAgentEvent)
         } catch {
-          parseFailed = true
+          break
         }
       }
-      // Invalid/missing JSON makes this turn incomplete. Do not let a damaged
-      // record replace the durable finalized-message projection in the UI.
-      if (parseFailed || events.length !== metadata.length) {
-        omittedEventCount += metadata.length
-        remainingEvents += turnEventCount
-        remainingBytes += turnPayloadBytes
+      // A corrupt turn falls back to durable text and leaves the page budget
+      // available for older complete turns.
+      if (events.length !== turnEventCount) {
+        omittedEventCount += turnEventCount
         continue
       }
+      remainingEvents -= turnEventCount
+      remainingBytes -= turnPayloadBytes
       hydratedEventCount += turnEventCount
       hydratedPayloadBytes += turnPayloadBytes
 

@@ -292,40 +292,20 @@ function normalizeTurnIndex(value: unknown): number | null {
 
 function projectAgentRunsWithTurnMetadata(
   agentRuns: readonly AgentRunEntry[],
-  events: readonly CanonicalRadiusAgentEvent[],
+  reducer: radiusEventReducerModule.RadiusAgentEventReducer,
   turnIndexByTurnId: ReadonlyMap<string, number>,
   previousRunsById: ReadonlyMap<string, ProjectedRunCacheEntry>,
 ): { runs: AgentRunEntry[]; cache: Map<string, ProjectedRunCacheEntry> } {
   if (agentRuns.length === 0) return { runs: EMPTY_AGENT_RUNS, cache: new Map() }
 
-  const runTurnIndex = new Map<string, number>()
-  const runTurnId = new Map<string, string>()
-  const lastSeqByRunId = new Map<string, number>()
-  const eventCountByRunId = new Map<string, number>()
-  const agentRunParentTurnIndex = new Map<string, number>()
-  for (const event of events) {
-    const turnIndex = turnIndexByTurnId.get(event.turnId)
-    if (turnIndex !== undefined && !runTurnIndex.has(event.runId)) {
-      runTurnIndex.set(event.runId, turnIndex)
-    }
-    if (!runTurnId.has(event.runId)) {
-      runTurnId.set(event.runId, event.turnId)
-    }
-    lastSeqByRunId.set(event.runId, Math.max(lastSeqByRunId.get(event.runId) ?? 0, event.seq))
-    eventCountByRunId.set(event.runId, (eventCountByRunId.get(event.runId) ?? 0) + 1)
-    if (event.kind === 'turn.started' && event.payload.origin === 'agent') {
-      const parentTurnIndex = normalizeTurnIndex(event.payload.parentTurnIndex)
-      if (parentTurnIndex !== null) agentRunParentTurnIndex.set(event.runId, parentTurnIndex)
-    }
-  }
-
   const nextCache = new Map<string, ProjectedRunCacheEntry>()
   const runs = agentRuns.map((run) => {
-    const turnIndex = runTurnIndex.get(run.runId) ?? run.turnIndex
-    const turnId = runTurnId.get(run.runId) ?? run.turnId
-    const parentTurnIndex = agentRunParentTurnIndex.get(run.runId)
-    const revision = lastSeqByRunId.get(run.runId) ?? 0
-    const eventCount = eventCountByRunId.get(run.runId) ?? 0
+    const metadata = reducer.getRunMetadata(run.runId, turnIndexByTurnId)
+    const turnIndex = metadata?.turnIndex ?? run.turnIndex
+    const turnId = metadata?.turnId ?? run.turnId
+    const parentTurnIndex = metadata?.parentTurnIndex
+    const revision = metadata?.revision ?? 0
+    const eventCount = metadata?.eventCount ?? 0
     const previous = previousRunsById.get(run.runId)
     if (
       previous
@@ -698,7 +678,7 @@ export class SurfaceChatTurnRuntime {
         if (isAtOrAfterReplacementBoundary && !isKnownReplacementTurn) {
           continue
         }
-        if (turn.events.length > 0) this.reducer.apply(turn.events, { isStreaming: false })
+        if (turn.events.length > 0) this.reducer.applyRetained(turn.events, { isStreaming: false })
         if (turn.end) latestEnd = turn.end
       }
       this.updateAgentRunsFromReducer()
@@ -788,7 +768,7 @@ export class SurfaceChatTurnRuntime {
           this.turnIndexByTurnId.set(turn.turnId, activeTurnIndex)
           this.rawHydratedTurnIndexes.add(activeTurnIndex)
         }
-        if (turn.events.length > 0) this.reducer.apply(turn.events, { isStreaming: false })
+        if (turn.events.length > 0) this.reducer.applyRetained(turn.events, { isStreaming: false })
       }
       this.hasEarlierTurns = response.hasEarlierTurns === true
       this.hydratedTurnCount += response.turns.length
@@ -820,8 +800,8 @@ export class SurfaceChatTurnRuntime {
       .map(normalizeTurnIndex)
       .filter((turnIndex): turnIndex is number => turnIndex !== null))]
     // A transient projection failure becomes retryable when the turn leaves
-    // and re-enters the rich-render runway. The full-history geometry lane can
-    // name every transcript turn indefinitely, so including it here would
+    // and re-enters the rich-render runway. Layout prefetch may keep naming a
+    // neighboring turn after it leaves the viewport, so including it here would
     // make a failed turn appear continuously desired and suppress the retry.
     const previouslyDesiredTurnIndexes = new Set(this.desiredViewportTurnIndexes)
     this.desiredViewportTurnIndexes = normalized
@@ -894,8 +874,8 @@ export class SurfaceChatTurnRuntime {
   }
 
   /**
-   * Compile deterministic geometry for every historical transcript turn before
-   * it enters the viewport runway. This deliberately retains only compact
+   * Compile deterministic geometry for nearby historical turns before
+   * they enter the viewport runway. This deliberately retains only compact
    * manifests/layout plans: the large rich projection remains governed by the
    * existing 24-turn / 64 MiB viewport LRU.
    *
@@ -912,6 +892,9 @@ export class SurfaceChatTurnRuntime {
       .map(normalizeTurnIndex)
       .filter((turnIndex): turnIndex is number => turnIndex !== null))]
     this.desiredLayoutPlanTurnIndexes = normalized
+    // Clearing interest stops the serial pump after the in-flight request.
+    // It must not change the visible rows' width or action settings.
+    if (normalized.length === 0) return Promise.resolve(0)
     const nextLayoutWidth = typeof options.layoutWidth === 'number' && Number.isFinite(options.layoutWidth) && options.layoutWidth > 0
       ? Math.max(1, Math.round(options.layoutWidth))
       : this.viewportLayoutWidth
@@ -930,7 +913,7 @@ export class SurfaceChatTurnRuntime {
 
     const chatId = this.chatId
     const api = this.resolveApi()
-    if (!chatId || !api || normalized.length === 0 || this.viewportLayoutWidth <= 0) {
+    if (!chatId || !api || this.viewportLayoutWidth <= 0) {
       return Promise.resolve(0)
     }
     if (this.layoutPlanPreloadPump) return this.layoutPlanPreloadPump
@@ -1718,7 +1701,7 @@ export class SurfaceChatTurnRuntime {
 
     this.reducer.reset()
     if (retainedEvents.length > 0) {
-      this.reducer.apply(retainedEvents, { isStreaming: false })
+      this.reducer.applyRetained(retainedEvents, { isStreaming: false })
     }
     this.updateAgentRunsFromReducer()
     return true
@@ -1727,7 +1710,7 @@ export class SurfaceChatTurnRuntime {
   private updateAgentRunsFromReducer(state = this.reducer.getState()): void {
     const projected = projectAgentRunsWithTurnMetadata(
       state.agentRuns,
-      state.events,
+      this.reducer,
       this.turnIndexByTurnId,
       this.reducedRunsById,
     )

@@ -1,11 +1,8 @@
-const assert: typeof import('node:assert/strict') = require('node:assert/strict')
-const { readFileSync } = require('node:fs') as typeof import('node:fs')
-const { join } = require('node:path') as typeof import('node:path')
-const test = require('node:test') as typeof import('node:test')
-
-const {
-  resolvePromptHistoryNavigation,
-} = require('../../../packages/chat-ui/src/composer/promptHistoryNavigation.ts') as typeof import('../../../packages/chat-ui/src/composer/promptHistoryNavigation')
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import test from 'node:test'
+import { resolvePromptHistoryNavigation } from '../../../packages/chat-ui/src/composer/promptHistoryNavigation.ts'
 
 const repoRoot = join(__dirname, '../../..')
 
@@ -45,7 +42,7 @@ test('the shared composer prioritizes queued edits and both surfaces provide sco
     join(repoRoot, 'packages/chat-ui/src/composer/ChatInput.tsx'),
     'utf8',
   )
-  const hostSurfaceSource = readFileSync(
+  const coreSource = readFileSync(
     join(repoRoot, 'radius/src/renderer/features/chat/components/chat-surface.tsx'),
     'utf8',
   )
@@ -64,10 +61,7 @@ test('the shared composer prioritizes queued edits and both surfaces provide sco
   assert.match(inputSource, /if \(queuedMessageEditActiveRef\.current\) \{[\s\S]*return true/)
   assert.match(inputSource, /if \(!event\.repeat\) beginQueuedMessageEdit\(lastQueuedMessage\.id\)/)
 
-  assert.match(hostSurfaceSource, /promptHistoryEntries=\{promptHistoryEntries\}/)
-  assert.match(hostSurfaceSource, /scopeKey: `\$\{surfaceId\}:\$\{activeConversation\.scopeId\}:\$\{activeConversation\.conversation\.id\}`/)
-  assert.match(hostSurfaceSource, /const queuedMessage = queuedMessages\[queuedMessages\.length - 1\]/)
-  assert.match(hostSurfaceSource, /if \(!queuedMessage \|\| queuedMessage\.id !== id\) return/)
+  assert.match(coreSource, /promptHistory=\{controller\.promptHistory\}/)
   assert.match(pageSurfaceSource, /scopeKey: `chat-page:\$\{resolvedChatId \?\? 'new-chat'\}`/)
   assert.match(pageSurfaceSource, /const queued = hostQueuedMessages\?\.\[hostQueuedMessages\.length - 1\]/)
   assert.match(pageSurfaceSource, /const queued = queuedMessages\[queuedMessages\.length - 1\]/)

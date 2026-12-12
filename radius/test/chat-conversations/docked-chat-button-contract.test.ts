@@ -25,7 +25,7 @@ function readRendererSources(dir = rendererRoot): string[] {
 test('fullscreen chat terminal button lives in chrome beside the address bar', () => {
   const topBarSource = readBrowserShellSource('src/renderer/features/shell/components/browser-top-bar.tsx')
   const cellTopBarSource = readBrowserShellSource('src/renderer/features/shell/components/browser-cell-top-bar.tsx')
-  const chatSurfaceSource = readBrowserShellSource('src/renderer/features/chat/components/chat-surface.tsx')
+  const chatSurfaceSource = readBrowserShellSource('src/renderer/internal-pages/chat/main.tsx')
   const chatProjectTerminalDockSource = readBrowserShellSource('src/renderer/features/chat/hooks/use-chat-project-terminal-dock.ts')
   const chatCommandBridgeSource = readBrowserShellSource('src/renderer/features/tabs/hooks/chat-command-bridge.ts')
   const shortcutProviderSource = readBrowserShellSource('src/renderer/lib/shortcuts/browser-shortcuts-provider.tsx')
@@ -56,9 +56,9 @@ test('fullscreen chat terminal button lives in chrome beside the address bar', (
   assert.match(topBarSource, /aria-label="Toggle terminal"/)
   assert.match(topBarSource, /<SquareTerminal className="size-\[17px\]" \/>/)
   assert.doesNotMatch(topBarSource, /runBrowserShortcut\('terminal\.toggle'\)/)
-  assert.match(chatSurfaceSource, /useChatProjectTerminalDock/)
+  assert.match(chatSurfaceSource, /'chat:toggle-terminal'/)
   assert.match(chatSurfaceSource, /<ProjectTerminalDock[\s\S]*allowHomeDirectory/)
-  assert.match(chatSurfaceSource, /projectLabel=\{chatContext\.identity\.projectLabel \?\? \(chatContext\.identity\.projectPath \? undefined : 'Home'\)\}/)
+  assert.match(chatSurfaceSource, /projectLabel=\{projectLabel\}/)
   assert.match(chatProjectTerminalDockSource, /browser-shell:project-terminal-toggle/)
   assert.match(chatProjectTerminalDockSource, /detail\?\.browserTabId !== activeBrowserTabId/)
   assert.doesNotMatch(chatProjectTerminalDockSource, /useBrowserShortcut\('terminal\.toggle'/)
@@ -135,7 +135,7 @@ test('terminal popout URLs render through the Radius Core extension contentview'
 })
 
 test('chat URL cells promote route ids into the active conversation surface', () => {
-  const splitSurfaceSource = readBrowserShellSource('src/renderer/features/shell/components/chat-split-surface.tsx')
+  const page = readBrowserShellSource('src/renderer/internal-pages/chat/main.tsx')
   const chatHostSource = readBrowserShellSource('src/renderer/features/chat/host/browser-shell-chat-host.tsx')
   const conversationServiceSource = readBrowserShellSource(
     'src/renderer/features/chat/host/renderer-chat-conversation-service.ts',
@@ -143,13 +143,9 @@ test('chat URL cells promote route ids into the active conversation surface', ()
   const setActiveConversationBody =
     chatHostSource.match(/const setActiveConversation = React\.useCallback\([\s\S]*?\n\s{2}const removeConversation =/)?.[0] ?? ''
 
-  assert.match(splitSurfaceSource, /getConversationHistoryForScope/)
-  assert.match(splitSurfaceSource, /getConversationsForScope/)
-  assert.match(splitSurfaceSource, /openConversationFromHistory\(resolvedScopeId,\s*browserTabId,\s*chatId\)/)
-  assert.match(splitSurfaceSource, /setActiveConversation\(browserTabId,\s*chatId\)/)
-  assert.match(splitSurfaceSource, /surfaceId=\{`chat-page:\$\{browserTabId\}`\}/)
-  assert.match(splitSurfaceSource, /Chat not found/)
-  assert.doesNotMatch(splitSurfaceSource, /createConversationWithId\(request\)/)
+  assert.match(page, /useChatPageRouteChange\(chatId,/)
+  assert.match(page, /if \(chatId && payload\.route\.chatId !== chatId\) return/)
+  assert.match(chatHostSource, /chatPageSurfaceBinding\(browserTabId, conversationId\)/)
   assert.match(conversationServiceSource, /export function chatPageSurfaceBinding/)
   assert.match(chatHostSource, /browserShellTabExtrasStore\.updateExtras\([\s\S]*activeConversationId/)
   assert.doesNotMatch(setActiveConversationBody, /activeConversationIdByBrowserViewId/)

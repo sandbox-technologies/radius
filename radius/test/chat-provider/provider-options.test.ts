@@ -672,7 +672,7 @@ test('browser-shell Codex harness exposes models through its extension catalog',
 
 test('browser-shell chat wires Codex intelligence and speed settings into the composer', async () => {
   const source = await readFile(
-    join(import.meta.dirname, '../../src/renderer/features/chat/components/chat-surface.tsx'),
+    join(import.meta.dirname, '../../src/renderer/internal-pages/chat/main.tsx'),
     'utf8',
   )
 
@@ -684,24 +684,26 @@ test('browser-shell chat wires Codex intelligence and speed settings into the co
   assert.match(source, /intelligence: intelligenceFeature/)
   assert.match(source, /speed: speedFeature/)
   assert.match(source, /contextUsage: false/)
-  assert.match(source, /intelligence=\{controller\.intelligence\}/)
-  assert.match(source, /speed=\{controller\.speed\}/)
-  assert.match(source, /contextUsage=\{controller\.contextUsage\}/)
+  const core = await readFile(join(import.meta.dirname, '../../src/renderer/features/chat/components/chat-surface.tsx'), 'utf8')
+  assert.match(core, /intelligence=\{controller\.intelligence\}/)
+  assert.match(core, /speed=\{controller\.speed\}/)
+  assert.match(core, /contextUsage=\{controller\.contextUsage\}/)
 })
 
 test('browser-shell chat composer keeps Pi implicit and uses the newtab-style left context control', async () => {
   const source = await readFile(
-    join(import.meta.dirname, '../../src/renderer/features/chat/components/chat-surface.tsx'),
+    join(import.meta.dirname, '../../src/renderer/internal-pages/chat/main.tsx'),
     'utf8',
   )
 
   assert.doesNotMatch(source, /providers=\{providersFeature\}/)
   assert.doesNotMatch(source, /PROVIDER_OPTIONS/)
   assert.match(source, /projectContext: projectContextFeature/)
-  assert.match(source, /projectContext=\{controller\.projectContext\}/)
+  const core = await readFile(join(import.meta.dirname, '../../src/renderer/features/chat/components/chat-surface.tsx'), 'utf8')
+  assert.match(core, /projectContext=\{controller\.projectContext\}/)
   assert.match(source, /ariaLabel: 'Add context'/)
-  assert.match(source, /disabled: !capabilities\.attachments/)
-  assert.doesNotMatch(source, /disabled: isStreaming \|\| !capabilities\.attachments/)
+  assert.match(source, /disabled: capabilities\.images === false/)
+  assert.doesNotMatch(source, /disabled: isStreaming \|\| capabilities\.images === false/)
 })
 
 test('chat composer toolbar controls share the same hover surface', async () => {
@@ -763,7 +765,7 @@ test('composer runtime picker groups models by harness and keeps runtime chips a
       'utf8',
     ),
     readFile(
-      join(import.meta.dirname, '../../src/renderer/features/chat/components/chat-surface.tsx'),
+      join(import.meta.dirname, '../../src/renderer/internal-pages/chat/main.tsx'),
       'utf8',
     ),
     readFile(runtimeProvidersPath, 'utf8'),
@@ -1041,7 +1043,7 @@ test('browser-shell chat composer exposes modes instead of runtime providers', a
     readFile(
       join(
         import.meta.dirname,
-        '../../src/renderer/features/chat/components/chat-surface.tsx',
+        '../../src/renderer/internal-pages/chat/main.tsx',
       ),
       'utf8',
     ),

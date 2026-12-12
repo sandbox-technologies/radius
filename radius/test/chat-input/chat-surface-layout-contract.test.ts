@@ -152,12 +152,12 @@ test('attachment cards and icon tiles use opaque surfaces in every chat theme', 
 test('private side chat matches main dark chat sent surfaces', async () => {
   const [cssSource, surfaceSource] = await Promise.all([
     readFile(browserShellCssPath, 'utf8'),
-    readFile(chatSurfacePath, 'utf8'),
+    readFile(chatInternalPagePath, 'utf8'),
   ])
 
   assert.match(
     surfaceSource,
-    /buildChatSurfaceAccentStyle\(profileColor\.hex\)/,
+    /buildChatSurfaceAccentStyle\(profileColorHex\)/,
     'side chat should use the same profile color sent to the main chat document',
   )
   assert.doesNotMatch(
@@ -445,14 +445,14 @@ test('chat surface fullscreen bottom dock bumps input and transcript instead of 
 })
 
 test('project diff drawer is a shared browser-cell right dock', async () => {
-  const chatSurfaceSource = await readFile(chatSurfacePath, 'utf8')
+  const chatSurfaceSource = await readFile(chatInternalPagePath, 'utf8')
   const splitCellSource = await readFile(splitCellPath, 'utf8')
   const diffDockSource = await readFile(diffDockPath, 'utf8')
   const drawerSource = await readFile(diffDrawerPath, 'utf8')
 
   assert.match(
     chatSurfaceSource,
-    /bottomDock:\s*\([\s\S]*<ProjectTerminalDock/,
+    /bottomDock: canRenderTerminalDock \? \([\s\S]*<ProjectTerminalDock/,
     'terminal should continue to render through the bottom dock slot',
   )
   assert.doesNotMatch(
@@ -621,14 +621,9 @@ test('composer activity and queued messages share one above-composer stack', asy
     'the shared stack should reserve height instead of covering preceding composer activity',
   )
   assert.match(
-    chatSurfaceSource,
-    /const composerActivityContent = planProgressState\.activePlan \|\| backgroundTasksContent[\s\S]*?\? \([\s\S]*?<PlanProgressActivity/,
-    'the host composer should pass null instead of a truthy empty activity element',
-  )
-  assert.match(
     internalChatSource,
-    /activityContent: planProgressState\.activePlan \|\| backgroundTaskEntries\.length > 0[\s\S]*?\? \([\s\S]*?<PlanProgressActivity/,
-    'the internal chat composer should pass null instead of a truthy empty activity element',
+    /activityContent: planProgressState\.activePlan\s*\? <PlanProgressActivity[^>]*\/>\s*: null/,
+    'the page should pass null when there is no active plan',
   )
 })
 

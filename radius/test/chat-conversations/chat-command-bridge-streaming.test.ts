@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import vm from 'node:vm'
 import ts from 'typescript'
+import { computeChatSnapshotSignature, sameChatSnapshot } from '../../src/shared/internal-pages/chat-snapshot-signature'
 
 // Run the real snapshot builder and favicon synchronizer, with the surrounding
 // Electron/React services stubbed. This exercises delivery and deduplication,
@@ -49,8 +50,10 @@ for (const ending of ['completed', 'cancelled', 'failed'] as const) {
       buildGitSnapshot: () => ({ currentBranch: `branch-${branch}`, status: 'ready' }),
       debugProjectGitBranchSync: noop, resolvePendingReplacementIndex: () => 0, getSurfaceBinding: () => null,
       turnHydrationMode: 'surface', toConversationSnapshot: (value: unknown) => value,
+      browserShellPendingSteersStore: { project: (_scope: string, _session: string, rows: unknown) => rows },
+      rendererChatRuntimeService: { getDraftSeededRuntimeForTab: noop },
       browserShellQueuedMessagesStore: { getQueue: () => [] },
-      computeChatSnapshotSignature: JSON.stringify, lastSnapshotSignatureByConversationId: new Map(),
+      computeChatSnapshotSignature, sameChatSnapshot, deliveredSnapshot: {},
       logChatSendDebug: noop, setRadiusCoreSurfaceChatConversationScope: noop,
       wc: { id: 1, internalPages: { postMessage: (_channel: string, payload: (typeof snapshots)[number]) => snapshots.push(payload) } },
       sendSnapshot: undefined as unknown as (...args: unknown[]) => void,
@@ -63,6 +66,14 @@ for (const ending of ['completed', 'cancelled', 'failed'] as const) {
       return snapshots.at(-1)!.session
     }
     assert.equal(push().isStreaming, false, 'blank conversation remains idle')
+    const refresh = () => sandbox.sendSnapshot('chat', true, 'Test', selected, context, undefined, session)
+    refresh()
+    const beforeEdit = snapshots.length
+    refresh()
+    assert.equal(snapshots.length, beforeEdit, 'unchanged transcript is not posted twice')
+    messages[0].parts[0].text = 'world'
+    refresh()
+    assert.equal(snapshots.length, beforeEdit + 1, 'equal-length edits must reach the page')
     session.isStreaming = true
     assert.equal(push(session).isStreaming, true)
     const submittingRefresh = push()

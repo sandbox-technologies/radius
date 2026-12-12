@@ -158,7 +158,7 @@ test('failed hydration and backfill report the bridge error code and nothing fro
 
 test('hidden tabs defer HOST_NOT_READY hydration until visible without emitting a failure, and tolerate one hidden backfill timeout', async (t) => {
   const issues: Array<{ stage: unknown; reason: unknown }> = []
-  let now = 0
+  const now = 0
   const restore = setChatDeliveryReporter(createChatDeliveryReporter({
     captureMessage: (_message, context) => {
       issues.push({ stage: context.extra.stage, reason: context.extra.reason })
@@ -1387,5 +1387,17 @@ test('an index-only hint surviving past turn end destroys the finished turn', as
   assert.equal(serializedRuns.includes('earlier answer'), true)
   assert.equal(serializedRuns.includes('streamed answer'), false)
 
+  runtime.endConversation()
+})
+
+test('clearing layout interest drops queued projections after the in-flight turn', async () => {
+  const api = new FakeChatTurnApi()
+  const runtime = new SurfaceChatTurnRuntime(() => api)
+  runtime.beginConversation('conversation-1')
+  await flush()
+  const work = runtime.preloadLayoutPlans([1, 2, 3], { layoutWidth: 760 })
+  await runtime.preloadLayoutPlans([])
+  await work
+  assert.deepEqual(api.hydrateCalls.filter(call => call.projectionOnly).map(call => call.turnIndex), [1])
   runtime.endConversation()
 })

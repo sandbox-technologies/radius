@@ -340,28 +340,15 @@ test('Radius Core chat page owns the newtab UI and conversation chats', () => {
   assert.doesNotMatch(chatPageSource, /<textarea/)
 })
 
-test('rich chat surface exposes core and shell adapter seams without changing the public surface', () => {
+test('chat pages render the shared surface without a second shell controller', () => {
   const chatSurfaceSource = readRadiusSource('src/renderer/features/chat/components/chat-surface.tsx')
 
-  assert.match(chatSurfaceSource, /export function ChatSurface\(/)
-  assert.match(chatSurfaceSource, /<ShellChatSurfaceAdapter/)
-  assert.match(chatSurfaceSource, /export function ShellChatSurfaceAdapter/)
+  const page = readRadiusSource('src/renderer/internal-pages/chat/main.tsx')
+  assert.match(page, /<ChatSurfaceCore/)
+  assert.doesNotMatch(chatSurfaceSource, /ShellChatSurfaceAdapter|ShellChatSurfaceControllerHost/)
   assert.match(chatSurfaceSource, /export interface ChatSurfaceController/)
   assert.match(chatSurfaceSource, /export function ChatSurfaceCore/)
-  assert.match(chatSurfaceSource, /function ShellChatSurfaceControllerHost/)
-
-  const coreBody = chatSurfaceSource.slice(
-    chatSurfaceSource.indexOf('export function ChatSurfaceCore'),
-    chatSurfaceSource.indexOf('interface ChatSurfaceDragHandlers'),
-  )
-  assert.doesNotMatch(coreBody, /useBrowserShellChatHost|useBrowserShellChatSession|useChatPanel|useChatConversations/)
-
-  const shellControllerBody = chatSurfaceSource.slice(
-    chatSurfaceSource.indexOf('function ShellChatSurfaceControllerHost'),
-    chatSurfaceSource.indexOf('type BrowserShellChatSession'),
-  )
-  assert.match(shellControllerBody, /useBrowserShellChatHost/)
-  assert.match(shellControllerBody, /useBrowserShellChatSession/)
+  assert.doesNotMatch(chatSurfaceSource, /useBrowserShellChatHost|useBrowserShellChatSession|useChatPanel|useChatConversations/)
 })
 
 test('rich chat composer is promoted to a reusable core implementation', () => {
@@ -371,9 +358,9 @@ test('rich chat composer is promoted to a reusable core implementation', () => {
 
   assert.match(chatSurfaceSource, /export interface ChatComposerCoreProps/)
   assert.match(chatSurfaceSource, /export interface ChatComposerController/)
-  assert.match(chatSurfaceSource, /function ShellChatComposerControllerHost/)
+  const page = readRadiusSource('src/renderer/internal-pages/chat/main.tsx')
   assert.match(chatSurfaceSource, /export const ChatComposerCore = React\.memo/)
-  assert.match(chatSurfaceSource, /<ChatComposerCore/)
+  assert.match(page, /<ChatComposerCore/)
   assert.doesNotMatch(chatSurfaceSource, /<BrowserShellChatComposer/)
   assert.match(chatLayoutSource, /export function BrowserShellChatComposerFrame/)
   assert.match(newtabSource, /<TipTapEditor/)
@@ -383,14 +370,8 @@ test('rich chat composer is promoted to a reusable core implementation', () => {
     chatSurfaceSource.indexOf('export const ChatComposerCore'),
   )
   assert.doesNotMatch(composerCoreBody, /useChatConversations|useDraftInput|useChatSend|useTabs|useChatHostActions/)
-
-  const shellComposerBody = chatSurfaceSource.slice(
-    chatSurfaceSource.indexOf('function ShellChatComposerControllerHost'),
-    chatSurfaceSource.indexOf('export const ChatComposerCore'),
-  )
-  assert.match(shellComposerBody, /useDraftInput/)
-  assert.match(shellComposerBody, /useChatSend/)
-  assert.match(shellComposerBody, /useTabs/)
+  assert.match(page, /useChatPageDraft\(resolvedChatId, surfaceId, postChatCommand\)/)
+  assert.doesNotMatch(page, /useDraftInput\(|useChatSend\(/)
 })
 
 test('chat internal-page bridge exposes one snapshot stream and one command lane', () => {

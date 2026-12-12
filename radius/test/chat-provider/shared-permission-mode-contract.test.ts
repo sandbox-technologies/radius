@@ -212,15 +212,14 @@ test('thinking picks stay local while explicit Settings defaults retain their pe
 })
 
 test('start-surface permission choices update defaults while conversation choices stay scoped', async () => {
-  const [hostSurfaceSource, internalPageSource, commandBridgeSource, routingSource, sendHookSource] = await Promise.all([
-    readSource('src/renderer/features/chat/components/chat-surface.tsx'),
+  const [internalPageSource, commandBridgeSource, routingSource, sendHookSource] = await Promise.all([
     readSource('src/renderer/internal-pages/chat/main.tsx'),
     readSource('src/renderer/features/tabs/hooks/chat-command-bridge.ts'),
     readSource('src/renderer/features/tabs/runtime/renderer-chat-tab-routing-service.ts'),
     readSource('src/renderer/features/chat/host/hooks/use-chat-send.ts'),
   ])
 
-  assert.doesNotMatch(hostSurfaceSource, /handlePermissionModeChange[\s\S]{0,700}setDefaultChatPermissions/)
+  assert.doesNotMatch(internalPageSource, /handlePermissionModeChange[\s\S]{0,700}setDefaultChatPermissions/)
   assert.match(
     internalPageSource,
     /if \(shouldUpdateSharedRuntimeDefaults\) \{[\s\S]*type: 'set-default-chat-permissions'[\s\S]*if \(!resolvedChatId\) return[\s\S]*type: 'select-runtime'/,
@@ -229,23 +228,16 @@ test('start-surface permission choices update defaults while conversation choice
     commandBridgeSource,
     /'set-default-chat-permissions': \(command\)[\s\S]*getDeps\(\)\.setDefaultChatPermissions\(command\.permissionMode\)/,
   )
-  assert.match(hostSurfaceSource, /beginConversationTurn: hostActions\.beginConversationTurn/)
   assert.match(commandBridgeSource, /beginConversationTurn\([\s\S]*session\.context\.runtime/)
   assert.match(routingSource, /this\.runtime\.beginConversationTurn\([\s\S]*await this\.effects\.enqueueMessage\(context, initialMessage\)/)
   assert.match(sendHookSource, /beginConversationTurn\([\s\S]*await sendMessage/)
-  for (const source of [hostSurfaceSource, commandBridgeSource, routingSource, sendHookSource]) {
+  for (const source of [internalPageSource, commandBridgeSource, routingSource, sendHookSource]) {
     assert.doesNotMatch(source, /scopeConversationRuntime/)
   }
 })
 
 test('full-screen and side-chat model switches do not rewrite the shared permission mode', async () => {
-  const sources = await Promise.all([
-    readSource('src/renderer/internal-pages/chat/main.tsx'),
-    readSource('src/renderer/features/chat/components/chat-surface.tsx'),
-  ])
-
-  for (const source of sources) {
-    assert.doesNotMatch(source, /permissionModeForProviderSwitch/)
-    assert.doesNotMatch(source, /permissionModeByProvider/)
-  }
+  const source = await readSource('src/renderer/internal-pages/chat/main.tsx')
+  assert.doesNotMatch(source, /permissionModeForProviderSwitch/)
+  assert.doesNotMatch(source, /permissionModeByProvider/)
 })

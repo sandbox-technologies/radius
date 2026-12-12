@@ -77,8 +77,18 @@ test('prioritizes deterministic plans inside the rich viewport runway first', ()
   )
   assert.deepEqual(
     prioritizeLayoutPlanTurnIndexes([3, 1, 3, -1, Number.NaN], [], 'idle'),
-    [3, 1, 0],
+    [],
   )
+})
+
+test('layout prefetch follows the viewport with at most twelve extra turns', () => {
+  const turns = Array.from({ length: 1000 }, (_, i) => i * 2)
+  const end = prioritizeLayoutPlanTurnIndexes(turns, [1998, 1996], 'idle')
+  assert.deepEqual(end, turns.slice(-14).reverse())
+  const middle = prioritizeLayoutPlanTurnIndexes(turns, [600, 602], 'down')
+  assert.equal(middle.length, 14)
+  assert.deepEqual(middle.slice(0, 6), [600, 602, 604, 598, 606, 596])
+  assert.deepEqual(prioritizeLayoutPlanTurnIndexes(turns, [], 'idle'), [])
 })
 
 test('keeps historical assistant replies for turns outside bounded live hydration', () => {

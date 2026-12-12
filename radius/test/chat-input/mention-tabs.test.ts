@@ -271,12 +271,12 @@ test('pasted-link interactions stay isolated from tab mention rendering', () => 
   )
   assert.match(
     stylesSource,
-    /\.ProseMirror a\[data-chat-composer-link\][^\{]*\{\s*color: #339cff;\s*\}/,
+    /\.ProseMirror a\[data-chat-composer-link\][^{]*\{\s*color: #339cff;\s*\}/,
     'the new pasted-link color should apply only to opted-in link marks',
   )
   assert.match(
     stylesSource,
-    /\.ProseMirror a\[data-chat-composer-link-active\][^\{]*\{\s*text-decoration-style: dotted;/,
+    /\.ProseMirror a\[data-chat-composer-link-active\][^{]*\{\s*text-decoration-style: dotted;/,
     'the dotted underline should apply only while a pasted link is active',
   )
 })
@@ -290,9 +290,6 @@ test('tab mention menu previews the selected browser tab in tab chrome', () => {
   ), 'utf8')
   const inputExtensionsSource = readFileSync(sourcePath(
     'renderer/features/chat/input/browser-shell-chat-input-extensions.ts',
-  ), 'utf8')
-  const chatSurfaceSource = readFileSync(sourcePath(
-    'renderer/features/chat/components/chat-surface.tsx',
   ), 'utf8')
   const internalChatSource = readFileSync(sourcePath(
     'renderer/internal-pages/chat/main.tsx',
@@ -336,11 +333,7 @@ test('tab mention menu previews the selected browser tab in tab chrome', () => {
     /onMentionTabPreviewChange,\s*getMentionWorkspaceRoots,\s*\)/,
     'chat input extensions should forward the tab preview callback into the mention suggestion',
   )
-  assert.match(
-    chatSurfaceSource,
-    /onMentionTabPreviewChange: setPopoverPreviewTabId/,
-    'host-rendered chat surfaces should drive the existing tab selector preview state',
-  )
+  assert.match(internalChatSource, /onMentionTabPreviewChange: handleMentionTabPreviewChange/)
   assert.match(
     internalChatSource,
     /post\('chat:command', \{ type: 'preview-tab', tabId \}\)/,

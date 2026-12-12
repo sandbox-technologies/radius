@@ -463,7 +463,7 @@ test('chat link routing is wired through chat surfaces, internal chat pages, and
   const routingService = readSource('src/renderer/features/tabs/runtime/renderer-chat-link-navigation-service.ts')
 
   assert.match(chatSurface, /<ChatLinkNavigationBoundary>/)
-  assert.match(chatSurface, /onOpenLink: handleOpenLink/)
+  assert.match(readSource('src/renderer/internal-pages/chat/main.tsx'), /onOpenLink: handleOpenLink/)
   assert.match(toolHost, /resolveChatLinkNavigationTarget\(href, \{ workspacePath \}\)/)
   assert.match(toolHost, /const normalizeMarkdownHref[\s\S]*?resolveChatFileReference\(href, \{ workspacePath \}\)/)
   assert.match(toolHost, /const fileLinkFromMarkdownHref[\s\S]*?resolveChatFileReference\(href, \{ workspacePath \}\)/)

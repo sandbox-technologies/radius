@@ -94,26 +94,15 @@ test('backgrounded chat-page tabs keep a live command bridge with own-tab resolu
   assert.doesNotMatch(bridgeSource, /getActiveTab/)
 })
 
-test('host composers enqueue with interactive extras and render chips from the store', async () => {
+test('chat page preserves quote attachments when queueing and editing a message', async () => {
   const surfaceSource = await readFile(
-    join(repoRoot, 'radius/src/renderer/features/chat/components/chat-surface.tsx'),
+    join(repoRoot, 'radius/src/renderer/internal-pages/chat/main.tsx'),
     'utf8',
   )
 
-  // Queue state is store-backed, not component useState — that is what makes
-  // it survive conversation switches and unmounts.
-  assert.match(surfaceSource, /React\.useSyncExternalStore\(\s*browserShellQueuedMessagesStore\.subscribe/)
-  assert.doesNotMatch(surfaceSource, /useState<QueuedComposerMessage\[\]>/)
-
-  // Interactive extras run at enqueue time; the drain itself is store-owned
-  // and headless, so the composer must NOT run its own drain loop.
-  assert.match(surfaceSource, /hostActions\.beginConversationTurn\([\s\S]*?maybeGenerateConversationTitle\(\{[\s\S]*?browserShellQueuedMessagesStore\.enqueue\(\{[\s\S]*?origin: 'composer',[\s\S]*?chatContext,\s*\}\)/)
   assert.match(surfaceSource, /quoteAttachments: \[\.\.\.quoteAttachments\]/)
-  assert.match(surfaceSource, /onRestoreQuoteAttachments\(queuedMessage\.quoteAttachments\)/)
+  assert.match(surfaceSource, /setQuoteAttachments\(\(current\) => \[\.\.\.current, \.\.\.queued\.quoteAttachments\]\)/)
   assert.doesNotMatch(surfaceSource, /browserShellQueuedMessagesStore\.beginDrain/)
-  assert.match(surfaceSource, /browserShellQueuedMessagesStore\.beginSteerReservation\(scopeId, conversationId\)/)
-  assert.match(surfaceSource, /\.finally\(finishSteerReservation\)/)
-  assert.match(surfaceSource, /browserShellQueuedMessagesStore\.registerComposer\(/)
 })
 
 test('chat pages queue through the bridge and render chips from the snapshot projection', async () => {

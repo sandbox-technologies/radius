@@ -92,7 +92,7 @@ const MAX_RETAINED_SESSIONS = 8
 interface SessionStore {
   scopeId: string
   sessionId: string
-  reducer: RadiusAgentEventReducer
+  reducer: radiusEventReducerModule.RadiusAgentEventReducer
   listeners: Set<Listener>
   publishTimer: CoalescedSchedule | null
   publishPending: boolean
@@ -184,36 +184,18 @@ function createSnapshot(
   >,
 ): BrowserShellRadiusTurnSnapshot {
   const state = session.reducer.getState()
-  const runTurnIndex = new Map<string, number>()
-  const runTurnId = new Map<string, string>()
-  const agentRunParentTurnIndex = new Map<string, number>()
-  for (const event of state.events) {
-    const turnIndex = session.turnIndexByTurnId.get(event.turnId)
-    if (turnIndex !== undefined && !runTurnIndex.has(event.runId)) {
-      runTurnIndex.set(event.runId, turnIndex)
+  const agentRuns = state.agentRuns.map((run) => {
+    const metadata = session.reducer.getRunMetadata(run.runId, session.turnIndexByTurnId)
+    return {
+      ...run,
+      turnIndex: metadata?.turnIndex ?? run.turnIndex,
+      turnId: metadata?.turnId ?? run.turnId,
+      ...(metadata?.parentTurnIndex !== undefined
+        ? { origin: 'agent' as const, parentTurnIndex: metadata.parentTurnIndex }
+        : {}),
+      items: run.items.slice(),
     }
-    if (!runTurnId.has(event.runId)) {
-      runTurnId.set(event.runId, event.turnId)
-    }
-    if (event.kind === 'turn.started' && event.payload.origin === 'agent') {
-      const rawParentTurnIndex = event.payload.parentTurnIndex
-      if (typeof rawParentTurnIndex === 'number' && Number.isFinite(rawParentTurnIndex)) {
-        agentRunParentTurnIndex.set(event.runId, Math.max(0, Math.floor(rawParentTurnIndex)))
-      }
-    }
-  }
-  const agentRuns = state.agentRuns.map((run) => ({
-    ...run,
-    turnIndex: runTurnIndex.get(run.runId) ?? run.turnIndex,
-    turnId: runTurnId.get(run.runId) ?? run.turnId,
-    ...(agentRunParentTurnIndex.has(run.runId)
-      ? {
-          origin: 'agent' as const,
-          parentTurnIndex: agentRunParentTurnIndex.get(run.runId),
-        }
-      : {}),
-    items: run.items.slice(),
-  })).sort((left, right) => (
+  }).sort((left, right) => (
     (left.turnIndex ?? Number.MAX_SAFE_INTEGER) - (right.turnIndex ?? Number.MAX_SAFE_INTEGER)
   ))
   const activeTurnIndex = session.activeTurnId
@@ -333,7 +315,7 @@ class BrowserShellRadiusTurnStore {
     }
 
     const reduceStartedAt = nowMs()
-    session.reducer.apply(input.events, { isStreaming: input.isStreaming })
+    session.reducer.applyRetained(input.events, { isStreaming: input.isStreaming })
     session.metrics.lastReduceDurationMs = Math.max(0, nowMs() - reduceStartedAt)
     this.publish(session)
   }
@@ -373,7 +355,7 @@ class BrowserShellRadiusTurnStore {
         status: 'cancelled',
         source: 'pi',
         runId,
-        payload: buildStoppedChatStatusNoticePayload(durationMs),
+        payload: { ...buildStoppedChatStatusNoticePayload(durationMs) },
       }),
     ], { isStreaming: false })
     session.activeTurnId = null
@@ -442,7 +424,7 @@ class BrowserShellRadiusTurnStore {
       session.end = null
     }
     if (events.length > 0) {
-      session.reducer.apply(events, { isStreaming: Boolean(runningTurn) })
+      session.reducer.applyRetained(events, { isStreaming: Boolean(runningTurn) })
       session.metrics.eventsReceived = events.length
       session.metrics.lastEventReceivedAt = nowMs()
     }
@@ -465,7 +447,7 @@ class BrowserShellRadiusTurnStore {
       events.push(...turn.events)
     }
     if (events.length === 0) return
-    session.reducer.apply(events, { isStreaming: false })
+    session.reducer.applyRetained(events, { isStreaming: false })
     session.metrics.eventsReceived += events.length
     session.metrics.lastEventReceivedAt = nowMs()
     this.publish(session, { immediate: true })
@@ -558,7 +540,7 @@ class BrowserShellRadiusTurnStore {
     }
     session.reducer.reset()
     if (retainedEvents.length > 0) {
-      session.reducer.apply(retainedEvents, { isStreaming: false })
+      session.reducer.applyRetained(retainedEvents, { isStreaming: false })
     }
   }
 

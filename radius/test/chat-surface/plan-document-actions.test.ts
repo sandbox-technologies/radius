@@ -62,9 +62,6 @@ test('native plan document keeps artifact controls and exposes harness-declared 
 })
 
 test('Radius plan actions replace the composer input and queue the correct mode', () => {
-  const chatSurfaceSource = readSource(
-    resolve(radiusRoot, 'src/renderer/features/chat/components/chat-surface.tsx'),
-  )
   const internalChatPageSource = readSource(
     resolve(radiusRoot, 'src/renderer/internal-pages/chat/main.tsx'),
   )
@@ -86,10 +83,7 @@ test('Radius plan actions replace the composer input and queue the correct mode'
     resolve(radiusRoot, 'src/renderer/features/chat/transport/browser-shell-chat-transport.ts'),
   )
 
-  assert.match(chatSurfaceSource, /usePlanReplyFlow/)
-  assert.match(chatSurfaceSource, /PlanReplyCard/)
-  assert.match(chatSurfaceSource, /activePlanReply/)
-  assert.doesNotMatch(chatSurfaceSource, /handlePlanDismiss/)
+  assert.doesNotMatch(internalChatPageSource, /handlePlanDismiss/)
   assert.match(planReplyFlowSource, /respondToPlan\(payload\)/)
   assert.match(planReplyFlowSource, /continuation\.kind === 'none'/)
   assert.match(planReplyFlowSource, /continuation\.kind === 'current-turn'/)
@@ -103,10 +97,7 @@ test('Radius plan actions replace the composer input and queue the correct mode'
   assert.match(transportSource, /endAbortedTurnInStore/)
   assert.match(transportSource, /end: \{ ok: false, reason: 'aborted' \}/)
   assert.match(planReplyFlowSource, /setPendingSeedForBrowserTab\(\s*pendingPlanFollowup\.browserTabId/s)
-  assert.match(chatSurfaceSource, /inputContent: activePlanReply/s)
-  assert.match(chatSurfaceSource, /proposal=\{activePlanReply\.proposal\}/)
-  assert.match(chatSurfaceSource, /suppressAgentRunCopyButton=\{Boolean\(activePlanReply\) \|\| fadeOutContent\}/)
-  assert.match(chatSurfaceSource, /compactInputGap: Boolean\(activePlanReply\)/)
+  assert.match(internalChatPageSource, /proposal=\{activePlanReply\.proposal\}/)
   assert.match(internalChatPageSource, /usePlanReplyFlow/)
   assert.match(internalChatPageSource, /PlanReplyCard/)
   assert.match(internalChatPageSource, /inputContent: composerInputContent/)

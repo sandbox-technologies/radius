@@ -181,20 +181,15 @@ test('draft html normalization drops empty and oversized rich drafts', () => {
   )
 })
 
-test('Radius composer wires rich draft html back into TipTap on conversation restore', () => {
-  const chatSurfaceSource = readRepoSource('src/renderer/features/chat/components/chat-surface.tsx')
+test('Radius composer forwards rich draft HTML from TipTap for sending and queueing', () => {
+  const chatSurfaceSource = readRepoSource('src/renderer/internal-pages/chat/main.tsx')
   const chatInputSource = readRepoSource('../packages/chat-ui/src/composer/ChatInput.tsx')
   const tipTapEditorSource = readRepoSource('../packages/chat-ui/src/composer/TipTapEditor.tsx')
   const draftInputSource = readRepoSource('src/renderer/features/chat/host/hooks/use-draft-input.ts')
 
-  assert.match(chatSurfaceSource, /inputHtmlValue/)
-  assert.match(chatSurfaceSource, /htmlValue: inputHtmlValue/)
-  assert.match(chatSurfaceSource, /onContentChange: handleInputContentChange/)
-  assert.match(
-    chatSurfaceSource,
-    /const handleInputContentChange = [\s\S]{0,400}?setInputContent\(content\)/,
-    'the content-change wrapper must still forward the content to the draft state',
-  )
+  assert.match(chatSurfaceSource, /onContentChange: handleDraftContentChange/)
+  assert.match(chatSurfaceSource, /draftHtmlRef\.current = next/)
+  assert.match(chatSurfaceSource, /editorHtmlFromContent\(draftHtmlRef\.current, pageDraft\.getSnapshot\(\)\)/)
   assert.match(chatInputSource, /onContentChange=\{handleEditorContentChange\}/)
   assert.match(chatInputSource, /const handleEditorContentChange = [\s\S]{0,400}?editor\?\.onContentChange\?\.\(content\)/)
   assert.match(tipTapEditorSource, /onChange\(text\)/)

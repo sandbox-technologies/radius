@@ -399,7 +399,7 @@ test('chat input file drag keeps the composer visible and uses the input border 
 test('typed chat sends are not disabled by image attachment cache state', async () => {
   const [attachmentSource, chatSurfaceSource, newtabSource, sendHookSource] = await Promise.all([
     readFile(join(repoRoot, 'radius/src/renderer/features/chat/input/browser-shell-image-attachments.ts'), 'utf8'),
-    readFile(join(repoRoot, 'radius/src/renderer/features/chat/components/chat-surface.tsx'), 'utf8'),
+    readFile(join(repoRoot, 'radius/src/renderer/internal-pages/chat/main.tsx'), 'utf8'),
     readFile(join(repoRoot, 'radius/src/renderer/internal-pages/newtab/NewTab.tsx'), 'utf8'),
     readFile(join(repoRoot, 'radius/src/renderer/features/chat/host/hooks/use-chat-send.ts'), 'utf8'),
   ])
@@ -410,9 +410,8 @@ test('typed chat sends are not disabled by image attachment cache state', async 
   assert.match(attachmentSource, /void storeImageAttachment\(attachment\.file, attachment\.metadata\)/)
   assert.doesNotMatch(attachmentSource, /await storeImageAttachment\(attachment\.file, attachment\.metadata\)/)
   assert.doesNotMatch(sendHookSource, /hasPendingAttachments \|\| hasErroredAttachments/)
-  // Machine selection can legitimately gate sends; attachment cache state
-  // must not become a second gate on the composer controller.
-  assert.match(chatSurfaceSource, /sendDisabled: machineSelectionBusy,/)
+  assert.match(chatSurfaceSource, /materializeImageAttachmentsForSend\(attachments\.attachments\)/)
+  assert.doesNotMatch(chatSurfaceSource, /sendDisabled: .*hasPendingAttachments|sendDisabled: .*hasErroredAttachments/)
   assert.match(newtabSource, /disabled=\{!hasTyped \|\| isWorktreeUnavailable\}/)
   assert.doesNotMatch(newtabSource, /hasPendingAttachments \|\| hasErroredAttachments/)
 })
@@ -516,7 +515,7 @@ test('browser-shell edited user messages accept dragged image attachments', asyn
 
 test('sidechat sends current page cards as sent message page references', async () => {
   const [chatSurfaceSource, pageAttachmentSource, sendHookSource, userMessageSource] = await Promise.all([
-    readFile(join(repoRoot, 'radius/src/renderer/features/chat/components/chat-surface.tsx'), 'utf8'),
+    readFile(join(repoRoot, 'radius/src/renderer/internal-pages/chat/main.tsx'), 'utf8'),
     readFile(join(repoRoot, 'radius/src/renderer/features/chat/input/browser-shell-page-attachment.tsx'), 'utf8'),
     readFile(join(repoRoot, 'radius/src/renderer/features/chat/host/hooks/use-chat-send.ts'), 'utf8'),
     readFile(join(repoRoot, 'radius/src/renderer/features/chat/components/browser-shell-user-message.tsx'), 'utf8'),
@@ -525,13 +524,10 @@ test('sidechat sends current page cards as sent message page references', async 
   assert.match(pageAttachmentSource, /pageReferenceForSnapshot/)
   assert.match(pageAttachmentSource, /path: BROWSER_SHELL_MENTION_PATHS\.browserTab/)
   assert.match(pageAttachmentSource, /pageReferences: PageReferenceLike\[\]/)
-  assert.match(chatSurfaceSource, /pageReferences: currentTabPageReferences/)
-  assert.match(chatSurfaceSource, /const resolveAttachedChatPages = React\.useCallback/)
-  assert.match(chatSurfaceSource, /isChatPageUrl\(reference\.url\)/)
-  assert.match(chatSurfaceSource, /BrowserShellStreamingSessionService[\s\S]*\.getMessages\(scopeId, conversation\.id\)/)
-  assert.match(chatSurfaceSource, /clearPageAttachments: clearCurrentTabPageAttachments/)
-  assert.match(chatSurfaceSource, /resolveAttachedChatPages,/)
-  assert.match(chatSurfaceSource, /removeCurrentTabAttachment\(\)/)
+  assert.match(chatSurfaceSource, /withPageContextMention\(extractMentionContextsFromJSON/)
+  assert.match(chatSurfaceSource, /const tabAttachments = buildTabAttachments\(mentionContexts\)/)
+  assert.match(chatSurfaceSource, /const pageReferences = pageReferencesFromTabAttachments\(tabAttachments\)/)
+  assert.match(chatSurfaceSource, /dismissPageContext\(attachedPageContext\.id\)/)
   assert.match(sendHookSource, /pageReferences\.length > 0 \? \{ pageReferences \}/)
   assert.match(sendHookSource, /attachedChatPages\.length > 0 \? \{ attachedChatPages \}/)
   assert.match(sendHookSource, /clearPageAttachments\?\.\(\)/)
@@ -540,7 +536,7 @@ test('sidechat sends current page cards as sent message page references', async 
 
 test('sidechat treats every non-empty tab URL as attachable page context', async () => {
   const [chatSurfaceSource, pageAttachmentSource] = await Promise.all([
-    readFile(join(repoRoot, 'radius/src/renderer/features/chat/components/chat-surface.tsx'), 'utf8'),
+    readFile(join(repoRoot, 'radius/src/renderer/internal-pages/chat/main.tsx'), 'utf8'),
     readFile(join(repoRoot, 'radius/src/renderer/features/chat/input/browser-shell-page-attachment.tsx'), 'utf8'),
   ])
 
@@ -551,10 +547,6 @@ test('sidechat treats every non-empty tab URL as attachable page context', async
   assert.equal(pageAttachmentSource.includes('chrome:'), false)
   assert.equal(pageAttachmentSource.includes('devtools:'), false)
 
-  assert.match(chatSurfaceSource, /function isMentionableBrowserTabUrl/)
-  assert.match(chatSurfaceSource, /return Boolean\(url\)/)
-  assert.equal(chatSurfaceSource.includes('radius:\\/\\/newtab'), false)
-  assert.equal(chatSurfaceSource.includes('browser-shell:\\/\\/'), false)
-  assert.equal(chatSurfaceSource.includes('chrome:'), false)
-  assert.equal(chatSurfaceSource.includes('devtools:'), false)
+  assert.match(chatSurfaceSource, /\(context\?\.openBrowserTabs \?\? \[\]\)\.map\(/)
+  assert.match(chatSurfaceSource, /url: tab\.url \|\| ''/)
 })

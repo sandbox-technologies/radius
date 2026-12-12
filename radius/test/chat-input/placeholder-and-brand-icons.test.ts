@@ -5,7 +5,7 @@ import { join } from 'node:path'
 
 const chatSurfacePath = join(
   import.meta.dirname,
-  '../../src/renderer/features/chat/components/chat-surface.tsx',
+  '../../src/renderer/internal-pages/chat/main.tsx',
 )
 const newtabPagePath = join(
   import.meta.dirname,

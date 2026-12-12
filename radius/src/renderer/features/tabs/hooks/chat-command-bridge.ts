@@ -18,7 +18,7 @@ import {
   type ChatPageSeedSnapshot,
   type ChatPageSnapshot,
 } from '@shared/internal-pages/contracts/chat'
-import { computeChatSnapshotSignature } from '@shared/internal-pages/chat-snapshot-signature'
+import { computeChatSnapshotSignature, sameChatSnapshot, type ChatSnapshotSignature } from '@shared/internal-pages/chat-snapshot-signature'
 import { capAgentRunsForSnapshot } from '@shared/internal-pages/chat-snapshot-agentruns-cap'
 import type { CommandOutcome } from '@shared/internal-pages/chat-command-handling'
 import { isChatPageUrl, parseChatPageUrl } from '@shared/chat/chat-url'
@@ -848,7 +848,11 @@ export function installChatCommandBridge(
     clearTimeout(hostReadySnapshotFallbackTimer)
     hostReadySnapshotFallbackTimer = null
   }
+  // One delivery per document. Keeping only the latest signature releases
+  // old transcript strings when this view navigates to another conversation.
+  const deliveredSnapshot: { signature?: ChatSnapshotSignature } = {}
   const resetDocumentReadyState = () => {
+    deliveredSnapshot.signature = undefined
     pageReadyForDocument = false
     completedConversationLookups.clear()
     clearHostReadySnapshotFallback()
@@ -858,14 +862,6 @@ export function installChatCommandBridge(
   const pendingChatActionFocusTimerIds = new Set<number>()
   const handledClientMessageIds = new Set<string>()
   const lastFaviconStatusByConversationId = new Map<string, 'streaming' | 'done' | null>()
-  // Last chat:snapshot content signature delivered per conversation. The host
-  // re-runs sendChatSnapshot many times for one page load (the ready/hydrate
-  // cascade) and on every streaming session tick; shipping the snapshot serializes
-  // the WHOLE transcript into a JS source string in the host renderer (the burst
-  // that exhausted the renderer's V8 heap and crash-looped the window). We skip a
-  // send whose rendered content is byte-identical to the last one delivered.
-  // handleReady clears the entry so a (re)mounted page is always re-delivered.
-  const lastSnapshotSignatureByConversationId = new Map<string, string>()
   // Unknown is intentionally lightweight: native readiness can race ahead of
   // the page's ready command, and assuming "legacy" in that gap would put the
   // dangerous fallback on the very first snapshot. An explicit ready without
@@ -1074,7 +1070,7 @@ export function installChatCommandBridge(
         }
       : basePayload
     const snapshotSignature = computeChatSnapshotSignature(signaturePayload)
-    if (chatId && lastSnapshotSignatureByConversationId.get(chatId) === snapshotSignature) {
+    if (chatId && sameChatSnapshot(deliveredSnapshot.signature, snapshotSignature)) {
       debugProjectGitBranchSync('chat-host:snapshot-skipped-unchanged', {
         browserTabId: activeTab?.tabId ?? null,
         chatId,
@@ -1089,7 +1085,6 @@ export function installChatCommandBridge(
       })
       return
     }
-    if (chatId) lastSnapshotSignatureByConversationId.set(chatId, snapshotSignature)
     const payload: ChatPageSnapshot = includeLegacyAgentRuns
       ? {
           ...basePayload,
@@ -1119,6 +1114,7 @@ export function installChatCommandBridge(
     })
     setRadiusCoreSurfaceChatConversationScope(wc, chatId)
     wc.internalPages?.postMessage?.('chat:snapshot', payload)
+    deliveredSnapshot.signature = chatId ? snapshotSignature : undefined
     debugProjectGitBranchSync('chat-host:snapshot-sent', {
       browserTabId: activeTab?.tabId ?? null,
       chatId,
@@ -1541,7 +1537,7 @@ export function installChatCommandBridge(
     // React's own ready for the same document keep the entry: the byte-identical
     // multi-hundred-KB transcript would otherwise be serialized into the page
     // once per retry while the page is still parsing its first copy.
-    if (effectiveChatId && replayDocumentState) lastSnapshotSignatureByConversationId.delete(effectiveChatId)
+    if (replayDocumentState) deliveredSnapshot.signature = undefined
     logChatSendDebug('chat-bridge:ready', {
       browserTabId: activeTab.tabId,
       webContentsId: wc.id,
