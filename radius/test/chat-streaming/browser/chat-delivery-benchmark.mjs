@@ -108,6 +108,23 @@ function installObserver() {
   return true
 }
 
+// Executed inside the chat document after the timed samples. A mounted
+// overscan row or a pinned stream outside the viewport is not sufficient.
+function scrollTranscript(toEnd) {
+  const { document, window, WheelEvent } = globalThis
+  const scroller = document.querySelector('[data-streaming-style-part="chat-scroll-container"]')
+  if (!scroller || scroller.scrollHeight <= scroller.clientHeight) throw new Error('Missing scrollable history')
+  window.hasVisibleTurn = (...parts) => {
+    const viewport = scroller.getBoundingClientRect()
+    return Array.from(scroller.querySelectorAll('[data-chat-virtual-row]')).some(row => {
+      const rect = row.getBoundingClientRect()
+      return rect.bottom > viewport.top && rect.top < viewport.bottom && parts.every(part => row.innerText.includes(part))
+    })
+  }
+  scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: toEnd ? 600 : -600, bubbles: true }))
+  scroller.scrollTop = toEnd ? scroller.scrollHeight : 0
+}
+
 async function waitFor(check, label) {
   for (let n = 0; n < 500; n++) {
     const result = await check()
@@ -170,10 +187,18 @@ async function run() {
     assert.equal(await page('document.body.textContent.split("Tick' + (id - 1) + 'End").length'), 2)
   }
   const resume = distribution(resumes)
-  console.log(JSON.stringify({ electron: process.versions.electron, restoreMs, patches, stream, resume }))
+  // A quick initial render must still preserve access to older turns and the live tail.
+  await page('(' + scrollTranscript.toString() + ')(false)')
+  await waitFor(() => page('window.hasVisibleTurn("Question 0", "Answer with Markdown.")'), 'first saved turn')
+  const historyRows = await page('document.querySelectorAll("[data-chat-virtual-row]").length')
+  assert.ok(historyRows > 0 && historyRows < 100, 'history must stay virtualized')
+  await page('(' + scrollTranscript.toString() + ')(true)')
+  await waitFor(() => page('window.hasVisibleTurn("Tick' + id + 'End")'), 'live reply after scrolling')
+  assert.equal(await page('document.body.textContent.split("Tick' + id + 'End").length'), 2)
+  console.log(JSON.stringify({ electron: process.versions.electron, restoreMs, patches, stream, resume, historyRows }))
   win.destroy()
   // Local regression budgets. Exclude cold launch and provider latency.
-  assert.ok(restoreMs <= 2000, '5,000-turn snapshot exceeded two seconds')
+  assert.ok(restoreMs <= 400, '5,000-turn snapshot exceeded 400 ms')
   assert.ok(patches.p95Ms <= 16.7, 'long history patch exceeded one 60 Hz frame')
   assert.ok(stream.p95Ms <= 100, 'live reply exceeded 100 ms')
   assert.ok(resume.p95Ms <= 250, 'first reply after returning exceeded 250 ms')
