@@ -4,7 +4,5 @@ const DEFAULT_VALUE = {
     isStreaming: false,
     isCompacting: false,
     lastAgentRunKey: null,
-    userMessageEntries: [],
-    agentRunEntries: [],
 };
 export const AgentStreamingContext = React.createContext(DEFAULT_VALUE);

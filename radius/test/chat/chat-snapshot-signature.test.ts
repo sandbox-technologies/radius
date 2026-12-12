@@ -272,3 +272,27 @@ test('same-length edits change the signature even if the source object is reused
   composer.draft = 'two'
   assert.notDeepEqual(firstDraft, sig(snapshot))
 })
+
+test('history reuse detects nested edits, steering changes and a different surface', () => {
+  const attachment = { id: 'file', name: 'a.txt' }
+  const metadata = { turnId: 'one', delivery: 'steer', attachments: [attachment] }
+  const input = base()
+  Object.assign(input.session.messages[0], { metadata })
+  const snapshot = input as unknown as ChatPageSnapshot
+  let previous = computeChatSnapshotSignature(snapshot)
+  input.surface.git.currentBranch = 'feature'
+  const branch = computeChatSnapshotSignature(snapshot, previous)
+  assert.equal(branch.messages, previous.messages)
+  for (const edit of [
+    () => { attachment.name = 'b.txt' },
+    () => { metadata.turnId = 'two' },
+    () => { metadata.delivery = 'send' },
+    () => { input.session.messages[0].parts[0].text = 'yo' },
+    () => { snapshot.presentation = { surfaceId: 'new', browserTabId: 2, surfaceKind: 'chat-page' } },
+  ]) {
+    edit()
+    const next = computeChatSnapshotSignature(snapshot, previous)
+    assert.notEqual(next.messages, previous.messages)
+    previous = next
+  }
+})

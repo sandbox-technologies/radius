@@ -1,12 +1,15 @@
 import * as React from 'react';
 import { Streamdown } from 'streamdown';
 import remarkGfm from 'remark-gfm';
+import { VisualizationMarkdown } from '../visualization/VisualizationMarkdown';
 import { cn } from '@inspector/ui';
 import { rehypeStreamingTokens } from './rehypeStreamingTokens';
 import { normalizeCodeFences } from './normalizeCodeFences';
 import { MarkdownImage } from './MarkdownImage';
 import { remarkFileCitations } from './remarkFileCitations';
 export { normalizeCodeFences } from './normalizeCodeFences';
+// Streamdown compares plugin lists by reference when reusing completed blocks.
+const REMARK_PLUGINS = [remarkGfm, remarkFileCitations];
 const STREAMING_REHYPE_PLUGINS = [
     [rehypeStreamingTokens, { enabled: true }],
 ];
@@ -81,11 +84,16 @@ function createDefaultComponents(variant) {
         },
     };
 }
-export function MarkdownMessage({ text, variant = 'assistant', className, components, isStreaming = false, }) {
+export function MarkdownMessage({ variant = 'assistant', components, ...props }) {
+    const merged = React.useMemo(() => ({ ...createDefaultComponents(variant), ...components }), [components, variant]);
+    return <MarkdownBody {...props} variant={variant} components={merged}/>;
+}
+export function MarkdownBody({ text, variant = 'assistant', components, className, isStreaming = false, containerRef, visualizationSourceId, }) {
     const normalizedText = React.useMemo(() => normalizeCodeFences(text), [text]);
-    const defaultComponents = React.useMemo(() => createDefaultComponents(variant), [variant]);
-    const mergedComponents = React.useMemo(() => ({ ...defaultComponents, ...components }), [components, defaultComponents]);
-    return (<div data-streaming={isStreaming ? 'streaming' : 'settled'} className={cn(
+    const renderMarkdown = (markdown) => (<Streamdown mode="streaming" components={components} remarkPlugins={REMARK_PLUGINS} rehypePlugins={(isStreaming ? STREAMING_REHYPE_PLUGINS : SETTLED_REHYPE_PLUGINS)} isAnimating={isStreaming} parseIncompleteMarkdown={isStreaming} controls={false}>
+      {markdown}
+    </Streamdown>);
+    return (<div ref={containerRef} data-streaming={isStreaming ? 'streaming' : 'settled'} className={cn(
         // Break long unbreakable tokens (e.g. bare URLs) so they wrap
         // instead of overflowing the transcript horizontally.
         'break-words', variant === 'thinking'
@@ -93,8 +101,10 @@ export function MarkdownMessage({ text, variant = 'assistant', className, compon
             : variant === 'compact'
                 ? 'text-xs leading-relaxed text-neutral-800 dark:text-neutral-200'
                 : 'text-sm leading-relaxed text-neutral-900 dark:text-neutral-100', className)}>
-      <Streamdown mode="streaming" components={mergedComponents} remarkPlugins={[remarkGfm, remarkFileCitations]} rehypePlugins={(isStreaming ? STREAMING_REHYPE_PLUGINS : SETTLED_REHYPE_PLUGINS)} isAnimating={isStreaming} parseIncompleteMarkdown={isStreaming} controls={false}>
-        {normalizedText}
-      </Streamdown>
+      {variant === 'assistant' && visualizationSourceId !== undefined
+            ? <VisualizationMarkdown text={normalizedText} sourceId={visualizationSourceId} isStreaming={isStreaming}>
+            {renderMarkdown}
+          </VisualizationMarkdown>
+            : renderMarkdown(normalizedText)}
     </div>);
 }

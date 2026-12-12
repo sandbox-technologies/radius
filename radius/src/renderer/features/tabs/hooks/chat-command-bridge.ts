@@ -373,12 +373,16 @@ function toChatPageCommand(payload: unknown): ChatPageCommand | null {
     const surfaceOwnedTurnHydration = rawCapabilities?.surfaceOwnedTurnHydration
     const capabilities: ChatPageReadyCapabilities | undefined =
       typeof surfaceOwnedTurnHydration === 'number' && Number.isFinite(surfaceOwnedTurnHydration)
-        ? { surfaceOwnedTurnHydration: Math.max(0, Math.floor(surfaceOwnedTurnHydration)) }
+        ? {
+            surfaceOwnedTurnHydration: Math.max(0, Math.floor(surfaceOwnedTurnHydration)),
+            messageReferences: rawCapabilities?.messageReferences === true,
+          }
         : undefined
     return {
       type,
       chatId: typeof message.chatId === 'string' ? message.chatId : null,
       ...(capabilities ? { capabilities } : {}),
+      ...(message.requireMessages === true ? { requireMessages: true } : {}),
     }
   }
   if (type === 'preview-tab') {
@@ -828,9 +832,15 @@ export function installChatCommandBridge(
   }
   // One delivery per document. Keeping only the latest signature releases
   // old transcript strings when this view navigates to another conversation.
-  const deliveredSnapshot: { signature?: ChatSnapshotSignature } = {}
+  const deliveredSnapshot: {
+    signature?: ChatSnapshotSignature
+    messageRevision?: string
+    supportsMessageReferences?: boolean
+  } = {}
   const resetDocumentReadyState = () => {
     deliveredSnapshot.signature = undefined
+    deliveredSnapshot.messageRevision = undefined
+    deliveredSnapshot.supportsMessageReferences = false
     pageReadyForDocument = false
     completedConversationLookups.clear()
     clearHostReadySnapshotFallback()
@@ -1043,24 +1053,16 @@ export function installChatCommandBridge(
     }
     const baseSession = basePayload.session
     if (!baseSession) return
-    // Drop a send whose rendered content is identical to the last one already
-    // delivered for this conversation. Posting serializes the whole transcript
-    // into a JS source string in the host renderer; the page-load ready/hydrate
-    // cascade fires sendChatSnapshot ~8x with byte-identical payloads, and that
-    // burst is what exhausted the renderer V8 heap and crash-looped the window.
-    // handleReady clears the entry first so a (re)mounted page is never starved.
-    // Compute identity against the existing store graph before constructing
-    // the capped fallback. For modern pages this signature is lightweight; for
-    // old pages the shallow wrapper lets the existing agent-run fold detect a
-    // changed journal without cloning it first.
+    // Deduplicate before cloning legacy runs or serializing the transcript.
     const signaturePayload = includeLegacyAgentRuns
       ? {
           ...basePayload,
           session: { ...baseSession, agentRuns: rawAgentRuns },
         }
       : basePayload
-    const snapshotSignature = computeChatSnapshotSignature(signaturePayload)
-    if (chatId && sameChatSnapshot(deliveredSnapshot.signature, snapshotSignature)) {
+    const snapshotSignature = computeChatSnapshotSignature(signaturePayload, deliveredSnapshot.signature)
+    const sameMessages = deliveredSnapshot.signature?.messages === snapshotSignature.messages
+    if (chatId && sameMessages && sameChatSnapshot(deliveredSnapshot.signature, snapshotSignature)) {
       debugProjectGitBranchSync('chat-host:snapshot-skipped-unchanged', {
         browserTabId: activeTab?.tabId ?? null,
         chatId,
@@ -1075,15 +1077,19 @@ export function installChatCommandBridge(
       })
       return
     }
-    const payload: ChatPageSnapshot = includeLegacyAgentRuns
-      ? {
-          ...basePayload,
-          session: {
-            ...baseSession,
-            agentRuns: capAgentRunsForSnapshot(rawAgentRuns),
-          },
-        }
-      : basePayload
+    // Only an opted-in document can reuse a prefix. The signature includes
+    // the binding, so a different session or a forced replay always starts at 0.
+    if (includeLegacyAgentRuns) {
+      baseSession.agentRuns = capAgentRunsForSnapshot(rawAgentRuns)
+    } else if (chatId && messages.length && deliveredSnapshot.supportsMessageReferences) {
+      const baseRevision = deliveredSnapshot.messageRevision
+      const start = snapshotSignature.unchangedMessageCount
+      baseSession.messageRevision = sameMessages && baseRevision ? baseRevision : crypto.randomUUID()
+      if (baseRevision && start > 0) {
+        baseSession.messagePatch = { baseRevision, start, messages: messages.slice(start) }
+        delete baseSession.messages
+      }
+    }
     logChatSendDebug('chat-bridge:send-snapshot', {
       browserTabId: activeTab?.tabId ?? -1,
       webContentsId: wc.id,
@@ -1092,7 +1098,7 @@ export function installChatCommandBridge(
       isStreaming,
       messageCount: messages.length,
       agentRunCount: radiusTurnSnapshot?.agentRuns.length ?? 0,
-      hasError: Boolean(payload.session?.errorMessage),
+      hasError: Boolean(baseSession.errorMessage),
       hasSeed: Boolean(seed?.prompt),
       projectPath: project.projectPath,
       currentBranch: git.currentBranch,
@@ -1103,7 +1109,8 @@ export function installChatCommandBridge(
       runtimeChatMode: context?.runtime.chatMode ?? 'agent',
     })
     setRadiusCoreSurfaceChatConversationScope(wc, chatId)
-    wc.internalPages?.postMessage?.('chat:snapshot', payload)
+    wc.internalPages?.postMessage?.('chat:snapshot', basePayload)
+    deliveredSnapshot.messageRevision = baseSession.messageRevision
     deliveredSnapshot.signature = chatId ? snapshotSignature : undefined
     debugProjectGitBranchSync('chat-host:snapshot-sent', {
       browserTabId: activeTab?.tabId ?? null,
@@ -2277,6 +2284,9 @@ export function installChatCommandBridge(
           CHAT_PAGE_SURFACE_OWNED_TURN_HYDRATION_VERSION
           ? 'surface-owned'
           : 'legacy'
+      deliveredSnapshot.supportsMessageReferences = turnHydrationMode === 'surface-owned'
+        && command.capabilities?.messageReferences === true
+      if (command.requireMessages) deliveredSnapshot.signature = undefined
       handleReady(command.chatId, true, 'page')
       return { handled: true }
     },

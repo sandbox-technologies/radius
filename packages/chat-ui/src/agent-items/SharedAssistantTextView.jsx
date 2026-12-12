@@ -7,16 +7,6 @@ import { MemoryCitationsView } from './MemoryCitationsView';
 import { useToolHostContext } from '../tools/ToolHostContext';
 import { TranscriptPlaybackContext } from '../contexts/TranscriptPlaybackContext';
 const defaultAssistantMarkdownComponents = createAssistantMarkdownComponents();
-const StreamingAssistantMarkdown = React.memo(function StreamingAssistantMarkdown({ text, segmentId, visualizationSourceId, isStreaming, components, containerRef, }) {
-    if (!text)
-        return null;
-    return (<MemoizedMarkdownMessage text={text} id={segmentId} visualizationSourceId={visualizationSourceId} isStreaming={isStreaming} className="text-neutral-900 dark:text-neutral-100" components={components} containerRef={containerRef}/>);
-}, (prev, next) => prev.text === next.text
-    && prev.segmentId === next.segmentId
-    && prev.visualizationSourceId === next.visualizationSourceId
-    && prev.isStreaming === next.isStreaming
-    && prev.components === next.components
-    && prev.containerRef === next.containerRef);
 /**
  * Host-agnostic assistant text renderer.
  *
@@ -46,7 +36,7 @@ export function SharedAssistantTextView({ text, segmentId: segmentIdProp, runId,
     if (!displayText)
         return null;
     return (<>
-      <StreamingAssistantMarkdown text={displayText} segmentId={segmentKey} visualizationSourceId={runId ?? segmentIdProp} isStreaming={!isFinal} components={markdownComponents} containerRef={containerRef}/>
+      <MemoizedMarkdownMessage text={displayText} id={segmentKey} className="text-neutral-900 dark:text-neutral-100" visualizationSourceId={runId ?? segmentIdProp} isStreaming={!isFinal} components={markdownComponents} containerRef={containerRef}/>
       <MemoryCitationsView citation={memoryCitation}/>
     </>);
 }

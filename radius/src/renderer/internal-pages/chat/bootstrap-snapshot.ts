@@ -22,13 +22,16 @@ export function createChatBootstrapSnapshot({
   let snapshot: ChatPageSnapshot | null = null
   let unsubscribe: (() => void) | undefined
   let requestedChatId: string | null | undefined
+  let requestedGeneration: string | null = null
   let acknowledged = false
   let cancelRetry: (() => void) | undefined
   const listeners = new Set<(snapshot: ChatPageSnapshot) => void>()
   return {
     connect(bridge: SnapshotBridge | undefined, chatId: string | null, presentationGeneration: string | null) {
+      requestedGeneration = presentationGeneration
       if (unsubscribe) {
         if (chatId !== requestedChatId) {
+          requestedChatId = chatId
           acknowledged = true
           cancelRetry?.()
           cancelRetry = undefined
@@ -37,10 +40,37 @@ export function createChatBootstrapSnapshot({
       }
       if (!bridge) return
       requestedChatId = chatId
+      const capabilities = { surfaceOwnedTurnHydration: CHAT_PAGE_SURFACE_OWNED_TURN_HYDRATION_VERSION, messageReferences: true }
       unsubscribe = bridge.onMessage('chat:snapshot', (payload) => {
-        const next = payload as ChatPageSnapshot
+        let next = payload as ChatPageSnapshot
         if (!next?.route) return
-        if (next.route.chatId === chatId) {
+        const session = next.session
+        if (session?.messagePatch) {
+          const { baseRevision, start, messages } = session.messagePatch
+          const previous = snapshot?.session
+          if (snapshot?.route.chatId !== next.route.chatId || !previous?.messages
+            || !session.messageRevision || !baseRevision || previous.messageRevision !== baseRevision
+            || !Number.isInteger(start) || start < 0 || start > previous.messages.length
+            || !Array.isArray(messages) || start + messages.length !== session.messageCount
+            || snapshot.conversation?.scopeId !== next.conversation?.scopeId
+            || snapshot.context?.identity.scopeId !== next.context?.identity.scopeId
+            || snapshot.context?.identity.sessionId !== next.context?.identity.sessionId
+            || snapshot.presentation?.surfaceId !== next.presentation?.surfaceId) {
+            // A dropped full delivery must never blank the page or borrow
+            // another conversation's messages. Ask for the latest full state.
+            if (!requestedChatId || requestedChatId === next.route.chatId) {
+              bridge.postMessage('chat:command', {
+                type: 'ready', chatId: next.route.chatId, presentationGeneration: requestedGeneration,
+                capabilities, requireMessages: true,
+              })
+            }
+            return
+          }
+          const complete = start === previous.messages.length && !messages.length
+            ? previous.messages : previous.messages.slice(0, start).concat(messages)
+          next = { ...next, session: { ...session, messagePatch: undefined, messages: complete } }
+        }
+        if (next.route.chatId === requestedChatId) {
           acknowledged = true
           cancelRetry?.()
           cancelRetry = undefined
@@ -56,7 +86,7 @@ export function createChatBootstrapSnapshot({
         if (acknowledged) return
         bridge.postMessage('chat:command', {
           type: 'ready', chatId, presentationGeneration,
-          capabilities: { surfaceOwnedTurnHydration: CHAT_PAGE_SURFACE_OWNED_TURN_HYDRATION_VERSION },
+          capabilities,
         })
         if (!acknowledged && attempt < retryDelays.length) {
           cancelRetry = scheduleRetry(() => requestSnapshot(attempt + 1), retryDelays[attempt])

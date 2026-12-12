@@ -5,6 +5,7 @@
  * focused on state, handlers, and JSX wiring.
  */
 
+import { projectTranscriptTools } from '../lib/project-transcript-tools'
 import type * as React from 'react'
 import * as agentErrorModule from '@inspector/chat-core/agent-error'
 
@@ -400,7 +401,9 @@ interface TurnOrder {
   turnIdByTurnIndex: Map<number, string>
 }
 
-function buildTurnOrder(agentRuns: readonly AgentRunEntry[]): TurnOrder {
+type RunTurn = Pick<AgentRunEntry, 'turnIndex' | 'turnId'>
+
+function buildTurnOrder(agentRuns: readonly RunTurn[]): TurnOrder {
   const turnIndexByTurnId = new Map<string, number>()
   const turnIdByTurnIndex = new Map<number, string>()
   for (const run of agentRuns) {
@@ -434,7 +437,7 @@ export function buildUserMessageEntries(
 export function buildUserMessageEntryRecords(
   messages: readonly ChatMessage[],
   previousRecords: readonly UserMessageEntryRecord[] = [],
-  agentRuns: readonly AgentRunEntry[] = [],
+  agentRuns: readonly RunTurn[] = [],
 ): readonly UserMessageEntryRecord[] {
   // A streaming run usually changes only assistant items. Validate message
   // content and turn assignments as usual, but reuse the whole user list
@@ -722,55 +725,6 @@ export function canSteerActiveAgentRuns(
   return !latestTurnRuns.some((run) => run.items.some(isFinalAssistantItem))
 }
 
-function findPendingPermissionToolInTool(item: ToolItem): ToolItem | null {
-  return item.permissionRequest ? item : null
-}
-
-function findPendingPermissionToolInExplore(item: ExploreItem): ToolItem | null {
-  for (let index = item.items.length - 1; index >= 0; index--) {
-    const pending = findPendingPermissionToolInTool(item.items[index])
-    if (pending) return pending
-  }
-  return null
-}
-
-function findPendingPermissionToolInThinking(item: ThinkingItem): ToolItem | null {
-  const children = item.children ?? []
-  for (let index = children.length - 1; index >= 0; index--) {
-    const child = children[index]
-    const pending = child.kind === 'tool'
-      ? findPendingPermissionToolInTool(child)
-      : findPendingPermissionToolInExplore(child)
-    if (pending) return pending
-  }
-  return null
-}
-
-function findPendingPermissionToolInInterleaved(item: InterleavedExploreItem): ToolItem | null {
-  for (let index = item.items.length - 1; index >= 0; index--) {
-    const child = item.items[index]
-    if (child.kind !== 'tool') continue
-    const pending = findPendingPermissionToolInTool(child)
-    if (pending) return pending
-  }
-  return null
-}
-
-function findPendingPermissionToolInItem(item: AgentEventItem): ToolItem | null {
-  switch (item.kind) {
-    case 'tool':
-      return findPendingPermissionToolInTool(item)
-    case 'explore':
-      return findPendingPermissionToolInExplore(item)
-    case 'thinking':
-      return findPendingPermissionToolInThinking(item)
-    case 'interleaved-explore':
-      return findPendingPermissionToolInInterleaved(item)
-    default:
-      return null
-  }
-}
-
 function transcriptPermissionTool(item: ToolItem): ToolItem | null {
   if (item.permissionRequest?.kind === 'question') {
     // The actionable card lives above the composer; the native request still
@@ -779,76 +733,6 @@ function transcriptPermissionTool(item: ToolItem): ToolItem | null {
     return { ...item, permissionRequest: undefined, label: count === 1 ? 'Asking question' : 'Asking questions' }
   }
   if (item.permissionRequest || item.callId.startsWith('permission-')) return null
-  return item
-}
-
-function filterPermissionToolItems<TItem extends ToolItem | ThinkingChildItem | InterleavedExploreItem['items'][number]>(
-  items: readonly TItem[],
-): { changed: boolean; items: TItem[] } {
-  let changed = false
-  const filtered: TItem[] = []
-  for (const item of items) {
-    if (item.kind === 'tool') {
-      const next = transcriptPermissionTool(item)
-      if (next !== item) changed = true
-      if (next) filtered.push(next as TItem)
-    } else {
-      filtered.push(item)
-    }
-  }
-  return { changed, items: filtered }
-}
-
-function stripPendingPermissionExplore(item: ExploreItem): ExploreItem | null {
-  const filtered = filterPermissionToolItems(item.items)
-  if (filtered.items.length === 0) return null
-  return filtered.changed ? { ...item, items: filtered.items } : item
-}
-
-function filterThinkingChildren(
-  children: readonly ThinkingChildItem[],
-): { changed: boolean; items: ThinkingChildItem[] } {
-  let changed = false
-  const filtered: ThinkingChildItem[] = []
-  for (const child of children) {
-    if (child.kind === 'tool') {
-      const next = transcriptPermissionTool(child)
-      if (next !== child) changed = true
-      if (next) filtered.push(next)
-      continue
-    }
-    if (child.kind === 'explore') {
-      const nextChild = stripPendingPermissionExplore(child)
-      if (nextChild !== child) changed = true
-      if (nextChild) filtered.push(nextChild)
-      continue
-    }
-    filtered.push(child)
-  }
-  return { changed, items: filtered }
-}
-
-function stripPendingPermissionItem(item: AgentEventItem): AgentEventItem | null {
-  if (item.kind === 'tool') {
-    return transcriptPermissionTool(item)
-  }
-
-  if (item.kind === 'explore') {
-    return stripPendingPermissionExplore(item)
-  }
-
-  if (item.kind === 'thinking') {
-    if (!item.children?.length) return item
-    const filtered = filterThinkingChildren(item.children)
-    return filtered.changed ? { ...item, children: filtered.items } : item
-  }
-
-  if (item.kind === 'interleaved-explore') {
-    const filtered = filterPermissionToolItems(item.items)
-    if (filtered.items.length === 0) return null
-    return filtered.changed ? { ...item, items: filtered.items } : item
-  }
-
   return item
 }
 
@@ -866,39 +750,13 @@ export function buildPendingPermissionSurface(
 ): PendingPermissionSurface {
   let pendingPermissionItem: ToolItem | null = null
 
-  for (let runIndex = agentRuns.length - 1; runIndex >= 0 && !pendingPermissionItem; runIndex--) {
-    const run = agentRuns[runIndex]
-    for (let itemIndex = run.items.length - 1; itemIndex >= 0; itemIndex--) {
-      const pending = findPendingPermissionToolInItem(run.items[itemIndex])
-      if (pending) {
-        pendingPermissionItem = pending
-        break
-      }
-    }
-  }
+  // Visit tools chronologically, including approvals nested inside thinking.
+  const transcriptAgentRuns = projectTranscriptTools(agentRuns, tool => {
+    if (tool.permissionRequest) pendingPermissionItem = tool
+    return transcriptPermissionTool(tool)
+  }, { includeThinking: true })
 
-  let changed = false
-  const transcriptAgentRuns = agentRuns.map((run) => {
-    let runChanged = false
-    const items: AgentEventItem[] = []
-    for (const item of run.items) {
-      const nextItem = stripPendingPermissionItem(item)
-      if (!nextItem) {
-        runChanged = true
-        continue
-      }
-      if (nextItem !== item) runChanged = true
-      items.push(nextItem)
-    }
-    if (!runChanged) return run
-    changed = true
-    return { ...run, items }
-  })
-
-  return {
-    pendingPermissionItem,
-    transcriptAgentRuns: changed ? transcriptAgentRuns : agentRuns,
-  }
+  return { pendingPermissionItem, transcriptAgentRuns }
 }
 
 /**

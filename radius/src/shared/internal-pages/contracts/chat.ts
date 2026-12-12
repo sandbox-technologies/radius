@@ -131,6 +131,10 @@ export interface ChatPageSessionSnapshot {
   lastTurnEnd?: BrowserShellChatEndPayload | null
   messageCount?: number
   messages?: ChatMessage[]
+  /** Identifies the complete message list after this delivery. */
+  messageRevision?: string
+  /** Wire only. Keep the first `start` messages from this base and replace the remainder. */
+  messagePatch?: { baseRevision: string; start: number; messages: ChatMessage[] }
   /**
    * The active turn id, if any. The surface owns its own reducer and subscribes
    * to this turn's raw event stream directly; the host only needs to surface
@@ -276,6 +280,8 @@ export interface ChatPageReadyCapabilities {
    * and must not receive the deprecated `session.agentRuns` snapshot fallback.
    */
   surfaceOwnedTurnHydration?: number
+  /** Can reconstruct updates against the previous full transcript. */
+  messageReferences?: boolean
   /** The mounted editor has installed the hidden reset/commit handlers. */
   warmNewtabReset?: number
 }
@@ -288,6 +294,8 @@ export type ChatPageCommand =
       chatId: string | null
       presentationGeneration?: string | null
       capabilities?: ChatPageReadyCapabilities
+      /** The page missed the referenced transcript and needs a complete replay. */
+      requireMessages?: boolean
     }
   | {
       type: 'send'

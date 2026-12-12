@@ -11,24 +11,28 @@ interface ChatViewportOptions {
   preloadSurfaceTurnLayoutPlans: SurfaceChatTurnsController['preloadLayoutPlans']
 }
 
+// Preserve scroll intent and pending placeholders when only message contents
+// change. A child run doesn't replace its parent's durable projection.
+export function useRootTurnIndexes(entries: readonly { turnIndex: number; origin?: string }[]) {
+  const committed = React.useRef<number[]>([])
+  const indexes = React.useMemo(() => {
+    const roots = new Set<number>()
+    for (const entry of entries) {
+      if (entry.origin !== 'agent' && Number.isFinite(entry.turnIndex)) roots.add(entry.turnIndex)
+    }
+    const next = [...roots]
+    const previous = committed.current
+    return previous.length === next.length && next.every((index, i) => index === previous[i])
+      ? previous : next
+  }, [entries])
+  React.useLayoutEffect(() => { committed.current = indexes }, [indexes])
+  return indexes
+}
+
 export function useChatViewport({
   chatId, entries, canPreloadLayoutPlans, ensureRichSurfaceTurns, preloadSurfaceTurnLayoutPlans,
 }: ChatViewportOptions) {
-  // Keep scroll intent stable across snapshots with the same turn indexes.
-  const transcriptTurnIndexesSignature = React.useMemo(() => {
-    const turnIndexes = new Set<number>()
-    for (const entry of entries) {
-      if (Number.isFinite(entry.turnIndex)) turnIndexes.add(entry.turnIndex)
-    }
-    return [...turnIndexes].join(',')
-  }, [entries])
-  const transcriptTurnIndexes = React.useMemo(
-    () => transcriptTurnIndexesSignature
-      ? transcriptTurnIndexesSignature.split(',').map(Number)
-      : [],
-    [transcriptTurnIndexesSignature],
-  )
-
+  const transcriptTurnIndexes = useRootTurnIndexes(entries)
   const layoutPlanPreloadTimerRef = React.useRef<number | null>(null)
   const cancelLayoutPreload = React.useCallback(() => {
     if (layoutPlanPreloadTimerRef.current !== null) {

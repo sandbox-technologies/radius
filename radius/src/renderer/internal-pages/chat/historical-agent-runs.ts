@@ -324,7 +324,7 @@ function transcriptTurnIndex(run: AgentRunEntry): number {
 }
 
 /** Recover only a completed, damaged answer whose durable identity is known. */
-function recoverHistoricalAssistantText(run: AgentRunEntry, historical: AgentRunEntry | undefined): AgentRunEntry {
+export function recoverHistoricalAssistantText(run: AgentRunEntry, historical: AgentRunEntry | undefined): AgentRunEntry {
   if (!historical || run.origin === 'agent') return run
   if (historical.turnId && run.turnId && historical.turnId !== run.turnId) return run
   const sameRun = historical.runId === run.runId
@@ -355,25 +355,19 @@ function recoverHistoricalAssistantText(run: AgentRunEntry, historical: AgentRun
 export function mergeHistoricalAndLiveAgentRuns(
   historicalRuns: readonly AgentRunEntry[],
   liveRuns: readonly AgentRunEntry[],
+  // Includes the streaming root if the caller renders it separately.
+  rootTurnIndexes: readonly number[] = liveRuns.filter(run => run.origin !== 'agent').map(run => run.turnIndex),
 ): AgentRunEntry[] {
-  if (liveRuns.length === 0) return historicalRuns as AgentRunEntry[]
-  if (historicalRuns.length === 0) return liveRuns as AgentRunEntry[]
+  if (!liveRuns.length && !rootTurnIndexes.length) return historicalRuns as AgentRunEntry[]
+  if (!historicalRuns.length) return liveRuns as AgentRunEntry[]
 
-  const liveRootTurnIndexes = new Set<number>()
-  for (const run of liveRuns) {
-    if (run.origin !== 'agent') liveRootTurnIndexes.add(run.turnIndex)
-  }
+  const liveRootTurnIndexes = new Set(rootTurnIndexes)
   const historicalByTurnIndex = new Map(historicalRuns.map((run) => [run.turnIndex, run]))
 
   const merged = [
     ...historicalRuns.filter((run) => !liveRootTurnIndexes.has(run.turnIndex)),
     ...liveRuns.map((run) => recoverHistoricalAssistantText(run, historicalByTurnIndex.get(run.turnIndex))),
   ]
-  return merged
-    .map((run, order) => ({ run, order }))
-    .sort((left, right) => (
-      transcriptTurnIndex(left.run) - transcriptTurnIndex(right.run)
-      || left.order - right.order
-    ))
-    .map(({ run }) => run)
+  // Stable sort preserves the original order within a turn.
+  return merged.sort((left, right) => transcriptTurnIndex(left) - transcriptTurnIndex(right))
 }

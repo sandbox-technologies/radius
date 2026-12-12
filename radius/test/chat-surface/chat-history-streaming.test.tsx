@@ -1,0 +1,113 @@
+// @vitest-environment jsdom
+import * as React from 'react'
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
+import { expect, it, vi } from 'vitest'
+import type { ChatMessage } from '@inspector/contracts'
+import type { AgentRunEntry } from '@inspector/chat-core'
+import { useChatHistory, type ChatHistory } from '../../src/renderer/internal-pages/chat/use-chat-history'
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+vi.mock('../../src/renderer/internal-pages/chat/use-surface-chat-turns', () => ({
+  useSurfaceChatTurns: () => turns,
+}))
+vi.mock('../../src/renderer/features/chat/components/use-conversation-sources', () => ({
+  useConversationSources: () => [],
+}))
+vi.mock('../../src/renderer/features/chat/input/browser-shell-image-attachments', () => ({
+  useBrowserShellMessageAttachmentPreviews: () => new Map(),
+}))
+
+const turns = {
+  ensureRichTurns: vi.fn(), preloadLayoutPlans: vi.fn(),
+  isStreaming: true, agentRuns: [] as AgentRunEntry[], planProgress: [],
+  viewportProjectionUnavailableTurnIndexes: [] as number[],
+  viewportRenderManifestsByTurnIndex: new Map(), viewportLayoutPlansByTurnIndex: new Map(),
+}
+
+function run(turnIndex: number, text: string, turnId: string): AgentRunEntry {
+  return {
+    turnIndex, turnId, key: turnId, runId: turnId,
+    items: [{ kind: 'assistant', key: turnId, runId: turnId, segmentId: turnId, text, isFinal: false }],
+  }
+}
+
+it('skips settled message work on deltas and reconciles projections, retries and steers', async () => {
+  const root = createRoot(document.createElement('div'))
+  const readParts = vi.fn(() => [{ type: 'text' as const, text: 'First' }])
+  const confirmedMessages: ChatMessage[] = [
+    { id: 'first', role: 'user', get parts() { return readParts() } },
+    { id: 'reply', role: 'assistant', parts: [{ type: 'text', text: 'Durable' }] },
+    { id: 'second', role: 'user', parts: [{ type: 'text', text: 'Second' }] },
+  ]
+  const session = { activeTurnIndex: 1, activeTurnId: 'live' }
+  const bridge = {
+    confirmedMessages, resolvedChatId: 'chat', snapshot: { session },
+    firstChatSubmit: { finishStarting: vi.fn() }, chatCommandResultWaiter: { reconcile: vi.fn() },
+    setPendingUserMessages: vi.fn(), pendingUserMessages: [], isInternalChatPageVisible: true,
+    pageContextBootstrap: {},
+  }
+  const composerState = { firstMessageSourceTopRef: { current: null }, setRecoveryRetryError: vi.fn() }
+  let result: ChatHistory
+  function Probe() {
+    result = useChatHistory({ bridge, composerState } as unknown as Parameters<typeof useChatHistory>[0])
+    return null
+  }
+  async function render(...runs: AgentRunEntry[]) {
+    turns.agentRuns = runs
+    await act(async () => root.render(<Probe />))
+    return result
+  }
+  try {
+    const first = await render(run(1, 'A', 'live'))
+    expect(first.surfaceAgentRuns[0].items[0].kind).toBe('system')
+    expect(readParts).toHaveBeenCalled()
+    readParts.mockClear()
+    const delta = await render(run(1, 'AB', 'live'))
+    expect(readParts).not.toHaveBeenCalled()
+    expect(delta.userMessageEntries).toBe(first.userMessageEntries)
+    expect(delta.visibleTranscriptAgentRuns[0]).toBe(first.visibleTranscriptAgentRuns[0])
+    expect(delta.visibleTranscriptAgentRuns[1].items[0]).toMatchObject({ text: 'AB' })
+
+    const child = { ...run(0, 'Task', 'child'), origin: 'agent' as const, parentTurnIndex: 0 }
+    const background = await render(run(1, 'AB', 'live'), child)
+    const updated = await render(run(1, 'AB', 'live'), { ...child, items: run(0, 'Done', 'child').items })
+    expect(updated.surfaceAgentRuns[0]).toBe(background.surfaceAgentRuns[0])
+    expect(updated.surfaceAgentRuns[1].items[0]).toMatchObject({ text: 'Done' })
+
+    turns.viewportProjectionUnavailableTurnIndexes = [0]
+    const fallback = await render(run(1, 'ABC', 'live'))
+    expect(fallback.surfaceAgentRuns[0].items[0]).toMatchObject({ text: 'Durable' })
+    const rich = run(0, 'Rich', 'prior')
+    const live = run(1, 'ABCD', 'live')
+    const projected = await render(rich, live)
+    expect(projected.surfaceAgentRuns).toEqual([rich, live])
+    expect(projected.userMessageEntries[0].turnId).toBe('prior')
+
+    session.activeTurnId = 'retry'
+    expect((await render(rich, live)).surfaceAgentRuns).toEqual([rich])
+    bridge.confirmedMessages = [...confirmedMessages, {
+      id: 'steer', role: 'user', parts: [{ type: 'text', text: 'Follow up' }],
+      metadata: { delivery: 'steer', turnId: 'prior' },
+    }]
+    // A durable answer can arrive before the final stream event. A retry
+    // must replace it once, without losing its text if the event is truncated.
+    bridge.confirmedMessages = [...bridge.confirmedMessages,
+      { id: 'answer', role: 'assistant', parts: [{ type: 'text', text: 'Saved' }], metadata: { turnId: 'retry' } },
+      { id: 'late', role: 'user', parts: [{ type: 'text', text: 'More' }], metadata: { delivery: 'steer', turnId: 'retry' } },
+    ]
+    const replacement = run(1, 'New', 'retry')
+    const retry = await render(rich, replacement)
+    expect(retry.surfaceAgentRuns).toEqual([rich, replacement])
+    expect(retry.userMessageEntries.map(entry => entry.turnId)).toEqual(['prior', 'retry', 'prior', 'retry'])
+    expect(retry.userMessageEntries[2].turnIndex).toBe(0)
+    const final = run(1, '', 'retry')
+    const item = final.items[0]
+    if (item.kind === 'assistant') item.isFinal = true
+    const recovered = await render(rich, final)
+    expect(recovered.surfaceAgentRuns).toHaveLength(2)
+    expect(recovered.surfaceAgentRuns[1].items[0]).toMatchObject({ text: 'Saved', isFinal: true })
+  } finally {
+    await act(async () => root.unmount())
+  }
+})

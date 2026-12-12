@@ -22,6 +22,7 @@ import type { ChatRuntimeSelection } from './use-chat-runtime-selection'
 
 export const CHAT_PAGE_READY_CAPABILITIES = {
   warmNewtabReset: 1,
+  messageReferences: true,
   surfaceOwnedTurnHydration: CHAT_PAGE_SURFACE_OWNED_TURN_HYDRATION_VERSION,
 } as const
 

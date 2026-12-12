@@ -111,3 +111,30 @@ test('changing routes cancels bootstrap retries for the previous conversation', 
   scheduled[0]()
   assert.equal(readyCount, 1)
 })
+
+test('an update cannot reuse a transcript from another scope or a broken message range', () => {
+  const inbox = createChatBootstrapSnapshot()
+  let receive!: (message: unknown) => void
+  const commands: unknown[] = []
+  inbox.connect({
+    onMessage(_channel, callback) { receive = callback; return () => {} },
+    postMessage(_channel, command) { commands.push(command) },
+  }, 'chat', null)
+  const full = {
+    route: { chatId: 'chat', exists: true },
+    context: { identity: { sessionId: 'session', scopeId: 'scope' } },
+    session: { messageRevision: 'revision', messageCount: 1, messages: [{ id: 'private' }] },
+  }
+  receive(full)
+  const session = {
+    messageRevision: 'next', messageCount: 1,
+    messagePatch: { baseRevision: 'revision', start: 1, messages: [] },
+  }
+  receive({ ...full, context: { identity: { sessionId: 'session', scopeId: 'other' } }, session })
+  receive({ ...full, session: { ...session, messageCount: 2 } })
+  assert.equal(inbox.read('chat'), full)
+  assert.equal(commands.length, 3)
+  for (const command of commands.slice(1)) {
+    assert.equal((command as { requireMessages?: boolean }).requireMessages, true)
+  }
+})

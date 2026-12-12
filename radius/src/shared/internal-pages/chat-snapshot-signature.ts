@@ -1,10 +1,90 @@
 import type { ChatPageSnapshot } from './contracts/chat'
 
-type Field = string | number | boolean | null | undefined
-export type ChatSnapshotSignature = readonly Field[]
+type Field = string | number | boolean | null | undefined | symbol
+export interface ChatSnapshotSignature {
+  fields: readonly Field[]
+  messages: readonly Field[]
+  unchangedMessageCount: number
+}
+
+function sameFields(left: readonly Field[], right: readonly Field[]): boolean {
+  return left === right || (left.length === right.length && left.every((value, index) => value === right[index]))
+}
 
 export function sameChatSnapshot(previous: ChatSnapshotSignature | undefined, next: ChatSnapshotSignature): boolean {
-  return previous?.length === next.length && next.every((value, index) => value === previous[index])
+  return !!previous && sameFields(previous.fields, next.fields) && sameFields(previous.messages, next.messages)
+}
+
+const OBJECT = Symbol('object')
+const ARRAY = Symbol('array')
+const END = Symbol('end')
+const LAYOUT = Symbol('layout')
+
+// Compare the wire values as we walk them. Allocate a new vector only at
+// the first difference. The session can edit text or attachments in place,
+// so retaining the original objects would also mutate our comparison base.
+function messageSignature(payload: ChatPageSnapshot, previous: readonly Field[] = []) {
+  let unchangedMessageCount = 0
+  let changed: Field[] | undefined
+  let index = 0
+  function append(value: Field) {
+    if (!changed && (index >= previous.length || previous[index] !== value)) changed = previous.slice()
+    if (changed) changed[index] = value
+    index++
+  }
+  function visit(value: unknown) {
+    if (value === null || typeof value !== 'object') {
+      append(value as Field)
+    } else if (Array.isArray(value)) {
+      append(ARRAY)
+      for (const entry of value) visit(entry)
+      append(END)
+    } else if (value instanceof Date) {
+      append(value.toJSON())
+    } else {
+      append(OBJECT)
+      for (const key of Object.keys(value)) {
+        const field = (value as Record<string, unknown>)[key]
+        append(key)
+        // The journal's revision covers the potentially large layout source.
+        if (key === 'restoredTurnLayout' && field && typeof field === 'object'
+          && 'revision' in field && typeof field.revision === 'string') {
+          append(LAYOUT)
+          append(field.revision)
+          visit('turnId' in field ? field.turnId : undefined)
+        } else visit(field)
+      }
+      append(END)
+    }
+  }
+  append(payload.route.chatId)
+  append(payload.conversation?.scopeId)
+  append(payload.context?.identity?.scopeId)
+  append(payload.context?.identity?.sessionId)
+  append(payload.presentation?.surfaceId)
+  // Read the fixed message and text-part fields directly. Only extensible
+  // metadata and data parts need the structured walk.
+  for (const message of payload.session?.messages ?? []) {
+    append(message.id)
+    append(message.role)
+    append(message.createdAt instanceof Date ? message.createdAt.toJSON() : message.createdAt)
+    append('content' in message && typeof message.content === 'string' ? message.content : undefined)
+    visit(message.metadata)
+    append(message.parts?.length ?? 0)
+    for (const part of message.parts ?? []) {
+      if (part?.type === 'text' && typeof part.text === 'string') {
+        append('text')
+        append(typeof part.id === 'string' ? part.id : undefined)
+        append(part.text)
+      } else visit(part)
+    }
+    if (!changed) unchangedMessageCount++
+  }
+  if (changed) changed.length = index
+  return {
+    messages: changed ?? (index === previous.length ? previous : previous.slice(0, index)),
+    unchangedMessageCount,
+  }
 }
 
 // Keep scalar values, including references to immutable strings, instead of
@@ -19,7 +99,7 @@ function appendParts(fields: Field[], parts: readonly unknown[] | undefined): vo
   }
 }
 
-export function computeChatSnapshotSignature(payload: ChatPageSnapshot): ChatSnapshotSignature {
+export function computeChatSnapshotSignature(payload: ChatPageSnapshot, previous?: ChatSnapshotSignature): ChatSnapshotSignature {
   const s = payload.session
   const g = payload.surface?.git
   const seed = payload.composer?.pendingSeed
@@ -55,17 +135,10 @@ export function computeChatSnapshotSignature(payload: ChatPageSnapshot): ChatSna
       entry.steerBlockedReason, entry.imageAttachments?.length, entry.quoteAttachments?.length,
       entry.mentionContexts?.length, entry.runtime?.provider, entry.runtime?.model)
   }
-  fields.push(s?.messages?.length ?? 0)
-  for (const message of s?.messages ?? []) {
-    const layout = message.metadata?.restoredTurnLayout as { revision?: string } | undefined
-    const content = 'content' in message && typeof message.content === 'string' ? message.content : undefined
-    fields.push(message.id, message.role, content, layout?.revision)
-    appendParts(fields, message.parts)
-  }
   fields.push(s?.agentRuns?.length ?? 0)
   for (const run of s?.agentRuns ?? []) {
     fields.push(run.runId, run.key, run.turnIndex)
     appendParts(fields, run.items)
   }
-  return fields
+  return { fields, ...messageSignature(payload, previous?.messages) }
 }

@@ -31,7 +31,7 @@ test('host bridge keeps historical reduction and agentRuns behind the legacy rea
   assert.match(bridgeSource, /if \(turnHydrationMode !== 'legacy'\) return/)
   assert.match(bridgeSource, /const includeLegacyAgentRuns = turnHydrationMode === 'legacy'/)
 
-  const signatureIndex = bridgeSource.indexOf('computeChatSnapshotSignature(signaturePayload)')
+  const signatureIndex = bridgeSource.indexOf('computeChatSnapshotSignature(signaturePayload,')
   const capIndex = bridgeSource.indexOf('capAgentRunsForSnapshot(rawAgentRuns)')
   assert.ok(signatureIndex >= 0 && capIndex > signatureIndex, 'dedup identity is computed before fallback cloning')
 })
