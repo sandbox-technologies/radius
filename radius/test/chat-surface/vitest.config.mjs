@@ -42,6 +42,7 @@ export default {
     'packages/chat-ui/src/composer/__tests__/TipTapEditor*.test.tsx',
     'radius/test/terminal/terminal-tabs-header.test.tsx',
     'packages/chat-ui/src/components/__tests__/SystemNoticeView.test.tsx',
+    'packages/chat-ui/src/markdown/__tests__/assistantMarkdownComponents.test.tsx',
     'packages/chat-ui/src/UserMessage/__tests__/UserMessage.copy.test.tsx',
     'packages/chat-core/src/__tests__/StreamingSessionService.test.ts',
     'radius/test/chat-surface/codex-model-dropdown.test.tsx',
