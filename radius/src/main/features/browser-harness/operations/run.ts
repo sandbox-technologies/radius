@@ -4,6 +4,7 @@ import type { RadiusAgentHostBrowserHarnessContext } from '@shared/agent-runtime
 
 import { showCursorBeforeInput } from '../cursor/browser-harness-cursor-input.ts'
 import { browserSessions } from '../session/index.ts'
+import { rememberBrowserSite } from '../workspace/site-memory.ts'
 import {
   runBrowserHarnessCode,
   type BrowserRunActionTraceMode,
@@ -81,6 +82,7 @@ export async function runCode(
     getDomSummary: () => getDomSummary(wc),
     getVisibleDom: (maxChars) => getVisibleDom(wc, maxChars),
     getObservation: () => observe(wc, trustedContext),
+    rememberAccount: (input) => session.activePage?.wc === wc && rememberBrowserSite(trustedContext, wc, input),
     captureScreenshot: (screenshotInput, label) => captureBrowserScreenshot(wc, trustedContext, screenshotInput, label),
     captureTargetDelta: (action) => captureTargetDeltaAround(trustedContext, action),
     actionTraceMode,

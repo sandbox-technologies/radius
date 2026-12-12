@@ -44,7 +44,16 @@ export const BrowserNavigateParams: JsonSchema = {
 export const BrowserTabsParams: JsonSchema = {
   type: 'object',
   additionalProperties: false,
-  properties: {},
+  properties: {
+    site: {
+      type: 'string',
+      description: 'Exact hostname, such as example.com. Include remembered visits and verified accounts for that host.',
+    },
+    includeRememberedSites: {
+      type: 'boolean',
+      description: 'Include recently used sites and their verified accounts on this profile when the hostname is unknown.',
+    },
+  },
 }
 
 export const FigmaCopySvgParams: JsonSchema = {

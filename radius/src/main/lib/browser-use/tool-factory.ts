@@ -15,6 +15,7 @@ import {
   prepareBrowserRunArguments,
   prepareBrowserSaveSkillArguments,
   prepareFigmaCopySvgArguments,
+  sanitizeObjectInput,
 } from './prepare-arguments.ts'
 import type { ToolDefinition, ToolResult } from './types.ts'
 
@@ -73,11 +74,20 @@ export function createBrowserHarnessToolDefinitions(
     },
     {
       name: 'browser_tabs',
-      description: 'List the current and open Radius browser tabs available in the current browser context.',
-      promptSnippet: 'browser_tabs: list current/open Radius browser tabs; use browser_claim_tab to claim an allowed existing tab.',
+      description: 'List open Radius tabs. Pass site (an exact hostname) to recall previous visits and verified accounts for that host on this profile, or includeRememberedSites: true when the host is unknown. Check existing access before asking the user to sign in.',
+      promptSnippet: 'browser_tabs: list open tabs, optionally recalling earlier site visits and verified accounts on this profile.',
       parameters: BrowserTabsParams,
-      prepareArguments: () => ({}),
-      execute: async () => executeBrowserHarnessTool('browser_tabs', {}),
+      promptGuidelines: [
+        'Before asking the user to connect or sign in, check open tabs and remembered sites. Reopen the matching origin using the Radius CLI background tab policy and confirm the live account. A remembered visit alone only identifies the site.',
+      ],
+      prepareArguments: (input) => {
+        const candidate = sanitizeObjectInput(input)
+        return {
+          ...(typeof candidate.site === 'string' ? { site: candidate.site } : {}),
+          ...(candidate.includeRememberedSites === true ? { includeRememberedSites: true } : {}),
+        }
+      },
+      execute: async (_toolCallId, params) => executeBrowserHarnessTool('browser_tabs', params),
     },
     {
       name: 'browser_claim_tab',
@@ -103,6 +113,7 @@ export function createBrowserHarnessToolDefinitions(
       promptSnippet:
         'browser_run: execute a persistent JavaScript cell with browser, tab, tab.radiuswright, tab.inspectRoutes, tab.playwright, tab.storage, page, helpers, context, sleep, fetch, and cdp. Use globalThis.* for state across calls and return the value you want to inspect.',
       promptGuidelines: [
+        'After confirming signed-in access from the visible page, use tab.rememberAccount({ expectedUrl, accountLabel }) with the observed URL. Include an account label only when the visible account control shows an email or @handle.',
         'Always include title: a short user-facing description of the browser action being performed (for example, "Read assignment requirements" or "Open billing settings"). Keep it under 80 characters and describe the task, not the implementation.',
         'If the Browser Context already names the active currentBrowserTab, use browser_run immediately; do not spend a tool call on browser_tabs or browser_claim_tab just to confirm it.',
         'Use tab.inspect() or tab.inspectRoutes({ urls, limit }) first for safe page audits, route crawls, form summaries, and button inventories; they avoid hidden/password values and restore the starting URL by default.',

@@ -4,7 +4,7 @@ import { Script } from 'node:vm'
 
 import type { RadiusAgentHostBrowserHarnessContext } from '@shared/agent-runtime/agent-host-contracts'
 
-import { runWithBrowserOperation } from '../page-session/operation-scope.ts'
+import { assertBrowserOperationActive, runWithBrowserOperation } from '../page-session/operation-scope.ts'
 import { browserNetworkBufferEnabled, getBrowserPageSession } from '../page-session/index.ts'
 import { withTimeout } from '../operations/browser-harness-utils.ts'
 import { ExtendableCellDeadline, settleWithin } from './cell-deadline.ts'
@@ -101,6 +101,7 @@ export type BrowserRunRuntimeOptions = {
   getDomSummary: () => Promise<unknown>
   getVisibleDom: (maxChars: number) => Promise<Record<string, unknown>>
   getObservation: () => Promise<Record<string, unknown>>
+  rememberAccount?: (input: { expectedUrl: string; accountLabel?: unknown }) => boolean
   captureScreenshot: (input: unknown, label: string) => Promise<Record<string, unknown>>
   captureTargetDelta: (action: () => unknown | Promise<unknown>) => Promise<Record<string, unknown>>
   agentTabs?: AgentTabsBridge
@@ -397,6 +398,18 @@ function createBrowserRuntimeApi(
     fetch: browserFetch,
     state: () => options.getDomSummary(),
     observe: () => options.getObservation(),
+    rememberAccount: (input: unknown) => {
+      assertBrowserOperationActive()
+      if (!input || typeof input !== 'object' || !('expectedUrl' in input) || typeof input.expectedUrl !== 'string') {
+        throw new Error('tab.rememberAccount requires the observed page URL as expectedUrl.')
+      }
+      return {
+        remembered: options.rememberAccount?.({
+          expectedUrl: input.expectedUrl,
+          accountLabel: 'accountLabel' in input ? input.accountLabel : undefined,
+        }) ?? false,
+      }
+    },
     visibleDom: (visibleOptions: { maxChars?: number } = {}) => options.getVisibleDom(visibleOptions.maxChars ?? BROWSER_RUN_VISIBLE_DOM_LIMIT),
     query,
     network,

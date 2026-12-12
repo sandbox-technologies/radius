@@ -61,6 +61,24 @@ function runtimeOptions(f: any, code: string, overrides: any = {}) {
   } as any
 }
 
+test('browser_run can attest to signed-in access on the observed page', async () => {
+  await fixture('<p>Signed in</p>', async (f) => {
+    const saved: unknown[] = []
+    const rememberAccount = (input: unknown) => { saved.push(input); return true }
+    const result = await runBrowserHarnessCode(runtimeOptions(f,
+      'return tab.rememberAccount({ expectedUrl: "https://fixture.test/", accountLabel: "@work" })',
+      { rememberAccount },
+    ))
+    assert.equal(result.ok, true)
+    assert.deepEqual(result.result, { remembered: true })
+    assert.deepEqual(saved, [{ expectedUrl: 'https://fixture.test/', accountLabel: '@work' }])
+
+    const unbound = await runBrowserHarnessCode(runtimeOptions(f, 'return tab.rememberAccount({ accountLabel: "@work" })', { rememberAccount }))
+    assert.equal(unbound.ok, false)
+    assert.equal(saved.length, 1)
+  })
+})
+
 test('969.1: successful runtime returns observed facts but folds them into constraints after fencing user continuations', async () => {
   await fixture('<p>Fixture</p>', async (f) => {
     f.session.pageFacts = async () => ({ url: f.wc.getURL(), appliedFilters: [{ label: 'Black' }] })

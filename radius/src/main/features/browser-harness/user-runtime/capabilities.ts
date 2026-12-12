@@ -35,6 +35,7 @@ export const BROWSER_RUN_TAB_CAPABILITIES = {
     setDate: 'await tab.radiuswright.setDate(tab.radiuswright.getByLabel("Start date"), "2026-03-15", { monthName: "March", dayName: "15" }) → fills directly, else drives the picker popup',
     setRange: 'await tab.radiuswright.setRange({ minField: tab.radiuswright.getByPlaceholder("Min"), maxField: tab.radiuswright.getByPlaceholder("Max"), min: 25, max: 200, apply: tab.radiuswright.getByRole("button", { name: "Apply" }), verifyUrlParam: "price_max=200" })',
   },
+  accountMemory: 'tab.rememberAccount({ expectedUrl, accountLabel? }) returns { remembered }. Use after confirming signed-in access from the visible page. The optional label is a visible email or @handle.',
   network: ['startCapture', 'collect', 'stop', 'captureResponses'],
   verification: {
     note: 'Verify outcomes against live page state, not against what your code returned: tab.expect(...) re-reads the page and auto-retries until the matcher holds or times out. Every successful browser_run result also carries `observed` (url params, applied filters, search query, available filters, result count) read from the page. Record exactly one tab.checkpoint({ claim, assert, decisive: true }) inside the final action cell; it captures the settled proof frame of the end state. No separate checkpoint cells.',
