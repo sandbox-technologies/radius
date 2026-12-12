@@ -2244,10 +2244,16 @@ export class ChatTurnService {
       reason: endPayload.reason,
     }, status === 'completed' ? 'completed' : status === 'cancelled' ? 'cancelled' : 'failed')
     this.journal.completeTurn(active.turnId, status, endPayload.message, completedAt, endPayload.reportedRunId)
-    const events = this.journal.getEventsAfter(active.turnId, 0)
-    void persistChatTurnCompletedHistory(active.request, events, endPayload).catch((error) => {
-      console.warn('[chat-turn-service] failed to persist completed chat history:', error instanceof Error ? error.message : String(error))
-    })
+    // Even reading the completed transcript can fail on an unhealthy disk.
+    // The live subscriber still needs its end before the turn is disposed.
+    try {
+      const events = this.journal.getEventsAfter(active.turnId, 0)
+      void persistChatTurnCompletedHistory(active.request, events, endPayload).catch((error) => {
+        console.warn('[chat-turn-service] failed to persist completed chat history:', error instanceof Error ? error.message : String(error))
+      })
+    } catch (error) {
+      console.warn('[chat-turn-service] failed to read completed chat history:', error instanceof Error ? error.message : String(error))
+    }
     const completedTurnIndex = activeTurnIndexForRequest(active.request) ?? 0
     void this.hydration.precomputeViewportProjection(
       active.conversationId,

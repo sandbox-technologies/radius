@@ -218,6 +218,7 @@ export interface ChatTurnJournal {
 
 const JOURNAL_FLUSH_DELAY_MS = 8
 const JOURNAL_MAX_BATCH_SIZE = 64
+const JOURNAL_RETRY_DELAY_MS = 500
 const JOURNAL_MAX_DEPTH = 12
 const JOURNAL_MAX_OBJECT_KEYS = 200
 const JOURNAL_MAX_ARRAY_ITEMS = 500
@@ -725,6 +726,8 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
   private readonly rebuildFileChangesTransaction: (turnId: string, events: CanonicalRadiusAgentEvent[]) => void
   private readonly backfilledFileChangesTurnIds = new Set<string>()
   private readonly pendingEvents: CanonicalRadiusAgentEvent[] = []
+  private readonly pendingEnds = new Map<string, Omit<TurnEndRow, 'created_at'>>()
+  private writeFailed = false
   private flushTimer: NodeJS.Timeout | null = null
   private readonly blobStore: ChatBlobStore
   private readonly commandOutputStore: CodexCommandOutputStore
@@ -982,10 +985,32 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
   }
 
   completeTurn(turnId: string, status: ChatTurnStatus, error?: string, completedAt = Date.now(), reportedRunId?: string): void {
-    this.flushTurn(turnId)
-    // Resume can be the renderer's first observation of a failure. Commit the
-    // marker atomically with the terminal state so it cannot be reported twice.
-    this.completeTurnStmt.run(status, completedAt, error ?? null, status === 'failed' ? reportedRunId ?? null : null, turnId)
+    this.tryFlush(turnId)
+    // Status must still be attempted if only the events table failed.
+    const end = { status, completed_at: completedAt, error: error ?? null,
+      reported_run_id: status === 'failed' ? reportedRunId ?? null : null }
+    try {
+      this.writeEnd(turnId, end)
+    } catch (cause) {
+      this.noteFailure(cause)
+      this.pendingEnds.set(turnId, end)
+      if (this.pendingEnds.size > JOURNAL_MAX_BATCH_SIZE) {
+        const oldest = this.pendingEnds.keys().next().value
+        if (oldest !== undefined) this.pendingEnds.delete(oldest)
+        console.warn('[chat-turn-journal] terminal state retry limit reached')
+      }
+      this.scheduleFlush()
+    }
+  }
+
+  private writeEnd(turnId: string, end: Omit<TurnEndRow, 'created_at'>): void {
+    this.completeTurnStmt.run(end.status, end.completed_at, end.error, end.reported_run_id, turnId)
+    this.pendingEnds.delete(turnId)
+  }
+
+  private withPendingEnd(row: TurnRow): TurnRow {
+    const end = this.pendingEnds.get(row.id)
+    return end ? { ...row, ...end } : row
   }
 
   appendEvents(events: CanonicalRadiusAgentEvent[]): void {
@@ -994,13 +1019,13 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
       if (event.kind === 'message.completed' && typeof event.payload.text === 'string') {
         this.visualizations.captureMessage(event.conversationId, event.runId, event.payload.text, event.turnId)
       }
+      // During a sustained failure keep only the latest batch for replay.
+      // Retrying on each delta would repeatedly block the main thread.
+      if (this.pendingEvents.length === JOURNAL_MAX_BATCH_SIZE) this.pendingEvents.shift()
+      this.pendingEvents.push(event)
+      if (!this.writeFailed && this.pendingEvents.length === JOURNAL_MAX_BATCH_SIZE) this.tryFlush()
     }
-    this.pendingEvents.push(...events)
-    if (this.pendingEvents.length >= JOURNAL_MAX_BATCH_SIZE) {
-      this.flushAll()
-      return
-    }
-    this.scheduleFlush()
+    if (this.pendingEvents.length) this.scheduleFlush()
   }
 
   flushTurn(turnId: string): void {
@@ -1015,14 +1040,15 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
     this.writeBatch(matching)
     this.pendingEvents.length = 0
     this.pendingEvents.push(...remaining)
-    if (this.pendingEvents.length === 0) this.clearFlushTimer()
+    if (!this.pendingEvents.length && !this.pendingEnds.size) this.clearFlushTimer()
   }
 
   flushAll(): void {
-    if (this.pendingEvents.length === 0) return
+    for (const [id, end] of this.pendingEnds) this.writeEnd(id, end)
     // Leave the queue intact if SQLite rolls back the transaction.
     this.writeBatch(this.pendingEvents)
     this.pendingEvents.length = 0
+    this.writeFailed = false
     this.clearFlushTimer()
   }
 
@@ -1105,13 +1131,13 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
   }
 
   listConversationTurns(conversationId: string): ChatTurnRecord[] {
-    return (this.selectTurnPage.all(conversationId, -1) as TurnRow[]).reverse().map(turnRecord)
+    return (this.selectTurnPage.all(conversationId, -1) as TurnRow[]).reverse().map(row => turnRecord(this.withPendingEnd(row)))
   }
 
   getTurnForRequest(conversationId: string, requestId: string): ChatTurnHydrationRecord | null {
     const row = this.selectTurnForRequest.get(conversationId, requestId) as TurnRow | undefined
     if (!row) return null
-    return { ...hydratedTurn(row), events: this.getEventsAfter(row.id, -1) }
+    return { ...hydratedTurn(this.withPendingEnd(row)), events: this.getEventsAfter(row.id, -1) }
   }
 
   getConversationTurns(
@@ -1125,7 +1151,7 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
     conversationId: string,
     options: ChatTurnHydrationOptions = {},
   ): ChatTurnHydrationPage {
-    this.flushAll()
+    this.tryFlush()
     // Keep admission and payload reads on the same SQLite snapshot. A writer
     // appending a delta between them must not push the page over its budget.
     // A read savepoint also works inside a caller's existing transaction.
@@ -1180,7 +1206,7 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
         hasEarlierTurns = true
         break
       }
-      const record = rows[rowIndex]
+      const record = this.withPendingEnd(rows[rowIndex])
       const { event_count: turnEventCount, payload_bytes: turnPayloadBytes } =
         this.selectTurnPayloadSize.get(record.id) as { event_count: number; payload_bytes: number }
       const exceedsWholePageBudget = turnEventCount > maxEventCount || turnPayloadBytes > maxPayloadBytes
@@ -1239,7 +1265,7 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
     const row = this.selectExactPage.get(conversationId, Math.max(0, Math.floor(turnIndex)), 1) as TurnRow | undefined
     if (!row) return null
 
-    this.flushTurn(row.id)
+    if (!this.tryFlush(row.id)) return null
     const metadata = this.selectEventHydrationMetadataForTurn.all(row.id) as Array<{
       seq: number
       payload_bytes: number
@@ -1298,7 +1324,7 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
   ): ChatTurnStoredViewportProjection | null {
     const row = this.selectExactPage.get(conversationId, Math.max(0, Math.floor(turnIndex)), 1) as TurnRow | undefined
     if (!row || row.status === 'running') return null
-    this.flushTurn(row.id)
+    if (!this.tryFlush(row.id)) return null
     const projection = this.selectViewportProjectionByTurn.get(row.id, schemaVersion) as {
       schema_version?: number
       event_count?: number
@@ -1329,7 +1355,7 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
     expected?: Pick<ChatTurnEventVisitResult, 'eventCount' | 'lastEventSeq'>,
   ): void {
     if (!turnId || !Number.isFinite(schemaVersion) || !projectionJson) return
-    this.flushTurn(turnId)
+    if (!this.tryFlush(turnId)) return
     const eventIdentity = this.selectEventIdentityForTurn.get(turnId) as {
       event_count?: number
       last_event_seq?: number
@@ -1350,7 +1376,9 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
   }
 
   getEndPayload(turnId: string): BrowserShellChatEndPayload | undefined {
-    return turnEnd(this.selectTurn.get(turnId) as TurnEndRow | undefined)
+    const row = this.selectTurn.get(turnId) as TurnEndRow | undefined
+    const pending = this.pendingEnds.get(turnId)
+    return turnEnd(row && pending ? { ...row, ...pending } : row)
   }
 
   getFileChangesForTurn(turnId: string, projectPath?: string | null): ChatTurnFileChangeRecord[] {
@@ -1394,8 +1422,7 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
     selectForTurn: StatementLike,
     selectForTurnAndProject: StatementLike,
   ): unknown[] {
-    this.flushTurn(turnId)
-    this.backfillFileChangesForTurn(turnId)
+    if (this.tryFlush(turnId)) this.backfillFileChangesForTurn(turnId)
     const normalizedProjectPath = normalizeProjectPathForFileChange(projectPath)
     const candidateRows = normalizedProjectPath
       ? selectForTurnAndProject.all(turnId, normalizedProjectPath)
@@ -1571,18 +1598,34 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
     this.backfilledFileChangesTurnIds.add(turnId)
   }
 
+  private noteFailure(cause: unknown): void {
+    if (!this.writeFailed) {
+      console.warn('[chat-turn-journal] write failed, retaining at most one batch for retry:',
+        cause instanceof Error ? cause.message : String(cause))
+    }
+    this.writeFailed = true
+  }
+
+  // Explicit flushes (including a destructive replacement) still surface
+  // failures. Live delivery and read-only history can proceed without one.
+  private tryFlush(turnId?: string): boolean {
+    try {
+      if (turnId === undefined) this.flushAll()
+      else this.flushTurn(turnId)
+      return true
+    } catch (error) {
+      this.noteFailure(error)
+      return false
+    }
+  }
+
   private scheduleFlush(): void {
     if (this.flushTimer) return
+    const retry = this.writeFailed
     this.flushTimer = setTimeout(() => {
       this.flushTimer = null
-      try {
-        this.flushAll()
-      } catch (error) {
-        // A later append or explicit flush retries the intact batch. Never
-        // turn an asynchronous SQLite failure into a main-process crash.
-        console.warn('[chat-turn-journal] deferred write failed:', error instanceof Error ? error.message : String(error))
-      }
-    }, JOURNAL_FLUSH_DELAY_MS)
+      if (!this.tryFlush() && !retry) this.scheduleFlush()
+    }, retry ? JOURNAL_RETRY_DELAY_MS : JOURNAL_FLUSH_DELAY_MS)
     this.flushTimer.unref?.()
   }
 

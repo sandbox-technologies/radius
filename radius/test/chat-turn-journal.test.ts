@@ -1680,3 +1680,41 @@ test('viewport reads respect admission, return before writing and replay the sam
     assert.equal(JSON.stringify(cached.turns), JSON.stringify(first.turns))
   })
 })
+
+test('persistent write failure bounds the retry queue without blocking delivery, history or completion', async () => {
+  await withJournal((journal, db) => {
+    journal.createTurn({ id: 'turn-1', conversationId: 'conversation-1', requestId: 'req', model: 'test',
+      status: 'running', activeTurnIndex: 0, createdAt: 1 })
+    journal.appendEvents([event(1, 'turn.started')])
+    journal.flushAll()
+    db.exec('PRAGMA query_only = ON')
+    for (let seq = 2; seq <= 1001; seq++) {
+      journal.appendEvents([event(seq, 'message.delta', { text: 'chunk' })])
+    }
+    journal.completeTurn('turn-1', 'cancelled', undefined, 500)
+    const events = journal.getEventsAfter('turn-1', 0)
+    assert.ok(events.length <= 65)
+    assert.equal(events.at(-1)?.seq, 1001)
+    assert.equal(journal.getEndPayload('turn-1')?.reason, 'aborted')
+    assert.equal(journal.getConversationTurnsPage('conversation-1').turns[0]?.status, 'cancelled')
+    db.exec('PRAGMA query_only = OFF')
+    journal.flushAll()
+    assert.equal((db.prepare('SELECT status FROM turns WHERE id = ?').get('turn-1') as { status: string }).status, 'cancelled')
+    assert.equal(journal.getEventsAfter('turn-1', 0).length, events.length)
+  })
+})
+
+test('an event insert failure alone cannot prevent the terminal state from being committed', async () => {
+  await withJournal((journal, db) => {
+    journal.createTurn({ id: 'turn-1', conversationId: 'conversation-1', requestId: 'req', model: 'test',
+      status: 'running', activeTurnIndex: 0, createdAt: 1 })
+    db.exec("CREATE TEMP TRIGGER reject_events BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'write failed'); END")
+    journal.appendEvents(Array.from({ length: 64 }, (_, i) => event(i + 1, 'message.delta')))
+    journal.completeTurn('turn-1', 'completed')
+    assert.equal(journal.getEndPayload('turn-1')?.ok, true)
+    assert.equal(journal.getConversationTurnsPage('conversation-1').turns[0]?.status, 'completed')
+    db.exec('DROP TRIGGER reject_events')
+    journal.flushAll()
+    assert.equal(db.prepare('SELECT seq FROM events').all().length, 64)
+  })
+})
