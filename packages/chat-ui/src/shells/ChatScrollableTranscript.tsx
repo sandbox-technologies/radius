@@ -29,7 +29,7 @@ import {
   type ChatVirtualMeasurementSnapshot,
   type ChatVirtualRow,
 } from './chatTurnVirtualization'
-import { collectChatFileChanges, type ChatFileChangeSummaryActionContext } from './ChatFileChangesSummary'
+import { useLastChatFileChanges, type ChatFileChangeSummaryActionContext } from './ChatFileChangesSummary'
 import { type ChatVirtualRowMeasureOptions, ChatVirtualMeasuredRow } from './ChatVirtualMeasuredRow'
 import {
   type TurnGroup,
@@ -889,6 +889,11 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
         startIndex: 0,
         endIndex: renderedTurnGroups.length - 1,
       }
+  const lastRunFileChanges = useLastChatFileChanges(
+    !suspendAgentContent && virtualVisibleRange.endIndex === renderedTurnGroups.length - 1
+      ? lastGroup?.agentItem?.entry.items : undefined,
+    isStreaming,
+  )
   const virtualTopSpacerHeight = virtualizeTurnGroupsEnabled && virtualVisibleRange.startIndex > 0
     ? virtualRowOffsets.at(virtualVisibleRange.startIndex)
     : 0
@@ -1078,10 +1083,15 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
       pinToBottom(container)
       syncVirtualViewport(container)
     } else if (previous && !shouldAutoScrollRef.current) {
-      // A wheel delta may have landed before the scroll event. Read the live
-      // offset so a simultaneous history prepend preserves that delta.
+      // Prefer a wheel delta that hasn't emitted a scroll event yet. If the
+      // shorter DOM already clamped us to its new end, the last observed
+      // position still belongs to the previous layout.
+      const liveTop = Math.max(0, container.scrollTop)
+      const clamped = prevScrollTopRef.current > liveTop
+        && (previous.offsets.at(previous.rowKeys.length) ?? 0) > virtualTotalHeight
+        && container.scrollHeight - container.clientHeight - liveTop <= 1
       const target = resolveChatVirtualAnchorScrollTop(
-        { ...previous, scrollTop: Math.max(0, container.scrollTop) },
+        { ...previous, scrollTop: clamped ? prevScrollTopRef.current : liveTop },
         virtualRowOffsets,
         virtualRowKeys,
       )
@@ -1100,6 +1110,7 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
     virtualizeTurnGroupsEnabled,
     virtualRowKeys,
     virtualRowOffsets,
+    virtualTotalHeight,
     restoreDisclosureAnchor,
   ])
 
@@ -1696,11 +1707,7 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
                             <MemoizedTurnGroupContent
                               group={group}
                               measurementIdentity={virtualRow?.measurementIdentity ?? group.userEntry.key}
-                              lastRunFileChanges={
-                                isLastGroup && group.agentItem && !suspendAgentContent
-                                  ? collectChatFileChanges(group.agentItem.entry.items)
-                                  : undefined
-                              }
+                              lastRunFileChanges={isLastGroup ? lastRunFileChanges : undefined}
                               index={index}
                               editingIndex={editingState.index}
                               undoBaseline={undoBaseline}

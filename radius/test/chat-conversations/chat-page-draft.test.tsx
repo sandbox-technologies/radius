@@ -34,7 +34,7 @@ test('typing updates only the composer and flushes to the editing surface across
     }
     assert.equal(renders, 1)
     assert.equal(document.querySelector('span')?.textContent, 'hi!')
-    assert.equal(window.localStorage.length, 0)
+    assert.equal(loadChatPageState('a')?.composer.draft, 'hi!', 'durable before any close event')
     assert.equal(posts.length, 0)
     window.dispatchEvent(new dom.window.Event('pagehide'))
     controls.draft.flush()
@@ -43,7 +43,6 @@ test('typing updates only the composer and flushes to the editing surface across
     await act(async () => root.render(<Page id="b" surface="side" />))
     assert.equal(loadChatPageState('a')?.composer.draft, 'leaving')
     await act(async () => controls.edit('private'))
-    controls.draft.flush()
     assert.equal(loadChatPageState('b', 'side')?.composer.draft, 'private')
     assert.equal(loadChatPageState('b')?.composer.draft, '')
     await act(async () => {

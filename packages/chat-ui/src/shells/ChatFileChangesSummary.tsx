@@ -282,6 +282,23 @@ function normalizeChatFileChangePath(path: string, projectPath?: string): string
 }
 
 export function collectChatFileChanges(items: AgentEventItem[]): ChatFileChangeSummaryFile[] {
+  return summarizeFileChanges(collectFileChangeTools(items))
+}
+
+// Streaming deltas replace the items array but reuse completed edit tools.
+// Authoritative worktree snapshots and settled turns can change in place.
+export function useLastChatFileChanges(items: AgentEventItem[] | undefined, streaming: boolean) {
+  const previous = React.useRef<ToolItem[]>([])
+  const tools = items && collectFileChangeTools(items)
+  const last = previous.current
+  const stable = streaming && tools?.length === last.length
+    && tools.every((tool, i) => tool === last[i] && tool.status === 'completed' && !isTurnWorktreeDiffTool(tool))
+    ? last : tools
+  React.useLayoutEffect(() => { previous.current = stable ?? [] }, [stable])
+  return React.useMemo(() => stable && summarizeFileChanges(stable), [stable])
+}
+
+function summarizeFileChanges(tools: ToolItem[]): ChatFileChangeSummaryFile[] {
   const byPath = new Map<string, { file: ChatFileChangeSummaryFile; authoritative: boolean }>()
 
   const addFile = (file: ChatFileChangeSummaryFile, authoritative: boolean) => {
@@ -313,7 +330,7 @@ export function collectChatFileChanges(items: AgentEventItem[]): ChatFileChangeS
     })
   }
 
-  const fileChangeTools = collectFileChangeTools(items).map(withTurnFilePatchSnapshot)
+  const fileChangeTools = tools.map(withTurnFilePatchSnapshot)
   const turnSnapshotTools = fileChangeTools.filter((tool) => {
     const { success } = extractToolPayload(tool)
     return success.snapshotScope === 'turn'

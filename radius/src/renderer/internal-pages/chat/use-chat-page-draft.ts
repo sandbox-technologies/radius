@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { createExternalStore } from '@renderer/shared/state/create-external-store'
 import { saveChatPageState } from './chat-page-state'
 
-const DRAFT_INPUT_PERSIST_DELAY_MS = 250
+const HOST_DRAFT_DELAY_MS = 250
 
 // One store per mounted page. The composer subscribes, while send/queue
 // callbacks can read the latest text even before the next React commit.
@@ -34,7 +34,7 @@ export function createPageDraft() {
       // A successful send or an explicit clear must invalidate a pending
       // nonempty write before the tab can be closed or restored.
       if (!value) flush()
-      else if (pending) timer = setTimeout(flush, DRAFT_INPUT_PERSIST_DELAY_MS)
+      else if (pending) timer = setTimeout(flush, HOST_DRAFT_DELAY_MS)
     },
   }
 }
@@ -46,13 +46,12 @@ export function useChatPageDraft(
 ) {
   const [draft] = useState(createPageDraft)
   const edit = useCallback((value: string) => {
-    // Capture the destination with the edit. A route replacement cannot
-    // redirect an outstanding write into the next conversation.
-    draft.edit(value, chatId ? () => {
-      saveChatPageState(chatId, { composer: { draft: value } }, surfaceId)
-      // The host's legacy draft slot is conversation-wide.
-      if (!surfaceId) post({ type: 'set-draft', chatId, value })
-    } : undefined)
+    // A native tab can be destroyed without a pagehide notification. Save
+    // locally on edit and coalesce only the conversation-wide host mirror.
+    if (chatId) saveChatPageState(chatId, { composer: { draft: value } }, surfaceId)
+    draft.edit(value, chatId && !surfaceId
+      ? () => post({ type: 'set-draft', chatId, value })
+      : undefined)
   }, [chatId, draft, post, surfaceId])
 
   useEffect(() => {

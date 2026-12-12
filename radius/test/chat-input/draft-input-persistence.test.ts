@@ -9,7 +9,7 @@ function readRepoSource(relativePath: string): string {
   return readFileSync(new URL(`../../${relativePath}`, import.meta.url), 'utf8')
 }
 
-test('typing updates only the local subscriber and persists the latest draft after 250 ms', t => {
+test('typing updates only the local subscriber and mirrors the latest draft to the host after 250 ms', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const draft = createPageDraft()
   const edits: string[] = []

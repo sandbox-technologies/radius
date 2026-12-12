@@ -43,3 +43,26 @@ it('shows same-length replacements with the default assistant paragraph', async 
     await act(async () => root.unmount())
   }
 })
+
+it.each([
+  ['list', '- Value 00'],
+  ['table', '| Heading |\n| --- |\n| Value 00 |'],
+  ['paragraph', 'Value 00'],
+])('updates same-length corrections in each assistant %s', async (_, markdown) => {
+  const { createAssistantMarkdownComponents } = await import('../assistantMarkdownComponents')
+  for (const components of [createAssistantMarkdownComponents(), undefined]) {
+    const container = document.createElement('div')
+    const root = createRoot(container)
+    try {
+      for (const value of ['12', '34']) {
+        const text = markdown.replace('00', value)
+        await act(async () => root.render(
+          <MemoizedMarkdownMessage id="answer" text={text} components={components} isStreaming />,
+        ))
+        expect(container.textContent).toContain('Value ' + value)
+      }
+    } finally {
+      await act(async () => root.unmount())
+    }
+  }
+})

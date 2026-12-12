@@ -2825,6 +2825,15 @@ describe('ChatScrollableTranscript assistant actions', () => {
         liveScrollTop + prependedTurnHeight,
         5,
       )
+
+      // The browser shortens the scroll range before layout effects run.
+      // Keep the last observed in-row position when the DOM clamps to the new end.
+      const beforeShrink = scrollContainer.scrollTop
+      const clamped = beforeShrink - prependedTurnHeight + 25
+      Object.defineProperty(scrollContainer, 'scrollHeight', { configurable: true, value: clamped + 400 })
+      scrollContainer.scrollTop = clamped
+      await act(async () => renderTranscript(4))
+      expect(scrollContainer.scrollTop).toBeCloseTo(beforeShrink - prependedTurnHeight, 5)
     } finally {
       restoreLayout()
     }
