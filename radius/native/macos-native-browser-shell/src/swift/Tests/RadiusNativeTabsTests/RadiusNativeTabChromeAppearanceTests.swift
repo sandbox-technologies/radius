@@ -27,8 +27,8 @@ final class RadiusNativeTabChromeAppearanceTests: XCTestCase {
     let rest = paint(active: true)
     let hover = paint(active: true, hovered: true)
     XCTAssertEqual(rest.background, .clear)
-    XCTAssertEqual(rest.foreground, .black.withAlpha(0.72))
-    XCTAssertEqual(hover.foreground, .black)
+    XCTAssertEqual(rest.foreground, .rgb255(31, 35, 40, alpha: 0.72))
+    XCTAssertEqual(hover.foreground, .rgb255(31, 35, 40))
     XCTAssertEqual(hover.background, .black.withAlpha(0.12))
     XCTAssertEqual(hover.cornerRadius, 4)
     XCTAssertEqual(hover.duration, RadiusNativeMotionConfiguration.interactionDurationMilliseconds / 1_000)
@@ -67,8 +67,8 @@ final class RadiusNativeTabChromeAppearanceTests: XCTestCase {
   }
 
   func testSplitControlDoesNotMultiplyOrdinaryCloseOpacity() {
-    XCTAssertEqual(paint(.closeSplit).foreground, .black.withAlpha(0.70))
-    XCTAssertEqual(paint(.closeSplit, hovered: true).foreground, .black)
+    XCTAssertEqual(paint(.closeSplit).foreground, .rgb255(105, 109, 113, alpha: 0.70))
+    XCTAssertEqual(paint(.closeSplit, hovered: true).foreground, .rgb255(105, 109, 113))
     XCTAssertEqual(paint(.closeSplit, hovered: true).background, .black.withAlpha(0.12))
     XCTAssertEqual(paint(.closeSplit, dark: true, hovered: true).background, .white.withAlpha(0.15))
     XCTAssertEqual(paint(.closeSplit).cornerRadius, 4)

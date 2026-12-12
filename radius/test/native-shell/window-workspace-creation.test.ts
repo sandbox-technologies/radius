@@ -72,15 +72,13 @@ for (const active of [false, true]) test(`one atomic workspace creation without 
   assert.equal(f.records.length, 1)
 })
 
-test('native peers determine placement and opaque peer metadata is updated atomically', async () => {
+test('an explicit after-group anchor determines placement without rewriting legacy pinned peers', async () => {
   const f = fixture()
   addGroup(f.model, 1, '/one'); addGroup(f.model, 2, '/two')
   await f.service.execute('open', { workspace, afterGroupIds: ['group-1'] })
   const target = (f.calls[0].placement as { newGroup: { index: number; peerMetadata: { groupId: number; metadata: Record<string, unknown> }[] } }).newGroup
   assert.equal(target.index, 1)
-  assert.deepEqual(target.peerMetadata.map(peer => peer.groupId), [2])
-  assert.equal(target.peerMetadata[0].metadata.opaque, 'keep')
-  assert.deepEqual(target.peerMetadata[0].metadata.electronPersistentTabGroupPlacement, { sectionRank: 0, sectionOrder: 2 })
+  assert.deepEqual(target.peerMetadata, [])
 })
 
 test('existing workspace uses its native group rather than making a second group', async () => {

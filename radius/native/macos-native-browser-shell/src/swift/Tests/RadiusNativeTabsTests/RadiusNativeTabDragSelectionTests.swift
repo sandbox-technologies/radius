@@ -290,12 +290,12 @@ import XCTest
       let scale = fixture.window.backingScaleFactor
       let y = ghost.frame.minY * scale
       XCTAssertEqual(y, y.rounded(), accuracy: 0.0001,
-        "Title and glass round differently at a fractional origin and step apart")
+        "Title and fill round differently at a fractional origin and step apart")
     }
     source.mouseUp(with: fixture.event(.leftMouseUp, press))
   }
 
-  func testDroppedRowStaysAboveTheSelectionGlassBeforeTheReorderedStateArrives() throws {
+  func testDroppedRowPaintsItsOwnSelectionBeforeTheReorderedStateArrives() throws {
     let fixture = Fixture(active: 1)
     defer { fixture.tearDown() }
     let source = fixture.row(1)
@@ -315,8 +315,9 @@ import XCTest
     XCTAssertNil(fixture.ghost)
     let landed = fixture.row(1)
     XCTAssertEqual(landed.layer?.opacity, 1)
-    XCTAssertNotNil(fixture.controller.debugSelectionGlideFrame)
-    XCTAssertEqual(landed.layer?.zPosition, 1,
-      "At z 0 the shared selection glass (z 0.5) paints over the row's icon and title")
+    XCTAssertNil(fixture.controller.debugSelectionGlideFrame)
+    XCTAssertFalse(landed.selectionManagedExternally)
+    XCTAssertEqual(landed.debugBackgroundOpacity, 1)
+    XCTAssertNotNil(landed.debugBackgroundFillColors)
   }
 }

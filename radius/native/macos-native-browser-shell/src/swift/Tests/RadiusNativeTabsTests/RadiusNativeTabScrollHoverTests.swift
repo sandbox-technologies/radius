@@ -69,8 +69,8 @@ final class RadiusNativeTabScrollHoverTests: XCTestCase {
     return event
   }
 
-  private func closeVisible(_ row: RadiusNativeTabRowView) throws -> Bool {
-    let button = try XCTUnwrap(row.subviews.compactMap { $0 as? RadiusNativeTabChromeButton }.first)
+  private func closeVisible(_ row: RadiusNativeTabRowView) -> Bool {
+    guard let button = row.subviews.compactMap({ $0 as? RadiusNativeTabChromeButton }).first else { return false }
     return !button.isHidden && button.alphaValue > 0.5
   }
 
@@ -78,11 +78,11 @@ final class RadiusNativeTabScrollHoverTests: XCTestCase {
     try withShell { _, window, _, _, rows, intents in
       let staleEvent = try enter(rows[1], window: window)
       _ = try enter(rows[2], window: window)
-      XCTAssertFalse(try closeVisible(rows[1]))
-      XCTAssertTrue(try closeVisible(rows[2]))
+      XCTAssertFalse(closeVisible(rows[1]))
+      XCTAssertTrue(closeVisible(rows[2]))
       rows[1].mouseEntered(with: staleEvent)
-      XCTAssertFalse(try closeVisible(rows[1]), "Queued tracking events must use the live pointer")
-      XCTAssertTrue(try closeVisible(rows[2]))
+      XCTAssertFalse(closeVisible(rows[1]), "Queued tracking events must use the live pointer")
+      XCTAssertTrue(closeVisible(rows[2]))
       XCTAssertFalse(intents().contains { $0["action"] as? String == "activate-tab" })
     }
   }
@@ -97,7 +97,7 @@ final class RadiusNativeTabScrollHoverTests: XCTestCase {
         let expected = rows.filter {
           $0.visiblePointerHitRect.contains($0.convert(pointer, from: nil))
         }
-        let hovered = try rows.filter { try closeVisible($0) }
+        let hovered = try rows.filter { closeVisible($0) }
         XCTAssertEqual(hovered.map(\.item.id), expected.map(\.item.id), "Scroll offset \(offset)")
         XCTAssertLessThanOrEqual(hovered.count, 1)
         XCTAssertEqual(window.pointer, pointer)
@@ -110,7 +110,7 @@ final class RadiusNativeTabScrollHoverTests: XCTestCase {
       _ = try enter(rows[2], window: window)
       window.reportsKey = false
       NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
-      XCTAssertFalse(try closeVisible(rows[2]))
+      XCTAssertFalse(closeVisible(rows[2]))
       XCTAssertTrue(rows[0].item.active)
       XCTAssertFalse(rows[2].item.active)
     }
@@ -135,9 +135,7 @@ final class RadiusNativeTabScrollHoverTests: XCTestCase {
   private func move(_ point: CGPoint, controller: RadiusNativeBrowserShellController,
     window: HoverWindow) throws {
     window.pointer = point
-    let event = try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: point,
-      modifierFlags: [], timestamp: 1, windowNumber: window.windowNumber, context: nil,
-      eventNumber: 1, clickCount: 0, pressure: 0))
+    let event = RadiusSidebarMouseEvent(.mouseMoved, in: window, at: point)
     XCTAssertTrue(controller.handleSidebarOverlayEvent(event) === event)
   }
 
@@ -146,18 +144,19 @@ final class RadiusNativeTabScrollHoverTests: XCTestCase {
       try withShell { controller, window, _, _, rows, intents in
         controller.debugSetReducedMotion(reducedMotion)
         let row = rows[1]
-        let close = try XCTUnwrap(row.subviews.compactMap { $0 as? RadiusNativeTabChromeButton }.first)
         try move(row.convert(.init(x: 50, y: row.bounds.midY), to: nil), controller: controller, window: window)
+        row.layoutSubtreeIfNeeded()
+        let close = try XCTUnwrap(row.subviews.compactMap { $0 as? RadiusNativeTabChromeButton }.first)
         try move(close.convert(.init(x: close.bounds.midX, y: close.bounds.midY), to: nil), controller: controller, window: window)
         XCTAssertTrue(close.isPointerHovered)
-        XCTAssertTrue(try closeVisible(row))
+        XCTAssertTrue(closeVisible(row))
         for _ in 0..<2 {
           try move(.init(x: 700, y: 300), controller: controller, window: window)
           XCTAssertFalse(row.debugIsPointerHovered)
           XCTAssertFalse(close.isPointerHovered)
           XCTAssertFalse(close.isKeyboardFocused)
           XCTAssertFalse(window.firstResponder === row)
-          XCTAssertFalse(try closeVisible(row), "Child exit must repaint Close after parent hover has already cleared")
+          XCTAssertFalse(closeVisible(row), "Child exit must repaint Close after parent hover has already cleared")
         }
         XCTAssertTrue(rows[0].item.active); XCTAssertFalse(row.item.active)
         XCTAssertFalse(intents().contains { $0["action"] as? String == "activate-tab" })
@@ -168,19 +167,20 @@ final class RadiusNativeTabScrollHoverTests: XCTestCase {
   func testCloseChildExitPreservesKeyboardFocusAndStreamingArtwork() throws {
     try withShell { controller, window, _, _, rows, _ in
       let row = rows[1]
-      let close = try XCTUnwrap(row.subviews.compactMap { $0 as? RadiusNativeTabChromeButton }.first)
       XCTAssertTrue(window.makeFirstResponder(row))
+      row.layoutSubtreeIfNeeded()
+      let close = try XCTUnwrap(row.subviews.compactMap { $0 as? RadiusNativeTabChromeButton }.first)
       try move(close.convert(.init(x: close.bounds.midX, y: close.bounds.midY), to: nil), controller: controller, window: window)
       try move(.init(x: 700, y: 300), controller: controller, window: window)
-      XCTAssertTrue(try closeVisible(row), "Keyboard row focus intentionally keeps Close visible")
+      XCTAssertTrue(closeVisible(row), "Keyboard row focus intentionally keeps Close visible")
       XCTAssertTrue(window.makeFirstResponder(nil))
       RunLoop.current.run(until: Date().addingTimeInterval(0.01))
       try move(close.convert(.init(x: close.bounds.midX, y: close.bounds.midY), to: nil), controller: controller, window: window)
       XCTAssertTrue(window.makeFirstResponder(close))
       try move(.init(x: 700, y: 300), controller: controller, window: window)
-      XCTAssertTrue(try closeVisible(row), "Keyboard control focus also survives pointer exit")
+      XCTAssertTrue(closeVisible(row), "Keyboard control focus also survives pointer exit")
       XCTAssertTrue(window.makeFirstResponder(nil))
-      XCTAssertFalse(try closeVisible(row), "Releasing control focus removes the last visibility owner")
+      XCTAssertFalse(closeVisible(row), "Releasing control focus removes the last visibility owner")
       row.tab = .init(tabId: 2, title: row.item.title, faviconStatus: .streaming)
       let activity = try XCTUnwrap(row.subviews.compactMap { $0 as? RadiusNativeChatActivityView }.first)
       XCTAssertTrue(activity.isStreaming); XCTAssertFalse(activity.isHidden)
@@ -255,7 +255,7 @@ final class RadiusNativeTabScrollHoverTests: XCTestCase {
   func testGapHoverRespectsOverlaysAndDoesNotExtendIntoPageOrBlankSidebar() throws {
     try withShell { controller, window, canvas, _, rows, _ in
       let row = rows[1]
-      let gapPoint = row.convert(.init(x: row.bounds.midX, y: row.bounds.maxY + 1), to: nil)
+      let gapPoint = row.convert(.init(x: row.bounds.midX, y: row.bounds.maxY + row.metrics.rowSpacing / 4), to: nil)
       try move(gapPoint, controller: controller, window: window)
       XCTAssertTrue(row.debugIsPointerHovered)
       let canvasPoint = canvas.convert(gapPoint, from: nil)
@@ -272,7 +272,7 @@ final class RadiusNativeTabScrollHoverTests: XCTestCase {
     }
   }
 
-  func testAnimatedSelectionPreservesHoverForNormalAndPinnedTabs() throws {
+  func testRapidSelectionUsesRowFillWithoutGlidingForNormalAndPinnedTabs() throws {
     for pinnedCount in [0, 6] {
       for dark in [false, true] {
         for reducedMotion in [false, true] {
@@ -291,31 +291,23 @@ final class RadiusNativeTabScrollHoverTests: XCTestCase {
             controller.update(state: state(shellId: controller.state.shellId,
               pinnedCount: pinnedCount, active: 2, dark: dark, revision: 2), animated: true)
             XCTAssertEqual(row.isAccessibilitySelected(), true)
-            XCTAssertEqual(controller.debugSelectionGlideAnimating, !reducedMotion)
-            if reducedMotion {
-              XCTAssertEqual(row.debugBackgroundFillColors, hover)
-              return
-            }
-            XCTAssertEqual(row.debugBackgroundFillColors, hover)
+            XCTAssertFalse(controller.debugSelectionGlideAnimating)
+            XCTAssertFalse(row.selectionManagedExternally)
+            XCTAssertNotNil(row.debugBackgroundFillColors)
             now = 0.04; clock.advance()
-            XCTAssertEqual(row.debugBackgroundFillColors, hover,
-              "Partial overlap must not start fading the destination")
-
-            // A second click during the glide must immediately transfer the
-            // retained hover to its new destination without restarting at A.
-            let midway = controller.debugSelectionGlideFrame
+            XCTAssertNil(controller.debugSelectionGlideFrame)
             let next = rows[2]
             try move(next.convert(.init(x: next.bounds.midX, y: next.bounds.midY), to: nil),
               controller: controller, window: window)
-            let nextHover = next.debugBackgroundFillColors
+            XCTAssertNotNil(next.debugBackgroundFillColors)
             controller.update(state: state(shellId: controller.state.shellId,
               pinnedCount: pinnedCount, active: 3, dark: dark, revision: 3), animated: true)
-            XCTAssertEqual(controller.debugSelectionGlideFrame, midway)
-            XCTAssertEqual(next.debugBackgroundFillColors, nextHover)
+            XCTAssertNil(controller.debugSelectionGlideFrame)
+            XCTAssertNotNil(next.debugBackgroundFillColors)
             XCTAssertNil(row.debugBackgroundFillColors)
             now = 0.12; clock.advance()
             XCTAssertFalse(controller.debugSelectionGlideAnimating)
-            XCTAssertEqual(next.debugBackgroundFillColors, nextHover)
+            XCTAssertNotNil(next.debugBackgroundFillColors)
             XCTAssertEqual(clock.activeCount, 0)
           }
         }
@@ -376,7 +368,7 @@ final class RadiusNativeTabScrollHoverTests: XCTestCase {
         try move(point, controller: controller, window: window)
         XCTAssertEqual(rows.filter(\.debugIsPointerHovered).map(\.item.id), [row.item.id])
         XCTAssertEqual(row.debugBackgroundOpacity, 1)
-        let hoverFill = row.debugBackgroundFillColors
+        XCTAssertNotNil(row.debugBackgroundFillColors)
         try capture("\(theme)-gap-hover")
         let target = try XCTUnwrap(canvas.hitTest(canvas.convert(point, from: nil)))
         XCTAssertTrue(target === row)
@@ -386,38 +378,22 @@ final class RadiusNativeTabScrollHoverTests: XCTestCase {
         target.mouseDown(with: down)
         XCTAssertEqual(controller.state.activeTabId, 1)
         XCTAssertEqual(row.debugBackgroundOpacity, 1)
-        let before = try capture("\(theme)-click-pending")
-        let sourceSample = rows[0].convert(.init(x: rows[0].bounds.width * 0.65,
-          y: rows[0].bounds.midY), to: canvas)
-        let scale = CGFloat(before.pixelsWide) / captureRect.width
-        let sampleX = Int(sourceSample.x * scale)
-        let sampleY = Int((canvas.isFlipped ? sourceSample.y : canvas.bounds.height - sourceSample.y) * scale)
-        let sourceColor = try XCTUnwrap(before.colorAt(x: sampleX, y: sampleY)?.usingColorSpace(.sRGB))
+        try capture("\(theme)-click-pending")
         controller.update(state: state(shellId: controller.state.shellId,
           active: 3, dark: dark, revision: index * 2 + 2), animated: true)
-        let selection = try XCTUnwrap(descendants(canvas).first {
-          $0.identifier?.rawValue == "radius.tab.selection-glide.document"
-        })
-        XCTAssertTrue(controller.debugSelectionGlideAnimating)
-        XCTAssertFalse(selection.isHidden)
-        XCTAssertEqual(selection.alphaValue, 1)
+        let selection = try XCTUnwrap(row.subviews.compactMap { $0 as? RadiusNativeTabSelectionSurface }.first)
         let start = now
         for milliseconds in [0, 10, 20, 30, 40, 60, 80] {
           now = start + Double(milliseconds) / 1_000
           clock.advance()
-          XCTAssertEqual(row.debugBackgroundFillColors, hoverFill)
-          let bitmap = try capture("\(theme)-glide-\(milliseconds)ms")
-          if milliseconds == 0 {
-            let actual = try XCTUnwrap(bitmap.colorAt(x: sampleX, y: sampleY)?.usingColorSpace(.sRGB))
-            XCTAssertEqual(actual.redComponent, sourceColor.redComponent, accuracy: 2.0/255,
-              "The source selection must not become a bare gray shadow on click")
-            XCTAssertEqual(actual.greenComponent, sourceColor.greenComponent, accuracy: 2.0/255)
-            XCTAssertEqual(actual.blueComponent, sourceColor.blueComponent, accuracy: 2.0/255)
-          }
+          XCTAssertFalse(controller.debugSelectionGlideAnimating)
+          XCTAssertNil(controller.debugSelectionGlideFrame)
+          XCTAssertEqual(selection.frame, row.bounds)
+          XCTAssertEqual(selection.alphaValue, 1)
+          XCTAssertNil(selection.glassView)
+          XCTAssertNotNil(selection.debugFillColors)
+          try capture("\(theme)-selection-\(milliseconds)ms")
         }
-        XCTAssertEqual(selection.frame, row.selectionFrame(in: try XCTUnwrap(selection.superview)))
-        XCTAssertFalse(controller.debugSelectionGlideAnimating)
-        XCTAssertEqual(row.debugBackgroundFillColors, hoverFill)
         try capture("\(theme)-selected")
         let up = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseUp, location: point,
           modifierFlags: [], timestamp: 2, windowNumber: window.windowNumber, context: nil,
@@ -428,18 +404,16 @@ final class RadiusNativeTabScrollHoverTests: XCTestCase {
     }
   }
 
-  func testScrollingWhilePointerIsInPageClearsHoverAndPreservesGlassSelection() throws {
+  func testScrollingWhilePointerIsInPageClearsHoverAndPreservesRowSelection() throws {
     try withShell { _, window, canvas, scroll, rows, _ in
       _ = try enter(rows[2], window: window)
       window.pointer = canvas.convert(.init(x: 700, y: 300), to: nil)
       scroll.contentView.scroll(to: .init(x: 0, y: 80))
-      XCTAssertTrue(try rows.allSatisfy { try !closeVisible($0) })
+      XCTAssertTrue(rows.allSatisfy { !closeVisible($0) })
       XCTAssertTrue(rows[0].isAccessibilitySelected())
-      let selection = try XCTUnwrap(descendants(canvas).first {
-        $0.identifier?.rawValue == "radius.tab.selection-glide.document"
-      })
-      XCTAssertEqual(selection.alphaValue, 1)
-      XCTAssertEqual(selection.frame, rows[0].frame)
+      XCTAssertFalse(rows[0].selectionManagedExternally)
+      XCTAssertEqual(rows[0].debugBackgroundOpacity, 1)
+      XCTAssertNotNil(rows[0].debugBackgroundFillColors)
     }
   }
 
@@ -448,14 +422,14 @@ final class RadiusNativeTabScrollHoverTests: XCTestCase {
       let stale = try enter(rows[1], window: window)
       _ = try enter(rows[2], window: window)
       rows[1].mouseExited(with: stale)
-      XCTAssertTrue(try closeVisible(rows[2]))
+      XCTAssertTrue(closeVisible(rows[2]))
       let overlay = NSView(frame: rows[2].convert(rows[2].bounds, to: canvas))
       canvas.addSubview(overlay, positioned: .above, relativeTo: nil)
       rows[2].updateTrackingAreas()
-      XCTAssertFalse(try closeVisible(rows[2]))
+      XCTAssertFalse(closeVisible(rows[2]))
       overlay.removeFromSuperview()
       rows[2].updateTrackingAreas()
-      XCTAssertTrue(try closeVisible(rows[2]))
+      XCTAssertTrue(closeVisible(rows[2]))
     }
   }
 
@@ -463,9 +437,9 @@ final class RadiusNativeTabScrollHoverTests: XCTestCase {
     try withShell { controller, window, _, _, rows, _ in
       let event = try enter(rows[2], window: window)
       controller.detach()
-      XCTAssertFalse(try closeVisible(rows[2]))
+      XCTAssertFalse(closeVisible(rows[2]))
       rows[2].mouseEntered(with: event)
-      XCTAssertFalse(try closeVisible(rows[2]))
+      XCTAssertFalse(closeVisible(rows[2]))
     }
   }
 
@@ -476,7 +450,7 @@ final class RadiusNativeTabScrollHoverTests: XCTestCase {
       _ = try enter(rows[2], window: window)
       XCTAssertTrue(window.firstResponder === rows[1])
       XCTAssertEqual(rows[1].debugBackgroundOpacity, 0, "Focus is not retained pointer hover")
-      XCTAssertTrue(try closeVisible(rows[2]))
+      XCTAssertTrue(closeVisible(rows[2]))
       XCTAssertTrue(rows[0].isAccessibilitySelected())
     }
   }

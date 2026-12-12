@@ -34,7 +34,7 @@ test('main group creation submits one native transaction for the complete split 
   assert.equal(f.plans[0].operations[0].type, 'groupTabs')
 })
 
-test('ordinary creation owns default names, collapsed state and pinned section placement', async () => {
+test('creation respects explicit placement and ignores legacy folder pins', async () => {
   const f = fixture()
   f.change({ groups: [{ id: 7, title: 'Folder', collapsed: false, metadataJson: JSON.stringify({
     opaque: 42, radius: { group: { id: 'folder', kind: 'project-chat', projectId: 'project:x', pinned: true } },
@@ -42,15 +42,14 @@ test('ordinary creation owns default names, collapsed state and pinned section p
   await f.service.execute('create', { tabId: 1, pinned: true, collapsed: true, pinnedGroupIndex: 0, expectedRevision: 3 })
   assert.equal(f.plans.length, 1)
   const operations = f.plans[0].operations
-  assert.equal(operations[0].type, 'updateTabGroup')
-  assert.deepEqual(operations.at(-1), {
-    type: 'groupTabs', wcIds: [1], title: 'Group 2', collapsed: true, ref: 'created', toIndex: 2,
-    metadata: operations.at(-1)?.metadata,
+  assert.equal(operations.length, 1)
+  assert.deepEqual(operations[0], {
+    type: 'groupTabs', wcIds: [1], title: 'Group 2', collapsed: true, ref: 'created', toIndex: 0,
+    metadata: operations[0].metadata,
   })
-  const metadata = operations.at(-1)?.metadata as { electronPersistentTabGroupPlacement: unknown; radius: { group: { pinned: boolean } } }
+  const metadata = operations[0].metadata as { electronPersistentTabGroupPlacement: unknown; radius: { group: { pinned: boolean } } }
   assert.deepEqual(metadata.electronPersistentTabGroupPlacement, { sectionRank: 1, sectionOrder: 0 })
   assert.equal(metadata.radius.group.pinned, true)
-  assert.equal((operations[0].metadata as { opaque: number }).opaque, 42)
   await assert.rejects(f.service.execute('create', { tabId: 1, pinned: true, pinnedGroupIndex: 0 }), /stale/)
   await assert.rejects(f.service.execute('create', { tabId: 1, collapsed: 'yes' }), /placement/)
   assert.equal(f.plans.length, 1)
@@ -152,7 +151,7 @@ test('agent-labelled groups cannot be joined or drained even before ownership is
   }
 })
 
-test('section annotations precede membership that can remove a source group identity', async () => {
+test('joining updates only the destination before moving a legacy pinned source', async () => {
   const f = fixture()
   f.change({ states: [{ id: 1, groupId: 8 }, { id: 2, groupId: 7 }, { id: 3, groupId: 7 }], groups: [
     { id: 7, collapsed: false, metadataJson: JSON.stringify({ radius: { group: { id: 'source', pinned: true } } }) },
@@ -160,9 +159,9 @@ test('section annotations precede membership that can remove a source group iden
   ] })
   await f.service.execute('join', { tabId: 2, groupId: 'destination', pinned: true })
   const operations = f.plans[0].operations
-  assert.deepEqual(operations.map(op => op.type), ['updateTabGroup', 'updateTabGroup', 'moveTabs', 'moveTabGroup'])
-  assert.equal(operations[0].groupId, 7)
-  assert.deepEqual(operations[3], { type: 'moveTabGroup', groupId: 8, toIndex: 0 })
+  assert.deepEqual(operations.map(op => op.type), ['updateTabGroup', 'moveTabs', 'moveTabGroup'])
+  assert.equal(operations[0].groupId, 8)
+  assert.deepEqual(operations[2], { type: 'moveTabGroup', groupId: 8, toIndex: 0 })
 })
 
 test('main pin capability fences one complete collection plan and never changes the model itself', async () => {
@@ -291,7 +290,7 @@ test('native ungroup rejection never issues a secondary mutation or returns an a
   assert.deepEqual(f.removed, [])
 })
 
-test('pinning preserved groups in an empty window is still one atomic native transaction', async () => {
+test('pinning an empty group leaves legacy pinned peers untouched', async () => {
   const f = fixture()
   f.change({ ids: [], states: [], activeTabId: null, layout: { slots: [], activeSlotId: null, focusedCellId: null },
     groups: [7, 8].map(id => ({ id, title: 'Empty', collapsed: false, metadataJson: JSON.stringify({
@@ -299,7 +298,8 @@ test('pinning preserved groups in an empty window is still one atomic native tra
     }) })) })
   await f.service.execute('set-pinned', { groupId: 'group', pinned: true, expectedRevision: 3 })
   assert.equal(f.plans.length, 1)
-  assert.equal(f.plans[0].operations.length, 2)
+  assert.equal(f.plans[0].operations.length, 1)
+  assert.equal(f.plans[0].operations[0].groupId, 7)
   assert.ok(f.plans[0].operations.every(op => op.type === 'updateTabGroup' && op.anchorWcId === undefined))
 })
 

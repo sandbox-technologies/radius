@@ -12,183 +12,52 @@ final class RadiusNativeGroupHeaderChromeTests: XCTestCase {
       collapsed: collapsed, preview: .init(sources: ["owned-data"], totalCount: 1))
   }
 
-  func testProjectControlsRequireActualProjectMetadata() {
-    for group in [model(), model(projectID: ""), model(managed: true), model(kind: "project-chat"),
-                  model(workspace: "worktree", managed: true, kind: "project-chat")] {
-      XCTAssertFalse(group.project)
-      XCTAssertFalse(group.worktree)
-      XCTAssertEqual(group.trailingCommand, .closeGroup)
+  func testEveryFolderUsesTheSameNewChatAndDisclosureControls() {
+    for collapsed in [false, true] {
+      for group in [model(collapsed: collapsed), model(projectID: "project", collapsed: collapsed),
+                    model(projectID: "worktree", workspace: "worktree", collapsed: collapsed),
+                    model(collapsed: collapsed, managed: true, kind: "project-chat")] {
+        XCTAssertNil(group.leadingGlyph)
+        XCTAssertFalse(group.worktree)
+        XCTAssertFalse(group.showsProjectMenu)
+        XCTAssertEqual(group.displayTitle, "Research")
+        XCTAssertEqual(group.toggleLabel, collapsed ? "Expand folder" : "Collapse folder")
+        XCTAssertEqual(group.disclosureRotation, collapsed ? -.pi / 2 : 0)
+        XCTAssertEqual(group.trailingCommand, .newTabInGroup)
+        XCTAssertEqual(group.trailingLabel, "New chat in folder")
+        XCTAssertEqual(group.trailingGlyph, .groupClose)
+        XCTAssertEqual(group.trailingRotation, .pi / 4, "Rotate the cross to draw a plus")
+        XCTAssertEqual(group.trailingSize, 13)
+        XCTAssertEqual(group.trailingStroke, 2.2)
+      }
     }
-    // Production tests nonempty, not trimmed; do not silently reinterpret IDs.
-    XCTAssertTrue(model(projectID: " ").project)
-    XCTAssertTrue(model(projectID: "project", workspace: "worktree").worktree)
-    XCTAssertFalse(model(projectID: "project", workspace: "folder").worktree)
-    XCTAssertEqual(model(projectID: "project").trailingCommand, .newTabInGroup)
+    XCTAssertFalse(model(projectID: "").project)
+    XCTAssertFalse(model(managed: true, kind: "project-chat").project)
+    XCTAssertTrue(model(projectID: "project").project)
   }
 
-  func testProjectAndOrdinaryGlyphsUseExactProductionChoices() {
-    let expanded = model(projectID: "project"), collapsed = model(projectID: "project", collapsed: true)
-    XCTAssertEqual(expanded.leadingGlyph, .folderOpen)
-    XCTAssertEqual(collapsed.leadingGlyph, .folderClosed)
-    XCTAssertEqual(expanded.leadingSize, 16)
-    XCTAssertEqual(expanded.leadingStroke, 1.9)
-    XCTAssertEqual(expanded.trailingGlyph, .squarePen)
-    XCTAssertEqual(expanded.trailingSize, 14)
-    XCTAssertEqual(expanded.trailingStroke, 2.1)
-    XCTAssertNil(model().leadingGlyph)
-    XCTAssertEqual(model().leadingSize, 17)
-    XCTAssertEqual(model().leadingStroke, 2.4)
-    XCTAssertNil(model(collapsed: true).leadingGlyph)
-    XCTAssertEqual(model().trailingGlyph, .groupClose)
-    XCTAssertEqual(model().trailingSize, 16)
-    XCTAssertEqual(model().trailingStroke, 2.4)
-  }
-
-  func testCollapseUsesObservedPresentationAndCorrectAccessibleCopy() {
-    let group = RadiusNativeTabGroup(id: "group", name: "Work", tabIds: [], collapsed: true, projectId: "project")
-    let presentation = RadiusNativeGroupHeaderChrome(group: group, collapsed: false, preview: .init())
-    XCTAssertFalse(presentation.collapsed)
-    XCTAssertEqual(presentation.leadingGlyph, .folderOpen)
-    XCTAssertEqual(presentation.toggleLabel, "Collapse tab group")
-    XCTAssertEqual(presentation.disclosureRotation, 0)
-    XCTAssertEqual(model(collapsed: true).toggleLabel, "Expand tab group")
-    XCTAssertEqual(model(projectID: "project", collapsed: true).disclosureRotation, -.pi/2)
-    XCTAssertEqual(model().trailingLabel, "Close tab group")
-    XCTAssertEqual(model(projectID: "project").trailingLabel, "New tab in project group")
-    XCTAssertTrue(group.collapsed, "Presentation must not mutate native/product input")
-  }
-
-  func testHeaderKeepsLeadingInsetAndSharesTheProjectActionColumn() {
-    let bounds = CGRect(x: 0, y: 0, width: 204, height: 34)
-    let plain = model().geometry(in: bounds)
-    XCTAssertEqual(plain.leading, CGRect(x: 4, y: 5, width: 26, height: 24))
-    XCTAssertEqual(plain.trailing, CGRect(x: 175, y: 6, width: 22, height: 22))
-    XCTAssertEqual(plain.title, CGRect(x: 34, y: 0, width: 117, height: 34))
-    XCTAssertEqual(plain.disclosure, CGRect(x: 151, y: 8, width: 22, height: 22))
-    let project = model(projectID: "project").geometry(in: bounds)
-    XCTAssertEqual(project.trailing, plain.trailing)
-    XCTAssertEqual(project.disclosure, CGRect(x: 151, y: 8, width: 22, height: 22))
-    XCTAssertEqual(project.title, CGRect(x: 34, y: 0, width: 117, height: 34))
-    let tree = model(projectID: "project", workspace: "worktree").geometry(in: bounds)
-    XCTAssertEqual(tree.worktree, CGRect(x: 133, y: 10, width: 14, height: 14))
-    XCTAssertEqual(tree.title, CGRect(x: 34, y: 0, width: 95, height: 34))
-  }
-
-  func testMeasuredTitleKeepsDisclosureAdjacentAndReservesFixedActions() {
-    for width: CGFloat in [170, 204, 350] {
-      let bounds = CGRect(x: 7.5, y: 3.5, width: width, height: 34)
-      for chrome in [model(), model(projectID: "project"),
-                     model(projectID: "project", workspace: "worktree")] {
-        let maximum = chrome.geometry(in: bounds)
-        for measured: CGFloat in [0, 19, 59, 1_000] {
-          let boxes = chrome.geometry(in: bounds, naturalTitleWidth: measured)
-          XCTAssertEqual(boxes.title.width, min(measured, maximum.title.width))
-          XCTAssertEqual(boxes.leading, maximum.leading)
-          XCTAssertEqual(boxes.trailing, maximum.trailing)
-          XCTAssertEqual(boxes.disclosure.size, maximum.disclosure.size)
-          XCTAssertLessThanOrEqual(boxes.disclosure.maxX + 2, boxes.trailing.minX)
-          if chrome.worktree {
-            XCTAssertEqual(boxes.worktree.minX, boxes.title.maxX + 4)
-            XCTAssertEqual(boxes.disclosure.minX, boxes.worktree.maxX + 4)
-          } else {
-            XCTAssertEqual(boxes.disclosure.minX, boxes.title.maxX)
+  func testThinHeaderReservesTrailingControlsAcrossWidthsAndTitleLengths() {
+    for width: CGFloat in [50, 170, 210, 238, 256, 350] {
+      for origin in [CGPoint.zero, CGPoint(x: 7.5, y: 3.5)] {
+        let bounds = CGRect(origin: origin, size: .init(width: width, height: 24))
+        for group in [model(), model(projectID: "repo"), model(workspace: "worktree", collapsed: true)] {
+          for titleWidth: CGFloat in [0, 40, 500] {
+            let boxes = group.geometry(in: bounds, naturalTitleWidth: titleWidth)
+            XCTAssertEqual(boxes.leading, .zero)
+            XCTAssertEqual(boxes.worktree, .zero)
+            XCTAssertEqual(boxes.projectMenu, .zero)
+            XCTAssertEqual(boxes.disclosure, CGRect(x: bounds.maxX - 28, y: bounds.minY + 2,
+              width: 20, height: 20))
+            XCTAssertEqual(boxes.trailing, boxes.disclosure.offsetBy(dx: -20, dy: 0))
+            XCTAssertEqual(boxes.title.minX, bounds.minX + 8)
+            XCTAssertEqual(boxes.title.width, min(titleWidth, max(0, width - 58)))
           }
         }
       }
     }
   }
 
-  func testProjectSettingsMenuRetainsFixedColumnWithMeasuredShortTitle() {
-    let chrome = RadiusNativeGroupHeaderChrome(
-      group: .init(id: "project", name: "Repo", tabIds: [], projectId: "project"),
-      collapsed: false, preview: .init(), projectMenuSectionID: "section")
-    for width: CGFloat in [170, 220, 350] {
-      let bounds = CGRect(x: 0, y: 0, width: width, height: 34)
-      let maximum = chrome.geometry(in: bounds)
-      for titleWidth: CGFloat in [32, 1_000] {
-        let boxes = chrome.geometry(in: bounds, naturalTitleWidth: titleWidth)
-        XCTAssertEqual(boxes.projectMenu, maximum.projectMenu)
-        XCTAssertEqual(boxes.trailing, maximum.trailing)
-        XCTAssertEqual(boxes.disclosure.minX, boxes.title.maxX)
-        XCTAssertLessThanOrEqual(boxes.disclosure.maxX + 2, boxes.projectMenu.minX)
-      }
-    }
-  }
-
-  func testHeaderBoundsOriginsAndNarrowTitleDoNotChangeControlSizes() {
-    let normal = model(projectID: "project", workspace: "worktree")
-    let a = normal.geometry(in: CGRect(x: 0, y: 0, width: 204, height: 34))
-    let b = normal.geometry(in: CGRect(x: 7.5, y: 3.5, width: 204, height: 34))
-    XCTAssertEqual(b.leading, a.leading.offsetBy(dx: 7.5, dy: 3.5))
-    XCTAssertEqual(b.title, a.title.offsetBy(dx: 7.5, dy: 3.5))
-    XCTAssertEqual(b.trailing, a.trailing.offsetBy(dx: 7.5, dy: 3.5))
-    XCTAssertEqual(normal.geometry(in: CGRect(x: 0, y: 0, width: 80, height: 34)).title.width, 0)
-  }
-
-  func testHeaderActionsShareTheSameInsetWithoutMovingChildCloseControls() throws {
-    for width in [180.0, 220, 248, 266, 360] {
-      for projectID: String? in [nil, "project"] {
-        let group = RadiusNativeTabGroup(id: "g", name: "Radius", tabIds: [1, 2], projectId: projectID)
-        let state = RadiusNativeBrowserShellState(shellId: "spacing", activeTabId: 2, sidebarWidth: width,
-          tabs: [.init(tabId: 1, title: "First"), .init(tabId: 2, title: "Selected", active: true)], tabGroups: [group])
-        let scene = RadiusSidebarSceneBuilder.build(state: state)
-        let header = try XCTUnwrap(scene.rows.first { $0.kind == .groupHeader })
-        let child = try XCTUnwrap(scene.rows.first { $0.kind == .tab && $0.tabIds.contains(2) })
-        let childClose = RadiusTabChromeLayoutEngine.layout(bounds: CGRect(origin: .zero, size: child.frame.size), variant: .grouped).closeFrame
-        for collapsed in [false, true] {
-          let chrome = RadiusNativeGroupHeaderChrome(group: group, collapsed: collapsed, preview: .init())
-          let boxes = chrome.geometry(in: CGRect(origin: .zero, size: header.frame.size))
-          XCTAssertEqual(header.frame.minX + boxes.trailing.midX,
-            child.frame.minX + childClose.midX + 5, accuracy: 0.001)
-          XCTAssertEqual(header.frame.width - boxes.trailing.maxX, 7)
-          XCTAssertEqual(boxes.trailing.size, CGSize(width: 22, height: 22))
-          if projectID != nil {
-            XCTAssertEqual(boxes.trailing.minX - boxes.disclosure.maxX, 2)
-            XCTAssertEqual(boxes.disclosure.midY, boxes.trailing.midY + 2)
-          }
-        }
-      }
-    }
-  }
-
-  func testProjectActionColumnsKeepTheRemovedSectionHeaderColumnsAcrossSidebarLayouts() throws {
-    for width in [180.0, 220, 248, 266, 360] {
-      for style: RadiusNativeTabStyle in [.radius, .sidebarBrowser] {
-        for pinned in [false, true] {
-          for collapsed in [false, true] {
-            let group = RadiusNativeTabGroup(id: "g", name: "Project", tabIds: [1],
-              collapsed: collapsed, pinned: pinned, projectId: "project")
-            let state = RadiusNativeBrowserShellState(shellId: "alignment", sidebarWidth: width,
-              tabs: [.init(tabId: 1, title: "New Chat")], tabGroups: [group],
-              tabSections: [.init(id: "section", title: "Project", groupIds: [group.id])])
-            let scene = RadiusSidebarSceneBuilder.build(state: state, style: style)
-            let header = try XCTUnwrap(scene.rows.first { $0.kind == .groupHeader })
-            // The removed section header spanned the row's normal insets; its plus
-            // and menu columns are where New Chat and the project menu now sit.
-            let metrics = style.metrics(sidebarWidth: width)
-            let sectionMaxX = CGFloat(metrics.sidebarWidth - metrics.normalRightInset)
-            let chrome = RadiusNativeGroupHeaderChrome(group: group, collapsed: collapsed, preview: .init(),
-              projectMenuSectionID: "section")
-            let boxes = chrome.geometry(in: CGRect(origin: .zero, size: header.frame.size),
-              metrics: style.metrics(sidebarWidth: width))
-            XCTAssertEqual(header.frame.minX + boxes.trailing.midX, sectionMaxX - 18,
-              accuracy: 0.001, "New Chat must keep the old section plus column at width \(width)")
-            XCTAssertEqual(boxes.trailing.size, CGSize(width: 22, height: 22))
-            XCTAssertEqual(header.frame.minX + boxes.projectMenu.midX, sectionMaxX - 42,
-              accuracy: 0.001, "The project menu must keep the old section menu column at width \(width)")
-            let plainGroup = RadiusNativeTabGroup(id: "plain", name: "Group", tabIds: [1])
-            let plainBoxes = RadiusNativeGroupHeaderChrome(group: plainGroup, collapsed: collapsed, preview: .init())
-              .geometry(in: CGRect(origin: .zero, size: header.frame.size),
-                metrics: style.metrics(sidebarWidth: width))
-            XCTAssertEqual(plainBoxes.trailing, boxes.trailing,
-              "Close Group must share the project New Chat column in both sidebar layouts")
-          }
-        }
-      }
-    }
-  }
-
-  func testEachProjectMenuSitsOnItsOwnCheckoutOrElseItsFirstOpenWorktree() {
+  func testProjectSectionMappingDoesNotAddMenusToFolderRows() {
     let groups = [
       RadiusNativeTabGroup(id: "wt", name: "feature", tabIds: [1], projectId: "repo-wt", workspaceKind: "worktree"),
       RadiusNativeTabGroup(id: "root", name: "repo", tabIds: [2], projectId: "repo", workspaceKind: "project"),
@@ -206,7 +75,7 @@ final class RadiusNativeGroupHeaderChromeTests: XCTestCase {
       ["root": "repo", "only-wt": "other"])
     let root = RadiusNativeGroupHeaderChrome(group: groups[1], collapsed: false, preview: .init(),
       projectMenuSectionID: "repo")
-    XCTAssertTrue(root.showsProjectMenu)
+    XCTAssertFalse(root.showsProjectMenu)
     XCTAssertEqual(root.projectMenuLabel, "Project settings for repo")
     // A non-project group never carries a project menu.
     XCTAssertFalse(RadiusNativeGroupHeaderChrome(group: groups[3], collapsed: false, preview: .init(),
@@ -234,11 +103,12 @@ final class RadiusNativeGroupHeaderChromeTests: XCTestCase {
             let boxes = RadiusNativeGroupHeaderChrome(group: group, collapsed: collapsed, preview: .init())
               .geometry(in: CGRect(origin: .zero, size: header.frame.size))
             let normalChrome = RadiusTabChromeLayoutEngine.layout(bounds: CGRect(origin: .zero, size: normal.frame.size), variant: .normal)
-            XCTAssertEqual(header.frame.minX + boxes.leading.midX, normal.frame.minX + normalChrome.iconFrame.midX)
-            XCTAssertEqual(header.frame.minX + boxes.title.minX, normal.frame.minX + normalChrome.titleFrame.minX)
+            XCTAssertEqual(header.frame.height, 24)
+            XCTAssertEqual(header.frame.minX + boxes.title.minX, normal.frame.minX + normalChrome.iconFrame.minX)
             if !collapsed {
               let child = try XCTUnwrap(scene.rows.first { $0.kind == .tab && $0.groupId == group.id })
-              XCTAssertEqual(surface.frame.maxX-child.frame.maxX, 6, "Keep the selected child inside the group")
+              XCTAssertEqual(child.frame.minX, normal.frame.minX)
+              XCTAssertEqual(child.frame.maxX, normal.frame.maxX)
             }
           }
         }
@@ -284,7 +154,8 @@ final class RadiusNativeGroupHeaderChromeTests: XCTestCase {
   func testAProjectMetadataChangeCannotConvertAnInFlightNewTabToClose() {
     let project = model(projectID: "project"), plain = model()
     let creation = project.activationIdentity(for: project.trailingCommand)
-    let close = plain.activationIdentity(for: plain.trailingCommand)
+    XCTAssertEqual(creation, plain.activationIdentity(for: plain.trailingCommand))
+    let close = plain.activationIdentity(for: .closeGroup)
     XCTAssertNotEqual(creation, close)
     var fence = RadiusNativeControlActivationFence()
     fence.begin(identity: creation)
@@ -344,7 +215,7 @@ final class RadiusNativeGroupHeaderChromeTests: XCTestCase {
     XCTAssertEqual(row.groupFaviconPreview.totalCount, 4)
     XCTAssertEqual(row.groupFaviconPreview.sources, ["icon1","icon3","icon4","icon5"])
     XCTAssertEqual(row.tabIds, [1,2,3,4,5])
-    XCTAssertEqual(row.frame.minX + model().geometry(in: CGRect(origin: .zero, size: row.frame.size)).title.minX, 42)
+    XCTAssertEqual(row.frame.minX + model().geometry(in: CGRect(origin: .zero, size: row.frame.size)).title.minX, 16)
     let scene = RadiusSidebarSceneBuilder.build(state: state)
     let sceneRow = try XCTUnwrap((scene.rows + scene.pinnedRows).first { $0.id == row.id })
     XCTAssertEqual(sceneRow.groupFaviconPreview, row.groupFaviconPreview)

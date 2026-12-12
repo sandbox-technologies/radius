@@ -14,26 +14,14 @@ final class RadiusNativeProjectsEmptyTests: XCTestCase {
         collapsed: sectionCollapsed)] : [])
   }
 
-  func testBrowserSidebarShowsPlaceholderBetweenProjectsAndTabs() throws {
-    let scene = RadiusSidebarSceneBuilder.build(state: state(), style: .sidebarBrowser)
-    let empty = try XCTUnwrap(scene.chromeItems.first { $0.kind == .projectsEmpty })
-    let boundary = try XCTUnwrap(scene.chromeItems.first { $0.kind == .projectsBoundary })
-    XCTAssertEqual(empty.title, "Add a project")
-    XCTAssertEqual(empty.frame.minY, CGFloat(RadiusNativeTabMetrics.radiusDefaults.projectsHeaderHeight))
-    XCTAssertEqual(empty.frame.height, RadiusNativeTabMetrics.radiusDefaults.projectsEmptyRowHeight)
-    XCTAssertGreaterThanOrEqual(boundary.frame.minY, empty.frame.maxY)
-    XCTAssertEqual(scene.chromeItems.filter { $0.kind == .projectsEmpty }.count, 1)
-    XCTAssertEqual(scene.rows.flatMap(\.tabIds), [1])
-  }
-
-  func testCollapsedProjectsReserveNoPlaceholderSpace() {
-    let expanded = RadiusSidebarSceneBuilder.build(state: state(), style: .sidebarBrowser)
-    let collapsed = RadiusSidebarSceneBuilder.build(state: state(collapsed: true), style: .sidebarBrowser)
-    XCTAssertFalse(collapsed.chromeItems.contains { $0.kind == .projectsEmpty })
-    XCTAssertEqual(collapsed.chromeItems.first?.kind, .projectsBoundary)
-    XCTAssertEqual(collapsed.chromeItems.first?.frame.minY, CGFloat(RadiusNativeTabMetrics.radiusDefaults.projectsHeaderHeight))
-    XCTAssertEqual(expanded.scrollContentHeight - collapsed.scrollContentHeight,
-      RadiusNativeTabMetrics.radiusDefaults.projectsEmptyRowHeight + RadiusNativeTabMetrics.radiusDefaults.rowSpacing)
+  func testLegacyProjectsDisclosureNeverReservesPlaceholderSpace() {
+    for collapsed in [false, true] {
+      let scene = RadiusSidebarSceneBuilder.build(state: state(collapsed: collapsed), style: .sidebarBrowser)
+      XCTAssertTrue(scene.chromeItems.isEmpty)
+      XCTAssertEqual(scene.rows.flatMap(\.tabIds), [1])
+      XCTAssertEqual(scene.rows.first?.frame.minY, CGFloat(RadiusNativeTabMetrics.radiusDefaults.projectsHeaderHeight))
+      XCTAssertEqual(scene.scrollContentHeight, 64)
+    }
   }
 
   func testAnEmptyOrCollapsedProjectIsNotAnEmptyProjectsSection() {
@@ -44,7 +32,7 @@ final class RadiusNativeProjectsEmptyTests: XCTestCase {
     }
   }
 
-  func testNativePlaceholderFollowsProjectCreationRemovalAndDisclosureWithoutTakingFocus() throws {
+  func testProjectChangesKeepOneFolderActionAndPreserveFocus() throws {
     for dark in [false, true] {
       let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 900, height: 600),
         styleMask: [.borderless], backing: .buffered, defer: false)
@@ -68,13 +56,8 @@ final class RadiusNativeProjectsEmptyTests: XCTestCase {
       for hasProject in [false, true, false] {
         controller.update(state: state(project: hasProject, dark: dark), animated: false)
         canvas.layoutSubtreeIfNeeded()
-        XCTAssertEqual(placeholders().count, hasProject ? 0 : 1)
-        if !hasProject {
-          let placeholder = try XCTUnwrap(placeholders().first)
-          XCTAssertFalse(placeholder.isHiddenOrHasHiddenAncestor)
-          XCTAssertTrue(placeholder.acceptsFirstResponder)
-          XCTAssertTrue(placeholder.hitTest(.init(x: placeholder.frame.midX, y: placeholder.frame.midY)) === placeholder)
-        }
+        XCTAssertTrue(placeholders().isEmpty)
+        XCTAssertEqual(descendants(canvas).filter { $0.accessibilityLabel() == "New folder" }.count, 1)
         XCTAssertTrue(window.firstResponder === responder)
       }
       let toggle = try XCTUnwrap(descendants(canvas).first {
@@ -85,12 +68,12 @@ final class RadiusNativeProjectsEmptyTests: XCTestCase {
       XCTAssertTrue(placeholders().isEmpty)
       toggle.performClick(nil)
       canvas.layoutSubtreeIfNeeded()
-      XCTAssertEqual(placeholders().count, 1)
+      XCTAssertTrue(placeholders().isEmpty)
       XCTAssertFalse(window.isVisible, "Never show the fixture on the user's desktop")
     }
   }
 
-  func testEmptyButtonUsesExistingAddProjectCommandAndSharesPendingStateWithHeader() throws {
+  func testNewFolderUsesTheAddProjectCommandAndRecoversAfterEveryOutcome() throws {
     let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 900, height: 600),
       styleMask: [.borderless], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
@@ -108,38 +91,27 @@ final class RadiusNativeProjectsEmptyTests: XCTestCase {
     defer { controller.detach() }
     source.layoutSubtreeIfNeeded()
     func descendants(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + descendants($0) } }
-    let button = try XCTUnwrap(descendants(source).compactMap { $0 as? RadiusNativeAddProjectButton }.first)
+    XCTAssertFalse(descendants(source).contains { $0 is RadiusNativeAddProjectButton })
     let header = try XCTUnwrap(descendants(source).compactMap { $0 as? NSButton }.first {
       $0.accessibilityIdentifier() == "radius.native-shell.add-project"
     })
-    let frame = button.frame
-    for (index, status) in [RadiusNativeCommandStatus.accepted, .failed, .rejected, .accepted].enumerated() {
-      XCTAssertTrue(button.isEnabled)
-      switch index {
-      case 0: button.performClick(nil)
-      case 1: XCTAssertTrue(button.accessibilityPerformPress())
-      case 2:
-        XCTAssertTrue(window.makeFirstResponder(button))
-        let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
-          modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
-          characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49))
-        button.keyDown(with: event)
-      default: header.performClick(nil)
-      }
+    XCTAssertEqual(header.accessibilityLabel(), "New folder")
+    let frame = header.frame
+    for (index, status) in [RadiusNativeCommandStatus.accepted, .failed, .rejected].enumerated() {
+      XCTAssertTrue(header.isEnabled)
+      header.performClick(nil)
       let command = try XCTUnwrap(intents.last { $0["action"] as? String == "add-project" })
       let commandID = try XCTUnwrap(command["commandId"] as? String)
-      XCTAssertFalse(button.isEnabled)
       XCTAssertFalse(header.isEnabled)
-      XCTAssertFalse(button.accessibilityPerformPress())
-      button.performClick(nil)
+      XCTAssertTrue(header.isHidden)
       header.performClick(nil)
       XCTAssertEqual(intents.filter { $0["action"] as? String == "add-project" }.count, index + 1)
-      XCTAssertEqual(button.frame, frame, "Pending state does not shift the row or text")
+      XCTAssertEqual(header.frame, frame)
       XCTAssertTrue(controller.acknowledge(commandResult: .init(shellId: state.shellId,
         commandId: commandID, sourceRevision: state.revision,
         sourceNativeRevision: state.nativeRevision, sourceNativeLayoutRevision: state.nativeLayoutRevision,
         status: status, acceptedRevision: state.nativeRevision, acceptedLayoutRevision: state.nativeLayoutRevision, message: nil)))
-      XCTAssertTrue(button.isEnabled)
+      XCTAssertFalse(header.isHidden)
       XCTAssertTrue(header.isEnabled)
     }
     XCTAssertFalse(window.isVisible)

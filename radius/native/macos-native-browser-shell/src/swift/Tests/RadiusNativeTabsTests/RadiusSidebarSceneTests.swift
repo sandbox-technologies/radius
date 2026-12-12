@@ -32,7 +32,7 @@ final class RadiusSidebarSceneTests: XCTestCase {
     }
   }
 
-  func testEmptyProjectsAndTabsChromeMatchRadiusVerticalGeometry() {
+  func testTabsBeginImmediatelyBelowTheSingleRoot() {
     let state = RadiusNativeBrowserShellState(
       shellId: "sidebar",
       activeTabId: 1,
@@ -43,21 +43,9 @@ final class RadiusSidebarSceneTests: XCTestCase {
 
     XCTAssertEqual(scene.projectsHeaderTop, 45)
     XCTAssertEqual(scene.pinnedSectionHeight, 0)
-    XCTAssertEqual(scene.rows.map(\.frame), [CGRect(x: 8, y: 172, width: 210, height: 34)])
-    XCTAssertEqual(
-      scene.chromeItems.map(\.id),
-      ["projects-empty", "projects-tabs-boundary", "tabs-header", "new-tab"]
-    )
-    XCTAssertEqual(
-      scene.chromeItems.map(\.frame),
-      [
-        CGRect(x: 8, y: 30, width: 210, height: 88),
-        CGRect(x: 8, y: 122, width: 210, height: 8),
-        CGRect(x: 0, y: 134, width: 220, height: 30),
-        CGRect(x: 8, y: 210, width: 210, height: 34),
-      ]
-    )
-    XCTAssertEqual(scene.scrollContentHeight, 252)
+    XCTAssertEqual(scene.rows.map(\.frame), [CGRect(x: 8, y: 30, width: 210, height: 30)])
+    XCTAssertTrue(scene.chromeItems.isEmpty)
+    XCTAssertEqual(scene.scrollContentHeight, 64)
   }
 
   func testProjectSectionHasNoHeaderRowAboveItsGroups() {
@@ -92,11 +80,11 @@ final class RadiusSidebarSceneTests: XCTestCase {
 
     let scene = RadiusSidebarSceneBuilder.build(state: state)
 
-    XCTAssertEqual(scene.rows.first?.frame.origin.y, 172)
+    XCTAssertEqual(scene.rows.first?.frame.origin.y, 30)
     // The project's folder row takes the place the section header used to occupy.
-    XCTAssertEqual(scene.rows.first(where: { $0.id == "group:project-group" })?.frame.origin.y, 370)
-    XCTAssertEqual(scene.chromeItems.first(where: { $0.kind == .newTab })?.frame.origin.y, 492)
-    XCTAssertEqual(scene.scrollContentHeight, 534)
+    XCTAssertEqual(scene.rows.first(where: { $0.id == "group:project-group" })?.frame.origin.y, 186)
+    XCTAssertTrue(scene.chromeItems.isEmpty)
+    XCTAssertEqual(scene.scrollContentHeight, 278)
   }
 
   func testStaleCollapsedProjectSectionStillShowsItsGroups() {
@@ -126,11 +114,11 @@ final class RadiusSidebarSceneTests: XCTestCase {
     let scene = RadiusSidebarSceneBuilder.build(state: state)
 
     XCTAssertEqual(scene.rows.filter { $0.kind == .tab }.flatMap(\.tabIds), [1])
-    XCTAssertEqual(scene.chromeItems.last?.kind, .newTab)
+    XCTAssertTrue(scene.chromeItems.isEmpty)
     XCTAssertEqual(state.tabs.map(\.tabId), [1])
   }
 
-  func testClearTabsCapabilityIsDerivedFromCommittedTabsAndNativePendingState() {
+  func testClearableTabIdsDoNotIntroduceASecondHeader() {
     let state = RadiusNativeBrowserShellState(
       shellId: "sidebar-clear",
       tabs: [
@@ -144,16 +132,9 @@ final class RadiusSidebarSceneTests: XCTestCase {
     )
 
     XCTAssertEqual(RadiusSidebarSceneBuilder.clearableTabIds(in: state), [3])
-    XCTAssertEqual(
-      RadiusSidebarSceneBuilder.build(state: state)
-        .chromeItems.first(where: { $0.kind == .tabsHeader })?.enabled,
-      true
-    )
-    XCTAssertEqual(
-      RadiusSidebarSceneBuilder.build(state: state, clearTabsPending: true)
-        .chromeItems.first(where: { $0.kind == .tabsHeader })?.enabled,
-      false
-    )
+    for pending in [false, true] {
+      XCTAssertTrue(RadiusSidebarSceneBuilder.build(state: state, clearTabsPending: pending).chromeItems.isEmpty)
+    }
 
     let protectedState = RadiusNativeBrowserShellState(
       shellId: "sidebar-clear-protected",
@@ -161,10 +142,6 @@ final class RadiusSidebarSceneTests: XCTestCase {
       tabGroups: state.tabGroups
     )
     XCTAssertEqual(RadiusSidebarSceneBuilder.clearableTabIds(in: protectedState), [])
-    XCTAssertEqual(
-      RadiusSidebarSceneBuilder.build(state: protectedState)
-        .chromeItems.first(where: { $0.kind == .tabsHeader })?.enabled,
-      false
-    )
+    XCTAssertTrue(RadiusSidebarSceneBuilder.build(state: protectedState).chromeItems.isEmpty)
   }
 }

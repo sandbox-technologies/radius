@@ -109,11 +109,11 @@ test('project directory picker allows creating a folder on macOS', async () => {
   )?.[0]
 
   assert.ok(pickerHandler, 'project directory picker handler should exist')
-  assert.equal(
-    pickerHandler.match(/properties: \['openDirectory', 'createDirectory'\]/g)?.length,
-    2,
-    'owned and ownerless project pickers should both expose the macOS New Folder action',
-  )
+  assert.match(pickerHandler, /pickProjectDirectory\(event.sender\)/)
+  const pickerSource = await readFile(join(import.meta.dirname, '../../src/main/features/workspaces/add-project-ipc.ts'), 'utf8')
+  assert.match(pickerSource, /properties: \['openDirectory', 'createDirectory'\]/)
+  assert.match(pickerSource, /showOpenDialog\(window, options\)/)
+  assert.match(pickerSource, /showOpenDialog\(options\)/)
 })
 
 function setTestWindow(windowValue: unknown): void {

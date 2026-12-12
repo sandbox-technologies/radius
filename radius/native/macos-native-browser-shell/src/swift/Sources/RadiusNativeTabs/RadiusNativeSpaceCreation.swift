@@ -533,6 +533,7 @@ final class RadiusNativeSpaceCreationView: NSView, NSTextFieldDelegate, NSPopove
 
   func update(options: RadiusNativeSpaceCreationOptions, dark: Bool, resetProfile: Bool = false) {
     guard resetProfile || !configuredPresentation || self.options != options || self.dark != dark else {
+      refreshControls()
       return
     }
     configuredPresentation = true

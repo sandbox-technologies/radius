@@ -196,17 +196,18 @@ final class RadiusNativeTabFaviconTests: XCTestCase {
           row.layoutSubtreeIfNeeded()
           let favicon = try XCTUnwrap(row.subviews.compactMap { $0 as? RadiusNativeTabFaviconView }.first)
           let spinner = try XCTUnwrap(activityViews(in: row).first)
-          let close = try XCTUnwrap(row.subviews.compactMap { $0 as? RadiusNativeTabChromeButton }.first)
+          let closeButton = row.subviews.compactMap { $0 as? RadiusNativeTabChromeButton }.first
           XCTAssertTrue(spinner.isStreaming)
           XCTAssertFalse(favicon.isHidden)
           XCTAssertNotNil(favicon.image)
-          XCTAssertEqual(close.isHidden, pinned)
+          if pinned { XCTAssertNil(closeButton) }
           row.shortcutNumber = 1
           XCTAssertTrue(spinner.isHidden, "the nightly shortcut badge takes the trailing slot while Command is held")
           row.shortcutNumber = nil
           XCTAssertFalse(spinner.isHidden)
           XCTAssertTrue(spinner.isStreaming)
           if !pinned {
+            let close = try XCTUnwrap(closeButton)
             XCTAssertEqual(spinner.frame, close.frame)
             row.reconcilePointerHover(at: CGPoint(x: 20, y: 20))
             XCTAssertFalse(close.isHidden)
@@ -236,7 +237,7 @@ final class RadiusNativeTabFaviconTests: XCTestCase {
             visualStyle: .radiusDefaults, motion: .radiusDefaults)
           XCTAssertFalse(spinner.isStreaming)
           XCTAssertTrue(spinner.isHidden)
-          if !pinned { XCTAssertFalse(close.isHidden, "completion restores the hovered close button") }
+          if !pinned { XCTAssertFalse(try XCTUnwrap(closeButton).isHidden, "completion restores the hovered close button") }
         }
       }
       let segments: [RadiusTabSegmentPresentation] = [

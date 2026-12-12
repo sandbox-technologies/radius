@@ -34,8 +34,8 @@ test('main attachment groups a complete native split and stamps metadata in one 
   assert.equal(plan.expectedRevision, 4)
   const group = plan.operations.find(op => op.type === 'groupTabs')!
   assert.deepEqual(group.wcIds, [1, 2])
-  assert.equal(group.toIndex, 1, 'after the existing pinned project')
-  assert.equal((group.metadata as Metadata).electronPersistentTabGroupPlacement?.sectionOrder, 1)
+  assert.equal(group.toIndex, 0, 'legacy project pins do not reserve a position')
+  assert.equal((group.metadata as Metadata).electronPersistentTabGroupPlacement?.sectionOrder, 0)
   const metadata = plan.operations.find(op => op.type === 'setTabMetadata')!.metadata as Metadata
   assert.equal(metadata.opaque, 'kept')
   assert.equal(metadata.radius.tabExtras.browsingSessionId, 'session')
@@ -66,13 +66,13 @@ test('unpinned folder attachment never manufactures a pinned-section placement',
   assert.equal((group.metadata as Metadata).electronPersistentTabGroupPlacement, undefined)
 })
 
-test('captured indexed placement is fenced and updates native section annotations in the same batch', async () => {
+test('captured indexed placement is fenced and leaves legacy folder pins alone', async () => {
   const f = fixture()
   await assert.rejects(f.service.execute('attach', { ...request, placement: { pinned: true, pinnedGroupIndex: 0 } }))
   await f.service.execute('attach', { ...request, expectedRevision: 4, placement: { pinned: true, pinnedGroupIndex: 0 } })
   const ops = f.plans[0].operations
   assert.equal(ops.find(op => op.type === 'groupTabs')!.toIndex, 0)
-  assert.equal((ops.find(op => op.type === 'updateTabGroup')!.metadata as Metadata).electronPersistentTabGroupPlacement?.sectionOrder, 1)
+  assert.equal(ops.some(op => op.type === 'updateTabGroup'), false)
 })
 
 test('main reads a fresh native revision after workspace resolution, but rejects changed structure or target context', async () => {

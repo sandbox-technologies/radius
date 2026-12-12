@@ -19,32 +19,19 @@ final class RadiusCollapsedGroupSelectionTests: XCTestCase {
     RadiusSidebarSceneBuilder.build(state: state, style: .sidebarBrowser)
   }
 
-  func testCollapsedGroupRetainsOnlyTheActiveRowAndItsGlassContainer() throws {
+  func testCollapsedFolderHidesEvenTheActiveRow() {
     for project in [false, true] {
       let result = scene(state(project: project))
-      let children = result.rows.filter { $0.groupId == "g" && $0.kind == .tab }
-      XCTAssertEqual(children.map(\.tabIds), [[2]])
-      let child = try XCTUnwrap(children.first)
-      XCTAssertTrue(child.active)
-      XCTAssertEqual(child.id, "slot:tab:2")
+      XCTAssertTrue(result.rows.filter { $0.groupId == "g" && $0.kind == .tab }.isEmpty)
       XCTAssertTrue(result.rows.first { $0.kind == .groupHeader }?.collapsed == true)
-      let surface = try XCTUnwrap(result.groupSurfaces.first)
-      XCTAssertTrue(surface.frame.contains(child.frame))
-      XCTAssertTrue(surface.active)
-      XCTAssertEqual(surface.frame.maxY - child.frame.maxY, 4)
-      if !project {
-        let next = try XCTUnwrap(result.rows.first { $0.kind == .tab && $0.groupId == nil })
-        XCTAssertEqual(next.frame.minY - surface.frame.maxY, 4,
-          "The tighter collapsed surface must keep the usual gap to the next tab")
-      }
     }
   }
 
-  func testSelectionChangesReplaceTheVisibleRowWithoutExpandingTheGroup() {
+  func testSelectionChangesKeepRowsHiddenWithoutExpandingTheGroup() {
     var cache = RadiusSidebarSceneCache()
     for active in [1, 3, 2] {
       let result = cache.build(state: state(active: active), style: .sidebarBrowser)
-      XCTAssertEqual(result.rows.filter { $0.kind == .tab && $0.groupId == "g" }.map(\.tabIds), [[active]])
+      XCTAssertEqual(result.rows.filter { $0.kind == .tab && $0.groupId == "g" }.map(\.tabIds), [])
       XCTAssertTrue(result.rows.first { $0.kind == .groupHeader }?.collapsed == true)
     }
     XCTAssertEqual(cache.debugBuildCount, 3)
@@ -57,9 +44,10 @@ final class RadiusCollapsedGroupSelectionTests: XCTestCase {
   }
 
   func testSelectedSplitRemainsOneIntactRowWithTheCorrectActivePane() throws {
-    let result = scene(state(split: true))
+    XCTAssertFalse(scene(state(split: true)).rows.contains { $0.kind == .tab && $0.groupId == "g" })
+    let result = scene(state(collapsed: false, split: true))
     let children = result.rows.filter { $0.groupId == "g" && $0.kind == .tab }
-    XCTAssertEqual(children.map(\.tabIds), [[1, 2]])
+    XCTAssertEqual(children.map(\.tabIds), [[1, 2], [3]])
     let row = try XCTUnwrap(children.first)
     XCTAssertEqual(row.id, "slot:pair")
     XCTAssertEqual(row.segments.filter(\.active).map(\.tabId), [2])
@@ -69,21 +57,21 @@ final class RadiusCollapsedGroupSelectionTests: XCTestCase {
     let expanded = scene(state(collapsed: false))
     let collapsed = scene(state())
     XCTAssertEqual(expanded.rows.filter { $0.kind == .tab && $0.groupId == "g" }.map(\.tabIds), [[1], [2], [3]])
-    XCTAssertEqual(collapsed.rows.first { $0.kind == .tab && $0.active }?.id,
-      expanded.rows.first { $0.kind == .tab && $0.active }?.id)
+    XCTAssertFalse(collapsed.rows.contains { $0.kind == .tab && $0.active })
+    XCTAssertEqual(expanded.rows.first { $0.kind == .tab && $0.active }?.id, "slot:tab:2")
   }
 
-  func testEmptyFolderAfterCollapsedGroupCannotSplitItsHeaderFromItsSelectedRow() {
+  func testEmptyFolderImmediatelyFollowsCollapsedHeader() {
     let input = RadiusNativeBrowserShellState(shellId: "empty-folder-order", activeTabId: 2,
       tabs: (1...4).map { .init(tabId: $0, title: "Tab \($0)", active: $0 == 2) },
       tabGroups: [.init(id: "g", name: "Research", tabIds: [1, 2, 3], collapsed: true),
         .init(id: "empty", name: "Folder", tabIds: [], kind: "project-chat", emptyGroupOrderIndex: 3)])
     let rows = scene(input).rows
-    XCTAssertEqual(rows.map(\.id), ["group:g", "slot:tab:2", "group-spacer:g",
+    XCTAssertEqual(rows.map(\.id), ["group:g",
       "group:empty", "group-empty:empty", "group-spacer:empty", "slot:tab:4"])
   }
 
-  func testCollapseRetainsTheActualRowFocusAndInterruptibleDrawerMotion() throws {
+  func testCollapseHidesSelectionButRetainsFocusAcrossInterruptedDrawerMotion() throws {
     for reduced in [false, true] {
       let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 900, height: 650),
         styleMask: [.borderless], backing: .buffered, defer: false)
@@ -111,27 +99,25 @@ final class RadiusCollapsedGroupSelectionTests: XCTestCase {
       func row(_ id: String) -> RadiusNativeTabRowView? {
         descendants(canvas).compactMap { $0 as? RadiusNativeTabRowView }.first { $0.item.id == id }
       }
-      let selected = try XCTUnwrap(row("slot:tab:2"))
+      XCTAssertTrue(try XCTUnwrap(row("slot:tab:2")).item.active)
       XCTAssertTrue(window.makeFirstResponder(input))
       let responder = window.firstResponder
       controller.update(state: state())
-      for delta in [0.0, 0.09, 0.091] {
+      for delta in [0.0, 0.11, 0.12] {
         time += delta; clock.advance(); canvas.layoutSubtreeIfNeeded()
-        XCTAssertTrue(row("slot:tab:2") === selected)
-        XCTAssertEqual(selected.alphaValue, 1)
-        XCTAssertFalse(selected.isHidden)
         XCTAssertTrue(window.firstResponder === responder)
       }
       XCTAssertEqual(clock.activeCount, 0)
       XCTAssertNil(row("slot:tab:1"))
+      XCTAssertNil(row("slot:tab:2"))
       XCTAssertNil(row("slot:tab:3"))
-      // Reverse an expansion mid-flight without replacing or fading selection.
+      // Reverse an expansion mid-flight. No selected child should linger.
       controller.update(state: state(collapsed: false))
       time += 0.03; clock.advance()
       controller.update(state: state())
-      time += 0.181; clock.advance(); canvas.layoutSubtreeIfNeeded()
-      XCTAssertTrue(row("slot:tab:2") === selected)
-      XCTAssertEqual(selected.alphaValue, 1)
+      time += 0.23; clock.advance(); canvas.layoutSubtreeIfNeeded()
+      XCTAssertNil(row("slot:tab:2"))
+      XCTAssertTrue(window.firstResponder === responder)
       XCTAssertEqual(clock.activeCount, 0)
       XCTAssertTrue(intents.isEmpty, "Presentation must not emit selection or group mutations")
       XCTAssertFalse(window.isVisible)

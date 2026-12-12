@@ -72,13 +72,15 @@ final class RadiusNativeSpaceInteractionTests: XCTestCase {
           while ancestor != nil && !(ancestor is RadiusNativeSpacePageView) { ancestor = ancestor?.superview }
           let page = try XCTUnwrap(ancestor)
           let expected = selected.selectionFrame(in: page)
-          XCTAssertEqual(shells[destination].debugSelectionGlideFrame, expected)
-          let surface = try XCTUnwrap(descendants(page).first {
-            $0.identifier?.rawValue == (pinned ? "radius.tab.selection-glide.pinned" : "radius.tab.selection-glide.document")
-          })
+          XCTAssertNil(shells[destination].debugSelectionGlideFrame)
+          XCTAssertFalse(selected.selectionManagedExternally)
+          let surface = try XCTUnwrap(selected.subviews.compactMap { $0 as? RadiusNativeTabSelectionSurface }.first)
+          XCTAssertNil(surface.glassView)
+          XCTAssertNotNil(surface.debugFillColors)
           XCTAssertEqual(surface.convert(surface.bounds, to: page), expected)
           shells[destination].update(state: shells[destination].state, animated: false)
-          XCTAssertEqual(shells[destination].debugSelectionGlideFrame, expected)
+          XCTAssertNil(shells[destination].debugSelectionGlideFrame)
+          XCTAssertEqual(surface.convert(surface.bounds, to: page), expected)
           source = destination
         }
       }
@@ -90,9 +92,7 @@ final class RadiusNativeSpaceInteractionTests: XCTestCase {
       let host = RadiusNativeSpacePageHost.forWindow(window)
       @MainActor func move(over row: RadiusNativeTabRowView, shell: RadiusNativeBrowserShellController) throws {
         window.pointer = row.convert(.init(x: 50, y: row.bounds.midY), to: nil)
-        let event = try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: window.pointer,
-          modifierFlags: [], timestamp: 1, windowNumber: window.windowNumber, context: nil,
-          eventNumber: 1, clickCount: 0, pressure: 0))
+        let event = RadiusSidebarMouseEvent(.mouseMoved, in: window, at: window.pointer)
         _ = shell.handleSidebarOverlayEvent(event)
       }
       try move(over: rows[0][0], shell: shells[0])

@@ -252,7 +252,7 @@ final class RadiusNativeSpaceHostTests: XCTestCase {
     }
   }
 
-  func testIdenticalPinsTravelWhileProjectsAndTabsChromeStayFixedAcrossSwipeAndReversal() throws {
+  func testIdenticalPinsAndFlatRowsTravelWithTheirSpaceAcrossSwipeAndReversal() throws {
     for active in [false, true] {
       let f = try Fixture(sharedPinned: true, pinnedActive: active, sharedPinnedCount: 2); defer { f.close() }
       let host = RadiusNativeSpacePageHost.forWindow(f.window)
@@ -267,29 +267,16 @@ final class RadiusNativeSpaceHostTests: XCTestCase {
       }
       let parents = pins.map(\.superview)
       let originalFrames = pins.map(\.frame)
-      func assertStationary(_ indices: [Int]) throws {
+      func assertTravelingRows(_ indices: [Int]) throws {
         for index in indices {
           let page = pages[index]
           let elements = try XCTUnwrap(page.stationaryElements?())
-          XCTAssertEqual(elements.count, 5, "Projects, divider, Tabs header, and New Tab")
-          XCTAssertFalse(elements.contains { $0.content.first?.first == "pinned-layout" })
-          for kind in ["projectsBoundary", "tabsHeader", "newTab"] {
-            XCTAssertEqual(elements.filter { $0.content.first?.first == kind }.count, 1)
-          }
-          let pageTranslation = try XCTUnwrap(page.superview?.layer).sublayerTransform.m41
-            + (host.surface.track.layer?.sublayerTransform.m41 ?? 0)
-          for element in elements {
-            for view in element.views {
-              XCTAssertEqual((view.layer?.transform.m41 ?? 0) + pageTranslation, 0, accuracy: 0.001,
-                "Space \(index), \(element.content), view \(view.identifier?.rawValue ?? String(describing: type(of: view)))")
-            }
-          }
+          XCTAssertTrue(elements.isEmpty, "The single Tabs list travels with its Space")
           if active {
-            let selection = try XCTUnwrap(descendants(page).first {
-              $0.identifier?.rawValue == "radius.tab.selection-glide.pinned"
-            })
-            XCTAssertTrue(CATransform3DIsIdentity(try XCTUnwrap(selection.layer).transform),
-              "The active pinned highlight must travel with its favicon")
+            let selected = try XCTUnwrap(descendants(page).compactMap { $0 as? RadiusNativeTabRowView }
+              .first { $0.item.pinned && $0.item.active })
+            XCTAssertFalse(selected.selectionManagedExternally)
+            XCTAssertNotNil(selected.debugBackgroundFillColors)
           }
           XCTAssertEqual(pins[index].frame, originalFrames[index])
           XCTAssertTrue(pins[index].superview === parents[index])
@@ -303,7 +290,7 @@ final class RadiusNativeSpaceHostTests: XCTestCase {
       let spaces = f.states[0].spaces
       for translation: CGFloat in [-1, -65, -130, -259, -40] {
         host.trackSwipe(from: pages[0], spaces: spaces, translation: translation)
-        try assertStationary([0, 1])
+        try assertTravelingRows([0, 1])
       }
       host.cancelSwipe(from: pages[0], animated: false)
       XCTAssertTrue(pins.allSatisfy { CATransform3DIsIdentity($0.layer!.transform) })
@@ -311,9 +298,9 @@ final class RadiusNativeSpaceHostTests: XCTestCase {
       f.shells.forEach { $0.debugSetReducedMotion(false) }
       host.trackSwipe(from: pages[0], spaces: spaces, translation: -100)
       XCTAssertTrue(f.shells[1].presentSpace(from: f.shells[0], direction: 1))
-      try assertStationary([0, 1])
+      try assertTravelingRows([0, 1])
       host.trackSwipe(from: pages[1], spaces: f.states[1].spaces, translation: 20)
-      try assertStationary([0, 1])
+      try assertTravelingRows([0, 1])
       host.settle()
       XCTAssertTrue(pins.allSatisfy { CATransform3DIsIdentity($0.layer!.transform) })
       for page in pages {
@@ -395,7 +382,7 @@ final class RadiusNativeSpaceHostTests: XCTestCase {
     }
   }
 
-  func testFloatingSidebarStationaryRowsHaveNoClippingGapAtThePageSeam() throws {
+  func testFloatingSidebarClipsMeetAtThePageSeamWithoutWideningRows() throws {
     let f = try Fixture(); defer { f.close() }
     XCTAssertTrue(f.shells[0].requestSidebarToggleFromShortcut())
     XCTAssertTrue(f.shells[0].revealCollapsedSidebarOverlay())
@@ -416,51 +403,9 @@ final class RadiusNativeSpaceHostTests: XCTestCase {
         XCTAssertEqual(view.bounds.width, host.surface.bounds.width, accuracy: 0.001,
           "Nested clips must meet at the same seam as the moving pages")
       }
-      let divider = try XCTUnwrap(page.stationaryElements?().first { $0.content.first?.first == "projectsBoundary" })
-      XCTAssertLessThan(divider.frame.maxX, 260, "Widening transparent clips must not widen visible rows")
-    }
-    if let displayID = ProcessInfo.processInfo.environment["CODEX_VIRTUAL_DISPLAY_ID"].flatMap(UInt32.init) {
-      let screen = try XCTUnwrap(NSScreen.screens.first {
-        ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == displayID
-      })
-      let foreground = NSWorkspace.shared.frontmostApplication?.processIdentifier
-      f.window.setFrameOrigin(.init(x: screen.frame.minX + 40, y: screen.frame.minY + 40))
-      XCTAssertTrue(screen.frame.contains(f.window.frame))
-      f.window.orderFront(nil)
-      f.window.contentView?.displayIfNeeded()
-      RunLoop.current.run(until: Date().addingTimeInterval(0.05))
-      host.surface.layoutSubtreeIfNeeded()
-      let placeholders = try pages.filter { !$0.isHidden }.map { page in
-        try XCTUnwrap(page.stationaryElements?().first { $0.content.first?.first == "projects-empty" })
-      }
-      XCTAssertEqual(placeholders.count, 2)
-      // Solid test ink makes a missing seam column measurable.
-      for item in placeholders {
-        let view = try XCTUnwrap(item.views.first)
-        view.subviews.forEach { $0.isHidden = true }
-        view.layer?.cornerRadius = 0
-        view.layer?.backgroundColor = NSColor.red.cgColor
-      }
-      for translation: CGFloat in [-60, -130.25, -200.5, -100.75] {
-        host.trackSwipe(from: source, spaces: f.states[0].spaces, translation: translation)
-        let scale = f.window.backingScaleFactor
-        let width = Int(host.surface.bounds.width * scale), height = Int(host.surface.bounds.height * scale)
-        let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height,
-          bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
-          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue))
-        context.scaleBy(x: scale, y: scale)
-        try XCTUnwrap(host.surface.layer).render(in: context)
-        let bytes = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
-        let fullestRow = (0..<height).map { y in
-          (0..<width).filter { x in
-            bytes[(y * width + x) * 4] > 240 && bytes[(y * width + x) * 4 + 1] < 10
-          }.count
-        }.max()
-        XCTAssertEqual(fullestRow, Int(placeholders[0].frame.width * scale),
-          "No missing strip when the seam crosses the stationary placeholder at \(translation)")
-      }
-      f.window.orderOut(nil)
-      XCTAssertEqual(NSWorkspace.shared.frontmostApplication?.processIdentifier, foreground)
+      XCTAssertTrue(try XCTUnwrap(page.stationaryElements?()).isEmpty)
+      let row = try XCTUnwrap(descendants(document).compactMap { $0 as? RadiusNativeTabRowView }.first)
+      XCTAssertLessThan(row.frame.maxX, 260, "Widening transparent clips must not widen visible rows")
     }
     host.cancelSwipe(from: source, animated: false)
   }

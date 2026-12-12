@@ -4,8 +4,8 @@ import XCTest
 
 private struct VisualFixture: Decodable {
   struct Row: Decodable {
-    let height: Double
-    let spacing: Double
+    let nativeHeight: Double
+    let nativeSpacing: Double
     let cornerRadius: Double
     let horizontalPadding: Double
     let iconSize: Double
@@ -83,8 +83,8 @@ final class RadiusTabVisualStyleTests: XCTestCase {
     let row = fixture.row
 
     XCTAssertEqual(fixture.version, 2)
-    XCTAssertEqual(style.metrics.rowHeight, row.height)
-    XCTAssertEqual(style.metrics.rowSpacing, row.spacing)
+    XCTAssertEqual(style.metrics.rowHeight, row.nativeHeight)
+    XCTAssertEqual(style.metrics.rowSpacing, row.nativeSpacing)
     XCTAssertEqual(style.metrics.rowCornerRadius, row.cornerRadius)
     XCTAssertEqual(style.appearance.rowHorizontalPadding, row.horizontalPadding)
     XCTAssertEqual(style.appearance.iconSize, row.iconSize)
@@ -186,7 +186,7 @@ final class RadiusTabVisualStyleTests: XCTestCase {
     XCTAssertEqual(inactive.cornerRadius, 4)
     XCTAssertEqual(inactive.dotDiameter, 9.6)
     XCTAssertEqual(inactive.backgroundColor, .black.withAlpha(0.06))
-    XCTAssertEqual(inactive.dotColor, .black.withAlpha(0.30))
+    XCTAssertEqual(inactive.dotColor, .rgb255(105, 109, 113, alpha: 0.30))
 
     let active = RadiusNativeFaviconFallbackResolver.resolve(
       active: true,
@@ -202,7 +202,7 @@ final class RadiusTabVisualStyleTests: XCTestCase {
     )
     XCTAssertEqual(dark.containerSize, 16)
     XCTAssertEqual(dark.backgroundColor, .white.withAlpha(0.08))
-    XCTAssertEqual(dark.dotColor, .white.withAlpha(0.21))
+    XCTAssertEqual(dark.dotColor, .rgb255(130, 135, 140, alpha: 0.30))
     XCTAssertEqual(dark, RadiusNativeFaviconFallbackResolver.resolve(
       active: true, dark: true, containerSize: 16))
   }

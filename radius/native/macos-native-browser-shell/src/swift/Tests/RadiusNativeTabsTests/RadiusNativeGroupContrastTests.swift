@@ -21,26 +21,22 @@ final class RadiusNativeGroupContrastTests: XCTestCase {
     return (max(first, second)+0.05)/(min(first, second)+0.05)
   }
 
-  func testGroupShadingRecedesWithoutReplacingProfileHue() {
+  func testFolderAndTabTextContrastAgainstTheSidebarItself() {
     let samples: [(Bool, [RadiusNativeRGBA])] = [
       (false, [.rgb255(236,236,240), .rgb255(233,224,249), .rgb255(220,240,235), .rgb255(248,231,218)]),
       (true, [.rgb255(42,42,46), .rgb255(48,42,60), .rgb255(35,53,49), .rgb255(57,43,36)]),
     ]
     for (dark, backgrounds) in samples {
-      let fill = RadiusNativeGroupHeaderPalette.container(dark: dark)
       for background in backgrounds {
-        let group = over(fill, background)
-        XCTAssertLessThan(luminance(group), luminance(background))
-        // Equal attenuation preserves the underlying RGB proportions instead
-        // of washing out or replacing a profile's accent with a fixed tint.
-        XCTAssertEqual(group.red/background.red, 1-fill.alpha, accuracy: 1e-12)
-        XCTAssertEqual(group.green/background.green, 1-fill.alpha, accuracy: 1e-12)
-        XCTAssertEqual(group.blue/background.blue, 1-fill.alpha, accuracy: 1e-12)
-        XCTAssertGreaterThan(contrast(group, background), dark ? 1.08 : 1.15)
         let foreground = RadiusNativeGroupHeaderPalette.foreground(dark: dark)
-        XCTAssertGreaterThan(contrast(foreground, group), 4.5)
-        let tab = RadiusNativeTabAppearance.radiusDefaults.inactiveText(dark: dark)
-        XCTAssertGreaterThan(contrast(over(tab, group), group), 4.5)
+        XCTAssertGreaterThan(contrast(foreground, background), 4.5)
+        let tab = RadiusNativeTabAppearance.radiusDefaults.activeText(dark: dark)
+        let activeContrast = contrast(over(tab, background), background)
+        XCTAssertGreaterThan(activeContrast, 4.5)
+        let inactive = RadiusNativeTabAppearance.radiusDefaults.inactiveText(dark: dark)
+        let inactiveContrast = contrast(over(inactive, background), background)
+        XCTAssertGreaterThan(inactiveContrast, 3)
+        XCTAssertLessThan(inactiveContrast, activeContrast)
       }
     }
   }
@@ -66,16 +62,16 @@ final class RadiusNativeGroupContrastTests: XCTestCase {
     }
   }
 
-  func testLiveLayerUsesOpaqueFallbackAndReturnsToProfileShading() async {
+  func testLiveLayerLeavesTheProfileVisibleInEveryAccessibilityMode() async {
     await MainActor.run {
       let view = RadiusNativeGroupSurfaceView(frame: .init(x: 0, y: 0, width: 240, height: 140))
       for dark in [false, true] {
         view.configure(dark: dark, appearance: .radiusDefaults, cornerRadius: 16)
         for (reduceTransparency, increaseContrast) in [(false,false), (true,false), (false,true), (true,true), (false,false)] {
           view.applyEnvironment(reduceTransparency: reduceTransparency, increaseContrast: increaseContrast)
-          XCTAssertEqual(view.layer?.backgroundColor, RadiusNativeGroupHeaderPalette.container(
-            dark: dark, opaque: reduceTransparency || increaseContrast).chromeCGColor)
-          XCTAssertEqual(view.layer?.borderWidth, increaseContrast ? 1 : 0.5)
+          XCTAssertNil(view.layer?.backgroundColor)
+          XCTAssertNil(view.layer?.borderColor)
+          XCTAssertEqual(view.layer?.borderWidth, 0)
           XCTAssertEqual(view.layer?.cornerRadius, 16)
           XCTAssertEqual(view.layer?.shadowOpacity, 0)
         }

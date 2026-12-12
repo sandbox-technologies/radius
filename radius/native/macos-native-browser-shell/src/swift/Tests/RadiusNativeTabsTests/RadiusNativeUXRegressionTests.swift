@@ -78,7 +78,7 @@ final class RadiusNativeUXRegressionTests: XCTestCase {
     XCTAssertEqual(RadiusNativePopoverPlacement.pageEdge(anchorIsFlipped: false), .minY)
   }
 
-  func testSelectedGroupedTabRetainsInnerPaddingAtEverySidebarWidth() throws {
+  func testSelectedGroupedTabSpansTheFolderAtEverySidebarWidth() throws {
     for width in [180.0, 220, 248, 360] {
       let state = RadiusNativeBrowserShellState(shellId: "ux", activeTabId: 1, sidebarWidth: width,
         tabs: [.init(tabId: 1, title: "Selected", active: true), .init(tabId: 2, title: "Other")],
@@ -86,8 +86,8 @@ final class RadiusNativeUXRegressionTests: XCTestCase {
       let scene = RadiusSidebarSceneBuilder.build(state: state)
       let surface = try XCTUnwrap(scene.groupSurfaces.first)
       let row = try XCTUnwrap(scene.rows.first { $0.kind != .groupHeader && $0.tabIds.contains(1) })
-      XCTAssertGreaterThanOrEqual(row.frame.minX - surface.frame.minX, 6)
-      XCTAssertEqual(surface.frame.maxX - row.frame.maxX, 6)
+      XCTAssertEqual(row.frame.minX, surface.frame.minX)
+      XCTAssertEqual(surface.frame.maxX, row.frame.maxX)
       XCTAssertTrue(surface.frame.contains(row.frame))
     }
   }
