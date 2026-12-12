@@ -40,6 +40,7 @@ export default {
     'radius/test/chat-surface/project-git-branch-sync-debug.test.ts',
     'radius/test/chat-surface/ime-composition-keys.test.tsx',
     'packages/chat-ui/src/composer/__tests__/TipTapEditor*.test.tsx',
+    'packages/chat-ui/src/tools/Edit/__tests__/Presentation.test.tsx',
     'radius/test/terminal/terminal-tabs-header.test.tsx',
     'packages/chat-ui/src/components/__tests__/SystemNoticeView.test.tsx',
     'packages/chat-ui/src/UserMessage/__tests__/UserMessage.copy.test.tsx',

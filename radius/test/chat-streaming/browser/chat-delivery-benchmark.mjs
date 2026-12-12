@@ -3,7 +3,7 @@
 import { app, BrowserWindow, protocol, session } from 'electron'
 import assert from 'node:assert/strict'
 import console from 'node:console'
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, statSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import process from 'node:process'
@@ -145,10 +145,18 @@ async function run() {
   const manifest = createResourceBundleManifest()
   manifest.bundles = manifest.bundles.filter(bundle => bundle.name === 'chat')
   manifest.bundles[0].directory = 'chat'
+  // Vite preloads the chat main chunk and its static imports in the boot HTML.
+  // Count local JS bytes before timing so this also catches a dependency
+  // being merged back into a differently named main chunk.
+  const baseDirectory = resolve(import.meta.dirname, '../../../out/internal-pages')
+  const chatDirectory = join(baseDirectory, 'chat')
+  const html = readFileSync(join(chatDirectory, 'index.html'), 'utf8')
+  const scripts = new Set(Array.from(html.matchAll(/(?:src|href)="([^"]+\.js)"/g), match => match[1]))
+  const startupJsBytes = Array.from(scripts).reduce((total, src) => total + statSync(join(chatDirectory, src)).size, 0)
   const partition = 'delivery'
   const guest = session.fromPartition(partition)
   await guest.contentViewPages.registerResourceBundleManifest(manifest, {
-    baseDirectory: resolve(import.meta.dirname, '../../../out/internal-pages'),
+    baseDirectory,
   })
   guest.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (_, reply) => reply({ cancel: true }))
   const win = new BrowserWindow({ show: false, width: 1024, height: 768,
@@ -195,9 +203,10 @@ async function run() {
   await page('(' + scrollTranscript.toString() + ')(true)')
   await waitFor(() => page('window.hasVisibleTurn("Tick' + id + 'End")'), 'live reply after scrolling')
   assert.equal(await page('document.body.textContent.split("Tick' + id + 'End").length'), 2)
-  console.log(JSON.stringify({ electron: process.versions.electron, restoreMs, patches, stream, resume, historyRows }))
+  console.log(JSON.stringify({ electron: process.versions.electron, startupJsBytes, restoreMs, patches, stream, resume, historyRows }))
   win.destroy()
   // Local regression budgets. Exclude cold launch and provider latency.
+  assert.ok(scripts.size >= 2 && startupJsBytes <= 3_800_000, 'check chat entry and preloaded JS budget')
   assert.ok(restoreMs <= 400, '5,000-turn snapshot exceeded 400 ms')
   assert.ok(patches.p95Ms <= 16.7, 'long history patch exceeded one 60 Hz frame')
   assert.ok(stream.p95Ms <= 100, 'live reply exceeded 100 ms')
