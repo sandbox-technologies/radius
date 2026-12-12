@@ -168,14 +168,14 @@ final class RadiusNativeTabTargetingTests: XCTestCase {
     }
   }
 
-  func testCollapsedGroupActiveMemberKeepsItsMenuAndAccessibilityTarget() throws {
+  func testCollapsedGroupExposesTheHeaderMenuWithoutAHiddenTabTarget() throws {
     for pinnedGroup in [false, true] {
       for split in [false, true] {
         try withShell(state(active: 30, pinnedGroup: pinnedGroup, split: split, collapsed: true)) {
           controller, _, canvas, _ in
-          let target = try tab(30, in: canvas)
-          try assertMenu(controller: controller, canvas: canvas, source: target, tabId: 30)
-          try assertSelectedChild(target, in: canvas)
+          let header = try view("radius.native-shell.group.work", in: canvas)
+          XCTAssertFalse(descendants(canvas).contains { $0.accessibilityIdentifier() == "radius.native-shell.tab.30" })
+          try assertMenu(controller: controller, canvas: canvas, source: header, groupId: "work")
         }
       }
     }

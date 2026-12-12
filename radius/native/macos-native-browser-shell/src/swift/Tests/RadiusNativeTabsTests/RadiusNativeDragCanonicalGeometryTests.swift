@@ -31,12 +31,15 @@ import XCTest
         view.subviews.flatMap { (($0 as? RadiusNativeTabRowView).map { [$0] } ?? []) + rows($0) }
       }
       root.layoutSubtreeIfNeeded()
-      controller.update(state: state(6, 2), animated: true)
+      controller.update(state: state(7, 2), animated: true)
       let source = try XCTUnwrap(rows(root).first { $0.item.tabIds == [4] })
       let target = try XCTUnwrap(rows(root).first { $0.item.tabIds == [6] })
       let header = try XCTUnwrap(rows(root).first { $0.item.kind == .groupHeader })
       // Freeze an actual interrupted layout frame while the header crosses
-      // the last tab. No run-loop delay or global mouse input is involved.
+      // tab 6. Keep a full row between it and the settled header so the
+      // normal drop lies outside the folder's 18-point entry zone.
+      XCTAssertLessThan(target.item.frame.maxY, header.item.frame.minY
+        + RadiusTabInteractionPolicy.radius.groupTopEntryCenterInset)
       var drop: CGPoint?
       for tick in 1...80 {
         time = Double(tick) / 1000; clock.advance(); root.layoutSubtreeIfNeeded()

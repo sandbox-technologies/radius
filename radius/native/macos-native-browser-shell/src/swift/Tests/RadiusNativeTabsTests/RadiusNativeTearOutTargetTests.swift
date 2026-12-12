@@ -73,7 +73,7 @@ final class RadiusNativeTearOutTargetTests: XCTestCase {
           XCTAssertEqual(row.item, canonical)
           XCTAssertEqual(row.tab?.tabId, ids[0])
           XCTAssertNil(controller.debugTearOutTargetGhostFrame)
-          XCTAssertNotNil(controller.debugSelectionGlideFrame)
+          XCTAssertNil(controller.debugSelectionGlideFrame)
           XCTAssertEqual(row.debugBackgroundOpacity, 1)
         }
         XCTAssertEqual(intents, 0, "Hover and cancellation never commit extraction")
@@ -315,8 +315,8 @@ final class RadiusNativeTearOutTargetTests: XCTestCase {
         .first(where: { $0.item.tabIds == [42] })
     )
     XCTAssertFalse(incoming.item.active, "Drag styling must not select an uncommitted incoming tab")
-    let material = try XCTUnwrap(descendants(of: RadiusNativeGlassEffectView.self, in: incoming).first)
-    XCTAssertFalse(material.isHidden)
+    XCTAssertTrue(descendants(of: RadiusNativeGlassEffectView.self, in: incoming).isEmpty)
+    XCTAssertNotNil(incoming.debugBackgroundFillColors)
     XCTAssertEqual(incoming.debugBackgroundOpacity, 1)
     let projectedFrame = try XCTUnwrap(
       controller.debugRowFrameInRoot(for: targetRow.item.id)

@@ -132,7 +132,7 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
     }
   }
 
-  func testAddProjectHeaderUsesPlusCircleAndPreservesNativeControl() throws {
+  func testNewFolderHeaderUsesPlusCircleAndPreservesNativeControl() throws {
     for dark in [false, true] {
       for width in [220.0, 290, 360] {
         var intents: [[String: Any]] = []
@@ -143,11 +143,11 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
             $0.accessibilityIdentifier() == "radius.native-shell.add-project"
           } as? NSButton)
           let expectedIcon = try XCTUnwrap(NSImage(systemSymbolName: "plus.circle",
-            accessibilityDescription: "Add project"))
+            accessibilityDescription: "New folder"))
           XCTAssertEqual(try XCTUnwrap(add.image?.tiffRepresentation),
             try XCTUnwrap(expectedIcon.tiffRepresentation))
-          XCTAssertEqual(add.accessibilityLabel(), "Add project")
-          XCTAssertEqual(RadiusNativeTooltip.content(for: add)?.title, "Add project")
+          XCTAssertEqual(add.accessibilityLabel(), "New folder")
+          XCTAssertEqual(RadiusNativeTooltip.content(for: add)?.title, "New folder")
           XCTAssertEqual(add.imagePosition, .imageOnly)
           XCTAssertEqual(add.frame.size, CGSize(width: 22, height: 22))
           let header = try XCTUnwrap(add.superview)
@@ -166,7 +166,7 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
     }
   }
 
-  func testProjectsDisclosureStaysBesideLabelWithoutMovingEitherHitTarget() throws {
+  func testTabsRootHasNoDisclosureAndStableHitTargets() throws {
     for dark in [false, true] {
       for width in [220.0, 290, 360] {
         try withController(dark: dark, sidebarWidth: width) { controller, canvas, _, _ in
@@ -181,99 +181,19 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
           let cell = try XCTUnwrap(toggle.cell as? RadiusNativeProjectsToggleCell)
           let toggleFrame = toggle.frame, addFrame = add.frame
           let titleX = cell.titleRect(forBounds: toggle.bounds).minX
-          for inset in [false, true] {
-            if inset {
-              XCTAssertTrue(controller.requestSidebarToggleFromShortcut())
-              XCTAssertTrue(controller.revealCollapsedSidebarOverlay())
-            }
-            for collapsed in [false, true] {
-              if collapsed { toggle.performClick(nil) }
-              for hovered in [false, true] {
-                if hovered { header.mouseEntered(with: NSEvent()) }
-                else { header.mouseExited(with: NSEvent()) }
-                header.layoutSubtreeIfNeeded()
-                XCTAssertEqual(toggle.frame, toggleFrame)
-                XCTAssertEqual(add.frame, addFrame)
-                XCTAssertEqual(cell.titleRect(forBounds: toggle.bounds).minX, titleX)
-                XCTAssertEqual(toggle.image != nil, hovered)
-                XCTAssertEqual(toggle.accessibilityLabel(), collapsed ? "Expand projects" : "Collapse projects")
-                if toggle.image != nil {
-                  let original = cell.imageRect(forBounds: toggle.bounds)
-                  let arrow = cell.disclosureFrame(original, in: toggle.bounds)
-                  let title = cell.titleRect(forBounds: toggle.bounds)
-                  let titleRight = title.minX + cell.attributedTitle.size().width
-                  XCTAssertGreaterThanOrEqual(arrow.minX - titleRight, 4)
-                  XCTAssertLessThan(arrow.minX - titleRight, 5)
-                  XCTAssertEqual(arrow.minY, original.minY, "Keep the native optical baseline")
-                  XCTAssertLessThan(arrow.maxX, 90, "Disclosure must not follow the sidebar's right edge")
-                  let point = toggle.convert(CGPoint(x: arrow.midX, y: arrow.midY), to: header)
-                  XCTAssertTrue(header.hitTest(header.convert(point, to: header.superview)) === toggle)
-                }
-              }
-              if collapsed { toggle.performClick(nil) }
-            }
-          }
-          if width == 290 {
-            header.mouseEntered(with: NSEvent()); header.layoutSubtreeIfNeeded()
-            try image(canvas, name: dark ? "projects-disclosure-dark" : "projects-disclosure-light")
+          for hovered in [false, true] {
+            if hovered { header.mouseEntered(with: NSEvent()) }
+            else { header.mouseExited(with: NSEvent()) }
+            toggle.performClick(nil)
+            header.layoutSubtreeIfNeeded()
+            XCTAssertEqual(toggle.frame, toggleFrame)
+            XCTAssertEqual(add.frame, addFrame)
+            XCTAssertEqual(cell.titleRect(forBounds: toggle.bounds).minX, titleX)
+            XCTAssertNil(toggle.image)
+            XCTAssertEqual(toggle.title, "Tabs")
+            XCTAssertEqual(toggle.accessibilityLabel(), "Tabs")
           }
         }
-      }
-    }
-  }
-
-  func testProjectsDisclosureFollowsWindowPointerWithoutTrackingEvents() throws {
-    try withController { controller, canvas, window, _ in
-      let toggle = try XCTUnwrap(descendants(canvas).first {
-        $0.accessibilityIdentifier() == "radius.native-shell.projects-toggle"
-      } as? NSButton)
-      let add = try XCTUnwrap(descendants(canvas).first {
-        $0.accessibilityIdentifier() == "radius.native-shell.add-project"
-      } as? NSButton)
-      @MainActor func move(to view: NSView) throws {
-        let point = view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
-        window.testPointer = point
-        let event = try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: point,
-          modifierFlags: [], timestamp: 1, windowNumber: window.windowNumber, context: nil,
-          eventNumber: 1, clickCount: 0, pressure: 0))
-        _ = controller.handleSidebarOverlayEvent(event)
-      }
-      XCTAssertFalse(window.isKeyWindow)
-      XCTAssertNil(toggle.image)
-      try move(to: toggle)
-      XCTAssertNotNil(toggle.image, "Hover must reveal disclosure without a key-window tracking event")
-      try move(to: add)
-      XCTAssertNotNil(toggle.image, "Moving between header controls must retain disclosure")
-      try move(to: canvas)
-      XCTAssertNil(toggle.image, "Moving outside must clear hover even if mouseExited was missed")
-      for label in ["Expand projects", "Collapse projects"] {
-        try move(to: toggle)
-        toggle.performClick(nil)
-        XCTAssertEqual(toggle.accessibilityLabel(), label)
-        XCTAssertNotNil(toggle.image)
-        try move(to: canvas)
-        XCTAssertNil(toggle.image, "Clicking Projects must not keep the disclosure visible after pointer exit")
-      }
-    }
-  }
-
-  func testProjectsDisclosureFollowsKeyboardFocusOutsideHeader() throws {
-    try withController { _, canvas, window, _ in
-      let toggle = try XCTUnwrap(descendants(canvas).first {
-        $0.accessibilityIdentifier() == "radius.native-shell.projects-toggle"
-      } as? NSButton)
-      let header = try XCTUnwrap(toggle.superview)
-      for (label, symbol) in [("Collapse projects", "chevron.down"), ("Expand projects", "chevron.right")] {
-        header.mouseExited(with: NSEvent())
-        XCTAssertNil(toggle.image)
-        XCTAssertTrue(window.makeFirstResponder(toggle))
-        header.mouseExited(with: NSEvent())
-        XCTAssertEqual(toggle.accessibilityLabel(), label)
-        let expected = try XCTUnwrap(NSImage(systemSymbolName: symbol, accessibilityDescription: label))
-        XCTAssertEqual(try XCTUnwrap(toggle.image?.tiffRepresentation), try XCTUnwrap(expected.tiffRepresentation))
-        XCTAssertTrue(window.makeFirstResponder(nil))
-        XCTAssertNil(toggle.image)
-        toggle.performClick(nil)
       }
     }
   }
@@ -312,11 +232,8 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
         canvas.addSubview(page, positioned: .above, relativeTo: nil)
         XCTAssertTrue(canvas.hitTest(canvas.convert(point, to: canvas.superview)) === page,
           "Fixture must reproduce the visible-but-unclickable palette")
-        let event = try XCTUnwrap(NSEvent.mouseEvent(
-          with: .leftMouseDown, location: canvas.convert(point, to: nil),
-          modifierFlags: commandHeld ? [.command] : [],
-          timestamp: 1, windowNumber: window.windowNumber, context: nil,
-          eventNumber: 1, clickCount: 1, pressure: 1))
+        let event = RadiusSidebarMouseEvent(.leftMouseDown, in: window, at: canvas.convert(point, to: nil),
+          modifiers: commandHeld ? [.command] : [])
         let editor = try XCTUnwrap(descendants(canvas).compactMap {
           $0 as? RadiusNativeOmniboxEditorView
         }.first)
@@ -502,8 +419,7 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
       XCTAssertEqual(anchor["y"] as? CGFloat, 0)
       XCTAssertEqual(controller.debugSidebarAddressFrame, before)
       XCTAssertEqual(controller.state.tabs.count, 2, "View dispatch does not invent a tab")
-      XCTAssertTrue(descendants(canvas).contains { $0.accessibilityIdentifier() == "radius.native-shell.new-tab" },
-        "Keep the New Tab action in the tab list")
+      XCTAssertFalse(descendants(canvas).contains { $0.accessibilityIdentifier() == "radius.native-shell.new-tab" })
     }
   }
 

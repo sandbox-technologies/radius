@@ -43,14 +43,15 @@ final class RadiusNativePaneFaviconTests: XCTestCase {
     }
   }
 
-  func testRadiusWebsiteLogoAdaptsToTheScreenshotHeaderColor() throws {
+  func testRadiusBrandLogoAdaptsToTheScreenshotHeaderColor() throws {
     let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-      .appendingPathComponent("../../../../../../../website/public/brand/radius/logomark-solid.svg")
+      .appendingPathComponent("../../../../../../../packages/brand/src/assets/logos/logomark-solid.svg")
     let image = try XCTUnwrap(NSImage(contentsOf: url))
     let favicon = RadiusNativePaneFavicon(image)
-    XCTAssertTrue(favicon.image(backgroundLuminance:
-      RadiusNativePaneHeaderAppearance(argb: 0xff202020).luminance).isTemplate)
-    XCTAssertTrue(favicon.image(backgroundLuminance: 1) === image)
+    // The shared brand asset is white on a transparent background.
+    let dark = RadiusNativePaneHeaderAppearance(argb: 0xff202020)
+    XCTAssertTrue(favicon.image(backgroundLuminance: dark.luminance) === image)
+    XCTAssertTrue(favicon.image(backgroundLuminance: 1).isTemplate)
   }
 
   func testStackedFaviconCardsLightenForLowContrastDarkGlyphs() {
@@ -137,7 +138,7 @@ final class RadiusNativePaneFaviconTests: XCTestCase {
     XCTAssertFalse(header.activityView.isAnimating)
   }
 
-  func testRenderedWebsiteFaviconHasContrastOnDarkAndLightHeaders() throws {
+  func testRenderedBrandFaviconHasContrastOnDarkAndLightHeaders() throws {
     let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 400, height: 37),
       styleMask: [.borderless], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
@@ -145,7 +146,7 @@ final class RadiusNativePaneFaviconTests: XCTestCase {
     let header = RadiusNativeSplitTitleHeader(frame: .init(x: 0, y: 0, width: 400, height: 37))
     window.contentView?.addSubview(header)
     let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-      .appendingPathComponent("../../../../../../../website/public/brand/radius/logomark-solid.svg")
+      .appendingPathComponent("../../../../../../../packages/brand/src/assets/logos/logomark-solid.svg")
     let data = try Data(contentsOf: url)
     header.update(tab: .init(tabId: 1, title: "Contact the team — Radius",
       favicons: ["data:image/svg+xml;base64," + data.base64EncodedString()]),

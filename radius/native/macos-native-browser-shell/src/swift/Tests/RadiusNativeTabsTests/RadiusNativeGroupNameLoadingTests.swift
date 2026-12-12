@@ -93,10 +93,9 @@ final class RadiusNativeGroupNameLoadingTests: XCTestCase {
     XCTAssertGreaterThan(effect.titleSliceCount, 1)
     XCTAssertLessThanOrEqual(effect.titleSliceCount, 96)
     let emoji = try XCTUnwrap(descendants(header).compactMap { $0 as? RadiusNativeGroupEmojiIdentityView }.first)
-    XCTAssertFalse(emoji.isHidden)
-    XCTAssertEqual(emoji.emoji, "🧑🏽‍🚀")
-    let preview = try XCTUnwrap(descendants(header).compactMap { $0 as? RadiusNativeGroupFaviconPreviewView }.first)
-    XCTAssertTrue(preview.isHidden, "Emoji owns identity during shimmer, not the stack")
+    XCTAssertTrue(emoji.isHidden)
+    XCTAssertEqual(emoji.emoji, "")
+    XCTAssertFalse(descendants(header).contains { $0 is RadiusNativeGroupFaviconPreviewView })
     let contents = try XCTUnwrap(identity.mask?.mask?.contents)
     XCTAssertEqual(CFGetTypeID(contents as CFTypeRef), CGImage.typeID)
     let identityPixels = NSBitmapImageRep(cgImage: contents as! CGImage)
@@ -223,20 +222,20 @@ final class RadiusNativeGroupNameLoadingTests: XCTestCase {
     }
   }
 
-  func testLeadingEmojiReplacesFaviconsWithoutChangingNativeNameOrProjectIdentity() throws {
+  func testLeadingEmojiStaysInTheWholeFolderName() throws {
     let emojis = ["🌐", "🧑🏽‍🚀", "🇯🇵", "1️⃣", "🏳️‍🌈", "❤️"]
     for emoji in emojis {
       for name in [emoji, "\(emoji) Research", "\(emoji)Research"] {
         let chrome = RadiusNativeGroupHeaderChrome(group: .init(id: "g", name: name, tabIds: [1]),
           collapsed: false, preview: .init(totalCount: 3))
-        XCTAssertEqual(chrome.identityEmoji, emoji)
-        XCTAssertEqual(chrome.displayTitle, name == emoji ? "" : "Research")
+        XCTAssertNil(chrome.identityEmoji)
+        XCTAssertEqual(chrome.displayTitle, name)
         XCTAssertEqual(chrome.title, name, "Native/AX/lifetime identity retains original Unicode name")
         let project = RadiusNativeGroupHeaderChrome(group: .init(id: "p", name: name, tabIds: [1], projectId: "project"),
           collapsed: false, preview: .init())
         XCTAssertNil(project.identityEmoji)
         XCTAssertEqual(project.displayTitle, name)
-        XCTAssertEqual(project.leadingGlyph, .folderOpen)
+        XCTAssertNil(project.leadingGlyph)
       }
     }
     for name in ["Research", "1 Research", "# Research", "🇯 Research", "🏽 Research", "a\u{301}", "☺︎ Research"] {
@@ -245,7 +244,7 @@ final class RadiusNativeGroupNameLoadingTests: XCTestCase {
     }
   }
 
-  func testEmojiIdentityReuseRestoresStackAndKeepsHitTargetFullAccessibleNameAndTransparentInk() throws {
+  func testReusedHeadersKeepTheFullAccessibleNameWithoutAddingIcons() throws {
     let header = RadiusNativeGroupHeaderView(rasterizer: RadiusNativeGroupFaviconRasterizer())
     header.frame = CGRect(x: 0, y: 0, width: 260, height: 34)
     var hitFrame: CGRect?
@@ -257,23 +256,17 @@ final class RadiusNativeGroupNameLoadingTests: XCTestCase {
       header.layoutSubtreeIfNeeded()
       let views = descendants(header)
       let emoji = try XCTUnwrap(views.compactMap { $0 as? RadiusNativeGroupEmojiIdentityView }.first)
-      let preview = try XCTUnwrap(views.compactMap { $0 as? RadiusNativeGroupFaviconPreviewView }.first)
+      XCTAssertFalse(views.contains { $0 is RadiusNativeGroupFaviconPreviewView })
       let label = try XCTUnwrap(views.compactMap { $0 as? RadiusNativeTabLabel }.first)
       let leading = try XCTUnwrap(header.accessibleControls.first)
       if let hitFrame { XCTAssertEqual(leading.frame, hitFrame) } else { hitFrame = leading.frame }
       XCTAssertEqual(label.stringValue, chrome.displayTitle)
       XCTAssertEqual(emoji.emoji, chrome.identityEmoji ?? "")
       XCTAssertEqual(emoji.isHidden, chrome.identityEmoji == nil)
-      XCTAssertEqual(preview.isHidden, chrome.identityEmoji != nil)
       XCTAssertTrue(leading.accessibilityLabel()?.contains(name) == true)
       XCTAssertFalse(emoji.isAccessibilityElement())
       XCTAssertNil(emoji.hitTest(.zero))
-      if chrome.identityEmoji != nil {
-        let pixels = NSBitmapImageRep(cgImage: try XCTUnwrap(RadiusNativeTransparentArtwork.render(emoji, scale: 2)))
-        for point in [CGPoint(x: 0, y: 0), CGPoint(x: 43, y: 43)] {
-          XCTAssertEqual(pixels.colorAt(x: Int(point.x), y: Int(point.y))!.alphaComponent, 0)
-        }
-      }
+      XCTAssertEqual(leading.frame, .zero)
     }
   }
 }

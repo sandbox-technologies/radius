@@ -632,11 +632,12 @@ final class RadiusPointerDragGestureTests: XCTestCase {
     XCTAssertEqual(selection.frame, rowSelection.offsetBy(dx: selectedSnapshotFrame.minX, dy: selectedSnapshotFrame.minY))
     XCTAssertLessThan(try XCTUnwrap(overlay.subviews.firstIndex(of: selection)),
       try XCTUnwrap(overlay.subviews.firstIndex(of: selectedSnapshot)))
-    XCTAssertTrue(selection.glassView?.isHidden == false || selection.debugFillColors != nil)
+    XCTAssertNil(selection.glassView)
+    XCTAssertNotNil(selection.debugFillColors)
 
     header.mouseUp(with: mouseEvent(.leftMouseUp, location: drag))
     XCTAssertFalse(controller.debugGroupDragOverlayAttached)
-    XCTAssertNotNil(controller.debugSelectionGlideFrame)
+    XCTAssertNil(controller.debugSelectionGlideFrame)
     XCTAssertTrue(groupedRows.allSatisfy { $0.alphaValue == 1 })
     controller.detach()
   }
@@ -671,7 +672,7 @@ final class RadiusPointerDragGestureTests: XCTestCase {
     XCTAssertTrue(controller.attach())
     defer { controller.detach() }
     contentView.layoutSubtreeIfNeeded()
-    let initialSelection = try XCTUnwrap(controller.debugSelectionGlideFrame)
+    XCTAssertNil(controller.debugSelectionGlideFrame)
     let rows = descendants(of: RadiusNativeTabRowView.self, in: contentView)
     let header = try XCTUnwrap(rows.first { $0.item.id == "group:a" })
     let press = header.convert(CGPoint(x: 20, y: 17), to: nil)
@@ -688,7 +689,8 @@ final class RadiusPointerDragGestureTests: XCTestCase {
     XCTAssertNil(controller.debugSelectionGlideFrame)
 
     XCTAssertTrue(waitUntil(timeout: 1) { !controller.debugGroupDragOverlayAttached })
-    XCTAssertEqual(controller.debugSelectionGlideFrame, initialSelection)
+    XCTAssertNil(controller.debugSelectionGlideFrame)
+    XCTAssertFalse(header.selectionManagedExternally)
   }
 
   @MainActor

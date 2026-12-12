@@ -376,7 +376,8 @@ test('headless project group menu enables naming without enabling managed topolo
   f.intent('open-group-context-menu', 'project-menu', '', 'project-group')
   const menu = f.menus[0] as { items: Array<{ action: string; enabled: boolean }> }
   assert.equal(menu.items.find(item => item.action === 'rename-group')?.enabled, true)
-  for (const action of ['pin-group', 'ungroup-group', 'delete-group']) assert.equal(menu.items.find(item => item.action === action)?.enabled, false)
+  assert.equal(menu.items.some(item => item.action === 'pin-group'), false)
+  for (const action of ['ungroup-group', 'delete-group']) assert.equal(menu.items.find(item => item.action === action)?.enabled, false)
   f.adapter.dispose(); f.session.dispose()
 })
 
@@ -605,15 +606,15 @@ test('native group collapse does not depend on an absent, attached or disconnect
   assert.deepEqual(f.replies.map(reply => reply.status), ['accepted', 'accepted', 'accepted'])
 })
 
-test('group pin presentation comes from native metadata before, during and after React attachment', () => {
+test('group presentation ignores legacy pins before, during and after React attachment', () => {
   const f = setup()
   f.change({ revision: 2, groups: [{ id: 7, title: 'Protected', collapsed: false,
     metadataJson: JSON.stringify({ radius: { group: { id: 'protected', pinned: true } } }) }] })
-  assert.equal(f.states.at(-1)?.tabGroups[0].pinned, true)
+  assert.equal(f.states.at(-1)?.tabGroups[0].pinned, false)
   f.adapter.present({ ...f.states.at(-1)!, shellId: 'renderer', tabGroups: [
-    { id: 'protected', name: 'Stale', tabIds: [], collapsed: false, pinned: false, managed: true },
+    { id: 'protected', name: 'Stale', tabIds: [], collapsed: false, pinned: true, managed: true },
   ] })
-  assert.equal(f.states.at(-1)?.tabGroups[0].pinned, true)
+  assert.equal(f.states.at(-1)?.tabGroups[0].pinned, false)
   f.change({ revision: 3, groups: [{ id: 7, title: 'Unpinned', collapsed: false,
     metadataJson: JSON.stringify({ radius: { group: { id: 'protected', pinned: false } } }) }] })
   assert.equal(f.states.at(-1)?.tabGroups[0].pinned, false)

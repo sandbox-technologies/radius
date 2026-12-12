@@ -39,9 +39,9 @@ test('pin ordering preserves every existing split collection and rejects inserti
   assert.throws(() => plan(m, 1, false, { anchorTabId: 4, anchorPosition: 'before' }), /bisects/)
 })
 
-test('unpin placement accounts for Radius pinned groups, explicit anchors and preserveOrder', () => {
+test('unpin placement ignores legacy group pins and respects explicit anchors and preserveOrder', () => {
   const m = model()
-  assert.deepEqual(plan(m, 1, false), { type: 'setPinnedStateAndOrder', wcIds: [1], pinned: false, pinnedWcIds: [2], targetIndex: 2 })
+  assert.deepEqual(plan(m, 1, false), { type: 'setPinnedStateAndOrder', wcIds: [1], pinned: false, pinnedWcIds: [2], targetIndex: 1 })
   assert.equal(plan(m, 1, false, { index: 99 })?.targetIndex, 4)
   assert.equal(plan(m, 1, false, { anchorTabId: 4, anchorPosition: 'before' })?.targetIndex, 2)
   assert.equal(plan(m, 1, false, { anchorTabId: 4, anchorPosition: 'after' })?.targetIndex, 3)

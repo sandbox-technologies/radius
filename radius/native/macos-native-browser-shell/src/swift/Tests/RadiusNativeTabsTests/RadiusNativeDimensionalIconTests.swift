@@ -108,7 +108,7 @@ final class RadiusNativeDimensionalIconTests: XCTestCase {
     let header = RadiusNativeGroupHeaderView(rasterizer: RadiusNativeGroupFaviconRasterizer())
     header.frame = .init(x: 0, y: 0, width: 300, height: 34)
     window.contentView?.addSubview(header)
-    let folder = try XCTUnwrap(header.subviews.flatMap(\.subviews).compactMap { $0 as? RadiusNativeProjectFolderIconView }.first)
+    XCTAssertFalse(header.subviews.flatMap(\.subviews).contains { $0 is RadiusNativeProjectFolderIconView })
     var titleFrame: CGRect?
     for project in [true, false, true] { for collapsed in [true, false] { for dark in [false, true] {
       let state = RadiusNativeGroupHeaderChrome(group: .init(id: "project", name: "radius", tabIds: [],
@@ -116,18 +116,14 @@ final class RadiusNativeDimensionalIconTests: XCTestCase {
       header.apply(state, dark: dark, rowFocused: false, dragging: false, draggingFromThisGroup: false,
         reducedMotion: true, appearance: .radiusDefaults)
       header.layoutSubtreeIfNeeded()
-      XCTAssertEqual(folder.isHidden, !project)
-      XCTAssertEqual(folder.expanded, !collapsed)
-      XCTAssertEqual(folder.frame.size, .init(width: 20, height: 20))
-      let button = try XCTUnwrap(folder.superview as? NSButton)
-      XCTAssertEqual(button.frame.size, .init(width: 26, height: 24))
-      XCTAssertEqual(folder.frame.midX, button.bounds.midX)
-      XCTAssertEqual(folder.frame.midY, button.bounds.midY)
-      XCTAssertNil(folder.hitTest(.zero), "The artwork must not steal disclosure/drag input")
+      let button = header.accessibleControls[1]
+      XCTAssertEqual(button.frame.size, .init(width: 20, height: 20))
+      XCTAssertEqual(button.frame.maxX, header.bounds.maxX - 8)
+      XCTAssertEqual(button.accessibilityValue() as? Int, collapsed ? 0 : 1)
       let title = try XCTUnwrap(header.subviews.compactMap { $0 as? RadiusNativeTabLabel }.first)
       if let titleFrame { XCTAssertEqual(title.frame.minX, titleFrame.minX) }
       titleFrame = title.frame
-      XCTAssertEqual(button.accessibilityLabel(), "\(state.toggleLabel): \(state.title)")
+      XCTAssertEqual(button.accessibilityLabel(), state.toggleLabel)
     } } }
     XCTAssertFalse(window.isVisible)
   }

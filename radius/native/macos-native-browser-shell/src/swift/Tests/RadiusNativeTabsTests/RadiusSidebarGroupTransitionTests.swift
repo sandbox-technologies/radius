@@ -124,7 +124,9 @@ final class RadiusSidebarGroupTransitionTests: XCTestCase {
         XCTAssertNotEqual(tab.frame, member.frame)
         let progress = (tab.frame.minY - from.minY) / (member.frame.minY - from.minY)
         XCTAssertGreaterThan(progress, 0); XCTAssertLessThan(progress, 1)
-        let backgroundProgress = (background.frame.minY - from.minY) / (backgroundTarget.minY - from.minY)
+        // The folder starts at the original tab's top edge and grows downward.
+        XCTAssertEqual(background.frame.minY, from.minY)
+        let backgroundProgress = (background.frame.height - from.height) / (backgroundTarget.height - from.height)
         XCTAssertEqual(progress, backgroundProgress, accuracy: 0.0001)
         XCTAssertEqual(background.alphaValue, progress, accuracy: 0.0001)
         XCTAssertEqual(header.alphaValue, progress, accuracy: 0.0001)
@@ -353,7 +355,7 @@ final class RadiusSidebarGroupTransitionTests: XCTestCase {
     }
   }
 
-  func testRealDragPreviewMorphsIntoGroupWithoutAnimatingThePointerPosition() throws {
+  func testDragPreviewEntersAFlatFolderWithoutResizingOrAnimatingThePointer() throws {
     try withController(initial: state(group: "g"), allowPointerIntents: true) { controller, canvas, _, advance in
       let source = try row(canvas, id: "slot:tab:2")
       let target = try row(canvas, id: "slot:tab:1")
@@ -369,8 +371,8 @@ final class RadiusSidebarGroupTransitionTests: XCTestCase {
       let beginning = try XCTUnwrap(controller.debugDragGhostFrame)
       advance(0.04)
       let middle = try XCTUnwrap(controller.debugDragGhostFrame)
-      XCTAssertGreaterThan(middle.minX, beginning.minX)
-      XCTAssertLessThan(middle.width, beginning.width)
+      XCTAssertEqual(middle.minX, beginning.minX)
+      XCTAssertEqual(middle.width, beginning.width)
       let pointer = CGPoint(x: destination.x, y: destination.y + 2)
       source.mouseDragged(with: event(.leftMouseDragged, at: pointer))
       let moved = try XCTUnwrap(controller.debugDragGhostFrame)

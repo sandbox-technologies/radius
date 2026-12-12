@@ -50,30 +50,22 @@ final class RadiusNativeGroupHeaderSpacingTests: XCTestCase {
     XCTAssertEqual(headerRect.minX, normalRect.minX)
     XCTAssertEqual(headerRect.maxX, normalRect.maxX)
     let normalIcon = RadiusTabChromeLayoutEngine.layout(bounds: normal.bounds, variant: .normal).iconFrame
-    XCTAssertEqual(folder.convert(folder.bounds, to: canvas).midX, normal.convert(normalIcon, to: canvas).midX)
-    XCTAssertEqual(headerRect.maxX-child.convert(child.bounds, to: canvas).maxX, 6)
-    // No section header row: the project's `…` menu sits in the folder row,
-    // one column left of New Chat, with disclosure beside the title.
-    XCTAssertFalse(views.contains {
-      $0.accessibilityIdentifier() == "radius.native-shell.section.section:project.new-worktree"
-    })
-    XCTAssertEqual(header.accessibleControls.count, 4)
+    XCTAssertEqual(folder.frame, .zero)
+    let label = try XCTUnwrap(header.subviews.compactMap { $0 as? RadiusNativeTabLabel }.first)
+    XCTAssertEqual(label.convert(label.bounds, to: canvas).minX, normal.convert(normalIcon, to: canvas).minX)
+    XCTAssertEqual(headerRect.maxX, child.convert(child.bounds, to: canvas).maxX)
+    XCTAssertEqual(header.accessibleControls.count, 3)
+    XCTAssertFalse(header.accessibleControls.contains(header.projectMenu))
     let disclosure = header.accessibleControls[1]
     XCTAssertEqual(disclosure.alphaValue, 0)
-    let menu = try XCTUnwrap(header.accessibleControls[2] as? RadiusNativeSidebarActionButton)
-    XCTAssertTrue(menu === header.projectMenu)
-    XCTAssertEqual(menu.accessibilityLabel(), "Project settings for Radius")
     let newChat = try XCTUnwrap(header.accessibleControls.last)
     header.mouseEntered(with: NSEvent())
-    XCTAssertEqual(newChat.convert(newChat.bounds, to: canvas).midX - menu.convert(menu.bounds, to: canvas).midX,
-      RadiusNativeProjectSectionControls.actionCenterSpacing, accuracy: 0.001)
-    XCTAssertEqual(newChat.convert(newChat.bounds, to: canvas).midX, headerRect.maxX - 18, accuracy: 0.001)
-    XCTAssertEqual(newChat.frame.size, CGSize(width: 22, height: 22))
-    XCTAssertLessThanOrEqual(disclosure.frame.maxX + 2, menu.frame.minX)
-    XCTAssertTrue(header.hitTest(disclosure.convert(.init(x: disclosure.bounds.midX, y: disclosure.bounds.midY), to: headerRow)) === disclosure)
-    XCTAssertTrue(header.hitTest(menu.convert(.init(x: menu.bounds.midX, y: menu.bounds.midY), to: headerRow)) === menu)
-    // Hit target moves with the glyph, and still dispatches the same command.
-    XCTAssertTrue(header.hitTest(folder.convert(.init(x: folder.bounds.midX, y: folder.bounds.midY), to: headerRow)) === folder)
+    XCTAssertEqual(newChat.frame.maxX, disclosure.frame.minX)
+    XCTAssertEqual(disclosure.convert(disclosure.bounds, to: canvas).midX, headerRect.maxX - 18, accuracy: 0.001)
+    for button in [disclosure, newChat] {
+      let point = button.convert(.init(x: button.bounds.midX, y: button.bounds.midY), to: headerRow)
+      XCTAssertTrue(header.hitTest(point) === button)
+    }
     if let directory = ProcessInfo.processInfo.environment["RADIUS_GROUP_EDGE_IMAGES"] {
       let top = headerRect.minY - 8
       let crop = CGRect(x: 0, y: top, width: 266, height: normalRect.maxY-top+8)
@@ -88,18 +80,16 @@ final class RadiusNativeGroupHeaderSpacingTests: XCTestCase {
         try png.write(to: URL(fileURLWithPath: directory).appendingPathComponent("group-edges-\(scale)x.png"), options: .withoutOverwriting)
       }
     }
-    menu.performClick(nil)
-    XCTAssertEqual(commands.last?["action"] as? String, "open-section-context-menu")
-    XCTAssertEqual(commands.last?["sectionId"] as? String, "project")
-    XCTAssertEqual(commands.last?["collapsed"] as? Bool, false)
-    folder.performClick(nil)
+    newChat.performClick(nil)
+    XCTAssertEqual(commands.last?["command"] as? String, "new-tab-in-group")
+    disclosure.performClick(nil)
     XCTAssertEqual(commands.last?["action"] as? String, "group-command")
     XCTAssertEqual(commands.last?["command"] as? String, "toggle-collapsed")
     XCTAssertEqual(commands.last?["groupId"] as? String, group.id)
     XCTAssertFalse(window.isVisible)
   }
 
-  @MainActor func testGroupCloseAndProjectNewTabShareAlignmentAndKeepTheirCommands() throws {
+  @MainActor func testOrdinaryAndProjectFoldersShareTheNewChatColumnAndCommand() throws {
     let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 360, height: 96),
       styleMask: [.borderless], backing: .buffered, defer: true)
     window.isReleasedWhenClosed = false
@@ -124,16 +114,16 @@ final class RadiusNativeGroupHeaderSpacingTests: XCTestCase {
         }
         for width: CGFloat in [180, 220, 248, 266, 360] {
           for (index, header) in [plain, project].enumerated() {
-            header.frame = .init(x: 8, y: 8 + CGFloat(index) * 40, width: width - 10, height: 34)
+            header.frame = .init(x: 8, y: 8 + CGFloat(index) * 40, width: width - 10, height: 24)
             header.layoutSubtreeIfNeeded()
             header.mouseEntered(with: NSEvent())
             let action = try XCTUnwrap(header.accessibleControls.last)
-            XCTAssertEqual(action.frame.maxX, header.bounds.maxX - 7)
-            XCTAssertEqual(action.frame.size, CGSize(width: 22, height: 22))
+            XCTAssertEqual(action.frame.maxX, header.bounds.maxX - 28)
+            XCTAssertEqual(action.frame.size, CGSize(width: 20, height: 20))
             XCTAssertEqual(action.alphaValue, 1)
             let point = action.convert(CGPoint(x: action.bounds.maxX - 1, y: action.bounds.midY), to: canvas)
             XCTAssertTrue(header.hitTest(point) === action, "The moved right edge must remain clickable")
-            XCTAssertEqual(action.accessibilityLabel(), index == 0 ? "Close tab group" : "New tab in project group")
+            XCTAssertEqual(action.accessibilityLabel(), "New chat in folder")
           }
           let close = try XCTUnwrap(plain.accessibleControls.last)
           let newTab = try XCTUnwrap(project.accessibleControls.last)
@@ -144,7 +134,7 @@ final class RadiusNativeGroupHeaderSpacingTests: XCTestCase {
     }
     plain.accessibleControls.last?.performClick(nil)
     project.accessibleControls.last?.performClick(nil)
-    XCTAssertEqual(commands, [.closeGroup, .newTabInGroup])
+    XCTAssertEqual(commands, [.newTabInGroup, .newTabInGroup])
     XCTAssertFalse(window.isVisible)
   }
 
@@ -174,23 +164,23 @@ final class RadiusNativeGroupHeaderSpacingTests: XCTestCase {
           rowFocused: false, dragging: false, draggingFromThisGroup: false,
           reducedMotion: true, appearance: .radiusDefaults)
         for width: CGFloat in [180, 220, 248, 266, 360] {
-          header.frame = .init(x: 8, y: 8, width: width - 10, height: 34)
+          header.frame = .init(x: 8, y: 8, width: width - 10, height: 24)
           header.layoutSubtreeIfNeeded()
           header.mouseEntered(with: NSEvent())
           let controls = header.accessibleControls
           let disclosure = controls[1], action = controls[2]
-          XCTAssertEqual(action.frame.maxX, header.bounds.maxX - 7)
-          XCTAssertGreaterThanOrEqual(action.frame.minX - disclosure.frame.maxX, 2)
+          XCTAssertEqual(action.frame.maxX, header.bounds.maxX - 28)
+          XCTAssertEqual(action.frame.maxX, disclosure.frame.minX)
           let label = try XCTUnwrap(header.subviews.compactMap { $0 as? RadiusNativeTabLabel }.first)
-          XCTAssertEqual(disclosure.frame.minX, label.frame.maxX)
-          XCTAssertEqual(action.frame.midY + 2, disclosure.frame.midY)
-          XCTAssertEqual(action.frame.size, CGSize(width: 22, height: 22))
+          XCTAssertLessThanOrEqual(label.frame.maxX + 2, action.frame.minX)
+          XCTAssertEqual(action.frame.midY, disclosure.frame.midY)
+          XCTAssertEqual(action.frame.size, CGSize(width: 20, height: 20))
           XCTAssertEqual(action.alphaValue, 1)
           let actionPoint = CGPoint(x: header.frame.minX + action.frame.midX,
             y: header.frame.minY + action.frame.midY)
           XCTAssertTrue(header.hitTest(actionPoint) === action)
           XCTAssertNil(header.hitTest(CGPoint(x: header.frame.maxX - 1, y: header.frame.midY)))
-          XCTAssertEqual(action.accessibilityLabel(), "New tab in project group")
+          XCTAssertEqual(action.accessibilityLabel(), "New chat in folder")
         }
       }
     }

@@ -14,7 +14,7 @@ final class RadiusTabReorderHapticTests: XCTestCase {
 
   @MainActor
   func testWholeGroupReorderingTicksOnlyWhenTheInsertionChanges() throws {
-    for pinned in [false, true] {
+    for project in [false, true] {
       for collapsed in [false, true] {
         _ = NSApplication.shared
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 900, height: 900),
@@ -26,7 +26,7 @@ final class RadiusTabReorderHapticTests: XCTestCase {
           tabs: (1...6).map { .init(tabId: $0, title: "Tab \($0)") },
           tabGroups: (0..<3).map {
             .init(id: "g\($0)", name: "Group \($0)", tabIds: [$0 * 2 + 1, $0 * 2 + 2],
-              collapsed: collapsed, pinned: pinned)
+              collapsed: collapsed, projectId: project ? "project-\($0)" : nil)
           })
         var ticks = 0
         let controller = RadiusNativeBrowserShellController(sourceView: host, state: state,

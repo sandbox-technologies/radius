@@ -101,9 +101,12 @@ final class RadiusNativeTabCloseLayoutTests: XCTestCase {
     // NSClipView rounds its scroll origin to backing pixels while rows retain
     // subpixel animation coordinates. Allow that quantization, not a row jump.
     let pixel = 1 / window.backingScaleFactor
-    for (a, b) in zip(positions, positions.dropFirst()) {
-      XCTAssertGreaterThanOrEqual(b, min(before.minY, final) - pixel / 2 - 0.01)
-      XCTAssertLessThanOrEqual(b, max(before.minY, final) + pixel / 2 + 0.01)
+    for (step, (a, b)) in zip(positions, positions.dropFirst()).enumerated() {
+      // The second animation starts at the actual presentation after step 2,
+      // including the first scroll's pixel rounding.
+      let start = secondClose != nil && step >= 2 ? positions[2] : before.minY
+      XCTAssertGreaterThanOrEqual(b, min(start, final) - pixel / 2 - 0.01)
+      XCTAssertLessThanOrEqual(b, max(start, final) + pixel / 2 + 0.01)
       if final >= before.minY { XCTAssertGreaterThanOrEqual(b, a - pixel - 0.01) }
       else { XCTAssertLessThanOrEqual(b, a + pixel + 0.01) }
     }

@@ -43,7 +43,7 @@ final class RadiusNativePinnedTabPaintTests: XCTestCase {
     }
   }
 
-  func testDarkTilesStayNeutralAndPreserveForegroundContrast() {
+  func testDarkTilesStayNeutralAndPreserveShortcutContrast() {
     for backdrop: RadiusNativeRGBA in [.rgb255(36, 36, 44), .rgb255(41, 37, 49), .rgb255(33, 42, 40)] {
       let rest = composite(RadiusNativePinnedTabPaint.resolve(dark: true, hovered: false).fill, over: backdrop)
       let hover = composite(RadiusNativePinnedTabPaint.resolve(dark: true, hovered: true).fill, over: backdrop)
@@ -51,7 +51,8 @@ final class RadiusNativePinnedTabPaintTests: XCTestCase {
       XCTAssertLessThan(lightness(rest) - lightness(backdrop), 8)
       XCTAssertGreaterThan(lightness(hover), lightness(rest))
       for tile in [rest, hover] {
-        let text = composite(RadiusNativeTabAppearance.radiusDefaults.inactiveText(dark: true), over: tile)
+        // Pinned tiles hide the title. The shortcut hint is their visible text.
+        let text = composite(RadiusNativeTabAppearance.radiusDefaults.secondaryText(dark: true), over: tile)
         XCTAssertGreaterThan((luminance(text) + 0.05) / (luminance(tile) + 0.05), 4.5)
       }
     }

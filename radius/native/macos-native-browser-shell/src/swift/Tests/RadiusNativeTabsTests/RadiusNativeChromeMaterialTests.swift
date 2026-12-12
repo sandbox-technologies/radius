@@ -184,20 +184,20 @@ final class RadiusNativeChromeMaterialTests: XCTestCase {
     XCTAssertEqual(NSWorkspace.shared.frontmostApplication?.processIdentifier, foreground)
   }
 
-  func testGroupIsShallowAndRespondsToAccessibilityWithoutASecondBackdrop() {
+  func testFlatFolderRemainsUnpaintedInEveryAccessibilityMode() {
     let group = RadiusNativeGroupSurfaceView(frame: .init(x: 0, y: 0, width: 220, height: 180))
     for dark in [false, true] {
       group.configure(dark: dark, appearance: .radiusDefaults, cornerRadius: 20)
       group.applyEnvironment(reduceTransparency: false, increaseContrast: false)
-      XCTAssertLessThan(group.layer?.backgroundColor?.alpha ?? 1, 0.25)
-      XCTAssertEqual(group.layer?.borderWidth, 0.5)
+      XCTAssertNil(group.layer?.backgroundColor)
+      XCTAssertEqual(group.layer?.borderWidth, 0)
       XCTAssertEqual(group.layer?.shadowOpacity, 0)
       XCTAssertTrue(group.subviews.isEmpty)
       XCTAssertNil(group.hitTest(.zero))
       for (reduce, contrast) in [(true, false), (false, true)] {
         group.applyEnvironment(reduceTransparency: reduce, increaseContrast: contrast)
-        XCTAssertEqual(group.layer?.backgroundColor?.alpha, 1)
-        XCTAssertEqual(group.layer?.borderWidth, contrast ? 1 : 0.5)
+        XCTAssertNil(group.layer?.backgroundColor)
+        XCTAssertEqual(group.layer?.borderWidth, 0)
       }
     }
   }

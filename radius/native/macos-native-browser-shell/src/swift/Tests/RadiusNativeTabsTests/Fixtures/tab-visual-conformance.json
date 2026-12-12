@@ -1,6 +1,8 @@
 {
   "version": 2,
   "row": {
+    "nativeHeight": 30,
+    "nativeSpacing": 2,
     "height": 34,
     "spacing": 4,
     "cornerRadius": 12,

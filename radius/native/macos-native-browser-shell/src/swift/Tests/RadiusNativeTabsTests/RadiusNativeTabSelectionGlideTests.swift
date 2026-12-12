@@ -104,7 +104,7 @@ final class RadiusNativeTabSelectionGlideTests: XCTestCase {
     }
   }
 
-  func testLiveSidebarKeepsOnlySharedGlassAcrossRepeatedTabSelection() throws {
+  func testLiveSidebarKeepsSelectionGlassFreeAcrossRepeatedTabSelection() throws {
     let environment = ProcessInfo.processInfo.environment
     guard let displayID = environment["CODEX_VIRTUAL_DISPLAY_ID"].flatMap(UInt32.init),
       let output = environment["RADIUS_SELECTION_COLOR_ARTIFACTS"] else {
@@ -165,9 +165,9 @@ final class RadiusNativeTabSelectionGlideTests: XCTestCase {
         XCTAssertTrue(descendants(root).contains { $0 === addressSurface })
         XCTAssertEqual(addressSurface.frame, addressFrame)
         let surfaces = descendants(root).compactMap { $0 as? RadiusNativeTabSelectionSurface }
-        let glassOwners = surfaces.filter { $0.glassView != nil }
-        XCTAssertEqual(glassOwners.count, 2, "Tab count and selection history must not accumulate native effects")
-        XCTAssertTrue(glassOwners.allSatisfy { $0.identifier?.rawValue.hasPrefix("radius.tab.selection-glide.") == true })
+        XCTAssertFalse(surfaces.isEmpty)
+        XCTAssertTrue(surfaces.allSatisfy { $0.glassView == nil })
+        XCTAssertNil(controller.debugSelectionGlideFrame)
       }
       if let scroll = descendants(root).compactMap({ $0 as? NSScrollView }).first(where: { scroll in
         scroll.documentView.map { descendants($0).contains { $0 is RadiusNativeTabRowView } } ?? false
@@ -276,14 +276,9 @@ final class RadiusNativeTabSelectionGlideTests: XCTestCase {
       let pinnedFrame = glide.pinnedSurface.convert(glide.pinnedSurface.bounds, to: sidebar)
       let normalFrame = glide.documentSurface.convert(glide.documentSurface.bounds, to: sidebar)
       XCTAssertEqual(pinnedFrame, normalFrame, "Two clip spaces, one logical rectangle")
-      XCTAssertNil(glide.pinnedSurface.debugFillColors)
-      XCTAssertNil(glide.documentSurface.debugFillColors)
-      let pinnedGlass = try XCTUnwrap(glide.pinnedSurface.glassView)
-      let documentGlass = try XCTUnwrap(glide.documentSurface.glassView)
-      XCTAssertFalse(pinnedGlass.isHidden)
-      XCTAssertFalse(documentGlass.isHidden)
-      XCTAssertEqual(pinnedGlass.cornerRadius, documentGlass.cornerRadius,
-        "Both projections carry the same native material geometry throughout the crossing")
+      XCTAssertNil(glide.pinnedSurface.glassView)
+      XCTAssertNil(glide.documentSurface.glassView)
+      XCTAssertEqual(try XCTUnwrap(glide.pinnedSurface.debugFillColors), glide.documentSurface.debugFillColors)
       XCTAssertGreaterThan(try XCTUnwrap(glide.documentSurface.layer?.zPosition), 0.25)
       XCTAssertEqual(glide.pinnedSurface.superview!.frame.maxY, scroll.frame.minY)
       XCTAssertNil(glide.pinnedSurface.hitTest(.zero))
@@ -405,7 +400,7 @@ final class RadiusNativeTabSelectionGlideTests: XCTestCase {
     }
   }
 
-  func testControllerPreservesHoverUntilSelectionGlidesIntoPlaceWithoutMovingRows() throws {
+  func testControllerPaintsSelectionInPlaceWithoutAGlideOrRowMovement() throws {
     let time = Time()
     let clock = RadiusRowAnimationClock(now: { time.now }, automaticallyDriven: false)
     let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 1000, height: 760),
@@ -429,7 +424,7 @@ final class RadiusNativeTabSelectionGlideTests: XCTestCase {
     XCTAssertTrue(controller.attach())
     defer { controller.detach() }
     root.layoutSubtreeIfNeeded()
-    let original = try XCTUnwrap(controller.debugSelectionGlideFrame)
+    XCTAssertNil(controller.debugSelectionGlideFrame)
     let scene = RadiusSidebarSceneBuilder.build(state: state(10, revision: 2), style: .sidebarBrowser)
     let last = try XCTUnwrap(scene.rows.first { $0.tabIds == [10] })
     let lastFrame = controller.debugRowFrameInRoot(for: last.id)
@@ -450,31 +445,17 @@ final class RadiusNativeTabSelectionGlideTests: XCTestCase {
     controller.update(state: state(10, revision: 2), animated: true)
     root.layoutSubtreeIfNeeded()
     XCTAssertEqual(controller.state.activeTabId, 10)
-    XCTAssertEqual(controller.debugSelectionGlideFrame, original)
-    XCTAssertTrue(controller.debugSelectionGlideAnimating)
-    XCTAssertEqual(lastRow.debugBackgroundFillColors, hoverColors,
-      "Native selection must not clear hover before the glass arrives")
-    let selection = try XCTUnwrap(descendants(root).first {
-      $0.identifier?.rawValue == "radius.tab.selection-glide.document"
-    })
-    let destination = lastRow.selectionFrame(in: try XCTUnwrap(selection.superview))
-    XCTAssertNotEqual(selection.frame, destination)
-    XCTAssertFalse(selection.isHidden)
-    XCTAssertEqual(selection.alphaValue, 1)
-    XCTAssertEqual(controller.debugRowFrameInRoot(for: last.id), lastFrame)
-    time.now = 0.04; clock.advance()
-    XCTAssertNotEqual(controller.debugSelectionGlideFrame, original)
-    XCTAssertEqual(lastRow.debugBackgroundFillColors, hoverColors)
-    time.now = 0.08; clock.advance()
-    XCTAssertFalse(controller.debugSelectionGlideAnimating)
-    XCTAssertEqual(selection.frame, destination)
-    XCTAssertEqual(lastRow.debugBackgroundFillColors, hoverColors,
-      "The landed selection must have exactly the hover fill")
-    let selectedSurface = try XCTUnwrap(selection as? RadiusNativeTabSelectionSurface)
-    XCTAssertNil(selectedSurface.debugFillColors)
-    XCTAssertFalse(try XCTUnwrap(selectedSurface.glassView).isHidden,
-      "Native glass replaces covered hover pixels without another painted fill")
-    XCTAssertEqual(controller.debugRowFrameInRoot(for: last.id), lastFrame)
+    for instant in [0.0, 0.04, 0.08] {
+      time.now = instant
+      clock.advance()
+      XCTAssertNil(controller.debugSelectionGlideFrame)
+      XCTAssertFalse(controller.debugSelectionGlideAnimating)
+      XCTAssertFalse(lastRow.selectionManagedExternally)
+      XCTAssertTrue(lastRow.item.active)
+      XCTAssertEqual(lastRow.debugBackgroundOpacity, 1)
+      XCTAssertNotNil(lastRow.debugBackgroundFillColors)
+      XCTAssertEqual(controller.debugRowFrameInRoot(for: last.id), lastFrame)
+    }
     controller.detach()
     XCTAssertEqual(clock.activeCount, 0)
   }

@@ -44,9 +44,7 @@ final class RadiusNativeSplitGapHitTests: XCTestCase {
       let segments = try [2, 3].map { try XCTUnwrap(row.contextMenuSourceView(forTabId: $0)) }
 
       func event(_ type: NSEvent.EventType) throws -> NSEvent {
-        try XCTUnwrap(NSEvent.mouseEvent(with: type, location: window.pointer,
-          modifierFlags: [], timestamp: 1, windowNumber: window.windowNumber, context: nil,
-          eventNumber: 1, clickCount: type == .mouseMoved ? 0 : 1, pressure: type == .leftMouseDown ? 1 : 0))
+        RadiusSidebarMouseEvent(type, in: window, at: window.pointer)
       }
       func hover(_ point: CGPoint) throws {
         window.pointer = row.convert(point, to: nil)
@@ -55,8 +53,9 @@ final class RadiusNativeSplitGapHitTests: XCTestCase {
       // Reconcile parent before child through the production event path.
       // Neither active selection nor a stale child hover may latch Close.
       for segment in segments {
-        let close = try XCTUnwrap(segment.subviews.compactMap { $0 as? RadiusNativeTabChromeButton }.first)
         try hover(segment.convert(.init(x: 30, y: segment.bounds.midY), to: row))
+        segment.layoutSubtreeIfNeeded()
+        let close = try XCTUnwrap(segment.subviews.compactMap { $0 as? RadiusNativeTabChromeButton }.first)
         try hover(close.convert(.init(x: close.bounds.midX, y: close.bounds.midY), to: row))
         XCTAssertTrue(close.isPointerHovered)
         XCTAssertEqual(close.alphaValue, 1)

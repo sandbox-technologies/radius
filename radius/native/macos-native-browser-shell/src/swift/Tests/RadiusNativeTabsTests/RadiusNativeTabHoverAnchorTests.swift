@@ -25,7 +25,7 @@ final class RadiusNativeTabHoverAnchorTests: XCTestCase {
     let state = RadiusNativeBrowserShellState(shellId: suite, activeTabId: 1,
       sidebarWidth: width, tabs: (1...40).map {
         .init(tabId: $0, title: "Owned tab \($0)", active: $0 == 1)
-      }, tabGroups: grouped ? [.init(id: "group", name: "Owned group", tabIds: [1, 2, 3], collapsed: true)] : [],
+      }, tabGroups: grouped ? [.init(id: "group", name: "Owned group", tabIds: [1, 2, 3], collapsed: false)] : [],
       splitLayout: .init(slots: [.init(id: "split", root: .split(id: "outer", axis: axis,
         children: [.leaf(id: "one", tabId: 1), .split(id: "inner", axis: .vertical,
           children: [.leaf(id: "two", tabId: 2), .leaf(id: "three", tabId: 3)], sizes: [0.4, 0.6])],
@@ -138,6 +138,7 @@ final class RadiusNativeTabHoverAnchorTests: XCTestCase {
           XCTAssertFalse((source.accessibilityLabel() ?? "").isEmpty,
             "Removing duplicate hover text must preserve the accessible tab title")
         }
+        single.reconcilePointerHover(at: single.convert(.init(x: 40, y: single.bounds.midY), to: nil))
         XCTAssertTrue(descendants(single).contains {
           RadiusNativeTooltip.content(for: $0)?.title == "Close Tab"
         }, "Child action controls retain their own tooltips")

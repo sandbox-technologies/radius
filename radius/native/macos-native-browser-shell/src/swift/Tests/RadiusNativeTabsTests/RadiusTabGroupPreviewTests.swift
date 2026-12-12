@@ -182,8 +182,8 @@ final class RadiusTabGroupPreviewTests: XCTestCase {
     machine.begin(source: source, draggedTabIds: [2], state: state, point: source.frame.center)
 
     let onExitLine = try XCTUnwrap(machine.update(
-      point: CGPoint(x: 80, y: 156),
-      draggedFrame: CGRect(x: 40, y: 139, width: 172, height: 34),
+      point: CGPoint(x: 80, y: 148),
+      draggedFrame: CGRect(x: 40, y: 131, width: 172, height: 34),
       state: state,
       items: items,
       projectsHeaderTop: -100,
@@ -193,8 +193,8 @@ final class RadiusTabGroupPreviewTests: XCTestCase {
     XCTAssertEqual(onExitLine.placement.groupId, "a")
 
     let exited = try XCTUnwrap(machine.update(
-      point: CGPoint(x: 80, y: 157),
-      draggedFrame: CGRect(x: 40, y: 140, width: 172, height: 34),
+      point: CGPoint(x: 80, y: 149),
+      draggedFrame: CGRect(x: 40, y: 132, width: 172, height: 34),
       state: state,
       items: items,
       projectsHeaderTop: -100,
@@ -204,8 +204,8 @@ final class RadiusTabGroupPreviewTests: XCTestCase {
     XCTAssertEqual(exited.placement.previewShape, .normal)
 
     let shallowReverse = try XCTUnwrap(machine.update(
-      point: CGPoint(x: 80, y: 145),
-      draggedFrame: CGRect(x: 8, y: 128, width: 210, height: 34),
+      point: CGPoint(x: 80, y: 137),
+      draggedFrame: CGRect(x: 8, y: 120, width: 210, height: 34),
       state: state,
       items: items,
       projectsHeaderTop: -100,
@@ -215,8 +215,8 @@ final class RadiusTabGroupPreviewTests: XCTestCase {
     XCTAssertEqual(shallowReverse.placement.previewShape, .normal)
 
     let reentered = try XCTUnwrap(machine.update(
-      point: CGPoint(x: 80, y: 144),
-      draggedFrame: CGRect(x: 40, y: 127, width: 172, height: 34),
+      point: CGPoint(x: 80, y: 136),
+      draggedFrame: CGRect(x: 40, y: 119, width: 172, height: 34),
       state: state,
       items: items,
       projectsHeaderTop: -100,
@@ -384,7 +384,7 @@ final class RadiusTabGroupPreviewTests: XCTestCase {
     )
     XCTAssertEqual(
       projection.scene.groupSurfaces.first(where: { $0.groupId == "a" })?.frame.height,
-      156
+      120
     )
   }
 

@@ -67,7 +67,7 @@ final class RadiusNativeGroupHeaderDisclosureTests: XCTestCase {
       width: CGFloat(maxX - minX + 1) / scale, height: CGFloat(maxY - minY + 1) / scale)
   }
 
-  func testPaintedChevronIsTightlyBesideActualResearchInk() throws {
+  func testPaintedTitleLeavesRoomForNewChatAndDisclosure() throws {
     try withHeader { header, _ in
       for title in ["Research", "🧭 Research", "👩🏽‍💻 Research", "Research notes and documentation for the upcoming release"] {
         for collapsed in [false, true] {
@@ -90,16 +90,10 @@ final class RadiusNativeGroupHeaderDisclosureTests: XCTestCase {
             context.setLineWidth(shape.lineWidth); context.setLineCap(.round); context.setLineJoin(.round)
             context.strokePath()
           }.offsetBy(dx: button.frame.minX, dy: button.frame.minY)
-          let gap = arrowInk.minX - textInk.maxX
-          print("Painted group disclosure: title=\(title), collapsed=\(collapsed), gap=\(gap)pt")
-          XCTAssertGreaterThanOrEqual(gap, 3, "Do not touch the painted name")
-          // Tail truncation can leave up to one glyph advance after the last
-          // ellipsis pixel. Short names have no such layout slack.
-          let truncated = (label.stringValue as NSString).size(withAttributes: [.font: label.font]).width > label.bounds.width
-          let maximumGap: CGFloat = (truncated ? 13 : 8) + (collapsed ? 2 : 0)
-          XCTAssertLessThanOrEqual(gap, maximumGap,
-            "Actual \(title) ink gap \(gap)pt must stay close to the name")
-          XCTAssertEqual(button.frame.size, CGSize(width: 22, height: 22))
+          let action = try XCTUnwrap(header.accessibleControls.last)
+          XCTAssertLessThanOrEqual(textInk.maxX, action.frame.minX)
+          XCTAssertEqual(action.frame.maxX, button.frame.minX)
+          XCTAssertEqual(button.frame.size, CGSize(width: 20, height: 20))
           XCTAssertGreaterThanOrEqual(arrowInk.minX, button.frame.minX)
           XCTAssertLessThanOrEqual(arrowInk.maxX, button.frame.maxX)
         }
@@ -154,7 +148,7 @@ final class RadiusNativeGroupHeaderDisclosureTests: XCTestCase {
     }
   }
 
-  func testLargerTitleTruncatesBeforeRightDisclosureAcrossWidthsAndCollapseStates() throws {
+  func testThinTitleTruncatesBeforeTrailingControlsAcrossWidthsAndCollapseStates() throws {
     try withHeader { header, _ in
       for title in ["Research", String(repeating: "Long group title ", count: 12)] {
         for width: CGFloat in [170, 210, 238, 256, 350] {
@@ -164,22 +158,21 @@ final class RadiusNativeGroupHeaderDisclosureTests: XCTestCase {
             let label = try XCTUnwrap(header.subviews.compactMap { $0 as? RadiusNativeTabLabel }.first)
             let arrow = try disclosure(in: header)
             let action = try XCTUnwrap(header.accessibleControls.last)
-            XCTAssertEqual(label.font.pointSize, 13)
+            XCTAssertEqual(label.font.pointSize, 11)
             XCTAssertEqual(label.lineBreakMode, .byTruncatingTail)
             XCTAssertEqual(label.stringValue, title)
             XCTAssertGreaterThan(label.frame.width, 0)
             XCTAssertLessThanOrEqual(label.frame.maxX, arrow.frame.minX)
-            XCTAssertEqual(arrow.frame.size, CGSize(width: 22, height: 22))
-            XCTAssertLessThanOrEqual(arrow.frame.maxX + 2, action.frame.minX)
+            XCTAssertEqual(arrow.frame.size, CGSize(width: 20, height: 20))
+            XCTAssertEqual(action.frame.maxX, arrow.frame.minX)
             let naturalWidth = ceil((title as NSString).size(withAttributes: [.font: label.font]).width)
-            let availableWidth = action.frame.minX - 2 - arrow.frame.width - label.frame.minX
+            let availableWidth = action.frame.minX - 2 - label.frame.minX
             XCTAssertEqual(label.frame.width, min(naturalWidth, availableWidth), accuracy: 0.001)
-            XCTAssertEqual(arrow.frame.minX, label.frame.maxX, accuracy: 0.001,
-              "Disclosure follows the visible title, not the trailing action column")
+            XCTAssertEqual(arrow.frame.maxX, width - 8, accuracy: 0.001)
             XCTAssertEqual(arrow.alphaValue, 0, "Idle disclosure is paint-hidden without changing geometry")
             XCTAssertFalse(arrow.isHidden)
-            XCTAssertEqual(action.alphaValue, 0, "Do not change close-hover behavior")
-            XCTAssertEqual(arrow.accessibilityLabel(), collapsed ? "Expand tab group" : "Collapse tab group")
+            XCTAssertEqual(action.alphaValue, 0, "New Chat is revealed on hover")
+            XCTAssertEqual(arrow.accessibilityLabel(), collapsed ? "Expand folder" : "Collapse folder")
             XCTAssertEqual(arrow.accessibilityValue() as? Int, collapsed ? 0 : 1)
             let point = arrow.convert(.init(x: arrow.bounds.midX, y: arrow.bounds.midY), to: header.superview)
             XCTAssertFalse(header.hitTest(point) === arrow)
@@ -191,7 +184,7 @@ final class RadiusNativeGroupHeaderDisclosureTests: XCTestCase {
     }
   }
 
-  func testAdjacentDisclosureTracksRenameEmojiAndResizeWithoutMovingActionsOrFavicons() throws {
+  func testDisclosureStaysAtTheTrailingEdgeThroughRenameEmojiAndResize() throws {
     try withHeader { header, window in
       var commands: [RadiusNativeGroupCommand] = []
       header.onCommand = { commands.append($0) }
@@ -202,16 +195,16 @@ final class RadiusNativeGroupHeaderDisclosureTests: XCTestCase {
         let leading = try XCTUnwrap(header.accessibleControls.first)
         let action = try XCTUnwrap(header.accessibleControls.last)
         let displayTitle = model(title: title).displayTitle
-        XCTAssertEqual(label.stringValue, displayTitle, "An emoji identity is not duplicated in the text column")
+        XCTAssertEqual(label.stringValue, displayTitle, "Keep the complete folder name")
         let naturalWidth = ceil((displayTitle as NSString).size(withAttributes: [.font: label.font]).width)
         for width: CGFloat in [350, 170, 256] {
           header.frame.size.width = width
           header.layoutSubtreeIfNeeded()
-          let availableWidth = action.frame.minX - 2 - 22 - label.frame.minX
+          let availableWidth = action.frame.minX - 2 - label.frame.minX
           XCTAssertEqual(label.frame.width, min(naturalWidth, availableWidth), accuracy: 0.001)
-          XCTAssertEqual(arrow.frame.minX, label.frame.maxX, accuracy: 0.001)
-          XCTAssertEqual(action.frame.maxX, width - 7, accuracy: 0.001)
-          XCTAssertEqual(leading.frame, CGRect(x: 4, y: 5, width: 26, height: 24))
+          XCTAssertEqual(arrow.frame.minX, action.frame.maxX, accuracy: 0.001)
+          XCTAssertEqual(arrow.frame.maxX, width - 8, accuracy: 0.001)
+          XCTAssertEqual(leading.frame, .zero)
           XCTAssertGreaterThanOrEqual(arrow.frame.minX, leading.frame.maxX)
           XCTAssertTrue(window.makeFirstResponder(nil)); header.refreshFocus()
           XCTAssertEqual(arrow.alphaValue, 0)
@@ -303,7 +296,7 @@ final class RadiusNativeGroupHeaderDisclosureTests: XCTestCase {
     }
   }
 
-  func testProjectMenuAndCloseVisibilityArePreservedWhenHeaderIsReused() throws {
+  func testReusingAFolderDoesNotExposeAProjectMenu() throws {
     try withHeader { header, _ in
       apply(model(), to: header)
       XCTAssertEqual(try disclosure(in: header).alphaValue, 0)
@@ -313,7 +306,8 @@ final class RadiusNativeGroupHeaderDisclosureTests: XCTestCase {
         XCTAssertFalse(arrow.isHidden)
         XCTAssertEqual(arrow.alphaValue, 0)
         XCTAssertEqual(arrow.accessibilityValue() as? Int, collapsed ? 0 : 1)
-        XCTAssertTrue(header.accessibleControls[2] === header.projectMenu)
+        XCTAssertFalse(header.accessibleControls.contains(header.projectMenu))
+        XCTAssertEqual(header.accessibleControls.last?.accessibilityLabel(), "New chat in folder")
       }
       XCTAssertEqual(header.projectMenu.alphaValue, 0)
       XCTAssertEqual(header.accessibleControls.last?.alphaValue, 0)

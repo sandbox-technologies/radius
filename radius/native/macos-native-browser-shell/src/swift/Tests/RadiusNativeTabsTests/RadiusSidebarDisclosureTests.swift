@@ -46,7 +46,7 @@ final class RadiusSidebarDisclosureTests: XCTestCase {
     XCTAssertEqual(defaults.rowEasing, .standard)
     XCTAssertEqual(defaults.groupFadeFraction, 1)
     let disclosure = defaults.forGroupDisclosure
-    XCTAssertEqual(disclosure.groupTransitionDurationMilliseconds, 180)
+    XCTAssertEqual(disclosure.groupTransitionDurationMilliseconds, 220)
     XCTAssertEqual(disclosure.rowEasing, .disclosure)
     XCTAssertEqual(disclosure.groupFadeFraction, 0.7)
     // Derived configurations keep the curve they were made from.
@@ -153,40 +153,40 @@ final class RadiusSidebarDisclosureTests: XCTestCase {
     defer { f.close() }
     f.controller.update(state: state(worktreeCollapsed: true))
     var clipped = false
-    for _ in 0..<21 {
+    for _ in 0..<26 {
       f.tick()
       clipped = clipped || f.rows.contains { $0.item.groupId == "wt" && $0.layer?.mask != nil }
       try assertNoRowDrawsAcrossAnother(f, folder: "wt")
     }
     XCTAssertTrue(clipped, "the closing edge clips the folder's chats")
-    XCTAssertGreaterThan(f.clock.activeCount, 0, "a folder closes over 180 ms, not 80")
+    XCTAssertGreaterThan(f.clock.activeCount, 0, "the 220 ms drawer is still moving before its deadline")
     f.tick(0.01)
     XCTAssertEqual(f.clock.activeCount, 0)
     XCTAssertNil(f.row("slot:tab:4"))
     XCTAssertTrue(f.rows.allSatisfy { $0.layer?.mask == nil }, "settled rows are never clipped")
   }
 
-  func testTheKeptSelectionSlidesOverItsSiblingsInsteadOfAcrossThem() throws {
+  func testClosingAFolderHidesTheSelectedRowAndOpeningRestoresIt() throws {
     let f = try Fixture(initial: state())
     defer { f.close() }
-    let selected = try XCTUnwrap(f.row("slot:tab:2"))
-    let start = selected.frame
+    let start = try XCTUnwrap(f.row("slot:tab:2")).frame
     f.controller.update(state: state(rootCollapsed: true))
-    for _ in 0..<23 {
+    for _ in 0..<27 {
       f.tick()
-      XCTAssertNil(selected.layer?.mask, "the kept chat is never clipped")
-      XCTAssertEqual(selected.alphaValue, 1)
       try assertNoRowDrawsAcrossAnother(f, folder: "root")
     }
     XCTAssertEqual(f.clock.activeCount, 0)
-    XCTAssertNotEqual(selected.frame.minY, start.minY, "the kept chat moved under the folder row")
+    XCTAssertNil(f.row("slot:tab:2"))
     XCTAssertTrue(f.rows.allSatisfy { $0.layer?.mask == nil })
     // Opening again is the same drawer in reverse.
     f.controller.update(state: state())
-    for _ in 0..<23 {
+    for _ in 0..<27 {
       f.tick()
       try assertNoRowDrawsAcrossAnother(f, folder: "root")
     }
+    let restored = try XCTUnwrap(f.row("slot:tab:2"))
+    XCTAssertTrue(restored.item.active)
+    XCTAssertEqual(restored.frame, start)
     XCTAssertTrue(f.rows.allSatisfy { $0.layer?.mask == nil })
   }
 

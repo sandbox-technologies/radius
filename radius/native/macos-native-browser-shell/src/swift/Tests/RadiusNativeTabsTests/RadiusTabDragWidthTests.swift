@@ -50,11 +50,16 @@ final class RadiusTabDragWidthTests: XCTestCase {
       source.mouseDragged(with: event(.leftMouseDragged, at: destination))
       let ghost = try XCTUnwrap(rows(in: window.contentView!).first { $0.item.id.hasPrefix("drag-ghost:") })
       let targetWidth = try XCTUnwrap(controller.debugDragTargetFrame).width
-      if sourceKind != targetKind { XCTAssertNotEqual(sourceWidth, targetWidth, "The fixture must cross shapes") }
+      let crossesPinnedBoundary = (sourceKind == "pinned") != (targetKind == "pinned")
+      if crossesPinnedBoundary {
+        XCTAssertNotEqual(sourceWidth, targetWidth)
+      } else {
+        XCTAssertEqual(sourceWidth, targetWidth, "Flat folder rows share ordinary tab width")
+      }
       XCTAssertEqual(ghost.frame.width, sourceWidth, accuracy: 0.001, "First projection must not snap the width")
       time = 0.04; clock.advance()
       let halfwayWidth = ghost.frame.width
-      if sourceKind != targetKind {
+      if crossesPinnedBoundary {
         XCTAssertGreaterThan(halfwayWidth, min(sourceWidth, targetWidth))
         XCTAssertLessThan(halfwayWidth, max(sourceWidth, targetWidth))
       } else { XCTAssertEqual(halfwayWidth, sourceWidth, "Ordinary reordering must keep its width") }

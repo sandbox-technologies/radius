@@ -38,10 +38,8 @@ test('workspace detachment clears context and ungroups a whole native split atom
   assert.equal(receipt.acceptedRevision, 8)
   assert.equal(f.plans.length, 1)
   assert.equal(f.plans[0].expectedRevision, 7)
-  assert.deepEqual(f.plans[0].operations.slice(-2), [
-    { type: 'ungroupTabs', wcIds: [1, 2] },
-    { type: 'moveTabs', wcIds: [1, 2], toIndex: 1 },
-  ])
+  assert.deepEqual(f.plans[0].operations.map(op => op.type), ['setTabMetadata', 'ungroupTabs'])
+  assert.deepEqual(f.plans[0].operations[1], { type: 'ungroupTabs', wcIds: [1, 2] })
   const metadata = f.plans[0].operations.find(op => op.wcId === 1)?.metadata as { opaque: string; radius: { titleOverride: string } }
   assert.equal(metadata.opaque, 'kept'); assert.equal(metadata.radius.titleOverride, 'Saved title')
   const extras = browserShellTabExtrasFromMetadata(metadata)
@@ -62,17 +60,15 @@ test('detachment preserves ordinary group membership and non-target workspace co
   assert.equal(f.plans[0].operations[0].type, 'setTabMetadata')
   assert.equal(browserShellTabExtrasFromMetadata(f.model.states[1].metadata)?.projectPath, '/repo')
 })
-test('leaving a pinned folder places the whole split after every remaining pinned group', () => {
+test('legacy pins on source and peer folders do not move a detached split', () => {
   const f = fixture()
   f.model.states[2].groupId = 11
   f.model.groups.push({ id: 11, title: 'Other', collapsed: false, index: 2,
     metadataJson: JSON.stringify({ radius: { group: { id: 'other', kind: 'user', pinned: true } } }) })
   f.service.execute('detach', { tabId: 1 })
   assert.equal(f.plans.length, 1)
-  assert.deepEqual(f.plans[0].operations.slice(-2), [
-    { type: 'ungroupTabs', wcIds: [1, 2] },
-    { type: 'moveTabs', wcIds: [1, 2], toIndex: 1 },
-  ])
+  assert.deepEqual(f.plans[0].operations.map(op => op.type), ['setTabMetadata', 'ungroupTabs'])
+  assert.deepEqual(f.plans[0].operations[1], { type: 'ungroupTabs', wcIds: [1, 2] })
   f.model.groups[0].metadataJson = JSON.stringify({ radius: { group: {
     id: 'project', kind: 'project-chat', projectId: 'project:%2Frepo',
   } } })
