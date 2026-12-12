@@ -1062,7 +1062,7 @@ function isProtectedRecord(record: BrowserShellWorkspaceRecord, protectedPaths: 
   )
 }
 
-async function removeWorktreeFromGit(record: BrowserShellWorkspaceRecord): Promise<void> {
+async function removeWorktreeFromGit(record: BrowserShellWorkspaceRecord, { force }: { force: boolean }): Promise<void> {
   const worktreePath = record.worktree?.path
   if (!worktreePath) return
   if (!existsSync(worktreePath)) return
@@ -1070,11 +1070,14 @@ async function removeWorktreeFromGit(record: BrowserShellWorkspaceRecord): Promi
   const gitRoot = record.worktree?.gitRoot
   const cwd = gitRoot && isDirectory(gitRoot) ? gitRoot : worktreePath
   try {
-    await git(cwd, ['worktree', 'remove', '--force', worktreePath])
+    // Recheck at removal time: an editor may have written files since the cleanup preflight.
+    await git(cwd, force
+      ? ['worktree', 'remove', '--force', worktreePath]
+      : ['-c', 'status.showUntrackedFiles=normal', 'worktree', 'remove', worktreePath])
     cleanupAllocatedPath(worktreePath)
   } catch (error) {
     if (!existsSync(worktreePath)) return
-    if (!isDirectory(gitRoot ?? '')) {
+    if (force && !isDirectory(gitRoot ?? '')) {
       rmSync(worktreePath, { recursive: true, force: true })
       cleanupAllocatedPath(worktreePath)
       return
@@ -1674,6 +1677,7 @@ async function finishRadiusWorktreeDeletion(
   record: BrowserShellWorkspaceRecord,
   options: WorktreeDeletionOptions,
 ): Promise<BrowserShellDeleteWorktreeResponse> {
+  const automaticCleanup = options.activityPolicy === 'require-idle'
   try {
     await quiesceWorktreeActivity(record, options.activityPolicy ?? 'cancel')
     const sourceProjectPath = record.sourceProjectPath ?? record.rootPath
@@ -1685,7 +1689,7 @@ async function finishRadiusWorktreeDeletion(
     const branch = record.worktree?.path && isDirectory(record.worktree.path)
       ? await readCurrentBranch(record.worktree.path)
       : record.worktree?.branch ?? null
-    await removeWorktreeFromGit(record)
+    await removeWorktreeFromGit(record, { force: !automaticCleanup })
     if (
       options.deleteBranch !== false &&
       settings.git.deleteBranchOnArchive &&
@@ -1709,14 +1713,16 @@ async function finishRadiusWorktreeDeletion(
     return { success: true, workspaceId: record.id }
   } catch (error) {
     const activityError = error instanceof WorkspaceActivityError ? error : null
+    // A refused background prune must not leave a surviving checkout locked for deletion.
+    const skipped = activityError?.busy || (automaticCleanup && isDirectory(record.worktree?.path ?? record.rootPath))
     const latestRecord = findWorktreeRecord({ workspaceId: record.id }) ?? record
-    const failedRecord = activityError?.busy && latestRecord.worktree
+    const failedRecord = skipped && latestRecord.worktree
       ? { ...latestRecord, worktree: { ...latestRecord.worktree, deletionRequestedAt: undefined } }
       : latestRecord
     upsertWorktreeRecord(withWorktreeStatus(
       failedRecord,
-      activityError?.busy ? 'ready' : 'failed',
-      activityError?.busy ? null : getErrorMessage(error),
+      skipped ? 'ready' : 'failed',
+      skipped ? null : getErrorMessage(error),
     ))
     notifyWorktreeMetadataChanged()
     return {
@@ -1995,6 +2001,17 @@ export async function deleteRadiusWorktreeHistorySnapshot(snapshotId: string): P
   rmSync(worktreeArchivePath(snapshotId), { force: true })
 }
 
+async function isCleanForAutomaticCleanup(worktreePath: string): Promise<boolean> {
+  try {
+    const { stdout } = await git(worktreePath, [
+      '--no-optional-locks', 'status', '--porcelain=v1', '--untracked-files=normal', '--ignore-submodules=none',
+    ])
+    return stdout.length === 0
+  } catch {
+    return false
+  }
+}
+
 export async function cleanupRadiusWorktrees(options: CleanupOptions = {}): Promise<CleanupResult> {
   pruneNewbornWorktrees()
   const protectedPaths = normalizeProtectedPaths(options.protectedRootPaths)
@@ -2021,6 +2038,7 @@ export async function cleanupRadiusWorktrees(options: CleanupOptions = {}): Prom
 
   for (const record of deleteCandidates) {
     if (await hasWorktreeActivity(record)) continue
+    if (!await isCleanForAutomaticCleanup(record.worktree?.path ?? record.rootPath)) continue
     const deletion = await deleteRadiusWorktree(
       { workspaceId: record.id },
       {
