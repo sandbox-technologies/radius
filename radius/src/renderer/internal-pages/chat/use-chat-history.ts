@@ -110,24 +110,26 @@ export function useChatHistory({ bridge, composerState }: {
     projection: typeof projection
     last: (typeof confirmedMessages)[number] | undefined
     runs: ReturnType<typeof buildHistoricalMessageAgentRuns>
+    mapping: object
   } | null>(null)
-  const masked = React.useMemo(() => {
+  const { runs: masked, mapping } = React.useMemo(() => {
     if (previous.current?.projection === projection) {
       const updated = updateHistoricalReply(previous.current.runs, previous.current.last, confirmedMessages.at(-1))
-      if (updated) return updated
+      if (updated) return { runs: updated, mapping: previous.current.mapping }
     }
     const runs = buildHistoricalMessageAgentRuns(confirmedMessages, projection.isStreaming)
     // Keep offscreen placeholders stable as the virtual range moves.
     const pending = new Set(runs.map(run => run.turnIndex))
     for (const index of projection.rootIndexes) pending.delete(index)
     for (const index of projection.viewportProjectionUnavailableTurnIndexes) pending.delete(index)
-    return maskPendingHistoricalAgentRuns(
+    const masked = maskPendingHistoricalAgentRuns(
       runs, pending, projection.viewportRenderManifestsByTurnIndex, confirmedMessages, projection.viewportLayoutPlansByTurnIndex,
     )
+    return { runs: masked, mapping: {} }
   }, [confirmedMessages, projection])
   React.useLayoutEffect(() => {
-    previous.current = { projection, last: confirmedMessages.at(-1), runs: masked }
-  }, [confirmedMessages, masked, projection])
+    previous.current = { projection, last: confirmedMessages.at(-1), runs: masked, mapping }
+  }, [confirmedMessages, masked, mapping, projection])
   const activeTurnIndex = snapshot?.session?.activeTurnIndex
   const activeTurnId = snapshot?.session?.activeTurnId
   // Only detach the last root when it belongs at the end of the merged
@@ -158,29 +160,34 @@ export function useChatHistory({ bridge, composerState }: {
     [fallback, live, priorRuns],
   )
 
-  // Steers need the authoritative turn identity, never the streaming items.
-  const userMessageEntryRecordsRef = React.useRef<readonly UserMessageEntryRecord[]>([])
-  const userMessageEntryRecords = React.useMemo(
-    () => buildUserMessageEntryRecords(
-      confirmedMessages, userMessageEntryRecordsRef.current,
-      liveIndex === undefined ? priorRuns : [...priorRuns, { turnIndex: liveIndex, turnId: liveId }],
-    ),
-    [confirmedMessages, liveId, liveIndex, priorRuns],
-  )
+  // A verified reply edit preserves the user messages and their historical
+  // turn mapping. A rich projection, retry or changed live turn can remap
+  // steers even when the messages themselves are identical.
+  const userInputs = React.useMemo(() => (
+    { mapping, history, liveIndex, liveId, activeTurnIndex, activeTurnId }
+  ), [mapping, history, liveIndex, liveId, activeTurnIndex, activeTurnId])
+  const previousUsers = React.useRef<{
+    inputs: typeof userInputs
+    records: readonly UserMessageEntryRecord[]
+  } | null>(null)
+  const userMessageEntryRecords = React.useMemo(() => {
+    const last = previousUsers.current
+    if (last?.inputs === userInputs) return last.records
+    return buildUserMessageEntryRecords(confirmedMessages, last?.records, surfaceAgentRuns)
+  }, [confirmedMessages, surfaceAgentRuns, userInputs])
   React.useLayoutEffect(() => {
-    userMessageEntryRecordsRef.current = userMessageEntryRecords
-  }, [userMessageEntryRecords])
+    previousUsers.current = { inputs: userInputs, records: userMessageEntryRecords }
+  }, [userInputs, userMessageEntryRecords])
   const userMessageEntries = React.useMemo(() => {
-    const entries = userMessageEntryRecords.map((record) => record.entry)
-    const pendingEntries = pendingUserMessages
-      .filter((message) => !isPendingUserMessageConfirmed(message, confirmedClientMessageIds))
-      .map((message, index) => pendingMessageToEntry(
-        message,
-        index,
-        confirmedMessages.length,
-        entries.length,
+    const entries = userMessageEntryRecords.map(record => record.entry)
+    const confirmedCount = entries.length
+    for (const message of pendingUserMessages) {
+      if (isPendingUserMessageConfirmed(message, confirmedClientMessageIds)) continue
+      entries.push(pendingMessageToEntry(
+        message, entries.length - confirmedCount, confirmedMessages.length, confirmedCount,
       ))
-    return [...entries, ...pendingEntries]
+    }
+    return entries
   }, [confirmedClientMessageIds, confirmedMessages.length, pendingUserMessages, userMessageEntryRecords])
   React.useLayoutEffect(() => {
     const sourceTop = firstMessageSourceTopRef.current

@@ -838,18 +838,16 @@ export function filterReplacedAgentRuns(
   const boundary = options.activeTurnIndex
   if (boundary == null || !Number.isFinite(boundary)) return runs as AgentRunEntry[]
   const activeTurnId = options.activeTurnId ?? null
-  let changed = false
-  const filtered: AgentRunEntry[] = []
-  for (const run of runs) {
-    // Keep earlier turns and the genuinely-active replacement turn; drop runs at
-    // or after the boundary that belong to the superseded (failed) turn.
+  let filtered: AgentRunEntry[] | undefined
+  for (let i = 0; i < runs.length; i++) {
+    const run = runs[i]
     if (run.turnIndex >= boundary && run.turnId !== activeTurnId) {
-      changed = true
-      continue
+      filtered ??= runs.slice(0, i)
+    } else {
+      filtered?.push(run)
     }
-    filtered.push(run)
   }
-  return changed ? filtered : (runs as AgentRunEntry[])
+  return filtered ?? runs as AgentRunEntry[]
 }
 
 /**

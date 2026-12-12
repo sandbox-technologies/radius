@@ -386,13 +386,16 @@ export function mergeHistoricalAndLiveAgentRuns(
   if (!liveRuns.length && !rootTurnIndexes.length) return historicalRuns as AgentRunEntry[]
   if (!historicalRuns.length) return liveRuns as AgentRunEntry[]
 
+  // Retain only the fallbacks that rich runs can actually replace. Most
+  // restored conversations have far more durable turns than live roots.
   const liveRootTurnIndexes = new Set(rootTurnIndexes)
-  const historicalByTurnIndex = new Map(historicalRuns.map((run) => [run.turnIndex, run]))
-
-  const merged = [
-    ...historicalRuns.filter((run) => !liveRootTurnIndexes.has(run.turnIndex)),
-    ...liveRuns.map((run) => recoverHistoricalAssistantText(run, historicalByTurnIndex.get(run.turnIndex))),
-  ]
+  const fallback = new Map<number, AgentRunEntry>()
+  const merged: AgentRunEntry[] = []
+  for (const run of historicalRuns) {
+    if (liveRootTurnIndexes.has(run.turnIndex)) fallback.set(run.turnIndex, run)
+    else merged.push(run)
+  }
+  for (const run of liveRuns) merged.push(recoverHistoricalAssistantText(run, fallback.get(run.turnIndex)))
   // Stable sort preserves the original order within a turn.
   return merged.sort((left, right) => transcriptTurnIndex(left) - transcriptTurnIndex(right))
 }

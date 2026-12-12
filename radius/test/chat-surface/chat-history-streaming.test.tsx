@@ -122,8 +122,9 @@ it('reuses settled rows on a final reply patch and invalidates them on viewport 
   }, 'chat', null)
   const route = { chatId: 'chat', exists: true }
   const reply = (text: string) => ({ id: 'last', role: 'assistant', parts: [{ type: 'text', text }] })
+  const readFirst = vi.fn(() => [{ type: 'text', text: 'First' }])
   const messages = [
-    { id: 'one', role: 'user', parts: [{ type: 'text', text: 'First' }] },
+    { id: 'one', role: 'user', get parts() { return readFirst() } },
     { id: 'answer', role: 'assistant', parts: [{ type: 'text', text: 'Prior answer' }] },
     { id: 'two', role: 'user', parts: [{ type: 'text', text: 'Second' }] },
     reply('Original'),
@@ -134,6 +135,7 @@ it('reuses settled rows on a final reply patch and invalidates them on viewport 
   turns.agentRuns = []
   turns.viewportProjectionUnavailableTurnIndexes = [0, 1]
   const root = createRoot(document.createElement('div'))
+  const pendingUserMessages: never[] = []
   let result: ChatHistory
   function Probe() {
     const snapshot = inbox.read('chat')!
@@ -141,7 +143,7 @@ it('reuses settled rows on a final reply patch and invalidates them on viewport 
       bridge: {
         snapshot, confirmedMessages: snapshot.session!.messages, resolvedChatId: 'chat',
         firstChatSubmit: { finishStarting: vi.fn() }, chatCommandResultWaiter: { reconcile: vi.fn() },
-        setPendingUserMessages: vi.fn(), pendingUserMessages: [], isInternalChatPageVisible: true,
+        setPendingUserMessages: vi.fn(), pendingUserMessages, isInternalChatPageVisible: true,
         pageContextBootstrap: {},
       },
       composerState: { firstMessageSourceTopRef: { current: null }, setRecoveryRetryError: vi.fn() },
@@ -150,23 +152,31 @@ it('reuses settled rows on a final reply patch and invalidates them on viewport 
   }
   async function render() {
     await act(async () => root.render(<Probe />))
-    return result.visibleTranscriptAgentRuns
+    return result
   }
   try {
-    const original = await render()
+    const initial = await render()
+    const original = initial.visibleTranscriptAgentRuns
+    expect(readFirst).toHaveBeenCalled()
+    readFirst.mockClear()
     receive({ route, session: { messageRevision: 'b', messageCount: 4,
       messagePatch: { baseRevision: 'a', start: 3, messages: [reply('Final')] } } })
-    const edited = await render()
+    const update = await render()
+    const edited = update.visibleTranscriptAgentRuns
+    expect(readFirst).not.toHaveBeenCalled()
+    expect(update.userMessageEntries).toBe(initial.userMessageEntries)
+    expect(update.promptHistoryEntries).toBe(initial.promptHistoryEntries)
+    expect(update.modelChangeEvents).toBe(initial.modelChangeEvents)
     expect(edited[0]).toBe(original[0])
     expect(edited[1].items[0]).toMatchObject({ text: 'Final', isFinal: true })
     expect(original[1].items[0]).toMatchObject({ text: 'Original' })
     turns.viewportProjectionUnavailableTurnIndexes = [1]
-    const pending = await render()
+    const pending = (await render()).visibleTranscriptAgentRuns
     expect(pending[0].items[0].kind).toBe('system')
     expect(pending[1].items[0]).toMatchObject({ text: 'Final' })
     receive({ route, session: { messageRevision: 'c', messageCount: 4,
       messagePatch: { baseRevision: 'b', start: 3, messages: [reply('')] } } })
-    expect(await render()).toHaveLength(1)
+    expect((await render()).visibleTranscriptAgentRuns).toHaveLength(1)
   } finally {
     await act(async () => root.unmount())
     Object.assign(turns, saved)
