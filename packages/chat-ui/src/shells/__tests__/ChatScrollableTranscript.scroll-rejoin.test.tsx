@@ -166,7 +166,7 @@ describe('scroll follow rejoin threshold', () => {
 
   it('isolates streamed text from mounted replies and offscreen layout, then accepts history replacement', async () => {
     const estimate = vi.spyOn(layout, 'getCachedChatUserMessageHeight')
-    const offsets = vi.spyOn(virtualization, 'computeChatVirtualOffsets')
+    const offsets = vi.spyOn(virtualization.ChatRowOffsets, 'fromHeights')
     const rendered = vi.fn()
     function Reply({ text }: { text: string }) {
       const { isStreaming } = React.useContext(AgentStreamingContext)
@@ -213,7 +213,7 @@ describe('scroll follow rejoin threshold', () => {
   })
 
   it('reuses row offsets while only the viewport moves', async () => {
-    const offsets = vi.spyOn(virtualization, 'computeChatVirtualOffsets')
+    const offsets = vi.spyOn(virtualization.ChatRowOffsets, 'fromHeights')
     const scroll = await mountAtBottom()
     expect(offsets).toHaveBeenCalled()
     offsets.mockClear()

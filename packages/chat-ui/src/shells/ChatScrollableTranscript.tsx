@@ -66,12 +66,11 @@ import type { SessionLifecycleLike } from '../UserMessage/UserMessage.types'
 import { buildChatHistoryString } from './copyChatHistory'
 import { setUserMessageEditingState } from './chatEditingStateCache'
 import { expandInterleavedWorkInArrivalOrder } from './interleavedWorkOrder'
+import { useChatRowLayout } from './useChatRowLayout'
 import { createTranscriptDisplayTurns } from './transcriptDisplayTurn'
 import {
   CHAT_AGENT_RUN_ACTIONS_HEIGHT_PX,
-  computeChatVirtualOffsets,
   DEFAULT_CHAT_TURN_OVERSCAN_PX,
-  dropStaleChatVirtualMeasurements,
   estimateChatTurnRenderManifestHeight,
   estimateWrappedTextLineCount,
   findChatVirtualPrefetchRange,
@@ -2648,6 +2647,7 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
   const turnGroupMeasuredHeightByUserKeyRef = React.useRef<Map<string, number>>(new Map())
   const queuedMeasurementScope = React.useRef<'tail' | 'all' | null>(null)
   const turnGroupMeasurementLifecycleRef = React.useRef(0)
+  const changedRowHeights = React.useRef(new Map<string, ChatVirtualMeasuredHeightSnapshot>())
   const virtualRowMeasuredHeightByUserKeyRef = React.useRef<
     Map<string, ChatVirtualMeasuredHeightSnapshot>
   >(new Map())
@@ -2810,6 +2810,7 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
       if (currentIdentity !== measurement.measurementIdentity) continue
       if (turnGroupMeasuredHeightByUserKeyRef.current.get(key) === measurement.height) continue
       turnGroupMeasuredHeightByUserKeyRef.current.set(key, measurement.height)
+      changedRowHeights.current.set(key, measurement)
       turnGroupsChanged = true
     }
     pendingTurnGroups.clear()
@@ -2825,6 +2826,7 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
         && previousMeasurement.height === nextMeasurement.height
       ) continue
       virtualRowMeasuredHeightByUserKeyRef.current.set(key, nextMeasurement)
+      changedRowHeights.current.set(key, nextMeasurement)
       changed = true
     }
     pendingMeasurements.clear()
@@ -3090,6 +3092,7 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
     return {
       key: group.userEntry.key,
       estimatedHeight: deterministicHeight,
+      dividerHeight: hasModelChangeDivider ? 52 : 0,
       measurementIdentity,
       projectionPlaceholderContentHeight: fallbackContentHeight,
       projectionPlaceholderHeight: needsAgentPlaceholderGeometry
@@ -3106,9 +3109,8 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
   ])
   const historyRows = React.useMemo(() => {
     void fontMetricsVersion
-    void measurements.history
     return renderedTurnGroups.slice(0, -1).map(group => buildVirtualRow(group, false))
-  }, [renderedTurnGroups, buildVirtualRow, fontMetricsVersion, measurements.history])
+  }, [renderedTurnGroups, buildVirtualRow, fontMetricsVersion])
   // Streaming text changes more often than its measured size. Keep the
   // prefix sums and scroll anchor stable until the actual row geometry changes.
   const previousTailRow = React.useRef<ChatVirtualRow | undefined>(undefined)
@@ -3120,27 +3122,11 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
     return previous && areTranscriptEntriesShallowEqual(previous, next) ? previous : next
   }, [lastGroup, buildVirtualRow, isStreaming, measurements.tail])
   React.useLayoutEffect(() => { previousTailRow.current = tailRow }, [tailRow])
-  const virtualRows = React.useMemo(() => tailRow ? [...historyRows, tailRow] : historyRows, [historyRows, tailRow])
-  React.useLayoutEffect(() => {
-    dropStaleChatVirtualMeasurements(
-      virtualRows,
-      virtualRowMeasurementSnapshotByUserKeyRef.current,
-      virtualRowMeasuredHeightByUserKeyRef.current,
-    )
-  }, [virtualRows])
-  // Scrolling changes the visible range, not the geometry of every turn.
-  const virtualRowKeys = React.useMemo(() => virtualRows.map((row) => row.key), [virtualRows])
-  const virtualRowHeights = React.useMemo(() => {
-    void virtualRowMeasurementVersion
-    return virtualRows.map((row) => {
-      const measured = virtualRowMeasuredHeightByUserKeyRef.current.get(row.key)
-      return measured?.measurementIdentity === row.measurementIdentity
-        ? measured.height
-        : row.estimatedHeight
-    })
-  }, [virtualRows, virtualRowMeasurementVersion])
-  const virtualRowOffsets = React.useMemo(() => computeChatVirtualOffsets(virtualRowHeights), [virtualRowHeights])
-  const virtualTotalHeight = virtualRowOffsets[virtualRows.length] ?? 0
+  const { keys: virtualRowKeys, offsets: virtualRowOffsets } = useChatRowLayout(
+    historyRows, tailRow, virtualRowMeasurementVersion + measurements.history, changedRowHeights,
+    virtualRowMeasuredHeightByUserKeyRef, virtualRowMeasurementSnapshotByUserKeyRef,
+  )
+  const virtualTotalHeight = virtualRowOffsets.at(renderedTurnGroups.length)
   const shouldRenderVirtualTail = scrollToBottomOnMount
     && shouldAutoScrollRef.current
   const virtualRangeScrollTop = shouldRenderVirtualTail
@@ -3158,10 +3144,10 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
         endIndex: renderedTurnGroups.length - 1,
       }
   const virtualTopSpacerHeight = virtualizeTurnGroupsEnabled && virtualVisibleRange.startIndex > 0
-    ? virtualRowOffsets[virtualVisibleRange.startIndex] ?? 0
+    ? virtualRowOffsets.at(virtualVisibleRange.startIndex)
     : 0
   const virtualBottomSpacerHeight = virtualizeTurnGroupsEnabled && virtualVisibleRange.endIndex >= 0
-    ? Math.max(0, virtualTotalHeight - (virtualRowOffsets[virtualVisibleRange.endIndex + 1] ?? 0))
+    ? Math.max(0, virtualTotalHeight - virtualRowOffsets.at(virtualVisibleRange.endIndex + 1))
     : 0
   const visibleTurnGroups = renderedTurnGroups
     .slice(virtualVisibleRange.startIndex, virtualVisibleRange.endIndex + 1)
@@ -3327,6 +3313,7 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
       && previousMeasurement.height === nextMeasurement.height
     ) return
     virtualRowMeasuredHeightByUserKeyRef.current.set(key, nextMeasurement)
+    changedRowHeights.current.set(key, nextMeasurement)
     bumpVirtualRowMeasurementVersion((version) => version + 1)
   }, [pinToBottom, restoreDisclosureAnchor, scrollToBottomOnMount])
 
@@ -3426,6 +3413,7 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
     // break the measurement feedback loop without sacrificing layout accuracy.
     if (prevHeight === nextHeight) return
     heightByUserKey.set(key, nextHeight)
+    changedRowHeights.current.set(key, { height: nextHeight, measurementIdentity })
     // Coalesce reports, widening the scope if any older turn also resized.
     const queued = queuedMeasurementScope.current
     queuedMeasurementScope.current = key === tailKey && queued !== 'all' ? 'tail' : 'all'
@@ -3828,7 +3816,7 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
     if (container) {
       const index = renderedTurnGroups.findIndex((group) => group.userEntry.turnIndex === entry.turnIndex)
       if (index >= 0 && virtualizeTurnGroupsEnabled) {
-        container.scrollTop = virtualRowOffsets[index] ?? 0
+        container.scrollTop = virtualRowOffsets.at(index)
       } else {
         const element = container.querySelector<HTMLElement>(`[data-message-key="user-${CSS.escape(key)}"]`)
         element?.scrollIntoView({ block: 'center' })
@@ -3994,6 +3982,7 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
                       {visibleTurnGroups.map(({ group, renderedIndex }) => {
                         const index = hiddenTurnGroupCount + renderedIndex
                         const isLastGroup = renderedIndex === renderedTurnGroups.length - 1
+                        const virtualRow = isLastGroup ? tailRow : historyRows[renderedIndex]
                         const modelChangeEvent = modelChangeEventsByUserKey.get(group.userEntry.key)
                         const deferAgentContent =
                           hiddenDeferredAgentCount > 0 &&
@@ -4002,8 +3991,8 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
                           ? 'suspended'
                           : deferAgentContent ? 'deferred' : null
                         const agentContentPlaceholderMinHeight = agentContentPlaceholderKind === 'suspended'
-                          ? virtualRows[renderedIndex]?.projectionPlaceholderHeight !== undefined
-                            ? `${Math.ceil(virtualRows[renderedIndex]!.projectionPlaceholderHeight!)}px`
+                          ? virtualRow?.projectionPlaceholderHeight !== undefined
+                            ? `${Math.ceil(virtualRow!.projectionPlaceholderHeight!)}px`
                             : suspendedAgentPlaceholderMinHeight
                           : deferredAgentPlaceholderMinHeight
                         const content = (
@@ -4016,7 +4005,7 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
                             ) : null}
                             <MemoizedTurnGroupContent
                               group={group}
-                              measurementIdentity={virtualRows[renderedIndex]?.measurementIdentity ?? group.userEntry.key}
+                              measurementIdentity={virtualRow?.measurementIdentity ?? group.userEntry.key}
                               lastRunFileChanges={
                                 isLastGroup && group.agentItem && !agentContentPlaceholderKind
                                   ? collectChatFileChanges(group.agentItem.entry.items)
@@ -4050,19 +4039,15 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
                           <ChatVirtualMeasuredRow
                             key={`turn-${group.userEntry.key}`}
                             rowKey={group.userEntry.key}
-                            reservedHeight={
-                              virtualRowHeights[renderedIndex]
-                              ?? virtualRows[renderedIndex]?.estimatedHeight
-                              ?? 0
-                            }
+                            reservedHeight={virtualRowOffsets.height(renderedIndex)}
                             projectionPlaceholderHeight={
-                              virtualRows[renderedIndex]?.projectionPlaceholderHeight
+                              virtualRow?.projectionPlaceholderHeight
                             }
                             projectionPlaceholderContentHeight={
-                              virtualRows[renderedIndex]?.projectionPlaceholderContentHeight
+                              virtualRow?.projectionPlaceholderContentHeight
                             }
                             measurementIdentity={
-                              virtualRows[renderedIndex]?.measurementIdentity
+                              virtualRow?.measurementIdentity
                               ?? group.userEntry.key
                             }
                             allowOverflow={
@@ -4077,7 +4062,7 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
                               shouldRenderVirtualTail
                               && virtualTotalHeight > virtualViewport.height
                               && virtualRowMeasuredHeightByUserKeyRef.current.get(group.userEntry.key)
-                                ?.measurementIdentity === virtualRows[renderedIndex]?.measurementIdentity
+                                ?.measurementIdentity === virtualRow?.measurementIdentity
                             }
                             isTail={isLastGroup && shouldRenderVirtualTail}
                             onMeasure={handleVirtualRowMeasured}
