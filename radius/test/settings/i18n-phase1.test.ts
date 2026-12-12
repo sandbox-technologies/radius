@@ -560,7 +560,7 @@ function loadApplicationMenuHarness(shortcutSnapshot: BrowserShortcutSnapshotEnt
           },
         }
       }
-      if (name === '@shared/i18n') return { getRadiusLocale, t }
+      if (name === '@shared/i18n') return { en, getRadiusLocale, t }
       if (name.endsWith('/browser-shortcuts')) return { runBrowserShortcut: () => {} }
       if (name.endsWith('/synthetic-key-log')) return { recentSyntheticKeys: () => [] }
       if (name.endsWith('/keybindings-store')) {
@@ -683,6 +683,44 @@ test('application menu and Dock menu switch live between English and macOS-nativ
     zhDock.map((item) => item.label),
     ['新建窗口', '新建无痕窗口'],
   )
+})
+
+test('application menu preserves user action label overrides in both English and zh-CN', (context) => {
+  context.after(() => {
+    syncRadiusLanguage('en')
+  })
+
+  const deps = createMenuDeps()
+  const shortcutSnapshot = buildTestShortcutSnapshot().map((entry) => {
+    if (entry.id === 'tabs.new') {
+      return { ...entry, label: 'My new tab', labelOverridden: true }
+    }
+    if (entry.id === 'tabs.close') {
+      return { ...entry, label: 'Close Tab', labelOverridden: true }
+    }
+    if (entry.id === 'tabs.reopen-closed') {
+      return { ...entry, label: 'Restore recent tab' }
+    }
+    return entry
+  })
+  const harness = loadApplicationMenuHarness(shortcutSnapshot)
+
+  syncRadiusLanguage('en')
+  harness.installApplicationMenu(deps)
+  const enFileSubmenu = (harness.getAppMenu()[1].submenu ?? []) as Array<{ label?: string }>
+  const enFileLabels = enFileSubmenu.map((item) => item.label).filter(Boolean)
+  assert.ok(enFileLabels.includes('My new tab'), `expected custom label in English File menu, got ${enFileLabels.join(', ')}`)
+  assert.ok(enFileLabels.includes('Restore recent tab'))
+  assert.ok(enFileLabels.includes('New Incognito Window'))
+
+  syncRadiusLanguage('zh-CN')
+  harness.refreshApplicationMenu()
+  const zhFileSubmenu = (harness.getAppMenu()[1].submenu ?? []) as Array<{ label?: string }>
+  const zhFileLabels = zhFileSubmenu.map((item) => item.label).filter(Boolean)
+  assert.ok(zhFileLabels.includes('My new tab'), `expected custom label preserved in zh-CN File menu, got ${zhFileLabels.join(', ')}`)
+  assert.ok(zhFileLabels.includes('Close Tab'), 'explicit override equal to default English text stays untouched in zh-CN')
+  assert.ok(zhFileLabels.includes('Restore recent tab'), 'mutated snapshot label without flag is also preserved')
+  assert.ok(zhFileLabels.includes('新建无痕窗口'), 'non-overridden built-ins still localize to zh-CN')
 })
 
 test('bookmark, extension, navigation-history, and text context menus localize cleanly in zh-CN', async (context) => {

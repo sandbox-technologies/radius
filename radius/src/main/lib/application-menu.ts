@@ -3,6 +3,7 @@ import type { MenuItemConstructorOptions } from 'electron'
 
 import type { BrowserShellChatConversationIndexEntry } from '@shared/chat/history-contracts'
 import {
+  en,
   getRadiusLocale,
   t,
   type RadiusPlainTranslationKey,
@@ -336,22 +337,42 @@ const DEV_WORKTREE_CREATION_SCENARIOS: Array<{
 // fires the IPC trigger, `target:'main'` calls the registered main-
 // process handler. Both paths flow through one function so adding a
 // new shortcut never forks the menu and the keyboard accelerator.
+function defaultEnglishLabelForKey(key: RadiusPlainTranslationKey): string | undefined {
+  if (!en || typeof en !== 'object') return undefined
+  let cursor: unknown = en
+  for (const segment of key.split('.')) {
+    if (!cursor || typeof cursor !== 'object') return undefined
+    cursor = (cursor as Record<string, unknown>)[segment]
+  }
+  return typeof cursor === 'string' ? cursor : undefined
+}
+
+function resolveShortcutMenuLabel(
+  shortcut: ReturnType<typeof getEffectiveShortcutEntries>[number],
+): string {
+  if (shortcut.labelOverridden) return shortcut.label
+  const labelKey = SHORTCUT_MENU_LABEL_KEYS[shortcut.id]
+  if (!labelKey) return shortcut.label
+  const defaultEnLabel = defaultEnglishLabelForKey(labelKey)
+  if (defaultEnLabel !== undefined && shortcut.label !== defaultEnLabel) {
+    return shortcut.label
+  }
+  return tr(labelKey, shortcut.label)
+}
+
 function shortcutMenuItems(menuId: BrowserShortcutMenuId, snapshot: ReturnType<typeof getEffectiveShortcutEntries>): MenuItemConstructorOptions[] {
   const entries = snapshot.filter(
     (shortcut) => shortcut.menu?.menuId === menuId,
   )
   entries.sort((a, b) => (a.menu?.order ?? 0) - (b.menu?.order ?? 0))
-  return entries.map((shortcut) => {
-    const labelKey = SHORTCUT_MENU_LABEL_KEYS[shortcut.id]
-    return {
-      label: labelKey ? tr(labelKey, shortcut.label) : shortcut.label,
-      // Cocoa handles menu key equivalents independently of globalShortcut.
-      // Keep scoped keys in the registry (and Settings), or the menu would still
-      // swallow remapped editing shortcuts after leaving a split.
-      accelerator: shortcut.scope === 'split-pane' ? undefined : shortcut.accelerator ?? undefined,
-      click: () => runBrowserShortcut(shortcut.id),
-    }
-  })
+  return entries.map((shortcut) => ({
+    label: resolveShortcutMenuLabel(shortcut),
+    // Cocoa handles menu key equivalents independently of globalShortcut.
+    // Keep scoped keys in the registry (and Settings), or the menu would still
+    // swallow remapped editing shortcuts after leaving a split.
+    accelerator: shortcut.scope === 'split-pane' ? undefined : shortcut.accelerator ?? undefined,
+    click: () => runBrowserShortcut(shortcut.id),
+  }))
 }
 
 export function buildDockMenuTemplate(deps: ApplicationMenuDeps): MenuItemConstructorOptions[] {
