@@ -73,8 +73,11 @@ struct RadiusNativePaneResizePlan {
   var active: Bool { lease != nil }
   var makeChrome: ((Layout.Pane) -> NativeBrowserPaneChrome?)?
   var geometryAccepted: (() -> Bool)?
+  var geometryRejected: (() -> Bool)?
   var onPrepareHandoff: (() -> Void)?
   var onPresentation: ((Bool) -> Void)?
+  var performanceTrace: RadiusNativePerformanceTrace?
+  private var waitStartedAt: UInt64?
 
   init(root: NSView, source: NSView, acquire: Acquire? = nil,
     isPresented: @escaping @MainActor (NSView) -> Bool = { $0.window?.isVisible == true && !$0.isHiddenOrHasHiddenAncestor }) {
@@ -108,6 +111,8 @@ struct RadiusNativePaneResizePlan {
       return
     }
     do {
+      let startedAt = performanceTrace?.beginSpan()
+      defer { performanceTrace?.finishSpan(.paneResizeAcquire, startedAt: startedAt, nativeRevision: nil, nativeLayoutRevision: Int(next.revision)) }
       var retained: [NativeBrowserPaneTransitionFrame] = []
       var destination: [NativeBrowserPaneTransitionFrame] = []
       for key in plan.before.panes.keys.sorted() {
@@ -124,6 +129,7 @@ struct RadiusNativePaneResizePlan {
       retainedLayout = plan.before
       target = next; retainedIDs = plan.retainedIDs; self.destination = destination
       handingOff = false; startedCount += 1
+      if waitStartedAt == nil { waitStartedAt = performanceTrace?.beginSpan() }
       trace("begin revision=\(next.revision) panes=\(retainedIDs.sorted())")
       onPresentation?(true)
       // No JS/main-renderer round trip: the lease tests actual activated child
@@ -148,10 +154,23 @@ struct RadiusNativePaneResizePlan {
   func tick() {
     guard let lease else { return }
     guard let root, isPresented(root) else { cancel(); return }
+    // A terminal failure is not a slow frame. Unchanged rejected geometry
+    // will never receive another receipt; release its input/presentation lease.
+    if geometryRejected?() == true {
+      lastFailure = "Native pane geometry rejected"
+      cancel()
+      return
+    }
     guard geometryAccepted?() == true else { return }
     do {
       if !handingOff {
-        guard try lease.prepareFinish(destination) else { return }
+        let start = performanceTrace?.beginSpan()
+        let ready: Bool
+        do {
+          defer { performanceTrace?.finishSpan(.paneResizePrepare, startedAt: start, nativeRevision: nil, nativeLayoutRevision: target.map { Int($0.revision) }) }
+          ready = try lease.prepareFinish(destination)
+        }
+        guard ready else { return }
         handingOff = true
         // Both the resized children and their parent compositor frame are
         // ready. Commit native chrome and remove retained cards together.
@@ -159,7 +178,13 @@ struct RadiusNativePaneResizePlan {
         onPrepareHandoff?()
         guard self.lease === lease else { return }
       }
-      if try lease.finish(destination) {
+      let start = performanceTrace?.beginSpan()
+      let finished: Bool
+      do {
+        defer { performanceTrace?.finishSpan(.paneResizeRelease, startedAt: start, nativeRevision: nil, nativeLayoutRevision: target.map { Int($0.revision) }) }
+        finished = try lease.finish(destination)
+      }
+      if finished {
         finishedCount += 1; trace("presented revision=\(target?.revision ?? 0)")
         cancel(settled: target)
       }
@@ -168,6 +193,10 @@ struct RadiusNativePaneResizePlan {
 
   func cancel(settled: Layout? = nil) {
     let wasActive = active
+    if settled != nil {
+      performanceTrace?.finishSpan(.paneResizeWait, startedAt: waitStartedAt, nativeRevision: nil, nativeLayoutRevision: target.map { Int($0.revision) })
+    }
+    waitStartedAt = nil
     timer?.invalidate(); timer = nil
     if let inputMonitor { NSEvent.removeMonitor(inputMonitor); self.inputMonitor = nil }
     lease?.cancel(); lease = nil

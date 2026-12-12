@@ -3684,7 +3684,9 @@ final class RadiusNativeBrowserShellController: NSObject {
     parentWindow = window
     if NativeBrowserClient.supportsPaneResizeHandoff {
       let presenter = RadiusNativePaneResizePresenter(root: rootView, source: modelSourceView)
+      presenter.performanceTrace = performanceTrace
       presenter.geometryAccepted = { [weak self] in self?.paneGeometryAccepted == true }
+      presenter.geometryRejected = { [weak self] in self?.browserCardPresentationGate.pendingRejected == true }
       presenter.onPrepareHandoff = { [weak self] in self?.preparePanePresentationHandoff(resizedPanesOnly: true) }
       presenter.onPresentation = { [weak self] in self?.setPanePresentationActive($0) }
       presenter.makeChrome = { [weak self] pane in self?.makePaneInsertionChrome(pane) }
@@ -6319,6 +6321,8 @@ final class RadiusNativeBrowserShellController: NSObject {
   var debugPaneInsertionWidths: [Double] { paneInsertionPresenter?.firstTransitionWidths ?? [] }
 
   private func updateSplitTitleHeaders(_ contexts: [RadiusNativeFocusedSplitPaneToolbarContext], hidden: Bool) {
+    let traceStart = performanceTrace.beginSpan()
+    defer { performanceTrace.finishSpan(.splitHeaders, startedAt: traceStart, nativeRevision: state.nativeRevision) }
     browserCardChromeView.retainHeaderAppearances(keys: Set(contexts.map {
       RadiusNativeURLBarTarget(tabID: $0.presentation.tabId, cellID: $0.presentation.cellId).identity
     }))
@@ -8519,6 +8523,9 @@ final class RadiusNativeBrowserShellController: NSObject {
   func acknowledgeBrowserCardGeometry(_ geometry: RadiusNativeBrowserGeometry, succeeded: Bool) {
     guard case .native = intentDelivery,
       browserCardPresentationGate.acknowledge(.init(geometry), succeeded: succeeded) else { return }
+    // A matching terminal rejection must not strand retained cards/input.
+    // tick distinguishes rejection from pending/slow successful geometry.
+    if !succeeded { paneResizePresenter?.tick() }
     updateChromePresentationDeferral()
     presentBrowserCardChrome()
   }
@@ -11519,6 +11526,8 @@ final class RadiusNativeBrowserShellController: NSObject {
   }
 
   private func layoutSidebarFooter() {
+    let traceStart = performanceTrace.beginSpan()
+    defer { performanceTrace.finishSpan(.sidebarFooter, startedAt: traceStart, nativeRevision: state.nativeRevision) }
     let creatingSpace = spaceCreationActive && !spaceCreationEntering
     let canCreateSpace = !state.spaceCreation.profiles.isEmpty && !state.contentFullscreen
     // The floating sidebar adds a trailing glass gutter, not content width.

@@ -9,6 +9,7 @@ import XCTest
     let fake = FakeBrowser()
     let root = NSView(), source = NSView()
     var visible = true, geometryAccepted = false
+    var geometryRejected = false
     var preparations = 0, presentations: [Bool] = []
     var presenter: RadiusNativePaneResizePresenter!
     init() throws {
@@ -24,6 +25,7 @@ import XCTest
         headerHeight: pane.headerHeight, cornerRadius: 12, borderWidth: 0,
         backgroundARGB: 0xff222222, borderARGB: 0) }
       presenter.geometryAccepted = { [weak self] in self?.geometryAccepted == true }
+      presenter.geometryRejected = { [weak self] in self?.geometryRejected == true }
       presenter.onPrepareHandoff = { [weak self] in self?.preparations += 1 }
       presenter.onPresentation = { [weak self] in self?.presentations.append($0) }
     }
@@ -141,6 +143,29 @@ import XCTest
     XCTAssertNotNil(f.presenter.lastFailure)
     XCTAssertEqual(f.presentations, [true, false])
     XCTAssertEqual(f.fake.closed, 1)
+  }
+
+  func testRejectedGeometryCancelsInsteadOfWaitingForeverAndCanRestart() throws {
+    let f = try Fixture(); defer { f.presenter.cancel() }
+    f.configure(2); f.configure(3)
+    for _ in 0..<1000 { f.presenter.tick() }
+    XCTAssertTrue(f.presenter.active, "Pending geometry is not rejection")
+    f.geometryRejected = true
+    f.presenter.tick()
+    XCTAssertFalse(f.presenter.active)
+    XCTAssertEqual(f.fake.closed, 1)
+    XCTAssertEqual(f.fake.paneTransition.phases, [0, 2])
+    XCTAssertEqual(f.presentations, [true, false])
+    XCTAssertNotNil(f.presenter.lastFailure)
+    f.presenter.tick()
+    XCTAssertEqual(f.fake.closed, 1, "Cleanup is idempotent")
+    f.geometryRejected = false
+    f.configure(3); f.configure(4)
+    XCTAssertTrue(f.presenter.active, "A later accepted layout can acquire a fresh lease")
+    f.geometryAccepted = true
+    f.presenter.tick()
+    XCTAssertFalse(f.presenter.active)
+    XCTAssertEqual(f.presenter.finishedCount, 1)
   }
 
   func testReentrantChromePreparationCannotFinishACancelledLease() throws {
