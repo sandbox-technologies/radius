@@ -944,7 +944,7 @@ test('first fullscreen chat message gets a single page-spanning rise and fade', 
     'transcript should detect the live first user message transition and remember its key',
   )
   assert.match(
-    transcriptSource,
+    await readFile(join(scrollableTranscriptPath, '../ChatTranscriptTurn.tsx'), 'utf8'),
     /data-first-user-message-entrance=\{animateUserMessageEntrance \? '' : undefined\}/,
     'first user message should expose a scoped data hook for the entrance animation',
   )

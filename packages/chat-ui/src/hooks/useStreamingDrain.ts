@@ -1,3 +1,4 @@
+import { isDocumentHidden } from '../helpers/isDocumentHidden'
 import * as React from 'react'
 import { TranscriptPlaybackContext } from '../contexts/TranscriptPlaybackContext'
 
@@ -71,10 +72,6 @@ const MAX_TICK_MS = 1000
 
 // Finish up to two typical four-character deltas on the next frame.
 const SHORT_TAIL_LENGTH = 8
-
-function isDocumentHidden(): boolean {
-  return typeof document !== 'undefined' && document.visibilityState === 'hidden'
-}
 
 export function useStreamingDrain({
   text,

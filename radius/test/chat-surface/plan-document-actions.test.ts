@@ -151,7 +151,7 @@ test('Radius exposes host clipboard and save-file bridges for plan affordances',
 
 test('completed plan documents stay visible instead of collapsing into the Worked disclosure', () => {
   const transcriptSource = readSource(
-    resolve(repoRoot, 'packages/chat-ui/src/shells/ChatScrollableTranscript.tsx'),
+    resolve(repoRoot, 'packages/chat-ui/src/shells/ChatAgentMessage.tsx'),
   )
 
   // Plan cards are turn results: they must be excluded from work-item

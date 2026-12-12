@@ -51,8 +51,7 @@ test('chat render benchmark drives the real transcript surface with deterministi
   assert.match(benchmarkDataSource, /'background-stress'/)
   assert.match(benchmarkDataSource, /hiddenTailTurnCount/)
   assert.match(benchmarkDataSource, /suspendHiddenAgentContent/)
-  assert.match(benchmarkDataSource, /deferHistoricalAgentContent/)
-  assert.match(benchmarkDataSource, /deferredAgentTailTurnCount/)
+  assert.doesNotMatch(benchmarkDataSource + benchmarkPageSource + chatTranscriptSource, /deferHistoricalAgentContent|deferredAgentBatch/)
   assert.match(benchmarkDataSource, /generateChatRenderBenchmarkTranscript/)
   assert.match(benchmarkDataSource, /applyChatRenderBenchmarkStreamingFrame/)
   assert.match(benchmarkPageSource, /agentItemRenderCount/)
@@ -60,7 +59,7 @@ test('chat render benchmark drives the real transcript surface with deterministi
   assert.match(benchmarkPageSource, /offscreenContainedTurnGroupCount/)
   assert.match(benchmarkPageSource, /mountedTurnGroupCount/)
   assert.match(benchmarkPageSource, /renderWindowHiddenTurnGroupCount/)
-  assert.match(benchmarkPageSource, /deferredAgentContentCount/)
+  assert.match(benchmarkPageSource, /mountedVirtualRowCount/)
   assert.match(benchmarkPageSource, /suspendedAgentContentCount/)
   assert.match(benchmarkPageSource, /containOffscreenTurnGroups={hidden}/)
   assert.match(benchmarkPageSource, /virtualizeTurnGroups={hidden \? undefined : \{\}}/)
@@ -127,7 +126,12 @@ test('foreground history uses the lightweight message projection without a manua
 })
 
 test('foreground chat uses measured-height turn virtualization with arithmetic anchoring', () => {
-  assert.match(chatTranscriptSource, /data-chat-virtual-row="true"/)
+  const rowSource = readFileSync(
+    new URL('../../../packages/chat-ui/src/shells/ChatVirtualMeasuredRow.tsx', import.meta.url),
+    'utf8',
+  )
+  assert.match(rowSource, /data-chat-virtual-row="true"/)
+  assert.match(chatTranscriptSource, /<ChatVirtualMeasuredRow/)
   assert.match(chatTranscriptSource, /data-chat-virtual-top-spacer="true"/)
   assert.match(chatTranscriptSource, /data-chat-virtual-bottom-spacer="true"/)
   assert.match(chatTranscriptSource, /containOffscreenTurnGroups && !virtualizeTurnGroupsEnabled/)
