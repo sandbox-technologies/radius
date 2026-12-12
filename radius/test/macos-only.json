@@ -210,5 +210,5 @@
     "test/windows/retained-space-quit-electron.test.mjs",
     "test/windows/terminal-space-quit-radius-e2e.test.mjs"
   ],
-  "_comment_e2e": "End-to-end files not listed in a suite script; scripts/run-macos-e2e.mjs runs them in balanced shards when invoked manually."
+  "_comment_e2e": "End-to-end files not listed in a suite script; pnpm test:macos-e2e runs them in balanced shards when invoked manually."
 }

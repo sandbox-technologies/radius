@@ -4,30 +4,26 @@ const { spawnSync } = require('node:child_process')
 const { accessSync, constants } = require('node:fs')
 const { resolve } = require('node:path')
 
-const overridePath = process.env.RADIUS_ELECTRON_EXEC_PATH
-if (overridePath) {
-  const resolvedOverridePath = resolve(overridePath)
-  try {
-    accessSync(resolvedOverridePath, constants.X_OK)
-  } catch {
-    console.error(
-      `RADIUS_ELECTRON_EXEC_PATH must point to an executable Electron binary: ${resolvedOverridePath}`,
-    )
-    process.exit(1)
+function resolveElectronExecPath(env = process.env) {
+  if (env.RADIUS_ELECTRON_EXEC_PATH) {
+    const executable = resolve(env.RADIUS_ELECTRON_EXEC_PATH)
+    try {
+      accessSync(executable, constants.X_OK)
+    } catch {
+      throw new Error('RADIUS_ELECTRON_EXEC_PATH must point to an executable Electron binary: ' + executable)
+    }
+    return executable
   }
-  process.stdout.write(resolvedOverridePath)
-  process.exit(0)
+
+  // Resolve once in the launch environment. Installation logs go to stderr
+  // while the dedicated pipe returns just the path, including on first install.
+  const result = spawnSync(process.execPath, ['-e', "require('node:fs').writeSync(3, require('electron'))"], {
+    cwd: __dirname, env, encoding: 'utf8', stdio: ['ignore', 2, 2, 'pipe'],
+  })
+  if (result.error) throw result.error
+  if (result.status !== 0) throw new Error('Electron installation failed')
+  return result.output[3]
 }
 
-// Callers capture stdout as the path. Requiring electron downloads the binary
-// when it is missing and logs that to stdout, so trigger it first in a child
-// whose stdout is our stderr. The require below then finds the binary in place.
-const warmup = spawnSync(process.execPath, ['-e', "require('electron')"], {
-  cwd: __dirname,
-  stdio: ['ignore', 2, 2],
-})
-if (warmup.status !== 0) process.exit(warmup.status ?? 1)
-
-const electronPath = require('electron')
-
-process.stdout.write(electronPath)
+if (require.main === module) process.stdout.write(resolveElectronExecPath())
+module.exports = { resolveElectronExecPath }

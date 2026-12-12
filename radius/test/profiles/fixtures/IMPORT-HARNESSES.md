@@ -151,7 +151,7 @@ To reproduce the vendored assets from local Git checkouts containing the exact
 pinned commits (no network, no working-tree content is read):
 
 ```sh
-node radius/scripts/vendor-browser-import-fixtures.mjs /path/to/ardia /path/to/yab
+node radius/test/profiles/fixtures/vendor-browser-import-fixtures.mjs /path/to/ardia /path/to/yab
 ```
 
 This verifies existing files and refuses to overwrite differing content. For a

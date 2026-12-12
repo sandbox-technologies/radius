@@ -14,13 +14,13 @@ build/
 resources/bin/agents/
 
 # Staged from the pinned @openai/codex package by
-# ./scripts/stage-codex-runtime.mjs before release packaging.
+# ./scripts/stage-agent-runtime.mjs --agent codex during predev.
 resources/codex/*/codex
 resources/codex/*/codex.exe
 resources/codex/*/vendor/
 
 # Staged from the pinned @anthropic-ai/claude-agent-sdk platform packages by
-# ./scripts/stage-claude-code-runtime.mjs before release packaging.
+# ./scripts/stage-agent-runtime.mjs --agent claude-code during predev.
 resources/claude-code/*/claude
 resources/claude-code/*/claude.exe
 resources/radius-cli/

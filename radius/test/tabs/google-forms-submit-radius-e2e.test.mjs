@@ -327,7 +327,7 @@ function launchRadius({ electronPath, userDataDir, cdpPort, vitePort }) {
   delete env.ELECTRON_RUN_AS_NODE
   delete env.ELECTRON_OVERRIDE_DIST_PATH
 
-  const child = spawn(process.execPath, ['./scripts/run-electron-vite-dev.cjs'], {
+  const child = spawn(process.execPath, ['./scripts/launch-electron.cjs', 'dev'], {
     cwd: radiusRoot,
     env,
     detached: true,

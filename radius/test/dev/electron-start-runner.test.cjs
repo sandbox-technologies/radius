@@ -8,8 +8,7 @@ const test = require('node:test')
 
 const radiusRoot = path.resolve(__dirname, '../..')
 const packageJson = JSON.parse(readFileSync(path.join(radiusRoot, 'package.json'), 'utf8'))
-const startRunner = path.join(radiusRoot, 'scripts/run-electron-start.cjs')
-const devRunner = path.join(radiusRoot, 'scripts/run-electron-vite-dev.cjs')
+const launcher = path.join(radiusRoot, 'scripts/launch-electron.cjs')
 const electronPathResolver = path.join(radiusRoot, 'scripts/resolve-electron-exec-path.cjs')
 const stdioGuard = path.join(radiusRoot, 'src/main/lib/swallow-stdio-epipe.ts')
 
@@ -23,7 +22,7 @@ async function waitFor(predicate, timeoutMs = 3_000) {
 }
 
 test('all built-output development launches use the protected Electron runner', () => {
-  assert.equal(packageJson.scripts.start, 'node ./scripts/run-electron-start.cjs')
+  assert.equal(packageJson.scripts.start, 'node ./scripts/launch-electron.cjs start')
   assert.match(packageJson.scripts['start:fresh'], /pnpm start/)
 
   const extractLivePath = path.join(radiusRoot, 'scripts/tab-context/extract-live.sh')
@@ -45,7 +44,7 @@ test('the built-output runner isolates macOS development from production Safe St
   delete env.BROWSER_SHELL_USER_DATA_DIR
   delete env.RADIUS_DEV_USE_MOCK_KEYCHAIN
 
-  const result = JSON.parse(execFileSync(process.execPath, [startRunner], {
+  const result = JSON.parse(execFileSync(process.execPath, [launcher, 'start'], {
     cwd: radiusRoot,
     env,
     encoding: 'utf8',
@@ -82,7 +81,7 @@ if (!fs.existsSync(marker)) {
   console.log('Downloading Electron binary...')
   fs.writeFileSync(marker, '')
 }
-module.exports = path.join(__dirname, 'dist', 'Electron')
+module.exports = process.env.ELECTRON_OVERRIDE_DIST_PATH || path.join(__dirname, 'dist', 'Electron')
 `)
   const env = { ...process.env }
   delete env.RADIUS_ELECTRON_EXEC_PATH
@@ -95,7 +94,19 @@ module.exports = path.join(__dirname, 'dist', 'Electron')
   })
 
   // realpath: macOS tmpdir is a symlink, and node resolves the module through it.
-  assert.equal(stdout, path.join(realpathSync(electronDir), 'dist', 'Electron'))
+  const expected = path.join(realpathSync(electronDir), 'dist', 'Electron')
+  assert.equal(stdout, expected)
+
+  // The launcher clears inherited overrides before resolving its own Electron.
+  for (const name of ['launch-electron.cjs', 'resolve-dev-user-data-dir.cjs']) {
+    copyFileSync(path.join(radiusRoot, 'scripts', name), path.join(scriptsDir, name))
+  }
+  const dryRun = execFileSync(process.execPath, ['./scripts/launch-electron.cjs', 'dev'], {
+    cwd: fixtureRoot,
+    env: { ...env, ELECTRON_OVERRIDE_DIST_PATH: '/wrong', RADIUS_ELECTRON_VITE_DEV_DRY_RUN: '1' },
+    encoding: 'utf8',
+  })
+  assert.equal(JSON.parse(dryRun).environment.electronExecPath, expected)
 })
 
 test('the electron-vite dev runner forwards termination before its inherited terminal closes', async (t) => {
@@ -132,10 +143,10 @@ setInterval(() => {}, 1_000)
 `)
   chmodSync(fakeElectronVite, 0o755)
 
-  const runner = spawn(process.execPath, [devRunner], {
+  const runner = spawn(process.execPath, [launcher, 'dev'], {
     cwd: fixtureRoot,
     env: {
-      ...process.env,
+      ...process.env, RADIUS_ELECTRON_EXEC_PATH: process.execPath,
       CHILD_PID_PATH: childPidPath,
       CHILD_SIGNAL_PATH: childSignalPath,
       GRANDCHILD_PID_PATH: grandchildPidPath,
@@ -201,10 +212,10 @@ setInterval(() => {}, 1_000)
 `)
   chmodSync(fakeElectronVite, 0o755)
 
-  const runner = spawn(process.execPath, [devRunner], {
+  const runner = spawn(process.execPath, [launcher, 'dev'], {
     cwd: fixtureRoot,
     env: {
-      ...process.env,
+      ...process.env, RADIUS_ELECTRON_EXEC_PATH: process.execPath,
       CHILD_PID_PATH: childPidPath,
       CHILD_SIGNAL_PATH: childSignalPath,
       ELECTRON_CLI_ARGS: '[]',
@@ -258,10 +269,10 @@ setInterval(() => {}, 1_000)
 `)
   chmodSync(fakeElectronVite, 0o755)
 
-  const runner = spawn(process.execPath, [devRunner], {
+  const runner = spawn(process.execPath, [launcher, 'dev'], {
     cwd: fixtureRoot,
     env: {
-      ...process.env,
+      ...process.env, RADIUS_ELECTRON_EXEC_PATH: process.execPath,
       CHILD_READY_PATH: childReadyPath,
       ELECTRON_CLI_ARGS: '[]',
     },
@@ -294,9 +305,9 @@ test('dev compiler receives no source-map publishing token while runtime reporti
   writeFileSync(bin, `#!/usr/bin/env node
 console.log(JSON.stringify({ hasPublishingToken: Boolean(process.env.SENTRY_AUTH_TOKEN), dsn: process.env.SENTRY_DSN }))
 `, { mode: 0o755 })
-  const output = execFileSync(process.execPath, [devRunner], {
+  const output = execFileSync(process.execPath, [launcher, 'dev'], {
     cwd: root,
-    env: { ...process.env, SENTRY_AUTH_TOKEN: 'fixture-token', SENTRY_DSN: 'fixture-dsn',
+    env: { ...process.env, RADIUS_ELECTRON_EXEC_PATH: process.execPath, SENTRY_AUTH_TOKEN: 'fixture-token', SENTRY_DSN: 'fixture-dsn',
       RADIUS_ELECTRON_VITE_DEV_DRY_RUN: '', ELECTRON_CLI_ARGS: '[]' },
     encoding: 'utf8',
   })

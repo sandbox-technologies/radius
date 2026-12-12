@@ -1,18 +1,18 @@
 #!/usr/bin/env node
+import { parseArgs } from 'node:util'
 
 import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { createSentryBuildEnvironment } from '../build/sentry-build-trust.mjs'
+import { resolveAppPath } from '../app-bundle.mjs'
+import { compact, normalizeArch, readElectronPackageMetadata, debugArchiveName } from './electron.mjs'
+import { createSentryBuildEnvironment } from '../../build/sentry-build-trust.mjs'
 
 const require = createRequire(import.meta.url)
-const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 
 const DEFAULT_ORG = 'inspector-yc-f25'
 const DEFAULT_PROJECT = 'radius'
-const DEFAULT_PRODUCT_NAME = 'Radius'
 // Sentry processes a fresh Electron Framework dSYM in a few minutes; sentry-cli
 // reports files still pending at the deadline as failures.
 const DEFAULT_WAIT_FOR_SECONDS = '600'
@@ -24,53 +24,10 @@ const ELECTRON_FRAMEWORK_DSYM = `${ELECTRON_FRAMEWORK_NAME}.dSYM`
 
 function usage() {
   return [
-    'Usage: node scripts/upload-sentry-debug-files.mjs <app-out-dir|Radius.app> [--arch <arch>] [--debug-files-dir <dir>] [--wait-for <seconds>] [--upload-attempts <count>] [--dry-run]',
+    'Usage: node release/symbols/upload-sentry.mjs <app-out-dir|Radius.app> [--arch <arch>] [--debug-files-dir <dir>] [--wait-for <seconds>] [--upload-attempts <count>] [--dry-run]',
     '',
     'Uploads native debug information files from the packaged Radius macOS app to Sentry.',
   ].join('\n')
-}
-
-function readOption(argv, name) {
-  const index = argv.indexOf(name)
-  if (index === -1) return undefined
-  const value = argv[index + 1]
-  if (!value || value.startsWith('--')) {
-    throw new Error(`${name} requires a value.`)
-  }
-  argv.splice(index, 2)
-  return value
-}
-
-function readFlag(argv, name) {
-  const index = argv.indexOf(name)
-  if (index === -1) return false
-  argv.splice(index, 1)
-  return true
-}
-
-function compact(value) {
-  const trimmed = String(value ?? '').trim()
-  return trimmed || undefined
-}
-
-function readPackageMetadata() {
-  const packagePath = path.resolve(scriptDir, '..', 'package.json')
-  try {
-    return JSON.parse(readFileSync(packagePath, 'utf8'))
-  } catch {
-    return {}
-  }
-}
-
-function productName() {
-  const metadata = readPackageMetadata()
-  return compact(metadata.productName) || compact(metadata.name) || DEFAULT_PRODUCT_NAME
-}
-
-function resolveAppBundle(inputPath) {
-  const resolved = path.resolve(inputPath)
-  if (resolved.endsWith('.app')) return resolved
-  return path.join(resolved, `${productName()}.app`)
 }
 
 function isDebugCompanion(candidatePath) {
@@ -131,19 +88,11 @@ function sleepSync(milliseconds) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds)
 }
 
-function normalizeArch(value) {
-  const arch = compact(value)?.toLowerCase()
-  if (arch === 'arm64' || arch === 'arm64e' || arch === 'aarch64') return 'arm64'
-  if (arch === 'x64' || arch === 'x86_64' || arch === 'amd64') return 'x64'
-  throw new Error(`Unsupported native debug-file architecture: ${value ?? '(missing)'}.`)
-}
-
 function installedElectronVersion() {
   const override = compact(process.env.RADIUS_ELECTRON_VERSION)
   if (override) return override
   try {
-    const packagePath = require.resolve('@sandbox-technologies/electron/package.json')
-    return compact(JSON.parse(readFileSync(packagePath, 'utf8')).version)
+    return compact(readElectronPackageMetadata().version)
   } catch {
     return undefined
   }
@@ -182,7 +131,7 @@ function readDebugFileReceipt(debugFilesDir, arch) {
   if (expectedVersion && compact(receipt.version) !== expectedVersion) {
     throw new Error(`Electron debug-file receipt version ${receipt.version} does not match installed Electron ${expectedVersion}.`)
   }
-  const expectedArtifactName = `electron-v${receipt.version}-darwin-${arch}-dsym.tar.xz`
+  const expectedArtifactName = debugArchiveName(receipt.version, arch)
   if (compact(receipt.artifactName) !== expectedArtifactName) {
     throw new Error(`Electron debug-file receipt artifact ${receipt.artifactName} does not match ${expectedArtifactName}.`)
   }
@@ -266,13 +215,24 @@ function resolveSentryCli() {
 }
 
 function main() {
-  const argv = process.argv.slice(2)
-  const dryRun = readFlag(argv, '--dry-run')
-  const includeSources = readFlag(argv, '--include-sources')
-  const arch = readOption(argv, '--arch')
-  const debugFilesDirOption = readOption(argv, '--debug-files-dir')
-  const waitFor = String(parsePositiveInteger('--wait-for', readOption(argv, '--wait-for') || DEFAULT_WAIT_FOR_SECONDS))
-  const uploadAttempts = parsePositiveInteger('--upload-attempts', readOption(argv, '--upload-attempts') || DEFAULT_UPLOAD_ATTEMPTS)
+  const { values, positionals: argv } = parseArgs({
+    allowPositionals: true,
+    options: {
+      'arch': { type: 'string' },
+      'debug-files-dir': { type: 'string' },
+      'wait-for': { type: 'string' },
+      'upload-attempts': { type: 'string' },
+      'dry-run': { type: 'boolean' },
+      'include-sources': { type: 'boolean' },
+      'help': { type: 'boolean', short: 'h' },
+    },
+  })
+  const dryRun = values['dry-run']
+  const includeSources = values['include-sources']
+  const arch = values['arch']
+  const debugFilesDirOption = values['debug-files-dir']
+  const waitFor = String(parsePositiveInteger('--wait-for', values['wait-for'] || DEFAULT_WAIT_FOR_SECONDS))
+  const uploadAttempts = parsePositiveInteger('--upload-attempts', values['upload-attempts'] || DEFAULT_UPLOAD_ATTEMPTS)
   const uploadRetryDelayMs = Number(compact(process.env.RADIUS_SENTRY_UPLOAD_RETRY_DELAY_MS) ?? DEFAULT_UPLOAD_RETRY_DELAY_MS)
   if (!Number.isFinite(uploadRetryDelayMs) || uploadRetryDelayMs < 0) {
     throw new Error('RADIUS_SENTRY_UPLOAD_RETRY_DELAY_MS must be a non-negative number of milliseconds.')
@@ -280,7 +240,7 @@ function main() {
   const org = compact(process.env.SENTRY_ORG) || DEFAULT_ORG
   const project = compact(process.env.RADIUS_BROWSER_SENTRY_PROJECT) || compact(process.env.SENTRY_PROJECT) || DEFAULT_PROJECT
 
-  if (readFlag(argv, '--help') || readFlag(argv, '-h')) {
+  if (values.help) {
     console.log(usage())
     return
   }
@@ -288,11 +248,7 @@ function main() {
   const inputPath = argv[0]
   if (!inputPath) throw new Error(usage())
 
-  const appBundle = resolveAppBundle(inputPath)
-  if (!existsSync(appBundle)) {
-    throw new Error(`Packaged app bundle not found: ${appBundle}`)
-  }
-
+  const appBundle = resolveAppPath(path.resolve(inputPath))
   const debugFilesDir = debugFilesDirOption ? path.resolve(debugFilesDirOption) : undefined
   const includeOutputCompanions = !path.resolve(inputPath).endsWith('.app')
   const uploadPaths = collectUploadPaths(appBundle, { debugFilesDir, includeOutputCompanions })

@@ -5,7 +5,7 @@ import test from 'node:test'
 
 import { configureDevelopmentKeychain } from '../../src/main/lib/development-keychain.ts'
 
-const { resolveDevElectronCliArgs } = createRequire(import.meta.url)('../../scripts/resolve-dev-electron-cli-args.cjs')
+const { resolveDevElectronCliArgs } = createRequire(import.meta.url)('../../scripts/launch-electron.cjs')
 
 function runtime(isPackaged = false, existing = false) {
   const switches = new Set(existing ? ['use-mock-keychain'] : [])

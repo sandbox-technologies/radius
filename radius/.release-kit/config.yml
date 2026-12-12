@@ -118,14 +118,14 @@ jobs:
             fi
           }
           start_rampart_suite source pnpm test:rampart
-          . scripts/prepare-release-env.sh
+          . release/prepare-env.sh
           if [ -n "${SENTRY_AUTH_TOKEN:-}" ]; then
-            node scripts/download-electron-debug-files.mjs "$SENTRY_DEBUG_FILES_DIR" --arch "${RELEASE_KIT_MATRIX_ARCH}" &
+            node release/symbols/download-electron.mjs "$SENTRY_DEBUG_FILES_DIR" --arch "${RELEASE_KIT_MATRIX_ARCH}" &
             SENTRY_DEBUG_FILES_PID="$!"
           fi
-          node scripts/release-native-cache.mjs restore
+          node release/native-cache.mjs restore
           RADIUS_CLI_STAGE_SOURCE=workspace pnpm run build:app
-          node scripts/release-native-cache.mjs save
+          node release/native-cache.mjs save
           node --test test/packaging/sandboxed-preload-bundles.test.mjs
           retry_release_step() { attempts="$1"; shift; delay=20; count=1; until "$@"; do status="$?"; if [ "$count" -ge "$attempts" ]; then return "$status"; fi; echo "[release-kit] command failed with exit $status (attempt $count/$attempts); retrying in ${delay}s: $*" >&2; sleep "$delay"; count=$((count + 1)); delay=$((delay * 2)); done; }
           if [ "${RELEASE_KIT_LANE:-}" = "preview" ]; then
@@ -143,8 +143,8 @@ jobs:
             wait "$SENTRY_DEBUG_FILES_PID"
             SENTRY_DEBUG_FILES_PID=""
           fi
-          node scripts/upload-sentry-debug-files.mjs "$APP_OUT_DIR" --arch "${RELEASE_KIT_MATRIX_ARCH}" --debug-files-dir "$SENTRY_DEBUG_FILES_DIR"
-          node scripts/verify-packaged-icons.mjs "$APP_OUT_DIR"
+          node release/symbols/upload-sentry.mjs "$APP_OUT_DIR" --arch "${RELEASE_KIT_MATRIX_ARCH}" --debug-files-dir "$SENTRY_DEBUG_FILES_DIR"
+          node release/verify/icons.mjs "$APP_OUT_DIR"
     artifacts:
       - dist/*.dmg
       - dist/*.zip

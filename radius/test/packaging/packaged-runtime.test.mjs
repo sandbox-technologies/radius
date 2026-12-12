@@ -1,18 +1,15 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
-import { fileURLToPath } from 'node:url'
+import { createFixture } from './fixtures/runtime.mjs'
 
-const testDir = path.dirname(fileURLToPath(import.meta.url))
-const radiusRoot = path.resolve(testDir, '../..')
-const scriptPath = path.join(radiusRoot, 'scripts', 'verify-packaged-runtime.mjs')
+const radiusRoot = path.resolve(import.meta.dirname, '../..')
+const scriptPath = path.join(radiusRoot, 'release', 'verify', 'runtime.mjs')
 
-test('packaged runtime verifier accepts an app with native dependencies and an on-demand agent manifest', () => {
-  const fixtureRoot = mkdtempSync(path.join(tmpdir(), 'radius-packaged-runtime-'))
-  const appPath = createFixture(fixtureRoot, 'arm64')
+test('packaged runtime verifier accepts an app with native dependencies and an on-demand agent manifest', async (context) => {
+  const appPath = await createFixture(context, 'arm64')
 
   const output = execFileSync(process.execPath, [
     scriptPath,
@@ -33,10 +30,8 @@ for (const arch of ['arm64', 'x64']) {
     { sizeMiB: 129.9, accepted: true },
     { sizeMiB: 131, accepted: false },
   ]) {
-    test(`packaged runtime verifier ${accepted ? 'accepts' : 'rejects'} ${sizeMiB} MiB unpacked payload (${arch})`, (context) => {
-      const fixtureRoot = mkdtempSync(path.join(tmpdir(), 'radius-packaged-runtime-'))
-      context.after(() => rmSync(fixtureRoot, { recursive: true, force: true }))
-      const appPath = createFixture(fixtureRoot, arch)
+    test(`packaged runtime verifier ${accepted ? 'accepts' : 'rejects'} ${sizeMiB} MiB unpacked payload (${arch})`, async (context) => {
+      const appPath = await createFixture(context, arch)
       const payloadPath = path.join(appPath, 'Contents', 'Resources', 'app.asar.unpacked', 'payload.bin')
       writeFileSync(payloadPath, '')
       truncateSync(payloadPath, Math.ceil(sizeMiB * 1024 * 1024))
@@ -71,10 +66,8 @@ for (const { label, arch, sharedMiB, nativeMiB, duplicateMiB = 0, error } of [
   { label: 'rejects the duplicate versioned native library', arch: 'arm64', sharedMiB: 100, nativeMiB: 42.8, duplicateMiB: 42.5, error: /native ONNX runtime exceeds package budget: 85\.3 MiB > 45\.0 MiB/ },
   { label: 'rejects native binaries in the x64 WASM package', arch: 'x64', sharedMiB: 100, nativeMiB: 42.8, error: /native ONNX runtime exceeds package budget: 42\.8 MiB > 0\.0 MiB/ },
 ]) {
-  test(`packaged runtime verifier ${label}`, (context) => {
-    const fixtureRoot = mkdtempSync(path.join(tmpdir(), 'radius-packaged-onnx-'))
-    context.after(() => rmSync(fixtureRoot, { recursive: true, force: true }))
-    const appPath = createFixture(fixtureRoot, arch)
+  test(`packaged runtime verifier ${label}`, async (context) => {
+    const appPath = await createFixture(context, arch)
     const unpacked = path.join(appPath, 'Contents', 'Resources', 'app.asar.unpacked')
     const nativeDirectory = path.join(unpacked, 'node_modules', 'onnxruntime-node', 'bin', 'napi-v6', 'darwin', 'arm64')
     mkdirSync(nativeDirectory, { recursive: true })
@@ -103,22 +96,16 @@ for (const { label, arch, sharedMiB, nativeMiB, duplicateMiB = 0, error } of [
   })
 }
 
-test('packaged runtime verifier rejects an app missing the Dock repair binding', () => {
-  const fixtureRoot = mkdtempSync(path.join(tmpdir(), 'radius-packaged-runtime-'))
-  try {
-    const appPath = createFixture(fixtureRoot, 'arm64')
-    rmSync(path.join(appPath, 'Contents', 'Resources', 'native', 'macos-dock', 'build', 'Release', 'dock_bridge.node'))
-    const result = spawnSync(process.execPath, [scriptPath, appPath, '--arch', 'arm64', '--skip-execute'], { encoding: 'utf8' })
-    assert.notEqual(result.status, 0)
-    assert.match(result.stderr, /macOS Dock repair native binding.*missing/)
-  } finally {
-    rmSync(fixtureRoot, { recursive: true, force: true })
-  }
+test('packaged runtime verifier rejects an app missing the Dock repair binding', async (context) => {
+  const appPath = await createFixture(context, 'arm64')
+  rmSync(path.join(appPath, 'Contents', 'Resources', 'native', 'macos-dock', 'build', 'Release', 'dock_bridge.node'))
+  const result = spawnSync(process.execPath, [scriptPath, appPath, '--arch', 'arm64', '--skip-execute'], { encoding: 'utf8' })
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /macOS Dock repair native binding.*missing/)
 })
 
-test('packaged runtime verifier rejects an app missing the target sharp binding', () => {
-  const fixtureRoot = mkdtempSync(path.join(tmpdir(), 'radius-packaged-runtime-'))
-  const appPath = createFixture(fixtureRoot, 'x64')
+test('packaged runtime verifier rejects an app missing the target sharp binding', async (context) => {
+  const appPath = await createFixture(context, 'x64')
   rmSync(
     path.join(
       appPath,
@@ -148,32 +135,27 @@ test('packaged runtime verifier rejects an app missing the target sharp binding'
 })
 
 for (const { arch, accepted } of [{ arch: 'arm64', accepted: false }, { arch: 'x64', accepted: true }]) {
-  test(`packaged runtime verifier ${accepted ? 'accepts' : 'rejects'} the WASM ONNX runtime (${arch})`, () => {
-    const fixtureRoot = mkdtempSync(path.join(tmpdir(), 'radius-packaged-runtime-'))
-    try {
-      const appPath = createFixture(fixtureRoot, arch)
-      const wasmPath = path.join(
-        appPath,
-        'Contents',
-        'Resources',
-        'app.asar.unpacked',
-        'node_modules',
-        'onnxruntime-web',
-        'dist',
-        'ort-wasm-simd-threaded.wasm',
-      )
-      mkdirSync(path.dirname(wasmPath), { recursive: true })
-      writeFileSync(wasmPath, 'fake wasm runtime')
+  test(`packaged runtime verifier ${accepted ? 'accepts' : 'rejects'} the WASM ONNX runtime (${arch})`, async (context) => {
+    const appPath = await createFixture(context, arch)
+    const wasmPath = path.join(
+      appPath,
+      'Contents',
+      'Resources',
+      'app.asar.unpacked',
+      'node_modules',
+      'onnxruntime-web',
+      'dist',
+      'ort-wasm-simd-threaded.wasm',
+    )
+    mkdirSync(path.dirname(wasmPath), { recursive: true })
+    writeFileSync(wasmPath, 'fake wasm runtime')
 
-      const result = spawnSync(process.execPath, [scriptPath, appPath, '--arch', arch, '--skip-execute'], { encoding: 'utf8' })
-      if (accepted) {
-        assert.equal(result.status, 0, result.stderr)
-      } else {
-        assert.notEqual(result.status, 0)
-        assert.match(result.stderr, /WASM ONNX runtime \(Intel-only fallback\) must not be packaged/)
-      }
-    } finally {
-      rmSync(fixtureRoot, { recursive: true, force: true })
+    const result = spawnSync(process.execPath, [scriptPath, appPath, '--arch', arch, '--skip-execute'], { encoding: 'utf8' })
+    if (accepted) {
+      assert.equal(result.status, 0, result.stderr)
+    } else {
+      assert.notEqual(result.status, 0)
+      assert.match(result.stderr, /WASM ONNX runtime \(Intel-only fallback\) must not be packaged/)
     }
   })
 }
@@ -189,26 +171,20 @@ for (const { label, files, error } of [
     files: ['node_modules/tesseract.js-core/tesseract-core.js', 'node_modules/tesseract.js-core/tesseract-core.wasm'],
   },
 ]) {
-  test(`packaged runtime verifier ${label}`, () => {
-    const fixtureRoot = mkdtempSync(path.join(tmpdir(), 'radius-packaged-runtime-'))
-    try {
-      const appPath = createFixture(fixtureRoot, 'arm64', files)
-      const result = spawnSync(process.execPath, [scriptPath, appPath, '--arch', 'arm64', '--skip-execute'], { encoding: 'utf8' })
-      if (error) {
-        assert.notEqual(result.status, 0)
-        assert.match(result.stderr, error)
-      } else {
-        assert.equal(result.status, 0, result.stderr)
-      }
-    } finally {
-      rmSync(fixtureRoot, { recursive: true, force: true })
+  test(`packaged runtime verifier ${label}`, async (context) => {
+    const appPath = await createFixture(context, 'arm64', files)
+    const result = spawnSync(process.execPath, [scriptPath, appPath, '--arch', 'arm64', '--skip-execute'], { encoding: 'utf8' })
+    if (error) {
+      assert.notEqual(result.status, 0)
+      assert.match(result.stderr, error)
+    } else {
+      assert.equal(result.status, 0, result.stderr)
     }
   })
 }
 
-test('packaged runtime verifier rejects an app missing the Radius Core extension', () => {
-  const fixtureRoot = mkdtempSync(path.join(tmpdir(), 'radius-packaged-runtime-'))
-  const appPath = createFixture(fixtureRoot, 'arm64')
+test('packaged runtime verifier rejects an app missing the Radius Core extension', async (context) => {
+  const appPath = await createFixture(context, 'arm64')
   rmSync(
     path.join(
       appPath,
@@ -235,9 +211,8 @@ test('packaged runtime verifier rejects an app missing the Radius Core extension
   assert.match(result.stderr, /Radius Core extension.*missing/)
 })
 
-test('packaged runtime verifier rejects a Radius WebUI page with a missing referenced script', () => {
-  const fixtureRoot = mkdtempSync(path.join(tmpdir(), 'radius-packaged-runtime-'))
-  const appPath = createFixture(fixtureRoot, 'arm64')
+test('packaged runtime verifier rejects a Radius WebUI page with a missing referenced script', async (context) => {
+  const appPath = await createFixture(context, 'arm64')
   rmSync(
     path.join(
       appPath,
@@ -267,9 +242,8 @@ test('packaged runtime verifier rejects a Radius WebUI page with a missing refer
   assert.match(result.stderr, /Radius WebUI chat page referenced asset.*index\.js.*missing/)
 })
 
-test('packaged runtime verifier rejects an app missing the on-demand agent manifest', () => {
-  const fixtureRoot = mkdtempSync(path.join(tmpdir(), 'radius-packaged-runtime-'))
-  const appPath = createFixture(fixtureRoot, 'arm64')
+test('packaged runtime verifier rejects an app missing the on-demand agent manifest', async (context) => {
+  const appPath = await createFixture(context, 'arm64')
   rmSync(
     path.join(
       appPath,
@@ -294,9 +268,8 @@ test('packaged runtime verifier rejects an app missing the on-demand agent manif
   assert.match(result.stderr, /agent runtime manifest.*missing/)
 })
 
-test('packaged runtime verifier rejects an agent manifest without executable file integrities', () => {
-  const fixtureRoot = mkdtempSync(path.join(tmpdir(), 'radius-packaged-runtime-'))
-  const appPath = createFixture(fixtureRoot, 'arm64')
+test('packaged runtime verifier rejects an agent manifest without executable file integrities', async (context) => {
+  const appPath = await createFixture(context, 'arm64')
   const manifestPath = path.join(
     appPath,
     'Contents',
@@ -324,9 +297,8 @@ test('packaged runtime verifier rejects an agent manifest without executable fil
   assert.match(result.stderr, /missing pinned codex executable file integrities/)
 })
 
-test('packaged runtime verifier rejects an app missing bundled Radius CLI', () => {
-  const fixtureRoot = mkdtempSync(path.join(tmpdir(), 'radius-packaged-runtime-'))
-  const appPath = createFixture(fixtureRoot, 'arm64')
+test('packaged runtime verifier rejects an app missing bundled Radius CLI', async (context) => {
+  const appPath = await createFixture(context, 'arm64')
   rmSync(path.join(appPath, 'Contents', 'Resources', 'cli'), { recursive: true, force: true })
 
   const result = spawnSync(process.execPath, [
@@ -341,9 +313,8 @@ test('packaged runtime verifier rejects an app missing bundled Radius CLI', () =
   assert.match(result.stderr, /bundled Radius CLI launcher.*missing/)
 })
 
-test('packaged runtime verifier rejects a legacy Sol backend URL', () => {
-  const fixtureRoot = mkdtempSync(path.join(tmpdir(), 'radius-packaged-runtime-'))
-  const appPath = createFixture(fixtureRoot, 'arm64')
+test('packaged runtime verifier rejects a legacy Sol backend URL', async (context) => {
+  const appPath = await createFixture(context, 'arm64')
   const asarPath = path.join(appPath, 'Contents', 'Resources', 'app.asar')
   const asar = readFileSync(asarPath)
   writeFileSync(asarPath, Buffer.from(
@@ -364,9 +335,8 @@ test('packaged runtime verifier rejects a legacy Sol backend URL', () => {
   assert.match(result.stderr, /must be baked as https:\/\/radius\.computer/)
 })
 
-test('packaged runtime verifier rejects the legacy Sol auth callback protocol', () => {
-  const fixtureRoot = mkdtempSync(path.join(tmpdir(), 'radius-packaged-runtime-'))
-  const appPath = createFixture(fixtureRoot, 'arm64')
+test('packaged runtime verifier rejects the legacy Sol auth callback protocol', async (context) => {
+  const appPath = await createFixture(context, 'arm64')
   const asarPath = path.join(appPath, 'Contents', 'Resources', 'app.asar')
   const asar = readFileSync(asarPath)
   writeFileSync(asarPath, Buffer.from(
@@ -387,13 +357,9 @@ test('packaged runtime verifier rejects the legacy Sol auth callback protocol', 
   assert.match(result.stderr, /radius-workos-auth callback protocol is not baked/)
 })
 
-test('packaged runtime verifier rejects a wrong-architecture Swift dylib in an x64 app', (context) => {
-  const fixtureRoot = mkdtempSync(path.join(tmpdir(), 'radius-packaged-arch-'))
-  context.after(() => rmSync(fixtureRoot, { recursive: true, force: true }))
-  const appPath = createFixture(fixtureRoot, 'x64')
-  const arm64FixtureRoot = mkdtempSync(path.join(tmpdir(), 'radius-packaged-arm64-'))
-  context.after(() => rmSync(arm64FixtureRoot, { recursive: true, force: true }))
-  const arm64AppPath = createFixture(arm64FixtureRoot, 'arm64')
+test('packaged runtime verifier rejects a wrong-architecture Swift dylib in an x64 app', async (context) => {
+  const appPath = await createFixture(context, 'x64')
+  const arm64AppPath = await createFixture(context, 'arm64')
 
   const rel = path.join('Contents', 'Resources', 'native', 'macos-native-browser-shell', 'build', 'Release', 'libRadiusNativeTabs.dylib')
   writeFileSync(path.join(appPath, rel), readFileSync(path.join(arm64AppPath, rel)))
@@ -406,10 +372,8 @@ test('packaged runtime verifier rejects a wrong-architecture Swift dylib in an x
   assert.match(result.stderr, /native\/macos-native-browser-shell\/build\/Release\/libRadiusNativeTabs\.dylib.*\[arm64\].*expected x64/)
 })
 
-test('packaged runtime verifier rejects native_browser_shell_bridge.node that dropped libRadiusNativeTabs.dylib', (context) => {
-  const fixtureRoot = mkdtempSync(path.join(tmpdir(), 'radius-packaged-dylib-'))
-  context.after(() => rmSync(fixtureRoot, { recursive: true, force: true }))
-  const appPath = createFixture(fixtureRoot, 'x64')
+test('packaged runtime verifier rejects native_browser_shell_bridge.node that dropped libRadiusNativeTabs.dylib', async (context) => {
+  const appPath = await createFixture(context, 'x64')
 
   const relAddon = path.join('Contents', 'Resources', 'native', 'macos-native-browser-shell', 'build', 'Release', 'native_browser_shell_bridge.node')
   const relPlain = path.join('Contents', 'Resources', 'native', 'macos-dock', 'build', 'Release', 'dock_bridge.node')
@@ -424,7 +388,7 @@ test('packaged runtime verifier rejects native_browser_shell_bridge.node that dr
   assert.match(result.stderr, /native_browser_shell_bridge\.node.*does not link @rpath\/libRadiusNativeTabs\.dylib/)
 })
 
-test('macos-native-browser-shell forwards target_arch and cross-compiles SwiftPM with --triple', () => {
+test('macos-native-browser-shell forwards target_arch and cross-compiles SwiftPM with --triple', async () => {
   const bindingGyp = readFileSync(
     path.join(radiusRoot, 'native', 'macos-native-browser-shell', 'binding.gyp'),
     'utf8',
@@ -438,16 +402,3 @@ test('macos-native-browser-shell forwards target_arch and cross-compiles SwiftPM
   assert.match(buildScript, /--triple "\$target_triple"/)
   assert.match(buildScript, /lipo -archs/)
 })
-
-function createFixture(root, arch, asarFiles = []) {
-  return execFileSync(process.execPath, [
-    scriptPath,
-    '--make-fixture',
-    root,
-    '--arch',
-    arch,
-    ...asarFiles.flatMap((relativePath) => ['--fixture-asar-file', relativePath]),
-  ], {
-    encoding: 'utf8',
-  }).trim()
-}

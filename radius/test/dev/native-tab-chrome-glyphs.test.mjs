@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
 
-const generator=fileURLToPath(new URL('./generate-native-tab-chrome-glyphs.mjs',import.meta.url))
+const generator=fileURLToPath(new URL('../../scripts/generate-native-tab-chrome-glyphs.mjs',import.meta.url))
 function run(source){return spawnSync(process.execPath,[generator,'--path',source],{encoding:'utf8'})}
 function translate(source){const r=run(source);assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout)}
 function arc(source){

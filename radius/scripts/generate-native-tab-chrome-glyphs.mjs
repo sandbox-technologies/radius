@@ -2,13 +2,13 @@
 // Build-time translation only: no SVG parsing, filesystem IO or web rendering
 // is needed by native controls. Unknown path commands fail explicitly.
 import assert from 'node:assert/strict'
-import {execFileSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {readFileSync,realpathSync} from 'node:fs'
 import {dirname,resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'../..')
+// Original artwork attribution in the generated Swift header.
 const reference='2477b908b6853f69c6da48933c7bfebe8d555216'
 const hash=s=>createHash('sha256').update(s).digest('hex')
 const number=x=>{assert(Number.isFinite(x));return String(Object.is(x,-0)?0:x)}
@@ -30,10 +30,10 @@ assert.equal(JSON.parse(readFileSync(resolve(lucide,'package.json'))).version,'0
 const provenance=[]
 const glyphs=[]
 const sourcePath='radius/src/renderer/features/tabs/components/tabs-sidebar-primitives.tsx'
-const source=execFileSync('git',['show',reference+':'+sourcePath],{cwd:root,encoding:'utf8'})
+const source=readFileSync(resolve(root,sourcePath),'utf8')
 const close=source.match(/const CLOSE_ICON_PATH =\s*'([^']+)'/)?.[1]
 assert(close)
-provenance.push({path:sourcePath,commit:reference,sha256:hash(source)})
+provenance.push({path:sourcePath,sha256:hash(source)})
 glyphs.push({name:'sidebarClose',viewBox:8,filled:true,paths:[close]})
 for(const [name,file]of [['chevronDown','chevron-down'],['folderOpen','folder-open'],['folderClosed','folder-closed'],['squarePen','square-pen'],['groupClose','x'],['worktreeSplit','split'],['addressSplit','columns-2'],['addressBookmark','bookmark'],['addressDownload','download'],['addressSearch','search'],['profileUserRound','user-round'],
   ['gitPullRequest','git-pull-request'],['gitPullRequestDraft','git-pull-request-draft'],
@@ -46,15 +46,15 @@ for(const [name,file]of [['chevronDown','chevron-down'],['folderOpen','folder-op
   glyphs.push({name,viewBox:24,filled:false,paths,nodes})
 }
 const addressSourcePath='radius/src/renderer/features/navigation/components/address-bar.tsx'
-const addressSource=execFileSync('git',['show',reference+':'+addressSourcePath],{cwd:root,encoding:'utf8'})
+const addressSource=readFileSync(resolve(root,addressSourcePath),'utf8')
 const siteSettings=addressSource.match(/function SiteSettingsIcon[\s\S]*?<path d="([^"]+)"/)?.[1]
 assert(siteSettings)
-provenance.push({path:addressSourcePath,commit:reference,sha256:hash(addressSource)})
+provenance.push({path:addressSourcePath,sha256:hash(addressSource)})
 glyphs.push({name:'addressSettings',viewBox:256,filled:true,paths:[siteSettings]})
 const hatPath='radius/src/renderer/shared/icons/hat-glasses.ts'
-const hatSource=execFileSync('git',['show',reference+':'+hatPath],{cwd:root,encoding:'utf8'})
+const hatSource=readFileSync(resolve(root,hatPath),'utf8')
 const hatNodes=parseNodes(hatSource.match(/createLucideIcon\('hat-glasses', ([\s\S]+)\)/)?.[1])
-provenance.push({path:hatPath,commit:reference,sha256:hash(hatSource)})
+provenance.push({path:hatPath,sha256:hash(hatSource)})
 glyphs.push({name:'privateHatGlasses',viewBox:24,filled:false,paths:hatNodes.flatMap(shapePaths),nodes:hatNodes})
 
 function parseNodes(array){

@@ -96,7 +96,7 @@ Use the Codex pattern for bundled Radius-hosted app-server harnesses:
 4. Declare capabilities in the manifest and enforce them during activation/start.
 5. Add the harness and settings config source to `radius/src/main/extensions/agent-harnesses/bundled.ts`.
 6. Run `corepack pnpm -C radius generate:agent-harness-manifests` to update generated manifest/config files.
-7. If the harness ships a binary, pin it in `radius/resources/agent-binaries.yaml`, add the npm package to `radius/package.json`, stage it through `radius/scripts/stage-codex-runtime.mjs` or a generalized staging script, copy it with `electron-builder.yml` `extraResources`, and verify it in packaged-runtime tests.
+7. If the harness ships a binary, pin it in `radius/resources/agent-binaries.yaml`, add the npm package to `radius/package.json`, stage it through `radius/scripts/stage-agent-runtime.mjs` or a generalized staging script, copy it with `electron-builder.yml` `extraResources`, and verify it in packaged-runtime tests.
 8. Ensure dev uses the same staged resources tree as packaged Radius. For Codex this is `radius/resources/codex`, refreshed by `pnpm stage:codex-runtime` during `predev`.
 
 In this repo's current naming, prefer "Radius-hosted" or "runtime-managed" for app-server harnesses because Codex owns its native auth and app-server loop.

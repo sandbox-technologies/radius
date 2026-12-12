@@ -1,12 +1,10 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
-import { verifyPackagedIconAssets } from './verify-packaged-icon-assets.mjs'
+import { projectRoot, assertFile, resolveAppPath } from '../app-bundle.mjs'
 
-const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const workspaceRoot = path.resolve(projectRoot, '..')
 const prodIconPath = path.join(projectRoot, 'resources', 'build', 'icons', 'radius-prod.icns')
 const prodIconPngPath = path.join(projectRoot, 'resources', 'build', 'icons', 'radius-prod.png')
@@ -21,65 +19,20 @@ function fail(message) {
   process.exit(1)
 }
 
-function assertFile(filePath, label, minBytes = 1) {
-  if (!existsSync(filePath)) {
-    fail(`${label} is missing at ${filePath}`)
-  }
-
-  const stat = statSync(filePath)
-  if (!stat.isFile()) {
-    fail(`${label} is not a file at ${filePath}`)
-  }
-
-  if (stat.size < minBytes) {
-    fail(`${label} is unexpectedly small (${stat.size} bytes) at ${filePath}`)
-  }
-
-  return stat
-}
-
-function findAppBundles(root, depth = 2) {
-  if (depth < 0 || !existsSync(root)) return []
-
-  const stat = statSync(root)
-  if (stat.isDirectory() && root.endsWith('.app')) {
-    return [root]
-  }
-
-  if (!stat.isDirectory()) return []
-
-  const bundles = []
-  for (const entry of readdirSync(root)) {
-    const child = path.join(root, entry)
-    if (entry.endsWith('.app') && statSync(child).isDirectory()) {
-      bundles.push(child)
-      continue
-    }
-    if (depth > 0) {
-      bundles.push(...findAppBundles(child, depth - 1))
+// The bundle ICNS is checked separately against the source production icon.
+// Check the *packaged* runtime PNGs too: source files can agree even when a
+// prepackaged app contains an older Dock icon or updater image.
+function verifyPackagedIconAssets(resourcesPath, expectedPng) {
+  for (const relativePath of [
+    'icons/radius-prod.png',
+    'assets/app-icons/cobalt.png',
+    'assets/app-icons/default.png',
+  ]) {
+    const filePath = path.join(resourcesPath, relativePath)
+    if (!readFileSync(filePath).equals(expectedPng)) {
+      throw new Error(`Packaged icon ${relativePath} does not match the production app icon`)
     }
   }
-  return bundles
-}
-
-function resolveAppPath(inputPath) {
-  const resolved = path.resolve(projectRoot, inputPath)
-  if (!existsSync(resolved)) {
-    fail(`app path does not exist: ${resolved}`)
-  }
-
-  if (resolved.endsWith('.app') && statSync(resolved).isDirectory()) {
-    return resolved
-  }
-
-  const bundles = findAppBundles(resolved)
-  if (bundles.length === 0) {
-    fail(`no .app bundle found under ${resolved}`)
-  }
-  if (bundles.length > 1) {
-    fail(`multiple .app bundles found under ${resolved}: ${bundles.join(', ')}`)
-  }
-  return bundles[0]
 }
 
 function readBundleIconName(infoPlistPath) {
@@ -204,7 +157,7 @@ if (args.includes('--resources-only')) {
 
 const appPathOrDirectory = args[0]
 if (!appPathOrDirectory) {
-  fail('usage: node scripts/verify-packaged-icons.mjs <path-to-Radius.app-or-output-dir> or --resources-only')
+  fail('usage: node release/verify/icons.mjs <path-to-Radius.app-or-output-dir> or --resources-only')
 }
 
 await verifyMacAppIcon(resolveAppPath(appPathOrDirectory))

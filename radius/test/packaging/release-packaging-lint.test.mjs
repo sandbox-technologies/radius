@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import test from 'node:test'
+import test, { after } from 'node:test'
 
-import { validateReleasePackaging } from '../../scripts/lint-release-packaging.mjs'
+import { validateReleasePackaging } from '../../release/lint-packaging.mjs'
 
 test('release packaging lint accepts production icons and packaged runtime dependencies', () => {
   const fixture = createFixture({
@@ -44,9 +44,11 @@ test('release packaging lint accepts production icons and packaged runtime depen
     ].join('\n'),
     mainSource: [
       "import '@earendil-works/pi-coding-agent'",
-      "import 'node-pty'",
-      "import 'sharp'",
-      "import { app } from 'electron'",
+      "require('node-pty')",
+      "import('sharp')",
+      "export { app } from 'electron'",
+      "// require('retired-package')",
+      "const example = \"import 'not-a-dependency'\"",
       "import { readFile } from 'node:fs/promises'",
       '',
     ].join('\n'),
@@ -57,6 +59,7 @@ test('release packaging lint accepts production icons and packaged runtime depen
 
   assert.deepEqual(result.errors, [])
   assert.equal(result.usedBuildOutput, true)
+  assert.deepEqual(result.runtimePackages, ['@earendil-works/pi-coding-agent', 'electron', 'node-pty', 'sharp'])
 })
 
 test('release packaging lint rejects dev icons, unpacked SDKs, excluded runtime deps, and devDependency-only runtime deps', () => {
@@ -302,7 +305,7 @@ test('release packaging lint rejects Retina DMG backgrounds that open at double 
   assert.match(message, /tagged at 144x144 DPI/)
 })
 
-test('release packaging lint accepts a 1x DMG background matching its window', () => {
+test('release packaging lint reads inline YAML and accepts a 1x background matching its window', () => {
   const fixture = createFixture({
     packageJson: {
       name: 'fixture-app',
@@ -320,9 +323,7 @@ test('release packaging lint accepts a 1x DMG background matching its window', (
       'dmg:',
       '  icon: resources/build/icons/radius-prod.icns',
       '  background: resources/build/dmg-background.png',
-      '  window:',
-      '    width: 640',
-      '    height: 420',
+      '  window: { width: 640, height: 420 } # Logical points',
       '',
     ].join('\n'),
     mainSource: '',
@@ -336,6 +337,7 @@ test('release packaging lint accepts a 1x DMG background matching its window', (
 function createFixture({ packageJson, builderConfig, mainSource, iconName, packages = {}, dmgBackground = null }) {
   const root = mkdtempSync(path.join(tmpdir(), 'radius-release-packaging-lint-'))
 
+  after(() => rmSync(root, { recursive: true, force: true }))
   mkdirSync(path.join(root, 'out/main'), { recursive: true })
   mkdirSync(path.join(root, 'resources/build/icons'), { recursive: true })
 

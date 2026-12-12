@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const destination = resolve(dirname(fileURLToPath(import.meta.url)), '../test/profiles/fixtures/upstream-import')
+const destination = resolve(dirname(fileURLToPath(import.meta.url)), 'upstream-import')
 const sources = {
   ardia: {
     repository: 'https://github.com/ardia-browser/ardia',
@@ -21,7 +21,7 @@ const sources = {
   },
 }
 const args = process.argv.slice(2)
-if (args.length !== 2) throw new Error('Usage: node scripts/vendor-browser-import-fixtures.mjs <Ardia git checkout> <Yab git checkout>. Reads pinned Git blobs, not working-tree files; no network or personal data access.')
+if (args.length !== 2) throw new Error('Usage: node test/profiles/fixtures/vendor-browser-import-fixtures.mjs <Ardia git checkout> <Yab git checkout>. Reads pinned Git blobs, not working-tree files; no network or personal data access.')
 const files = {}
 function emit(relative, bytes) {
   const path = resolve(destination, relative)

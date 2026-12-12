@@ -9,16 +9,11 @@ import YAML from 'yaml'
 
 const testDir = path.dirname(fileURLToPath(import.meta.url))
 const radiusRoot = path.resolve(testDir, '../..')
-const scriptPath = path.join(radiusRoot, 'scripts', 'stage-claude-code-runtime.mjs')
+const scriptPath = path.join(radiusRoot, 'scripts', 'stage-agent-runtime.mjs')
 const manifestPath = path.join(radiusRoot, 'resources', 'agent-binaries.yaml')
 const claudeCodeVersion = '0.3.330'
 
-/**
- * The staging script resolves the SDK from radius's node_modules (unlike the
- * codex script, which downloads from the registry), so the end-to-end staging
- * test only runs where the workspace is installed. The zero-install
- * "Source contracts" CI job still runs the manifest/builder contract tests.
- */
+// Source-only CI can check the manifest without the native SDK installed.
 function claudeAgentSdkInstalled() {
   try {
     // Bare specifier, matching the staging script: the SDK restricts
@@ -43,10 +38,7 @@ test('agent binary manifest pins Claude Code consistently with package.json', ()
     claudeCodeVersion,
   )
   assert.match(packageJson.scripts.predev, /prepare-dev-runtime\.mjs/)
-  assert.match(
-    readFileSync(path.join(radiusRoot, 'scripts', 'prepare-dev-runtime.mjs'), 'utf8'),
-    /stage-claude-code-runtime\.mjs/,
-  )
+  assert.ok(packageJson.scripts['stage:claude-code-runtime'].endsWith('stage-agent-runtime.mjs --agent claude-code'))
   assert.doesNotMatch(packageJson.scripts.build, /pnpm stage:claude-code-runtime/)
 
   for (const [target, platform] of Object.entries(claudeCode.platforms)) {
@@ -66,7 +58,7 @@ test('electron-builder ships the signed on-demand runtime manifest instead of Cl
 test('stages the pinned native Claude Code binary for the host architecture', {
   skip: claudeAgentSdkInstalled() ? false : 'requires an installed radius workspace (zero-install CI runs source contracts only)',
 }, () => {
-  const output = execFileSync(process.execPath, [scriptPath], { encoding: 'utf8' })
+  const output = execFileSync(process.execPath, [scriptPath, '--agent', 'claude-code'], { encoding: 'utf8' })
   assert.ok(output.includes(`Staged @anthropic-ai/claude-agent-sdk ${claudeCodeVersion} for`))
 
   const target = `${process.platform}-${process.arch}`

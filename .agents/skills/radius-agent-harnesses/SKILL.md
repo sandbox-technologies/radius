@@ -25,7 +25,7 @@ When changing this area, read `references/radius-codex-app-server-pattern.md` be
 - `radius/src/main/lib/codex/app-server-client.ts`: JSON-RPC stdio client for app-server.
 - `radius/src/main/lib/codex/binary.ts`: staged-development and verified installed app-server binary resolution.
 - `radius/src/main/lib/agent-runtime/binary-installer.ts`: pinned first-use download, SHA-512 verification, safe extraction, architecture validation, vendor Team ID validation, and atomic runtime caching.
-- `radius/resources/agent-binaries.yaml`, `radius/scripts/stage-codex-runtime.mjs`, and `radius/scripts/verify-agent-runtime-downloads.ts`: pinned runtime distribution metadata, development staging, and real download smoke.
+- `radius/resources/agent-binaries.yaml`, `radius/scripts/stage-agent-runtime.mjs`, and `radius/test/e2e/verify-agent-runtime-downloads.ts`: pinned runtime distribution metadata, development staging, and real download smoke.
 
 ## Guardrails
 

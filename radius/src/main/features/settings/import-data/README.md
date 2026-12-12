@@ -113,8 +113,7 @@ From `radius/`:
 ```sh
 pnpm exec tsx --tsconfig tsconfig.test.json --test test/settings/import-data.test.ts test/settings/import-progress.test.ts test/settings/import-readers.test.ts test/settings/import-plan-history.test.ts test/settings/import-extension-package.test.ts
 node scripts/test-import-destination.mjs
-bash scripts/test-native-settings-imports.sh
-bash scripts/test-native-settings-design.sh
+pnpm test:settings:native
 pnpm build:native:addons
 ```
 

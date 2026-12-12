@@ -2,8 +2,8 @@
 import { cpSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { corpusRoot, manifest, verifyCorpus } from '../test/profiles/fixtures/import-corpus'
-import { makeYabArc, makeYabChromium, makeYabDia, makeYabFirefox, makeYabSafari } from '../test/profiles/fixtures/yab-import-generator'
+import { corpusRoot, manifest, verifyCorpus } from './import-corpus'
+import { makeYabArc, makeYabChromium, makeYabDia, makeYabFirefox, makeYabSafari } from './yab-import-generator'
 
 const args = process.argv.slice(2)
 if (args.length && (args.length !== 2 || args[0] !== '--out')) {
