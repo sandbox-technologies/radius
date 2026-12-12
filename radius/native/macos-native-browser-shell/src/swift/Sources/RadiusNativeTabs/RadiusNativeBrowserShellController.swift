@@ -8502,6 +8502,7 @@ final class RadiusNativeBrowserShellController: NSObject {
   func acknowledgeBrowserCardGeometry(_ geometry: RadiusNativeBrowserGeometry, succeeded: Bool) {
     guard case .native = intentDelivery,
       browserCardPresentationGate.acknowledge(.init(geometry), succeeded: succeeded) else { return }
+    updateChromePresentationDeferral()
     presentBrowserCardChrome()
   }
 
@@ -8595,20 +8596,21 @@ final class RadiusNativeBrowserShellController: NSObject {
   }
 
   private func updateChromePresentationDeferral() {
-    // Adding/rearranging split panes retains chrome until their frames arrive.
-    // A newly selected singleton is different: its accepted native geometry
-    // already has compositor-owned loading coverage. Keeping the old split's
-    // headers/dividers here makes search look like it never left that split
-    // for the entire network wait. Paint the single loading layout immediately
-    // after geometry acceptance, without claiming the page itself is ready.
-    let singlePageLoading = state.singlePaneLayout.enabled
-      && viewportPresentation.panes.count == 1
-      && !viewportPresentation.pending.isEmpty
-    chromeDeferredForPresentation = viewportPresentationEnabled
-      && browserCardChromePlan != nil && hasPresentedBrowserCardChrome
-      && !spaceCreationActive && !state.browserContentHidden
-      && !singlePageLoading
-      && !viewportPresentation.pending.isEmpty
+    // Geometry acceptance already resized the live guests and installed native
+    // loading coverage. Waiting for an incoming page's first paint leaves old
+    // headers, dividers and focus borders over those new bounds for the entire
+    // network wait. Retain chrome only until the matching geometry is accepted.
+    // Page receipts still gate input and retained drag/transition handoff.
+    if case .native = intentDelivery {
+      chromeDeferredForPresentation = viewportPresentationEnabled && browserCardChromePlan != nil
+        && hasPresentedBrowserCardChrome && !spaceCreationActive
+        && !state.browserContentHidden && !browserCardPresentationGate.mayPaint
+        && !RadiusNativeWindowBackdropGeometry.hasEmptyCanvas(state)
+        && presentedBrowserCardChromePlan?.protectedContent.isEmpty == false
+    } else {
+      // The legacy adapter installs geometry directly; it has no native receipt.
+      chromeDeferredForPresentation = false
+    }
     if ProcessInfo.processInfo.environment["RADIUS_NATIVE_SHELL_TRACE"] == "1" {
       print("[native-shell-trace] chrome defer=\(chromeDeferredForPresentation) enabled=\(viewportPresentationEnabled) hasPresented=\(hasPresentedBrowserCardChrome) plan=\(browserCardChromePlan != nil) pending=\(viewportPresentation.pending.map(\.tabID))")
     }
