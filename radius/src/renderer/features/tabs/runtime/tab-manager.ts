@@ -2081,11 +2081,18 @@ export class TabManager {
     ids: readonly number[],
     knownHandles: readonly WebContentsHandle[] = [],
   ): boolean {
-    const duplicateIds = ids.filter((id, index) => ids.indexOf(id) !== index)
-    if (duplicateIds.length > 0) {
+    const nativeIdSet = new Set<number>()
+    const duplicateIds = new Set<number>()
+    ids.forEach(id => {
+      // indexOf previously rejected even the first NaN. Keep that validation
+      // while detecting repeated authoritative IDs in one pass.
+      if (Number.isNaN(id) || nativeIdSet.has(id)) duplicateIds.add(id)
+      nativeIdSet.add(id)
+    })
+    if (duplicateIds.size > 0) {
       console.error(
         '[tab-manager] rejected authoritative snapshot with duplicate tab ids',
-        { duplicateIds: [...new Set(duplicateIds)] },
+        { duplicateIds: [...duplicateIds] },
       )
       return false
     }
@@ -2105,7 +2112,6 @@ export class TabManager {
     }
 
     this.batch(() => {
-      const nativeIdSet = new Set(ids)
       for (const [tabId, timer] of this.pendingDestroyedSnapshotTimers) {
         if (nativeIdSet.has(tabId)) continue
         clearTimeout(timer)
