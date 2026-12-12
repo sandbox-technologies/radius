@@ -86,6 +86,78 @@ describe('UserMessage copy button', () => {
     expect(acknowledged).toEqual([1])
   })
 
+  it('names the icon-only buttons in the edit toolbar', async () => {
+    const createRange = document.createRange.bind(document)
+    vi.spyOn(document, 'createRange').mockImplementation(() => {
+      const range = createRange()
+      range.getClientRects = () => [] as unknown as DOMRectList
+      range.getBoundingClientRect = () => new DOMRect()
+      return range
+    })
+    const onRequestElementSelector = vi.fn()
+    const onRequestScreenshotSelector = vi.fn()
+    await act(async () => {
+      root.render(
+        <ChatMessageEditingContext.Provider value={{
+          editingKey: null, editingIndex: null, setEditingState() {},
+          requestedEdit: { key: 'user-toolbar', nonce: 1 },
+          acknowledgeEditRequest() {},
+        }}>
+          <UserMessage text="Fix the header" messageKey="user-toolbar" messageIndex={0}
+            enableEditing providerOptions={[]} modelOptions={[]} turnIndex={0}
+            onRequestElementSelector={onRequestElementSelector}
+            onRequestScreenshotSelector={onRequestScreenshotSelector}
+            consoleLogs={{ entries: ['log'] }} />
+        </ChatMessageEditingContext.Provider>,
+      )
+    })
+
+    const button = (name: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)
+    for (const name of ['Select element', 'Attach console logs', 'Take screenshot', 'Resubmit message']) {
+      expect(button(name), name).not.toBeNull()
+      expect(button(name)?.title).toBe(name)
+    }
+
+    await act(async () => {
+      button('Select element')?.click()
+      button('Take screenshot')?.click()
+    })
+    expect(onRequestElementSelector).toHaveBeenCalledTimes(1)
+    expect(onRequestScreenshotSelector).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps editing when Esc cancels an input method composition', async () => {
+    const createRange = document.createRange.bind(document)
+    vi.spyOn(document, 'createRange').mockImplementation(() => {
+      const range = createRange()
+      range.getClientRects = () => [] as unknown as DOMRectList
+      range.getBoundingClientRect = () => new DOMRect()
+      return range
+    })
+    await act(async () => {
+      root.render(
+        <ChatMessageEditingContext.Provider value={{
+          editingKey: null, editingIndex: null, setEditingState() {},
+          requestedEdit: { key: 'user-ime', nonce: 1 },
+          acknowledgeEditRequest() {},
+        }}>
+          <UserMessage text="にほん" messageKey="user-ime" messageIndex={0}
+            enableEditing providerOptions={[]} modelOptions={[]} turnIndex={0} />
+        </ChatMessageEditingContext.Provider>,
+      )
+    })
+    const isEditing = () => container.querySelector('[contenteditable="true"]') !== null
+    expect(isEditing()).toBe(true)
+
+    const pressEscape = (isComposing: boolean) => act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing, bubbles: true }))
+    })
+    await pressEscape(true)
+    expect(isEditing()).toBe(true)
+    await pressEscape(false)
+    expect(isEditing()).toBe(false)
+  })
+
   it('copies the host-provided full turn text instead of only the user bubble text', async () => {
     await act(async () => {
       root.render(

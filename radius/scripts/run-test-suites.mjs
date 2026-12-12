@@ -21,11 +21,12 @@ import { balancedShard, stageTimings } from './lib/ci-timings.mjs'
 const scopeHook = fileURLToPath(new URL('../test/helpers/test-scope.mjs', import.meta.url))
 
 export const SUITES = [
-  'sync', 'rampart:unit', 'dev-launch', 'content-blocking', 'bookmarks', 'passwords', 'pip', 'profiles',
+  'sync', 'rampart:unit', 'dev-launch', 'content-blocking', 'content-fetch', 'bookmarks', 'passwords', 'pip', 'profiles',
   'replay', 'observability', 'process-env', 'settings', 'keybindings', 'updates', 'project-git',
   'file-viewer', 'worktrees', 'browser-harness', 'automation', 'browser-surfaces', 'native-shell',
   'tab-layout', 'chat-streaming', 'chat-pages', 'chat-delivery', 'chat-blobs', 'chat-inspector', 'last-turn-diffs',
   'windows', 'terminal-lifecycle', 'extensions', 'antigravity', 'amika', 'release-packaging',
+  'terminal-engine', 'spaces', 'application-icons', 'import-fixtures',
 ]
 
 /** The suites shard `index/count` runs, balanced by the scope's recorded CI seconds. */

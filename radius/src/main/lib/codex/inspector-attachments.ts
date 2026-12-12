@@ -4,13 +4,17 @@ import { CodexAppServerClient } from './app-server-client'
 import { getCodexBridgeThreadStore } from './thread-map'
 
 type NativeAttachment = { attachmentType: string; identityKey: string; createdAt?: number; payload: unknown }
+export class CodexAttachmentHomeUnavailableError extends Error {
+  constructor() { super('Codex attachment storage is unavailable.') }
+}
+
 /** Metadata stays in the same native home as the originating harness. No credentials are copied. */
 export class CodexInspectorAttachments {
   private readonly connections = new Map<string, CodexInspectorConnection>()
   constructor(private readonly homeForThread: (threadId: string) => string | null = id => getCodexBridgeThreadStore().getCodexHome(id)) {}
   private connection(threadId: string): CodexInspectorConnection {
     const home = this.homeForThread(threadId)
-    if (!home) throw new Error('Send a message in this chat to connect its Codex attachments.')
+    if (!home) throw new CodexAttachmentHomeUnavailableError()
     let connection = this.connections.get(home)
     if (!connection) {
       connection = new CodexInspectorConnection(home)

@@ -4,7 +4,7 @@ import test from 'node:test'
 import { ChatInspectorService } from '../../src/main/lib/chat/chat-inspector-service'
 import { InspectorAttachmentStore } from '../../src/main/lib/chat/inspector-attachments'
 import { openAgentChatDatabase } from '../../src/main/lib/chat/chat-sqlite'
-import { CodexInspectorConnection } from '../../src/main/lib/codex/inspector-attachments'
+import { CodexInspectorAttachments, CodexInspectorConnection } from '../../src/main/lib/codex/inspector-attachments'
 import type { CodexAppServerClient } from '../../src/main/lib/codex/app-server-client'
 import type { InspectorAttachment } from '../../src/shared/chat/inspector'
 
@@ -73,6 +73,29 @@ function nativeFixture() {
   }
   return { store, threads, calls, codex }
 }
+
+test('a missing Codex home quietly shows the workspace and saved attachments', async () => {
+  const { store } = nativeFixture()
+  const link: InspectorAttachment = { kind: 'link', key: 'ref', target: 'https://example.test/ref', label: 'Reference', createdAt: 1 }
+  store.saveSnapshot('chat', [link], 'thread')
+  const workspace = { path: '/workspace', branch: 'feature', headSha: 'head', repository: null, isWorktree: true, changedFiles: 1, additions: 2, deletions: 1 }
+  const service = new ChatInspectorService({ store, codex: new CodexInspectorAttachments(() => null),
+    threadId: () => 'thread', runsElsewhere: () => false, projectPath: () => workspace.path,
+    readWorkspace: async () => workspace, discover: async () => [] })
+  try {
+    const snapshot = await service.request({ action: 'get', conversationId: 'chat' })
+    assert.equal(snapshot.error, undefined)
+    assert.deepEqual(snapshot.workspace, workspace)
+    assert.deepEqual(snapshot.attachments, [link])
+    const detached = await service.request({ action: 'detach', conversationId: 'chat', kind: 'link', key: link.key })
+    assert.equal(detached.error, undefined)
+    assert.deepEqual(store.list('chat'), [])
+    assert.deepEqual(store.owedRemovals('chat'), [{ kind: 'link', key: link.key }])
+    const attached = await service.request({ action: 'attach', conversationId: 'chat', kind: 'link', target: 'https://example.test/new' })
+    assert.equal(attached.error, undefined)
+    assert.deepEqual(store.list('chat').map(a => a.target), ['https://example.test/new'])
+  } finally { service.close() }
+})
 
 test('a thread running on another Mac keeps its attachments in the conversation and settles them when it is back', async () => {
   const f = nativeFixture()

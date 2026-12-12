@@ -21,7 +21,7 @@ import type { ChatHistory } from './use-chat-history'
 import type { ChatRuntimeSelection } from './use-chat-runtime-selection'
 
 /**
- * The start transition normally ends when the logo exit animation
+ * The start transition normally ends when the greeting exit animation
  * lands (animationend); this timer is only the safety net for a transition
  * where that animation never runs.
  */
@@ -120,7 +120,7 @@ export function useChatSubmission({
     // The greeting owns start-screen cleanup. The first message has a separate,
     // one-shot rise/fade that survives this flag being removed or host acceptance.
     let frameId: number | null = null
-    const resolveFromLogoAnimation = (retry: boolean) => {
+    const resolveFromGreetingAnimation = (retry: boolean) => {
       if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
         finish()
         return
@@ -139,7 +139,7 @@ export function useChatSubmission({
             return
           }
           // A replaced greeting can cancel the animation; check its replacement once.
-          frameId = window.requestAnimationFrame(() => resolveFromLogoAnimation(true))
+          frameId = window.requestAnimationFrame(() => resolveFromGreetingAnimation(true))
         })
         return
       }
@@ -147,13 +147,13 @@ export function useChatSubmission({
         finish()
         return
       }
-      frameId = window.requestAnimationFrame(() => resolveFromLogoAnimation(true))
+      frameId = window.requestAnimationFrame(() => resolveFromGreetingAnimation(true))
     }
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden') finish()
     }
     document.addEventListener('visibilitychange', handleVisibilityChange)
-    frameId = window.requestAnimationFrame(() => resolveFromLogoAnimation(false))
+    frameId = window.requestAnimationFrame(() => resolveFromGreetingAnimation(false))
     const fallbackTimerId = window.setTimeout(finish, START_TRANSITION_FALLBACK_MS)
     startTransitionCleanupRef.current = () => {
       cancelled = true

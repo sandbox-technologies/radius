@@ -4,7 +4,7 @@ import { chatTabIndicators, parsePullRequestUrl, selectPrimaryPullRequest, type 
 import type { InspectorAttachmentState, InspectorOwedChange } from './inspector-attachments'
 import { chatStorage } from './chat-storage-runtime'
 import { getCodexBridgeThreadStore } from '../codex/thread-map'
-import { CodexInspectorAttachments } from '../codex/inspector-attachments'
+import { CodexAttachmentHomeUnavailableError, CodexInspectorAttachments } from '../codex/inspector-attachments'
 import { discoverBranchPullRequests, readInspectorPullRequest, readInspectorReviewStats, readInspectorWorkspace } from './inspector-git'
 
 type CacheEntry<T> = { value?: T; expires: number; pending?: Promise<T>; failures: number; error?: unknown }
@@ -132,7 +132,7 @@ export class ChatInspectorService {
     // this Mac's Codex home. Until it is back, the conversation's own copy is
     // what the inspector reads and changes.
     const away = conversationThreadId !== null && this.dependencies.runsElsewhere(id)
-    const threadId = away ? null : conversationThreadId
+    let threadId = away ? null : conversationThreadId
     if (request.action === 'get' && !request.refresh && prior && prior.threadId === threadId && prior.expires > Date.now()) return prior.value
     const state = await this.store.readState(id)
     const prefs = state.preferences
@@ -142,8 +142,6 @@ export class ChatInspectorService {
     // the copy is replayed into it, and each removal made here is made there.
     // Nothing else is removed, so what the native client added meanwhile stays.
     const owed = `${AWAY_MARKER}${conversationThreadId}`
-    const owing = away && (synced === conversationThreadId || synced === owed)
-    const marker = away ? (owing ? owed : null) : threadId
     let metadataError: string | undefined
     if (threadId) {
       try {
@@ -173,10 +171,16 @@ export class ChatInspectorService {
         attachments = native
         await this.store.saveSnapshot(id, attachments, threadId)
       } catch (error) {
-        metadataError = errorMessage(error)
+        if (error instanceof CodexAttachmentHomeUnavailableError) {
+          threadId = null
+        } else {
+          if (request.action !== 'get') throw error
+          metadataError = errorMessage(error)
+        }
       }
     }
-    if (request.action !== 'get' && metadataError) throw new Error(metadataError)
+    const owing = !threadId && !!conversationThreadId && (synced === conversationThreadId || synced === owed)
+    const marker = owing ? owed : threadId
     if (request.action === 'attach') {
       const attachment = await makeInspectorAttachment(request)
       if (!attachments.some(a => a.kind === attachment.kind && (a.key === attachment.key || a.target === attachment.target))) {

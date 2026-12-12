@@ -1629,3 +1629,25 @@ test('a failed journal transaction leaves queued events available for retry', as
     assert.equal(db.prepare('SELECT seq FROM events').all().length, 2)
   })
 })
+
+test('journal replay preserves a reported failed run across journal reopen', async () => {
+  await withJournal((journal, _db, dir) => {
+    journal.createTurn({ id: 'turn-1', conversationId: 'conversation-1', requestId: 'request-1',
+      status: 'running', model: 'claude-code/opus', activeTurnIndex: 0, createdAt: 1 })
+    const reportedRunId = 'claude-run-12345678-1234-4321-abcd-123456789abc'
+    journal.completeTurn('turn-1', 'failed', 'boom', 500, reportedRunId)
+    const replay = openChatTurnJournal({ dbPath: join(dir, 'agent-chat.sqlite') })
+    assert.equal(replay.getConversationTurnsPage('conversation-1').turns[0].end?.reportedRunId, reportedRunId)
+    assert.deepEqual(replay.getEndPayload('turn-1'), { ok: false, reason: 'error', message: 'boom', reportedRunId })
+  })
+})
+
+test('upgrading an existing journal keeps legacy failures eligible for fallback reporting', async () => {
+  await withJournal((journal, db, dir) => {
+    journal.createTurn({ id: 'legacy', conversationId: 'chat', requestId: 'request',
+      status: 'failed', error: 'old failure', model: 'claude-code/opus', activeTurnIndex: 0, createdAt: 1 })
+    db.exec('ALTER TABLE turns DROP COLUMN reported_run_id')
+    const upgraded = openChatTurnJournal({ dbPath: join(dir, 'agent-chat.sqlite') })
+    assert.deepEqual(upgraded.getEndPayload('legacy'), { ok: false, reason: 'error', message: 'old failure' })
+  })
+})

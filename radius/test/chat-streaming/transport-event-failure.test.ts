@@ -14,7 +14,7 @@ const compiled = ts.transpileModule(readFileSync(new URL(
 }).outputText
 
 type Event = { eventId: string; seq: number; kind: string; payload: Record<string, unknown> }
-type End = { ok: boolean; reason?: string; message?: string }
+type End = { reportedRunId?: string; ok: boolean; reason?: string; message?: string }
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -226,4 +226,13 @@ test('a main-assigned index updates the session through a chunk without mutating
   assert.deepEqual(structuredClone(f.chunks[0]), {
     type: 'update-message', message: { id: 'question', metadata: { clientMessageId: 'client', turnId: 'turn', activeTurnIndex: 5 } },
   })
+})
+
+test('the failed stream keeps the main report ID without changing the visible error', async () => {
+  const f = await fixture()
+  f.end({ ok: false, reason: 'error', message: 'Turn failed', reportedRunId: 'run-id' })
+  await setImmediate()
+  const error = f.snapshot().failure
+  assert.equal(error?.message, 'Turn failed')
+  assert.equal(Reflect.get(error!, 'reportedRunId'), 'run-id')
 })

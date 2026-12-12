@@ -1,3 +1,4 @@
+import type { buildSkillMentionContent } from '@renderer/features/chat/input/browser-shell-skill-command'
 import type { BrowserShellChatEditorHandle } from '@renderer/features/chat/host/types'
 import { exitBrowserShellComposerSuggestions } from '@renderer/features/chat/input/browser-shell-editor-suggestions'
 import type { browserTabMentionPluginKey } from '@renderer/features/chat/input/browser-shell-tab-mention-suggestion'
@@ -6,13 +7,20 @@ export type BrowserShellTabMentionEditorHandle = BrowserShellChatEditorHandle & 
   state?: Parameters<typeof browserTabMentionPluginKey.getState>[0]
 }
 
+type SetupPromptParagraph = {
+  type: 'paragraph'
+  content: [ReturnType<typeof buildSkillMentionContent>, { type: 'text'; text: string }]
+}
+
 export type BrowserShellRichEditorHandle = BrowserShellChatEditorHandle & {
   commands?: {
     setContent?: (content: string, options?: { emitUpdate?: boolean }) => boolean
     focus?: (position?: 'start' | 'end' | number) => boolean
     setTextSelection?: (position: number | { from: number; to: number }) => boolean
+    insertContentAt?: (position: number | { from: number; to: number }, content: SetupPromptParagraph) => boolean
     blur?: () => boolean
   }
+  isEmpty?: boolean
   view?: {
     dom?: HTMLElement
     focus?: () => void

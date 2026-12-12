@@ -140,7 +140,7 @@ export function summarizeFileChange(
 
 export interface ChatTurnJournal {
   createTurn(record: ChatTurnRecord): void
-  completeTurn(turnId: string, status: ChatTurnStatus, error?: string, completedAt?: number): void
+  completeTurn(turnId: string, status: ChatTurnStatus, error?: string, completedAt?: number, reportedRunId?: string): void
   appendEvents(events: CanonicalRadiusAgentEvent[]): void
   flushTurn(turnId: string): void
   flushAll(): void
@@ -623,6 +623,7 @@ function fileChangeRecordFromRow(record: FileChangeRow): ChatTurnFileChangeRecor
 }
 
 interface TurnEndRow {
+  reported_run_id: string | null
   status: ChatTurnStatus
   created_at: number
   completed_at: number | null
@@ -651,6 +652,7 @@ function turnEnd(row?: TurnEndRow): BrowserShellChatEndPayload | undefined {
         ? 'aborted'
         : 'error',
     message: row.error ?? undefined,
+    ...(row.status === 'failed' && row.reported_run_id ? { reportedRunId: row.reported_run_id } : {}),
     ...(durationMs !== undefined ? { durationMs } : {}),
   }
 }
@@ -743,7 +745,7 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
     `)
     this.completeTurnStmt = this.db.prepare(`
       UPDATE turns
-      SET status = ?, completed_at = ?, error = ?
+      SET status = ?, completed_at = ?, error = ?, reported_run_id = ?
       WHERE id = ?
     `)
     this.insertEvent = this.db.prepare(`
@@ -813,7 +815,7 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
       ORDER BY seq ASC
       LIMIT ?
     `)
-    const turns = `SELECT id, conversation_id, request_id, status, model, active_turn_index, created_at, completed_at, error
+    const turns = `SELECT id, conversation_id, request_id, status, model, active_turn_index, created_at, completed_at, error, reported_run_id
       FROM turns WHERE conversation_id = ?`
     const newest = 'ORDER BY created_at DESC, id DESC LIMIT ?'
     this.selectTurnPage = this.db.prepare(`${turns} ${newest}`)
@@ -898,7 +900,7 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
       'DELETE FROM turn_viewport_projections WHERE turn_id = ?',
     )
     this.selectTurn = this.db.prepare(`
-      SELECT status, error, created_at, completed_at FROM turns WHERE id = ?
+      SELECT status, error, created_at, completed_at, reported_run_id FROM turns WHERE id = ?
     `)
     this.selectTurnConversation = this.db.prepare(`
       SELECT conversation_id FROM turns WHERE id = ?
@@ -979,9 +981,11 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
     )
   }
 
-  completeTurn(turnId: string, status: ChatTurnStatus, error?: string, completedAt = Date.now()): void {
+  completeTurn(turnId: string, status: ChatTurnStatus, error?: string, completedAt = Date.now(), reportedRunId?: string): void {
     this.flushTurn(turnId)
-    this.completeTurnStmt.run(status, completedAt, error ?? null, turnId)
+    // Resume can be the renderer's first observation of a failure. Commit the
+    // marker atomically with the terminal state so it cannot be reported twice.
+    this.completeTurnStmt.run(status, completedAt, error ?? null, status === 'failed' ? reportedRunId ?? null : null, turnId)
   }
 
   appendEvents(events: CanonicalRadiusAgentEvent[]): void {
