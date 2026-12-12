@@ -244,6 +244,7 @@
     "lightningcss": "^1.32.0",
     "lucide-react": "^0.500.0",
     "node-gyp": "10.3.1",
+    "playwright-core": "1.52.0",
     "prosemirror-model": "^1.25.4",
     "prosemirror-state": "^1.4.4",
     "prosemirror-transform": "^1.12.0",
