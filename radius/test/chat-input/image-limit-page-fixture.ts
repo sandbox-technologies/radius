@@ -1,3 +1,4 @@
+import { toChatPageCommand } from '../../src/renderer/features/tabs/hooks/chat-page-command.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
@@ -24,8 +25,7 @@ function declaration(path: string, name: string): string {
 const pagePath = '../../src/renderer/internal-pages/chat/use-chat-recovery.ts'
 const bridgePath = '../../src/renderer/features/tabs/hooks/chat-command-bridge.ts'
 const declarations = [
-  ...['toMessagePayload', 'toChatAttachments', 'toQuoteAttachments', 'toTabAttachments',
-    'toRuntimeSelectionPatch', 'toChatPageCommand', 'isDuplicateMessage', 'handleSendCommand'].map(name => declaration(bridgePath, name)),
+  ...['isDuplicateMessage', 'handleSendCommand'].map(name => declaration(bridgePath, name)),
   declaration(pagePath, 'handleErrorRetry'),
   'globalThis.retry = handleErrorRetry; globalThis.parse = toChatPageCommand;',
 ].join('\n')
@@ -49,6 +49,7 @@ export function harness() {
   const identity = { scopeId: 'worktree', sessionId: 'chat', conversation: { id: 'chat' } }
   const session = { identity, context: { identity, runtime } }
   const sandbox = {
+    toChatPageCommand,
     React: { useCallback: (callback: unknown) => callback, useMemo: (callback: () => unknown) => callback() },
     Error, getCodexImageLimitRecoveryInput, startSubmitError: null as string | null,
     startSubmitPendingRef: { current: false }, recoveryInFlightRef: { current: null },

@@ -1,3 +1,4 @@
+import { toChatPageCommand } from '../../src/renderer/features/tabs/hooks/chat-page-command.ts'
 import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -206,8 +207,12 @@ test('chat page send commands carry the selected runtime and bridge applies it b
   assert.match(internalChatSource, /internal-chat:content-runtime-override/)
   assert.match(internalChatSource, /type: 'send'[\s\S]*?runtime: runtimeCommandSnapshot\(sendRuntime\)/)
   assert.match(internalChatSource, /type: 'steer'[\s\S]*?runtime: runtimeCommandSnapshot\(sendRuntime\)/)
-  assert.match(bridgeSource, /function toRuntimeSelectionPatch\(value: unknown\)/)
-  assert.match(bridgeSource, /const runtime = toRuntimeSelectionPatch\(message\.runtime\)/)
+  for (const type of ['send', 'steer'] as const) {
+    const runtime = { provider: 'codex-bridge', model: 'gpt-5', revision: 7 }
+    const parsed = toChatPageCommand({ type, chatId: 'chat', text: 'hello', runtime })
+    assert.ok(parsed?.type === type)
+    assert.deepEqual(parsed.runtime, runtime)
+  }
   assert.match(bridgeSource, /contextWithCommandRuntime\(/)
   assert.match(bridgeSource, /ensureCommandSession\(command\.chatId, command\.runtime, 'send'\)/)
   assert.match(bridgeSource, /ensureCommandSession\(command\.chatId, command\.runtime, 'steer'\)/)

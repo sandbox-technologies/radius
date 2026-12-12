@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { ChatTurnHydration } from '../src/main/lib/chat/chat-turn-hydration.ts'
 import { CodexSubagentStore } from '../src/main/lib/codex/subagent-store.ts'
 
 import type { CanonicalRadiusAgentEvent, RadiusAgentEventKind } from '@inspector/chat-core'
@@ -1649,5 +1650,33 @@ test('upgrading an existing journal keeps legacy failures eligible for fallback 
     db.exec('ALTER TABLE turns DROP COLUMN reported_run_id')
     const upgraded = openChatTurnJournal({ dbPath: join(dir, 'agent-chat.sqlite') })
     assert.deepEqual(upgraded.getEndPayload('legacy'), { ok: false, reason: 'error', message: 'old failure' })
+  })
+})
+
+test('viewport reads respect admission, return before writing and replay the same projection', async () => {
+  await withJournal(async journal => {
+    const conversationId = 'conversation-1'
+    journal.createTurn({ id: 'turn-1', conversationId, requestId: 'request', createdAt: 1,
+      model: 'test', status: 'completed', activeTurnIndex: 0 })
+    journal.appendEvents([event(1, 'turn.started'), event(2, 'message.delta', { itemId: 'a', text: 'Hello' })])
+    const reader = new ChatTurnHydration(journal, () => false)
+    const request = { conversationId, turnIndex: 0, projectionOnly: true }
+    const stored = () => journal.getStoredViewportProjection(conversationId, 0, CHAT_TURN_VIEWPORT_PROJECTION_SCHEMA_VERSION)
+    const omitted = await reader.hydrateConversation({ ...request, maxEventCount: 1 })
+    assert.equal(omitted.omittedEventCount, 2)
+    assert.deepEqual(omitted.turns, [])
+    await reader.precomputeViewportProjection(conversationId, 'superseded', 0)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(stored(), null)
+    const first = await reader.hydrateConversation(request)
+    assert.equal(first.hydratedEventCount, 2)
+    assert.equal(first.turns[0].turnId, 'turn-1')
+    assert.deepEqual(first.turns[0].events, [])
+    assert.equal(stored(), null)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.ok(stored())
+    const cached = await reader.hydrateConversation(request)
+    assert.equal(cached.hydratedEventCount, 0)
+    assert.equal(JSON.stringify(cached.turns), JSON.stringify(first.turns))
   })
 })

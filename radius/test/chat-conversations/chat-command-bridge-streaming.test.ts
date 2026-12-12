@@ -1,3 +1,4 @@
+import { toChatPageCommand } from '../../src/renderer/features/tabs/hooks/chat-page-command.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -25,7 +26,7 @@ function declaration(name: string): string {
 }
 const executable = ts.transpileModule([
   declaration('syncConversationFaviconStatus'), declaration('sendChatSnapshot'),
-  declaration('toMessagePayload'), declaration('toChatPageCommand'), declaration('commandHandlers'),
+  declaration('commandHandlers'),
   'globalThis.sendSnapshot = sendChatSnapshot;',
   'globalThis.ready = payload => commandHandlers.ready(toChatPageCommand(payload));',
 ].join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
@@ -43,6 +44,7 @@ function fixture() {
   const noop = () => {}
   let branch = 0
   const sandbox = {
+    toChatPageCommand,
     crypto: globalThis.crypto, CHAT_PAGE_SURFACE_OWNED_TURN_HYDRATION_VERSION,
     handleReady: () => refresh(), ready: undefined as unknown as (payload: unknown) => void,
     handleQueueCommand: noop, handleQueueSteerCommand: noop, handleRuntimeSelectionCommand: noop,

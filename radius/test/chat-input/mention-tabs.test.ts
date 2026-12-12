@@ -1,3 +1,4 @@
+import { toChatPageCommand } from '../../src/renderer/features/tabs/hooks/chat-page-command.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -344,11 +345,10 @@ test('tab mention menu previews the selected browser tab in tab chrome', () => {
     /'preview-tab': \(command\) => \{[\s\S]*?getDeps\(\)\.setPopoverPreviewTabId\(command\.tabId\)/,
     'internal chat preview-tab commands should update the host tab preview state',
   )
-  assert.match(
-    chatBridgeSource,
-    /typeof message\.tabId === 'number' && Number\.isFinite\(message\.tabId\)/,
-    'preview-tab parsing should preserve null as a clear signal instead of coercing it to tab id 0',
-  )
+  for (const tabId of [0, 42, null]) {
+    assert.deepEqual(toChatPageCommand({ type: 'preview-tab', tabId }), { type: 'preview-tab', tabId })
+  }
+  assert.deepEqual(toChatPageCommand({ type: 'preview-tab', tabId: NaN }), { type: 'preview-tab', tabId: null })
   assert.match(
     chatBridgeSource,
     /function buildStartComposerContext\([\s\S]*?openBrowserTabs = browserTabs\.map\(browserTabContextFromHostTab\)/,

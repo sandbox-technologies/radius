@@ -2,7 +2,6 @@ import { chatTurnSentryRecorder } from '@main/lib/observability/chat-turn-sentry
 import { app, BrowserWindow, type WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
-
 import {
   agentEventToCanonicalRadiusEvents,
   createCanonicalRadiusAgentEvent,
@@ -13,11 +12,6 @@ import {
 import {
   CHAT_AUTH_FALLBACK_EVENT,
   CHAT_CONVERSATION_TITLE_UPDATED_EVENT,
-  CHAT_TURN_HYDRATE_MAX_EVENT_COUNT,
-  CHAT_TURN_HYDRATE_MAX_PAYLOAD_BYTES,
-  CHAT_TURN_HYDRATE_MAX_RECENT_TURNS,
-  CHAT_TURN_VIEWPORT_MAX_EVENT_COUNT,
-  CHAT_TURN_VIEWPORT_MAX_PAYLOAD_BYTES,
   chatConversationTurnStartedChannel,
   chatTurnEndChannel,
   chatTurnEventsChannel,
@@ -32,7 +26,6 @@ import {
   type BrowserShellChatTurnCancelRequest,
   type BrowserShellChatTurnEventsPayload,
   type BrowserShellChatTurnHydrateRequest,
-  type BrowserShellChatTurnHydratedTurn,
   type BrowserShellChatTurnHydrateResponse,
   type BrowserShellChatTurnResumeRequest,
   type BrowserShellChatTurnResumeResponse,
@@ -64,7 +57,6 @@ import { PI_DEFAULT_INFERENCE_PROVIDER_ID } from '@shared/pi/inference-providers
 import { CODEX_BRIDGE_DEFAULT_RUNTIME_MODEL_ID } from '@shared/codex/codex-bridge-runtime'
 import { CLAUDE_CODE_DEFAULT_RUNTIME_MODEL_ID } from '@shared/claude-code/claude-code-runtime'
 import { CURSOR_AGENT_DEFAULT_RUNTIME_MODEL_ID } from '@shared/cursor/cursor-agent-runtime'
-
 import { resolveRuntimeCwd } from './chat-turn-cwd'
 import {
   getProjectSettingsEnvironment,
@@ -163,8 +155,6 @@ import type {
 import {
   openChatTurnJournal,
   type ChatTurnJournal,
-  type ChatTurnEventVisitResult,
-  type ChatTurnEventVisitRecord,
   type ChatTurnRecord,
   type ChatTurnStatus,
   type ChatTurnFileChangeRecord,
@@ -180,12 +170,6 @@ import {
 } from './chat-turn-history-sync'
 import { claudeSessionRuntime } from '../claude-code/session-runtime'
 import {
-  CHAT_TURN_VIEWPORT_PROJECTION_SCHEMA_VERSION,
-  ChatTurnViewportProjector,
-  parseChatTurnViewportProjection,
-  type ChatTurnViewportProjection,
-} from './chat-turn-viewport-projection'
-import {
   captureTurnWorktreeSnapshot,
   diffTurnWorktreeSnapshots,
   disposeTurnWorktreeSnapshot,
@@ -198,6 +182,7 @@ import {
   harnessProviderForRuntimeModel,
   PlanContinuationRuntimeGate,
 } from './plan-continuation-runtime'
+import { ChatTurnHydration } from './chat-turn-hydration'
 
 const CHAT_SEND_DEBUG_ENABLED =
   process.env.RADIUS_CHAT_DEBUG === '1' ||
@@ -631,9 +616,11 @@ export class ChatTurnService {
    */
   private readonly agentTurnIndexByConversation = new Map<string, number>()
   private readonly journal: ChatTurnJournal
+  private readonly hydration: ChatTurnHydration
 
   constructor(journal: ChatTurnJournal = openChatTurnJournal()) {
     this.journal = journal
+    this.hydration = new ChatTurnHydration(journal, id => this.activeByTurnId.has(id))
     initializeTurnStallHostHealth()
   }
 
@@ -1165,127 +1152,8 @@ export class ChatTurnService {
     return response
   }
 
-  private hydratedTurn(
-    turn: ChatTurnEventVisitRecord,
-    events: CanonicalRadiusAgentEvent[],
-    projection?: ChatTurnViewportProjection,
-  ): BrowserShellChatTurnHydratedTurn {
-    const stale = turn.status === 'running' && !this.activeByTurnId.has(turn.id)
-    const error = stale ? turn.error ?? 'Chat turn ended before Radius recorded completion.' : turn.error
-    return {
-      turnId: turn.id, requestId: turn.requestId, activeTurnIndex: turn.activeTurnIndex,
-      model: turn.model, createdAt: turn.createdAt, completedAt: turn.completedAt,
-      status: stale ? 'failed' : turn.status, error, events,
-      end: turn.end ?? (stale ? { ok: false, reason: 'error', message: error } : undefined),
-      ...(projection ? {
-        agentRuns: projection.agentRuns, planProgress: projection.planProgress,
-        renderManifest: projection.renderManifest,
-        projectionRetainedBytesEstimate: projection.retainedBytesEstimate,
-      } : {}),
-    }
-  }
-
-  async hydrateConversation(request: BrowserShellChatTurnHydrateRequest): Promise<BrowserShellChatTurnHydrateResponse> {
-    const conversationId = request.conversationId.trim()
-    if (!conversationId) return { ok: false, turns: [], error: 'Missing conversation id.' }
-    const boundedPositive = (value: unknown, maximum: number): number =>
-      typeof value === 'number' && Number.isFinite(value) && value > 0
-        ? Math.min(maximum, Math.max(1, Math.floor(value)))
-        : maximum
-    const turnIndex =
-      typeof request.turnIndex === 'number' && Number.isFinite(request.turnIndex)
-        ? Math.max(0, Math.floor(request.turnIndex))
-        : undefined
-    const projectionOnly = request.projectionOnly === true && turnIndex !== undefined
-    const recentTurnLimit = boundedPositive(request.recentTurnLimit, CHAT_TURN_HYDRATE_MAX_RECENT_TURNS)
-    const maxEventCount = boundedPositive(
-      request.maxEventCount,
-      projectionOnly ? CHAT_TURN_VIEWPORT_MAX_EVENT_COUNT : CHAT_TURN_HYDRATE_MAX_EVENT_COUNT,
-    )
-    const maxPayloadBytes = boundedPositive(
-      request.maxPayloadBytes,
-      projectionOnly ? CHAT_TURN_VIEWPORT_MAX_PAYLOAD_BYTES : CHAT_TURN_HYDRATE_MAX_PAYLOAD_BYTES,
-    )
-    const beforeTurnIndex =
-      typeof request.beforeTurnIndex === 'number' && Number.isFinite(request.beforeTurnIndex)
-        ? Math.max(0, Math.floor(request.beforeTurnIndex))
-        : undefined
-    if (projectionOnly && turnIndex !== undefined) {
-      const stored = this.journal.getStoredViewportProjection(
-        conversationId,
-        turnIndex,
-        CHAT_TURN_VIEWPORT_PROJECTION_SCHEMA_VERSION,
-      )
-      if (stored) {
-        const projection = parseChatTurnViewportProjection(stored.projectionJson)
-        if (projection) {
-          const totalTurns = this.journal.countConversationTurns(conversationId)
-          const turn = stored.turn
-          return {
-            ok: true,
-            totalTurns,
-            hydratedEventCount: 0,
-            hydratedPayloadBytes: 0,
-            hasEarlierTurns: false,
-            oldestHydratedTurnIndex: turn.activeTurnIndex,
-            omittedEventCount: 0,
-            turns: [this.hydratedTurn(turn, [], projection)],
-          }
-        }
-      }
-      const projector = new ChatTurnViewportProjector(turnIndex)
-      const visit = await this.journal.visitConversationTurnEventBatches(
-        conversationId,
-        turnIndex,
-        { maxEventCount, maxPayloadBytes },
-        batch => projector.applyBatch(batch),
-      )
-      const totalTurns = this.journal.countConversationTurns(conversationId)
-      if (!visit || !visit.admitted || visit.parseFailed) {
-        return {
-          ok: true,
-          totalTurns,
-          hydratedEventCount: 0,
-          hydratedPayloadBytes: 0,
-          hasEarlierTurns: false,
-          omittedEventCount: visit?.eventCount ?? 0,
-          turns: [],
-        }
-      }
-
-      const turn = visit.turn
-      const projection = projector.finish()
-      this.deferViewportProjectionPersistence(visit, projection)
-      return {
-        ok: true,
-        totalTurns,
-        hydratedEventCount: visit.eventCount,
-        hydratedPayloadBytes: visit.payloadBytes,
-        hasEarlierTurns: false,
-        oldestHydratedTurnIndex: turn.activeTurnIndex,
-        omittedEventCount: 0,
-        turns: [this.hydratedTurn(turn, [], projection)],
-      }
-    }
-    const page = this.journal.getConversationTurnsPage(conversationId, {
-      recentTurnLimit,
-      maxEventCount,
-      maxPayloadBytes,
-      ...(turnIndex !== undefined ? { turnIndex } : {}),
-      ...(beforeTurnIndex !== undefined ? { beforeTurnIndex } : {}),
-    })
-    return {
-      ok: true,
-      totalTurns: page.totalTurns,
-      hydratedEventCount: page.hydratedEventCount,
-      hydratedPayloadBytes: page.hydratedPayloadBytes,
-      hasEarlierTurns: page.hasEarlierTurns,
-      ...(page.oldestHydratedTurnIndex !== undefined
-        ? { oldestHydratedTurnIndex: page.oldestHydratedTurnIndex }
-        : {}),
-      omittedEventCount: page.omittedEventCount,
-      turns: page.turns.map(turn => this.hydratedTurn(turn, turn.events)),
-    }
+  hydrateConversation(request: BrowserShellChatTurnHydrateRequest): Promise<BrowserShellChatTurnHydrateResponse> {
+    return this.hydration.hydrateConversation(request)
   }
 
   getFileChangesForTurn(turnId: string, projectPath?: string | null): ChatTurnFileChangeRecord[] {
@@ -1982,7 +1850,7 @@ export class ChatTurnService {
       reason: 'aborted',
     }, 'cancelled')
     this.journal.completeTurn(active.turnId, 'cancelled', undefined, completedAt)
-    void this.precomputeViewportProjection(
+    void this.hydration.precomputeViewportProjection(
       active.conversationId,
       active.turnId,
       activeTurnIndexForRequest(active.request) ?? 0,
@@ -2381,7 +2249,7 @@ export class ChatTurnService {
       console.warn('[chat-turn-service] failed to persist completed chat history:', error instanceof Error ? error.message : String(error))
     })
     const completedTurnIndex = activeTurnIndexForRequest(active.request) ?? 0
-    void this.precomputeViewportProjection(
+    void this.hydration.precomputeViewportProjection(
       active.conversationId,
       active.turnId,
       completedTurnIndex,
@@ -2992,52 +2860,6 @@ export class ChatTurnService {
       subscriberCount: active.subscribers.size,
       delivered,
     })
-  }
-
-  private deferViewportProjectionPersistence(
-    visit: ChatTurnEventVisitResult,
-    projection: ChatTurnViewportProjection,
-  ): void {
-    const { id: turnId, activeTurnIndex: turnIndex } = visit.turn
-    setImmediate(() => {
-      try {
-        this.journal.storeViewportProjection(
-          turnId,
-          CHAT_TURN_VIEWPORT_PROJECTION_SCHEMA_VERSION,
-          JSON.stringify(projection),
-          visit,
-        )
-      } catch (error) {
-        console.warn('[chat-turn-service] failed to persist viewport projection:', error instanceof Error
-          ? error.message
-          : String(error), { turnId, turnIndex })
-      }
-    })
-  }
-
-  private async precomputeViewportProjection(
-    conversationId: string,
-    turnId: string,
-    turnIndex: number,
-  ): Promise<void> {
-    try {
-      const projector = new ChatTurnViewportProjector(turnIndex)
-      const visit = await this.journal.visitConversationTurnEventBatches(
-        conversationId,
-        turnIndex,
-        {
-          maxEventCount: CHAT_TURN_VIEWPORT_MAX_EVENT_COUNT,
-          maxPayloadBytes: CHAT_TURN_VIEWPORT_MAX_PAYLOAD_BYTES,
-        },
-        batch => projector.applyBatch(batch),
-      )
-      if (!visit?.admitted || visit.parseFailed || visit.turn.id !== turnId) return
-      this.deferViewportProjectionPersistence(visit, projector.finish())
-    } catch (error) {
-      console.warn('[chat-turn-service] failed to precompute viewport projection:', error instanceof Error
-        ? error.message
-        : String(error), { turnId, turnIndex })
-    }
   }
 
   private sendEnd(active: ActiveTurn, payload: BrowserShellChatEndPayload): void {
