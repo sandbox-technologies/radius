@@ -866,6 +866,7 @@ export function ChatRenderBenchmarkPage() {
         style,
         presentation: 'fullscreen',
         bottomDockHeight: 0,
+        bottomDockResizing: false,
         bottomDockOpen: false,
         bottomDock: null,
         compactInputGap: false,

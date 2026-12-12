@@ -33,14 +33,14 @@ test('blank chat newtabs stay idle until the user submits', () => {
 
   assert.match(
     chatPageSource,
-    /if \(!resolvedChatId\) \{[\s\S]*post\('newtab:start-chat'/,
+    /if \(!resolvedChatId \|\| firstChatSubmit\.pendingClientMessageId\) \{[\s\S]*firstChatSubmit\.submit\([\s\S]*payload => post\('newtab:start-chat', payload\)/,
     'the blank chat surface should create a conversation only when the user sends',
   )
   assert.match(
     chatPageSource,
-    /sendDisabled: attachments\.hasPendingAttachments \|\| \(!resolvedChatId && isStartSubmitPending\)/,
+    /sendDisabled: isStartSubmitPending \|\| isStartingChat \|\| isWorktreeUnavailable,/,
   )
-  assert.doesNotMatch(chatPageSource, /sendDisabled: attachments\.hasPendingAttachments \|\| !resolvedChatId/)
+  assert.doesNotMatch(chatPageSource, /sendDisabled: [^\n]*!resolvedChatId/)
 
   assert.match(topBarSource, /const bookmarksBarItems = bookmarkBarItems \?\? \[\]/)
   assert.match(topBarSource, /const showBookmarksBar = !isPagePopupChrome && bookmarksBarItems\.length > 0/)

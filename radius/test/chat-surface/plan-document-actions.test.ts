@@ -142,7 +142,7 @@ test('Radius exposes host clipboard and save-file bridges for plan affordances',
   assert.match(contractsSource, /BROWSER_SHELL_SAVE_TEXT_FILE_CHANNEL/)
   assert.match(preloadSource, /writeClipboardText: \(text: string\)/)
   assert.match(preloadSource, /saveTextFile: \(request: BrowserShellSaveTextFileRequest\)/)
-  assert.match(mainSource, /clipboard\.writeText/)
+  assert.match(mainSource, /await electronClipboard\.writeText\(/)
   assert.match(mainSource, /dialog\.showSaveDialog/)
   assert.doesNotMatch(mainSource, /filters:\s*\[/)
   assert.match(globalSource, /writeClipboardText: \(text: string\) => Promise<boolean>/)
@@ -160,7 +160,7 @@ test('completed plan documents stay visible instead of collapsing into the Worke
   assert.match(transcriptSource, /item\.kind === 'tool' && extractPlanDocumentPayload\(item\) !== null/)
   assert.match(
     transcriptSource,
-    /isWorkItem:\s*!isFinalAssistantText &&\s*!isPlanDocumentItem\(orderedAgentItem\) &&\s*!isCompactionToolItem\(orderedAgentItem\)/,
+    /const isWorkItem =\s*!isFinalAssistantText &&[\s\S]*?!isPlanDocumentItem\(orderedAgentItem\) &&\s*!isCompactionToolItem\(orderedAgentItem\)/,
   )
   // Assistant text followed only by a plan card still counts as final text,
   // so it renders outside the collapsed work block as well.

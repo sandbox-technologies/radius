@@ -24,9 +24,9 @@ import {
  * per-provider configuration.
  *
  * Lifecycle:
- *   - On mount or when source grows past `displayLen`: start a RAF loop.
+ *   - When source grows past `displayLen`: start a RAF loop.
  *   - Each tick: call `nextDisplayLen`, advance state if it grew.
- *   - When `displayLen === sourceLen` AND `isFinal`: stop the loop.
+ *   - When caught up, even mid-stream: stop the loop.
  *   - While the document is hidden: settle every source revision into the
  *     same render, without scheduling animation frames.
  *   - On `segmentKey` change: reset merged text + display length.
@@ -69,6 +69,9 @@ export interface UseStreamingDrainResult {
 // suspension doesn't fast-forward the entire message in one frame.
 const MAX_TICK_MS = 1000
 
+// Finish up to two typical four-character deltas on the next frame.
+const SHORT_TAIL_LENGTH = 8
+
 function isDocumentHidden(): boolean {
   return typeof document !== 'undefined' && document.visibilityState === 'hidden'
 }
@@ -104,8 +107,6 @@ export function useStreamingDrain({
   const displayLenRef = React.useRef(text.length)
   const [displayLen, setDisplayLen] = React.useState(text.length)
   const [settledVersion, setSettledVersion] = React.useState(0)
-  const lastTickAtRef = React.useRef<number | null>(null)
-  const rafIdRef = React.useRef<number | null>(null)
   const lastSegmentKeyRef = React.useRef(resolvedKey)
 
   // Segment reset: derived-state-from-props pattern (React 18). When the
@@ -119,7 +120,6 @@ export function useStreamingDrain({
     mergedTextRef.current = text
     const initialLen = hidden ? text.length : 0
     displayLenRef.current = initialLen
-    lastTickAtRef.current = null
     if (displayLen !== initialLen) {
       setDisplayLen(initialLen)
     }
@@ -161,7 +161,6 @@ export function useStreamingDrain({
   React.useEffect(() => {
     if (playbackControlled || typeof document === 'undefined') return undefined
     const settlePendingText = () => {
-      lastTickAtRef.current = null
       const target = sourceLenRef.current
       if (target <= displayLenRef.current) return
       displayLenRef.current = target
@@ -172,64 +171,37 @@ export function useStreamingDrain({
     return () => document.removeEventListener('visibilitychange', settlePendingText)
   }, [playbackControlled])
 
+  // Replacing the frame on every delta can starve a fast stream. Run one
+  // clock per backlog and stop as soon as the displayed text catches up.
+  const draining = !playbackControlled && !hidden && displayLen < sourceLen
   React.useEffect(() => {
-    if (playbackControlled) return undefined
-    if (isFinalRef.current && sourceLenRef.current <= displayLenRef.current) {
-      rafIdRef.current = null
-      lastTickAtRef.current = null
-      return undefined
-    }
-
+    if (!draining) return
+    let lastAt = performance.now()
+    let frame: number
     const tick = (now: number) => {
-      const lastAt = lastTickAtRef.current
-      const rawDt = lastAt == null ? 0 : now - lastAt
-      const dtMs = Math.min(rawDt, MAX_TICK_MS)
-      lastTickAtRef.current = now
-
-      const sLen = sourceLenRef.current
-      const dLen = displayLenRef.current
-      const bufferDepth = sLen - dLen
-
-      const finished = bufferDepth <= 0 && isFinalRef.current
-
-      if (bufferDepth > 0 && dtMs > 0) {
-        const { nextLen } = nextDisplayLen({
-          displayLen: dLen,
-          sourceLen: sLen,
-          isFinal: isFinalRef.current,
-          dtMs,
-          opts: optsRef.current,
-        })
-        if (nextLen > dLen) {
-          displayLenRef.current = nextLen
-          setDisplayLen(nextLen)
-        }
+      const dtMs = Math.max(1, Math.min(now - lastAt, MAX_TICK_MS))
+      lastAt = now
+      const target = sourceLenRef.current
+      const shown = displayLenRef.current
+      if (shown < target) {
+        // Reveal a short token together. Longer bursts and explicitly
+        // configured playback retain the rate controller.
+        const next = !optsRef.current && target - shown <= SHORT_TAIL_LENGTH
+          ? target
+          : nextDisplayLen({
+              displayLen: shown, sourceLen: target, isFinal: isFinalRef.current,
+              dtMs, opts: optsRef.current,
+            }).nextLen
+        displayLenRef.current = next
+        setDisplayLen(next)
       }
-
-      if (finished) {
-        rafIdRef.current = null
-        lastTickAtRef.current = null
-        return
-      }
-
-      rafIdRef.current = requestAnimationFrame(tick)
+      // Cleanup cancels this frame once the render commits. A delta batched
+      // with the final step can keep the same loop alive without a gap.
+      frame = requestAnimationFrame(tick)
     }
-
-    if (rafIdRef.current == null) {
-      rafIdRef.current = requestAnimationFrame(tick)
-    }
-
-    return () => {
-      if (rafIdRef.current != null) {
-        cancelAnimationFrame(rafIdRef.current)
-        rafIdRef.current = null
-      }
-      lastTickAtRef.current = null
-    }
-  // Re-arm the loop on segment change OR when the source has new bytes to
-  // drain (covers the case where the loop stopped after isFinal then a
-  // brand-new segment arrives).
-  }, [resolvedKey, sourceLen, isFinal, playbackControlled])
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [resolvedKey, draining])
 
   const merged = mergedTextRef.current
   const displayText = playbackControlled ? text : merged.slice(0, Math.min(displayLen, merged.length))

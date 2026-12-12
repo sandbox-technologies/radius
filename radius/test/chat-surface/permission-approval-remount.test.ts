@@ -1,3 +1,4 @@
+import { toChatPageCommand } from '../../src/renderer/features/tabs/hooks/chat-page-command.ts'
 import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -23,8 +24,8 @@ test('an active chat page with a pending question or plan action requests native
   const bridgeSource = readSource(
     resolve(radiusRoot, 'src/renderer/features/tabs/hooks/chat-command-bridge.ts'),
   )
-  const tabsContextSource = readSource(
-    resolve(radiusRoot, 'src/renderer/features/tabs/context/tabs-context.tsx'),
+  const runtimeSource = readSource(
+    resolve(radiusRoot, 'src/renderer/features/tabs/hooks/use-contentview-runtime.ts'),
   )
 
   assert.match(contractSource, /type: 'focus-chat-action'/)
@@ -32,11 +33,17 @@ test('an active chat page with a pending question or plan action requests native
   assert.match(pageSource, /type: 'focus-chat-action'/)
   assert.match(pageSource, /actionKind: 'question'/)
   assert.match(pageSource, /actionKind: 'plan'/)
-  assert.match(bridgeSource, /type === 'focus-chat-action'[\s\S]*message\.browserTabId/)
+  for (const actionKind of ['question', 'plan']) {
+    const command = { type: 'focus-chat-action', browserTabId: 7, actionKind, actionId: 'id' }
+    assert.deepEqual(toChatPageCommand(command), command)
+    assert.equal(toChatPageCommand({ ...command, browserTabId: '7' }), null)
+    assert.equal(toChatPageCommand({ ...command, actionId: '  ' }), null)
+  }
+  assert.match(bridgeSource, /bridgeTabId !== command\.browserTabId/)
   assert.match(bridgeSource, /focusContentViewGuestForTab\(command\.browserTabId\)/)
   assert.match(bridgeSource, /\[50, 150\]/)
   assert.match(
-    tabsContextSource,
-    /focusBoundContentViewGuestForTab\(\s*runtime\.getContentViewElement\(\),\s*activeTabId,/s,
+    runtimeSource,
+    /focusContentViewGuestForTab\(\s*activeContentViewRegistry\.getActive\(\),\s*snapshot\.activeTabId,\s*tabId,\s*snapshot\.getWebContentsById\(tabId\),/s,
   )
 })

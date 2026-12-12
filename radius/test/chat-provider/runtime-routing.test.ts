@@ -118,7 +118,7 @@ test('fresh chat start composer preserves harness selection before first send', 
   assert.match(internalChatSource, /debugHarnessSelection\('internal-chat:optimistic-runtime-selected'/)
   assert.match(internalChatSource, /debugHarnessSelection\('internal-chat:start-chat-runtime-sent'/)
   assert.match(internalChatSource, /const sendRuntime = runtimeForModelSelection\(content\.modelSelection\)/)
-  assert.match(internalChatSource, /post\('newtab:start-chat'[\s\S]*runtime: \{[\s\S]*provider: sendRuntime\.provider,[\s\S]*model: sendRuntime\.model/)
+  assert.match(internalChatSource, /const submitPayload = \{[\s\S]*runtime: \{\s*provider: sendRuntime\.provider,\s*model: sendRuntime\.model,[\s\S]*firstChatSubmit\.submit\(\{ \.\.\.submitPayload, clientMessageId \}, payload => post\('newtab:start-chat', payload\)/)
 })
 
 test('existing chat pages defer settings-triggered snapshot refresh until host runtime updates', async () => {
@@ -132,7 +132,7 @@ test('existing chat pages defer settings-triggered snapshot refresh until host r
 
   assert.match(bridgeSource, /const scheduleActiveTabSnapshotRefresh = \(\) => \{[\s\S]*?setTimeout/)
   assert.match(bridgeSource, /scheduleActiveTabSnapshotRefresh\(\)/)
-  assert.match(bridgeSource, /runChatReadyForUrl\(getTab\(\)\?\.url\)/)
+  assert.match(bridgeSource, /runChatReadyForUrl\(getTab\(\)\?\.url, false\)/)
   assert.match(bridgeSource, /if \(activeTabSnapshotRefreshTimer\) clearTimeout\(activeTabSnapshotRefreshTimer\)/)
 })
 

@@ -173,7 +173,7 @@ test('browser-shell file and skill mentions share one baseline-aligned token lay
   assert.doesNotMatch(stylesSource, /browser-shell-skill-mention button\s*\{/)
 })
 
-test('browser-shell file mentions reuse Seti icons in the menu and mention chip', () => {
+test('browser-shell file mentions reuse the shared path icon in the menu and mention chip', () => {
   const fileIconSource = readRadiusSource(
     'src/renderer/features/chat/input/browser-shell-file-icon.tsx',
   )
@@ -184,8 +184,7 @@ test('browser-shell file mentions reuse Seti icons in the menu and mention chip'
     'src/renderer/features/chat/input/browser-shell-tab-mention-suggestion.tsx',
   )
 
-  assert.match(fileIconSource, /getSetiIconData\(path\)/)
-  assert.match(fileIconSource, /colorClass/)
+  assert.match(fileIconSource, /<ChatPathIcon path=\{path\} className=\{className\}/)
   assert.match(mentionNodeSource, /<BrowserShellFileIcon path=\{attrs\.path \?\? attrs\.id \?\? label\} \/>/)
   assert.match(mentionSuggestionSource, /<BrowserShellFileIcon path=\{file\.path\} \/>/)
 })

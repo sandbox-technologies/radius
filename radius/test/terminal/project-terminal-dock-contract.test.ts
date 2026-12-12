@@ -561,7 +561,7 @@ test('project terminal split transfers the whole dock into the split tab', async
   )
   assert.match(
     splitServiceSource,
-    /const url = splitTabUrl\(rawValue\)[\s\S]*binding\.workspaceModel\.splitWithNewTab\(anchor\.id, url[\s\S]*binding\.workspaceModel\.createActiveTab\(url/,
+    /const url = seedChatCreation\(withWorkspaceTabPresentation\(splitTabUrl\(rawValue\),[\s\S]*binding\.workspaceModel\.splitWithNewTab\(anchor\.id, url[\s\S]*binding\.workspaceModel\.createActiveTab\(url/,
     'all split-url entry points should pass through the fresh-terminal URL normalizer',
   )
   assert.match(

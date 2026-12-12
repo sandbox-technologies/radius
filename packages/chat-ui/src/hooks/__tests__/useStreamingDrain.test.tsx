@@ -5,7 +5,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { useStreamingDrain } from '../useStreamingDrain'
+import { useStreamingDrain, type UseStreamingDrainOptions } from '../useStreamingDrain'
 import { TranscriptPlaybackContext } from '../../contexts/TranscriptPlaybackContext'
 
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean })
@@ -14,14 +14,13 @@ import { TranscriptPlaybackContext } from '../../contexts/TranscriptPlaybackCont
 function StreamingDrainProbe({
   text,
   isFinal,
-}: {
-  text: string
-  isFinal: boolean
-}) {
+  opts,
+}: UseStreamingDrainOptions) {
   const { displayText, settledVersion } = useStreamingDrain({
     text,
     isFinal,
     segmentKey: 'test-segment',
+    opts,
   })
   return <div data-settled-version={settledVersion}>{displayText}</div>
 }
@@ -75,7 +74,24 @@ describe('useStreamingDrain', () => {
     expect(requestAnimationFrameSpy).not.toHaveBeenCalled()
   })
 
-  it('keeps the drain armed for live streaming text', async () => {
+  it('keeps long bursts progressive while finishing a short tail in one frame', async () => {
+    await act(async () => root.render(<StreamingDrainProbe text="" isFinal={false} />))
+    await act(async () => root.render(<StreamingDrainProbe text="123456789" isFinal={false} />))
+    // A frame timestamp can precede the effect that armed it.
+    await act(async () => requestAnimationFrameSpy.mock.calls[0][0](0))
+    expect(container.textContent).toBe('1')
+    await act(async () => requestAnimationFrameSpy.mock.calls[1][0](16))
+    expect(container.textContent).toBe('123456789')
+  })
+
+  it('honors an explicitly configured drain rate even on short tails', async () => {
+    await act(async () => root.render(<StreamingDrainProbe text="" isFinal={false} />))
+    await act(async () => root.render(<StreamingDrainProbe text="1234" isFinal={false} opts={{ minRate: 1, maxRate: 1 }} />))
+    await act(async () => requestAnimationFrameSpy.mock.calls[0][0](performance.now() + 10))
+    expect(container.textContent).toBe('1')
+  })
+
+  it('sleeps when caught up and only schedules one clock across successive live updates', async () => {
     await act(async () => {
       root.render(
         <StreamingDrainProbe
@@ -86,6 +102,17 @@ describe('useStreamingDrain', () => {
     })
 
     expect(container.textContent).toBe('Live stream text')
+    expect(requestAnimationFrameSpy).not.toHaveBeenCalled()
+    for (const suffix of [' a', ' ab', ' abc']) {
+      await act(async () => root.render(<StreamingDrainProbe text={'Live stream text' + suffix} isFinal={false} />))
+    }
+    expect(requestAnimationFrameSpy).toHaveBeenCalledTimes(1)
+    expect(window.cancelAnimationFrame).not.toHaveBeenCalled()
+    await act(async () => requestAnimationFrameSpy.mock.calls[0][0](performance.now()))
+    expect(container.textContent).toBe('Live stream text abc')
+    expect(window.cancelAnimationFrame).toHaveBeenCalledTimes(1)
+    requestAnimationFrameSpy.mockClear()
+    await act(async () => root.render(<StreamingDrainProbe text="Live stream text abc more" isFinal={false} />))
     expect(requestAnimationFrameSpy).toHaveBeenCalledTimes(1)
   })
 
@@ -145,12 +172,11 @@ describe('useStreamingDrain', () => {
     expect(container.textContent).toBe(head + backlog)
     expect(container.firstElementChild?.getAttribute('data-settled-version')).toBe('1')
 
-    // Still streaming on return: nothing to replay, and a drain frame stays
-    // armed for whatever lands next while the user is looking.
+    // No work is pending when a hidden backlog was already settled.
     await act(async () => setVisibility('visible'))
     expect(container.textContent).toBe(head + backlog)
     expect(container.firstElementChild?.getAttribute('data-settled-version')).toBe('1')
-    expect(requestAnimationFrameSpy).toHaveBeenCalled()
+    expect(requestAnimationFrameSpy).not.toHaveBeenCalled()
   })
 
   it('lands a reveal still in flight when the document becomes hidden', async () => {

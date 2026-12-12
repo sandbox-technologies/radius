@@ -12,9 +12,9 @@ const layoutPath = join(
   import.meta.dirname,
   '../../src/renderer/features/chat/components/chat-surface-layout.tsx',
 )
-const appPath = join(
+const providersPath = join(
   import.meta.dirname,
-  '../../src/renderer/app/App.tsx',
+  '../../src/renderer/app/browser-renderer-base-providers.tsx',
 )
 const browserShellCssPath = join(
   import.meta.dirname,
@@ -83,10 +83,6 @@ const permissionSelectorPath = join(
 const chatInputPath = join(
   import.meta.dirname,
   '../../../packages/chat-ui/src/composer/ChatInput.tsx',
-)
-const chatInputJsPath = join(
-  import.meta.dirname,
-  '../../../packages/chat-ui/src/composer/ChatInput.jsx',
 )
 const attachmentCardPath = join(
   import.meta.dirname,
@@ -203,7 +199,7 @@ test('chat surface input wrapper matches desktop docked and fullscreen geometry'
   )
   assert.match(
     cssSource,
-    /\.internal-chat-start-greeting \{[^}]*var\(--chat-start-greeting-bottom-inset,[^}]*justify-content: center;/,
+    /\.internal-chat-start-greeting \{[^}]*var\(--chat-start-greeting-bottom-inset,[^}]*grid-template-rows: minmax\(0, 1fr\) auto minmax\(0, 1fr\);[^}]*justify-items: center;[^}]*\}\s*\.internal-chat-start-greeting h1 \{[^}]*grid-row: 2;/,
     'the greeting should center in the space above the docked composer',
   )
   assert.doesNotMatch(inputFrameHeightVarSource, /--internal-chat-start-input-(top|translate-y)/)
@@ -531,7 +527,7 @@ test('chat surface layout wires drag-over state into the drop-zone frame', async
   assert.doesNotMatch(source, /ring-2 ring-inset ring-blue-400/)
 })
 
-test('fullscreen chat keeps branch row compact below the composer', async () => {
+test('fullscreen chat uses a compact project strip alongside the composer', async () => {
   const [css, chatSurfaceSource] = await Promise.all([
     readFile(browserShellCssPath, 'utf8'),
     readFile(chatSurfacePath, 'utf8'),
@@ -539,8 +535,8 @@ test('fullscreen chat keeps branch row compact below the composer', async () => 
 
   assert.match(
     chatSurfaceSource,
-    /browser-shell-chat-composer-stack--with-branch/,
-    'composer should mark the branch footer so fullscreen can keep its compact branch styling',
+    /className="newtab-controls chat-input-project-strip">\s*<ChatBranchDropdown/,
+    'the branch dropdown belongs in the shared project strip',
   )
   assert.doesNotMatch(
     css,
@@ -550,7 +546,7 @@ test('fullscreen chat keeps branch row compact below the composer', async () => 
 
   assert.match(
     css,
-    /\[data-browser-shell-chat-presentation='fullscreen'\]\s+\.browser-shell-chat-branch\s*\{[^}]*min-height:\s*28px;[^}]*padding-bottom:\s*0;[^}]*padding-top:\s*1px;/s,
+    /\.chat-input-project-strip\.newtab-controls\s*\{[^}]*margin: 0 var\(--chat-project-strip-inset, 22px\) -12px;[^}]*padding: 6px 10px 18px;/,
     'fullscreen branch row should not push the chat input border too far up the transcript',
   )
 })
@@ -611,16 +607,16 @@ test('composer activity and queued messages share one above-composer stack', asy
 })
 
 test('fullscreen chat branch shortcut copies the branch and bumps the toast', async () => {
-  const [appSource, branchSource, chatSurfaceSource, css] = await Promise.all([
-    readFile(appPath, 'utf8'),
+  const [providersSource, branchSource, chatSurfaceSource, css] = await Promise.all([
+    readFile(providersPath, 'utf8'),
     readFile(chatBranchDropdownPath, 'utf8'),
     readFile(chatSurfacePath, 'utf8'),
     readFile(browserShellCssPath, 'utf8'),
   ])
 
-  assert.match(appSource, /import \{ Toaster \} from 'sonner'/)
+  assert.match(providersSource, /import \{ Toaster \} from 'sonner'/)
   assert.match(
-    appSource,
+    providersSource,
     /<Toaster[\s\S]*?className="browser-shell-toast-host"[\s\S]*?position="bottom-right"[\s\S]*?offset=\{24\}/,
     'Radius should mount a Sonner toaster at the page bottom-right',
   )
@@ -670,7 +666,7 @@ test('fullscreen chat branch shortcut copies the branch and bumps the toast', as
   assert.match(branchSource, /browser-shell-chat-branch-copy-toast--bump-even/)
   assert.match(branchSource, /browser-shell-chat-branch-copy-toast--bump-odd/)
   assert.match(chatSurfaceSource, /branchCopyToastContextKey\?: string \| number \| null/)
-  assert.match(chatSurfaceSource, /branchCopyToastContextKey: activeConversation\.browserTabId/)
+  assert.match(readChatPageSource('use-chat-composer.tsx'), /branchCopyToastContextKey: snapshot\?\.conversation\?\.browserTabId \?\? resolvedChatId \?\? 'new-chat'/)
   assert.match(chatSurfaceSource, /copyToastContextKey=\{controller\.branchCopyToastContextKey\}/)
 
   assert.doesNotMatch(css, /\.browser-shell-chat-branch-copy-toast-region/)
@@ -757,7 +753,7 @@ test('internal start-chat permissions menu stacks above project controls without
   )
   assert.match(
     chatPageSource,
-    /className="newtab-controls"[\s\S]*<ProjectGitBranchMenu/,
+    /className="newtab-controls chat-input-project-strip"[\s\S]*<ProjectGitBranchMenuPortal/,
     'branch controls should stay mounted while the start composer controls are visible',
   )
   assert.match(
@@ -793,28 +789,22 @@ test('internal start-chat permissions menu stacks above project controls without
 })
 
 test('narrow chat composers preserve the permission reveal without covering send', async () => {
-  const sources = await Promise.all([
-    readFile(chatInputPath, 'utf8'),
-    readFile(chatInputJsPath, 'utf8'),
-  ])
-
-  for (const inputSource of sources) {
-    assert.match(
-      inputSource,
-      /<div className="min-w-0 shrink">\s*<ModelSelector/,
-      'the model control should absorb toolbar width pressure instead of overflowing into send',
-    )
-    assert.match(
-      inputSource,
-      /revealTextOnHover=\{permissionFeature\.revealTextOnHover\}/,
-      'the permission label should retain its hover reveal at abbreviated model widths',
-    )
-    assert.doesNotMatch(
-      inputSource,
-      /revealTextOnHover=\{permissionFeature\.revealTextOnHover &&/,
-      'the permission reveal should not be disabled by a coarse composer-width breakpoint',
-    )
-  }
+  const inputSource = await readFile(chatInputPath, 'utf8')
+  assert.match(
+    inputSource,
+    /<div className="min-w-0 shrink">\s*<ModelSelector/,
+    'the model control should absorb toolbar width pressure instead of overflowing into send',
+  )
+  assert.match(
+    inputSource,
+    /revealTextOnHover=\{permissionFeature\.revealTextOnHover\}/,
+    'the permission label should retain its hover reveal at abbreviated model widths',
+  )
+  assert.doesNotMatch(
+    inputSource,
+    /revealTextOnHover=\{permissionFeature\.revealTextOnHover &&/,
+    'the permission reveal should not be disabled by a coarse composer-width breakpoint',
+  )
 })
 
 test('branch pickers cap and reveal long branch names with matching tooltips', async () => {
@@ -866,7 +856,7 @@ test('branch pickers cap and reveal long branch names with matching tooltips', a
   )
   assert.match(
     newtabSource,
-    /<Tooltip[\s\S]*?title=\{currentBranch\}[\s\S]*?anchorRef=\{branchTriggerRef\}[\s\S]*?placement="above"[\s\S]*?wrapLongTitle[\s\S]*?ref=\{branchTriggerRef\}[\s\S]*?className="newtab-bottom-control newtab-branch-control"/,
+    /<Tooltip[\s\S]*?title=\{branchTriggerLabel\}[\s\S]*?anchorRef=\{branchTriggerRef\}[\s\S]*?placement="above"[\s\S]*?wrapLongTitle[\s\S]*?ref=\{branchTriggerRef\}[\s\S]*?className="newtab-bottom-control newtab-branch-control"/,
     'the newtab branch trigger should reveal its full label above the control',
   )
   assert.match(
@@ -922,7 +912,7 @@ test('internal start-chat composer opens provider menu downward and model menu u
 
   assert.match(
     chatPageSource,
-    /function startComposerDropdownController\(controller: ChatComposerController\): ChatComposerController \{[\s\S]*providers: controller\.providers[\s\S]*openDirection: 'down' as const[\s\S]*models: controller\.models[\s\S]*openDirection: 'up' as const/s,
+    /function startComposerDropdownController\(controller: PageComposerController\): PageComposerController \{[\s\S]*providers: controller\.providers[\s\S]*openDirection: 'down' as const[\s\S]*models: controller\.models[\s\S]*openDirection: 'up' as const/s,
     'the pre-message start composer should keep provider menus downward while opening the model menu upward',
   )
   assert.match(
