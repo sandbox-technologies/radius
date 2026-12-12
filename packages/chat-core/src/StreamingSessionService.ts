@@ -912,8 +912,8 @@ class StreamingSessionServiceImpl<
         activeTurnIndex: Math.max(0, Math.floor(replacedTurnIndex)),
       }
     }
-    const messagesWithUser = [...baseMessages, userMessage]
-    const activeTurnIndex = this.getUserTurnIndex(messagesWithUser)
+    let messagesWithUser = [...baseMessages, userMessage]
+    let activeTurnIndex = this.getUserTurnIndex(messagesWithUser)
     session.providerContextState = null
     this.updateContextState(session, messagesWithUser, { skipCompaction: true })
     const setLifecyclePhase = (phase: Exclude<StreamingSessionLifecyclePhase, 'idle'>) => {
@@ -1057,7 +1057,25 @@ class StreamingSessionServiceImpl<
       setLifecyclePhase('streaming')
 
       if (typeof this.transport.sendEvents === 'function') {
-        const chunks = await this.transport.sendEvents(request, { signal: abortController.signal })
+        const chunks = await this.transport.sendEvents(request, {
+          signal: abortController.signal,
+          onTurnAssigned: (id, turnId, index) => {
+            if (session.abortController !== abortController || userMessage.id !== id) return
+            const position = session.state.messages.findIndex(message => message.id === id)
+            if (position < 0) return
+            activeTurnIndex = index
+            const messages = session.state.messages.slice()
+            const current = messages[position]
+            messages[position] = { ...current, metadata: { ...current.metadata, turnId, activeTurnIndex } }
+            // Injected steers belong to the published state, but are reconciled
+            // separately when the provider starts streaming.
+            messagesWithUser = session.state.messages === messagesWithUser
+              ? messages : [...baseMessages, messages[position]]
+            this.updateState(session, {
+              messages, lifecycle: { ...session.state.lifecycle, activeTurnIndex },
+            }, position)
+          },
+        })
         options?.onAccepted?.()
         await this.processChunkStream(
           session,
@@ -1218,7 +1236,10 @@ class StreamingSessionServiceImpl<
       for (let i = firstChanged; i < messages.length; i++) {
         const message = messages[i]
         if (assistantMessage && message.parts === assistantMessage.parts) {
+          // Keep the working prefix detached too. An appended message can
+          // move the writer past this row before the next publication.
           messages[i] = { ...message, parts: message.parts.slice() }
+          currentMessages[i] = messages[i]
         }
       }
       // Steers are appended outside the provider stream. Their identities
@@ -1386,6 +1407,7 @@ class StreamingSessionServiceImpl<
 
           case 'append-message': {
             const appendChunk = chunk as unknown as { message: TMessage }
+            flush()
             if (appendChunk.message.role === 'user') {
               assistantMessage = null
               currentTextSegment = null
@@ -1403,6 +1425,9 @@ class StreamingSessionServiceImpl<
               TokenCounterService.invalidateCache(updateChunk.message.id)
               currentMessages[msgIndex] = { ...currentMessages[msgIndex], ...updateChunk.message }
               schedule(msgIndex)
+              // An authoritative turn assignment has to survive a stop or
+              // transport error before the next batched text publication.
+              if (typeof updateChunk.message.metadata?.activeTurnIndex === 'number') flush()
             }
             break
           }

@@ -754,9 +754,11 @@ export const browserShellChatTransport: ChatTransport<ChatRequest<ChatMessage>> 
       for (let index = request.messages.length - 1; index >= 0; index -= 1) {
         const message = request.messages[index]
         if (message.role !== 'user' || message.metadata?.delivery === 'steer') continue
-        // The request can share its user message with a published session.
-        // Let the session writer invalidate that suffix for every subscriber.
-        queue.push({ type: 'update-message', message: {
+        // The continue handshake can fail before anyone receives the queue.
+        // Publish now when a session owns the request. Standalone consumers
+        // still receive the correction through the ordered stream.
+        if (options?.onTurnAssigned) options.onTurnAssigned(message.id, activeTurnId, assignedTurnIndex)
+        else queue.push({ type: 'update-message', message: {
           id: message.id, metadata: { ...message.metadata, turnId: activeTurnId, activeTurnIndex: assignedTurnIndex },
         } })
         break

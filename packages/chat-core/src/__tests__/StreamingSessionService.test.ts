@@ -177,6 +177,55 @@ describe('StreamingSessionServiceImpl', () => {
     await sent
     expect(service.getMessages('scope', 'session').map(getText)).toEqual(['question', 'Keep.Replacement.'])
   })
+  it.each(['throw', 'stop', 'continue'] as const)('retains an assigned index on early %s', async (outcome) => {
+    let published: ChatMessage | undefined
+    const service = new StreamingSessionServiceImpl<ChatMessage, ChatMessageMetadata>({
+      transport: {
+        async send() { throw new Error('unused') },
+        async sendEvents(request, options) {
+          const question = request.messages[0]
+          published = question
+          if (outcome === 'continue') {
+            options?.onTurnAssigned?.(question.id, 'turn', 5)
+            throw new Error('Continue rejected')
+          }
+          return (async function* () {
+            yield { type: 'update-message', message: {
+              id: question.id, metadata: { activeTurnIndex: 5, turnId: 'turn' },
+            } } satisfies UIMessageChunk<ChatMessage>
+            if (outcome === 'stop') service.stop('scope', 'session')
+            throw new Error('Stream interrupted')
+          })()
+        },
+      },
+      hostCapabilities: {}, messageBuilder: createMessageBuilder(),
+    })
+    await service.sendMessage('scope', 'session', { text: 'question' })
+    const state = service.getSession('scope', 'session')!.state
+    expect(state.messages[0].metadata).toMatchObject({ activeTurnIndex: 5, turnId: 'turn' })
+    expect(published?.metadata?.activeTurnIndex).toBeUndefined()
+    expect(state.status).toBe(outcome === 'stop' ? 'ready' : 'error')
+  })
+
+  it('keeps a published assistant immutable across a mid-stream append', async () => {
+    const chunks = createControlledChunks<UIMessageChunk<ChatMessage>>()
+    const service = new StreamingSessionServiceImpl<ChatMessage, ChatMessageMetadata>({
+      transport: { async send() { throw new Error('unused') }, async sendEvents() { return chunks.iterable } },
+      hostCapabilities: {}, messageBuilder: createMessageBuilder(),
+    })
+    const sent = service.sendMessage('scope', 'session', { text: 'question' })
+    chunks.push({ type: 'text-delta', id: 'text', delta: 'one' })
+    await waitFor(() => service.getMessages('scope', 'session').length === 2, 'first reply')
+    chunks.push({ type: 'append-message', message: { id: 'system', role: 'system', parts: [] } })
+    await waitFor(() => service.getMessages('scope', 'session').length === 3, 'append')
+    const previous = service.getMessages('scope', 'session')
+    chunks.push({ type: 'text-delta', id: 'text', delta: ' two' })
+    chunks.finish()
+    await sent
+    expect(getText(previous[1])).toBe('one')
+    expect(getText(service.getMessages('scope', 'session')[1])).toBe('one')
+  })
+
   it('publishes one immutable suffix per batch and invalidates earlier edits', async () => {
     const chunks = createControlledChunks<UIMessageChunk<ChatMessage>>()
     const service = new StreamingSessionServiceImpl<ChatMessage, ChatMessageMetadata>({
