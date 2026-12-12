@@ -840,6 +840,7 @@ import type {
   BrowserShellAgentCredentialType,
 } from '@shared/agent-auth/contracts'
 import {
+  BROWSER_SHELL_CLIPBOARD_READ_TEXT_CHANNEL,
   BROWSER_SHELL_CLIPBOARD_WRITE_TEXT_CHANNEL,
   BROWSER_SHELL_SAVE_TEXT_FILE_CHANNEL,
   CHAT_PERMISSION_REPLY_CHANNEL,
@@ -1100,6 +1101,17 @@ import {
   observeSettingsPreferenceChanges,
   notifySettingsPreferenceChanges,
 } from '@main/features/settings/settings-preference-actions'
+import {
+  SETTINGS_OPEN_CHANNEL,
+  SETTINGS_GET_PREFERENCES_CHANNEL,
+  SETTINGS_GET_PREFERENCES_SYNC_CHANNEL,
+  SETTINGS_UPDATE_PREFERENCES_CHANNEL,
+  SETTINGS_SET_DEFAULT_CHAT_MODEL_CHANNEL,
+  SETTINGS_RECORD_CHAT_RUNTIME_USE_CHANNEL,
+  SETTINGS_SET_DEFAULT_CHAT_EFFORT_CHANNEL,
+  SETTINGS_SET_DEFAULT_CHAT_PERMISSIONS_CHANNEL,
+  SETTINGS_PREFERENCES_UPDATED_EVENT,
+} from '@shared/settings/channels'
 import { agentPermissionSettingFromPermissionMode } from '@shared/chat/agent-permission-settings'
 import { isPiCodexIntelligenceLevel } from '@shared/pi/codex-runtime-settings'
 import {
@@ -3137,7 +3149,7 @@ function broadcastSettingsPreferencesUpdated(): void {
   notifySettingsPreferenceChanges(payload)
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) {
-      window.webContents.send('settings-preferences-updated', payload)
+      window.webContents.send(SETTINGS_PREFERENCES_UPDATED_EVENT, payload)
     }
   }
 }
@@ -7556,11 +7568,11 @@ async function deleteBrowserSpace(spaceId: string): Promise<void> {
 }
 
 function registerSettingsHandlers(): void {
-  ipcMain.handle('browser-shell:settings:open', (_event, options) => {
+  ipcMain.handle(SETTINGS_OPEN_CHANNEL, (_event, options) => {
     return openSettingsWindow(options)
   })
 
-  ipcMain.handle('browser-shell:settings:get-preferences', () => {
+  ipcMain.handle(SETTINGS_GET_PREFERENCES_CHANNEL, () => {
     return getSettingsPreferencesPayload()
   })
 
@@ -7569,7 +7581,7 @@ function registerSettingsHandlers(): void {
   // (default model/effort/permissions) never flashes the hardcoded
   // fallback while the async payload is in flight. returnValue must be
   // set on every path or the sending renderer blocks forever.
-  ipcMain.on('browser-shell:settings:get-preferences-sync', (event) => {
+  ipcMain.on(SETTINGS_GET_PREFERENCES_SYNC_CHANNEL, (event) => {
     try {
       event.returnValue = getSettingsPreferencesPayload()
     } catch {
@@ -7577,13 +7589,13 @@ function registerSettingsHandlers(): void {
     }
   })
 
-  ipcMain.handle('browser-shell:settings:update-preferences', async (_event, updates) => {
+  ipcMain.handle(SETTINGS_UPDATE_PREFERENCES_CHANNEL, async (_event, updates) => {
     const result = await applySettingsPreferenceUpdates(updates)
     const payload = getSettingsPreferencesPayload()
     notifySettingsPreferenceChanges(payload)
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) {
-        window.webContents.send('settings-preferences-updated', payload)
+        window.webContents.send(SETTINGS_PREFERENCES_UPDATED_EVENT, payload)
         // The macOS traffic-light position is owned by AppKit, so we
         // can't move it from the renderer. Push the new layout's
         // origin into every live window here so toggling Settings →
@@ -7595,24 +7607,24 @@ function registerSettingsHandlers(): void {
     return payload
   })
 
-  ipcMain.handle('browser-shell:settings:set-default-chat-model', (_event, model) => {
+  ipcMain.handle(SETTINGS_SET_DEFAULT_CHAT_MODEL_CHANNEL, (_event, model) => {
     if (typeof model !== 'string') return getSettingsPreferencesPayload()
     setNativeDefaultChatModel(model)
     return getSettingsPreferencesPayload()
   })
 
-  ipcMain.handle('browser-shell:settings:record-chat-runtime-use', (_event, payload) => {
+  ipcMain.handle(SETTINGS_RECORD_CHAT_RUNTIME_USE_CHANNEL, (_event, payload) => {
     const projectPath = typeof payload?.projectPath === 'string' ? payload.projectPath : null
     recordNativeChatRuntimeUse(projectPath, payload?.selection)
     return getSettingsPreferencesPayload()
   })
 
-  ipcMain.handle('browser-shell:settings:set-default-chat-effort', (_event, effort) => {
+  ipcMain.handle(SETTINGS_SET_DEFAULT_CHAT_EFFORT_CHANNEL, (_event, effort) => {
     if (isPiCodexIntelligenceLevel(effort)) setNativeDefaultChatEffort(effort)
     return getSettingsPreferencesPayload()
   })
 
-  ipcMain.handle('browser-shell:settings:set-default-chat-permissions', (_event, permissionMode) => {
+  ipcMain.handle(SETTINGS_SET_DEFAULT_CHAT_PERMISSIONS_CHANNEL, (_event, permissionMode) => {
     const setting = agentPermissionSettingFromPermissionMode(permissionMode)
     if (setting) setNativeDefaultChatPermissions(setting)
     return getSettingsPreferencesPayload()
@@ -8783,7 +8795,7 @@ app.whenReady().then(async () => {
   // requiring a manual refresh.
   getReplayController().onStateChanged(() => refreshApplicationMenu())
   await applyReplayEnvAtStartup()
-  ipcMain.handle('browser-shell:clipboard:read-text', () => electronClipboard.readText())
+  ipcMain.handle(BROWSER_SHELL_CLIPBOARD_READ_TEXT_CHANNEL, () => electronClipboard.readText())
   ipcMain.handle(BROWSER_SHELL_CLIPBOARD_WRITE_TEXT_CHANNEL, async (_event, text: string) => {
     await electronClipboard.writeText(String(text ?? ''))
     return true
