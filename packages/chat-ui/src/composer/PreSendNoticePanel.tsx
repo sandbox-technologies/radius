@@ -13,6 +13,11 @@ type PreSendNoticePanelProps = {
   notice: ChatInputPreSendNoticeFeature
 }
 
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false
+  return target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])') !== null
+}
+
 /**
  * Blocking confirmation card above the composer, sharing the permission
  * approval card's visual language (numbered option rows, keyboard digits,
@@ -25,11 +30,14 @@ export function PreSendNoticePanel({ notice }: PreSendNoticePanelProps) {
 
   React.useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing) return
       if (event.key === 'Escape') {
         event.preventDefault()
         onDismiss()
         return
       }
+      // digits typed into the composer are text, not choices
+      if (event.altKey || event.ctrlKey || event.metaKey || isEditableTarget(event.target)) return
       const digit = Number(event.key)
       if (Number.isInteger(digit) && digit >= 1 && digit <= options.length) {
         const option = options[digit - 1]
