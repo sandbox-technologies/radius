@@ -2,11 +2,10 @@
 
 import { spawn } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import { performance } from 'node:perf_hooks'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import YAML from 'yaml'
+import { agentRuntimeTask } from './stage-agent-runtime.mjs'
 
 import { runCachedTask } from './lib/predev-task-cache.mjs'
 import { mapLimited } from './lib/build-concurrency.cjs'
@@ -131,64 +130,6 @@ function cachedNodeTask({
     force,
     run: () => runNode(script, args, cwd),
   })
-}
-
-function resolveCodexTask() {
-  const manifestPath = path.join(radiusRoot, 'resources', 'agent-binaries.yaml')
-  const manifest = YAML.parse(readFileSync(manifestPath, 'utf8'))
-  const target = `${process.platform}-${process.arch}`
-  const layout = manifest.agents.codex.platforms[target]
-  const requireFromRadius = createRequire(path.join(radiusRoot, 'package.json'))
-  const codexPackageJson = requireFromRadius.resolve('@openai/codex/package.json')
-  const requireFromCodex = createRequire(codexPackageJson)
-  const platformPackageJson = requireFromCodex.resolve(`${layout.package}/package.json`)
-  const vendorRoot = path.join(path.dirname(platformPackageJson), 'vendor', layout.vendorTriple)
-  return {
-    inputs: [
-      path.join(scriptRoot, 'stage-codex-runtime.mjs'),
-      manifestPath,
-      path.join(radiusRoot, 'package.json'),
-      path.join(repoRoot, 'pnpm-lock.yaml'),
-      codexPackageJson,
-      platformPackageJson,
-    ],
-    metadataInputs: [vendorRoot],
-    outputs: [
-      path.join(radiusRoot, 'resources', manifest.agents.codex.outputResource, target, 'vendor', layout.vendorTriple, layout.binaryPath),
-      ...(layout.chmod || []).map((entry) => (
-        path.join(radiusRoot, 'resources', manifest.agents.codex.outputResource, target, 'vendor', layout.vendorTriple, entry)
-      )),
-    ],
-  }
-}
-
-function resolveClaudeCodeTask() {
-  const manifestPath = path.join(radiusRoot, 'resources', 'agent-binaries.yaml')
-  const manifest = YAML.parse(readFileSync(manifestPath, 'utf8'))
-  const agent = manifest.agents['claude-code']
-  const target = `${process.platform}-${process.arch}`
-  const layout = agent.platforms[target]
-  const requireFromRadius = createRequire(path.join(radiusRoot, 'package.json'))
-  const sdkMain = requireFromRadius.resolve(agent.package)
-  const requireFromSdk = createRequire(sdkMain)
-  const platformPackageJson = requireFromSdk.resolve(`${layout.package}/package.json`)
-  const binaryPath = path.join(path.dirname(platformPackageJson), layout.binaryPath)
-  return {
-    inputs: [
-      path.join(scriptRoot, 'stage-claude-code-runtime.mjs'),
-      manifestPath,
-      path.join(radiusRoot, 'package.json'),
-      path.join(repoRoot, 'pnpm-lock.yaml'),
-      platformPackageJson,
-    ],
-    metadataInputs: [binaryPath],
-    outputs: [
-      path.join(radiusRoot, 'resources', agent.outputResource, layout.slug, layout.binaryPath),
-      ...(layout.chmod || []).map((entry) => (
-        path.join(radiusRoot, 'resources', agent.outputResource, layout.slug, entry)
-      )),
-    ],
-  }
 }
 
 function prepareReleaseKitSdk() {
@@ -323,18 +264,15 @@ async function preparePages() {
 async function prepareAgentRuntimes() {
   await runNode(path.join(scriptRoot, 'build-pi-runtime-extension.cjs'))
 
-  await cachedNodeTask({
-    name: 'codex-runtime',
-    label: 'Codex runtime',
-    script: path.join(scriptRoot, 'stage-codex-runtime.mjs'),
-    ...resolveCodexTask(),
-  })
-  await cachedNodeTask({
-    name: 'claude-code-runtime',
-    label: 'Claude Code runtime',
-    script: path.join(scriptRoot, 'stage-claude-code-runtime.mjs'),
-    ...resolveClaudeCodeTask(),
-  })
+  for (const agent of ['codex', 'claude-code']) {
+    const task = agentRuntimeTask(agent)
+    await runCachedTask({
+      ...task,
+      stampPath: stampPath(task.name),
+      inputs: [...task.inputs, path.join(repoRoot, 'pnpm-lock.yaml')],
+      force,
+    })
+  }
 }
 
 async function prepareRuntime() {

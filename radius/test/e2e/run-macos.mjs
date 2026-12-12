@@ -9,15 +9,15 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
-import { balancedShard, stageTimings } from './lib/ci-timings.mjs'
+import { balancedShard, stageTimings } from '../../scripts/lib/ci-timings.mjs'
 
-const radiusRoot = fileURLToPath(new URL('..', import.meta.url))
-const { e2e } = JSON.parse(readFileSync(new URL('../test/macos-only.json', import.meta.url), 'utf8'))
+const radiusRoot = fileURLToPath(new URL('../..', import.meta.url))
+const { e2e } = JSON.parse(readFileSync(new URL('../macos-only.json', import.meta.url), 'utf8'))
 // RADIUS_E2E_FILES (space-separated, relative to radius/) narrows the run,
 // e.g. to re-test one failing file from a ci-try branch or a manual run.
 // A ci-try branch can instead commit test/ci-try-e2e-files.txt (push runs
 // have no inputs); pull request and manual runs ignore it.
-const tryList = new URL('../test/ci-try-e2e-files.txt', import.meta.url)
+const tryList = new URL('../ci-try-e2e-files.txt', import.meta.url)
 const fromTryBranch = process.env.GITHUB_EVENT_NAME === 'push' && existsSync(tryList)
   ? readFileSync(tryList, 'utf8') : ''
 const requested = (process.env.RADIUS_E2E_FILES || fromTryBranch).split(/\s+/).filter(Boolean)
@@ -42,7 +42,7 @@ const timingSensitive = new Set([
   'test/native-shell/native-split-flash-electron.test.mjs',
 ])
 const BUILT_CONCURRENCY = 2
-const launchesDev = file => /\['dev'\]|run-electron-vite-dev/.test(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'))
+const launchesDev = file => /\['dev'\]|launch-electron/.test(readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8'))
 const runsAlone = file => timingSensitive.has(file) || launchesDev(file)
 // A built-app file shares the runner with one other, so it holds a shard for
 // about half its own time; the one-at-a-time files hold it for all of it.

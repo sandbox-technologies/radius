@@ -1,19 +1,11 @@
 #!/usr/bin/env node
 
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { builtinModules } from 'node:module'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { isBuiltin } from 'node:module'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
-
-const scriptPath = fileURLToPath(import.meta.url)
-const scriptDir = path.dirname(scriptPath)
-const defaultProjectRoot = path.resolve(scriptDir, '..')
-
-const nodeBuiltins = new Set([
-  ...builtinModules,
-  ...builtinModules.map((moduleName) => moduleName.replace(/^node:/, '')),
-  ...builtinModules.map((moduleName) => `node:${moduleName.replace(/^node:/, '')}`),
-])
+import ts from 'typescript'
+import YAML from 'yaml'
+import { projectRoot as defaultProjectRoot } from './app-bundle.mjs'
 
 const electronProvidedPackages = new Set(['electron'])
 const internalAliasPrefixes = ['@main/', '@preload/', '@renderer/', '@shared/']
@@ -59,13 +51,13 @@ export function validateReleasePackaging(projectRoot = defaultProjectRoot) {
   const builderConfigPath = path.join(projectRoot, 'electron-builder.yml')
 
   const packageJson = readJson(packageJsonPath)
-  const builderConfig = readText(builderConfigPath)
+  const builderConfig = YAML.parse(readText(builderConfigPath)) ?? {}
   const dependencies = packageJson.dependencies ?? {}
   const optionalDependencies = packageJson.optionalDependencies ?? {}
   const devDependencies = packageJson.devDependencies ?? {}
 
-  const files = readTopLevelList(builderConfig, 'files')
-  const asarUnpack = readTopLevelList(builderConfig, 'asarUnpack')
+  const files = builderConfig.files ?? []
+  const asarUnpack = builderConfig.asarUnpack ?? []
   const runtimeScan = collectRuntimeImports(projectRoot)
 
   if (!runtimeScan.usedBuildOutput) {
@@ -126,8 +118,8 @@ function readText(filePath) {
 
 function validateAppIcons({ projectRoot, builderConfig, errors }) {
   const iconFields = [
-    ['mac.icon', readNestedScalar(builderConfig, 'mac', 'icon')],
-    ['dmg.icon', readNestedScalar(builderConfig, 'dmg', 'icon')],
+    ['mac.icon', builderConfig.mac?.icon],
+    ['dmg.icon', builderConfig.dmg?.icon],
   ]
 
   for (const [fieldName, iconPath] of iconFields) {
@@ -147,7 +139,7 @@ function validateAppIcons({ projectRoot, builderConfig, errors }) {
 }
 
 function validateDmgBackground({ projectRoot, builderConfig, errors }) {
-  const backgroundPath = readNestedScalar(builderConfig, 'dmg', 'background')
+  const backgroundPath = builderConfig.dmg?.background
   if (!backgroundPath) {
     return
   }
@@ -164,10 +156,8 @@ function validateDmgBackground({ projectRoot, builderConfig, errors }) {
     return
   }
 
-  const windowWidthValue = readNestedScalar(builderConfig, 'dmg', 'width')
-  const windowHeightValue = readNestedScalar(builderConfig, 'dmg', 'height')
-  const windowWidth = windowWidthValue === null ? null : Number(windowWidthValue)
-  const windowHeight = windowHeightValue === null ? null : Number(windowHeightValue)
+  const windowWidth = Number(builderConfig.dmg.window?.width)
+  const windowHeight = Number(builderConfig.dmg.window?.height)
   if (Number.isFinite(windowWidth) && Number.isFinite(windowHeight) &&
       (metadata.width !== windowWidth || metadata.height !== windowHeight)) {
     errors.push(
@@ -361,67 +351,20 @@ function collectRuntimeImports(projectRoot) {
     path.join(projectRoot, 'out/preload'),
   ].filter((dirPath) => existsSync(dirPath))
 
-  if (outputDirs.length === 0) {
-    return {
-      packages: new Set(),
-      usedBuildOutput: false,
-    }
-  }
-
-  const specifiers = new Set()
-  for (const filePath of findCodeFiles(outputDirs, ['.js', '.mjs', '.cjs'])) {
-    for (const specifier of findImportSpecifiers(readText(filePath))) {
-      specifiers.add(specifier)
-    }
-  }
-
-  return {
-    packages: new Set([...specifiers].map(toRuntimePackageName).filter(Boolean)),
-    usedBuildOutput: true,
-  }
-}
-
-function findCodeFiles(rootDirs, extensions) {
-  const files = []
-  const extensionSet = new Set(extensions)
-
-  for (const rootDir of rootDirs) {
-    visit(rootDir)
-  }
-
-  return files
-
-  function visit(filePath) {
-    const stat = statSync(filePath)
-    if (stat.isDirectory()) {
-      for (const entry of readdirSync(filePath)) {
-        visit(path.join(filePath, entry))
+  const packages = new Set()
+  for (const dir of outputDirs) {
+    for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+      if (!entry.isFile() || !/\.[cm]?js$/.test(entry.name)) continue
+      const source = readText(path.join(entry.parentPath, entry.name))
+      // Scan JS imports, re-exports and require() without building a type graph.
+      const { importedFiles } = ts.preProcessFile(source, true, true)
+      for (const { fileName } of importedFiles) {
+        const name = toRuntimePackageName(fileName)
+        if (name) packages.add(name)
       }
-      return
-    }
-
-    if (stat.isFile() && extensionSet.has(path.extname(filePath))) {
-      files.push(filePath)
     }
   }
-}
-
-function findImportSpecifiers(source) {
-  const specifiers = new Set()
-  const patterns = [
-    /\bimport\s+(?:[^'"()]*?\s+from\s*)?['"]([^'"]+)['"]/g,
-    /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
-    /\bexport\s+(?:[^'"]*?\s+from\s*)['"]([^'"]+)['"]/g,
-    /\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
-  ]
-
-  for (const pattern of patterns) {
-    for (const match of source.matchAll(pattern)) {
-      specifiers.add(match[1])
-    }
-  }
-
-  return specifiers
+  return { packages, usedBuildOutput: outputDirs.length > 0 }
 }
 
 function toRuntimePackageName(specifier) {
@@ -437,10 +380,7 @@ function toRuntimePackageName(specifier) {
     return null
   }
 
-  const normalized = specifier.startsWith('node:') ? specifier.slice('node:'.length) : specifier
-  if (nodeBuiltins.has(specifier) || nodeBuiltins.has(normalized)) {
-    return null
-  }
+  if (isBuiltin(specifier)) return null
 
   if (specifier.startsWith('@')) {
     const [scope, packageName] = specifier.split('/')
@@ -448,52 +388,6 @@ function toRuntimePackageName(specifier) {
   }
 
   return specifier.split('/')[0]
-}
-
-function readNestedScalar(source, sectionName, keyName) {
-  const block = readTopLevelBlock(source, sectionName)
-  const pattern = new RegExp(`^\\s+${escapeRegExp(keyName)}:\\s*(.+?)\\s*$`, 'm')
-  const match = block.match(pattern)
-  return match ? normalizeYamlScalar(match[1]) : null
-}
-
-function readTopLevelList(source, keyName) {
-  const block = readTopLevelBlock(source, keyName)
-  const listItems = []
-
-  for (const line of block.split(/\r?\n/)) {
-    const match = line.match(/^\s*-\s+(.+?)\s*$/)
-    if (match) {
-      listItems.push(normalizeYamlScalar(match[1]))
-    }
-  }
-
-  return listItems
-}
-
-function readTopLevelBlock(source, keyName) {
-  const lines = source.split(/\r?\n/)
-  const startIndex = lines.findIndex((line) => line.match(new RegExp(`^${escapeRegExp(keyName)}:\\s*(?:#.*)?$`)))
-  if (startIndex === -1) {
-    return ''
-  }
-
-  const block = []
-  for (let index = startIndex + 1; index < lines.length; index += 1) {
-    const line = lines[index]
-    if (/^\S[^:]*:\s*(?:.*)?$/.test(line)) {
-      break
-    }
-
-    block.push(line)
-  }
-
-  return block.join('\n')
-}
-
-function normalizeYamlScalar(value) {
-  const withoutComment = value.replace(/\s+#.*$/, '').trim()
-  return withoutComment.replace(/^['"]|['"]$/g, '')
 }
 
 function isPackageExcluded(pattern, packageName) {
@@ -515,10 +409,6 @@ function normalizePackagePattern(pattern) {
   return pattern.replace(/\\/g, '/').replace(/^['"]|['"]$/g, '')
 }
 
-function escapeRegExp(value) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
 function printResult(result) {
   for (const warning of result.warnings) {
     console.warn(`Warning: ${warning}`)
@@ -536,6 +426,6 @@ function printResult(result) {
   console.log(`Release packaging lint passed (${result.runtimePackages.length} runtime packages checked).`)
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === scriptPath) {
+if (import.meta.main ?? (process.argv[1] === import.meta.filename)) {
   printResult(validateReleasePackaging(defaultProjectRoot))
 }

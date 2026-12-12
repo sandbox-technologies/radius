@@ -19,7 +19,7 @@ const COMMAND_TIMEOUT_MS = 30_000
 
 // Each case launches its own Radius through `pnpm dev` (about 10-70 s each),
 // so the cases are split over several test files that CI shards apart
-// (scripts/run-macos-e2e.mjs runs `pnpm dev` files one at a time per shard).
+// (pnpm test:macos-e2e runs `pnpm dev` files one at a time per shard).
 // PARTS says which file registers which case; every case is in exactly one.
 const cases = new Map()
 function defineCase(name, options, fn) {

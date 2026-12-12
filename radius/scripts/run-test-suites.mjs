@@ -11,7 +11,8 @@
 // JSON for later inspection.
 
 import { spawnSync } from 'node:child_process'
-import { writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { existsSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 import { balancedShard, stageTimings } from './lib/ci-timings.mjs'
@@ -34,7 +35,34 @@ export function shard(suites, spec, timings = stageTimings(process.env.RADIUS_TE
   return balancedShard(suites, spec, (suite) => timings[suite])
 }
 
+function runOmniboxTests() {
+  const renderer = spawnSync('pnpm', [
+    'exec', 'tsx', '--tsconfig', 'tsconfig.test.json', '--test',
+    'test/navigation/omnibar-presentation-controller.test.ts',
+    'test/navigation/omnibox-batch-gate.test.ts',
+    'test/navigation/omnibox-inline-flicker-wiring.test.ts',
+    'test/profiles/omnibox-shortcuts-import-contract.test.ts',
+  ], { stdio: 'inherit', shell: process.platform === 'win32' })
+  const runner = 'native/macos-omnibar-overlay/test/run.sh'
+  const native = process.platform === 'darwin' && existsSync(runner)
+    ? spawnSync('bash', [runner], { stdio: 'inherit' }).status
+    : 0
+  return renderer.status === 0 && native === 0 ? 0 : 1
+}
+
 function main(selected) {
+  if (selected[0] === 'packaged-rampart') {
+    const app = selected[1]
+    if (!app?.endsWith('.app')) throw new Error('Usage: pnpm verify:packaged-rampart /path/to/Radius.app')
+    const resources = resolve(app, 'Contents/Resources')
+    for (const name of ['app.asar', 'app.asar.unpacked', 'rampart']) {
+      if (!existsSync(resolve(resources, name))) throw new Error('Missing packaged resource: ' + name)
+    }
+    return spawnSync(process.execPath, ['--test', 'test/rampart/preview-electron.test.mjs'], {
+      env: { ...process.env, RAMPART_PACKAGED_RESOURCES: resources }, stdio: 'inherit',
+    }).status ?? 1
+  }
+  if (selected.length === 1 && selected[0] === 'omnibox-flicker') return runOmniboxTests()
   const unknown = selected.filter((name) => !SUITES.includes(name))
   if (unknown.length) {
     console.error(`Unknown suites: ${unknown.join(', ')}`)
@@ -61,4 +89,4 @@ function main(selected) {
   return failed.length ? 1 : 0
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) process.exitCode = main(process.argv.slice(2))
+if (import.meta.main ?? (process.argv[1] === import.meta.filename)) process.exitCode = main(process.argv.slice(2))

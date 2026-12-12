@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { cpus, platform, arch } from 'node:os'
-import { summarizeHeadlessStartup } from './lib/headless-startup-summary.mjs'
+import { summarizeHeadlessStartup } from './headless-startup-summary.mjs'
 
 if (process.argv[2] === '--summarize') {
   const path = resolve(process.argv[3])
@@ -20,7 +20,7 @@ if (process.argv[2] === '--summarize') {
 // Local diagnostic only: fresh profiles, warm OS caches, Inspector attached.
 // Recorder startup is included in first-captured-frame, not inferred first paint.
 const [baselineArg, candidateArg, outputArg, countArg = '10'] = process.argv.slice(2)
-assert(baselineArg && candidateArg && outputArg, 'Usage: benchmark-headless-startup.mjs baseline-app candidate-app output-directory [pairs=10]')
+assert(baselineArg && candidateArg && outputArg, 'Usage: node benchmarks/headless-startup.mjs baseline-app candidate-app output-directory [pairs=10]')
 const roots = { baseline: resolve(baselineArg), candidate: resolve(candidateArg) }
 const output = resolve(outputArg), pairs = Number(countArg)
 assert(Number.isInteger(pairs) && pairs >= 2 && pairs <= 30, 'Pair count must be 2..30')

@@ -11,14 +11,14 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import test from 'node:test'
+import test, { after } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import YAML from 'yaml'
 
 const testDir = path.dirname(fileURLToPath(import.meta.url))
 const radiusRoot = path.resolve(testDir, '../..')
 const repoRoot = path.resolve(radiusRoot, '..')
-const scriptPath = path.join(radiusRoot, 'scripts', 'stage-codex-runtime.mjs')
+const scriptPath = path.join(radiusRoot, 'scripts', 'stage-agent-runtime.mjs')
 const manifestPath = path.join(radiusRoot, 'resources', 'agent-binaries.yaml')
 const codexVersion = '0.177.1'
 
@@ -32,10 +32,7 @@ test('agent binary manifest pins Codex consistently with package and lock files'
   assert.equal(codex.version, codexVersion)
   assert.equal(packageJson.devDependencies[codex.package], codex.version)
   assert.match(packageJson.scripts.predev, /prepare-dev-runtime\.mjs/)
-  assert.match(
-    readFileSync(path.join(radiusRoot, 'scripts', 'prepare-dev-runtime.mjs'), 'utf8'),
-    /stage-codex-runtime\.mjs/,
-  )
+  assert.ok(packageJson.scripts['stage:codex-runtime'].endsWith('stage-agent-runtime.mjs --agent codex'))
   assert.doesNotMatch(packageJson.scripts.build, /pnpm stage:codex-runtime/)
   assert.equal(lockfile.importers.radius.devDependencies[codex.package].specifier, codex.version)
   assert.ok(lockfile.packages[`${codex.package}@${codex.version}`])
@@ -58,7 +55,7 @@ test('stages the pinned native Codex binary for the target architecture', () => 
   const fixtureRoot = createCodexFixture('darwin', 'arm64')
 
   const output = execFileSync(process.execPath, [
-    scriptPath,
+    scriptPath, '--agent', 'codex',
     '--project-root',
     fixtureRoot,
     '--platform',
@@ -91,7 +88,7 @@ test('rejects a missing native Codex platform package', () => {
   })
 
   const result = spawnSync(process.execPath, [
-    scriptPath,
+    scriptPath, '--agent', 'codex',
     '--project-root',
     fixtureRoot,
     '--platform',
@@ -108,7 +105,7 @@ test('rejects unsupported target architectures', () => {
   const fixtureRoot = createCodexFixture('darwin', 'arm64')
 
   const result = spawnSync(process.execPath, [
-    scriptPath,
+    scriptPath, '--agent', 'codex',
     '--project-root',
     fixtureRoot,
     '--platform',
@@ -123,6 +120,7 @@ test('rejects unsupported target architectures', () => {
 
 function createCodexFixture(platform, arch) {
   const root = mkdtempSync(path.join(tmpdir(), 'radius-stage-codex-runtime-'))
+  after(() => rmSync(root, { recursive: true, force: true }))
   writeJson(path.join(root, 'package.json'), {
     private: true,
     devDependencies: {

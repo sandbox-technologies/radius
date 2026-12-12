@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { summarizeHeadlessStartup } from '../../scripts/lib/headless-startup-summary.mjs'
+import { summarizeHeadlessStartup } from '../../benchmarks/headless-startup-summary.mjs'
 
 const sample=(pair,variant,value)=>({pair,variant,firstCapturedFrameMs:value,nativeInputAcceptedMs:value,activeContentReadyMs:value})
 const values=[sample(0,'baseline',100),sample(1,'candidate',180),sample(1,'baseline',200),sample(0,'candidate',80)]

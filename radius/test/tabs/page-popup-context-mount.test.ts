@@ -60,7 +60,9 @@ for (const closeWindowOnLastTab of [true, false]) {
     const leaf = { kind: 'leaf', id: 'popup-cell', tabId: target.id }
     const slot = { slotId: 'popup', root: leaf, active: true, split: false, leaves: [leaf] }
     const closeCalls: number[] = []
+    let canReopen = false
     const runtime = {
+      hasRecentlyClosedEntry: async () => canReopen,
       browser: { ready: true, tabs: [tab], currentUrl: target.url, title: tab.title },
       activeBrowserTab: tab, activeTabId: target.id, activeCellId: leaf.id,
       activeWebContents: target, tabSlots: [slot], tabGroups: [], tabGroupSections: [],
@@ -142,12 +144,14 @@ for (const closeWindowOnLastTab of [true, false]) {
     const Provider = exported.TabsContextProvider!
     assert.equal(exported.useTabs, tabsContextState.useTabs, 'legacy export and lightweight reader share context identity')
     let context: TabsContextProps | null = null
+    let sidebar: tabsContextState.TabsBarContextProps | null = null
     function PopupPage() {
       context = exported.useTabs!()
       // Internal-page consumers use the lightweight path while older host
       // consumers use the provider's re-exports. Both must see the same tree.
       assert.equal(tabsContextState.useTabs(), context)
-      assert.equal(tabsContextState.useTabsBar().activeTabId, context.activeTabId)
+      sidebar = tabsContextState.useTabsBar()
+      assert.equal(sidebar.activeTabId, context.activeTabId)
       assert.equal(tabsContextState.useTabsFrame().activeTabId, context.activeTabId)
       assert.equal(typeof tabsContextState.useTabsFrameActions().openChatLink, 'function')
       assert.equal(tabsContextState.useActiveBrowserViewContext(), null)
@@ -174,6 +178,11 @@ for (const closeWindowOnLastTab of [true, false]) {
         assert.equal(container.textContent, 'Sign in:none')
         assert.equal(runtimeOptions.at(-1)?.closeWindowOnLastTab, closeWindowOnLastTab)
         assert.equal(runtimeOptions.at(-1)?.initialUrl, 'about:blank')
+        // The sidebar must query live history each time its context menu opens.
+        canReopen = false
+        assert.equal(await sidebar!.hasRecentlyClosedEntry(), false)
+        canReopen = true
+        assert.equal(await sidebar!.hasRecentlyClosedEntry(), true)
         assert.equal(await context!.removeTab(41), true)
         assert.ok(shortcuts.has('tabs.close'))
         await act(async () => { shortcuts.get('tabs.close')!() })

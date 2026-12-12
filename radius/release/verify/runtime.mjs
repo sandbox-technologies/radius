@@ -1,40 +1,21 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process'
 import {
-  closeSync,
   existsSync,
   mkdtempSync,
-  mkdirSync,
-  openSync,
   readFileSync,
-  readSync,
   readdirSync,
   statSync,
   symlinkSync,
   rmSync,
-  writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
+import { listPackage, extractFile } from '@electron/asar'
 import YAML from 'yaml'
-
-const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-
-const sharpRuntimeByArch = {
-  arm64: {
-    bindingPackage: '@img/sharp-darwin-arm64',
-    bindingPath: path.join('node_modules', '@img', 'sharp-darwin-arm64', 'lib', 'sharp-darwin-arm64.node'),
-    libvipsPackage: '@img/sharp-libvips-darwin-arm64',
-    libvipsPath: path.join('node_modules', '@img', 'sharp-libvips-darwin-arm64', 'lib', 'libvips-cpp.8.17.3.dylib'),
-  },
-  x64: {
-    bindingPackage: '@img/sharp-darwin-x64',
-    bindingPath: path.join('node_modules', '@img', 'sharp-darwin-x64', 'lib', 'sharp-darwin-x64.node'),
-    libvipsPackage: '@img/sharp-libvips-darwin-x64',
-    libvipsPath: path.join('node_modules', '@img', 'sharp-libvips-darwin-x64', 'lib', 'libvips-cpp.8.17.3.dylib'),
-  },
-}
+import { projectRoot, pinnedRadiusCliVersion, sharpRuntimeByArch, assertFile, resolveAppPath } from '../app-bundle.mjs'
+import { inspectMachO } from './macho.mjs'
 
 const packagingSizeBudgets = {
   app: 1050 * 1024 * 1024,
@@ -49,23 +30,6 @@ const packagingSizeBudgets = {
 function fail(message) {
   console.error(`Packaged runtime verification failed: ${message}`)
   process.exit(1)
-}
-
-function assertFile(filePath, label, minBytes = 1) {
-  if (!existsSync(filePath)) {
-    fail(`${label} is missing at ${filePath}`)
-  }
-
-  const stat = statSync(filePath)
-  if (!stat.isFile()) {
-    fail(`${label} is not a file at ${filePath}`)
-  }
-
-  if (stat.size < minBytes) {
-    fail(`${label} is unexpectedly small (${stat.size} bytes) at ${filePath}`)
-  }
-
-  return stat
 }
 
 function assertDirectory(directoryPath, label) {
@@ -109,97 +73,6 @@ function assertSizeAtMost(targetPath, label, maxBytes, excludedBytes = 0) {
   return bytes
 }
 
-function findAppBundles(root, depth = 2) {
-  if (depth < 0 || !existsSync(root)) return []
-
-  const stat = statSync(root)
-  if (stat.isDirectory() && root.endsWith('.app')) {
-    return [root]
-  }
-
-  if (!stat.isDirectory()) return []
-
-  const bundles = []
-  for (const entry of readdirSync(root)) {
-    const child = path.join(root, entry)
-    if (entry.endsWith('.app') && statSync(child).isDirectory()) {
-      bundles.push(child)
-      continue
-    }
-    if (depth > 0) {
-      bundles.push(...findAppBundles(child, depth - 1))
-    }
-  }
-  return bundles
-}
-
-function resolveAppPath(inputPath) {
-  const resolved = path.resolve(projectRoot, inputPath)
-  if (!existsSync(resolved)) {
-    fail(`app path does not exist: ${resolved}`)
-  }
-
-  if (resolved.endsWith('.app') && statSync(resolved).isDirectory()) {
-    return resolved
-  }
-
-  const bundles = findAppBundles(resolved)
-  if (bundles.length === 0) {
-    fail(`no .app bundle found under ${resolved}`)
-  }
-  if (bundles.length > 1) {
-    fail(`multiple .app bundles found under ${resolved}: ${bundles.join(', ')}`)
-  }
-  return bundles[0]
-}
-
-function parseArgs(argv) {
-  const args = {
-    appPathOrDirectory: null,
-    arch: '',
-    skipExecute: false,
-    makeFixture: '',
-    fixtureAsarFiles: [],
-  }
-
-  for (let index = 0; index < argv.length; index += 1) {
-    const arg = argv[index]
-    if (arg === '--skip-execute') {
-      args.skipExecute = true
-      continue
-    }
-    if (arg === '--arch') {
-      args.arch = argv[++index] ?? ''
-      continue
-    }
-    if (arg.startsWith('--arch=')) {
-      args.arch = arg.slice('--arch='.length)
-      continue
-    }
-    if (arg === '--make-fixture') {
-      args.makeFixture = argv[++index] ?? ''
-      continue
-    }
-    if (arg.startsWith('--make-fixture=')) {
-      args.makeFixture = arg.slice('--make-fixture='.length)
-      continue
-    }
-    if (arg === '--fixture-asar-file') {
-      args.fixtureAsarFiles.push(argv[++index] ?? '')
-      continue
-    }
-    if (arg.startsWith('-')) {
-      fail(`unknown option: ${arg}`)
-    }
-    if (args.appPathOrDirectory) {
-      fail(`unexpected extra argument: ${arg}`)
-    }
-    args.appPathOrDirectory = arg
-  }
-
-  return args
-}
-
 function executablePathForApp(appPath) {
   const macosPath = path.join(appPath, 'Contents', 'MacOS')
   if (!existsSync(macosPath)) {
@@ -223,85 +96,6 @@ function normalizeArch(value) {
   if (value === 'x86_64' || value === 'amd64') return 'x64'
   if (value === 'aarch64') return 'arm64'
   return ''
-}
-
-const MACHO_MAGIC_64_LE = 0xfeedfacf
-const MACHO_FAT_MAGIC = 0xcafebabe
-const MACHO_FAT_MAGIC_64 = 0xcafebabf
-const CPU_TYPE_X86_64 = 0x01000007
-const CPU_TYPE_ARM64 = 0x0100000c
-const DYLIB_LOAD_COMMANDS = new Set([0x0c, 0x80000018, 0x8000001f, 0x20])
-
-function archFromCpuType(cpuType) {
-  if (cpuType === CPU_TYPE_ARM64) return 'arm64'
-  if (cpuType === CPU_TYPE_X86_64) return 'x64'
-  return ''
-}
-
-function parseThinMachO64(buffer, offset, sliceSize) {
-  if (offset + 32 > buffer.length || sliceSize < 32) return null
-  if (buffer.readUInt32LE(offset) !== MACHO_MAGIC_64_LE) return null
-  const arch = archFromCpuType(buffer.readUInt32LE(offset + 4))
-  const ncmds = buffer.readUInt32LE(offset + 16)
-  const sizeofcmds = buffer.readUInt32LE(offset + 20)
-  const dylibs = []
-  let cmdOffset = offset + 32
-  const cmdEnd = Math.min(offset + 32 + sizeofcmds, offset + sliceSize, buffer.length)
-  for (let i = 0; i < ncmds && cmdOffset + 8 <= cmdEnd; i += 1) {
-    const cmd = buffer.readUInt32LE(cmdOffset)
-    const cmdsize = buffer.readUInt32LE(cmdOffset + 4)
-    if (cmdsize < 8 || cmdOffset + cmdsize > cmdEnd) break
-    if (DYLIB_LOAD_COMMANDS.has(cmd) && cmdsize >= 24) {
-      const nameOffset = buffer.readUInt32LE(cmdOffset + 8)
-      if (nameOffset >= 24 && nameOffset < cmdsize) {
-        const start = cmdOffset + nameOffset
-        const end = buffer.indexOf(0, start)
-        const limit = end === -1 || end > cmdOffset + cmdsize ? cmdOffset + cmdsize : end
-        dylibs.push(buffer.subarray(start, limit).toString('utf8'))
-      }
-    }
-    cmdOffset += cmdsize
-  }
-  return { arch, dylibs }
-}
-
-function inspectMachO(filePath) {
-  const buffer = readFileSync(filePath)
-  if (buffer.length < 32) return null
-  const magicLE = buffer.readUInt32LE(0)
-  if (magicLE === MACHO_MAGIC_64_LE) {
-    const parsed = parseThinMachO64(buffer, 0, buffer.length)
-    if (!parsed || !parsed.arch) return null
-    return {
-      arches: new Set([parsed.arch]),
-      dylibsByArch: new Map([[parsed.arch, parsed.dylibs]]),
-    }
-  }
-  const magicBE = buffer.readUInt32BE(0)
-  if (magicBE === MACHO_FAT_MAGIC || magicBE === MACHO_FAT_MAGIC_64) {
-    const isFat64 = magicBE === MACHO_FAT_MAGIC_64
-    const entrySize = isFat64 ? 32 : 20
-    const nfatArch = buffer.readUInt32BE(4)
-    const arches = new Set()
-    const dylibsByArch = new Map()
-    for (let i = 0; i < nfatArch; i += 1) {
-      const entryOffset = 8 + i * entrySize
-      if (entryOffset + entrySize > buffer.length) break
-      const sliceOffset = isFat64
-        ? Number(buffer.readBigUInt64BE(entryOffset + 8))
-        : buffer.readUInt32BE(entryOffset + 8)
-      const sliceSize = isFat64
-        ? Number(buffer.readBigUInt64BE(entryOffset + 16))
-        : buffer.readUInt32BE(entryOffset + 12)
-      const parsed = parseThinMachO64(buffer, sliceOffset, sliceSize)
-      if (parsed?.arch) {
-        arches.add(parsed.arch)
-        dylibsByArch.set(parsed.arch, parsed.dylibs)
-      }
-    }
-    return arches.size > 0 ? { arches, dylibsByArch } : null
-  }
-  return null
 }
 
 function walkFiles(rootDir) {
@@ -559,17 +353,6 @@ function assertPackagedAgentRuntimeManifest(resourcesPath, arch) {
   assertMissing(path.join(resourcesPath, 'antigravity'), 'bundled Antigravity runtime')
 }
 
-function pinnedRadiusCliVersion() {
-  const manifest = JSON.parse(readFileSync(path.join(projectRoot, 'package.json'), 'utf8'))
-  const raw = manifest.dependencies?.['@sandbox-technologies/radius-cli']
-    ?? manifest.devDependencies?.['@sandbox-technologies/radius-cli']
-  const version = typeof raw === 'string' ? raw.replace(/^workspace:/u, '') : ''
-  if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/u.test(version)) {
-    fail('Radius package.json must pin an exact @sandbox-technologies/radius-cli version')
-  }
-  return version
-}
-
 function assertPackagedRadiusCli(resourcesPath) {
   const cliRoot = path.join(resourcesPath, 'cli')
   const launcher = path.join(cliRoot, 'radius')
@@ -587,101 +370,14 @@ function assertPackagedRadiusCli(resourcesPath) {
   return { expectedVersion, launcher }
 }
 
-function alignAsarPickleInt(value) {
-  return value + ((4 - (value % 4)) % 4)
-}
-
-function readAsarHeader(asarPath) {
-  const fd = openSync(asarPath, 'r')
-  try {
-    const sizePickle = Buffer.alloc(8)
-    if (readSync(fd, sizePickle, 0, sizePickle.length, 0) !== sizePickle.length) {
-      fail(`could not read app.asar header size at ${asarPath}`)
-    }
-
-    const headerSize = sizePickle.readUInt32LE(4)
-    const headerPickle = Buffer.alloc(headerSize)
-    if (readSync(fd, headerPickle, 0, headerPickle.length, sizePickle.length) !== headerPickle.length) {
-      fail(`could not read app.asar header at ${asarPath}`)
-    }
-
-    const payloadSize = headerPickle.readUInt32LE(0)
-    const payloadOffset = headerPickle.length - payloadSize
-    const headerStringLength = headerPickle.readInt32LE(payloadOffset)
-    const headerStringOffset = payloadOffset + 4
-    const headerString = headerPickle.slice(headerStringOffset, headerStringOffset + headerStringLength).toString()
-    return {
-      header: JSON.parse(headerString),
-      headerSize,
-    }
-  } catch (error) {
-    fail(`could not parse app.asar header: ${error instanceof Error ? error.message : String(error)}`)
-  } finally {
-    closeSync(fd)
-  }
-}
-
-function getAsarEntry(header, relativePath) {
-  const parts = relativePath.split('/').filter(Boolean)
-  let entry = { files: header.files }
-  for (const part of parts) {
-    entry = entry.files?.[part]
-    if (!entry) return null
-  }
-  return entry
-}
-
-function listAsarFiles(header, relativePath = '') {
-  const entry = relativePath ? getAsarEntry(header, relativePath) : { files: header.files }
-  if (!entry?.files) return []
-
-  const files = []
-  for (const [name, child] of Object.entries(entry.files)) {
-    const childPath = relativePath ? `${relativePath}/${name}` : name
-    if (child.files) {
-      files.push(...listAsarFiles(header, childPath))
-    } else {
-      files.push(childPath)
-    }
-  }
-  return files
-}
-
-function readAsarFile(asarPath, headerInfo, relativePath) {
-  const entry = getAsarEntry(headerInfo.header, relativePath)
-  if (!entry || entry.files) {
-    fail(`app.asar file is missing: ${relativePath}`)
-  }
-
-  if (entry.unpacked) {
-    return readFileSync(path.join(`${asarPath}.unpacked`, relativePath))
-  }
-
-  const size = Number(entry.size ?? 0)
-  const buffer = Buffer.alloc(size)
-  if (size <= 0) return buffer
-
-  const fd = openSync(asarPath, 'r')
-  try {
-    const offset = 8 + headerInfo.headerSize + Number.parseInt(String(entry.offset ?? '0'), 10)
-    if (readSync(fd, buffer, 0, size, offset) !== size) {
-      fail(`could not read app.asar file: ${relativePath}`)
-    }
-    return buffer
-  } finally {
-    closeSync(fd)
-  }
-}
-
-function assertPackagingHygiene(resourcesPath, arch) {
+function assertPackagingHygiene(resourcesPath, arch, entries) {
   const asarPath = path.join(resourcesPath, 'app.asar')
-  const headerInfo = readAsarHeader(asarPath)
   for (const [relativePath, label] of [
     ['node_modules/app-builder-bin', 'build-only app-builder-bin package'],
     ['node_modules/@inspector/brand', 'raw @inspector/brand workspace package'],
     ['out/internal-pages', 'staging-only internal page output'],
   ]) {
-    if (getAsarEntry(headerInfo.header, relativePath)) {
+    if (entries.includes(relativePath)) {
       fail(`${label} must not be present in app.asar (${relativePath})`)
     }
     assertMissing(path.join(`${asarPath}.unpacked`, relativePath), label)
@@ -689,7 +385,7 @@ function assertPackagingHygiene(resourcesPath, arch) {
 
   // tesseract.js loads the plain .wasm engines in Node; the .wasm.js twins are
   // browser builds of the same binaries.
-  const browserOcrBuilds = listAsarFiles(headerInfo.header, 'node_modules/tesseract.js-core')
+  const browserOcrBuilds = entries.filter((name) => name.startsWith('node_modules/tesseract.js-core/'))
     .filter((relativePath) => relativePath.endsWith('.wasm.js'))
   if (browserOcrBuilds.length > 0) {
     fail(`browser-only tesseract.js-core builds must not be present in app.asar (${browserOcrBuilds.join(', ')})`)
@@ -736,12 +432,11 @@ function assertPackagingSizeBudgets(appPath, resourcesPath, arch) {
   )
 }
 
-function assertPackagedRadiusAuthConfig(resourcesPath) {
+function assertPackagedRadiusAuthConfig(resourcesPath, entries) {
   const asarPath = path.join(resourcesPath, 'app.asar')
-  const headerInfo = readAsarHeader(asarPath)
-  const mainSource = listAsarFiles(headerInfo.header, 'out/main')
+  const mainSource = entries.filter((name) => name.startsWith('out/main/'))
     .filter((relativePath) => relativePath.endsWith('.js'))
-    .map((relativePath) => readAsarFile(asarPath, headerInfo, relativePath).toString())
+    .map((relativePath) => extractFile(asarPath, relativePath).toString())
     .join('\n')
 
   // radius.computer is the canonical backend. radiusbrowser.com is still
@@ -833,7 +528,7 @@ function runRadiusCliVersionSmoke({ expectedVersion, launcher, skipExecute }) {
 
 function verifyPackagedRuntime({ appPathOrDirectory, arch: requestedArch, skipExecute }) {
   if (!appPathOrDirectory) {
-    fail('usage: node scripts/verify-packaged-runtime.mjs <path-to-Radius.app-or-output-dir> [--arch arm64|x64] [--skip-execute]')
+    fail('usage: node release/verify/runtime.mjs <path-to-Radius.app-or-output-dir> [--arch arm64|x64] [--skip-execute]')
   }
 
   const appPath = resolveAppPath(appPathOrDirectory)
@@ -847,194 +542,23 @@ function verifyPackagedRuntime({ appPathOrDirectory, arch: requestedArch, skipEx
   assertPackagedRadiusCoreExtension(resourcesPath)
   assertPackagedRadiusWebUiResources(resourcesPath)
   assertPackagedAgentRuntimeManifest(resourcesPath, arch)
-  assertPackagingHygiene(resourcesPath, arch)
+  const entries = listPackage(path.join(resourcesPath, 'app.asar'))
+    .map((entry) => entry.split(path.sep).slice(1).join('/'))
+  assertPackagingHygiene(resourcesPath, arch, entries)
   assertPackagingSizeBudgets(appPath, resourcesPath, arch)
-  assertPackagedRadiusAuthConfig(resourcesPath)
+  assertPackagedRadiusAuthConfig(resourcesPath, entries)
   runRadiusCliVersionSmoke({ ...radiusCli, skipExecute })
   runSharpRequireSmoke({ appPath, executablePath, arch, skipExecute })
   console.log(`Verified packaged Radius native runtime: ${path.relative(projectRoot, appPath)} (${arch})`)
 }
 
-function createAsarPickleForUInt32(value) {
-  const buffer = Buffer.alloc(8)
-  buffer.writeUInt32LE(4, 0)
-  buffer.writeUInt32LE(value, 4)
-  return buffer
-}
-
-function createAsarPickleForString(value) {
-  const text = Buffer.from(value)
-  const payloadSize = 4 + alignAsarPickleInt(text.length)
-  const buffer = Buffer.alloc(4 + payloadSize)
-  buffer.writeUInt32LE(payloadSize, 0)
-  buffer.writeInt32LE(text.length, 4)
-  text.copy(buffer, 8)
-  return buffer
-}
-
-function writeFixtureAsar(asarPath, files) {
-  let offset = 0
-  const root = { files: {} }
-  const payloads = []
-
-  for (const [relativePath, content] of Object.entries(files)) {
-    const buffer = Buffer.isBuffer(content) ? content : Buffer.from(String(content))
-    const parts = relativePath.split('/').filter(Boolean)
-    let directory = root
-    for (const part of parts.slice(0, -1)) {
-      directory.files[part] ??= { files: {} }
-      directory = directory.files[part]
-    }
-    directory.files[parts.at(-1)] = {
-      size: buffer.length,
-      offset: String(offset),
-    }
-    payloads.push(buffer)
-    offset += buffer.length
-  }
-
-  const headerPickle = createAsarPickleForString(JSON.stringify(root))
-  writeFileSync(asarPath, Buffer.concat([
-    createAsarPickleForUInt32(headerPickle.length),
-    headerPickle,
-    ...payloads,
-  ]))
-}
-
-function createFixtureMachO(arch, dylibs = []) {
-  const cpuType = arch === 'x64' ? CPU_TYPE_X86_64 : CPU_TYPE_ARM64
-  const commands = dylibs.map((installName) => {
-    const nameBytes = Buffer.from(`${installName}\0`, 'utf8')
-    const unaligned = 24 + nameBytes.length
-    const cmdsize = (unaligned + 7) & ~7
-    const cmd = Buffer.alloc(cmdsize)
-    cmd.writeUInt32LE(0x0c, 0) // LC_LOAD_DYLIB
-    cmd.writeUInt32LE(cmdsize, 4)
-    cmd.writeUInt32LE(24, 8) // dylib.name.offset
-    nameBytes.copy(cmd, 24)
-    return cmd
-  })
-  const commandsBuffer = Buffer.concat(commands)
-  const header = Buffer.alloc(32)
-  header.writeUInt32LE(MACHO_MAGIC_64_LE, 0)
-  header.writeUInt32LE(cpuType, 4)
-  header.writeUInt32LE(commands.length, 16)
-  header.writeUInt32LE(commandsBuffer.length, 20)
-  return Buffer.concat([header, commandsBuffer])
-}
-
-function makeFixture(root, arch, extraAsarFiles = []) {
-  const runtime = sharpRuntimeByArch[arch]
-  if (!runtime) fail(`unsupported fixture architecture: ${arch}`)
-
-  const appPath = path.resolve(root, 'Radius.app')
-  const resourcesPath = path.join(appPath, 'Contents', 'Resources')
-  const executablePath = path.join(appPath, 'Contents', 'MacOS', 'Radius')
-
-  mkdirSync(path.dirname(executablePath), { recursive: true })
-  mkdirSync(resourcesPath, { recursive: true })
-  writeFileSync(executablePath, '#!/bin/sh\nexit 0\n', { mode: 0o755 })
-  writeFixtureAsar(path.join(resourcesPath, 'app.asar'), {
-    'out/main/main.js': 'const __vite_import_meta_env__ = { "MAIN_VITE_INSPECTOR_API_BASE_URL": "https://radius.computer", "MAIN_VITE_WORKOS_CLIENT_ID": "client_radius_fixture" };\n'
-      + 'const WORKOS_AUTH_REDIRECT_URI = "radius-workos-auth://callback";\n'
-      + 'console.log("fixture");\n'.repeat(80),
-    ...Object.fromEntries(extraAsarFiles.map((relativePath) => [relativePath, 'fixture packaged file'])),
-  })
-  writeFileSync(path.join(resourcesPath, 'Info.plist'), '<plist></plist>')
-
-  for (const [relativePath, dylibs] of [
-    ['macos-dock/build/Release/dock_bridge.node', []],
-    ['macos-native-browser-shell/build/Release/native_browser_shell_bridge.node', ['@rpath/libRadiusNativeTabs.dylib']],
-    ['macos-native-browser-shell/build/Release/libRadiusNativeTabs.dylib', []],
-    ['macos-settings/build/Release/macos_settings_bridge.node', []],
-    ['macos-settings/build/Release/libradius-nux-preview.dylib', []],
-  ]) {
-    const filePath = path.join(resourcesPath, 'native', relativePath)
-    mkdirSync(path.dirname(filePath), { recursive: true })
-    writeFileSync(filePath, createFixtureMachO(arch, dylibs))
-  }
-
-  for (const relativePath of [runtime.bindingPath, runtime.libvipsPath]) {
-    const filePath = path.join(resourcesPath, 'app.asar.unpacked', relativePath)
-    mkdirSync(path.dirname(filePath), { recursive: true })
-    writeFileSync(filePath, 'fake native runtime'.repeat(200))
-  }
-
-  for (const relativePath of [
-    path.join('out', 'radius-core-extension', 'manifest.json'),
-    path.join('out', 'radius-core-extension', 'radius.json'),
-    path.join('out', 'radius-core-extension', 'radius-core-contentview-bridge.js'),
-    path.join('out', 'radius-core-extension', 'radius-core-contentview-preload.js'),
-    path.join('out', 'radius-core-extension', 'radius-core-surface-redirect.js'),
-    path.join('out', 'radius-core-extension', 'pages', 'chat', 'index.html'),
-    path.join('out', 'radius-core-extension', 'pages', 'terminal', 'index.html'),
-    path.join('out', 'radius-core-extension', 'pages', 'diffs', 'index.html'),
-    path.join('out', 'radius-core-extension', 'pages', 'files', 'index.html'),
-    path.join('out', 'radius-webui-resources', 'manifest.json'),
-    path.join('out', 'radius-webui-resources', 'pages', 'chat', 'index.html'),
-    path.join('out', 'radius-webui-resources', 'pages', 'terminal', 'index.html'),
-    path.join('out', 'radius-webui-resources', 'pages', 'diffs', 'index.html'),
-  ]) {
-    const filePath = path.join(resourcesPath, 'app.asar.unpacked', relativePath)
-    mkdirSync(path.dirname(filePath), { recursive: true })
-    writeFileSync(filePath, 'fake Radius Core extension file')
-  }
-
-
-  const extensionRoot = path.join(resourcesPath, 'app.asar.unpacked', 'out', 'radius-core-extension')
-  for (const page of ['chat', 'newtab', 'terminal', 'diffs', 'files', 'project-settings']) {
-    const pageDirectory = path.join(extensionRoot, 'pages', page)
-    mkdirSync(pageDirectory, { recursive: true })
-    writeFileSync(
-      path.join(pageDirectory, 'index.html'),
-      '<!doctype html><script src="../../radius-core-surface-redirect.js"></script>',
-    )
-  }
-
-  for (const resourceRoot of ['radius-webui-resources']) {
-    for (const page of ['chat', 'terminal', 'diffs']) {
-      const pageDirectory = path.join(
-        resourcesPath,
-        'app.asar.unpacked',
-        'out',
-        resourceRoot,
-        'pages',
-        page,
-      )
-      const assetsDirectory = path.join(pageDirectory, 'assets')
-      mkdirSync(assetsDirectory, { recursive: true })
-      writeFileSync(
-        path.join(pageDirectory, 'index.html'),
-        '<!doctype html><link rel="stylesheet" href="./assets/index.css"><script type="module" src="./assets/index.js"></script>',
-      )
-      writeFileSync(path.join(assetsDirectory, 'index.css'), 'body { color: black; }')
-      writeFileSync(path.join(assetsDirectory, 'index.js'), 'document.body.dataset.fixture = "ready";')
-    }
-  }
-
-  const runtimeManifestPath = path.join(resourcesPath, 'agent-runtimes', 'manifest.yaml')
-  mkdirSync(path.dirname(runtimeManifestPath), { recursive: true })
-  writeFileSync(
-    runtimeManifestPath,
-    readFileSync(path.join(projectRoot, 'resources', 'agent-binaries.yaml'), 'utf8'),
-  )
-
-  const cliRoot = path.join(resourcesPath, 'cli')
-  mkdirSync(cliRoot, { recursive: true })
-  writeFileSync(path.join(cliRoot, 'radius'), '#!/bin/sh\n'.repeat(20), { mode: 0o755 })
-  writeFileSync(path.join(cliRoot, 'radius-node'), '#!/bin/sh\n'.repeat(200), { mode: 0o755 })
-  writeFileSync(path.join(cliRoot, 'metadata.json'), `${JSON.stringify({
-    package: '@sandbox-technologies/radius-cli',
-    version: pinnedRadiusCliVersion(),
-    source: 'fixture',
-  })}\n`)
-
-  console.log(appPath)
-}
-
-const args = parseArgs(process.argv.slice(2))
-if (args.makeFixture) {
-  makeFixture(args.makeFixture, normalizeArch(args.arch) || 'arm64', args.fixtureAsarFiles.filter(Boolean))
-} else {
-  verifyPackagedRuntime(args)
-}
+const { positionals, values } = parseArgs({
+  allowPositionals: true,
+  options: { arch: { type: 'string' }, 'skip-execute': { type: 'boolean' } },
+})
+if (positionals.length > 1) fail('Expected a single app bundle or output directory')
+verifyPackagedRuntime({
+  appPathOrDirectory: positionals[0],
+  arch: values.arch,
+  skipExecute: values['skip-execute'],
+})

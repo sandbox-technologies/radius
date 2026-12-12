@@ -25,7 +25,7 @@ test('Yab generation is deterministic across fresh directories', t => {
 test('fixture materializer creates inspectable inputs and refuses an existing destination without writes', t => {
   const root = scratch(t), output = join(root, 'output')
   const radius = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
-  const run = () => spawnSync(process.execPath, ['--import', 'tsx', join(radius, 'scripts/materialize-browser-import-fixtures.ts'), '--out', output], {
+  const run = () => spawnSync(process.execPath, ['--import', 'tsx', join(radius, 'test/profiles/fixtures/materialize-browser-import-fixtures.ts'), '--out', output], {
     cwd: radius, encoding: 'utf8', timeout: 30_000,
     env: { ...process.env, TSX_TSCONFIG_PATH: join(radius, 'tsconfig.test.json') },
   })
@@ -46,7 +46,7 @@ test('fixture materializer never overwrites an existing non-fixture directory', 
   const root = scratch(t), output = join(root, 'existing')
   mkdirSync(output); writeFileSync(join(output, 'keep.txt'), 'user-owned sentinel')
   const radius = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
-  const result = spawnSync(process.execPath, ['--import', 'tsx', join(radius, 'scripts/materialize-browser-import-fixtures.ts'), '--out', output], {
+  const result = spawnSync(process.execPath, ['--import', 'tsx', join(radius, 'test/profiles/fixtures/materialize-browser-import-fixtures.ts'), '--out', output], {
     cwd: radius, encoding: 'utf8', timeout: 30_000,
   })
   assert.notEqual(result.status, 0)

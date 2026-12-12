@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 
-import { ensureAgentRuntimeExecutable } from '../src/main/lib/agent-runtime/binary-installer.ts'
+import { ensureAgentRuntimeExecutable } from '../../src/main/lib/agent-runtime/binary-installer.ts'
 
 const execFileAsync = promisify(execFile)
 const runtimeRoot = await mkdtemp(path.join(tmpdir(), 'radius-agent-download-smoke-'))

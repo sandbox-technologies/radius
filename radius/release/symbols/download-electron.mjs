@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { parseArgs } from 'node:util'
 
 import { createHash } from 'node:crypto'
 import {
@@ -6,25 +7,23 @@ import {
   createWriteStream,
   existsSync,
   mkdirSync,
-  readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs'
-import { createRequire } from 'node:module'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { setTimeout as delay } from 'node:timers/promises'
 import { spawnSync } from 'node:child_process'
+import { compact, normalizeArch, readElectronPackageMetadata, debugArchiveName } from './electron.mjs'
 
-const require = createRequire(import.meta.url)
 const DOWNLOAD_ATTEMPTS = 3
 const DOWNLOAD_TIMEOUT_MS = 120_000
 const FRAMEWORK_DSYM_DWARF = 'Electron Framework.dSYM/Contents/Resources/DWARF/Electron Framework'
 
 function usage() {
   return [
-    'Usage: node scripts/download-electron-debug-files.mjs <output-dir> --arch <arm64|x64> [options]',
+    'Usage: node release/symbols/download-electron.mjs <output-dir> --arch <arm64|x64> [options]',
     '',
     'Options:',
     '  --archive <path>           Extract a local archive instead of downloading it.',
@@ -32,39 +31,6 @@ function usage() {
     '  --mirror <url>             Override the installed Electron package mirror.',
     '  --dry-run                  Print the resolved artifact without downloading it.',
   ].join('\n')
-}
-
-function readOption(argv, name) {
-  const index = argv.indexOf(name)
-  if (index === -1) return undefined
-  const value = argv[index + 1]
-  if (!value || value.startsWith('--')) throw new Error(`${name} requires a value.`)
-  argv.splice(index, 2)
-  return value
-}
-
-function readFlag(argv, name) {
-  const index = argv.indexOf(name)
-  if (index === -1) return false
-  argv.splice(index, 1)
-  return true
-}
-
-function compact(value) {
-  const trimmed = String(value ?? '').trim()
-  return trimmed || undefined
-}
-
-function normalizeArch(value) {
-  const arch = compact(value)?.toLowerCase()
-  if (arch === 'arm64' || arch === 'aarch64') return 'arm64'
-  if (arch === 'x64' || arch === 'x86_64' || arch === 'amd64') return 'x64'
-  throw new Error(`Unsupported Electron debug-file architecture: ${value ?? '(missing)'}.`)
-}
-
-function readElectronPackageMetadata() {
-  const packagePath = require.resolve('@sandbox-technologies/electron/package.json')
-  return JSON.parse(readFileSync(packagePath, 'utf8'))
 }
 
 function ensureTrailingSlash(value) {
@@ -80,7 +46,7 @@ function resolveArtifact({ arch, versionOverride, mirrorOverride }) {
   if (!version) throw new Error('The installed Electron package does not declare a version.')
   if (!mirror) throw new Error('The installed Electron package does not declare a releaseKitElectronMirror.')
 
-  const artifactName = `electron-v${version}-darwin-${arch}-dsym.tar.xz`
+  const artifactName = debugArchiveName(version, arch)
   const releaseBaseUrl = new URL(`v${version}/`, ensureTrailingSlash(mirror))
   return {
     artifactName,
@@ -177,14 +143,24 @@ function extractArchive(archivePath, outputDir) {
 }
 
 async function main() {
-  const argv = process.argv.slice(2)
-  const dryRun = readFlag(argv, '--dry-run')
-  const localArchive = readOption(argv, '--archive')
-  const versionOverride = readOption(argv, '--electron-version')
-  const mirrorOverride = readOption(argv, '--mirror')
-  const archOption = readOption(argv, '--arch')
+  const { values, positionals: argv } = parseArgs({
+    allowPositionals: true,
+    options: {
+      'archive': { type: 'string' },
+      'electron-version': { type: 'string' },
+      'mirror': { type: 'string' },
+      'arch': { type: 'string' },
+      'dry-run': { type: 'boolean' },
+      'help': { type: 'boolean', short: 'h' },
+    },
+  })
+  const dryRun = values['dry-run']
+  const localArchive = values['archive']
+  const versionOverride = values['electron-version']
+  const mirrorOverride = values['mirror']
+  const archOption = values['arch']
 
-  if (readFlag(argv, '--help') || readFlag(argv, '-h')) {
+  if (values.help) {
     console.log(usage())
     return
   }

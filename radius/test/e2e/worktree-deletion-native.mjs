@@ -1,17 +1,15 @@
-import { execFileSync, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { resolveElectronExecPath } from '../../scripts/resolve-electron-exec-path.cjs'
 
-const radiusRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const radiusRoot = path.resolve(import.meta.dirname, '../..')
 const requireVite = createRequire(createRequire(import.meta.url).resolve('vite/package.json'))
 const directory = mkdtempSync(path.join(tmpdir(), 'radius-worktree-native-runner-'))
 try {
-  const executable = realpathSync(execFileSync(process.execPath, ['scripts/resolve-electron-exec-path.cjs'], {
-    cwd: radiusRoot, encoding: 'utf8', env: process.env,
-  }).trim())
+  const executable = realpathSync(resolveElectronExecPath())
   const entry = path.join(directory, 'main.cjs')
   requireVite('esbuild').buildSync({
     absWorkingDir: radiusRoot,

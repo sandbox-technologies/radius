@@ -31,7 +31,7 @@ fileAssociations:
     name: M4V Video
     role: Viewer
     mimeType: video/x-m4v
-afterPack: scripts/normalize-mac-frameworks.cjs
+afterPack: release/normalize-mac-frameworks.cjs
 files:
   - out/**
   - package.json
@@ -43,6 +43,8 @@ files:
   - '!test/**'
   - '!docs/**'
   - '!scripts/**'
+  - '!release/**'
+  - '!benchmarks/**'
   - '!native/**'
   # A stale workspace install must not reintroduce the retired terminal engine.
   - '!**/node_modules/@xterm/**'

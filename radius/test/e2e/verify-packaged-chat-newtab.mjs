@@ -17,7 +17,7 @@ const CPU_SAMPLE_COUNT = 3
 const CPU_SAMPLE_INTERVAL_MS = 1_000
 const SUSTAINED_RENDERER_CPU_LIMIT = 80
 const radiusCoreSurfaces = JSON.parse(readFileSync(
-  new URL('../src/shared/radius-core-surfaces/surfaces.json', import.meta.url),
+  new URL('../../src/shared/radius-core-surfaces/surfaces.json', import.meta.url),
   'utf8',
 ))
 const RADIUS_CORE_EXTENSION_ID = radiusCoreSurfaces.extension.id
@@ -197,8 +197,8 @@ function isChatTarget(target) {
     && typeof target.webSocketDebuggerUrl === 'string'
 }
 
-function isUsableChatPage(page) {
-  return page?.origin !== 'null'
+export function isUsableChatPage(page) {
+  return Boolean(page?.origin) && page.origin !== 'null'
     && page?.appMounted === true
     && page?.composerVisible === true
     && page?.scriptSources?.some((url) => /\.js(?:\?|$)/u.test(url))
@@ -292,6 +292,10 @@ async function sampleSustainedCpu(rootPid) {
     samples.push(descendantCpuSnapshot(rootPid))
     if (index + 1 < CPU_SAMPLE_COUNT) await sleep(CPU_SAMPLE_INTERVAL_MS)
   }
+  return { samples, sustained: sustainedRenderers(samples) }
+}
+
+export function sustainedRenderers(samples) {
   const highCounts = new Map()
   for (const sample of samples) {
     for (const row of sample) {
@@ -299,8 +303,7 @@ async function sampleSustainedCpu(rootPid) {
       highCounts.set(row.pid, (highCounts.get(row.pid) ?? 0) + 1)
     }
   }
-  const sustained = [...highCounts.entries()].filter(([, count]) => count === CPU_SAMPLE_COUNT)
-  return { samples, sustained }
+  return [...highCounts.entries()].filter(([, count]) => count === samples.length)
 }
 
 async function stopApp(child) {
@@ -459,6 +462,26 @@ async function verifyChatRecovery(port, client, getLogs) {
   }
 }
 
+export function chatEnvironment(base, userDataDir, disableWarm) {
+  const env = {
+    ...base,
+    BROWSER_SHELL_USER_DATA_DIR: userDataDir,
+    RADIUS_HOME: path.join(userDataDir, 'radius-home'),
+    BROWSER_SHELL_SKIP_STARTUP_NUX: '1',
+    ELECTRON_ENABLE_LOGGING: '1',
+    ELECTRON_OS_CRYPT_APP_NAME:
+      base.RADIUS_PACKAGED_SMOKE_OS_CRYPT_APP_NAME?.trim() || 'Radius Packaged Chat Smoke',
+  }
+  delete env.ELECTRON_EARLY_REGISTER_SCHEMES
+  delete env.ELECTRON_RUN_AS_NODE
+  delete env.ELECTRON_OVERRIDE_DIST_PATH
+
+  delete env.RADIUS_AUTH_BYPASS
+  if (disableWarm) env.RADIUS_DISABLE_WARM_NEWTAB_SURFACE = '1'
+  else delete env.RADIUS_DISABLE_WARM_NEWTAB_SURFACE
+  return env
+}
+
 async function runScenario({ appPath, disableWarm, verifyLegacyAlias, verifyRestoredChats }) {
   const mode = disableWarm ? 'cold' : 'warm'
   const executable = executableForApp(appPath)
@@ -469,19 +492,7 @@ async function runScenario({ appPath, disableWarm, verifyLegacyAlias, verifyRest
     fail('--verify-restored-chats requires RADIUS_PACKAGED_SMOKE_AUTH_STORE; authentication is never bypassed in a package')
   }
   const port = await freePort()
-  const env = {
-    ...process.env,
-    BROWSER_SHELL_USER_DATA_DIR: userDataDir,
-    RADIUS_HOME: path.join(userDataDir, 'radius-home'),
-    BROWSER_SHELL_SKIP_STARTUP_NUX: '1',
-    ELECTRON_ENABLE_LOGGING: '1',
-    ELECTRON_OS_CRYPT_APP_NAME:
-      process.env.RADIUS_PACKAGED_SMOKE_OS_CRYPT_APP_NAME?.trim() || 'Radius Packaged Chat Smoke',
-    ...(disableWarm ? { RADIUS_DISABLE_WARM_NEWTAB_SURFACE: '1' } : {}),
-  }
-  delete env.ELECTRON_EARLY_REGISTER_SCHEMES
-  delete env.ELECTRON_RUN_AS_NODE
-  delete env.ELECTRON_OVERRIDE_DIST_PATH
+  const env = chatEnvironment(process.env, userDataDir, disableWarm)
 
   let output = ''
   const launch = () => {
@@ -615,18 +626,20 @@ async function runScenario({ appPath, disableWarm, verifyLegacyAlias, verifyRest
   }
 }
 
-const cliArgs = process.argv.slice(2)
-const verifyLegacyAlias = !cliArgs.includes('--skip-legacy-alias')
-const verifyRestoredChats = cliArgs.includes('--verify-restored-chats')
-const appArgument = cliArgs.find((argument) => !argument.startsWith('--'))
-const appPath = appArgument ? path.resolve(appArgument) : ''
-if (!appPath || !existsSync(appPath)) {
-  console.error('Usage: node scripts/verify-packaged-chat-newtab.mjs /path/to/Radius.app [--skip-legacy-alias] [--verify-restored-chats]')
-  process.exit(2)
-}
+if (import.meta.main ?? (process.argv[1] === import.meta.filename)) {
+  const cliArgs = process.argv.slice(2)
+  const verifyLegacyAlias = !cliArgs.includes('--skip-legacy-alias')
+  const verifyRestoredChats = cliArgs.includes('--verify-restored-chats')
+  const appArgument = cliArgs.find((argument) => !argument.startsWith('--'))
+  const appPath = appArgument ? path.resolve(appArgument) : ''
+  if (!appPath || !existsSync(appPath)) {
+    console.error('Usage: node test/e2e/verify-packaged-chat-newtab.mjs /path/to/Radius.app [--skip-legacy-alias] [--verify-restored-chats]')
+    process.exit(2)
+  }
 
-const results = []
-for (const disableWarm of [false, true]) {
-  results.push(await runScenario({ appPath, disableWarm, verifyLegacyAlias, verifyRestoredChats }))
+  const results = []
+  for (const disableWarm of [false, true]) {
+    results.push(await runScenario({ appPath, disableWarm, verifyLegacyAlias, verifyRestoredChats }))
+  }
+  console.log(JSON.stringify({ ok: true, appPath, results }, null, 2))
 }
-console.log(JSON.stringify({ ok: true, appPath, results }, null, 2))

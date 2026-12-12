@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Carries Radius native addon builds between hosted release builds.
 //
-//   node scripts/release-native-cache.mjs restore   # before build:app
-//   node scripts/release-native-cache.mjs save      # after build:app
+//   node release/native-cache.mjs restore   # before build:app
+//   node release/native-cache.mjs save      # after build:app
 //
 // The Release Kit hosted builder sets RELEASE_KIT_BUILD_CACHE_DIR to a
 // directory it restores before the build and saves after it, scoped to this
@@ -15,16 +15,15 @@
 
 import { cpSync, existsSync, readdirSync, renameSync, rmSync, mkdirSync } from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { projectRoot as appRoot } from './app-bundle.mjs'
 
 const STAMP = '.radius-stamp.json'
-const appRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const nativeRoot = path.join(appRoot, 'native')
 const mode = process.argv[2]
 const cacheRoot = process.env.RELEASE_KIT_BUILD_CACHE_DIR
 
 if (mode !== 'restore' && mode !== 'save') {
-  console.error('usage: release-native-cache.mjs restore|save')
+  console.error('usage: node release/native-cache.mjs restore|save')
   process.exit(2)
 }
 if (!cacheRoot) {

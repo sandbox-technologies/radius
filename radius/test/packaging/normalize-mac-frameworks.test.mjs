@@ -6,7 +6,7 @@ import { createRequire } from 'node:module'
 import test from 'node:test'
 
 const require = createRequire(import.meta.url)
-const { default: normalizeMacFrameworks } = require('../../scripts/normalize-mac-frameworks.cjs')
+const { default: normalizeMacFrameworks } = require('../../release/normalize-mac-frameworks.cjs')
 
 test('macOS afterPack hook removes quarantined executable hazards before signing', async () => {
   const root = mkdtempSync(path.join(tmpdir(), 'radius-normalize-mac-frameworks-'))

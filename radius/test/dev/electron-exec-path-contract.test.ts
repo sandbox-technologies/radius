@@ -10,20 +10,11 @@ import { electronSourceTest } from '../helpers/electron-source.ts'
 
 const radiusRoot = join(import.meta.dirname, '../..')
 const resolverPath = join(radiusRoot, 'scripts/resolve-electron-exec-path.cjs')
-const devElectronCliArgsPath = join(radiusRoot, 'scripts/resolve-dev-electron-cli-args.cjs')
-const devElectronViteRunnerPath = join(radiusRoot, 'scripts/run-electron-vite-dev.cjs')
+const launcher = join(radiusRoot, 'scripts/launch-electron.cjs')
 const devUserDataDirPath = join(radiusRoot, 'scripts/resolve-dev-user-data-dir.cjs')
 
 // Reads the Electron fork's source: skipped where the fork is not checked out (app CI).
 electronSourceTest('Radius dev forces electron-vite to use the Radius Electron fork alias', async () => {
-  const packageJson = JSON.parse(
-    await readFile(join(radiusRoot, 'package.json'), 'utf8'),
-  ) as { scripts?: Record<string, string> }
-  const devScript = [
-    packageJson.scripts?.dev ?? '',
-    await readFile(join(radiusRoot, 'scripts/run-dev.cjs'), 'utf8'),
-  ].join('\n')
-  const devRunner = await readFile(devElectronViteRunnerPath, 'utf8')
   const builderConfig = await readFile(join(radiusRoot, 'electron-builder.yml'), 'utf8')
   const makefile = await readFile(join(radiusRoot, '..', 'Makefile'), 'utf8')
   const electronForkRoot = join(radiusRoot, '..', 'electron-dev', 'src', 'electron')
@@ -34,47 +25,6 @@ electronSourceTest('Radius dev forces electron-vite to use the Radius Electron f
   const browserProcessImpl = await readFile(
     join(electronForkRoot, 'shell/browser/browser_process_impl.cc'),
     'utf8',
-  )
-
-  assert.match(
-    devScript,
-    /ELECTRON_EXEC_PATH = runNodeScript\('\.\/scripts\/resolve-electron-exec-path\.cjs'\)/,
-    'electron-vite should not resolve a root workspace electron peer',
-  )
-  assert.match(
-    devScript,
-    /ELECTRON_OS_CRYPT_APP_NAME = env\.ELECTRON_OS_CRYPT_APP_NAME \|\| 'Radius Dev'/,
-    'direct Radius dev launches should use the dev-only macOS OSCrypt identity',
-  )
-  assert.match(
-    devScript,
-    /run-electron-vite-dev\.cjs/,
-    'direct Radius dev launches should use the wrapper that forwards Electron CLI args after --',
-  )
-  assert.match(
-    devRunner,
-    /resolveDevElectronCliArgs/,
-    'the dev runner should merge required Electron CLI args instead of replacing developer args',
-  )
-  assert.match(
-    devRunner,
-    /args\.push\('--', \.\.\.electronArgs\)/,
-    'the dev runner should pass Electron args after -- so electron-vite does not overwrite them with []',
-  )
-  assert.match(
-    devScript,
-    /resolve-dev-user-data-dir\.cjs/,
-    'direct Radius dev launches should use an isolated dev user data directory',
-  )
-  assert.doesNotMatch(
-    devScript,
-    /RADIUS_SECURE_JSON_STORE_ALLOW_PLAINTEXT_FALLBACK/,
-    'direct Radius dev launches should not expose a plaintext secure-store write fallback',
-  )
-  assert.doesNotMatch(
-    devScript,
-    /unset [^;']*ELECTRON_EXEC_PATH/,
-    'the dev script should not clear the Radius-local Electron executable override',
   )
 
   const resolved = execFileSync(
@@ -138,63 +88,29 @@ electronSourceTest('Radius dev forces electron-vite to use the Radius Electron f
     /os_crypt_async_->GetInstance\(base::BindOnce\([\s\S]*OSCrypt\.AsyncInitialization\.Time/,
     'Electron should prewarm OSCrypt providers at startup like Chrome',
   )
+})
 
-  const cliArgsEnv = {
+test('dev forwards CLI args to Electron and keeps its profile separate', () => {
+  const env = {
     ...process.env,
     ELECTRON_CLI_ARGS: '["--remote-debugging-port=9444"]',
+    RADIUS_ELECTRON_EXEC_PATH: process.execPath,
+    RADIUS_ELECTRON_VITE_DEV_DRY_RUN: '1',
+    RADIUS_DEV_USE_MOCK_KEYCHAIN: '1',
+    BROWSER_SHELL_USER_DATA_DIR: '',
+    SLOT: '7',
   }
-  delete cliArgsEnv.RADIUS_DEV_USE_MOCK_KEYCHAIN
-  const mergedCliArgs = JSON.parse(execFileSync(
-    process.execPath,
-    [devElectronCliArgsPath],
-    { cwd: radiusRoot, env: cliArgsEnv, encoding: 'utf8' },
-  )) as string[]
-  assert.deepEqual(
-    mergedCliArgs,
-    process.platform === 'darwin'
-      ? ['--remote-debugging-port=9444', '--use-mock-keychain']
-      : ['--remote-debugging-port=9444'],
-    'dev Electron CLI args should preserve existing args and add mock keychain only on macOS',
-  )
-
-  const disabledMockCliArgs = JSON.parse(execFileSync(
-    process.execPath,
-    [devElectronCliArgsPath],
-    {
-      cwd: radiusRoot,
-      env: {
-        ...cliArgsEnv,
-        RADIUS_DEV_USE_MOCK_KEYCHAIN: '0',
-      },
-      encoding: 'utf8',
-    },
-  )) as string[]
-  assert.deepEqual(
-    disabledMockCliArgs,
-    ['--remote-debugging-port=9444'],
-    'RADIUS_DEV_USE_MOCK_KEYCHAIN=0 should be the explicit escape hatch for real Keychain testing',
-  )
-
-  const runnerDryRun = JSON.parse(execFileSync(
-    process.execPath,
-    [devElectronViteRunnerPath],
-    {
-      cwd: radiusRoot,
-      env: {
-        ...cliArgsEnv,
-        RADIUS_ELECTRON_VITE_DEV_DRY_RUN: '1',
-      },
-      encoding: 'utf8',
-    },
-  )) as { args: string[] }
-  assert.deepEqual(
-    runnerDryRun.args,
-    process.platform === 'darwin'
-      ? ['dev', '--', '--remote-debugging-port=9444', '--use-mock-keychain']
-      : ['dev', '--', '--remote-debugging-port=9444'],
-    'the dev runner should forward merged Electron args after electron-vite dev --',
-  )
-
+  const result = JSON.parse(execFileSync(process.execPath, [launcher, 'dev'], {
+    cwd: radiusRoot, env, encoding: 'utf8',
+  }))
+  assert.equal(result.environment.electronExecPath, process.execPath)
+  assert.deepEqual(result.args.slice(process.platform === 'win32' ? 1 : 0), [
+    'dev', '--', '--remote-debugging-port=9444',
+    ...(process.platform === 'darwin' ? ['--use-mock-keychain'] : []),
+  ])
+  if (process.platform === 'darwin') {
+    assert.match(result.environment.userDataDir, /slot7/)
+  }
   const userDataEnv = {
     ...process.env,
     SLOT: '7',
