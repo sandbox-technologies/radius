@@ -168,6 +168,57 @@ import XCTest
     XCTAssertEqual(f.presenter.finishedCount, 1)
   }
 
+  func testReceiptGateCancelsOnlyCurrentRejectionAndNeverTimesOutAcceptedFrames() throws {
+    typealias Token = RadiusNativeBrowserCardPresentationGate.Token
+    for vertical in [false, true] {
+      for rejectCurrent in [false, true] {
+        let f = try Fixture(); defer { f.presenter.cancel() }
+        var gate = RadiusNativeBrowserCardPresentationGate()
+        f.presenter.geometryAccepted = { gate.mayPaint }
+        f.presenter.geometryRejected = { gate.pendingRejected }
+        f.configure(2, vertical: vertical)
+        let first = f.configure(3, vertical: vertical)
+        let old = Token(shellID: "owned", layoutRevision: 1,
+          nativeLayoutRevision: Int(first.revision), sequence: 1)
+        gate.prepare(old)
+        let retargeted = f.configure(4, vertical: vertical)
+        let current = Token(shellID: "owned", layoutRevision: 2,
+          nativeLayoutRevision: Int(retargeted.revision), sequence: 2)
+        gate.prepare(current)
+
+        XCTAssertFalse(gate.acknowledge(old, succeeded: false))
+        f.presenter.tick()
+        XCTAssertTrue(f.presenter.active, "A superseded receipt cannot cancel the current lease")
+        XCTAssertEqual(f.fake.closed, 0)
+        XCTAssertEqual(f.fake.paneTransition.phases, [0, 0])
+
+        XCTAssertTrue(gate.acknowledge(current, succeeded: !rejectCurrent))
+        f.fake.paneTransition.prepareStatus = UInt32(ELECTRON_NATIVE_BROWSER_BUSY)
+        f.presenter.tick()
+        if rejectCurrent {
+          XCTAssertFalse(f.presenter.active, "A matching rejection releases retained cards immediately")
+          XCTAssertEqual(f.fake.paneTransition.phases, [0, 0, 2])
+          XCTAssertEqual(f.presentations, [true, true, false])
+          XCTAssertTrue(f.presenter.retainedIDs.isEmpty)
+          XCTAssertEqual(f.preparations, 0)
+          XCTAssertFalse(gate.acknowledge(current, succeeded: true), "Rejection is terminal")
+        } else {
+          XCTAssertFalse(gate.acknowledge(current, succeeded: false), "Duplicate failure cannot undo acceptance")
+          for _ in 0..<1000 { f.presenter.tick() }
+          XCTAssertTrue(f.presenter.active, "Accepted geometry must wait for slow frames without a timeout")
+          XCTAssertEqual(f.fake.closed, 0)
+          XCTAssertEqual(f.preparations, 0)
+          f.fake.paneTransition.prepareStatus = 0
+          f.presenter.tick()
+          XCTAssertFalse(f.presenter.active)
+          XCTAssertEqual(f.presenter.finishedCount, 1)
+        }
+        f.presenter.tick()
+        XCTAssertEqual(f.fake.closed, 1, "Either terminal path releases its lease exactly once")
+      }
+    }
+  }
+
   func testReentrantChromePreparationCannotFinishACancelledLease() throws {
     let f = try Fixture(); defer { f.presenter.cancel() }
     f.configure(2); f.configure(3)
