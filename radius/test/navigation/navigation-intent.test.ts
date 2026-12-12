@@ -156,6 +156,20 @@ test('numbers that are not an IPv4 address are still searched', () => {
   }
 })
 
+test('the hostname fallback does not turn decimals and version numbers into IP addresses', () => {
+  const searchProvider = getSearchProviderById('duckduckgo')
+  for (const input of ['3.14', '1.2.34', '3.14?q=pi', '192.168.010.10', '010.0.0.12:8080/path']) {
+    assert.equal(classifyNavigationInput(input).reason, 'search', input)
+    assert.equal(
+      normalizeAddressBarInput(input, isValidAddressBarUrl, { searchProvider }),
+      `https://duckduckgo.com/?q=${encodeURIComponent(input)}`,
+      input,
+    )
+  }
+  assert.equal(normalizeAddressBarInput('3.14.example.com'), 'https://3.14.example.com')
+  assert.equal(normalizeAddressBarInput('https://3.14'), 'https://3.14')
+})
+
 test('localhost and *.localhost go to http, with or without a port', () => {
   for (const input of [
     'localhost',
