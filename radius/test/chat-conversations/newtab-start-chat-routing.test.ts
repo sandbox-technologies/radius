@@ -80,7 +80,7 @@ test('fullscreen start submit is optimistic while delivery stays host-owned', ()
   assert.doesNotMatch(chatPageSource, /pendingStartSendsRef/)
   assert.match(queueSource, /export function enqueuePageChatMessage/)
   assert.match(queueSource, /clientMessageId: message\.clientMessageId/)
-  assert.match(queueSource, /origin: 'page'/)
+  assert.match(queueSource, /chatContext: context/)
 })
 
 test('presentation seed cannot authorize a chat turn before Radius runtime state arrives', () => {

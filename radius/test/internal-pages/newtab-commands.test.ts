@@ -82,13 +82,9 @@ const chatHostPath = join(
   import.meta.dirname,
   '../../src/renderer/features/chat/host/browser-shell-chat-host.tsx',
 )
-const pendingSeedDispatchPath = join(
-  import.meta.dirname,
-  '../../src/renderer/features/chat/host/hooks/use-pending-seed-dispatch.ts',
-)
 const chatSendPath = join(
   import.meta.dirname,
-  '../../src/renderer/features/chat/host/hooks/use-chat-send.ts',
+  '../../src/renderer/internal-pages/chat/use-chat-submission.ts',
 )
 const mainIndexPath = join(
   import.meta.dirname,
@@ -472,7 +468,6 @@ test('newtab file attachments flow from picker and drop into the seeded chat sen
   const attachFilesSubscriptionSource = await readFile(newtabAttachmentServicePath, 'utf8')
   const routingSource = await readFile(chatTabRoutingPath, 'utf8')
   const chatHostSource = await readFile(chatHostPath, 'utf8')
-  const pendingSeedDispatchSource = await readFile(pendingSeedDispatchPath, 'utf8')
   const chatSendSource = await readFile(chatSendPath, 'utf8')
   const mainIndexSource = await readFile(mainIndexPath, 'utf8')
   const mainImageAttachmentsSource = await readFile(mainImageAttachmentsPath, 'utf8')
@@ -527,16 +522,8 @@ test('newtab file attachments flow from picker and drop into the seeded chat sen
     /pendingSeedImageAttachmentsByBrowserTabId/,
     'chat host should store pending seed image attachments by browser tab',
   )
-  assert.match(
-    pendingSeedDispatchSource,
-    /onSendSeed\(pendingSeed, pendingSeedMentionContexts, pendingSeedHtmlContent, pendingSeedImageAttachments\)/,
-    'pending seed dispatch should deliver images to the send hook',
-  )
-  assert.match(
-    chatSendSource,
-    /sendOptions\.imageAttachments/,
-    'chat send hook should include seeded image attachments in the outbound body',
-  )
+  assert.match(chatSendSource, /submitText\(seed\.prompt, \{[\s\S]*?imageAttachments: seed\.imageAttachments/)
+  assert.match(chatSendSource, /persistImageAttachmentDataUrls\(\s*options\.attachments \?\? options\.imageAttachments/)
   assert.match(
     mainIndexSource,
     /createChatImageAttachmentsFromPaths/,

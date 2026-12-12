@@ -1,34 +1,23 @@
 import { initSentryRenderer } from '@renderer/lib/observability/sentry-runtime'
 import { startSentryReplay } from '@renderer/lib/observability/sentry-runtime'
 import { startChatReplayAfterHandoff } from './replay-startup'
-import { SubagentChatSurface } from './subagent-chat-surface'
 import '../newtab/components/worktree-creation-failure.css'
-import type { AgentRunEntry } from '@inspector/chat-core'
 import { BackgroundTasksStrip } from '@inspector/chat-ui/agent-items'
 import React from 'react'
 import { createRoot } from 'react-dom/client'
-import { CHAT_PAGE, type ChatPageCommand } from '@shared/internal-pages/contracts/chat'
-import { buildSubagentPageUrl, parseChatPageUrl, parseSubagentPageUrl, type SubagentPageRoute } from '@shared/chat/chat-url'
-import { SubagentWorkspace } from '@inspector/chat-ui/tools'
-import { BrowserShellToolHostProvider } from '@renderer/features/chat/components/browser-shell-tool-host-provider'
-import type { ChatLinkNavigationTarget } from '@shared/chat/link-navigation'
+import { parseChatPageUrl, parseSubagentPageUrl } from '@shared/chat/chat-url'
 import { sendChatSurfaceOpenUrlInSplit } from '@shared/internal-pages/chat-surface-commands'
 import { buildRadiusCoreTerminalPopoutPageUrl } from '@shared/internal-pages/urls'
-import { useContentViewPage } from '@renderer/lib/internal-pages/use-content-view-page'
 import { FirstChatSubmitErrorBanner } from './first-chat-submit-error-banner'
-import {
-  applyInternalPagePrivateState, applyInternalPageAppearance, registerInternalPageThemeBootstrap,
-} from '@renderer/lib/internal-pages/theme'
+import { InternalPageLoading } from '../shared/internal-page-loading'
+import { registerInternalPageThemeBootstrap } from '@renderer/lib/internal-pages/theme'
 import { SentryErrorBoundary } from '@renderer/lib/observability/SentryErrorBoundary'
 import { BrowserShortcutsProvider } from '@renderer/lib/shortcuts/browser-shortcuts-provider'
 import { ChatSurfaceCore } from '@renderer/features/chat/components/chat-surface'
 import { BrowserShellChatErrorBanner } from '@renderer/features/chat/components/chat-error-banner'
 import { buildChatSurfaceAccentStyle } from '@renderer/features/chat/components/chat-surface.helpers'
 import { installRadiusCoreSurfaceBrowserShellShim } from '@renderer/features/radius-core-surfaces/browser-shell-shim'
-import {
-  readInternalPageSubagents, readInternalPageInspector, getRadiusCoreChatApi,
-  sendInternalPageSubagentMessage,
-} from './chat-host-api'
+import { readInternalPageSubagents, readInternalPageInspector } from './chat-host-api'
 import { useChatFocus } from './use-chat-focus'
 import { useChatPageBridge } from './use-chat-page-bridge'
 import { useChatComposerState } from './use-chat-composer-state'
@@ -283,28 +272,8 @@ function ChatInternalPage({ chatId, surfaceId }: { chatId: string | null; surfac
   )
 }
 
-const emptySubagentRuns: AgentRunEntry[] = []
-function SubagentInternalPage({ route }: { route: SubagentPageRoute }) {
-  const { post } = useContentViewPage(CHAT_PAGE, {
-    'theme:changed': applyInternalPageAppearance,
-    'profiles:updated': ({ offTheRecord }) => applyInternalPagePrivateState(offTheRecord === true),
-  })
-  const openLink = React.useCallback((target: ChatLinkNavigationTarget) => {
-    const api = getRadiusCoreChatApi()
-    const command: ChatPageCommand = { type: 'open-link', target }
-    if (api) api.sendCommand(command)
-    else post('chat:command', command)
-  }, [post])
-  React.useEffect(() => { document.title = route.threadId ? `Subagent — ${route.name}` : 'Subagents' }, [route.name, route.threadId])
-  return <BrowserShellToolHostProvider conversationId={route.conversationId} isStreaming={false} onOpenLink={openLink}>
-    <SubagentWorkspace conversationId={route.conversationId} runs={emptySubagentRuns} read={readInternalPageSubagents}
-      isStreaming={false} page={route}
-      renderDetail={detail => <SubagentChatSurface key={`${route.conversationId}:${detail.threadId}`}
-        conversationId={route.conversationId} detail={detail} send={sendInternalPageSubagentMessage} />}
-      onOpen={(threadId, name) => openLink({ kind: 'internal-split', url: buildSubagentPageUrl(route.conversationId, threadId, name) })}
-      onBack={() => { window.location.href = buildSubagentPageUrl(route.conversationId, null) }} />
-  </BrowserShellToolHostProvider>
-}
+const SubagentInternalPage = React.lazy(() => import('./subagent-internal-page'))
+
 function ChatPageRoot() {
   const [chatId, setChatId] = React.useState(() => parseChatPageUrl(window.location.href))
   const [subagentRoute, setSubagentRoute] = React.useState(() => parseSubagentPageUrl(window.location.href))
@@ -354,7 +323,13 @@ function ChatPageRoot() {
     )
   }
 
-  if (subagentRoute) return <SubagentInternalPage key={`${subagentRoute.conversationId}:${subagentRoute.threadId}`} route={subagentRoute} />
+  if (subagentRoute) {
+    return (
+      <React.Suspense fallback={<InternalPageLoading kind="chat" />}>
+        <SubagentInternalPage key={`${subagentRoute.conversationId}:${subagentRoute.threadId}`} route={subagentRoute} />
+      </React.Suspense>
+    )
+  }
   return <ChatInternalPage chatId={chatId} surfaceId={surfaceId} />
 }
 const appElement = document.getElementById('app')

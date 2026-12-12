@@ -3,12 +3,10 @@ import type { ChatInputEditorContent } from '@inspector/chat-ui'
 import React from 'react'
 import { pageReferencesFromTabAttachments } from '@renderer/features/chat/input/browser-shell-page-references'
 import { matchesSubmittedChatDraft } from './first-chat-submit'
+import type { ChatSurfaceQuoteAttachment } from '@renderer/features/chat/host/chat-surface-quote-attachments'
+import { prepareChatMessage } from './chat-message-content'
 import {
-  buildChatQuoteContext, type ChatSurfaceQuoteAttachment,
-} from '@renderer/features/chat/host/chat-surface-quote-attachments'
-import { buildAttachmentNote } from '@renderer/features/chat/components/chat-surface.helpers'
-import {
-  materializeImageAttachmentsForSend, persistImageAttachmentDataUrls, stripTransientAttachmentData,
+  materializeImageAttachmentsForSend, persistImageAttachmentDataUrls,
 } from '@renderer/features/chat/input/browser-shell-image-attachments'
 import { debugChatSend, warnChatSend } from '@renderer/features/chat/debug/chat-send-debug-log'
 import { debugHarnessSelection } from '@renderer/features/chat/debug/harness-selection-debug-log'
@@ -281,14 +279,12 @@ export function useChatSubmission({
     // chat clears later, and only a draft that still matches what was sent.)
     if (heldDraftChanged() && !options.sendEvenIfDraftChanged) return false
     const imageAttachments = [...liveAttachments, ...seededAttachments]
-    const imageAttachmentMetadata = stripTransientAttachmentData(imageAttachments)
-    const attachmentNote = buildAttachmentNote(imageAttachmentMetadata)
     const quoteAttachmentsForSend = [
       ...(options.includeComposerAttachments === false ? [] : quoteAttachments),
       ...(options.quoteAttachments ?? []),
     ]
-    const quoteContext = buildChatQuoteContext(quoteAttachmentsForSend)
-    const combinedMessage = [trimmed, attachmentNote, quoteContext].filter(Boolean).join('\n\n')
+    const { imageAttachmentMetadata, attachmentNote, quoteContext, combinedMessage } =
+      prepareChatMessage(trimmed, imageAttachments, quoteAttachmentsForSend)
     if (!combinedMessage) {
       warnChatSend('internal-page:submit-empty-after-normalize', {
         chatId: resolvedChatId,

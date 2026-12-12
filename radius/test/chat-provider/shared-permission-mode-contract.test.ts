@@ -219,14 +219,13 @@ test('thinking picks stay local while explicit Settings defaults retain their pe
 })
 
 test('start-surface permission choices update defaults while conversation choices stay scoped', async () => {
-  const [internalPageSource, commandBridgeSource, routingSource, sendHookSource] = await Promise.all([
+  const [internalPageSource, commandBridgeSource, routingSource] = await Promise.all([
     readChatPageSource(
       'use-chat-model-controls.ts', 'use-chat-runtime-selection.ts', 'use-chat-history.ts',
       'use-chat-page-bridge.ts',
     ),
     readSource('src/renderer/features/tabs/hooks/chat-command-bridge.ts'),
     readSource('src/renderer/features/tabs/runtime/renderer-chat-tab-routing-service.ts'),
-    readSource('src/renderer/features/chat/host/hooks/use-chat-send.ts'),
   ])
 
   assert.doesNotMatch(internalPageSource, /handlePermissionModeChange[\s\S]{0,700}setDefaultChatPermissions/)
@@ -240,8 +239,7 @@ test('start-surface permission choices update defaults while conversation choice
   )
   assert.match(commandBridgeSource, /beginConversationTurn\([\s\S]*session\.context\.runtime/)
   assert.match(routingSource, /this\.runtime\.beginConversationTurn\([\s\S]*await this\.effects\.enqueueMessage\(context, initialMessage\)/)
-  assert.match(sendHookSource, /beginConversationTurn\([\s\S]*await sendMessage/)
-  for (const source of [internalPageSource, commandBridgeSource, routingSource, sendHookSource]) {
+  for (const source of [internalPageSource, commandBridgeSource, routingSource]) {
     assert.doesNotMatch(source, /scopeConversationRuntime/)
   }
 })

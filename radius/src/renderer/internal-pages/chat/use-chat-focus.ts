@@ -16,10 +16,13 @@ export const INTERNAL_CHAT_TERMINAL_HEIGHT_PX = 240
 export type ChatFocus = ReturnType<typeof useChatFocus>
 
 export function useChatFocus() {
-
-  const [isTerminalOpen, setIsTerminalOpen] = React.useState(false)
-  const isTerminalOpenRef = React.useRef(isTerminalOpen)
-  isTerminalOpenRef.current = isTerminalOpen
+  const [isTerminalOpen, setTerminalVisible] = React.useState(false)
+  const isTerminalOpenRef = React.useRef(false)
+  // Two shortcut events can arrive before React commits the first toggle.
+  const setIsTerminalOpen = React.useCallback((open: boolean) => {
+    isTerminalOpenRef.current = open
+    setTerminalVisible(open)
+  }, [])
   const [isTerminalResizing, setIsTerminalResizing] = React.useState(false)
   const [terminalHeightPx, setTerminalHeightPx] = React.useState(INTERNAL_CHAT_TERMINAL_HEIGHT_PX)
 
@@ -33,7 +36,8 @@ export function useChatFocus() {
   } = useTerminalFocusIntent()
   const [fallbackNewtabTerminalId] = React.useState(() => `newtab-terminal-${createClientMessageId()}`)
   const inputShellRef = React.useRef<HTMLDivElement | null>(null)
-  const omnibarFocusLeaseRef = React.useRef(new NativeOmnibarPageFocusLease())
+  const [omnibarFocusLease] = React.useState(() => new NativeOmnibarPageFocusLease())
+  const omnibarFocusLeaseRef = React.useRef(omnibarFocusLease)
   const pendingChatInputFocusRef = React.useRef(false)
   const projectTriggerRef = React.useRef<HTMLButtonElement | null>(null)
   const greetingProjectTriggerRef = React.useRef<HTMLButtonElement | null>(null)
@@ -110,11 +114,10 @@ export function useChatFocus() {
 
   const closeTerminalAndFocusChatInput = React.useCallback(() => {
     terminalFocusedRef.current = false
-    isTerminalOpenRef.current = false
     setIsTerminalOpen(false)
     setIsTerminalResizing(false)
     focusChatInput()
-  }, [focusChatInput])
+  }, [focusChatInput, setIsTerminalOpen])
 
   const toggleTerminal = React.useCallback((options: { focusIfOpen?: boolean } = {}) => {
     pageFocus.cancelPending()
@@ -127,7 +130,6 @@ export function useChatFocus() {
         return
       }
       terminalFocusedRef.current = false
-      isTerminalOpenRef.current = false
       setIsTerminalOpen(false)
       setIsTerminalResizing(false)
       focusChatInput()
@@ -136,10 +138,9 @@ export function useChatFocus() {
 
     const editor = editorRef.current as BrowserShellRichEditorHandle | null
     blurPageEditor(editor)
-    isTerminalOpenRef.current = true
     setIsTerminalOpen(true)
     requestTerminalFocus()
-  }, [closeMenu, focusChatInput, requestTerminalFocus])
+  }, [closeMenu, focusChatInput, requestTerminalFocus, setIsTerminalOpen])
   const toggleTerminalRef = useLatestValue(toggleTerminal)
 
   return {

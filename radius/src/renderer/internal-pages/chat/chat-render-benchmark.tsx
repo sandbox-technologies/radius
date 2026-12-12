@@ -553,7 +553,6 @@ function BenchmarkTranscriptPane({
               )
             }
             visualStyle="inline-start"
-            stickyUserMessage={false}
             suppressAgentRunCopyButton
             suppressEmptyState
             scrollToBottomOnMount={!hidden}

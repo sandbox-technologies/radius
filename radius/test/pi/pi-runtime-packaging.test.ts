@@ -123,7 +123,7 @@ test('Radius chat path streams after listener attach and replays by polling the 
   const journal = await readFile(join(repoRoot, 'radius/src/main/lib/chat/chat-turn-journal.ts'), 'utf8')
   const chatSession = await readFile(join(repoRoot, 'packages/chat-ui/src/hooks/useChatSession.ts'), 'utf8')
   const browserShellSession = await readFile(
-    join(repoRoot, 'radius/src/renderer/features/chat/host/hooks/use-browser-shell-chat-session.ts'),
+    join(repoRoot, 'radius/src/renderer/internal-pages/chat/use-chat-history.ts'),
     'utf8',
   )
 
@@ -142,7 +142,7 @@ test('Radius chat path streams after listener attach and replays by polling the 
   assert.match(transport, /createAbortError/)
   assert.match(transport, /queue\.fail\(createAbortError\(\)\)/)
   assert.match(transport, /removeEventListener\('abort', abortListener\)/)
-  assert.match(browserShellSession, /useBrowserShellRadiusTurnSnapshot/)
+  assert.match(browserShellSession, /useSurfaceChatTurns\(/)
   assert.doesNotMatch(transport, /chatTurnResume\(\{ turnId, afterSeq: 0 \}\)/)
   assert.match(journal, /JOURNAL_FLUSH_DELAY_MS/)
   assert.match(journal, /pendingEvents/)

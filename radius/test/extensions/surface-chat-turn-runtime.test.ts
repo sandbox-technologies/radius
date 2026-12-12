@@ -330,7 +330,7 @@ test('discovers the live turn from the session, streams it, then ends cleanly', 
   assert.equal(api.isSubscribed('turn-1'), false)
 })
 
-test('hydrates bounded recent history and lazily merges an older page', async () => {
+test('hydrates bounded recent history and projects only the missing older turn', async () => {
   const api = new FakeChatTurnApi()
   const hydratedTurn = (turnIndex: number) => ({
     turnId: `turn-${turnIndex}`,
@@ -365,20 +365,19 @@ test('hydrates bounded recent history and lazily merges an older page', async ()
     maxEventCount: CHAT_TURN_HYDRATE_MAX_EVENT_COUNT,
     maxPayloadBytes: CHAT_TURN_HYDRATE_MAX_PAYLOAD_BYTES,
   })
-  assert.equal(runtime.getSnapshot().hasEarlierTurns, true)
-  assert.equal(runtime.getSnapshot().hydratedTurnCount, 2)
-
-  api.hydrateResponse = {
+  assert.deepEqual(runtime.getSnapshot().agentRuns.map(run => run.turnIndex), [2, 3])
+  api.projectionResponses.set(1, {
     ok: true,
-    turns: [hydratedTurn(1)],
-    hasEarlierTurns: false,
-    oldestHydratedTurnIndex: 1,
-  }
-  assert.equal(await runtime.loadEarlier(), 1)
-  assert.equal(api.hydrateCalls[1].beforeTurnIndex, 2)
-  assert.deepEqual(runtime.getSnapshot().agentRuns.map((run) => run.turnIndex), [1, 2, 3])
-  assert.equal(runtime.getSnapshot().hasEarlierTurns, false)
-  assert.equal(runtime.getSnapshot().hydratedTurnCount, 3)
+    turns: [{
+      ...hydratedTurn(1), events: [],
+      agentRuns: [{ key: 'run-1', runId: 'run-1', turnId: 'turn-1', turnIndex: 1, items: [] }],
+    }],
+  })
+  await runtime.ensureRichTurns([1, 2, 3])
+  assert.equal(api.hydrateCalls.length, 2)
+  assert.equal(api.hydrateCalls[1].turnIndex, 1)
+  assert.equal(api.hydrateCalls[1].projectionOnly, true)
+  assert.deepEqual(runtime.getSnapshot().agentRuns.map(run => run.turnIndex), [1, 2, 3])
   runtime.endConversation()
 })
 

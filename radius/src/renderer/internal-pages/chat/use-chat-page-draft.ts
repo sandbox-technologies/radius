@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
-import { DRAFT_INPUT_PERSIST_DELAY_MS } from '@renderer/features/chat/host/hooks/draft-input-persistence'
 import { createExternalStore } from '@renderer/shared/state/create-external-store'
 import { saveChatPageState } from './chat-page-state'
 
+const DRAFT_INPUT_PERSIST_DELAY_MS = 250
+
 // One store per mounted page. The composer subscribes, while send/queue
 // callbacks can read the latest text even before the next React commit.
-function createPageDraft() {
+export function createPageDraft() {
   const text = createExternalStore({ initial: '' })
   let timer: ReturnType<typeof setTimeout> | undefined
   let pending: (() => void) | undefined

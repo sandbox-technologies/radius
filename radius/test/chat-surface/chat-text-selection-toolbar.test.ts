@@ -221,7 +221,7 @@ test('the shared chat shell owns the selection toolbar for host and internal cha
   const internalChatSource = readChatPageSource(
     'use-chat-transcript.tsx', 'use-chat-attachments.tsx', 'use-chat-composer-state.ts',
     'use-chat-session.ts', 'use-chat-composer.tsx', 'use-chat-submission.ts',
-    'use-chat-queue.ts', 'main.tsx',
+    'use-chat-queue.ts', 'chat-message-content.ts', 'main.tsx',
   )
   const preloadSource = readFileSync(
     new URL('../../src/preload/contentview-keybindings.ts', import.meta.url),

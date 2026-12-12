@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@lobehub/icons', () => ({ Claude: () => null }))
 
 import type { AgentRunEntry } from '@inspector/chat-core'
+import * as virtualization from '../chatTurnVirtualization'
 import { ChatScrollableTranscript } from '../ChatScrollableTranscript'
 
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -128,6 +129,52 @@ describe('scroll follow rejoin threshold', () => {
     expect(scroll.scrollTop).toBe(MAX_SCROLL_TOP)
     return scroll
   }
+
+  it('starts observing the viewport when the empty state is replaced by history', async () => {
+    await act(async () => {
+      root.render(<ChatScrollableTranscript
+        userMessageEntries={[]}
+        agentRunEntries={[]}
+        renderUserMessage={renderUser}
+        renderAgentItem={renderAgent}
+        renderEmptyState={() => <p>Empty</p>}
+        virtualizeTurnGroups={virtualize}
+        scrollToBottomOnMount
+      />)
+    })
+    expect(container.textContent).toBe('Empty')
+    const scroll = await mountAtBottom()
+    scrollHeight += 200
+    await act(async () => { scroll.appendChild(document.createElement('div')) })
+    await act(async () => flushFrames())
+    expect(scroll.scrollTop).toBe(MAX_SCROLL_TOP + 200)
+  })
+
+  it('honors a wheel gesture between a structural update and its scheduled bottom pin', async () => {
+    const scroll = await mountAtBottom()
+    await act(async () => { scroll.appendChild(document.createElement('div')) })
+    await act(async () => {
+      scroll.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }))
+      scroll.scrollTop = MAX_SCROLL_TOP - 100
+      scroll.dispatchEvent(new Event('scroll'))
+      flushFrames(2)
+    })
+    expect(scroll.scrollTop).toBe(MAX_SCROLL_TOP - 100)
+  })
+
+  it('reuses row offsets while only the viewport moves', async () => {
+    const offsets = vi.spyOn(virtualization, 'computeChatVirtualOffsets')
+    const scroll = await mountAtBottom()
+    expect(offsets).toHaveBeenCalled()
+    offsets.mockClear()
+    await act(async () => {
+      scroll.dispatchEvent(new WheelEvent('wheel', { deltaY: -600 }))
+      scroll.scrollTop -= 600
+      scroll.dispatchEvent(new Event('scroll'))
+      flushFrames(2)
+    })
+    expect(offsets).not.toHaveBeenCalled()
+  })
 
   it('does not snap back to the bottom on a small downward scroll 30px above the bottom when idle', async () => {
     const scroll = await mountAtBottom(false)

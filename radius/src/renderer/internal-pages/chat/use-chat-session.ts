@@ -134,7 +134,9 @@ export function useChatSession({ composerState, bridge, focus, surfaceId, chatId
   // adoption needs the announcement to deliver identity + start snapshot.
   const warmAdoptReadyRetryTimersRef = React.useRef<number[]>([])
   const snapshotForWarmAdoptRef = React.useRef<ChatPageSnapshot | null>(null)
-  snapshotForWarmAdoptRef.current = snapshot
+  React.useLayoutEffect(() => {
+    snapshotForWarmAdoptRef.current = snapshot
+  }, [snapshot])
   const clearWarmAdoptReadyRetries = React.useCallback(() => {
     for (const timer of warmAdoptReadyRetryTimersRef.current) window.clearTimeout(timer)
     warmAdoptReadyRetryTimersRef.current = []
@@ -191,10 +193,12 @@ export function useChatSession({ composerState, bridge, focus, surfaceId, chatId
     },
     [chatId, clearWarmAdoptReadyRetries, postChatCommand],
   )
-  warmNewtabAdoptHandlersRef.current = {
-    adopt: handleWarmNewtabAdopt,
-    commit: handleWarmNewtabAdoptCommit,
-  }
+  React.useLayoutEffect(() => {
+    warmNewtabAdoptHandlersRef.current = {
+      adopt: handleWarmNewtabAdopt,
+      commit: handleWarmNewtabAdoptCommit,
+    }
+  }, [handleWarmNewtabAdopt, handleWarmNewtabAdoptCommit, warmNewtabAdoptHandlersRef])
   React.useEffect(() => clearWarmAdoptReadyRetries, [clearWarmAdoptReadyRetries])
 
   useChatPageRouteChange(chatId, (previousChatId) => {

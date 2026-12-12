@@ -405,64 +405,42 @@ function toChatPageCommand(payload: unknown): ChatPageCommand | null {
       actionId: message.actionId.trim(),
     }
   }
-  if ((type === 'send' || type === 'steer') && typeof message.chatId === 'string') {
+  if ((type === 'send' || type === 'steer' || type === 'queue') && typeof message.chatId === 'string') {
     const text = typeof message.text === 'string' ? message.text : ''
     if (!text.trim()) return null
     const runtime = toRuntimeSelectionPatch(message.runtime)
-    return {
-      type,
-      chatId: message.chatId,
-      ...(type === 'steer' && typeof message.expectedTurnId === 'string' ? { expectedTurnId: message.expectedTurnId } : {}),
-      ...(message.preserveDraft === true ? { preserveDraft: true } : {}),
-      ...(type === 'send' && message.codexContextRecovery === 'image-limit'
-        ? { codexContextRecovery: 'image-limit' as const } : {}),
-      ...(typeof message.clientMessageId === 'string' ? { clientMessageId: message.clientMessageId } : {}),
-      ...(runtime ? { runtime } : {}),
-      text,
-      ...(typeof message.htmlContent === 'string' ? { htmlContent: message.htmlContent } : {}),
-      ...(Array.isArray(message.mentionContexts)
-        ? { mentionContexts: message.mentionContexts as MentionContextDescriptor[] }
-        : {}),
-      ...(toChatAttachments(message.imageAttachments)
-        ? { imageAttachments: toChatAttachments(message.imageAttachments) }
-        : {}),
-      ...(toQuoteAttachments(message.quoteAttachments)
-        ? { quoteAttachments: toQuoteAttachments(message.quoteAttachments) }
-        : {}),
-      ...(toTabAttachments(message.tabAttachments)
-        ? { tabAttachments: toTabAttachments(message.tabAttachments) }
-        : {}),
-      ...(typeof toMessagePayload(message.resubmit).messageIndex === 'number'
-        ? {
-            resubmit: {
-              messageIndex: Math.max(0, Math.floor(toMessagePayload(message.resubmit).messageIndex as number)),
-            },
-          }
-        : {}),
-    }
-  }
-  if (type === 'queue' && typeof message.chatId === 'string') {
-    const text = typeof message.text === 'string' ? message.text : ''
-    if (!text.trim()) return null
-    const runtime = toRuntimeSelectionPatch(message.runtime)
+    const imageAttachments = toChatAttachments(message.imageAttachments)
     const quoteAttachments = toQuoteAttachments(message.quoteAttachments)
-    return {
-      type,
+    const tabAttachments = toTabAttachments(message.tabAttachments)
+    const content = {
       chatId: message.chatId,
+      text,
       ...(typeof message.clientMessageId === 'string' ? { clientMessageId: message.clientMessageId } : {}),
       ...(runtime ? { runtime } : {}),
-      text,
-      ...(typeof message.inputText === 'string' ? { inputText: message.inputText } : {}),
       ...(typeof message.htmlContent === 'string' ? { htmlContent: message.htmlContent } : {}),
       ...(Array.isArray(message.mentionContexts)
         ? { mentionContexts: message.mentionContexts as MentionContextDescriptor[] }
         : {}),
-      ...(toChatAttachments(message.imageAttachments)
-        ? { imageAttachments: toChatAttachments(message.imageAttachments) }
-        : {}),
+      ...(imageAttachments ? { imageAttachments } : {}),
       ...(quoteAttachments ? { quoteAttachments } : {}),
-      ...(toTabAttachments(message.tabAttachments)
-        ? { tabAttachments: toTabAttachments(message.tabAttachments) }
+      ...(tabAttachments ? { tabAttachments } : {}),
+    }
+    if (type === 'queue') {
+      return { type, ...content, ...(typeof message.inputText === 'string' ? { inputText: message.inputText } : {}) }
+    }
+    const preserveDraft = message.preserveDraft === true ? { preserveDraft: true } : {}
+    if (type === 'steer') {
+      return {
+        type, ...content, ...preserveDraft,
+        ...(typeof message.expectedTurnId === 'string' ? { expectedTurnId: message.expectedTurnId } : {}),
+      }
+    }
+    const { messageIndex } = toMessagePayload(message.resubmit)
+    return {
+      type, ...content, ...preserveDraft,
+      ...(message.codexContextRecovery === 'image-limit' ? { codexContextRecovery: 'image-limit' as const } : {}),
+      ...(typeof messageIndex === 'number'
+        ? { resubmit: { messageIndex: Math.max(0, Math.floor(messageIndex)) } }
         : {}),
     }
   }
@@ -861,6 +839,18 @@ export function installChatCommandBridge(
   let pendingChatActionFocusRequestId = 0
   const pendingChatActionFocusTimerIds = new Set<number>()
   const handledClientMessageIds = new Set<string>()
+  // Both IPC paths can deliver an in-flight command across bridge setup.
+  // A queued steer explicitly releases its id when the user retries.
+  const isDuplicateMessage = (command: Extract<ChatPageCommand, { type: 'send' | 'steer' | 'queue' }>) => {
+    const { chatId, clientMessageId } = command
+    if (!clientMessageId) return false
+    if (handledClientMessageIds.has(clientMessageId)) {
+      logChatSendDebug(`chat-bridge:${command.type}-command-deduped`, { chatId, clientMessageId })
+      return true
+    }
+    handledClientMessageIds.add(clientMessageId)
+    return false
+  }
   const lastFaviconStatusByConversationId = new Map<string, 'streaming' | 'done' | null>()
   // Unknown is intentionally lightweight: native readiness can race ahead of
   // the page's ready command, and assuming "legacy" in that gap would put the
@@ -1712,20 +1702,7 @@ export function installChatCommandBridge(
       browserShellQueuedMessagesStore.requeueFront({ ...fallbackQueuedMessage, ...(reason ? { steerError: reason } : {}) })
       settleQueueSteerReservation()
     }
-    // The bridge receives each chat:command twice (internalPages.onMessage +
-    // the raw-IPC listener). handleSendCommand dedupes by clientMessageId;
-    // steer must too, or one steer becomes two chatTurnSteer calls (two
-    // "Steered conversation" notices + two duplicated bubbles).
-    if (command.clientMessageId) {
-      if (handledClientMessageIds.has(command.clientMessageId)) {
-        logChatSendDebug('chat-bridge:steer-command-deduped', {
-          chatId: command.chatId,
-          clientMessageId: command.clientMessageId,
-        })
-        return { handled: true }
-      }
-      handledClientMessageIds.add(command.clientMessageId)
-    }
+    if (isDuplicateMessage(command)) return { handled: true }
     const session = ensureCommandSession(command.chatId, command.runtime, 'steer')
     if (!session) {
       restoreFallbackQueuedMessage()
@@ -1861,7 +1838,7 @@ export function installChatCommandBridge(
             provider: session.context.runtime.provider,
             model: session.context.runtime.model,
             ...(command.clientMessageId ? { clientMessageId: command.clientMessageId } : {}),
-            // Mark as a steer (matches use-chat-send.ts) so the transcript treats
+            // Mark as a steer so the transcript treats
             // it as an intra-turn user entry: rendered INLINE within the active
             // turn's agent content at the right position.
             delivery: 'steer',
@@ -1905,16 +1882,7 @@ export function installChatCommandBridge(
       browserTabId: getTab()?.tabId ?? -1,
       ...summarizeChatPageCommand(command),
     })
-    if (command.clientMessageId) {
-      if (handledClientMessageIds.has(command.clientMessageId)) {
-        logChatSendDebug('chat-bridge:send-command-deduped', {
-          chatId: command.chatId,
-          clientMessageId: command.clientMessageId,
-        })
-        return
-      }
-      handledClientMessageIds.add(command.clientMessageId)
-    }
+    if (isDuplicateMessage(command)) return
     const session = ensureCommandSession(command.chatId, command.runtime, 'send')
     if (!session) {
       warnChatSendDebug('chat-bridge:send-command-no-session', {
@@ -2195,16 +2163,7 @@ export function installChatCommandBridge(
   const handleQueueCommand = (
     command: Extract<ChatPageCommand, { type: 'queue' }>,
   ): CommandOutcome => {
-    if (command.clientMessageId) {
-      if (handledClientMessageIds.has(command.clientMessageId)) {
-        logChatSendDebug('chat-bridge:queue-command-deduped', {
-          chatId: command.chatId,
-          clientMessageId: command.clientMessageId,
-        })
-        return { handled: true }
-      }
-      handledClientMessageIds.add(command.clientMessageId)
-    }
+    if (isDuplicateMessage(command)) return { handled: true }
     const session = ensureCommandSession(command.chatId, command.runtime, 'send')
     if (!session) return { handled: false, reason: 'queue: no session for chat' }
     const trimmed = command.text.trim()
@@ -2671,22 +2630,15 @@ export function installChatCommandBridge(
   }
   // Every installed bridge hears these window events; only the bridge whose
   // own tab is targeted posts to its page.
-  const onNewtabTerminalToggle = (event: Event) => {
+  const onTerminalToggle = (event: Event) => {
     const detail = (event as CustomEvent<{ browserTabId?: number; focusIfOpen?: boolean }>).detail
-    const matchesOwnTab = detail?.browserTabId === getTab()?.tabId
-    if (!matchesOwnTab) return
+    if (detail?.browserTabId !== getTab()?.tabId) return
     postTerminalToggleToInternalPage({ focusIfOpen: detail?.focusIfOpen === true })
   }
-  const onProjectTerminalToggle = (event: Event) => {
-    const detail = (event as CustomEvent<{ browserTabId?: number; focusIfOpen?: boolean }>).detail
-    const matchesOwnTab = detail?.browserTabId === getTab()?.tabId
-    if (!matchesOwnTab) return
-    postTerminalToggleToInternalPage({ focusIfOpen: detail?.focusIfOpen === true })
+  for (const channel of ['browser-shell:newtab-terminal-toggle', 'browser-shell:project-terminal-toggle']) {
+    window.addEventListener(channel, onTerminalToggle)
+    commandCleanups.push(() => window.removeEventListener(channel, onTerminalToggle))
   }
-  window.addEventListener('browser-shell:newtab-terminal-toggle', onNewtabTerminalToggle)
-  window.addEventListener('browser-shell:project-terminal-toggle', onProjectTerminalToggle)
-  commandCleanups.push(() => window.removeEventListener('browser-shell:newtab-terminal-toggle', onNewtabTerminalToggle))
-  commandCleanups.push(() => window.removeEventListener('browser-shell:project-terminal-toggle', onProjectTerminalToggle))
   const rawWebContents = wc as InternalPageRawIpcWebContents
   if (
     typeof rawWebContents.addEventListener === 'function' &&

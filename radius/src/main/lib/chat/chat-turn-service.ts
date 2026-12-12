@@ -162,6 +162,7 @@ import type {
 import {
   openChatTurnJournal,
   type ChatTurnJournal,
+  type ChatTurnEventVisitResult,
   type ChatTurnRecord,
   type ChatTurnStatus,
   type ChatTurnFileChangeRecord,
@@ -202,8 +203,6 @@ const CHAT_SEND_DEBUG_ENABLED =
 
 const HEARTBEAT_INTERVAL_MS = 15_000
 const MAX_HARNESS_CONVERSATION_TITLE_LENGTH = 120
-const VIEWPORT_PROJECTION_BATCH_MAX_EVENTS = 32
-const VIEWPORT_PROJECTION_BATCH_MAX_BYTES = 256 * 1024
 
 function requestHasUserInput(request: BrowserShellChatTurnStartRequest): boolean {
   return (request.request.messages ?? []).some((message) => {
@@ -1228,34 +1227,12 @@ export class ChatTurnService {
         }
       }
       const projector = new ChatTurnViewportProjector(turnIndex)
-      let projectionBatch: CanonicalRadiusAgentEvent[] = []
-      let projectionBatchBytes = 0
-      const flushProjectionBatch = () => {
-        if (projectionBatch.length === 0) return
-        projector.applyBatch(projectionBatch)
-        projectionBatch = []
-        projectionBatchBytes = 0
-      }
-      const visit = await this.journal.visitConversationTurnEventsAsync(
+      const visit = await this.journal.visitConversationTurnEventBatches(
         conversationId,
         turnIndex,
         { maxEventCount, maxPayloadBytes },
-        (event, payloadBytes) => {
-          if (
-            projectionBatch.length >= VIEWPORT_PROJECTION_BATCH_MAX_EVENTS
-            || (
-              projectionBatch.length > 0
-              && projectionBatchBytes + payloadBytes > VIEWPORT_PROJECTION_BATCH_MAX_BYTES
-            )
-          ) {
-            flushProjectionBatch()
-          }
-          projectionBatch.push(event)
-          projectionBatchBytes += payloadBytes
-          if (projectionBatchBytes >= VIEWPORT_PROJECTION_BATCH_MAX_BYTES) flushProjectionBatch()
-        },
+        batch => projector.applyBatch(batch),
       )
-      flushProjectionBatch()
       const totalTurns = this.journal.countConversationTurns(conversationId)
       if (!visit || !visit.admitted || visit.parseFailed) {
         return {
@@ -1277,7 +1254,7 @@ export class ChatTurnService {
         ? turn.error ?? staleError
         : turn.error
       const projection = projector.finish()
-      this.deferViewportProjectionPersistence(turn.id, turnIndex, projection)
+      this.deferViewportProjectionPersistence(visit, projection)
       return {
         ok: true,
         totalTurns,
@@ -3055,16 +3032,17 @@ export class ChatTurnService {
   }
 
   private deferViewportProjectionPersistence(
-    turnId: string,
-    turnIndex: number,
+    visit: ChatTurnEventVisitResult,
     projection: ChatTurnViewportProjection,
   ): void {
+    const { id: turnId, activeTurnIndex: turnIndex } = visit.turn
     setImmediate(() => {
       try {
         this.journal.storeViewportProjection(
           turnId,
           CHAT_TURN_VIEWPORT_PROJECTION_SCHEMA_VERSION,
           JSON.stringify(projection),
+          visit,
         )
       } catch (error) {
         console.warn('[chat-turn-service] failed to persist viewport projection:', error instanceof Error
@@ -3081,39 +3059,17 @@ export class ChatTurnService {
   ): Promise<void> {
     try {
       const projector = new ChatTurnViewportProjector(turnIndex)
-      let projectionBatch: CanonicalRadiusAgentEvent[] = []
-      let projectionBatchBytes = 0
-      const flushProjectionBatch = () => {
-        if (projectionBatch.length === 0) return
-        projector.applyBatch(projectionBatch)
-        projectionBatch = []
-        projectionBatchBytes = 0
-      }
-      const visit = await this.journal.visitConversationTurnEventsAsync(
+      const visit = await this.journal.visitConversationTurnEventBatches(
         conversationId,
         turnIndex,
         {
           maxEventCount: CHAT_TURN_VIEWPORT_MAX_EVENT_COUNT,
           maxPayloadBytes: CHAT_TURN_VIEWPORT_MAX_PAYLOAD_BYTES,
         },
-        (event, payloadBytes) => {
-          if (
-            projectionBatch.length >= VIEWPORT_PROJECTION_BATCH_MAX_EVENTS
-            || (
-              projectionBatch.length > 0
-              && projectionBatchBytes + payloadBytes > VIEWPORT_PROJECTION_BATCH_MAX_BYTES
-            )
-          ) {
-            flushProjectionBatch()
-          }
-          projectionBatch.push(event)
-          projectionBatchBytes += payloadBytes
-          if (projectionBatchBytes >= VIEWPORT_PROJECTION_BATCH_MAX_BYTES) flushProjectionBatch()
-        },
+        batch => projector.applyBatch(batch),
       )
-      flushProjectionBatch()
       if (!visit?.admitted || visit.parseFailed || visit.turn.id !== turnId) return
-      this.deferViewportProjectionPersistence(turnId, turnIndex, projector.finish())
+      this.deferViewportProjectionPersistence(visit, projector.finish())
     } catch (error) {
       console.warn('[chat-turn-service] failed to precompute viewport projection:', error instanceof Error
         ? error.message

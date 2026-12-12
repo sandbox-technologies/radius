@@ -1374,8 +1374,8 @@ test('chat turn journal selects one exact transcript turn for viewport projectio
   })
 })
 
-test('chat turn journal visits an admitted viewport turn one event at a time', async () => {
-  await withJournal((journal) => {
+test('chat turn journal visits only admitted viewport turns', async () => {
+  await withJournal(async (journal) => {
     journal.createTurn({
       id: 'streamed-viewport-turn',
       conversationId: 'conversation-streamed-viewport',
@@ -1401,11 +1401,11 @@ test('chat turn journal visits an admitted viewport turn one event at a time', a
     ])
 
     const visited: number[] = []
-    const result = journal.visitConversationTurnEvents(
+    const result = await journal.visitConversationTurnEventBatches(
       'conversation-streamed-viewport',
       4,
       { maxEventCount: 10, maxPayloadBytes: 100_000 },
-      (current) => visited.push(current.seq),
+      (batch) => visited.push(...batch.map(event => event.seq)),
     )
 
     assert.deepEqual(visited, [1, 2])
@@ -1415,11 +1415,11 @@ test('chat turn journal visits an admitted viewport turn one event at a time', a
     assert.equal(result?.turn.activeTurnIndex, 4)
 
     const rejectedVisited: number[] = []
-    const rejected = journal.visitConversationTurnEvents(
+    const rejected = await journal.visitConversationTurnEventBatches(
       'conversation-streamed-viewport',
       4,
       { maxEventCount: 1, maxPayloadBytes: 100_000 },
-      (current) => rejectedVisited.push(current.seq),
+      (batch) => rejectedVisited.push(...batch.map(event => event.seq)),
     )
     assert.equal(rejected?.admitted, false)
     assert.deepEqual(rejectedVisited, [])
@@ -1447,13 +1447,18 @@ test('chat turn journal yields while visiting a large viewport turn', async () =
     let yielded = false
     setImmediate(() => { yielded = true })
     const visited: number[] = []
-    const result = await journal.visitConversationTurnEventsAsync(
+    const batches: number[] = []
+    const result = await journal.visitConversationTurnEventBatches(
       'conversation-cooperative-viewport',
       5,
       { maxEventCount: 200, maxPayloadBytes: 1_000_000 },
-      (current) => visited.push(current.seq),
+      (batch) => {
+        batches.push(batch.length)
+        visited.push(...batch.map(event => event.seq))
+      },
     )
 
+    assert.deepEqual(batches, [32, 32, 32, 32, 2])
     assert.equal(yielded, true)
     assert.equal(result?.admitted, true)
     assert.equal(result?.parseFailed, false)
@@ -1524,5 +1529,61 @@ test('an append from another connection cannot change an admitted hydration page
     db.transaction(() => {
       assert.equal(writer.getConversationTurnsPage('conversation-1').hydratedEventCount, 2)
     })()
+  })
+})
+
+test('viewport batches respect UTF-8 byte limits and reject corrupt or missing rows', async () => {
+  await withJournal(async (journal, db) => {
+    journal.createTurn({
+      id: 'turn-1', conversationId: 'conversation-1', requestId: 'request-1',
+      status: 'completed', model: 'pi', activeTurnIndex: 0, createdAt: 1,
+    })
+    // Each encoded payload fits in 256 KiB. Two only fit if counted as JS characters.
+    journal.appendEvents([1, 3, 9].map(seq => event(seq, 'message.delta', { text: '界'.repeat(50_000) })))
+    const batches: number[][] = []
+    const result = await journal.visitConversationTurnEventBatches('conversation-1', 0, {}, batch => {
+      batches.push(batch.map(item => item.seq))
+    })
+    assert.deepEqual(batches, [[1], [3], [9]])
+    assert.ok(result && !result.parseFailed)
+    const rejected = await journal.visitConversationTurnEventBatches(
+      'conversation-1', 0, { maxPayloadBytes: result.payloadBytes - 1 }, () => assert.fail('over budget'),
+    )
+    assert.equal(rejected?.admitted, false)
+    db.prepare("UPDATE events SET payload_json = '{' WHERE turn_id = 'turn-1' AND seq = 3").run()
+    const corrupt = await journal.visitConversationTurnEventBatches('conversation-1', 0, {}, () => {})
+    assert.equal(corrupt?.parseFailed, true)
+    db.prepare("UPDATE events SET payload_json = '{}' WHERE turn_id = 'turn-1' AND seq = 3").run()
+    const missing = await journal.visitConversationTurnEventBatches('conversation-1', 0, {}, () => {
+      db.prepare("DELETE FROM events WHERE turn_id = 'turn-1' AND seq = 9").run()
+    })
+    assert.equal(missing?.parseFailed, true)
+  })
+})
+
+test('a late append cannot be hidden by deferred viewport projection persistence', async () => {
+  await withJournal(async journal => {
+    journal.createTurn({
+      id: 'turn-1', conversationId: 'conversation-1', requestId: 'request-1',
+      status: 'completed', model: 'pi', activeTurnIndex: 0, createdAt: 1,
+    })
+    journal.appendEvents(Array.from({ length: 33 }, (_, index) => event(index + 1, 'message.delta')))
+    const seqs: number[] = []
+    const visit = await journal.visitConversationTurnEventBatches('conversation-1', 0, {}, batch => {
+      seqs.push(...batch.map(item => item.seq))
+      if (seqs.length === 32) {
+        journal.appendEvents([event(34, 'message.completed')])
+        journal.flushAll()
+      }
+    })
+    assert.ok(visit && !visit.parseFailed)
+    assert.equal(seqs.length, 33)
+    assert.equal(visit.lastEventSeq, 33)
+    journal.storeViewportProjection('turn-1', 14, '{"schema":"stale"}', visit)
+    assert.equal(journal.getStoredViewportProjection('conversation-1', 0, 14), null)
+    const latest = await journal.visitConversationTurnEventBatches('conversation-1', 0, {}, () => {})
+    assert.ok(latest && latest.eventCount === 34)
+    journal.storeViewportProjection('turn-1', 14, '{"schema":"current"}', latest)
+    assert.equal(journal.getStoredViewportProjection('conversation-1', 0, 14)?.projectionJson, '{"schema":"current"}')
   })
 })

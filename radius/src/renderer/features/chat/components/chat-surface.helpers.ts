@@ -435,13 +435,12 @@ export function buildUserMessageEntryRecords(
   messages: readonly ChatMessage[],
   previousRecords: readonly UserMessageEntryRecord[] = [],
   agentRuns: readonly AgentRunEntry[] = [],
-): UserMessageEntryRecord[] {
-  const records: UserMessageEntryRecord[] = []
-  const previousByMessage = new Map<ChatMessage, UserMessageEntry>()
-  for (const record of previousRecords) {
-    previousByMessage.set(record.message, record.entry)
-  }
-
+): readonly UserMessageEntryRecord[] {
+  // A streaming run usually changes only assistant items. Validate message
+  // content and turn assignments as usual, but reuse the whole user list
+  // until the first change so prompt history and model events stay stable.
+  let records: UserMessageEntryRecord[] | undefined
+  let position = 0
   const turnOrder = buildTurnOrder(agentRuns)
   // Ordinal of the next non-steer user message. The turn store stamps each
   // run's turnIndex from this same ordinal, so it lands in the runs' index
@@ -481,15 +480,18 @@ export function buildUserMessageEntryRecords(
     const entryTurnId =
       getMessageTurnId(message) ?? turnOrder.turnIdByTurnIndex.get(entryTurnIndex)
 
-    const previousEntry = previousByMessage.get(message)
-    const entry =
-      previousEntry &&
-      shouldReuseUserMessageEntry(message, previousEntry, messageIndex, entryTurnIndex, entryTurnId)
-        ? previousEntry
-        : createUserMessageEntry(message, messageIndex, entryTurnIndex, entryTurnId)
-    records.push({ message, entry })
+    const previous = previousRecords[position]
+    if (previous?.message === message &&
+        shouldReuseUserMessageEntry(message, previous.entry, messageIndex, entryTurnIndex, entryTurnId)) {
+      records?.push(previous)
+    } else {
+      records ??= previousRecords.slice(0, position)
+      records.push({ message, entry: createUserMessageEntry(message, messageIndex, entryTurnIndex, entryTurnId) })
+    }
+    position++
   })
-  return records
+  if (records) return records
+  return position === previousRecords.length ? previousRecords : previousRecords.slice(0, position)
 }
 
 function defaultModelLabel(modelId: string): string {

@@ -1,3 +1,4 @@
+import { prepareChatMessage } from '../../src/renderer/internal-pages/chat/chat-message-content'
 import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -208,6 +209,19 @@ test('browser-shell long pasted text helper creates a short visible title previe
   assert.equal(createPastedTextAttachmentTitle('\n\n'), 'pasted-text.txt')
 })
 
+test('send, queue and steer keep the same file and quote order without copying data URLs to the echo', () => {
+  const files = [
+    { id: 'img', originalName: 'photo.png', mimeType: 'image/png', dataUrl: 'data:image/png;base64,abc' },
+    { id: 'file', originalName: 'notes.txt', mimeType: 'text/plain' },
+  ]
+  const prepared = prepareChatMessage('Read', files, [{ id: 'q', text: 'excerpt' }])
+  assert.equal(prepared.combinedMessage,
+    'Read\n\nAttached files:\n1. photo.png\n2. notes.txt\n\n<selected_text_context>\nexcerpt\n</selected_text_context>')
+  assert.equal('dataUrl' in prepared.imageAttachmentMetadata[0]!, false)
+  assert.ok(files[0]!.dataUrl)
+  assert.equal(prepareChatMessage('', [], []).combinedMessage, '')
+})
+
 test('browser-shell image attachment helper strips transient data URLs', () => {
   assert.deepEqual(
     stripTransientAttachmentData([
@@ -398,19 +412,16 @@ test('chat input file drag keeps the composer visible and uses the input border 
 })
 
 test('typed chat sends are not disabled by image attachment cache state', async () => {
-  const [attachmentSource, chatSurfaceSource, newtabSource, sendHookSource] = await Promise.all([
+  const [attachmentSource, chatSurfaceSource, newtabSource] = await Promise.all([
     readFile(join(repoRoot, 'radius/src/renderer/features/chat/input/browser-shell-image-attachments.ts'), 'utf8'),
     readChatPageSource('use-chat-submission.ts', 'use-chat-composer.tsx', 'use-chat-attachments.tsx'),
     readFile(join(repoRoot, 'radius/src/renderer/internal-pages/newtab/NewTab.tsx'), 'utf8'),
-    readFile(join(repoRoot, 'radius/src/renderer/features/chat/host/hooks/use-chat-send.ts'), 'utf8'),
   ])
 
-  assert.match(sendHookSource, /materializeImageAttachmentsForSend\(imageAttachments\)/)
   // The send-path cache write must stay fire-and-forget: awaiting it stalls
   // every submit for the full store timeout when the backend is wedged.
   assert.match(attachmentSource, /void storeImageAttachment\(attachment\.file, attachment\.metadata\)/)
   assert.doesNotMatch(attachmentSource, /await storeImageAttachment\(attachment\.file, attachment\.metadata\)/)
-  assert.doesNotMatch(sendHookSource, /hasPendingAttachments \|\| hasErroredAttachments/)
   assert.match(chatSurfaceSource, /materializeImageAttachmentsForSend\(attachments\.attachments\)/)
   assert.doesNotMatch(chatSurfaceSource, /sendDisabled: .*hasPendingAttachments|sendDisabled: .*hasErroredAttachments/)
   assert.match(newtabSource, /disabled=\{!hasTyped \|\| isWorktreeUnavailable\}/)
@@ -476,10 +487,9 @@ test('hung IndexedDB never wedges attachment storage or send materialization', a
 })
 
 test('seeded image attachments are persisted before sent-message metadata is stripped', async () => {
-  const [attachmentSource, internalChatSource, sendHookSource] = await Promise.all([
+  const [attachmentSource, internalChatSource] = await Promise.all([
     readFile(join(repoRoot, 'radius/src/renderer/features/chat/input/browser-shell-image-attachments.ts'), 'utf8'),
     readChatPageSource('use-chat-submission.ts', 'use-chat-history.ts', 'use-chat-transcript.tsx'),
-    readFile(join(repoRoot, 'radius/src/renderer/features/chat/host/hooks/use-chat-send.ts'), 'utf8'),
   ])
 
   assert.match(attachmentSource, /export async function persistImageAttachmentDataUrls/)
@@ -489,7 +499,6 @@ test('seeded image attachments are persisted before sent-message metadata is str
   )
   assert.match(internalChatSource, /useBrowserShellMessageAttachmentPreviews\(confirmedMessages\)/)
   assert.match(internalChatSource, /messageAttachmentPreviewUrls\.has\(attachment\.id\)/)
-  assert.match(sendHookSource, /await persistImageAttachmentDataUrls/)
 })
 
 test('browser-shell edited user messages accept dragged image attachments', async () => {
@@ -497,7 +506,7 @@ test('browser-shell edited user messages accept dragged image attachments', asyn
     readFile(join(repoRoot, 'packages/chat-ui/src/UserMessage/UserMessage.tsx'), 'utf8'),
     readFile(join(repoRoot, 'packages/chat-ui/src/UserMessage/useUserMessageState.ts'), 'utf8'),
     readFile(join(repoRoot, 'radius/src/renderer/features/chat/components/browser-shell-user-message.tsx'), 'utf8'),
-    readFile(join(repoRoot, 'radius/src/renderer/features/chat/host/hooks/use-user-message-adapters.ts'), 'utf8'),
+    readFile(join(repoRoot, 'radius/src/renderer/internal-pages/chat/use-chat-transcript.tsx'), 'utf8'),
   ])
 
   assert.match(userMessageSource, /onDragEnter=\{isEditing \? handleDragEnter : undefined\}/)
@@ -515,13 +524,12 @@ test('browser-shell edited user messages accept dragged image attachments', asyn
 })
 
 test('sidechat sends current page cards as sent message page references', async () => {
-  const [chatSurfaceSource, pageAttachmentSource, sendHookSource, userMessageSource] = await Promise.all([
+  const [chatSurfaceSource, pageAttachmentSource, userMessageSource] = await Promise.all([
     readChatPageSource(
       'use-chat-submission.ts', 'use-chat-queue.ts', 'chat-send-payload.ts',
       'use-chat-attachments.tsx',
     ),
     readFile(join(repoRoot, 'radius/src/renderer/features/chat/input/browser-shell-page-attachment.tsx'), 'utf8'),
-    readFile(join(repoRoot, 'radius/src/renderer/features/chat/host/hooks/use-chat-send.ts'), 'utf8'),
     readFile(join(repoRoot, 'radius/src/renderer/features/chat/components/browser-shell-user-message.tsx'), 'utf8'),
   ])
 
@@ -532,9 +540,7 @@ test('sidechat sends current page cards as sent message page references', async 
   assert.match(chatSurfaceSource, /const tabAttachments = buildTabAttachments\(mentionContexts\)/)
   assert.match(chatSurfaceSource, /const pageReferences = pageReferencesFromTabAttachments\(tabAttachments\)/)
   assert.match(chatSurfaceSource, /dismissPageContext\(attachedPageContext\.id\)/)
-  assert.match(sendHookSource, /pageReferences\.length > 0 \? \{ pageReferences \}/)
-  assert.match(sendHookSource, /attachedChatPages\.length > 0 \? \{ attachedChatPages \}/)
-  assert.match(sendHookSource, /clearPageAttachments\?\.\(\)/)
+  assert.match(chatSurfaceSource, /consumePageContext\(mentionContexts\)/)
   assert.match(userMessageSource, /pageReferences=\{entry\.pageReferences \?\? \[\]\}/)
 })
 

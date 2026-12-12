@@ -2751,28 +2751,55 @@ describe('ChatScrollableTranscript assistant actions', () => {
     }
   })
 
+  it('orders sparse turns and attaches continuations to the last message of their parent turn', async () => {
+    const users = [
+      userEntry('later', 24, 3),
+      { ...userEntry('parent', 3, 2), messageIndex: 1 },
+      { ...userEntry('earlier', 3, 1), messageIndex: 0 },
+    ]
+    const runs: AgentRunEntry[] = [
+      { ...assistantRun('continued', 17), origin: 'agent', parentTurnIndex: 3 },
+      assistantRun('first', 3),
+      assistantRun('second', 3),
+      assistantRun('later', 24),
+    ]
+    await act(async () => {
+      root.render(<ChatScrollableTranscript
+        userMessageEntries={users}
+        agentRunEntries={runs}
+        renderUserMessage={user => <p>{user.key}</p>}
+        renderAgentItem={item => <p data-reply={item.key} />}
+        containOffscreenTurnGroups={false}
+      />)
+    })
+    const rows = Array.from(container.querySelectorAll<HTMLElement>('[data-chat-turn-group]'))
+    expect(rows.map(row => row.dataset.messageKey)).toEqual(['user-earlier', 'user-parent', 'user-later'])
+    expect(rows.map(row => Array.from(row.querySelectorAll<HTMLElement>('[data-reply]'), reply => reply.dataset.reply)))
+      .toEqual([[], ['first-assistant', 'second-assistant', 'continued-assistant'], ['later-assistant']])
+    expect(runs[0].turnIndex).toBe(17)
+    expect(users[0].key).toBe('later')
+  })
+
   it('preserves the live in-row offset when history resolves before the passive scroll listener', async () => {
     const restoreLayout = mockTurnGroupLayout({
       heightsByMessageKey: {},
       scrollHeight: 10_000,
       clientHeight: 400,
     })
-    const onShowEarlier = vi.fn()
 
     try {
-      const renderTranscript = (maxTurnGroups: number) => {
+      const renderTranscript = (loadedTurns: number) => {
         root.render(
           <ChatScrollableTranscript
             userMessageEntries={Array.from({ length: 6 }, (_, index) =>
               userEntry(`user-${index + 1}`, index, Date.UTC(2026, 5, 11, 18, 20 + index)),
-            )}
+            ).slice(-loadedTurns)}
             agentRunEntries={Array.from({ length: 6 }, (_, index) =>
               assistantRun(`run-${index + 1}`, index),
-            )}
+            ).slice(-loadedTurns)}
             renderUserMessage={(entry) => <div>{entry.text}</div>}
             renderAgentItem={renderAgentItem}
             visualStyle="inline-start"
-            renderWindow={{ maxTurnGroups, onShowEarlier }}
             virtualizeTurnGroups={{ overscanPx: 0 }}
             suppressEmptyState
           />,

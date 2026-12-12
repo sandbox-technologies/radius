@@ -76,7 +76,6 @@ function render(entries: UserMessageEntry[], submitted: boolean) {
         renderUserMessage={(entry) => <div data-test-user-message style={{ padding: 12 }}>{entry.text}</div>}
         renderAgentItem={() => null}
         visualStyle="inline-start"
-        stickyUserMessage={false}
         containOffscreenTurnGroups={false}
         virtualizeTurnGroups={{}}
         suppressEmptyState

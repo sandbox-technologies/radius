@@ -67,7 +67,7 @@ test('queued and first-message page ingress retain the same durable reference me
   assert.deepEqual(value.prepared.metadata.pageReferences, references)
   assert.deepEqual(value.prepared.body.tabAttachments, tabAttachments)
   assert.deepEqual(value.prepared.body.mentionContexts, [page])
-  assert.equal(value.origin, 'page')
+  assert.equal(value.prepared.metadata.clientMessageId, message.clientMessageId)
 })
 
 test('consuming a sent seed survives reload and queue-edit restores only that document context', () => {
@@ -94,8 +94,8 @@ test('composer send, queue and edit paths keep the seed in exactly one place', (
     'use-chat-submission.ts', 'use-chat-queue.ts', 'use-chat-attachments.tsx',
     'host-queue-feature.ts',
   )
-  assert.equal((main.match(/consumePageContext\(mentionContexts\)/g) ?? []).length, 4,
-    'start, ordinary send, host queue and local queue each consume their snapshot')
+  assert.equal((main.match(/consumePageContext\(mentionContexts\)/g) ?? []).length, 3,
+    'start, ordinary send and the shared enqueue path each consume their snapshot once')
   assert.match(main, /pageReferences,\s+providerId:/)
   assert.equal((main.match(/echoUserMessage\(clientMessageId\)/g) ?? []).length, 2,
     'both optimistic send branches use the same page reference')

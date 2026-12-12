@@ -354,7 +354,9 @@ export function useChatPageBridge({ chatId, surfaceId, focus }: {
     applyGlobalSnapshot,
     applyTabSnapshot,
   } = useNewtabSnapshot(info, BOOTSTRAP_PRESENTATION_SEED)
-  newtabSnapshotHandlersRef.current = { applyGlobalSnapshot, applyTabSnapshot }
+  React.useLayoutEffect(() => {
+    newtabSnapshotHandlersRef.current = { applyGlobalSnapshot, applyTabSnapshot }
+  }, [applyGlobalSnapshot, applyTabSnapshot])
 
   const postChatCommand = React.useCallback((command: ChatPageCommand) => {
     const chatApi = getRadiusCoreChatApi()

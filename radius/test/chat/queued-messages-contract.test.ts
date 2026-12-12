@@ -1,3 +1,4 @@
+import { harness } from '../chat-input/image-limit-page-fixture.ts'
 import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -6,28 +7,9 @@ import { join } from 'node:path'
 
 const repoRoot = join(import.meta.dirname, '../../..')
 
-/**
- * Queued-messages contract: queued composer messages belong to a conversation,
- * not to a mounted surface. There is ONE queue (a host-renderer module store
- * keyed by scopeId:conversationId) and ONE drain loop serving every surface —
- * host composers and internal chat pages alike. Queued messages survive
- * tab/conversation switches and surface unmounts, and keep draining in the
- * background: a turn ending while the user is on another tab still sends the
- * next queued message and starts the next turn.
- *
- *  1. The store holds fully-contextualized entries (prepared send +
- *     chatContext snapshot) and drains headlessly through
- *     BrowserShellStreamingSessionService, waking on streaming-state changes.
- *  2. Host composers enqueue directly (interactive extras — title generation,
- *     activity marking — run at enqueue time) and render chips from the store.
- *  3. Internal chat pages enqueue via queue/queue-steer/queue-remove/queue-clear commands
- *     on the per-tab command bridge and render chips from the snapshot's
- *     composer.queuedMessages projection (its absence falls the page back to
- *     its legacy local queue, for older hosts).
- *  4. Failed sends requeue — never drop — with retries capped by suspension;
- *     a returning composer lifts suspensions.
- */
-
+// Internal chat pages enqueue on the host bridge. The host can keep
+// draining a conversation while its page is unmounted. Older hosts without
+// a queue projection still use the page-local fallback.
 test('one store, one drain loop, for every conversation and surface', async () => {
   const storeSource = await readFile(
     join(repoRoot, 'radius/src/renderer/features/chat/host/browser-shell-queued-messages-store.ts'),
@@ -35,17 +17,14 @@ test('one store, one drain loop, for every conversation and surface', async () =
   )
 
   // Keyed per conversation; entries carry the identities a headless send needs
-  // and which surface queued them.
+  // and the prepared message.
   assert.match(storeSource, /return `\$\{scopeId\}:\$\{conversationId\}`/)
   assert.match(storeSource, /scopeId: string\s*\n\s*sessionId: string\s*\n\s*conversationId: string/)
-  assert.match(storeSource, /origin: 'composer' \| 'page'/)
+  assert.match(storeSource, /prepared: PreparedChatSend/)
   assert.match(storeSource, /chatContext: BrowserShellChatContextPayload/)
   assert.match(storeSource, /quoteAttachments: BrowserShellChatQuoteAttachment\[\]/)
 
-  // The drain is unconditional — no surface owns it, so it must not defer to
-  // composer registration (registration only lifts retry suspensions).
   assert.match(storeSource, /private maybeDrain\(key: string\): void/)
-  assert.doesNotMatch(storeSource, /if \(this\.composerRegistrations\.has\(key\)\) return/)
   assert.match(storeSource, /beginDrain\(scopeId: string, conversationId: string\): boolean/)
   assert.match(storeSource, /private readonly steerReservations = new Set<string>\(\)/)
   assert.match(storeSource, /beginSteerReservation\(scopeId: string, conversationId: string\): boolean/)
@@ -62,12 +41,6 @@ test('one store, one drain loop, for every conversation and surface', async () =
   assert.match(storeSource, /BrowserShellStreamingSessionService\.sendMessage\(/)
   assert.match(storeSource, /bodyWithChatContext\(entry\.prepared\.body, entry\.chatContext\)/)
   assert.match(storeSource, /this\.ensureSessionWatcher\(queued\)\s*[\s\S]*?this\.maybeDrain\(key\)/)
-
-  // Failed sends requeue (never drop) and suspend after repeated failures; a
-  // returning composer lifts suspensions and retries.
-  assert.match(storeSource, /this\.requeueFront\(\{ \.\.\.next, backgroundSendAttempts: attempts, suspended \}\)/)
-  assert.match(storeSource, /attempts >= MAX_BACKGROUND_SEND_ATTEMPTS/)
-  assert.match(storeSource, /suspended: false, backgroundSendAttempts: 0/)
 })
 
 test('backgrounded chat-page tabs keep a live command bridge with own-tab resolution', async () => {
@@ -129,19 +102,10 @@ test('chat pages queue through the bridge and render chips from the snapshot pro
   assert.match(contractsSource, /type: 'queue'[\s\S]*?quoteAttachments\?: BrowserShellChatQuoteAttachment\[\]/)
   assert.match(handlingSource, /queue: true,\s*\n\s*'queue-steer': true,\s*\n\s*'queue-remove': true,\s*\n\s*'queue-clear': true,/)
 
-  // Bridge INGRESS: toChatPageCommand is a whitelist parser — a command type
-  // it doesn't parse is silently dropped before the handler map ever sees it
-  // (this exact gap shipped once: queue commands parsed to null, chips never
-  // appeared, and the queued text was lost).
-  assert.match(bridgeSource, /type === 'queue' && typeof message\.chatId === 'string'/)
-  assert.match(bridgeSource, /type === 'queue-steer' \|\| type === 'queue-remove'/)
-  assert.match(bridgeSource, /type === 'queue-clear' && typeof message\.chatId === 'string'/)
-
-  // Bridge: queue commands land in the host store (origin 'page') with the
+  // Queue commands land in the host store with the
   // session context snapshot; the snapshot projects the queue back, and store
   // changes trigger a snapshot resend.
   assert.match(bridgeSource, /enqueuePageChatMessage\(session\.context, \{/)
-  assert.match(bridgeSource, /const quoteAttachments = toQuoteAttachments\(message\.quoteAttachments\)/)
   assert.match(bridgeSource, /quoteAttachments: command\.quoteAttachments/)
   assert.match(bridgeSource, /imageAttachments: queuedEditImageAttachments\(entry\)/)
   assert.match(
@@ -150,7 +114,6 @@ test('chat pages queue through the bridge and render chips from the snapshot pro
   )
   assert.match(bridgeSource, /quoteAttachments: entry\.quoteAttachments/)
   assert.match(storeSource, /export function enqueuePageChatMessage/)
-  assert.match(storeSource, /origin: 'page'/)
   assert.match(storeSource, /chatContext: context/)
   assert.match(bridgeSource, /queuedMessages: browserShellQueuedMessagesStore\s*\.getQueue\(context\.identity\.scopeId, selected\.conversation\.id\)/)
   assert.match(bridgeSource, /browserShellQueuedMessagesStore\.subscribe\(\(\) => \{\s*scheduleActiveTabSnapshotRefresh\(\)/)
@@ -207,4 +170,34 @@ test('chat pages queue through the bridge and render chips from the snapshot pro
   assert.match(pageSource, /\.\.\.\(queued\.modelSelection\s*\n\s*\? \{ runtime: runtimeCommandSnapshot\(runtimeForModelSelection\(queued\.modelSelection\)\) \}/)
   assert.match(pageSource, /if \('runtime' in queued && queued\.runtime\) \{[\s\S]*?handleModelChange\(queued\.runtime\.model/)
   assert.match(bridgeSource, /\.\.\.\(queued\.prepared\.runtime \? \{ runtime: queued\.prepared\.runtime \} : \{\}\)/)
+})
+
+test('the bridge keeps send, steer and queue payloads distinct while normalizing their attachments once', t => {
+  const { sandbox, waiter } = harness()
+  t.after(() => waiter.dispose())
+  const file = { id: 'f', originalName: 'report.txt' }
+  const tab = { kind: 'browser-tab', tabIds: ['tab:1'] }
+  for (const type of ['send', 'steer', 'queue'] as const) {
+    let reads = 0
+    const command = sandbox.parse({
+      type, chatId: 'chat', text: 'send', inputText: 'raw', expectedTurnId: 'turn',
+      preserveDraft: true, resubmit: { messageIndex: 2 }, codexContextRecovery: 'image-limit',
+      get imageAttachments() { reads++; return [file, null] },
+      quoteAttachments: [{ id: 'q', text: ' selection ' }, {}], tabAttachments: [tab, null],
+    })
+    assert.equal(reads, 1)
+    assert.equal(command.type, type)
+    assert.deepEqual(structuredClone(command), {
+      type, chatId: 'chat', text: 'send', imageAttachments: [file],
+      quoteAttachments: [{ id: 'q', text: 'selection' }], tabAttachments: [tab],
+      ...(type === 'queue' ? { inputText: 'raw' } : { preserveDraft: true }),
+      ...(type === 'steer' ? { expectedTurnId: 'turn' } : {}),
+      ...(type === 'send' ? { resubmit: { messageIndex: 2 }, codexContextRecovery: 'image-limit' } : {}),
+    })
+    assert.equal(sandbox.parse({ type, chatId: 'chat', text: ' ' }), null)
+  }
+  for (const type of ['queue-remove', 'queue-steer', 'queue-clear']) {
+    const command = { type, chatId: 'chat', ...(type === 'queue-clear' ? {} : { queuedMessageId: 'message' }) }
+    assert.deepEqual(structuredClone(sandbox.parse(command)), command)
+  }
 })

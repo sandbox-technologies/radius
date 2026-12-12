@@ -1,3 +1,4 @@
+import { useLatestRef } from '@renderer/shared/hooks/use-latest-ref'
 import type { MentionContextDescriptor } from '@inspector/contracts'
 import type { AgentEventItem } from '@inspector/chat-core'
 import { ChatScrollableTranscript, type ChatFileChangeSummaryActionContext } from '@inspector/chat-ui'
@@ -9,12 +10,11 @@ import type { BrowserShellChatBackgroundTaskStopResponse } from '@shared/chat/co
 import { useChatBackgroundTasks } from '@renderer/features/chat/hooks/use-chat-background-tasks'
 import { resolveResubmitAttachments } from './resubmit-attachments'
 import { AgentItemRenderer } from '@renderer/features/chat/components/agent-item-renderer'
-import { BrowserShellUserMessage } from '@renderer/features/chat/components/browser-shell-user-message'
+import { BrowserShellUserMessage, type UserMessageAdapters } from '@renderer/features/chat/components/browser-shell-user-message'
 import { CitationSourceProvider } from '@renderer/features/chat/components/citation-source-context'
 import {
   TRANSPARENT_IMAGE_PLACEHOLDER, type UserMessageEntry,
 } from '@renderer/features/chat/components/chat-surface.helpers'
-import type { UserMessageAdapters } from '@renderer/features/chat/host/hooks/use-user-message-adapters'
 import { modelsForProvider } from '@renderer/features/chat/runtime/browser-shell-runtime-providers'
 import { debugChatSend } from '@renderer/features/chat/debug/chat-send-debug-log'
 import { RadiusLogoMark } from '../shared/RadiusLogoMark'
@@ -66,7 +66,7 @@ export function useChatTranscript({
     citationSources, userMessageEntries, visibleTranscriptAgentRuns, modelChangeEvents,
     transcriptIsStreaming, transcriptVirtualization, isResolvingExistingChat,
   } = history
-  const { submitText } = submission
+  const submitTextRef = useLatestRef(submission.submitText)
   const { runtime } = selection
   const { gatedModelOptions, providerConnectionStatus } = controls
   const { isStartTransitioning } = composerState
@@ -180,7 +180,7 @@ export function useChatTranscript({
         mentionContextCount: payload.body.mentionContexts?.length ?? 0,
         attachmentCount: resubmitAttachments?.length ?? 0,
       })
-      const submitted = await submitText(payload.combinedMessage, {
+      const submitted = await submitTextRef.current(payload.combinedMessage, {
         htmlContent: payload.metadata?.htmlContent,
         attachments: resubmitAttachments,
         quoteAttachments: payload.metadata?.quoteAttachments,
@@ -199,9 +199,9 @@ export function useChatTranscript({
       if (attachment.id && messageAttachmentPreviewUrls.has(attachment.id)) {
         return messageAttachmentPreviewUrls.get(attachment.id) ?? TRANSPARENT_IMAGE_PLACEHOLDER
       }
-      return attachment.absolutePath ?? TRANSPARENT_IMAGE_PLACEHOLDER
+      return attachment.dataUrl ?? attachment.absolutePath ?? TRANSPARENT_IMAGE_PLACEHOLDER
     },
-  }), [messageAttachmentPreviewUrls, resolvedChatId, submitText])
+  }), [messageAttachmentPreviewUrls, resolvedChatId, submitTextRef])
 
   const renderUserMessage = React.useCallback(
     (
@@ -293,7 +293,6 @@ export function useChatTranscript({
           activeTurnIndex: userMessageEntries[0]?.turnIndex ?? 0,
         } : undefined}
         visualStyle="inline-start"
-        stickyUserMessage={false}
         onReviewFileChanges={canOpenReviewDiff ? handleReviewFileChanges : undefined}
         suppressAgentRunCopyButton={Boolean(activePlanReply)}
         suppressEmptyState

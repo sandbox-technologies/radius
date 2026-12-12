@@ -58,9 +58,11 @@ export function useChatHistory({ bridge, composerState }: {
     firstChatSubmit, chatCommandResultWaiter])
 
   React.useEffect(() => {
-    setPendingUserMessages((current) =>
-      current.filter((message) => !isPendingUserMessageConfirmed(message, confirmedClientMessageIds)),
-    )
+    setPendingUserMessages((current) => {
+      if (!current.length) return current
+      const pending = current.filter((message) => !isPendingUserMessageConfirmed(message, confirmedClientMessageIds))
+      return pending.length === current.length ? current : pending
+    })
   }, [confirmedClientMessageIds, setPendingUserMessages])
 
   // The surface owns its own reducer and subscribes directly to the raw turn
@@ -155,13 +157,14 @@ export function useChatHistory({ bridge, composerState }: {
   // Drop runs a streaming resubmit has already superseded before the surface
   // reducer prunes them, so the failed run never flashes as "Working for 1s"
   // for the one frame between isStreaming flipping true and the prune effect.
-  const surfaceAgentRuns = filterReplacedAgentRuns(
-    mergeHistoricalAndLiveAgentRuns(visibleHistoricalMessageAgentRuns, liveAgentRuns),
-    {
-      isStreaming,
-      activeTurnIndex: snapshot?.session?.activeTurnIndex,
-      activeTurnId: snapshot?.session?.activeTurnId,
-    },
+  const activeTurnIndex = snapshot?.session?.activeTurnIndex
+  const activeTurnId = snapshot?.session?.activeTurnId
+  const surfaceAgentRuns = React.useMemo(
+    () => filterReplacedAgentRuns(
+      mergeHistoricalAndLiveAgentRuns(visibleHistoricalMessageAgentRuns, liveAgentRuns),
+      { isStreaming, activeTurnIndex, activeTurnId },
+    ),
+    [activeTurnId, activeTurnIndex, isStreaming, liveAgentRuns, visibleHistoricalMessageAgentRuns],
   )
 
   // User-message entries align to the authoritative run turns: each entry's
