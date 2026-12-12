@@ -13,6 +13,7 @@ import {
 import type {
   BookmarkBarVisibilityPreference,
   ChatEnterDuringTurnPreference,
+  LocalePreference,
   PreferredEditor,
   TabLayoutPreference,
   ThemePreference,
@@ -37,6 +38,7 @@ import {
 export type NativeSettingsPreferences = {
   chatModelFavorites: Record<string, boolean>
   appIcon: AppIconId
+  language: LocalePreference
   themePreference: ThemePreference
   tabLayout: TabLayoutPreference
   devToolsMode: 'inline' | 'popout'
@@ -141,6 +143,7 @@ function parseStringRecord(value: unknown): Record<string, string> {
 const DEFAULT_SETTINGS_PREFERENCES: NativeSettingsPreferences = {
   chatModelFavorites: {},
   appIcon: DEFAULT_APP_ICON_ID,
+  language: 'en',
   themePreference: 'system',
   tabLayout: 'sidebar',
   devToolsMode: 'inline',
@@ -196,6 +199,7 @@ function sanitizePreferences(input: NativeSettingsPreferencesInput | null | unde
   return {
     chatModelFavorites: parseModelFavorites(next.chatModelFavorites),
     appIcon: normalizeAppIconId(next.appIcon),
+    language: next.language === 'zh-CN' || next.language === 'system' ? next.language : 'en',
     themePreference: parseThemePreference(input?.themePreference ?? next.themePreference ?? 'system'),
     tabLayout: parseTabLayoutPreference(input?.tabLayout ?? next.tabLayout),
     devToolsMode: next.devToolsMode === 'popout' ? 'popout' : 'inline',

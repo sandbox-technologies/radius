@@ -11,6 +11,8 @@ import {
   type AgentPermissionSetting,
 } from '@shared/chat/agent-permission-settings'
 import type { PiCodexIntelligenceLevel } from '@shared/pi/codex-runtime-settings'
+import { syncRadiusLanguage } from '@shared/i18n'
+import { initRadiusReactI18n } from '@shared/i18n/react'
 import type { ChatEnterDuringTurnPreference } from '@shared/settings/contracts'
 import {
   parseChatLastUsedRuntimeMemory,
@@ -185,6 +187,14 @@ function getBrowserShellSettingsApi(): BrowserShellSettingsApi | null {
  * (`runtimeDefaultsReady` in use-newtab-snapshot). The async fetch +
  * subscription in startSettingsPreferencesStore still run and converge.
  */
+initRadiusReactI18n()
+
+function syncRendererLanguage(preferences: Record<string, unknown>): void {
+  const language = typeof preferences.language === 'string' ? preferences.language : undefined
+  const systemLocale = typeof navigator !== 'undefined' ? navigator.language : undefined
+  syncRadiusLanguage(language, systemLocale)
+}
+
 function readInitialSettingsPreferencesSnapshot(): SettingsPreferencesSnapshot {
   if (typeof window === 'undefined') return INITIAL_SETTINGS_PREFERENCES_SNAPSHOT
   const read = window.browserShell?.getSettingsPreferencesSync
@@ -192,6 +202,7 @@ function readInitialSettingsPreferencesSnapshot(): SettingsPreferencesSnapshot {
   try {
     const preferences = read()
     if (!isRecord(preferences)) return INITIAL_SETTINGS_PREFERENCES_SNAPSHOT
+    syncRendererLanguage(preferences)
     applyRuntimeProviderModelsFromSettingsPreferences(preferences)
     return settingsPreferencesSnapshotFromPreferences(preferences)
   } catch {
@@ -257,6 +268,7 @@ function publishSettingsPreferences(
     ? { ...preferencesWithDefaults, chatLastUsedRuntime: lastUsed }
     : preferencesWithDefaults
 
+  syncRendererLanguage(effectivePreferences)
   applyRuntimeProviderModelsFromSettingsPreferences(effectivePreferences)
   settingsPreferencesExternalStore.setState((previous) =>
     settingsPreferencesSnapshotFromPreferences(effectivePreferences, previous),
