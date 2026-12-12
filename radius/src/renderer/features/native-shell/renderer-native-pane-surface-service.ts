@@ -41,7 +41,6 @@ export interface RendererAddressBarPresentation {
 export interface RendererNativePaneSurfacePresentation {
   addressBar: RendererAddressBarPresentation
   bookmarksVisible: boolean
-  diffDockOpen: boolean
 }
 
 export type RendererNativePaneSurfaceTarget = Pick<
@@ -135,7 +134,6 @@ export class RendererNativePaneSurfaceService {
           zoomSequence: null,
         },
         bookmarksVisible: false,
-        diffDockOpen: false,
       }
     }
 
@@ -197,7 +195,6 @@ export class RendererNativePaneSurfaceService {
         zoomSequence: zoomIndicator?.sequence ?? null,
       },
       bookmarksVisible,
-      diffDockOpen: false,
     }
   }
 

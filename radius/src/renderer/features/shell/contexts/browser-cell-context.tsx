@@ -29,6 +29,8 @@ export interface BrowserCellContextValue {
 
   cellUrl: string
   chatId: string | null
+  diffProjectPath: string | null
+  diffProjectLabel: string | null
 
   actions: BrowserCellActions
   permissions: BrowserCellPermissions

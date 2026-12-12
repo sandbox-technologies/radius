@@ -19,10 +19,7 @@ import { BrowserCellTopBar } from '@renderer/features/shell/components/browser-c
 import { BrowserCellContent } from '@renderer/features/shell/components/browser-cell-content'
 import { BrowserFrameBenchmarkProfiler } from '@renderer/features/shell/components/browser-frame-benchmark-profiler'
 import { recordBenchmarkEvent } from '@renderer/features/tabs/lib/benchmark-diagnostics'
-import {
-  ProjectGitDiffDockLayout,
-  ProjectGitDiffDockProvider,
-} from '@renderer/features/project-git/diff/components/project-git-diff-dock'
+import { useProjectGitDiffPrewarm } from '@renderer/features/project-git/diff/hooks/use-project-git-diff-prewarm'
 import { browserShellTabExtrasStore } from '@renderer/features/tabs/state/tab-extras-store'
 
 interface BrowserSplitCellProps {
@@ -208,10 +205,11 @@ function BrowserSplitCellImplementation({
 
   const cellUrl = tab?.url?.trim() || (isFocused ? browserFallback.url : NEWTAB_URL)
   const chatId = parseChatPageUrl(cellUrl)
-  const isNewtab = isNewtabUrl(cellUrl)
-  const attachedProjectPath = tabExtras?.projectPath?.trim() || null
-  const attachedProjectLabel = tabExtras?.projectLabel?.trim() || null
-  const diffDockEnabled = Boolean((chatId !== null || isNewtab) && attachedProjectPath)
+  const diffProjectPath = chatId !== null || isNewtabUrl(cellUrl)
+    ? tabExtras?.projectPath?.trim() || null
+    : null
+  const diffProjectLabel = diffProjectPath ? tabExtras?.projectLabel?.trim() || null : null
+  useProjectGitDiffPrewarm(diffProjectPath)
 
   const latestLeafIdRef = React.useRef(leaf.id)
   latestLeafIdRef.current = leaf.id
@@ -383,6 +381,8 @@ function BrowserSplitCellImplementation({
       isSplit,
       cellUrl,
       chatId,
+      diffProjectPath,
+      diffProjectLabel,
       actions,
       permissions,
       bookmark,
@@ -397,6 +397,8 @@ function BrowserSplitCellImplementation({
       cellUrl,
       chatId,
       closeSplit,
+      diffProjectLabel,
+      diffProjectPath,
       isFirstVisible,
       isFocused,
       isLastVisible,
@@ -433,36 +435,27 @@ function BrowserSplitCellImplementation({
       <LegacyChooserDialogHost
         webContents={webContents as Parameters<typeof useChooserDialogs>[0]}
       />
-      <ProjectGitDiffDockProvider
-        browserTabId={leaf.tabId}
-        enabled={diffDockEnabled}
-        projectPath={attachedProjectPath}
-        projectLabel={attachedProjectLabel}
-      >
-        <BrowserFrameBenchmarkProfiler id="Cell">
-          <div
-            className="browser-split-cell"
-            data-native-browser-cell=""
-            data-focused={isFocused ? 'true' : 'false'}
-            data-html-fullscreen={isHtmlFullscreen ? 'true' : 'false'}
-            data-last-visible={isLastVisible ? 'true' : 'false'}
-            data-split={isSplit ? 'true' : 'false'}
-            onPointerDownCapture={handlePointerDownCapture}
-            onFocusCapture={handleFocusCapture}
-          >
-            <ProjectGitDiffDockLayout>
-              {frame.chromeVisible ? (
-                <BrowserFrameBenchmarkProfiler id="CellTopBar">
-                  <BrowserCellTopBar />
-                </BrowserFrameBenchmarkProfiler>
-              ) : null}
-              <BrowserFrameBenchmarkProfiler id="CellContent">
-                <BrowserCellContent />
-              </BrowserFrameBenchmarkProfiler>
-            </ProjectGitDiffDockLayout>
-          </div>
-        </BrowserFrameBenchmarkProfiler>
-      </ProjectGitDiffDockProvider>
+      <BrowserFrameBenchmarkProfiler id="Cell">
+        <div
+          className="browser-split-cell"
+          data-native-browser-cell=""
+          data-focused={isFocused ? 'true' : 'false'}
+          data-html-fullscreen={isHtmlFullscreen ? 'true' : 'false'}
+          data-last-visible={isLastVisible ? 'true' : 'false'}
+          data-split={isSplit ? 'true' : 'false'}
+          onPointerDownCapture={handlePointerDownCapture}
+          onFocusCapture={handleFocusCapture}
+        >
+          {frame.chromeVisible ? (
+            <BrowserFrameBenchmarkProfiler id="CellTopBar">
+              <BrowserCellTopBar />
+            </BrowserFrameBenchmarkProfiler>
+          ) : null}
+          <BrowserFrameBenchmarkProfiler id="CellContent">
+            <BrowserCellContent />
+          </BrowserFrameBenchmarkProfiler>
+        </div>
+      </BrowserFrameBenchmarkProfiler>
     </BrowserCellProvider>
   )
 }

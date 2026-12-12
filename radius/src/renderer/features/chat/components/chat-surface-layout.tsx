@@ -21,15 +21,11 @@
  */
 
 import * as React from 'react'
-import { flushSync } from 'react-dom'
 
 import { ChatPageShell } from '@inspector/chat-ui'
 
 import { useInputFrameHeightVar } from '@renderer/features/chat/host/hooks/use-input-frame-height-var'
-import { useColResizeCursor } from '@renderer/shared/hooks/use-col-resize-cursor'
-import { useDragHandle } from '@renderer/shared/hooks/use-drag-handle'
 
-const MIN_FULLSCREEN_CHAT_CONTENT_WIDTH_PX = 280
 export const CHAT_SURFACE_CONTENT_FADE_DURATION_MS = 520
 const CHAT_SURFACE_CONTENT_FADE_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)'
 
@@ -58,12 +54,6 @@ interface ChatSurfaceLayoutProps {
   bottomDockHeight?: number
   bottomDockOpen?: boolean
   bottomDockResizing?: boolean
-  rightDock?: React.ReactNode
-  rightDockOpen?: boolean
-  rightDockWidth?: number
-  rightDockMinWidth?: number
-  rightDockMaxWidth?: number
-  onRightDockWidthChange?: (width: number) => void
   compactInputGap?: boolean
   fadeOutContent?: boolean
   presentation?: 'default' | 'fullscreen'
@@ -149,12 +139,6 @@ export function ChatSurfaceLayout({
   bottomDockHeight = 0,
   bottomDockOpen = false,
   bottomDockResizing = false,
-  rightDock,
-  rightDockOpen = false,
-  rightDockWidth = 0,
-  rightDockMinWidth = 0,
-  rightDockMaxWidth = Number.MAX_SAFE_INTEGER,
-  onRightDockWidthChange,
   compactInputGap = false,
   fadeOutContent = false,
   presentation = 'default',
@@ -164,66 +148,7 @@ export function ChatSurfaceLayout({
   const isFullscreen = presentation === 'fullscreen'
   const surfaceRef = React.useRef<HTMLDivElement | null>(null)
   const inputFrameRef = React.useRef<HTMLDivElement | null>(null)
-  const [surfaceWidthPx, setSurfaceWidthPx] = React.useState(0)
-  const [isRightDockResizeHandleHovered, setIsRightDockResizeHandleHovered] = React.useState(false)
   const activeBottomDockHeight = isFullscreen && bottomDockOpen ? bottomDockHeight : 0
-  const activeRightDockMinWidth = React.useMemo(() => {
-    if (surfaceWidthPx <= 0) return Math.max(0, rightDockMinWidth)
-    const availableWidth = Math.max(0, surfaceWidthPx - MIN_FULLSCREEN_CHAT_CONTENT_WIDTH_PX)
-    return Math.min(Math.max(0, rightDockMinWidth), availableWidth)
-  }, [rightDockMinWidth, surfaceWidthPx])
-  const activeRightDockMaxWidth = React.useMemo(() => {
-    const configuredMaxWidth = Number.isFinite(rightDockMaxWidth)
-      ? Math.max(activeRightDockMinWidth, rightDockMaxWidth)
-      : rightDockMaxWidth
-    if (surfaceWidthPx <= 0) return configuredMaxWidth
-    const availableWidth = Math.max(0, surfaceWidthPx - MIN_FULLSCREEN_CHAT_CONTENT_WIDTH_PX)
-    return Math.max(activeRightDockMinWidth, Math.min(configuredMaxWidth, availableWidth))
-  }, [activeRightDockMinWidth, rightDockMaxWidth, surfaceWidthPx])
-  const clampRightDockWidth = React.useCallback(
-    (width: number) => Math.min(Math.max(width, activeRightDockMinWidth), activeRightDockMaxWidth),
-    [activeRightDockMaxWidth, activeRightDockMinWidth],
-  )
-  const activeRightDockWidthPx = isFullscreen && rightDockOpen
-    ? clampRightDockWidth(rightDockWidth)
-    : 0
-  const activeRightDockWidth = `${activeRightDockWidthPx}px`
-
-  React.useEffect(() => {
-    const surface = surfaceRef.current
-    if (!surface || typeof ResizeObserver === 'undefined') return undefined
-    const updateWidth = () => setSurfaceWidthPx(surface.clientWidth)
-    updateWidth()
-    const resizeObserver = new ResizeObserver(updateWidth)
-    resizeObserver.observe(surface)
-    return () => resizeObserver.disconnect()
-  }, [])
-
-  const { isDragging: isRightDockResizing, onPointerDown: onRightDockResizePointerDown } = useDragHandle({
-    axis: 'x',
-    direction: 'inverted',
-    getCurrentValue: () => activeRightDockWidthPx,
-    onChange: (nextWidth) => {
-      if (!onRightDockWidthChange) return
-      flushSync(() => onRightDockWidthChange(nextWidth))
-    },
-    clamp: clampRightDockWidth,
-    disabled: !isFullscreen || !rightDockOpen || !onRightDockWidthChange,
-  })
-
-  useColResizeCursor(isRightDockResizing || isRightDockResizeHandleHovered)
-
-  React.useEffect(() => {
-    if (!isRightDockResizing) return undefined
-    const previousUserSelect = document.body.style.userSelect
-    const previousWebkitUserSelect = document.body.style.webkitUserSelect
-    document.body.style.userSelect = 'none'
-    document.body.style.webkitUserSelect = 'none'
-    return () => {
-      document.body.style.userSelect = previousUserSelect
-      document.body.style.webkitUserSelect = previousWebkitUserSelect
-    }
-  }, [isRightDockResizing])
 
   useInputFrameHeightVar({
     surfaceRef,
@@ -243,16 +168,11 @@ export function ChatSurfaceLayout({
     ? 'absolute inset-0 overflow-hidden'
     : 'min-h-0 flex-1 overflow-hidden'
   const contentFrameClassName = isFullscreen
-    ? 'absolute inset-y-0 left-0 min-w-0 overflow-hidden'
+    ? 'absolute inset-0 min-w-0 overflow-hidden'
     : 'relative flex h-full min-h-0 flex-col'
-  const contentFrameTransition = [
-    isFullscreen && !isRightDockResizing ? 'right 180ms cubic-bezier(0.22, 1, 0.36, 1)' : null,
-    `opacity ${CHAT_SURFACE_CONTENT_FADE_DURATION_MS}ms ${CHAT_SURFACE_CONTENT_FADE_EASING}`,
-  ].filter(Boolean).join(', ')
   const contentFrameStyle: React.CSSProperties = {
-    ...(isFullscreen ? { right: activeRightDockWidth } : {}),
     opacity: fadeOutContent ? 0 : 1,
-    transition: contentFrameTransition,
+    transition: `opacity ${CHAT_SURFACE_CONTENT_FADE_DURATION_MS}ms ${CHAT_SURFACE_CONTENT_FADE_EASING}`,
     pointerEvents: fadeOutContent ? 'none' : undefined,
   }
   const inputFrameClassName = isFullscreen
@@ -315,57 +235,6 @@ export function ChatSurfaceLayout({
       </div>
 
       {isFullscreen ? bottomDock : null}
-
-      {isFullscreen ? (
-        <div
-          className="absolute right-0 top-0 z-40 overflow-hidden"
-          style={{
-            width: activeRightDockWidth,
-            bottom: activeBottomDockHeight,
-            transition: isRightDockResizing ? 'none' : 'width 180ms cubic-bezier(0.22, 1, 0.36, 1)',
-            pointerEvents: rightDockOpen ? 'auto' : 'none',
-          }}
-        >
-          {rightDock}
-        </div>
-      ) : null}
-
-      {isFullscreen && rightDockOpen && onRightDockWidthChange ? (
-        <div
-          role="separator"
-          aria-label="Resize diff viewer"
-          aria-orientation="vertical"
-          aria-valuemin={activeRightDockMinWidth}
-          aria-valuemax={activeRightDockMaxWidth}
-          aria-valuenow={activeRightDockWidthPx}
-          className="group absolute top-0 z-50 w-4 cursor-col-resize"
-          data-dragging={isRightDockResizing ? 'true' : 'false'}
-          style={{
-            right: `calc(${activeRightDockWidth} - 8px)`,
-            bottom: activeBottomDockHeight,
-            pointerEvents: 'auto',
-          }}
-          onPointerDown={(event) => {
-            event.preventDefault()
-            onRightDockResizePointerDown(event)
-          }}
-          onPointerEnter={() => setIsRightDockResizeHandleHovered(true)}
-          onPointerLeave={() => setIsRightDockResizeHandleHovered(false)}
-        />
-      ) : null}
-
-      {isFullscreen && rightDockOpen && onRightDockWidthChange ? (
-        <div
-          className={`pointer-events-none absolute z-50 w-1 rounded-full bg-neutral-500/40 transition-opacity ${
-            isRightDockResizing || isRightDockResizeHandleHovered ? 'opacity-100' : 'opacity-0'
-          }`}
-          style={{
-            top: 16,
-            right: `calc(${activeRightDockWidth} - 2px)`,
-            bottom: activeBottomDockHeight + 16,
-          }}
-        />
-      ) : null}
     </div>
   )
 
