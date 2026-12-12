@@ -272,7 +272,11 @@ function isLocalhostInput(input: string): boolean {
 function hasDottedHost(input: string): boolean {
   if (/\s/.test(input)) return false
 
-  const host = input.split('/')[0].split(':')[0]
+  const host = input.split(/[/:?#]/, 1)[0]
+  // Only hasIpv4Host should accept dotted numbers. The URL parser also
+  // accepts shorthand like `3.14` and silently turns it into `3.0.0.14`.
+  if (/^[\d.]+$/.test(host)) return false
+
   const segments = host.split('.')
   const tld = segments[segments.length - 1] ?? ''
   return segments.length > 1 && tld.length > 1
