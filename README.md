@@ -90,11 +90,12 @@ All shortcuts can be customized in **Settings → Shortcuts** or `config.toml`.
 
 ## Build from Source
 
-Requires **macOS** (Apple Silicon recommended), **Xcode Command Line Tools** (`xcode-select --install`), **Node.js 22+**, and **pnpm 10.24+**.
+Use **macOS**, **Swift 6.2+**, **Python 3**, **Node.js 22.19+** and **pnpm 10.24.0**. We recommend full **Xcode**. Standalone Command Line Tools can lack the SwiftUI macros needed to build Settings. See the [setup guide](./DEVELOPMENT.md#prerequisites) for toolchain selection.
 
 ```bash
 git clone https://github.com/sandbox-technologies/radius.git
 cd radius
+pnpm run doctor
 pnpm install
 pnpm dev
 ```
