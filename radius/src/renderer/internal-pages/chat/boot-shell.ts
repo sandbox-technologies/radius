@@ -352,7 +352,7 @@ function bootShellMarkup(
     + `<div class="relative z-10 h-full pt-0"><div class="relative flex h-full w-full flex-col"><div class="min-h-0 flex-1">`
     + `<div data-browser-shell-chat-presentation="fullscreen" data-radius-boot-surface="" class="relative flex h-full min-h-0 flex-col ${surfaceClass}" `
     + `style="--chat-transcript-bottom-inset:96px;--chat-bottom-dock-height:0px">`
-    + `<div class="absolute inset-y-0 left-0 min-w-0 overflow-hidden" style="right:0px">`
+    + `<div class="absolute inset-0 min-w-0 overflow-hidden">`
     + `<div class="absolute inset-0 overflow-hidden">${startSurface ? startScreenMarkup(projectAttachment) : internalPageLoadingMarkup('chat')}</div>`
     + `<div data-chat-input-frame="" class="pointer-events-none absolute inset-x-0 bottom-0 z-20 px-4 pb-1 pt-4" style="bottom:0px">`
     + composerCardMarkup(presentationSeed, pageContext, startSurface, projectAttachment, creationSeed)

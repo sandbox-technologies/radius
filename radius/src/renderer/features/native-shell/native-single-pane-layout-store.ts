@@ -27,7 +27,6 @@ export type NativeSinglePanePresentation = {
   siteActionEnabled?: boolean
   siteActionMenuOpen?: boolean
   siteActionPrivateBrowsing?: boolean
-  diffDockOpen: boolean
 }
 
 export interface NativeSinglePaneLayoutInputOptions {
@@ -60,10 +59,7 @@ function resolveNativePaneToolbarLayout(
   targetWebContentsId: number | null,
   presentation: NativeSinglePanePresentation,
 ): Omit<NativeBrowserShellPaneToolbarLayout, 'layoutRevision'> {
-  const enabled =
-    presentation.ready &&
-    targetWebContentsId !== null &&
-    !presentation.diffDockOpen
+  const enabled = presentation.ready && targetWebContentsId !== null
   return {
     enabled,
     targetWebContentsId: enabled ? targetWebContentsId : null,

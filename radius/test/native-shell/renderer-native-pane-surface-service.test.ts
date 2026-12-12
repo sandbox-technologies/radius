@@ -111,7 +111,6 @@ test('native pane surfaces preserve bookmark visibility semantics without React'
       zoomSequence: null,
     },
     bookmarksVisible: true,
-    diffDockOpen: false,
   })
   assert.equal(
     fixture.service.getPresentation(target({
@@ -138,17 +137,6 @@ test('native pane surfaces preserve bookmark visibility semantics without React'
   assert.equal(
     fixture.service.getPresentation(target({ url: 'https://example.com' })).bookmarksVisible,
     true,
-  )
-})
-
-test('native pane surfaces keep the legacy cell Diff dock outside native ownership', () => {
-  const fixture = createFixture()
-  fixture.settings.set({ preferences: { bookmarkBarVisibility: 'never' } })
-  fixture.extras.set(7, { projectPath: '/tmp/project-one' })
-
-  assert.equal(
-    fixture.service.getPresentation(target()).diffDockOpen,
-    false,
   )
 })
 

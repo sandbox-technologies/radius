@@ -65,7 +65,6 @@ function presentation(
     siteActionEnabled: false,
     siteActionMenuOpen: false,
     siteActionPrivateBrowsing: false,
-    diffDockOpen: false,
     ...overrides,
   }
 }
@@ -135,19 +134,12 @@ test('single-pane layout store owns semantic eligibility and revisioning without
   unsubscribe()
 })
 
-test('single-pane layout requires a ready browser host and yields only to competing pane surfaces', () => {
+test('single-pane layout requires a ready browser host', () => {
   const store = new NativeSinglePaneLayoutStore()
 
   store.update({
     activeTabId: 7,
     presentation: presentation({ ready: false }),
-    tabSlots: [singleTabSlot(7)],
-  })
-  assert.equal(store.getSnapshot().enabled, false)
-
-  store.update({
-    activeTabId: 7,
-    presentation: presentation({ diffDockOpen: true }),
     tabSlots: [singleTabSlot(7)],
   })
   assert.equal(store.getSnapshot().enabled, false)
@@ -335,10 +327,6 @@ test('focused split-pane toolbar releases when product chrome cannot safely own 
   }), true)
   assert.equal(store.getSnapshot(), null)
 
-  assert.equal(store.update({
-    ...input,
-    presentation: presentation({ diffDockOpen: true }),
-  }), false)
   assert.equal(store.update({
     ...input,
     presentation: presentation({ ready: false }),

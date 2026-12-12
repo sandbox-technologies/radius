@@ -24,7 +24,6 @@ export interface NativeSplitPaneToolbarInput {
 
 export interface NativeSplitPaneTrailingOccupancy {
   bookmarksVisible: boolean
-  diffDockOpen: boolean
   bookmarkActionVisible: boolean
   bookmarkActionEnabled: boolean
   bookmarkActionBookmarked: boolean
@@ -53,7 +52,6 @@ function normalizedTrailingOccupancy(
   const extensionActionCount = Number(occupancy?.extensionActionCount)
   return {
     bookmarksVisible: occupancy?.bookmarksVisible === true,
-    diffDockOpen: occupancy?.diffDockOpen === true,
     bookmarkActionVisible: occupancy?.bookmarkActionVisible === true,
     bookmarkActionEnabled: occupancy?.bookmarkActionEnabled === true,
     bookmarkActionBookmarked: occupancy?.bookmarkActionBookmarked === true,
@@ -137,7 +135,6 @@ function resolvedToolbar(
   if (
     !target ||
     !input.presentation.ready ||
-    input.presentation.diffDockOpen ||
     input.addressBarPresentation.tabId !== target.tabId
   ) return null
   const trailingOccupancy = normalizedTrailingOccupancy(
@@ -206,7 +203,7 @@ function passiveToolbar(
     cellId,
     tabId,
     bookmarksVisible: occupancy.bookmarksVisible,
-    viewportHostingEligible: !occupancy.diffDockOpen,
+    viewportHostingEligible: true,
     addressBarPresentation: { ...addressBarPresentation },
     extensionToolbarVisible: occupancy.extensionToolbarVisible,
     extensionActions: [...(occupancy.extensionActions ?? [])],

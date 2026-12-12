@@ -63,14 +63,6 @@ const splitCellPath = join(
   import.meta.dirname,
   '../../src/renderer/features/shell/components/browser-split-cell.tsx',
 )
-const diffDockPath = join(
-  import.meta.dirname,
-  '../../src/renderer/features/project-git/diff/components/project-git-diff-dock.tsx',
-)
-const diffDrawerPath = join(
-  import.meta.dirname,
-  '../../src/renderer/features/project-git/diff/components/project-git-diff-drawer.tsx',
-)
 const scrollableTranscriptPath = join(
   import.meta.dirname,
   '../../../packages/chat-ui/src/shells/ChatScrollableTranscript.tsx',
@@ -368,138 +360,25 @@ test('chat surface fullscreen bottom dock bumps input and transcript instead of 
     'composer frame should move up by the terminal dock height',
   )
   assert.match(
-    source,
-    /rightDock\?: React\.ReactNode/,
-    'layout should expose a right dock slot for fullscreen drawers',
-  )
-  assert.match(
-    source,
-    /rightDockWidth\?: number/,
-    'right dock width should be a numeric layout value so it can be dragged',
-  )
-  assert.match(
-    source,
-    /onRightDockWidthChange\?: \(width: number\) => void/,
-    'layout should expose a width-change callback for draggable right docks',
-  )
-  assert.match(
-    source,
-    /const activeRightDockWidthPx = isFullscreen && rightDockOpen/,
-    'right dock width should reserve space only while fullscreen and open',
-  )
-  assert.match(
-    source,
-    /right: activeRightDockWidth/,
-    'fullscreen chat content should resize away from the right dock',
-  )
-  assert.match(
-    source,
-    /bottom: activeBottomDockHeight/,
-    'right dock should stop above the bottom terminal dock',
-  )
-  assert.match(
-    source,
-    /useDragHandle\(\{[\s\S]*axis: 'x'[\s\S]*direction: 'inverted'/,
-    'dragging the right dock divider left should grow the diff drawer',
-  )
-  assert.match(
-    source,
-    /aria-label="Resize diff viewer"/,
-    'right dock should render an accessible resize handle',
-  )
-  assert.match(
-    source,
-    /right: `calc\(\$\{activeRightDockWidth\} - 8px\)`/,
-    'right dock resize hit target should be centered on the divider',
-  )
-  assert.match(
-    source,
-    /right: `calc\(\$\{activeRightDockWidth\} - 2px\)`/,
-    'right dock visible resize affordance should be centered on the divider',
-  )
-  assert.match(
-    source,
-    /w-1 rounded-full bg-neutral-500\/40/,
-    'right dock resize affordance should match the terminal divider thickness',
-  )
-  assert.match(
-    source,
-    /flushSync\(\(\) => onRightDockWidthChange\(nextWidth\)\)/,
-    'diff drawer resize should update synchronously so the edge follows the pointer',
-  )
-  assert.match(
-    source,
-    /transition: isRightDockResizing \? 'none' : 'width 180ms cubic-bezier/,
-    'right dock width should not animate while the user is dragging the resize handle',
-  )
-  assert.match(
-    source,
-    /useColResizeCursor\(isRightDockResizing \|\| isRightDockResizeHandleHovered\)/,
-    'right dock resize should use the shared column-resize cursor behavior',
-  )
-  assert.match(
     transcriptSource,
     /showEmptyState[\s\S]*pb-\[var\(--chat-transcript-bottom-inset,6rem\)\]/,
     'empty-state placeholder should reserve the same bottom inset as the transcript',
   )
 })
 
-test('project diff drawer is a shared browser-cell right dock', async () => {
+test('chat keeps the terminal below the composer and prewarms diffs in the browser cell', async () => {
   const chatSurfaceSource = await readFile(chatSurfacePath, 'utf8')
   const splitCellSource = await readFile(splitCellPath, 'utf8')
-  const diffDockSource = await readFile(diffDockPath, 'utf8')
-  const drawerSource = await readFile(diffDrawerPath, 'utf8')
 
   assert.match(
     chatSurfaceSource,
     /bottomDock:\s*\([\s\S]*<ProjectTerminalDock/,
     'terminal should continue to render through the bottom dock slot',
   )
-  assert.doesNotMatch(
-    chatSurfaceSource,
-    /rightDock:\s*\([\s\S]*<ProjectGitDiffDrawer/,
-    'chat surface should not own the project diff drawer',
-  )
-  assert.match(
-    splitCellSource,
-    /<ProjectGitDiffDockProvider[\s\S]*<ProjectGitDiffDockLayout>[\s\S]*<BrowserCellTopBar \/>[\s\S]*<BrowserCellContent \/>/,
-    'browser cell should wrap the top bar and page surface in the shared project diff dock host',
-  )
-  assert.match(
-    splitCellSource,
-    /const tabExtras = React\.useSyncExternalStore\([\s\S]*browserShellTabExtrasStore\.getExtras\(leaf\.tabId\)[\s\S]*projectPath=\{attachedProjectPath\}/,
-    'diff dock project context should come from the attached tab extras',
-  )
-  assert.match(
-    diffDockSource,
-    /\{ dockState, widthPx \} = useProjectGitDiffDockEntry\(storeKey, DEFAULT_PROJECT_GIT_DIFF_DRAWER_WIDTH_PX\)/,
-    'shared project diff dock should own the dragged drawer width through the persistent per-tab store',
-  )
-  assert.match(
-    diffDockSource,
-    /right: activeDockWidth/,
-    'shared project diff dock should resize hosted content away from the drawer',
-  )
-  assert.match(
-    diffDockSource,
-    /className="absolute right-0 top-0 z-40 overflow-hidden"/,
-    'shared project diff dock should occupy the right side of the browser cell surface',
-  )
-  assert.match(
-    diffDockSource,
-    /aria-label="Resize diff viewer"/,
-    'shared project diff dock should keep the accessible resize handle',
-  )
-  assert.match(
-    drawerSource,
-    /className="flex h-full w-full/,
-    'project diff drawer should fill the reserved dock rather than positioning over the terminal',
-  )
-  assert.match(
-    drawerSource,
-    /initial=\{\{ x: '100%' \}\}[\s\S]*animate=\{\{ x: 0 \}\}[\s\S]*exit=\{\{ x: '100%' \}\}/,
-    'project diff drawer should slide in and out from the right',
-  )
+  const topBarSource = await readFile(join(import.meta.dirname, '../../src/renderer/features/shell/components/browser-cell-top-bar.tsx'), 'utf8')
+  assert.match(topBarSource, /frame\.openUrlInSplit\(buildRadiusCoreProjectGitDiffPageUrl\(\{\s*projectPath: diffProjectPath,/)
+  assert.match(splitCellSource, /useProjectGitDiffPrewarm\(diffProjectPath\)/)
+  assert.match(splitCellSource, /<BrowserCellTopBar \/>[\s\S]*<BrowserCellContent \/>/)
 })
 
 test('chat surface layout receives composer content as a slot', async () => {

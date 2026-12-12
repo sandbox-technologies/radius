@@ -1,7 +1,7 @@
 /**
  * Best-effort per-tab destroy hooks for renderer state keyed by
  * `browserTabId`. Surfaces that persist UI state past their own unmount
- * (terminal docks, diff docks, pty session ownership) register a cleanup
+ * (terminal docks, pty session ownership) register a cleanup
  * here so the state dies with the tab instead of leaking for the
  * window's lifetime.
  *
