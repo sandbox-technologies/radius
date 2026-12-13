@@ -58,6 +58,8 @@ export interface ChatTurnEventVisitRecord extends ChatTurnRecord {
 
 export interface ChatTurnEventVisitResult {
   turn: ChatTurnEventVisitRecord
+  /** Retry on a later viewport request instead of caching a missing projection. */
+  pendingWrites?: true
   lastEventSeq: number
   eventCount: number
   payloadBytes: number
@@ -1151,13 +1153,13 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
     conversationId: string,
     options: ChatTurnHydrationOptions = {},
   ): ChatTurnHydrationPage {
-    this.tryFlush()
+    const pendingTurnIds = this.tryFlush() ? undefined : new Set(this.pendingEvents.map(event => event.turnId))
     // Keep admission and payload reads on the same SQLite snapshot. A writer
     // appending a delta between them must not push the page over its budget.
     // A read savepoint also works inside a caller's existing transaction.
     this.db.exec('SAVEPOINT chat_hydration')
     try {
-      return this.readConversationTurnsPage(conversationId, options)
+      return this.readConversationTurnsPage(conversationId, options, pendingTurnIds)
     } finally {
       this.db.exec('RELEASE chat_hydration')
     }
@@ -1166,6 +1168,7 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
   private readConversationTurnsPage(
     conversationId: string,
     options: ChatTurnHydrationOptions,
+    pendingTurnIds?: ReadonlySet<string>,
   ): ChatTurnHydrationPage {
     // Fetch one extra row for the cursor. Exact indexes may have multiple
     // requests, so the page honors the same ordering as the full history.
@@ -1209,8 +1212,10 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
       const record = this.withPendingEnd(rows[rowIndex])
       const { event_count: turnEventCount, payload_bytes: turnPayloadBytes } =
         this.selectTurnPayloadSize.get(record.id) as { event_count: number; payload_bytes: number }
+      // A terminal status can reach SQLite before its last event batch. The
+      // page treats every returned turn as complete, even an empty one.
       const exceedsWholePageBudget = turnEventCount > maxEventCount || turnPayloadBytes > maxPayloadBytes
-      if (exceedsWholePageBudget) {
+      if (pendingTurnIds?.has(record.id) || exceedsWholePageBudget) {
         omittedEventCount += turnEventCount
         continue
       }
@@ -1265,7 +1270,12 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
     const row = this.selectExactPage.get(conversationId, Math.max(0, Math.floor(turnIndex)), 1) as TurnRow | undefined
     if (!row) return null
 
-    if (!this.tryFlush(row.id)) return null
+    if (!this.tryFlush(row.id)) {
+      return {
+        turn: hydratedTurn(row), pendingWrites: true, admitted: false, parseFailed: false,
+        lastEventSeq: 0, eventCount: 0, payloadBytes: 0,
+      }
+    }
     const metadata = this.selectEventHydrationMetadataForTurn.all(row.id) as Array<{
       seq: number
       payload_bytes: number
