@@ -207,6 +207,31 @@ describe('StreamingSessionServiceImpl', () => {
     expect(state.status).toBe(outcome === 'stop' ? 'ready' : 'error')
   })
 
+  it('publishes the last text and activity batch on stream failure without mutating earlier snapshots', async () => {
+    const chunks = createControlledChunks<UIMessageChunk<ChatMessage>>()
+    const service = new StreamingSessionServiceImpl<ChatMessage, ChatMessageMetadata>({
+      transport: { async send() { throw new Error('unused') }, async sendEvents() { return chunks.iterable } },
+      hostCapabilities: {}, messageBuilder: createMessageBuilder(),
+    })
+    const sent = service.sendMessage('scope', 'session', { text: 'question' })
+    chunks.push({ type: 'text-delta', id: 'text', delta: 'one' })
+    await waitFor(() => service.getMessages('scope', 'session').length === 2, 'first publication')
+    const first = service.getMessages('scope', 'session')[1]
+    chunks.push({ type: 'text-delta', id: 'text', delta: ' two' })
+    const activity = { type: 'data-status', data: { label: 'Reading' } } as const
+    chunks.push(activity)
+    chunks.push({ type: 'error', errorText: 'Stream interrupted' })
+    chunks.finish()
+    await sent
+    const state = service.getSession('scope', 'session')!.state
+    expect(state.status).toBe('error')
+    expect(state.error?.message).toBe('Stream interrupted')
+    expect(getText(first)).toBe('one')
+    expect(first.parts).toHaveLength(1)
+    expect(getText(state.messages[1])).toBe('one two')
+    expect(state.messages[1].parts.at(-1)).toEqual(activity)
+  })
+
   it('keeps a published assistant immutable across a mid-stream append', async () => {
     const chunks = createControlledChunks<UIMessageChunk<ChatMessage>>()
     const service = new StreamingSessionServiceImpl<ChatMessage, ChatMessageMetadata>({
