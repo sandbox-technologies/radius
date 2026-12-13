@@ -72,6 +72,16 @@ function terminalBridgeClient(fallback: CoronaBridgeClient): CoronaBridgeClient 
   return installCoronaBridgeClient(bridge)
 }
 
+// These wait on a person, or on Git hooks and checkouts that can take minutes.
+// Main owns cancellation and limits, so it always answers; other API calls keep
+// their normal deadline.
+const PATHS_WITHOUT_RESPONSE_DEADLINE: ReadonlySet<string> = new Set([
+  'dialogPlayground.show',
+  'projectGit.checkoutBranch',
+  'projectGit.createAndCheckoutBranch',
+  'projectGit.commitAndCheckoutBranch',
+])
+
 type PendingRequest = {
   requestId: string
   path: string
@@ -489,9 +499,7 @@ function installCoronaBridgeClient(bridge = getBridge()): CoronaBridgeClient {
 
   const postRequest = (path: string, args: unknown[], resolve: (value: unknown) => void, reject: (error: Error) => void) => {
     const requestId = createId('corona-api')
-    // Human-driven previews have no response deadline. Main owns cancellation
-    // and owner lifecycle cleanup; other API calls keep their normal deadline.
-    const timeoutId = path === 'dialogPlayground.show' ? 0 : window.setTimeout(() => {
+    const timeoutId = PATHS_WITHOUT_RESPONSE_DEADLINE.has(path) ? 0 : window.setTimeout(() => {
       const pending = pendingRequests.get(requestId)
       if (pending) clearPendingRequestTimers(pending)
       pendingRequests.delete(requestId)

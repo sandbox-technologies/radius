@@ -8,6 +8,7 @@ import type { BrowserShellWorktreeSetupRequest, BrowserShellWorktreeSetupRespons
 import { installRadiusCoreSurfaceBrowserShellShim } from '../../src/renderer/features/radius-core-surfaces/browser-shell-shim'
 import { createMockCorona } from '../../src/renderer/features/radius-core-surfaces/corona-mock'
 import {
+  CORONA_REQUEST_TIMEOUT_MS,
   CoronaApiError,
   allCoronaRegistryPaths,
   getCoronaActionPath,
@@ -663,6 +664,36 @@ test('Corona projectGit waits for readiness and sends typed host API requests', 
     page.dispatch(RADIUS_CORE_API_RESPONSE_CHANNEL, response)
 
     assert.deepEqual(await resultPromise, { clean: true })
+  } finally {
+    restoreWindow()
+  }
+})
+
+test('Corona leaves branch switches without a response deadline and keeps one for reads', async () => {
+  const page = createFakeContentViewPage()
+  const restoreWindow = installFakeWindow(page)
+  const delays = new Map<number, number>()
+  let nextTimer = 0
+  Object.assign(installedShimWindow(), {
+    setTimeout: (_callback: () => void, delay: number) => { const id = ++nextTimer; delays.set(id, delay); return id },
+    clearTimeout: (id: number) => delays.delete(id),
+  })
+  try {
+    installRadiusCoreSurfaceBrowserShellShim()
+    const projectGit = installedShimWindow().browserShell?.projectGit as Record<string, (request: unknown) => Promise<unknown>>
+    for (const [method, hasDeadline] of [
+      ['status', true],
+      ['checkoutBranch', false],
+      ['createAndCheckoutBranch', false],
+      ['commitAndCheckoutBranch', false],
+    ] as const) {
+      const pending = projectGit[method]({ projectPath: '/repo/app', branchName: 'feature' })
+      const request = await findApiRequest(page, `projectGit.${method}`)
+      assert.equal([...delays.values()].includes(CORONA_REQUEST_TIMEOUT_MS), hasDeadline, method)
+      page.dispatch(RADIUS_CORE_API_RESPONSE_CHANNEL, { requestId: request.requestId, success: true, result: method })
+      assert.equal(await pending, method)
+      assert.equal(delays.size, 0, `${method} must clear its timers`)
+    }
   } finally {
     restoreWindow()
   }
