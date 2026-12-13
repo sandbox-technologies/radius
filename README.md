@@ -6,7 +6,7 @@
 
 ### Radius
 
-<p>Work across your apps and projects with the AI agents you already use.</p>
+<p>The super-app for work.</p>
 
 <h3><a href="https://radiusbrowser.com/download/latest/darwin/arm64">Download for macOS</a></h3>
 

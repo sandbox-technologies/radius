@@ -6,7 +6,7 @@
 
 ### Radius
 
-<p>用你已在使用的 AI 编程助手，跨应用与项目完成工作。</p>
+<p>为工作而生的超级应用。</p>
 
 <h3><a href="https://radiusbrowser.com/download/latest/darwin/arm64">下载 macOS 版</a></h3>
 
