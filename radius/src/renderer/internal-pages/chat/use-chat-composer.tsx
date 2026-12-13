@@ -17,6 +17,7 @@ import type { BrowserShellChatEditorHandle } from '@renderer/features/chat/host/
 import { exitBrowserShellComposerSuggestions } from '@renderer/features/chat/input/browser-shell-editor-suggestions'
 import { isBrowserShellSkillSuggestionSendBlocked } from '@renderer/features/chat/input/browser-shell-skill-suggestion'
 import { browserTabMentionPluginKey } from '@renderer/features/chat/input/browser-shell-tab-mention-suggestion'
+import { DEFAULT_BROWSER_PROMPT_ENABLED } from './default-browser-prompt'
 import {
   dismissPrelaunchBootShell, isPrelaunchComposerComposing, oncePrelaunchCompositionSettled,
   readPrelaunchComposerSnapshot,
@@ -373,7 +374,7 @@ export function useChatComposer({
       )
     : (
         <div ref={cardRef}>
-          {isStartSurface && (defaultBrowserPromptState === 'visible' || defaultBrowserPromptState === 'pending') &&
+          {DEFAULT_BROWSER_PROMPT_ENABLED && isStartSurface && (defaultBrowserPromptState === 'visible' || defaultBrowserPromptState === 'pending') &&
           !isTerminalOpen &&
           !isStartTransitioning ? (
             <section className="newtab-default-browser-prompt" aria-label="Default browser suggestion">

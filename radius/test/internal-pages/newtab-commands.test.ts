@@ -622,6 +622,12 @@ test('newtab default-browser prompt uses typed bridge commands', async () => {
   )
 })
 
+test('the chat composer respects the same default-browser flag as the boot shell', async () => {
+  const source = await readFile(chatComposerPath, 'utf8')
+  assert.match(source, /import \{ DEFAULT_BROWSER_PROMPT_ENABLED \} from '\.\/default-browser-prompt'/)
+  assert.match(source, /DEFAULT_BROWSER_PROMPT_ENABLED && isStartSurface && \(defaultBrowserPromptState === 'visible' \|\| defaultBrowserPromptState === 'pending'\)/)
+})
+
 test('default-browser prompts share a compact layout based on available width', async () => {
   for (const pagePath of [newtabPagePath, chatComposerPath]) {
     const source = await readFile(pagePath, 'utf8')
