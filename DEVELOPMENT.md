@@ -6,7 +6,7 @@
 - **Swift 6.2+** and a macOS SDK with working SwiftUI `@State` support. Install full **Xcode**, open it once to finish setup and select it under **Xcode → Settings → Locations → Command Line Tools**. Standalone tools 16.4 ship Swift 6.1, and standalone tools 27.2 can lack the SwiftUI macro plugin.
 - **Python 3** on PATH as `python3` for native builds and Settings resources.
 - **Node.js 22.19+** for the Pi dependencies. CI uses Node 22.
-- **pnpm 10.24.0** as pinned in the root package. With Corepack, run `corepack enable` or use `corepack pnpm` in place of `pnpm`.
+- **pnpm 10.24.0** as pinned in the root package. With Corepack, run `corepack enable pnpm`, then verify `pnpm --version` from the repository root. Nested build scripts call `pnpm` directly, so it must be on PATH even if you start the first command with `corepack pnpm`.
 - **clang-format** for native lint. The script checks Xcode and PATH. You can also set `CLANG_FORMAT` to the executable.
 
 ## Quickstart
@@ -31,6 +31,7 @@ Run these commands from the repository root. After a toolchain change, rerun `pn
 
 | Symptom | What to try |
 | --- | --- |
+| SwiftUI check timed out | The first check can take longer while Swift builds its module cache. Retry `pnpm run doctor` before changing Xcode settings. |
 | Swift tools version error or missing `SwiftUIMacros.StateMacro` | Check `xcode-select -p`, `xcrun swift --version` and `xcrun --sdk macosx --show-sdk-version`. Select full Xcode as above. Check for a shell override in `DEVELOPER_DIR`. |
 | Electron download failed or framework is incomplete | Check access to the URL in the error, then run `node radius/scripts/ensure-electron.cjs` to retry or repair the local install. |
 | Bad cached Electron headers | Run `RADIUS_REFRESH_ELECTRON_HEADERS=1 RADIUS_FORCE_REBUILD_NATIVE=1 pnpm dev` to refresh headers under `~/Library/Caches/radius-electron-headers`. |

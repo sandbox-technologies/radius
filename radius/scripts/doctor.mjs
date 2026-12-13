@@ -7,13 +7,9 @@ const manifest = JSON.parse(readFileSync(new URL('../../package.json', import.me
 const pinned = manifest.packageManager.split('@')[1]
 const electron = fileURLToPath(new URL('../node_modules/electron/', import.meta.url))
 
-function run(command, args, input) {
-  const result = spawnSync(command, args, { input, encoding: 'utf8', timeout: 60000 })
+function run(command, args) {
+  const result = spawnSync(command, args, { encoding: 'utf8', timeout: 60000 })
   if (result.status === 0) return (result.stdout || result.stderr).trim()
-  if (input) {
-    const error = result.stderr?.split('\n').find(line => line.includes('error:'))
-    console.error(error || result.error?.message || 'SwiftUI compiler probe failed.')
-  }
   return null
 }
 
@@ -24,8 +20,7 @@ function atLeast(version, major, minor) {
 
 export function diagnose({
   platform = process.platform, node = process.versions.node, arch = process.arch,
-  pnpm = process.env.npm_config_user_agent?.match(/^pnpm\/([^ ]+)/)?.[1],
-  probe = run, report = console.log,
+  probe = run, compile = spawnSync, report = console.log,
 } = {}) {
   let failures = 0
   function check(ok, label, fix) {
@@ -34,8 +29,9 @@ export function diagnose({
   }
 
   check(atLeast(node, 22, 19), 'Node.js ' + node, 'Use Node.js 22.19+ for the Pi dependencies.')
-  pnpm ??= probe('pnpm', ['--version'])
-  check(pnpm && atLeast(pnpm, 10, 24), 'pnpm ' + (pnpm || 'missing'), 'Run corepack enable and use pnpm ' + pinned + '.')
+  // Nested scripts need pnpm on PATH even when Corepack launched the doctor.
+  const pnpm = probe('pnpm', ['--version'])
+  check(pnpm && atLeast(pnpm, 10, 24), 'pnpm ' + (pnpm || 'missing'), 'Run corepack enable pnpm and verify pnpm --version returns ' + pinned + '.')
   if (platform !== 'darwin') {
     check(false, platform + ' ' + arch, 'Use macOS for the desktop app. See DEVELOPMENT.md for portable tests.')
     return failures
@@ -57,7 +53,19 @@ export function diagnose({
   check(swift && atLeast(swift, 6, 2), 'Swift ' + (swift || 'missing'), 'Select a toolchain with Swift 6.2 or newer.')
   if (swift && sdk) {
     const source = 'import SwiftUI\nstruct PreviewCheck { @State var visible = false }\n'
-    check(probe('xcrun', ['swiftc', '-typecheck', '-'], source) !== null, 'SwiftUI @State type check', select)
+    report('Checking SwiftUI @State (the first run can take up to 3 minutes)…')
+    const result = compile('xcrun', ['swiftc', '-typecheck', '-'], {
+      input: source, encoding: 'utf8', timeout: 180_000,
+    })
+    if (result.error?.code === 'ETIMEDOUT') {
+      check(false, 'SwiftUI @State check timed out', 'Retry pnpm run doctor. Swift may still be building its module cache.')
+    } else {
+      if (result.status !== 0) {
+        const error = result.stderr?.split('\n').find(line => line.includes('error:'))
+        report(error || result.error?.message || 'SwiftUI compiler probe failed.')
+      }
+      check(result.status === 0, 'SwiftUI @State type check', select)
+    }
   }
   if (!probe(process.env.CLANG_FORMAT || 'clang-format', ['--version']) && !probe('xcrun', ['--find', 'clang-format'])) {
     report('Note: For native lint, install clang-format or set CLANG_FORMAT to its executable.')
