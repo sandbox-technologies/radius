@@ -1,7 +1,7 @@
 {
   "name": "radiusbrowser",
   "productName": "Radius",
-  "version": "0.1.106-nightly.44",
+  "version": "0.1.106-nightly.46",
   "private": true,
   "packageManager": "pnpm@10.24.0",
   "type": "module",
@@ -265,6 +265,6 @@
     "typescript-eslint": "^8.56.1",
     "unified": "^11.0.5",
     "vite": "^7.3.1",
-    "yaml": "2.9.0"
+    "yaml": "^2.9.1"
   }
 }
