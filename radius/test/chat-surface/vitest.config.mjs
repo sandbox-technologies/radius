@@ -11,6 +11,8 @@ export default {
       rootDir: `${root}/radius`, packagesDir: `${root}/packages`,
       stubsDir: `${root}/radius/src/renderer/shared/inspector-stubs`,
       prependAliases: [
+        // Resolve the icon module identically in Radius tests and shared UI.
+        { find: '@lobehub/icons', replacement: `${root}/packages/chat-ui/node_modules/@lobehub/icons` },
         { find: '@main', replacement: `${root}/radius/src/main` },
         // The hook needs only QuestionPrompt; avoid loading unrelated optional tools.
         { find: '@inspector/chat-ui/tools', replacement: `${root}/packages/chat-ui/src/tools/QuestionPrompt.tsx` },
@@ -65,6 +67,7 @@ export default {
     'packages/chat-ui/src/__tests__/streamingDrainController.test.ts',
     'packages/chat-ui/src/markdown/__tests__/MarkdownMessage.streaming.test.tsx',
     'radius/test/chat-surface/claude-question-ui.test.tsx',
+    'radius/test/chat-surface/claude-file-streaming.test.tsx',
     'radius/test/chat-surface/question-steer-race.test.tsx',
     'radius/test/chat-surface/queued-steer-presentation.test.tsx',
     'radius/test/chat-surface/chat-page-queue.test.tsx',
