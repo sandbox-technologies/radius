@@ -147,6 +147,7 @@ function extractToolPayload(item: ToolItem): {
 }
 
 function isFileChangeTool(item: ToolItem): boolean {
+  if (item.status === 'cancelled' || item.status === 'skipped') return false
   const payload = isPlainObject(item.payload) ? item.payload : {}
   const result = isPlainObject(payload.result) ? payload.result : {}
   // Canonical failed tool completions are projected as completed ToolItems

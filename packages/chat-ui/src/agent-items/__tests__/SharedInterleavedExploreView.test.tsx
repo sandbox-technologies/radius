@@ -125,6 +125,7 @@ describe('SharedInterleavedExploreView', () => {
       expect(container.textContent).toContain(status === 'completed' ? 'Failed file write' : 'Stopped file write')
       expect(container.textContent).toContain('preview.ts')
       expect(container.textContent).not.toMatch(/Created|Edited/)
+      expect(collectChatFileChanges([completedExploreItem([tool])])).toEqual([])
     } finally {
       await act(async () => root.unmount())
     }
