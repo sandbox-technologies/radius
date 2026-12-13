@@ -6,11 +6,11 @@
 
 ### Radius
 
-<p>用你已在使用的 AI 编程助手，跨应用与项目完成工作。</p>
+<p>为工作而生的超级应用。</p>
 
-<p>
-  <strong><a href="https://radiusbrowser.com/download/latest/darwin/arm64">下载 macOS 版</a></strong> &nbsp;&middot;&nbsp; <a href="https://radiusbrowser.com/docs">文档</a> &nbsp;&middot;&nbsp; <a href="https://discord.gg/tJ5JAryCWK">Discord</a> &nbsp;&middot;&nbsp; <a href="https://x.com/radius_browser">X</a>
-</p>
+<h3><a href="https://radiusbrowser.com/download/latest/darwin/arm64">下载 macOS 版</a></h3>
+
+<p><a href="https://radiusbrowser.com/docs">文档</a> &nbsp;&middot;&nbsp; <a href="https://discord.gg/tJ5JAryCWK">Discord</a> &nbsp;&middot;&nbsp; <a href="https://x.com/radius_browser">X</a></p>
 
 <p>
   <a href="https://github.com/sandbox-technologies/radius/stargazers"><img src="https://img.shields.io/github/stars/sandbox-technologies/radius?style=flat&logo=github" alt="GitHub Stars" /></a>
@@ -22,7 +22,7 @@
 
 </div>
 
-Radius：把浏览器、代码仓库与并行 AI 编程助手合为一体的开源工作台
+隆重推出 Radius
 
 - 一个应用覆盖各类工作场景，无需在多款工具间来回切换
 - 用 Arc 风格空间（Space）归类管理项目与代码仓库

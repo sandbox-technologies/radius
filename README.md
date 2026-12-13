@@ -6,11 +6,11 @@
 
 ### Radius
 
-<p>Work across your apps and projects with the AI agents you already use.</p>
+<p>The super-app for work.</p>
 
-<p>
-  <strong><a href="https://radiusbrowser.com/download/latest/darwin/arm64">Download for macOS</a></strong> &nbsp;&middot;&nbsp; <a href="https://radiusbrowser.com/docs">Docs</a> &nbsp;&middot;&nbsp; <a href="https://discord.gg/tJ5JAryCWK">Discord</a> &nbsp;&middot;&nbsp; <a href="https://x.com/radius_browser">X</a>
-</p>
+<h3><a href="https://radiusbrowser.com/download/latest/darwin/arm64">Download for macOS</a></h3>
+
+<p><a href="https://radiusbrowser.com/docs">Docs</a> &nbsp;&middot;&nbsp; <a href="https://discord.gg/tJ5JAryCWK">Discord</a> &nbsp;&middot;&nbsp; <a href="https://x.com/radius_browser">X</a></p>
 
 <p>
   <a href="https://github.com/sandbox-technologies/radius/stargazers"><img src="https://img.shields.io/github/stars/sandbox-technologies/radius?style=flat&logo=github" alt="GitHub stars" /></a>
@@ -22,7 +22,7 @@
 
 </div>
 
-Introducing Radius: the super-app for work
+Introducing Radius
 
 - One app to do anything, across everything
 - Organize projects/repos in Arc-style spaces
