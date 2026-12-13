@@ -335,6 +335,22 @@ test('the live turn is never requested as a viewport projection', async (t) => {
   )
 })
 
+test('a temporary journal failure retries only after the turn re-enters the viewport', async (t) => {
+  const api = new FakeChatTurnApi()
+  api.projectionResponses.set(3, { ok: false, turns: [], error: 'Events still pending' })
+  const runtime = endAfter(t, new SurfaceChatTurnRuntime(() => api))
+  runtime.beginConversation('conversation-1')
+  await flush()
+  await runtime.ensureRichTurns([3])
+  api.projectionResponses.set(3, projectionResponse(3))
+  await runtime.ensureRichTurns([3])
+  assert.equal(api.projectionCalls().length, 1)
+  await runtime.ensureRichTurns([])
+  await runtime.ensureRichTurns([3])
+  assert.equal(api.projectionCalls().length, 2)
+  assert.deepEqual(runtime.getSnapshot().agentRuns.map(run => run.turnIndex), [3])
+})
+
 test('a transient projection failure is retried on the next viewport intent', async (t) => {
   const api = new FakeChatTurnApi()
   api.projectionResponses.set(3, projectionResponse(3))

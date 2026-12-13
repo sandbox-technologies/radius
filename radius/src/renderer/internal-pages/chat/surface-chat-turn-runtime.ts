@@ -886,6 +886,7 @@ export class SurfaceChatTurnRuntime {
         if (this.isStale(token) || this.isLocallyHydratedTurn(turnIndex)) return false
         const turn = response?.ok && response.turns.find(turn => turn.activeTurnIndex === turnIndex)
         if (!turn || !turn.agentRuns) {
+          if (!response?.ok) this.transientViewportProjectionFailureTurnIndexes.add(turnIndex)
           this.viewportProjectionUnavailableTurnIndexes.add(turnIndex)
           this.commit()
           return false

@@ -1696,7 +1696,8 @@ test('persistent write failure bounds the retry queue without blocking delivery,
     assert.ok(events.length <= 65)
     assert.equal(events.at(-1)?.seq, 1001)
     assert.equal(journal.getEndPayload('turn-1')?.reason, 'aborted')
-    assert.equal(journal.getConversationTurnsPage('conversation-1').turns[0]?.status, 'cancelled')
+    assert.equal(journal.listConversationTurns('conversation-1')[0]?.status, 'cancelled')
+    assert.deepEqual(journal.getConversationTurnsPage('conversation-1').turns, [])
     db.exec('PRAGMA query_only = OFF')
     journal.flushAll()
     assert.equal((db.prepare('SELECT status FROM turns WHERE id = ?').get('turn-1') as { status: string }).status, 'cancelled')
@@ -1712,9 +1713,43 @@ test('an event insert failure alone cannot prevent the terminal state from being
     journal.appendEvents(Array.from({ length: 64 }, (_, i) => event(i + 1, 'message.delta')))
     journal.completeTurn('turn-1', 'completed')
     assert.equal(journal.getEndPayload('turn-1')?.ok, true)
-    assert.equal(journal.getConversationTurnsPage('conversation-1').turns[0]?.status, 'completed')
+    assert.equal(journal.listConversationTurns('conversation-1')[0]?.status, 'completed')
+    assert.deepEqual(journal.getConversationTurnsPage('conversation-1').turns, [])
     db.exec('DROP TRIGGER reject_events')
     journal.flushAll()
     assert.equal(db.prepare('SELECT seq FROM events').all().length, 64)
+  })
+})
+
+test('a pending write hides only the incomplete turn and leaves its rich history retryable', async () => {
+  await withJournal(async (journal, db) => {
+    const conversationId = 'conversation-1'
+    const reader = new ChatTurnHydration(journal, () => false)
+    journal.createTurn({ id: 'older', conversationId, requestId: 'old', model: 'test',
+      status: 'completed', activeTurnIndex: 0, createdAt: 1 })
+    journal.createTurn({ id: 'turn-1', conversationId, requestId: 'new', model: 'test',
+      status: 'running', activeTurnIndex: 1, createdAt: 2 })
+    journal.appendEvents([
+      { ...event(1, 'turn.started'), turnId: 'older', eventId: 'older:1' },
+      event(1, 'turn.started'),
+    ])
+    journal.flushAll()
+    db.exec("CREATE TEMP TRIGGER reject_tail BEFORE INSERT ON events WHEN NEW.seq = 2 BEGIN SELECT RAISE(ABORT, 'write failed'); END")
+    journal.appendEvents([event(2, 'message.delta', { itemId: 'a', text: 'Recovered' })])
+    journal.completeTurn('turn-1', 'completed')
+    const page = await reader.hydrateConversation({ conversationId, maxEventCount: 1 })
+    assert.deepEqual(page.turns.map(t => t.turnId), ['older'])
+    assert.equal(page.totalTurns, 2)
+    assert.equal(page.hydratedEventCount, 1)
+    assert.equal(page.oldestHydratedTurnIndex, 0)
+    const exact = { conversationId, turnIndex: 1 }
+    assert.deepEqual((await reader.hydrateConversation(exact)).turns, [])
+    const viewport = { ...exact, projectionOnly: true }
+    assert.equal((await reader.hydrateConversation(viewport)).ok, false)
+    db.exec('DROP TRIGGER reject_tail')
+    const recovered = await reader.hydrateConversation(viewport)
+    assert.equal(recovered.ok, true)
+    assert.equal(recovered.hydratedEventCount, 2)
+    assert.deepEqual((await reader.hydrateConversation(exact)).turns[0].events.map(e => e.seq), [1, 2])
   })
 })

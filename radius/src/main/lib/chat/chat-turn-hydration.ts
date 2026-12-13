@@ -79,6 +79,7 @@ export class ChatTurnHydration {
       const result = cached && stored
         ? { turn: stored.turn, projection: cached, eventCount: 0, payloadBytes: 0, omitted: 0 }
         : await this.project(conversationId, turnIndex, { maxEventCount, maxPayloadBytes })
+      if (!result) return { ok: false, turns: [], error: 'Turn events are still pending.' }
       return {
         ok: true,
         totalTurns: this.journal.countConversationTurns(conversationId),
@@ -110,6 +111,7 @@ export class ChatTurnHydration {
     const visit = await this.journal.visitConversationTurnEventBatches(
       conversationId, turnIndex, limits, batch => projector.applyBatch(batch),
     )
+    if (visit?.pendingWrites) return null
     if (!visit?.admitted || visit.parseFailed || (expectedTurnId !== undefined && visit.turn.id !== expectedTurnId)) {
       return { turn: null, eventCount: 0, payloadBytes: 0, omitted: visit?.eventCount ?? 0 }
     }
