@@ -4,13 +4,13 @@
 <img src="./.github/assets/readme-hero.png" width="880" alt="Radius：集网页应用、代码项目与并行 AI 编程助手于一体的开源工作台" />
 </a>
 
+<p><sub><a href="./README.md">English</a> &nbsp;&middot;&nbsp; 简体中文</sub></p>
+
 ### Radius
 
 <p>
-  <strong><a href="https://radiusbrowser.com/download/latest/darwin/arm64">下载 Radius</a></strong> &nbsp;&middot;&nbsp; <strong><a href="https://radiusbrowser.com/docs">阅读文档 &rarr;</a></strong>
+  <sub><a href="https://radiusbrowser.com/download/latest/darwin/arm64">下载 Radius</a> &nbsp;&middot;&nbsp; <a href="https://radiusbrowser.com/docs">阅读文档 &rarr;</a></sub>
 </p>
-
-<p><a href="./README.md">English</a> &nbsp;&middot;&nbsp; 简体中文</p>
 
 <p>
   <a href="https://github.com/sandbox-technologies/radius/stargazers"><img src="https://img.shields.io/github/stars/sandbox-technologies/radius?style=flat&logo=github" alt="GitHub Stars" /></a>

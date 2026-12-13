@@ -4,13 +4,13 @@
 <img src="./.github/assets/readme-hero.png" width="880" alt="Radius, the super-app for work. Your apps, projects, and AI agents, all in one app." />
 </a>
 
+<p><sub>English &nbsp;&middot;&nbsp; <a href="./README.zh-CN.md">简体中文</a></sub></p>
+
 ### Radius
 
 <p>
-  <strong><a href="https://radiusbrowser.com/download/latest/darwin/arm64">Download Radius</a></strong> &nbsp;&middot;&nbsp; <strong><a href="https://radiusbrowser.com/docs">Read the docs &rarr;</a></strong>
+  <sub><a href="https://radiusbrowser.com/download/latest/darwin/arm64">Download Radius</a> &nbsp;&middot;&nbsp; <a href="https://radiusbrowser.com/docs">Read the docs &rarr;</a></sub>
 </p>
-
-<p>English &nbsp;&middot;&nbsp; <a href="./README.zh-CN.md">简体中文</a></p>
 
 <p>
   <a href="https://github.com/sandbox-technologies/radius/stargazers"><img src="https://img.shields.io/github/stars/sandbox-technologies/radius?style=flat&logo=github" alt="GitHub stars" /></a>
