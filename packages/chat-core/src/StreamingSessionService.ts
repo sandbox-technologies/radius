@@ -1539,7 +1539,9 @@ class StreamingSessionServiceImpl<
         lifecycle: createIdleLifecycle(),
       })
     } finally {
-      clearTimeout(timer)
+      // An error can skip the final publication above. flush() clears the
+      // timer and checks ownership before publishing the pending batch.
+      if (timer !== undefined) flush()
     }
   }
 
