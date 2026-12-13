@@ -4,25 +4,21 @@
 <img src="./.github/assets/readme-hero.png" width="880" alt="Radius, the super-app for work. Your apps, projects, and AI agents, all in one app." />
 </a>
 
-<p><sub>English &nbsp;&middot;&nbsp; <a href="./README.zh-CN.md">简体中文</a></sub></p>
-
 ### Radius
 
+<p>Work across your apps and projects with the AI agents you already use.</p>
+
 <p>
-  <sub><a href="https://radiusbrowser.com/download/latest/darwin/arm64">Download Radius</a> &nbsp;&middot;&nbsp; <a href="https://radiusbrowser.com/docs">Read the docs &rarr;</a></sub>
+  <strong><a href="https://radiusbrowser.com/download/latest/darwin/arm64">Download for macOS</a></strong> &nbsp;&middot;&nbsp; <a href="https://radiusbrowser.com/docs">Docs</a> &nbsp;&middot;&nbsp; <a href="https://discord.gg/tJ5JAryCWK">Discord</a> &nbsp;&middot;&nbsp; <a href="https://x.com/radius_browser">X</a>
 </p>
 
 <p>
   <a href="https://github.com/sandbox-technologies/radius/stargazers"><img src="https://img.shields.io/github/stars/sandbox-technologies/radius?style=flat&logo=github" alt="GitHub stars" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat" alt="MIT License" /></a>
-  <a href="https://radiusbrowser.com/download/latest/darwin/arm64"><img src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%7C%20Intel-0071E3?style=flat&logo=apple&logoColor=white" alt="Download for macOS" /></a>
-</p>
-
-<p>
-  <a href="https://discord.gg/tJ5JAryCWK"><img src="https://img.shields.io/badge/Discord-5865F2?style=flat&logo=discord&logoColor=white" alt="Discord" /></a>
-  <a href="https://x.com/radius_browser"><img src="https://img.shields.io/badge/X-000000?style=flat&logo=x&logoColor=white" alt="X" /></a>
   <a href="https://www.ycombinator.com/companies/radiusbrowser"><img src="./.github/assets/badge-yc.svg" alt="Backed by Y Combinator" /></a>
 </p>
+
+<p><sub>English &nbsp;&middot;&nbsp; <a href="./README.zh-CN.md">简体中文</a></sub></p>
 
 </div>
 

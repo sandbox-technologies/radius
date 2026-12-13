@@ -4,25 +4,21 @@
 <img src="./.github/assets/readme-hero.png" width="880" alt="Radius：集网页应用、代码项目与并行 AI 编程助手于一体的开源工作台" />
 </a>
 
-<p><sub><a href="./README.md">English</a> &nbsp;&middot;&nbsp; 简体中文</sub></p>
-
 ### Radius
 
+<p>用你已在使用的 AI 编程助手，跨应用与项目完成工作。</p>
+
 <p>
-  <sub><a href="https://radiusbrowser.com/download/latest/darwin/arm64">下载 Radius</a> &nbsp;&middot;&nbsp; <a href="https://radiusbrowser.com/docs">阅读文档 &rarr;</a></sub>
+  <strong><a href="https://radiusbrowser.com/download/latest/darwin/arm64">下载 macOS 版</a></strong> &nbsp;&middot;&nbsp; <a href="https://radiusbrowser.com/docs">文档</a> &nbsp;&middot;&nbsp; <a href="https://discord.gg/tJ5JAryCWK">Discord</a> &nbsp;&middot;&nbsp; <a href="https://x.com/radius_browser">X</a>
 </p>
 
 <p>
   <a href="https://github.com/sandbox-technologies/radius/stargazers"><img src="https://img.shields.io/github/stars/sandbox-technologies/radius?style=flat&logo=github" alt="GitHub Stars" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat" alt="MIT 许可证" /></a>
-  <a href="https://radiusbrowser.com/download/latest/darwin/arm64"><img src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%7C%20Intel-0071E3?style=flat&logo=apple&logoColor=white" alt="下载 macOS 版" /></a>
-</p>
-
-<p>
-  <a href="https://discord.gg/tJ5JAryCWK"><img src="https://img.shields.io/badge/Discord-5865F2?style=flat&logo=discord&logoColor=white" alt="Discord" /></a>
-  <a href="https://x.com/radius_browser"><img src="https://img.shields.io/badge/X-000000?style=flat&logo=x&logoColor=white" alt="X" /></a>
   <a href="https://www.ycombinator.com/companies/radiusbrowser"><img src="./.github/assets/badge-yc.svg" alt="获 Y Combinator 支持" /></a>
 </p>
+
+<p><sub><a href="./README.md">English</a> &nbsp;&middot;&nbsp; 简体中文</sub></p>
 
 </div>
 
