@@ -20,7 +20,7 @@ import {
 } from '@renderer/lib/internal-pages/theme'
 import { installRadiusCoreSurfaceBrowserShellShim } from '@renderer/features/radius-core-surfaces/browser-shell-shim'
 import { ProjectGitDiffPanel } from '@renderer/features/project-git/diff/components/project-git-diff-panel'
-import { turnFilesFromValue } from '@renderer/features/project-git/diff/lib/project-git-diff-dock-state'
+import { turnFilesFromValue } from '@renderer/features/project-git/diff/lib/project-git-diff-turn-files'
 import type { ProjectGitDiffTurnFile } from '@renderer/features/project-git/diff/lib/project-git-diff-panel-types'
 import { SentryErrorBoundary } from '@renderer/lib/observability/SentryErrorBoundary'
 import '@renderer/shared/styles/browser-shell.css'

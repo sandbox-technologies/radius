@@ -77,7 +77,6 @@ test('chat file review opens the last-turn diff in a split tab', () => {
     /onReviewFileChanges=\{canOpenReviewDiff \? handleReviewFileChanges : undefined\}/,
   )
   assert.doesNotMatch(CHAT_SURFACE_SOURCE, /canOpenReviewDiffDrawer/)
-  assert.doesNotMatch(CHAT_SURFACE_SOURCE, /useOptionalProjectGitDiffDock/)
 })
 
 test('chat file review emits debug logs around target resolution and split open', () => {

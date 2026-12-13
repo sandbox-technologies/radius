@@ -19,7 +19,6 @@ import {
   getCachedPageTopBarTintColor,
   rememberPageTopBarTintColor,
 } from '@renderer/features/shell/lib/page-topbar-tint-cache'
-import { useOptionalProjectGitDiffDock } from '@renderer/features/project-git/diff/components/project-git-diff-dock'
 import {
   PAGE_ZOOM_INDICATOR_EVENT,
   type PageZoomIndicatorEventDetail,
@@ -202,9 +201,7 @@ function BrowserCellTopBarBody({
     () => derivePageAddressBarDisplayMetadata(cell.cellUrl, tab?.title ?? null),
     [cell.cellUrl, tab?.title],
   )
-  const diffDock = useOptionalProjectGitDiffDock()
-  const diffProjectPath = diffDock?.projectPath ?? null
-  const diffProjectLabel = diffDock?.projectLabel ?? null
+  const { diffProjectPath, diffProjectLabel } = cell
   const terminalProjectPath = chatAddressBarDisplay?.projectPath ?? null
   const terminalProjectLabel = chatAddressBarDisplay?.displaySubtitle ?? null
   const canToggleTerminal = Boolean(tab && chatAddressBarDisplay)
@@ -212,19 +209,18 @@ function BrowserCellTopBarBody({
   const pageZoomTargetId = cell.webContents?.id ?? tab?.tabId ?? null
   const [pageZoomIndicator, setPageZoomIndicator] = React.useState<PageZoomIndicatorState | null>(null)
   const handleToggleDiffPanel = React.useCallback(() => {
-    if (tab?.tabId === undefined || !diffDock?.canOpen) return
+    if (tab?.tabId === undefined || !diffProjectPath) return
     traceProjectGit('toggle-click', {
       browserTabId: tab.tabId,
       projectPath: diffProjectPath,
       projectLabel: diffProjectLabel,
       url: cell.cellUrl,
     })
-    if (!diffProjectPath) return
     void frame.openUrlInSplit(buildRadiusCoreProjectGitDiffPageUrl({
       projectPath: diffProjectPath,
       projectLabel: diffProjectLabel,
     }))
-  }, [cell.cellUrl, diffDock?.canOpen, diffProjectLabel, diffProjectPath, frame, tab?.tabId])
+  }, [cell.cellUrl, diffProjectLabel, diffProjectPath, frame, tab?.tabId])
   const handleToggleTerminal = React.useCallback((options: TerminalToggleOptions = {}) => {
     if (tab?.tabId === undefined) return
     const targetWebContents = cell.webContents ?? frame.getWebContentsById(tab.tabId)
@@ -351,7 +347,7 @@ function BrowserCellTopBarBody({
         onAddLeftSplit={frame.addLeftSplit}
         onAddRightSplit={frame.addRightSplit}
         onSeparateSplitTab={frame.separateSplitTab}
-        onToggleDiffPanel={diffDock?.canOpen && tab ? handleToggleDiffPanel : undefined}
+        onToggleDiffPanel={diffProjectPath && tab ? handleToggleDiffPanel : undefined}
         onToggleTerminal={canToggleTerminal ? handleToggleTerminal : undefined}
         showTerminalToggleButton={showTerminalChromeButton}
         terminalToggleDisabled={!canToggleTerminal}

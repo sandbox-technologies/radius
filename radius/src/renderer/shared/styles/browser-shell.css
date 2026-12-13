@@ -1781,10 +1781,7 @@ html, body, #app {
 :root[data-contentview-html-fullscreen='true'] .sidebar-overlay-hot-zone,
 :root[data-contentview-html-fullscreen='true'] .browser-top-bar,
 :root[data-contentview-html-fullscreen='true'] .browser-bookmarks-bar,
-:root[data-contentview-html-fullscreen='true'] .browser-split-resize-handle,
-:root[data-contentview-html-fullscreen='true'] [data-project-git-diff-dock-drawer],
-:root[data-contentview-html-fullscreen='true'] [data-project-git-diff-dock-resize-handle],
-:root[data-contentview-html-fullscreen='true'] [data-project-git-diff-dock-resize-affordance] {
+:root[data-contentview-html-fullscreen='true'] .browser-split-resize-handle {
   display: none !important;
 }
 
@@ -1799,8 +1796,7 @@ html, body, #app {
 }
 
 :root[data-contentview-html-fullscreen='true'] .browser-frame,
-:root[data-contentview-html-fullscreen='true'] .browser-frame[data-split-active='true'],
-:root[data-contentview-html-fullscreen='true'] [data-project-git-diff-dock-layout] {
+:root[data-contentview-html-fullscreen='true'] .browser-frame[data-split-active='true'] {
   border-radius: 0 !important;
   box-shadow: none !important;
   background: #000 !important;
@@ -1851,8 +1847,7 @@ html, body, #app {
 }
 
 :root[data-contentview-html-fullscreen='true'] .browser-split-cell[data-html-fullscreen='true'] .browser-split-content,
-:root[data-contentview-html-fullscreen='true'] .browser-split-cell[data-html-fullscreen='true'] contentview,
-:root[data-contentview-html-fullscreen='true'] [data-project-git-diff-dock-content] {
+:root[data-contentview-html-fullscreen='true'] .browser-split-cell[data-html-fullscreen='true'] contentview {
   right: 0 !important;
   border-radius: 0 !important;
 }

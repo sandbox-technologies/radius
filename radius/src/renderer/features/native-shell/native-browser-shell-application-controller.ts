@@ -1250,7 +1250,6 @@ export class NativeBrowserShellApplicationController {
       pwaInstallActionVisible: pwaToolbar?.visible ?? false,
       pwaInstallActionEnabled: pwaToolbar?.enabled ?? false,
       pwaInstallAppName: pwaToolbar?.visible ? pwaToolbar.appName : null,
-      diffDockOpen: paneSurfacePresentation.diffDockOpen,
       extensionToolbarVisible: extensionToolbar
         ? extensionToolbar.visibleActions.length > 0
         : false,
@@ -1307,7 +1306,6 @@ export class NativeBrowserShellApplicationController {
       })
       trailingOccupancies.set(paneTarget.tabId, {
         bookmarksVisible: paneSurface.bookmarksVisible,
-        diffDockOpen: paneSurface.diffDockOpen,
         bookmarkActionVisible: paneBookmark.tabId === paneTarget.tabId,
         bookmarkActionEnabled: paneBookmark.bookmarkable,
         bookmarkActionBookmarked: paneBookmark.isBookmarked,

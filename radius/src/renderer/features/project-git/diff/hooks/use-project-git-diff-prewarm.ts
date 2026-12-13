@@ -1,6 +1,6 @@
 /**
  * Pre-warms the project diff as soon as a project is attached to a tab,
- * before the diff dock is ever opened: starts a project-git change watch
+ * before the diffs page is opened: starts a project-git change watch
  * (which enables the main-process enumerate cache) and enumerates the
  * default diff target, re-enumerating when the project changes. Prewarm keeps
  * this work deliberately cheap: it warms the changed-file list without

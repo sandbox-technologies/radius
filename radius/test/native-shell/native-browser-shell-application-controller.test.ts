@@ -243,7 +243,6 @@ test('application controller owns source subscriptions, snapshot publication, an
       pwaInstallActionVisible: boolean
       pwaInstallActionEnabled: boolean
       pwaInstallAppName: string | null
-      diffDockOpen: boolean
       extensionToolbarVisible: boolean
       siteMenuVisible: boolean
       siteActionEnabled: boolean
@@ -297,7 +296,6 @@ test('application controller owns source subscriptions, snapshot publication, an
           zoomSequence: null,
         },
         bookmarksVisible: false,
-        diffDockOpen: false,
       }),
       subscribe: (listener) => {
         paneSurfaceListeners.add(listener)
@@ -949,7 +947,6 @@ test('application controller owns source subscriptions, snapshot publication, an
       pwaInstallActionVisible: false,
       pwaInstallActionEnabled: false,
       pwaInstallAppName: null,
-      diffDockOpen: false,
       extensionToolbarVisible: false,
       extensionActions: [],
       siteMenuVisible: false,
@@ -1431,7 +1428,6 @@ test('application controller owns source subscriptions, snapshot publication, an
       pwaInstallActionVisible: false,
       pwaInstallActionEnabled: false,
       pwaInstallAppName: null,
-      diffDockOpen: false,
       extensionToolbarVisible: true,
       extensionActions: [{
         extensionId: 'extension-focused',
