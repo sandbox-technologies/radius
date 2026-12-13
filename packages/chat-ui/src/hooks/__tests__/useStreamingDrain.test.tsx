@@ -15,11 +15,12 @@ function StreamingDrainProbe({
   text,
   isFinal,
   opts,
+  segmentKey = 'test-segment',
 }: UseStreamingDrainOptions) {
   const { displayText, settledVersion } = useStreamingDrain({
     text,
     isFinal,
-    segmentKey: 'test-segment',
+    segmentKey,
     opts,
   })
   return <div data-settled-version={settledVersion}>{displayText}</div>
@@ -45,6 +46,7 @@ describe('useStreamingDrain', () => {
     })
     container.remove()
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
   })
 
   it('replay uses supplied prefixes, supports seeking, and never starts its own clock', async () => {
@@ -82,6 +84,45 @@ describe('useStreamingDrain', () => {
     expect(container.textContent).toBe('1')
     await act(async () => requestAnimationFrameSpy.mock.calls[1][0](16))
     expect(container.textContent).toBe('123456789')
+  })
+
+  it('settles a pending reveal when reduced motion turns on and resumes on the next foreground update', async () => {
+    const media = Object.assign(new EventTarget(), { matches: false })
+    vi.stubGlobal('matchMedia', () => media)
+    const render = (text: string) => act(async () => root.render(<StreamingDrainProbe text={text} isFinal={false} />))
+    await render('')
+    const burst = 'a'.repeat(2003)
+    await render(burst)
+    expect(requestAnimationFrameSpy).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      media.matches = true
+      media.dispatchEvent(new Event('change'))
+    })
+    expect(container.textContent).toBe(burst)
+    expect(window.cancelAnimationFrame).toHaveBeenCalledTimes(1)
+    await render(burst + ' immediate words')
+    expect(container.textContent).toBe(burst + ' immediate words')
+    expect(requestAnimationFrameSpy).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      media.matches = false
+      media.dispatchEvent(new Event('change'))
+    })
+    await render(burst + ' immediate words and more text')
+    expect(requestAnimationFrameSpy).toHaveBeenCalledTimes(2)
+  })
+
+  it('drops old pacing on segment changes and accepts a shorter authoritative final answer', async () => {
+    await act(async () => root.render(<StreamingDrainProbe text="" isFinal={false} />))
+    await act(async () => root.render(<StreamingDrainProbe text={'a'.repeat(2003)} isFinal={false} />))
+    await act(async () => requestAnimationFrameSpy.mock.calls[0][0](performance.now() + 16))
+    expect(container.textContent!.length).toBeGreaterThan(0)
+    await act(async () => root.render(<StreamingDrainProbe text="🌱 more words" segmentKey="b" isFinal={false} />))
+    expect(container.textContent).toBe('')
+    const frame = requestAnimationFrameSpy.mock.calls.at(-1)![0]
+    await act(async () => frame(0))
+    expect(container.textContent).toBe('🌱')
+    await act(async () => root.render(<StreamingDrainProbe text="Done" segmentKey="b" isFinal />))
+    expect(container.textContent).toBe('Done')
   })
 
   it('honors an explicitly configured drain rate even on short tails', async () => {
