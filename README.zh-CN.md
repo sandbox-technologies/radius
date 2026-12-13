@@ -8,9 +8,9 @@
 
 <p>用你已在使用的 AI 编程助手，跨应用与项目完成工作。</p>
 
-<p>
-  <strong><a href="https://radiusbrowser.com/download/latest/darwin/arm64">下载 macOS 版</a></strong> &nbsp;&middot;&nbsp; <a href="https://radiusbrowser.com/docs">文档</a> &nbsp;&middot;&nbsp; <a href="https://discord.gg/tJ5JAryCWK">Discord</a> &nbsp;&middot;&nbsp; <a href="https://x.com/radius_browser">X</a>
-</p>
+<h3><a href="https://radiusbrowser.com/download/latest/darwin/arm64">下载 macOS 版</a></h3>
+
+<p><a href="https://radiusbrowser.com/docs">文档</a> &nbsp;&middot;&nbsp; <a href="https://discord.gg/tJ5JAryCWK">Discord</a> &nbsp;&middot;&nbsp; <a href="https://x.com/radius_browser">X</a></p>
 
 <p>
   <a href="https://github.com/sandbox-technologies/radius/stargazers"><img src="https://img.shields.io/github/stars/sandbox-technologies/radius?style=flat&logo=github" alt="GitHub Stars" /></a>
