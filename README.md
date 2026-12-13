@@ -22,7 +22,7 @@
 
 </div>
 
-Introducing Radius: the super-app for work
+Introducing Radius
 
 - One app to do anything, across everything
 - Organize projects/repos in Arc-style spaces
