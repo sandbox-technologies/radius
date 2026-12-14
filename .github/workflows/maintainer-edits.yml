@@ -63,9 +63,11 @@ jobs:
           Ticking the box doesn't re-run this check by itself. Afterwards, make any edit to the pull request description, or push a commit, and the check will pass."
           fi
 
+          # --jq runs once per page, so print one line per match rather than a
+          # per-page count, and treat empty output as "no reminder yet".
           existing=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" --paginate \
-            --jq "[.[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\")))] | length")
-          if [ "$existing" = "0" ]; then
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id")
+          if [ -z "$existing" ]; then
             gh pr comment "$PR_NUMBER" --repo "$REPO" --body "$body"
           fi
 
