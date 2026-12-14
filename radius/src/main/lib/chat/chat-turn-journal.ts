@@ -3,11 +3,11 @@ import path from 'node:path'
 import { ChatVisualizationStore } from './chat-visualization-store.ts'
 
 import type { CanonicalRadiusAgentEvent, NormalizedFilePatch } from '@inspector/chat-core'
+import { unwrapModuleNamespace } from '../module-interop.ts'
 // Namespace import + unwrap (mirrors pi-event-normalizer): chat-core value
 // imports only link reliably via subpath + CJS default-interop unwrapping
 // under the node:test tsx loader.
 import * as canonicalRadiusEventsModule from '@inspector/chat-core/agent/canonical-radius-events'
-import { unwrapModuleNamespace } from '../module-interop.ts'
 
 type CanonicalRadiusEventsModule = typeof import('@inspector/chat-core/agent/canonical-radius-events')
 

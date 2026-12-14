@@ -4,11 +4,11 @@ import {
   type ToolKind,
   type ToolMetadata,
 } from '@inspector/chat-core'
+import { unwrapModuleNamespace } from '../module-interop.ts'
 // Namespace import + unwrap (mirrors pi-event-normalizer): chat-core value
 // imports only link reliably via subpath + CJS default-interop unwrapping
 // under the node:test tsx loader.
 import * as canonicalRadiusEventsModule from '@inspector/chat-core/agent/canonical-radius-events'
-import { unwrapModuleNamespace } from '../module-interop.ts'
 import * as browserHarnessModule from '@inspector/chat-core/agent/browser-harness'
 import type { BrowserToolTargetInfo } from '@inspector/chat-core/agent/browser-harness'
 import type { ClaudeCodeBrowserToolResultMetadata } from './dynamic-tools.ts'
