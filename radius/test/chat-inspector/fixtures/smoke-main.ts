@@ -28,6 +28,19 @@ store.add('inspector-smoke', { kind: 'file', key: '/fixture/report.md', target: 
 store.add('inspector-smoke', { kind: 'link', key: 'https://example.com/notes', target: 'https://example.com/notes', label: 'Example notes', createdAt: Date.now() })
 const service = new ChatInspectorService({ store, revealFolder: async folder => { actions.push({ folder }) }, threadId: () => null, projectPath: () => '/fixture/worktree',
   readWorkspace: async () => ({ path: '/fixture/worktree', branch: 'codex/chat-inspector', repository: 'github.com/example/project', isWorktree: true, headSha: 'head', changedFiles: 8, additions: 214, deletions: 37 }),
+  readChanges: async (_id, selection) => {
+    const folders = [
+    { path: '/fixture/logos', isGit: false, outputOnly: false, additions: 3, deletions: 1, files: [{ path: '/fixture/logos/logo.svg', reviewCount: 0, additions: 3, deletions: 1, reviews: [] }] },
+    ...(failing ? [{ path: '/fixture/feature', isGit: true, outputOnly: false, additions: 7, deletions: 0, files: [{
+      path: '/fixture/feature/logo.svg', reviewCount: 1, additions: 7, deletions: 0, reviews: [{
+        projectPath: '/fixture/feature', path: 'logo.svg', turnId: 'turn-feature', label: 'Turn 1', additions: 7, deletions: 0,
+      }],
+    }] }] : []),
+    ]
+    if (selection.reviewPath) return { fileReviews: folders.flatMap(f => f.files).find(f => f.path === selection.reviewPath)?.reviews }
+    return { changedFolders: folders.map(folder => ({ ...folder, files: selection.folders.includes(folder.path)
+      ? folder.files.map(file => ({ ...file, reviews: selection.files.includes(file.path) ? file.reviews : [] })) : [] })) }
+  },
   readReviewStats: async (_path, _chat, review) => review.mode === 'staged' ? { changedFiles: 2, additions: 214, deletions: 37 } : null,
   discover: async () => [identity], readPullRequest: async pr => normalizeGitHubPullRequest(pr, {
     title: 'Add chat inspector and tab status', state: 'OPEN', isDraft: false, headRefName: 'codex/chat-inspector', baseRefName: 'nightly', headRefOid: 'head', baseRefOid: 'base',
@@ -111,7 +124,7 @@ try {
   await assertHoverStyle('.chat-inspector-pr-suggestion', 'background-color', 'rgb(243, 242, 239)')
   await click('Attach PR #42')
   await waitFor('document.body.innerText.includes("Ready to merge")')
-  assert.ok(await win.webContents.executeJavaScript('document.querySelector(".chat-inspector-body").getBoundingClientRect().height < 290'), 'Collapsed sections should fit in a compact card')
+  assert.ok(await win.webContents.executeJavaScript('document.querySelector(".chat-inspector-body").getBoundingClientRect().height < 324'), 'Collapsed sections and one changed folder should fit in a compact card')
   assert.equal(await win.webContents.executeJavaScript('document.querySelectorAll(".chat-inspector details[open]").length'), 0)
   assert.equal(await win.webContents.executeJavaScript('document.querySelector(".chat-inspector-toggle").getAttribute("aria-expanded")'), 'true')
   await waitFor('getComputedStyle(document.querySelector(".chat-inspector-body")).transform === "matrix(1, 0, 0, 1, 0, 0)"')
@@ -136,7 +149,7 @@ try {
     assert.equal(layout.contentWidth, width, 'The scroller keeps the full pane width')
     assert.ok(layout.composerRight < layout.panelLeft, 'The panel stays clear of the composer')
     assert.equal(layout.top, layout.headerHeight, 'The inspector begins below the floating header')
-    assert.equal(layout.transcriptPadding, layout.headerHeight, 'The first message clears the header inside the scroller')
+    assert.equal(layout.transcriptPadding, layout.headerHeight + 12, 'The first message clears the header and its fade')
     assert.equal(layout.title, 'worktree / Wire the chat inspector')
     assert.match(layout.blur, /^blur\(/)
     assert.match(layout.mask, /^linear-gradient\(/)
@@ -158,11 +171,12 @@ try {
   await waitFor('document.body.innerText.includes("Checks failed")')
   assert.equal(await win.webContents.executeJavaScript(`(() => {
     const branch = document.querySelector('button.chat-inspector-heading');
-    return branch.title === '/fixture/worktree' && branch.textContent.includes('+214 −37')
-      && getComputedStyle(branch.querySelector('[data-diff=addition]')).color === 'rgb(14, 165, 79)'
-      && getComputedStyle(branch.querySelector('[data-diff=deletion]')).color === 'rgb(217, 48, 54)'
+    const folder = [...document.querySelectorAll('summary')].find(el => el.textContent.includes('logos'));
+    return branch.title === '/fixture/worktree' && !branch.querySelector('[data-diff]') && folder.textContent.includes('+3 −1')
+      && getComputedStyle(folder.querySelector('[data-diff=addition]')).color === 'rgb(14, 165, 79)'
+      && getComputedStyle(folder.querySelector('[data-diff=deletion]')).color === 'rgb(217, 48, 54)'
       && !document.querySelector('.chat-inspector').innerText.includes('/fixture/worktree');
-  })()`), true, 'The branch shows its diff totals and exposes the path only as a tooltip')
+  })()`), true, 'The logo folder shows recorded edits, and the branch action has no chat edit counts')
   const secondPullRequest = 'https://github.com/example/project/pull/43'
   await service.request({ action: 'attach', conversationId: 'inspector-smoke', kind: 'pull_request', target: secondPullRequest })
   await win.webContents.executeJavaScript('window.dispatchEvent(new Event("fixture-refresh-inspector"))')
@@ -213,7 +227,7 @@ try {
   await win.webContents.executeJavaScript('window.dispatchEvent(new Event("fixture-refresh-inspector"))')
   await waitFor('!document.body.innerText.includes("Pull requests") && document.body.innerText.includes("PR #42")')
   await win.webContents.executeJavaScript('document.querySelector("button.chat-inspector-heading").click()')
-  assert.deepEqual(actions[2], { diff: '/fixture/worktree', mode: 'staged' })
+  assert.deepEqual(actions[2], { diff: '/fixture/worktree', mode: 'branch' })
   await toggleSection('Attachments')
   await waitFor('document.querySelector(".chat-inspector").innerText.includes("Implementation notes.md")')
   await assertCollectionRowWidth('Attachments', '.chat-inspector-row')
@@ -389,8 +403,20 @@ try {
   await toggleNative()
   await waitFor('document.querySelector(".chat-inspector").dataset.expanded === "true"')
   assert.equal(await win.webContents.executeJavaScript('document.body.innerText.includes("Attach a resource")'), false)
-  await click('Open changes for codex/chat-inspector. 2 changed files, 214 additions, 37 deletions')
-  assert.deepEqual(actions.at(-1), { diff: '/fixture/worktree', mode: 'staged' })
+  await waitFor('[...document.querySelectorAll("summary")].some(el => el.textContent.includes("feature"))')
+  await toggleSection('feature')
+  await waitFor('document.querySelector(' + JSON.stringify('button[title="/fixture/feature/logo.svg"]') + ') !== null')
+  await win.webContents.executeJavaScript(`document.querySelector('button[title="/fixture/feature/logo.svg"]').click()`)
+  for (let i = 0; i < 100 && (actions.at(-1) as { turnId?: string })?.turnId !== 'turn-feature'; i++) await new Promise(resolve => setTimeout(resolve, 10))
+  assert.deepEqual(actions.at(-1), { diff: '/fixture/feature', turnId: 'turn-feature', file: 'logo.svg' })
+  await toggleSection('feature')
+  await toggleSection('logos')
+  await waitFor('document.querySelector(' + JSON.stringify('button[title="/fixture/logos/logo.svg"]') + ') !== null')
+  await win.webContents.executeJavaScript(`document.querySelector('button[title="/fixture/logos/logo.svg"]').click()`)
+  assert.deepEqual(actions.at(-1), { target: '/fixture/logos/logo.svg' })
+  await toggleSection('logos')
+  await click('Review branch codex/chat-inspector')
+  assert.deepEqual(actions.at(-1), { diff: '/fixture/worktree', mode: 'branch' })
   assert.equal(await win.webContents.executeJavaScript('!!document.querySelector("[data-background-tasks-strip]")'), false)
   await toggleSection('Background tasks')
   await waitFor('document.querySelector(".chat-inspector").innerText.includes("Local preview")')

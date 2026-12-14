@@ -1678,11 +1678,11 @@ html, body, #app {
 .browser-frame[data-split-active='true'] {
   --browser-pane-corner-radius: var(--browser-pane-radius-normal);
   box-sizing: border-box;
-  padding: 6px;
+  padding: 0 6px;
   border-radius: 6px;
   background: transparent;
   box-shadow: none;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .browser-split-node {
@@ -1712,8 +1712,16 @@ html, body, #app {
 /* Match native pane geometry: branches partition space without adding an
  * inset at every nesting level. Leaf margins also keep flex weights based on
  * the whole allocated slot, equally for a leaf and a nested split branch. */
+.browser-split-node[data-axis='vertical'] > .browser-split-child:not(:first-child) {
+  --split-pane-margin-top: 3px;
+}
+
+.browser-split-node[data-axis='vertical'] > .browser-split-child:not(:last-child) {
+  --split-pane-margin-bottom: 3px;
+}
+
 .browser-split-child > .browser-split-cell {
-  margin: 3px;
+  margin: var(--split-pane-margin-top, 0px) 3px var(--split-pane-margin-bottom, 0px);
 }
 
 .browser-split-cell {

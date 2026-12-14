@@ -63,6 +63,14 @@ test('built storage worker persists ordered history, restores after restart, and
   await call('setInspectorPreferences', 'worker-chat', null, inspectorState.preferences.dismissed)
   assert.deepEqual(await call('readInspectorState', 'worker-chat'), inspectorState)
 
+  const file = { kind: 'file', key: join(dir, 'logo.svg'), target: join(dir, 'logo.svg'), label: 'Logo', createdAt: 2 }
+  await call('saveInspectorSnapshot', 'outputs', [file], null)
+  const { changedFolders: [folder] } = await call('readInspectorChanges', 'outputs', { folders: [], files: [] })
+  assert.equal(folder.path, dir)
+  assert.deepEqual(folder.files, [])
+  const { changedFolders: [opened] } = await call('readInspectorChanges', 'outputs', { folders: [dir], files: [] })
+  assert.equal(opened.files[0].path, file.target)
+
   const db = new DatabaseSync(join(dir, 'state', 'agent-chat.sqlite'))
   const visualization = { conversationId: 'worker-chat', sourceId: 'completed-run', path: join(dir, 'fragment.html') }
   try {

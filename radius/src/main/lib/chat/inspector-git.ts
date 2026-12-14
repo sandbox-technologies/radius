@@ -47,7 +47,7 @@ export function repositoryIdentity(remote: string): string | null {
     return parts.length === 2 ? `${url.hostname}/${parts.join('/')}`.toLowerCase() : null
   } catch { return null }
 }
-export async function readInspectorWorkspace(cwd: string | null): Promise<InspectorWorkspace | null> {
+export async function readInspectorWorkspace(cwd: string | null, identityOnly = false): Promise<InspectorWorkspace | null> {
   if (!cwd) return null
   let root: string
   try { root = await gitRead(cwd, ['rev-parse', '--show-toplevel']) } catch { return null }
@@ -57,8 +57,8 @@ export async function readInspectorWorkspace(cwd: string | null): Promise<Inspec
     gitRead(root, ['rev-parse', '--absolute-git-dir']),
     gitRead(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']),
     gitRead(root, ['remote', 'get-url', 'origin']).catch(() => ''),
-    gitRead(root, ['diff', '--numstat', 'HEAD', '--']).catch(() => ''),
-    gitRead(root, ['status', '--porcelain=v1', '-z']),
+    identityOnly ? '' : gitRead(root, ['diff', '--numstat', 'HEAD', '--']).catch(() => ''),
+    identityOnly ? '' : gitRead(root, ['status', '--porcelain=v1', '-z']),
   ])
   let additions = 0; let deletions = 0
   for (const row of diff.split('\n')) { const [a, d] = row.split('\t'); additions += Number(a) || 0; deletions += Number(d) || 0 }
@@ -66,7 +66,7 @@ export async function readInspectorWorkspace(cwd: string | null): Promise<Inspec
   let changedFiles = 0
   for (let i = 0; i < entries.length; i++) { changedFiles++; if (/^[RC]|^.[RC]/.test(entries[i])) i++ }
   return { path: root, branch: branch || null, headSha: headSha || null, repository: repositoryIdentity(origin),
-    isWorktree: path.resolve(gitDir) !== path.resolve(commonDir), changedFiles, additions, deletions }
+    isWorktree: path.resolve(gitDir) !== path.resolve(commonDir), ...(identityOnly ? {} : { changedFiles, additions, deletions }) }
 }
 
 export async function githubRead(host: string, args: string[]): Promise<string> {

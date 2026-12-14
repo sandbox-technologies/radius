@@ -203,6 +203,30 @@ test('real Git distinguishes a linked worktree and reports local file changes', 
     await writeFile(path.join(worktree, 'new.txt'), 'content')
     const result = await readInspectorWorkspace(worktree)
     assert.equal(result?.isWorktree, true); assert.equal(result?.branch, 'feature'); assert.equal(result?.changedFiles, 1)
+    const identity = await readInspectorWorkspace(worktree, true)
+    assert.equal(identity?.branch, 'feature')
+    assert.equal(identity?.changedFiles, undefined)
     assert.equal((await readInspectorWorkspace(root))?.isWorktree, false)
   } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+test('opening the local change list completes during an outstanding GitHub request', async () => {
+  const started = Promise.withResolvers<void>()
+  const github = Promise.withResolvers<InspectorPullRequest>()
+  const service = new ChatInspectorService({
+    store: new InspectorAttachmentStore(openAgentChatDatabase({ dbPath: ':memory:' })),
+    threadId: () => null, projectPath: () => '/workspace', readWorkspace: async () => workspace,
+    discover: async () => [identity], readPullRequest: () => { started.resolve(); return github.promise },
+    readChanges: async () => ({ changedFolders: [] }),
+  })
+  const status = service.request({ action: 'get', conversationId: 'chat', identityOnly: true })
+  await started.promise
+  try {
+    const local = await service.request({ action: 'changes', conversationId: 'chat', selection: { folders: [], files: [] } })
+    assert.deepEqual(local.changedFolders, [])
+  } finally {
+    github.resolve(pr())
+    await status
+    service.close()
+  }
 })

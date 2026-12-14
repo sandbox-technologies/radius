@@ -795,7 +795,7 @@ function terminalStatusFromEvent(event: CanonicalRadiusAgentEvent): RadiusAgentE
 
 function reduceFileChangeEvent(event: CanonicalRadiusAgentEvent): RadiusReducedFileChange | null {
   const file = objectValue(event.payload.file)
-  const path = stringValue(file?.path, stringValue(event.payload.path, ''))
+  const path = stringValue(file?.sourcePath, stringValue(file?.path, stringValue(event.payload.path, '')))
   if (!path) return null
   const patch = typeof file?.patch === 'string'
     ? file.patch
