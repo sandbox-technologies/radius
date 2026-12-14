@@ -27,6 +27,7 @@ For community work, comment `/assign` on an eligible issue and wait for the bot 
 - **Bug fixes are welcome on community issues.** Crashes, regressions, macOS layout issues, broken shortcuts, browser-importer fixes, and performance improvements with a clear repro are the fastest to merge.
 - **Discuss new features first.** Open a thread in **GitHub Discussions** before starting a large feature, UI redesign, or new agent harness.
 - **Keep changes focused.** One clear fix or improvement per pull request makes review much faster.
+- **Leave "Allow edits by maintainers" on.** We often rebase onto `main` or push a small fix before merging. A check fails until it's on. GitHub doesn't offer it for forks owned by an organization, so open the pull request from a fork in your personal account.
 
 ## AI-Assisted Pull Requests
 
