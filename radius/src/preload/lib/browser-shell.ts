@@ -854,13 +854,11 @@ import {
 import {
   RECENTLY_CLOSED_TABS_CLEAR_CHANNEL,
   RECENTLY_CLOSED_ENTRIES_REMOVE_CHANNEL,
-  RECENTLY_CLOSED_ENTRIES_RESTORE_EVENT,
   RECENTLY_CLOSED_TAB_GROUPS_RECORD_CHANNEL,
   RECENTLY_CLOSED_TABS_LIST_CHANNEL,
   RECENTLY_CLOSED_TABS_RECORD_CHANNEL,
   RECENTLY_CLOSED_WINDOWS_RESTORE_CHANNEL,
   type BrowserShellRecentlyClosedEntryRemoveRequest,
-  type BrowserShellRecentlyClosedEntryRestoreEvent,
   type BrowserShellRecentlyClosedTabGroupRecordRequest,
   type BrowserShellRecentlyClosedTabRecordRequest,
   type BrowserShellRecentlyClosedTabsListRequest,
@@ -1781,15 +1779,6 @@ export const browserShell = {
     ipcRenderer.on(NEW_TAB_ADDRESS_BAR_FOCUS_REQUEST_CHANNEL, handler)
     return () => {
       ipcRenderer.removeListener(NEW_TAB_ADDRESS_BAR_FOCUS_REQUEST_CHANNEL, handler)
-    }
-  },
-  onRestoreRecentlyClosedEntry: (callback: (event: BrowserShellRecentlyClosedEntryRestoreEvent) => void) => {
-    const handler = (_event: IpcRendererEvent, payload: BrowserShellRecentlyClosedEntryRestoreEvent) => {
-      callback(payload)
-    }
-    ipcRenderer.on(RECENTLY_CLOSED_ENTRIES_RESTORE_EVENT, handler)
-    return () => {
-      ipcRenderer.removeListener(RECENTLY_CLOSED_ENTRIES_RESTORE_EVENT, handler)
     }
   },
   getKeybindingsSnapshot: () => {

@@ -8620,9 +8620,6 @@ app.whenReady().then(async () => {
   registerRecentlyClosedTabHandlers(
     (windowId) => profileWindowManager.getWindowProfileId(windowId),
     {
-      onChanged: () => {
-        refreshApplicationMenu()
-      },
       shouldPersistProfile: profileIdShouldPersistBrowserState,
       restoreWindow: async (window, id) => {
         const runtime = browserWindowRuntimes.get(window.id)
