@@ -988,8 +988,29 @@ function onOpenChatFromHistory(callback: (request: ChatConversationOpenFromHisto
   }
 }
 
+interface TerminalReplayCursorEntry {
+  generation: number
+  ownerId?: string
+}
+
 const terminalEventSubscriptionCounts = new Map<string, number>()
 const terminalReplayCursors = new Map<string, number>()
+const terminalReplayCursorEntries = new Map<string, TerminalReplayCursorEntry>()
+let nextTerminalReplayCursorGeneration = 0
+
+function retireTerminalReplayCursor(
+  terminalId: string,
+  options: { generation?: number; maxGeneration?: number; ownerId?: string } = {},
+): boolean {
+  const entry = terminalReplayCursorEntries.get(terminalId)
+  if (!entry) return false
+  if (options.generation !== undefined && entry.generation !== options.generation) return false
+  if (options.maxGeneration !== undefined && entry.generation > options.maxGeneration) return false
+  if (options.ownerId !== undefined && entry.ownerId !== options.ownerId) return false
+  terminalReplayCursors.delete(terminalId)
+  terminalReplayCursorEntries.delete(terminalId)
+  return true
+}
 
 function retainTerminalEventSubscription(channel: string, replayCursor?: number): () => void {
   let released = false
@@ -1012,6 +1033,118 @@ function retainTerminalEventSubscription(channel: string, replayCursor?: number)
       return
     }
     terminalEventSubscriptionCounts.set(channel, current - 1)
+  }
+}
+
+function createBrowserShellTerminalApi(): BrowserShellTerminalApi {
+  return {
+    start: async (request: BrowserShellTerminalStartRequest) => {
+      const generation = ++nextTerminalReplayCursorGeneration
+      const response = await ipcRenderer.invoke(
+        TERMINAL_START_CHANNEL,
+        request,
+      ) as BrowserShellTerminalStartResponse
+      if (response.success) {
+        const existing = terminalReplayCursorEntries.get(response.snapshot.id)
+        if (!existing || existing.generation <= generation) {
+          terminalReplayCursors.set(response.snapshot.id, response.replayCursor)
+          terminalReplayCursorEntries.set(response.snapshot.id, {
+            generation,
+            ownerId: request.ownerId,
+          })
+        }
+        return { ...response, replayCursorToken: generation }
+      }
+      return response
+    },
+    write: (request: BrowserShellTerminalWriteRequest) => {
+      return ipcRenderer.invoke(TERMINAL_WRITE_CHANNEL, request) as Promise<BrowserShellTerminalActionResponse>
+    },
+    resize: (request: BrowserShellTerminalResizeRequest) => {
+      return ipcRenderer.invoke(TERMINAL_RESIZE_CHANNEL, request) as Promise<BrowserShellTerminalActionResponse>
+    },
+    setOutputPaused: (request: BrowserShellTerminalOutputPausedRequest) =>
+      ipcRenderer.invoke(TERMINAL_OUTPUT_PAUSED_CHANNEL, request) as Promise<BrowserShellTerminalActionResponse>,
+    runProjectScript: (request: BrowserShellTerminalRunProjectScriptRequest) => {
+      return ipcRenderer.invoke(
+        TERMINAL_RUN_PROJECT_SCRIPT_CHANNEL,
+        request,
+      ) as Promise<BrowserShellTerminalActionResponse>
+    },
+    stop: async (request: BrowserShellTerminalStopRequest) => {
+      const stopGeneration = nextTerminalReplayCursorGeneration
+      retireTerminalReplayCursor(request.terminalId, {
+        maxGeneration: stopGeneration,
+        ownerId: request.ownerId,
+      })
+      const response = await ipcRenderer.invoke(
+        TERMINAL_STOP_CHANNEL,
+        request,
+      ) as BrowserShellTerminalActionResponse
+      if (response.success) {
+        retireTerminalReplayCursor(request.terminalId, {
+          maxGeneration: stopGeneration,
+          ownerId: request.ownerId,
+        })
+      }
+      return response
+    },
+    stopSession: async (request: BrowserShellTerminalStopSessionRequest) => {
+      const stopGeneration = nextTerminalReplayCursorGeneration
+      const response = await ipcRenderer.invoke(
+        TERMINAL_STOP_SESSION_CHANNEL,
+        request,
+      ) as BrowserShellTerminalActionResponse
+      if (response.success && response.snapshot?.id) {
+        retireTerminalReplayCursor(response.snapshot.id, {
+          maxGeneration: stopGeneration,
+          ownerId: request.ownerId,
+        })
+      }
+      return response
+    },
+    list: (request?: BrowserShellTerminalListRequest) => {
+      return ipcRenderer.invoke(TERMINAL_LIST_CHANNEL, request) as Promise<BrowserShellTerminalSnapshot[]>
+    },
+    onData: (
+      terminalId: string,
+      callback: (payload: BrowserShellTerminalDataEvent) => void,
+    ) => {
+      const channel = terminalDataChannel(terminalId)
+      const handler = (
+        _event: IpcRendererEvent,
+        payload: BrowserShellTerminalDataEvent,
+      ) => {
+        callback(payload)
+      }
+      ipcRenderer.on(channel, handler)
+      const replayCursor = terminalReplayCursors.get(terminalId)
+      const releaseSubscription = retainTerminalEventSubscription(channel, replayCursor)
+      terminalReplayCursors.delete(terminalId)
+      terminalReplayCursorEntries.delete(terminalId)
+      return () => {
+        ipcRenderer.removeListener(channel, handler)
+        releaseSubscription()
+      }
+    },
+    onState: (
+      terminalId: string,
+      callback: (snapshot: BrowserShellTerminalSnapshot) => void,
+    ) => {
+      const channel = terminalStateChannel(terminalId)
+      const handler = (_event: IpcRendererEvent, snapshot: BrowserShellTerminalSnapshot) => {
+        callback(snapshot)
+      }
+      ipcRenderer.on(channel, handler)
+      const releaseSubscription = retainTerminalEventSubscription(channel)
+      return () => {
+        ipcRenderer.removeListener(channel, handler)
+        releaseSubscription()
+      }
+    },
+    retireReplayCursor: (terminalId: string, token?: number, ownerId?: string) => {
+      retireTerminalReplayCursor(terminalId, { generation: token, ownerId })
+    },
   }
 }
 
@@ -3337,76 +3470,7 @@ export const browserShell = {
       }
     },
   },
-  terminal: ({
-    start: async (request: BrowserShellTerminalStartRequest) => {
-      const response = await ipcRenderer.invoke(
-        TERMINAL_START_CHANNEL,
-        request,
-      ) as BrowserShellTerminalStartResponse
-      if (response.success) {
-        terminalReplayCursors.set(response.snapshot.id, response.replayCursor)
-      }
-      return response
-    },
-    write: (request: BrowserShellTerminalWriteRequest) => {
-      return ipcRenderer.invoke(TERMINAL_WRITE_CHANNEL, request) as Promise<BrowserShellTerminalActionResponse>
-    },
-    resize: (request: BrowserShellTerminalResizeRequest) => {
-      return ipcRenderer.invoke(TERMINAL_RESIZE_CHANNEL, request) as Promise<BrowserShellTerminalActionResponse>
-    },
-    setOutputPaused: (request: BrowserShellTerminalOutputPausedRequest) =>
-      ipcRenderer.invoke(TERMINAL_OUTPUT_PAUSED_CHANNEL,request) as Promise<BrowserShellTerminalActionResponse>,
-    runProjectScript: (request: BrowserShellTerminalRunProjectScriptRequest) => {
-      return ipcRenderer.invoke(
-        TERMINAL_RUN_PROJECT_SCRIPT_CHANNEL,
-        request,
-      ) as Promise<BrowserShellTerminalActionResponse>
-    },
-    stop: (request: BrowserShellTerminalStopRequest) => {
-      return ipcRenderer.invoke(TERMINAL_STOP_CHANNEL, request) as Promise<BrowserShellTerminalActionResponse>
-    },
-    stopSession: (request: BrowserShellTerminalStopSessionRequest) => {
-      return ipcRenderer.invoke(TERMINAL_STOP_SESSION_CHANNEL, request) as Promise<BrowserShellTerminalActionResponse>
-    },
-    list: (request?: BrowserShellTerminalListRequest) => {
-      return ipcRenderer.invoke(TERMINAL_LIST_CHANNEL, request) as Promise<BrowserShellTerminalSnapshot[]>
-    },
-    onData: (
-      terminalId: string,
-      callback: (payload: BrowserShellTerminalDataEvent) => void,
-    ) => {
-      const channel = terminalDataChannel(terminalId)
-      const handler = (
-        _event: IpcRendererEvent,
-        payload: BrowserShellTerminalDataEvent,
-      ) => {
-        callback(payload)
-      }
-      ipcRenderer.on(channel, handler)
-      const replayCursor = terminalReplayCursors.get(terminalId)
-      const releaseSubscription = retainTerminalEventSubscription(channel, replayCursor)
-      terminalReplayCursors.delete(terminalId)
-      return () => {
-        ipcRenderer.removeListener(channel, handler)
-        releaseSubscription()
-      }
-    },
-    onState: (
-      terminalId: string,
-      callback: (snapshot: BrowserShellTerminalSnapshot) => void,
-    ) => {
-      const channel = terminalStateChannel(terminalId)
-      const handler = (_event: IpcRendererEvent, snapshot: BrowserShellTerminalSnapshot) => {
-        callback(snapshot)
-      }
-      ipcRenderer.on(channel, handler)
-      const releaseSubscription = retainTerminalEventSubscription(channel)
-      return () => {
-        ipcRenderer.removeListener(channel, handler)
-        releaseSubscription()
-      }
-    },
-  } satisfies BrowserShellTerminalApi),
+  terminal: createBrowserShellTerminalApi(),
   /** Reply to a permission prompt and wait for the owning harness to accept it. */
   chatPermissionReply: (payload: BrowserShellPermissionReplyPayload) => {
     return ipcRenderer.invoke(
