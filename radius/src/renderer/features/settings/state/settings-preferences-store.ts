@@ -158,20 +158,38 @@ const INITIAL_SETTINGS_PREFERENCES_SNAPSHOT: SettingsPreferencesSnapshot = {
 
 type BrowserShellSettingsApi = Pick<
   Window['browserShell'],
-  'getSettingsPreferences' | 'getSettingsPreferencesSync' | 'onSettingsPreferencesUpdated'
+  'getSettingsPreferences' | 'onSettingsPreferencesUpdated'
 >
 
+/**
+ * The live store only needs the async read and the update subscription. The
+ * extension-hosted internal pages (browser-shell-shim) expose exactly those
+ * and no synchronous read, so requiring `getSettingsPreferencesSync` here
+ * would leave those pages unhydrated and their renderer language stuck at
+ * English. The sync read is an optional boot seed handled separately below.
+ */
 function getBrowserShellSettingsApi(): BrowserShellSettingsApi | null {
   if (typeof window === 'undefined') return null
   const api = window.browserShell
   if (
-    typeof api?.getSettingsPreferencesSync !== 'function' ||
     typeof api?.getSettingsPreferences !== 'function' ||
     typeof api.onSettingsPreferencesUpdated !== 'function'
   ) {
     return null
   }
   return api
+}
+
+initRadiusReactI18n()
+
+export function syncRendererLanguage(preferences: Record<string, unknown>): void {
+  if (isSupportedLocale(preferences.resolvedLanguage)) {
+    syncRadiusLanguage(preferences.resolvedLanguage)
+    return
+  }
+  const language = typeof preferences.language === 'string' ? preferences.language : undefined
+  const systemLocale = typeof navigator !== 'undefined' ? navigator.language : undefined
+  syncRadiusLanguage(language, systemLocale)
 }
 
 /**
@@ -187,18 +205,6 @@ function getBrowserShellSettingsApi(): BrowserShellSettingsApi | null {
  * (`runtimeDefaultsReady` in use-newtab-snapshot). The async fetch +
  * subscription in startSettingsPreferencesStore still run and converge.
  */
-initRadiusReactI18n()
-
-export function syncRendererLanguage(preferences: Record<string, unknown>): void {
-  if (isSupportedLocale(preferences.resolvedLanguage)) {
-    syncRadiusLanguage(preferences.resolvedLanguage)
-    return
-  }
-  const language = typeof preferences.language === 'string' ? preferences.language : undefined
-  const systemLocale = typeof navigator !== 'undefined' ? navigator.language : undefined
-  syncRadiusLanguage(language, systemLocale)
-}
-
 function readInitialSettingsPreferencesSnapshot(): SettingsPreferencesSnapshot {
   if (typeof window === 'undefined') return INITIAL_SETTINGS_PREFERENCES_SNAPSHOT
   const read = window.browserShell?.getSettingsPreferencesSync
