@@ -1130,6 +1130,7 @@ import {
 } from '@main/features/appearance/appearance-controller'
 import { watchRadiusSettingsToml } from '@main/features/settings/radius-settings-toml'
 import { getRadiusConfig, openRadiusConfigInTab } from '@main/features/settings/radius-config'
+import { initRadiusI18n, syncRadiusLanguage } from '@shared/i18n'
 import { applyConfiguredContentBlocking, setConfiguredContentBlocking } from '@main/features/settings/content-blocking-config'
 import {
   BROWSER_KEYBINDINGS_GET_SNAPSHOT_CHANNEL,
@@ -2831,6 +2832,13 @@ function refreshNewtabOverrideSessionRefreshListeners(): void {
   })
 }
 
+function syncMainRadiusLanguage(): void {
+  syncRadiusLanguage(
+    getNativeSettingsPreferences().language,
+    typeof app.getLocale === 'function' ? app.getLocale() : undefined,
+  )
+}
+
 let sidebarPreferences: Pick<NativeSettingsPreferences, 'spaceSwipeHaptics' | 'stackSplitTabFavicons'> | undefined
 function nativeSidebarPreferences() {
   return sidebarPreferences ??= getNativeSettingsPreferences()
@@ -2838,6 +2846,11 @@ function nativeSidebarPreferences() {
 
 function handleSettingsPreferenceSideEffects(updates: Partial<NativeSettingsPreferences>): void {
   applyGeneralRuntimeSettings(updates)
+  if ('language' in updates) {
+    syncMainRadiusLanguage()
+    refreshApplicationMenu()
+    refreshSettingsWindow()
+  }
   if ('appIcon' in updates) applySelectedAppIcon()
   if ('spaceSwipeHaptics' in updates || 'stackSplitTabFavicons' in updates) {
     sidebarPreferences = undefined
@@ -8135,6 +8148,10 @@ app.whenReady().then(async () => {
   // Hand edits to ~/.radius/config.toml propagate to
   // open surfaces through the same settings-preferences broadcast.
   let previousConfigPreferences = getNativeSettingsPreferences()
+  initRadiusI18n({
+    preference: previousConfigPreferences.language,
+    systemLocale: typeof app.getLocale === 'function' ? app.getLocale() : undefined,
+  })
   watchRadiusSettingsToml(() => {
     const next = getNativeSettingsPreferences()
     const changed = Object.fromEntries(Object.entries(next).filter(([key, value]) =>
@@ -8620,9 +8637,6 @@ app.whenReady().then(async () => {
   registerRecentlyClosedTabHandlers(
     (windowId) => profileWindowManager.getWindowProfileId(windowId),
     {
-      onChanged: () => {
-        refreshApplicationMenu()
-      },
       shouldPersistProfile: profileIdShouldPersistBrowserState,
       restoreWindow: async (window, id) => {
         const runtime = browserWindowRuntimes.get(window.id)
