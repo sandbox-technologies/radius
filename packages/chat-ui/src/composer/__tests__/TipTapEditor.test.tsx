@@ -151,6 +151,16 @@ describe('TipTapEditor', () => {
     }
   })
 
+  it('keeps a URL\'s own final closing bracket and drops only the wrapping brackets', () => {
+    const url = 'https://radius.dev/docs?ids[]'
+    expect(parsePastedLinkContent(url).ranges).toEqual([
+      { from: 0, to: url.length, href: new URL(url).href },
+    ])
+    expect(parsePastedLinkContent(`[${url}]`).ranges).toEqual([
+      { from: 1, to: 1 + url.length, href: new URL(url).href },
+    ])
+  })
+
   it('trims a long run of trailing parens from a pasted URL in linear time', () => {
     const url = 'https://radius.dev/docs'
     const content = parsePastedLinkContent(`${url}${')'.repeat(100_000)}`)
