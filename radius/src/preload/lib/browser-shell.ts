@@ -3,6 +3,7 @@ import { WINDOW_SESSION_COMMAND, WINDOW_SESSION_CONNECT, WINDOW_SESSION_DISCONNE
   type WindowSessionTransport } from '@shared/browser-runtime/window-session'
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import { CHAT_VISUALIZATION_LOAD, CHAT_VISUALIZATION_SAVE_STATE, CHAT_VISUALIZATION_PREPARE_FRAME, CHAT_VISUALIZATION_RELEASE_FRAME, type ChatVisualizationApi } from '@shared/chat/visualization-contracts'
+import { CHAT_INSPECTOR_CHANNEL, type ChatInspectorRequest, type ChatInspectorSnapshot } from '@shared/chat/inspector'
 import {
   SENTRY_DIAGNOSTICS_CHANGED_EVENT,
   SENTRY_DIAGNOSTICS_GET_STATE_CHANNEL,
@@ -161,6 +162,17 @@ import {
   type FindInPageShowRequest,
   type FindInPageUpdateRequest,
 } from '@shared/find-in-page/contracts'
+import {
+  SETTINGS_OPEN_CHANNEL,
+  SETTINGS_GET_PREFERENCES_CHANNEL,
+  SETTINGS_GET_PREFERENCES_SYNC_CHANNEL,
+  SETTINGS_UPDATE_PREFERENCES_CHANNEL,
+  SETTINGS_SET_DEFAULT_CHAT_MODEL_CHANNEL,
+  SETTINGS_RECORD_CHAT_RUNTIME_USE_CHANNEL,
+  SETTINGS_SET_DEFAULT_CHAT_EFFORT_CHANNEL,
+  SETTINGS_SET_DEFAULT_CHAT_PERMISSIONS_CHANNEL,
+  SETTINGS_PREFERENCES_UPDATED_EVENT,
+} from '@shared/settings/channels'
 import type { SettingsWindowShowOptions } from '@shared/settings/contracts'
 import {
   PRODUCT_ANALYTICS_CAPTURE_CHANNEL,
@@ -230,6 +242,8 @@ import {
 } from '@shared/security/contracts'
 import {
   TRANSLATION_SHOW_OFFER_CHANNEL,
+  TRANSLATION_SELECTION_RESULT_CHANNEL,
+  type TranslationSelectionResult,
   type TranslationShowOfferRequest,
   type TranslationShowOfferResponse,
 } from '@shared/translation/contracts'
@@ -394,6 +408,7 @@ import {
 import type { DownloadRecord } from '@shared/downloads/types'
 import {
   CHAT_AUTH_FALLBACK_EVENT,
+  BROWSER_SHELL_CLIPBOARD_READ_TEXT_CHANNEL,
   BROWSER_SHELL_CLIPBOARD_WRITE_TEXT_CHANNEL,
   BROWSER_SHELL_SAVE_TEXT_FILE_CHANNEL,
   CHAT_PERMISSION_REPLY_CHANNEL,
@@ -1892,7 +1907,7 @@ export const browserShell = {
   },
 
   openSettings: (options?: SettingsWindowShowOptions) => {
-    return ipcRenderer.invoke('browser-shell:settings:open', options) as Promise<void>
+    return ipcRenderer.invoke(SETTINGS_OPEN_CHANNEL, options) as Promise<void>
   },
   getDefaultBrowserStatus: () => {
     return ipcRenderer.invoke(DEFAULT_BROWSER_GET_STATUS_CHANNEL) as Promise<DefaultBrowserStatus>
@@ -1964,7 +1979,7 @@ export const browserShell = {
     return ipcRenderer.invoke(DEVTOOLS_CLOSE_WINDOW_CHANNEL, request) as Promise<boolean>
   },
   getSettingsPreferences: () => {
-    return ipcRenderer.invoke('browser-shell:settings:get-preferences') as Promise<Record<string, unknown>>
+    return ipcRenderer.invoke(SETTINGS_GET_PREFERENCES_CHANNEL) as Promise<Record<string, unknown>>
   },
   // Boot-time synchronous read so the first render resolves composer
   // identity from real declared defaults instead of hardcoded fallbacks
@@ -1972,25 +1987,25 @@ export const browserShell = {
   // the payload.
   getSettingsPreferencesSync: () => {
     return ipcRenderer.sendSync(
-      'browser-shell:settings:get-preferences-sync',
+      SETTINGS_GET_PREFERENCES_SYNC_CHANNEL,
     ) as Record<string, unknown> | null
   },
   updateSettingsPreferences: (updates: Record<string, unknown>) => {
-    return ipcRenderer.invoke('browser-shell:settings:update-preferences', updates) as Promise<Record<string, unknown>>
+    return ipcRenderer.invoke(SETTINGS_UPDATE_PREFERENCES_CHANNEL, updates) as Promise<Record<string, unknown>>
   },
   setDefaultChatModel: (model: string) => {
-    return ipcRenderer.invoke('browser-shell:settings:set-default-chat-model', model) as Promise<Record<string, unknown>>
+    return ipcRenderer.invoke(SETTINGS_SET_DEFAULT_CHAT_MODEL_CHANNEL, model) as Promise<Record<string, unknown>>
   },
   /** Remember an explicit composer pick as the seed for the next new chat in that project (or outside projects). */
   recordChatRuntimeUse: (payload: { projectPath: string | null; selection: ChatLastUsedRuntime }) => {
-    return ipcRenderer.invoke('browser-shell:settings:record-chat-runtime-use', payload) as Promise<Record<string, unknown>>
+    return ipcRenderer.invoke(SETTINGS_RECORD_CHAT_RUNTIME_USE_CHANNEL, payload) as Promise<Record<string, unknown>>
   },
   setDefaultChatEffort: (effort: PiCodexIntelligenceLevel) => {
-    return ipcRenderer.invoke('browser-shell:settings:set-default-chat-effort', effort) as Promise<Record<string, unknown>>
+    return ipcRenderer.invoke(SETTINGS_SET_DEFAULT_CHAT_EFFORT_CHANNEL, effort) as Promise<Record<string, unknown>>
   },
   setDefaultChatPermissions: (permissionMode: BrowserShellPermissionMode) => {
     return ipcRenderer.invoke(
-      'browser-shell:settings:set-default-chat-permissions',
+      SETTINGS_SET_DEFAULT_CHAT_PERMISSIONS_CHANNEL,
       permissionMode,
     ) as Promise<Record<string, unknown>>
   },
@@ -2016,9 +2031,9 @@ export const browserShell = {
     const handler = (_event: IpcRendererEvent, preferences: Record<string, unknown>) => {
       callback(preferences)
     }
-    ipcRenderer.on('settings-preferences-updated', handler)
+    ipcRenderer.on(SETTINGS_PREFERENCES_UPDATED_EVENT, handler)
     return () => {
-      ipcRenderer.removeListener('settings-preferences-updated', handler)
+      ipcRenderer.removeListener(SETTINGS_PREFERENCES_UPDATED_EVENT, handler)
     }
   },
   showAuthDialog: (request: BrowserShellAuthDialogRequest) => {
@@ -2102,6 +2117,9 @@ export const browserShell = {
       TRANSLATION_SHOW_OFFER_CHANNEL,
       request,
     ) as Promise<TranslationShowOfferResponse>
+  },
+  showTranslationSelectionResult: (result: TranslationSelectionResult) => {
+    return ipcRenderer.invoke(TRANSLATION_SELECTION_RESULT_CHANNEL, result) as Promise<void>
   },
   nativeBrowser: {
     getTabsSnapshot: async () => {
@@ -2950,7 +2968,7 @@ export const browserShell = {
   },
 
   readClipboardText: () => {
-    return ipcRenderer.invoke('browser-shell:clipboard:read-text') as Promise<string>
+    return ipcRenderer.invoke(BROWSER_SHELL_CLIPBOARD_READ_TEXT_CHANNEL) as Promise<string>
   },
   writeClipboardText: (text: string) => {
     return ipcRenderer.invoke(BROWSER_SHELL_CLIPBOARD_WRITE_TEXT_CHANNEL, text) as Promise<boolean>
@@ -3045,6 +3063,7 @@ export const browserShell = {
   chatSubagentsGet: (request: BrowserShellChatSubagentsGetRequest) => {
     return ipcRenderer.invoke(CHAT_SUBAGENTS_GET_CHANNEL, request) as Promise<SubagentsResponse>
   },
+  chatInspector: (request: ChatInspectorRequest) => ipcRenderer.invoke(CHAT_INSPECTOR_CHANNEL, request) as Promise<ChatInspectorSnapshot>,
   chatSubagentMessageSend: ((request) => ipcRenderer.invoke(CHAT_SUBAGENT_MESSAGE_SEND_CHANNEL, request)) as SendSubagentMessage,
   chatBackgroundTasksGet: (request: BrowserShellChatBackgroundTasksGetRequest) => {
     return ipcRenderer.invoke(CHAT_BACKGROUND_TASKS_GET_CHANNEL, request) as Promise<BrowserShellChatBackgroundTasksGetResponse>

@@ -8,6 +8,7 @@ import type { NewtabPresentationSeed } from '@shared/internal-pages/newtab-prese
 import type { PiCodexIntelligenceLevel } from '@shared/pi/codex-runtime-settings'
 import type { DialogPlaygroundRequest, DialogPlaygroundResult } from '@shared/dialogs/playground'
 import type { ChatVisualizationApi } from '@shared/chat/visualization-contracts'
+import type { ChatInspectorApi } from '@shared/chat/inspector'
 
 declare module '*?worker&url' {
   const workerUrl: string
@@ -138,6 +139,7 @@ import type {
 import type {
   TranslationShowOfferRequest,
   TranslationShowOfferResponse,
+  TranslationSelectionResult,
 } from '@shared/translation/contracts'
 import type {
   BookmarkAddressDialogShowRequest,
@@ -1726,7 +1728,6 @@ declare global {
       deferredLoadOnlyIfHighlighted?: boolean
       detached?: boolean
       initiallyHidden?: boolean
-      readAnythingSource?: BrowserShellElectronWebContentsRef
       muted?: boolean
       audioSuppressedUntilPresented?: boolean
       metadata?: unknown
@@ -2369,6 +2370,7 @@ declare global {
       showTranslationOffer: (
         request: TranslationShowOfferRequest,
       ) => Promise<TranslationShowOfferResponse>
+      showTranslationSelectionResult: (result: TranslationSelectionResult) => Promise<void>
       nativeBrowser: {
         getTabsSnapshot: () => Promise<NativeBrowserTabsSnapshot>
         onTabsChanged: (callback: (snapshot: NativeBrowserTabsSnapshot) => void) => () => void
@@ -2814,6 +2816,7 @@ declare global {
       chatTurnResumeAdvice: (request: BrowserShellChatResumeAdviceRequest) => Promise<BrowserShellChatResumeAdviceResponse>
       chatResumeWarningDismiss: (request: BrowserShellChatResumeWarningDismissRequest) => Promise<BrowserShellChatResumeWarningDismissResponse>
       chatSubagentsGet: (request: BrowserShellChatSubagentsGetRequest) => Promise<SubagentsResponse>
+      chatInspector: ChatInspectorApi
       chatSubagentMessageSend: SendSubagentMessage
       chatBackgroundTasksGet: (request: BrowserShellChatBackgroundTasksGetRequest) => Promise<BrowserShellChatBackgroundTasksGetResponse>
       chatBackgroundTaskStop: (request: BrowserShellChatBackgroundTaskStopRequest) => Promise<BrowserShellChatBackgroundTaskStopResponse>
