@@ -6436,14 +6436,13 @@ final class RadiusNativeBrowserShellController: NSObject {
       }
       let tab = state.tabs.first(where: { $0.tabId == tabId })
       let browserControls = tab?.showsBrowserPageControls == true && context.sidebarNavigation
-      header.navigation.isHidden = !browserControls
+      header.reloadButton.isHidden = !browserControls
       header.siteControl.isHidden = !browserControls
       if browserControls, let siteControl = header.siteControl as? RadiusNativeSiteControlView {
-        header.navigation.update(activeTab: tab, sidebarCollapsed: sidebarCollapsed, dark: state.dark,
-          showsSidebarToggle: false, accessibilityScope: cellId)
-        header.navigation.onNavigateBack = { [weak self] in self?.emit(.navigateBack(tabId: tabId)) }
-        header.navigation.onNavigateForward = { [weak self] in self?.emit(.navigateForward(tabId: tabId)) }
-        header.navigation.onReload = { [weak self] in self?.emit(.reloadActiveTab(tabId: tabId)) }
+        header.reloadButton.dark = state.dark
+        header.reloadButton.updateReload(activeTab: tab)
+        header.reloadButton.setAccessibilityIdentifier("radius.toolbar.reload.\(cellId)")
+        header.onReload = { [weak self] in self?.emit(.reloadActiveTab(tabId: tabId)) }
         let toolbar = context.toolbarPresentation
         siteControl.update(dark: state.dark, accentColor: NSColor.radiusHex(state.accentColor, fallback: .controlAccentColor),
           enabled: true, menuOpen: toolbar.siteActionMenuOpen, privateBrowsing: toolbar.siteActionPrivateBrowsing,

@@ -107,7 +107,7 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
         let geometry = try XCTUnwrap(readGeometry())
         XCTAssertEqual(header.titleLabel.stringValue, "New Chat")
         XCTAssertFalse(header.isHiddenOrHasHiddenAncestor)
-        XCTAssertTrue(header.navigation.isHidden)
+        XCTAssertTrue(header.reloadButton.isHidden)
         XCTAssertTrue(header.siteControl.isHidden)
         XCTAssertEqual(header.closeButton.accessibilityLabel(), "Close Tab")
         XCTAssertEqual(geometry.viewportRect?.y, header.frame.maxY)

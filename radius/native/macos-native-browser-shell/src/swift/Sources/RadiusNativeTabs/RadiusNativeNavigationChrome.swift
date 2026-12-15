@@ -192,6 +192,16 @@ final class RadiusNativeNavigationButton: NSButton, RadiusNativeSidebarPointerTa
     fatalError("init(coder:) has not been implemented")
   }
 
+  func updateReload(activeTab: RadiusNativeTab?) {
+    isEnabled = activeTab != nil
+    let loading = activeTab?.loading == true
+    image = RadiusNativeNavigationGlyphs.image(
+      loading ? "xmark" : "arrow.clockwise", label: loading ? "Stop" : "Reload"
+    )
+    RadiusNativeTooltip.install(on: self, title: loading ? "Stop loading" : "Reload this page")
+    setAccessibilityLabel(loading ? "Stop" : "Reload")
+  }
+
   override func updateTrackingAreas() {
     super.updateTrackingAreas()
     if let trackingAreaRef { removeTrackingArea(trackingAreaRef) }
@@ -527,13 +537,7 @@ final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
     navigationGlass.updateControlAppearance(dark: dark)
     backButton.isEnabled = activeTab?.canGoBack == true
     forwardButton.isEnabled = activeTab?.canGoForward == true
-    reloadButton.isEnabled = activeTab != nil
-    let loading = activeTab?.loading == true
-    reloadButton.image = RadiusNativeNavigationGlyphs.image(
-      loading ? "xmark" : "arrow.clockwise", label: loading ? "Stop" : "Reload"
-    )
-    RadiusNativeTooltip.install(on: reloadButton, title: loading ? "Stop loading" : "Reload this page")
-    reloadButton.setAccessibilityLabel(loading ? "Stop" : "Reload")
+    reloadButton.updateReload(activeTab: activeTab)
     for button in [sidebarButton, backButton, forwardButton, reloadButton] {
       button.dark = dark
       button.updatePresentation()

@@ -22,7 +22,7 @@ struct RadiusNativeSplitTitleHeaderGeometry: Equatable {
   }
   let favicon: CGRect
   let title: CGRect
-  let navigation: CGRect
+  let reload: CGRect
   let site: CGRect
   let inspectorToggle: CGRect
   let sideways: CGRect
@@ -32,7 +32,7 @@ struct RadiusNativeSplitTitleHeaderGeometry: Equatable {
   static func layout(in bounds: CGRect, showsInspectorToggle: Bool = false, browserControls: Bool = false) -> Self {
     let inset = min(actionOuterInset, max(0, bounds.width / 2))
     let availableWidth = max(0, bounds.width - inset * 2)
-    let count: CGFloat = (showsInspectorToggle ? 4 : 3) + (browserControls ? 4 : 0)
+    let count: CGFloat = (showsInspectorToggle ? 4 : 3) + (browserControls ? 2 : 0)
     let size = min(controlHeight, max(0, bounds.height), availableWidth / count)
     let gap = min(4, max(0, (availableWidth - size * count) / (count - 1)))
     let y = bounds.midY - size / 2
@@ -42,9 +42,8 @@ struct RadiusNativeSplitTitleHeaderGeometry: Equatable {
     let inspectorToggle = showsInspectorToggle ? sideways.offsetBy(dx: -size - gap, dy: 0) : .zero
     let firstSplitAction = showsInspectorToggle ? inspectorToggle : sideways
     let site = browserControls ? firstSplitAction.offsetBy(dx: -size - gap, dy: 0) : .zero
-    let navigation = browserControls ? CGRect(x: site.minX - 3 * (size + gap), y: y,
-      width: 3 * size + 2 * gap, height: size) : .zero
-    let firstActionX = browserControls ? navigation.minX : firstSplitAction.minX
+    let reload = browserControls ? site.offsetBy(dx: -size - gap, dy: 0) : .zero
+    let firstActionX = browserControls ? reload.minX : firstSplitAction.minX
     let contentX = min(firstActionX, bounds.minX + titleOuterInset + titleHorizontalPadding)
     let contentRight = max(contentX, firstActionX - 8 - titleHorizontalPadding)
     let available = max(0, contentRight - contentX)
@@ -57,7 +56,7 @@ struct RadiusNativeSplitTitleHeaderGeometry: Equatable {
       // text field. Its cap-height renderer supplies the optical centering.
       title: CGRect(x: titleX, y: bounds.minY,
         width: max(0, contentRight - titleX), height: max(0, bounds.height)),
-      navigation: navigation, site: site, inspectorToggle: inspectorToggle, sideways: sideways, down: down, close: close)
+      reload: reload, site: site, inspectorToggle: inspectorToggle, sideways: sideways, down: down, close: close)
   }
 }
 
@@ -74,7 +73,8 @@ final class RadiusNativeSplitTitleHeader: NSView {
   let sidewaysButton = RadiusNativeSidebarActionButton(frame: .zero)
   let downButton = RadiusNativeSidebarActionButton(frame: .zero)
   let closeButton = RadiusNativeSidebarActionButton(frame: .zero)
-  let navigation = RadiusNativeNavigationControlsView(frame: .zero)
+  let reloadButton = RadiusNativeNavigationButton(frame: .zero)
+  var onReload: (() -> Void)?
   let siteControl: NSView
   let activityView = RadiusNativeChatActivityView()
   var onAction: ((Action) -> Void)?
@@ -112,7 +112,7 @@ final class RadiusNativeSplitTitleHeader: NSView {
   }
   private var lastPresentation: Presentation?
   var titleDragRect: CGRect {
-    let geometry = RadiusNativeSplitTitleHeaderGeometry.layout(in: bounds, showsInspectorToggle: showsInspectorToggle, browserControls: !navigation.isHidden)
+    let geometry = RadiusNativeSplitTitleHeaderGeometry.layout(in: bounds, showsInspectorToggle: showsInspectorToggle, browserControls: !reloadButton.isHidden)
     guard !geometry.favicon.isEmpty else { return .zero }
     let title = CGRect(x: geometry.title.minX, y: geometry.title.minY,
       width: min(geometry.title.width, titleTextWidth), height: geometry.title.height)
@@ -159,7 +159,9 @@ final class RadiusNativeSplitTitleHeader: NSView {
       button.toolTip = name; button.setAccessibilityLabel(name)
     }
     inspectorToggleButton.isHidden = true
-    for view in [navigation, siteControl] {
+    reloadButton.target = self
+    reloadButton.action = #selector(reloadPressed)
+    for view in [reloadButton, siteControl] {
       addSubview(view)
       view.isHidden = true
     }
@@ -170,6 +172,8 @@ final class RadiusNativeSplitTitleHeader: NSView {
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
   override var isFlipped: Bool { true }
   override var mouseDownCanMoveWindow: Bool { false }
+
+  @objc private func reloadPressed() { onReload?() }
 
   @discardableResult
   func openSplitMenu() -> Bool {
@@ -304,11 +308,11 @@ final class RadiusNativeSplitTitleHeader: NSView {
 
   override func layout() {
     super.layout()
-    let geometry = RadiusNativeSplitTitleHeaderGeometry.layout(in: bounds, showsInspectorToggle: showsInspectorToggle, browserControls: !navigation.isHidden)
+    let geometry = RadiusNativeSplitTitleHeaderGeometry.layout(in: bounds, showsInspectorToggle: showsInspectorToggle, browserControls: !reloadButton.isHidden)
     favicon.frame = geometry.favicon; favicon.isHidden = geometry.favicon.isEmpty
     moveIcon.frame = geometry.favicon; moveIcon.isHidden = geometry.favicon.isEmpty
     titleLabel.frame = geometry.title; titleLabel.isHidden = geometry.title.isEmpty
-    navigation.frame = geometry.navigation
+    reloadButton.frame = geometry.reload
     siteControl.frame = geometry.site
     inspectorToggleButton.frame = geometry.inspectorToggle
     sidewaysButton.frame = geometry.sideways; downButton.frame = geometry.down; closeButton.frame = geometry.close
