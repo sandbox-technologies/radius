@@ -1,4 +1,4 @@
-import { FOCUSED_NEWTAB_URL, NEWTAB_URL } from '@shared/internal-pages/urls'
+import { FOCUSED_NEWTAB_URL } from '@shared/internal-pages/urls'
 import {
   type CSSProperties,
   type MouseEvent as ReactMouseEvent,
@@ -13,7 +13,6 @@ import {
   useRef,
   useState,
 } from 'react'
-import { projectFolderIconDataUri } from '@inspector/brand-icons/file-icons'
 
 import { TabsSidebarVisibility, TabsSidebarVisibilityContext } from './tabs-sidebar-visibility'
 
@@ -198,8 +197,6 @@ const SIDEBAR_VIRTUALIZATION_LIST_GAP_PX = SIDEBAR_LAYOUT_METRICS.listGap
 const SIDEBAR_VIRTUALIZATION_SETTLE_HOLD_MS = 240
 const SIDEBAR_STRUCTURAL_MEASUREMENT_DELAY_MS = 160
 const SIDEBAR_SECTION_COLLAPSE_STORAGE_KEY = 'browser-shell:sidebar-sections:collapsed:v1'
-const PROJECTS_EMPTY_ROW_HEIGHT_PX = 88
-const PROJECTS_EMPTY_SECTION_BOTTOM_GUTTER_PX = 8
 const PROJECTS_PINNED_GROUP_BOUNDARY_HEIGHT_PX = 8
 const TABS_SECTION_HEADER_HEIGHT_PX = 30
 const TABS_SECTION_CHROME_AFTER_PROJECTS_PX =
@@ -446,16 +443,7 @@ function separatePinnedGroupLayout(input: {
   if (firstOrdinaryRowIndex < 0) {
     const totalHeight = input.layout.rows.length > 0
       ? input.layout.totalHeight + TABS_SECTION_CHROME_AFTER_PROJECTS_PX
-      : input.projectsEmpty && !input.projectsCollapsed
-        ? PROJECTS_EMPTY_ROW_HEIGHT_PX +
-          PROJECTS_PINNED_GROUP_BOUNDARY_HEIGHT_PX +
-          TABS_SECTION_HEADER_HEIGHT_PX +
-          SIDEBAR_LAYOUT_METRICS.listGap * 2 +
-          PROJECTS_EMPTY_SECTION_BOTTOM_GUTTER_PX
-        : PROJECTS_PINNED_GROUP_BOUNDARY_HEIGHT_PX +
-          TABS_SECTION_HEADER_HEIGHT_PX +
-          SIDEBAR_LAYOUT_METRICS.listGap +
-          PROJECTS_EMPTY_SECTION_BOTTOM_GUTTER_PX
+      : TABS_SECTION_HEADER_HEIGHT_PX + SIDEBAR_LAYOUT_METRICS.listGap
     return {
       layout: {
         rows: input.layout.rows,
@@ -469,10 +457,7 @@ function separatePinnedGroupLayout(input: {
   const projectRows = input.layout.rows.slice(0, firstOrdinaryRowIndex)
   const ordinaryRows = input.layout.rows.slice(firstOrdinaryRowIndex)
   const ordinaryRowOffset = input.projectsEmpty && !input.projectsCollapsed
-    ? PROJECTS_EMPTY_ROW_HEIGHT_PX +
-      PROJECTS_PINNED_GROUP_BOUNDARY_HEIGHT_PX +
-      TABS_SECTION_HEADER_HEIGHT_PX +
-      SIDEBAR_LAYOUT_METRICS.listGap * 3
+    ? TABS_SECTION_HEADER_HEIGHT_PX + SIDEBAR_LAYOUT_METRICS.listGap
     : TABS_SECTION_CHROME_AFTER_PROJECTS_PX
   const shiftedOrdinaryRows = ordinaryRows.map((row) => ({
     ...row,
@@ -1078,7 +1063,6 @@ function TabsSidebarComponent({ onEnterFocusMode, sidebarOnRight }: Omit<TabsSid
     addTabToGroup,
     addTabToRight,
     addTabToGroupRight,
-    attachProjectToBrowserTabAndGroup,
     beginTabGroupTearOutPreview,
     beginTabTearOutLift,
     beginTabTearOutPreview,
@@ -1276,7 +1260,6 @@ function TabsSidebarComponent({ onEnterFocusMode, sidebarOnRight }: Omit<TabsSid
   const [normalTabsScrolledUnderPinned, setNormalTabsScrolledUnderPinned] = useState(false)
   const [normalTabsScrolledUnderFooter, setNormalTabsScrolledUnderFooter] = useState(false)
   const [editingTabTitle, setEditingTabTitle] = useState<TabsSidebarEditingTabTitle | null>(null)
-  const [addingProject, setAddingProject] = useState(false)
   const [clearingTabs, setClearingTabs] = useState(false)
   useLayoutEffect(() => {
     markSidebarDragFrameBenchmarkReactCommit(pinnedDropPreviewIndex)
@@ -4374,7 +4357,6 @@ function TabsSidebarComponent({ onEnterFocusMode, sidebarOnRight }: Omit<TabsSid
       if (!shouldRenderPinnedGroupsSection) return undefined
       return {
         [SIDEBAR_PINNED_GROUP_MODEL_HEIGHT_PROPERTY]: `${pinnedGroupsSectionHeight}px`,
-        '--tabs-sidebar-projects-empty-height': `${PROJECTS_EMPTY_ROW_HEIGHT_PX}px`,
       }
     },
     [
@@ -4421,28 +4403,6 @@ function TabsSidebarComponent({ onEnterFocusMode, sidebarOnRight }: Omit<TabsSid
       : undefined,
     [groupDragPreviewFloating],
   )
-  const handleAddProject = useCallback(() => {
-    if (addingProject) return
-    setAddingProject(true)
-    void window.browserShell.pickAgentProjectDirectory()
-      .then(async (result) => {
-        if (!result.success || !result.path) return
-        const normalizedPath = result.path.replace(/[\\/]+$/, '')
-        const projectLabel = normalizedPath.split(/[\\/]/).pop() || result.path
-        const tabId = await addTab(NEWTAB_URL)
-        if (tabId === null) return
-        attachProjectToBrowserTabAndGroup(tabId, result.path, projectLabel, {
-          workspaceKind: 'project',
-        })
-      })
-      .catch((error: unknown) => {
-        console.warn('[browser-shell] failed to add sidebar project:', error)
-      })
-      .finally(() => {
-        setAddingProject(false)
-      })
-  }, [addTab, addingProject, attachProjectToBrowserTabAndGroup])
-
   return (
     <TabsSidebarVisibility
         sidebarRef={sidebarCaptureElementRef}
@@ -4514,21 +4474,7 @@ function TabsSidebarComponent({ onEnterFocusMode, sidebarOnRight }: Omit<TabsSid
             data-title-visible={sidebarSections.pinnedTabGroups.titleVisible ? 'true' : 'false'}
             style={pinnedGroupsSectionStyle}
           >
-            {projectsSectionCollapsed ? null : projectsSectionEmpty ? (
-              <li className="tabs-sidebar__projects-empty-row">
-                <button
-                  type="button"
-                  className="tabs-sidebar__projects-empty-add"
-                  aria-label="Add a project"
-                  aria-busy={addingProject ? true : undefined}
-                  disabled={addingProject}
-                  onClick={handleAddProject}
-                >
-                  <img className="tabs-sidebar__projects-empty-icon" src={projectFolderIconDataUri()} width={28} height={28} alt="" draggable={false} />
-                  <span className="tabs-sidebar__projects-empty-title">Add a project</span>
-                </button>
-              </li>
-            ) : (
+            {projectsSectionCollapsed ? null : (
               <TabsSidebarRows
                 actions={sidebarRowActions}
                 dragHandlers={pinnedGroupRowDragHandlers}
@@ -4542,12 +4488,12 @@ function TabsSidebarComponent({ onEnterFocusMode, sidebarOnRight }: Omit<TabsSid
                 state={sidebarRowState}
               />
             )}
-            <li
+            {!projectsSectionEmpty && <li
               ref={setProjectsTabsBoundaryElement}
               className="tabs-sidebar__projects-pinned-groups-boundary"
               data-projects-collapsed={projectsSectionCollapsed ? 'true' : 'false'}
               aria-hidden="true"
-            />
+            />}
             <TabsSidebarTabsHeader
               clearDisabled={clearingTabs || clearableTabsSectionTabIds.length === 0}
               clearingTabs={clearingTabs}

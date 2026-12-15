@@ -283,6 +283,23 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
     }
   }
 
+  func testSwitchingFromAWebPageToChatHidesPageControls() throws {
+    try withController { controller, canvas, _, _ in
+      let ids = ["navigate-back", "navigate-forward", "reload", "site-settings"]
+      @MainActor func visible(_ id: String) -> Bool {
+        descendants(canvas).contains {
+          $0.accessibilityIdentifier() == "radius.toolbar.\(id)" && !$0.isHiddenOrHasHiddenAncestor
+        }
+      }
+      for id in ids { XCTAssertTrue(visible(id), id) }
+      controller.update(state: .init(revision: 2, shellId: "sidebar-browser-test", activeTabId: 12,
+        tabs: [.init(tabId: 12, title: "New Chat", url: "radius://chat/", active: true)]), animated: false)
+      canvas.layoutSubtreeIfNeeded()
+      for id in ids { XCTAssertFalse(visible(id), id) }
+      XCTAssertTrue(visible("toggle-sidebar"))
+    }
+  }
+
   func testEmptyWindowKeepsSidebarToggleAndDisablesPageNavigation() throws {
     try withController { controller, canvas, _, _ in
       controller.update(state: .init(revision: 2, shellId: "sidebar-browser-test", sidebarWidth: 290, tabs: []), animated: false)
@@ -292,6 +309,7 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
       for id in ["navigate-back", "navigate-forward", "reload"] {
         let button = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == "radius.toolbar.\(id)" } as? NSButton)
         XCTAssertFalse(button.isEnabled, id)
+        XCTAssertTrue(button.isHiddenOrHasHiddenAncestor, id)
       }
     }
   }

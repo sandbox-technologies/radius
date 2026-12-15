@@ -159,21 +159,10 @@ public enum RadiusSidebarSceneBuilder {
       }
     }
 
-    if pinnedGroupRows.isEmpty {
-      appendChrome(
-        id: "projects-empty",
-        kind: .projectsEmpty,
-        height: metrics.projectsEmptyRowHeight,
-        title: "Add a project"
-      )
-    } else {
+    if !pinnedGroupRows.isEmpty {
       appendRows(pinnedGroupRows)
+      appendChrome(id: "projects-tabs-boundary", kind: .projectsBoundary, height: metrics.projectsBoundaryHeight)
     }
-    appendChrome(
-      id: "projects-tabs-boundary",
-      kind: .projectsBoundary,
-      height: metrics.projectsBoundaryHeight
-    )
     appendChrome(
       id: "tabs-header",
       kind: .tabsHeader,

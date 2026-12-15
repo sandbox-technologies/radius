@@ -289,8 +289,8 @@ final class RadiusNativeFloatingSidebarTests: XCTestCase {
               XCTAssertGreaterThan(field.minY, toggle.maxY)
               XCTAssertEqual(canvas.bounds.maxX - field.maxX, 8)
             }
-            XCTAssertEqual(try frame(view("radius.toolbar.navigate-back")).minX, field.minX)
-            XCTAssertEqual(try frame(view("radius.toolbar.toggle-sidebar")).maxX, field.maxX)
+            XCTAssertGreaterThan(try frame(view("radius.toolbar.navigate-back")).minX, field.minX)
+            XCTAssertEqual(try frame(view("radius.toolbar.toggle-sidebar")).minX, field.minX)
             XCTAssertEqual(try frame(view("radius.native-shell.app-update")).minX, field.minX)
             XCTAssertEqual(try frame(view("radius.native-shell.add-space")).maxX, field.maxX)
             let rows = [
@@ -337,7 +337,7 @@ final class RadiusNativeFloatingSidebarTests: XCTestCase {
         let toggle = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == "radius.toolbar.toggle-sidebar" })
         canvas.layoutSubtreeIfNeeded()
         let pinnedToggle = toggle.convert(toggle.bounds, to: canvas)
-        XCTAssertEqual(pinnedToggle.maxX, 992)
+        XCTAssertEqual(pinnedToggle.minX, 680)
         XCTAssertEqual(controller.debugSidebarAddressFrame.minX, 6)
         XCTAssertEqual(controller.debugSidebarAddressFrame.maxX, 318)
         XCTAssertTrue(controller.requestSidebarToggleFromShortcut())
@@ -351,11 +351,11 @@ final class RadiusNativeFloatingSidebarTests: XCTestCase {
         XCTAssertTrue(controller.debugFloatingSidebarVisible)
         XCTAssertEqual(controller.debugSidebarFrameInRoot.maxX, 998)
         canvas.layoutSubtreeIfNeeded()
-        XCTAssertEqual(toggle.convert(toggle.bounds, to: canvas).maxX, controller.debugSidebarFrameInRoot.maxX - 6)
+        XCTAssertEqual(toggle.convert(toggle.bounds, to: canvas).minX, controller.debugSidebarFrameInRoot.minX + 6)
         XCTAssertEqual(readGeometry(), collapsed)
         let site = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == "radius.toolbar.site-settings" })
         let siteFrame = site.convert(site.bounds, to: canvas)
-        XCTAssertTrue(controller.debugSidebarFrameInRoot.contains(siteFrame))
+        XCTAssertEqual(controller.debugSidebarFrameInRoot.contains(siteFrame), !split)
         XCTAssertTrue(controller.requestSidebarToggleFromShortcut())
         XCTAssertEqual(readGeometry()?.sidebarFrame?.cgRect.minX, 680)
       }
@@ -405,7 +405,7 @@ final class RadiusNativeFloatingSidebarTests: XCTestCase {
           })
           XCTAssertEqual(sidebar.layer?.cornerRadius, RadiusNativePageCorners.radius)
           XCTAssertNil(sidebar.hitTest(sidebar.convert(.init(x: 0.5, y: 0.5), to: sidebar.superview)))
-          for identifier in ["radius.toolbar.toggle-sidebar", "radius.toolbar.site-settings", "radius.native-shell.add-space"] {
+          for identifier in ["radius.toolbar.toggle-sidebar", "radius.native-shell.add-space"] + (split ? [] : ["radius.toolbar.site-settings"]) {
             let button = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == identifier })
             XCTAssertFalse(button.isHiddenOrHasHiddenAncestor, identifier)
             let point = button.convert(CGPoint(x: button.bounds.midX, y: button.bounds.midY), to: canvas)
@@ -417,8 +417,12 @@ final class RadiusNativeFloatingSidebarTests: XCTestCase {
             $0.accessibilityIdentifier() == "radius.toolbar.site-settings"
           })
           let settingsFrame = settings.convert(settings.bounds, to: canvas)
-          XCTAssertEqual(settingsFrame.midY, 30, accuracy: 0.001)
-          XCTAssertTrue(backdrop.frame.contains(settingsFrame))
+          if split {
+            XCTAssertTrue(settings.isHiddenOrHasHiddenAncestor)
+          } else {
+            XCTAssertEqual(settingsFrame.midY, 30, accuracy: 0.001)
+            XCTAssertTrue(backdrop.frame.contains(settingsFrame))
+          }
           try render(canvas, name: "\(dark ? "dark" : "light")-\(split ? "split" : "single")")
           XCTAssertTrue(controller.requestSidebarToggleFromShortcut())
           XCTAssertFalse(controller.debugSidebarCollapsed)
@@ -641,17 +645,17 @@ final class RadiusNativeFloatingSidebarTests: XCTestCase {
               })
               let listFrame = row.convert(row.bounds, to: canvas)
               let frames = controls.map { $0.convert($0.bounds, to: canvas) }
-              XCTAssertEqual(frames[1].minX, listFrame.minX, accuracy: 0.001)
-              XCTAssertEqual(frames[0].maxX, listFrame.maxX)
-              XCTAssertTrue(frames[0].contains(CGPoint(x: originalFrames[0].midX, y: originalFrames[0].midY)))
-              let shift = frames[3].minX - originalFrames[3].minX
-              XCTAssertGreaterThan(shift, 0)
-              for index in 1...3 {
-                XCTAssertEqual(frames[index], originalFrames[index].offsetBy(dx: shift, dy: controller.debugSidebarFrameInRoot.minY),
-                  "Only translate the navigation controls; preserve their size and spacing")
+              XCTAssertEqual(frames[0].minX, listFrame.minX, accuracy: 0.001)
+              if split {
+                XCTAssertTrue(controls.dropFirst().allSatisfy(\.isHiddenOrHasHiddenAncestor))
+                controls[0].performClick(nil)
+                continue
+              }
+              for index in 1...3 where !controls[index].isHiddenOrHasHiddenAncestor {
+                XCTAssertGreaterThan(frames[index].minX, frames[0].maxX)
+                XCTAssertEqual(frames[index].size, originalFrames[index].size)
                 let point = CGPoint(x: frames[index].maxX - 1, y: frames[index].midY)
-                XCTAssertTrue(hit(canvas, at: point) === controls[index],
-                  "The right edge of the moved button must remain clickable")
+                XCTAssertTrue(hit(canvas, at: point) === controls[index])
               }
               pointerWindow.testPointerLocation = controls[3].convert(
                 .init(x: controls[3].bounds.midX, y: controls[3].bounds.midY), to: nil)

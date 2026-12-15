@@ -320,6 +320,7 @@ extension CALayer {
 final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
   var sidebarLayout = false { didSet { needsLayout = true } }
   weak var pageControl: NSView?
+  var showsSidebarPageNavigation = false
   var compactSplit = false { didSet { needsLayout = true } }
   var downloadsControlView: RadiusNativeDownloadsControlView? {
     didSet {
@@ -416,32 +417,37 @@ final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
       ? [backButton, forwardButton, reloadButton]
       : [sidebarButton, backButton, forwardButton, reloadButton]
     for (index, button) in visibleButtons.enumerated() {
-      button.frame = CGRect(x: CGFloat(index) * step, y: 0, width: size, height: size)
+      if !sidebarLayout && !compactSplit && sidebarButton.isHidden {
+        let pitch = bounds.width / CGFloat(visibleButtons.count)
+        button.frame = CGRect(x: CGFloat(index) * pitch, y: 0, width: pitch, height: bounds.height)
+      } else {
+        button.frame = CGRect(x: CGFloat(index) * step, y: 0, width: size, height: size)
+      }
     }
     if sidebarLayout {
       let hitHeight = bounds.height
-      sidebarButton.frame = CGRect(x: bounds.maxX - size, y: 0, width: size, height: hitHeight)
+      sidebarButton.frame = CGRect(x: bounds.minX, y: 0, width: size, height: hitHeight)
       let showsDownloads = downloadsControlView?.isHidden == false
       let gap = RadiusNativeNavigationChromeGeometry.gap
       let downloadWidth = showsDownloads ? size + gap : 0
       let pageWidth = pageControl?.isHidden == false ? size + gap : 0
       let trailingWidth = size + downloadWidth + pageWidth
-      pageControl?.frame = CGRect(x: sidebarButton.frame.minX - downloadWidth - pageWidth,
+      pageControl?.frame = CGRect(x: bounds.maxX - downloadWidth - pageWidth,
         y: (hitHeight - size) / 2, width: size, height: size)
       let clusterGap = showsDownloads ? gap : 2
       let availableWidth = max(0, bounds.width - trailingWidth - clusterGap)
       // At the minimum sidebar width, retain Downloads and Reload without
       // overlapping hit targets. Restore Back, then Forward as room returns.
-      let navigationButtons = availableWidth >= 54 ? [backButton, forwardButton, reloadButton]
+      let navigationButtons = !showsSidebarPageNavigation ? [] : availableWidth >= 54 ? [backButton, forwardButton, reloadButton]
         : availableWidth >= 36 ? [backButton, reloadButton] : [reloadButton]
       backButton.isHidden = !navigationButtons.contains(backButton)
       forwardButton.isHidden = !navigationButtons.contains(forwardButton)
-      reloadButton.isHidden = false
+      reloadButton.isHidden = navigationButtons.isEmpty
       // Adjacent hit targets tile the same compact pill as the visible controls.
-      let buttonPitch = min(size, availableWidth / CGFloat(navigationButtons.count))
-      downloadsControlView?.frame = CGRect(x: sidebarButton.frame.minX - gap - size, y: (hitHeight - size) / 2, width: size, height: size)
+      let buttonPitch = min(size, availableWidth / CGFloat(max(1, navigationButtons.count)))
+      downloadsControlView?.frame = CGRect(x: bounds.maxX - size, y: (hitHeight - size) / 2, width: size, height: size)
       for (index, button) in navigationButtons.enumerated() {
-        button.frame = CGRect(x: CGFloat(index) * buttonPitch, y: 0, width: buttonPitch, height: hitHeight)
+        button.frame = CGRect(x: bounds.maxX - pageWidth - downloadWidth - CGFloat(navigationButtons.count - index) * buttonPitch, y: 0, width: buttonPitch, height: hitHeight)
       }
     } else {
       backButton.isHidden = false

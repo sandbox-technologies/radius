@@ -43,21 +43,19 @@ final class RadiusSidebarSceneTests: XCTestCase {
 
     XCTAssertEqual(scene.projectsHeaderTop, 45)
     XCTAssertEqual(scene.pinnedSectionHeight, 0)
-    XCTAssertEqual(scene.rows.map(\.frame), [CGRect(x: 8, y: 142, width: 210, height: 34)])
+    XCTAssertEqual(scene.rows.map(\.frame), [CGRect(x: 8, y: 38, width: 210, height: 34)])
     XCTAssertEqual(
       scene.chromeItems.map(\.id),
-      ["projects-empty", "projects-tabs-boundary", "tabs-header", "new-tab"]
+      ["tabs-header", "new-tab"]
     )
     XCTAssertEqual(
       scene.chromeItems.map(\.frame),
       [
-        CGRect(x: 8, y: 0, width: 210, height: 88),
-        CGRect(x: 8, y: 92, width: 210, height: 8),
-        CGRect(x: 8, y: 104, width: 210, height: 30),
-        CGRect(x: 8, y: 180, width: 210, height: 34),
+        CGRect(x: 8, y: 0, width: 210, height: 30),
+        CGRect(x: 8, y: 76, width: 210, height: 34),
       ]
     )
-    XCTAssertEqual(scene.scrollContentHeight, 222)
+    XCTAssertEqual(scene.scrollContentHeight, 118)
   }
 
   func testProjectSectionHasNoHeaderRowAboveItsGroups() {
@@ -92,11 +90,11 @@ final class RadiusSidebarSceneTests: XCTestCase {
 
     let scene = RadiusSidebarSceneBuilder.build(state: state)
 
-    XCTAssertEqual(scene.rows.first?.frame.origin.y, 142)
+    XCTAssertEqual(scene.rows.first?.frame.origin.y, 38)
     // The project's folder row takes the place the section header used to occupy.
-    XCTAssertEqual(scene.rows.first(where: { $0.id == "group:project-group" })?.frame.origin.y, 340)
-    XCTAssertEqual(scene.chromeItems.first(where: { $0.kind == .newTab })?.frame.origin.y, 462)
-    XCTAssertEqual(scene.scrollContentHeight, 504)
+    XCTAssertEqual(scene.rows.first(where: { $0.id == "group:project-group" })?.frame.origin.y, 236)
+    XCTAssertEqual(scene.chromeItems.first(where: { $0.kind == .newTab })?.frame.origin.y, 358)
+    XCTAssertEqual(scene.scrollContentHeight, 400)
   }
 
   func testStaleCollapsedProjectSectionStillShowsItsGroups() {

@@ -32,6 +32,10 @@ public struct RadiusNativeTab: Codable, Equatable, Identifiable, Sendable {
   public let active: Bool
   public let pinned: Bool
   public let loading: Bool
+  var showsBrowserPageControls: Bool {
+    guard chatInspectorAvailable != true, let scheme = URL(string: url)?.scheme?.lowercased() else { return false }
+    return ["http", "https", "file", "chrome"].contains(scheme)
+  }
   public let canGoBack: Bool
   public let canGoForward: Bool
   public let audible: Bool

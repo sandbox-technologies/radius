@@ -271,9 +271,9 @@ final class RadiusNativeSpaceHostTests: XCTestCase {
         for index in indices {
           let page = pages[index]
           let elements = try XCTUnwrap(page.stationaryElements?())
-          XCTAssertEqual(elements.count, 4, "Projects, divider, Tabs header, and New Tab")
+          XCTAssertEqual(elements.count, 2, "Tabs header and New Chat Tab")
           XCTAssertFalse(elements.contains { $0.content.first?.first == "pinned-layout" })
-          for kind in ["projectsBoundary", "tabsHeader", "newTab"] {
+          for kind in ["tabsHeader", "newTab"] {
             XCTAssertEqual(elements.filter { $0.content.first?.first == kind }.count, 1)
           }
           let pageTranslation = try XCTUnwrap(page.superview?.layer).sublayerTransform.m41
@@ -416,8 +416,8 @@ final class RadiusNativeSpaceHostTests: XCTestCase {
         XCTAssertEqual(view.bounds.width, host.surface.bounds.width, accuracy: 0.001,
           "Nested clips must meet at the same seam as the moving pages")
       }
-      let divider = try XCTUnwrap(page.stationaryElements?().first { $0.content.first?.first == "projectsBoundary" })
-      XCTAssertLessThan(divider.frame.maxX, 260, "Widening transparent clips must not widen visible rows")
+      let tabsHeader = try XCTUnwrap(page.stationaryElements?().first { $0.content.first?.first == "tabsHeader" })
+      XCTAssertLessThan(tabsHeader.frame.maxX, 260, "Widening transparent clips must not widen visible rows")
     }
     if let displayID = ProcessInfo.processInfo.environment["CODEX_VIRTUAL_DISPLAY_ID"].flatMap(UInt32.init) {
       let screen = try XCTUnwrap(NSScreen.screens.first {
@@ -430,12 +430,12 @@ final class RadiusNativeSpaceHostTests: XCTestCase {
       f.window.contentView?.displayIfNeeded()
       RunLoop.current.run(until: Date().addingTimeInterval(0.05))
       host.surface.layoutSubtreeIfNeeded()
-      let placeholders = try pages.filter { !$0.isHidden }.map { page in
-        try XCTUnwrap(page.stationaryElements?().first { $0.content.first?.first == "projects-empty" })
+      let headers = try pages.filter { !$0.isHidden }.map { page in
+        try XCTUnwrap(page.stationaryElements?().first { $0.content.first?.first == "tabsHeader" })
       }
-      XCTAssertEqual(placeholders.count, 2)
+      XCTAssertEqual(headers.count, 2)
       // Solid test ink makes a missing seam column measurable.
-      for item in placeholders {
+      for item in headers {
         let view = try XCTUnwrap(item.views.first)
         view.subviews.forEach { $0.isHidden = true }
         view.layer?.cornerRadius = 0
@@ -456,8 +456,8 @@ final class RadiusNativeSpaceHostTests: XCTestCase {
             bytes[(y * width + x) * 4] > 240 && bytes[(y * width + x) * 4 + 1] < 10
           }.count
         }.max()
-        XCTAssertEqual(fullestRow, Int(placeholders[0].frame.width * scale),
-          "No missing strip when the seam crosses the stationary placeholder at \(translation)")
+        XCTAssertEqual(fullestRow, Int(headers[0].frame.width * scale),
+          "No missing strip when the seam crosses the stationary header at \(translation)")
       }
       f.window.orderOut(nil)
       XCTAssertEqual(NSWorkspace.shared.frontmostApplication?.processIdentifier, foreground)
