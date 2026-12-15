@@ -5397,6 +5397,18 @@ final class RadiusNativeBrowserShellController: NSObject {
     // while another window's tab is hovering this window as a tear-out target.
     // This is presentation-only state: it must never resize Chromium or mutate
     // the Electron-owned sidebar/tab model.
+    let activeSlot = state.splitLayout.slots.first(where: {
+      $0.id == state.splitLayout.activeSlotId
+    })
+    let activeTab = state.tabs.first(where: { $0.tabId == state.activeTabId })
+    let standaloneChatCellID: String?
+    if state.singlePaneLayout.enabled, let activeTab, activeTab.isChatPane == true,
+      state.singlePaneLayout.targetWebContentsId == activeTab.tabId,
+      case .leaf(let cellID, let tabID) = activeSlot?.root, tabID == activeTab.tabId {
+      standaloneChatCellID = cellID
+    } else {
+      standaloneChatCellID = nil
+    }
     let browserGeometry = RadiusNativeBrowserGeometryEngine.layout(
       windowContentBounds: rootView.bounds,
       sidebarWidth: sidebarWidth,
@@ -5409,6 +5421,7 @@ final class RadiusNativeBrowserShellController: NSObject {
       nativeSplitControlEnabled: state.nativeSplitControlEnabled,
       sidebarNavigation: !state.pagePopup,
       pagePopup: state.pagePopup,
+      showsChatTitleHeader: standaloneChatCellID != nil && !(spaceCreationActive && !spaceCreationEntering),
       input: state.singlePaneLayout
     )
     if let pendingTabProjection,
@@ -5553,10 +5566,6 @@ final class RadiusNativeBrowserShellController: NSObject {
       sidebarWidth: state.sidebarOnRight ? revealedSidebarFrame.minX + RadiusNativeBrowserGeometryEngine.outerInset / 2 : sidebarWidth,
       height: rootView.bounds.height
     )
-    let activeSlot = state.splitLayout.slots.first(where: {
-      $0.id == state.splitLayout.activeSlotId
-    })
-    let activeTab = state.tabs.first(where: { $0.tabId == state.activeTabId })
     let splitPaneToolbarContexts = RadiusNativeFocusedSplitPaneToolbarResolver.resolveAll(
       presentations: state.splitPaneToolbars,
       panes: splitPaneGeometry,
@@ -5667,6 +5676,17 @@ final class RadiusNativeBrowserShellController: NSObject {
       }
     }
     pendingSplitTitleHeaders = splitPaneToolbarContexts
+    if !pageChromeHidden, !state.pagePopup, let cellID = standaloneChatCellID, let activeTab,
+      browserGeometry.toolbarFrame != nil, let card = browserGeometry.browserCardFrame {
+      // Only the title uses a pane context. Chromium still owns one standalone viewport.
+      let presentation = RadiusNativeFocusedSplitPaneToolbar(cellId: cellID, tabId: activeTab.tabId,
+        addressBarPresentation: .init(tabId: activeTab.tabId, url: activeTab.url),
+        siteActionPrivateBrowsing: state.singlePaneLayout.siteActionPrivateBrowsing,
+        splitActionVisible: true, splitActionEnabled: true, closeSplitVisible: true, closeSplitEnabled: true)
+      pendingSplitTitleHeaders = RadiusNativeFocusedSplitPaneToolbarResolver.resolveAll(
+        presentations: [presentation], panes: [.init(cellId: cellID, tabId: activeTab.tabId, frame: card, focused: true)],
+        contentFullscreen: false, sidebarNavigation: true)
+    }
     var preparedSidebarGeometry: (slot: RadiusNativeTabSlot, bounds: CGRect, frames: [String: CGRect])?
     if !pageChromeHidden, let activeSlot, let card = browserGeometry.browserCardFrame {
       var frames = Dictionary(uniqueKeysWithValues: splitPaneGeometry.map { ($0.cellId, $0.frame) })
@@ -6403,7 +6423,7 @@ final class RadiusNativeBrowserShellController: NSObject {
           self.state.nativeSplitControlEnabled, !self.state.contentFullscreen,
           self.state.nativeLayoutRevision == envelope.sourceNativeLayoutRevision,
           self.hasCurrentPaneTitle(cellID: cellId, tabID: tabId) else { return }
-        self.emit(.openSplitMenu(tabId: tabId, cellId: cellId,
+        self.emit(.openSplitMenu(tabId: tabId, cellId: self.state.singlePaneLayout.enabled ? nil : cellId,
           anchorRect: header.convert(header.bounds, to: self.rootView)), envelope: envelope)
       }
       header.onFocus = { [weak self, weak header] in
@@ -6499,7 +6519,7 @@ final class RadiusNativeBrowserShellController: NSObject {
         splitEnabled: state.nativeSplitControlEnabled && context.presentation.splitActionVisible && context.presentation.splitActionEnabled
           && !isCommandPending(.splitMenuCommand, tabId: tabId),
         closeEnabled: context.presentation.closeSplitVisible && context.presentation.closeSplitEnabled
-          && !isCommandPending(.closeSplitCell, tabId: tabId),
+          && !isCommandPending(state.singlePaneLayout.enabled ? .closeTab : .closeSplitCell, tabId: tabId),
         showsInspectorToggle: showsInspectorToggle)
       let closeLabel = state.singlePaneLayout.enabled ? "Close Tab" : "Close Split"
       header.closeButton.toolTip = closeLabel

@@ -24,7 +24,7 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
         .foregroundColor: dark ? NSColor.white : NSColor.labelColor])
     }
   }
-  private func withController(dark: Bool = false, sidebarWidth: Double = 290, pagePopup: Bool = false,
+  private func withController(dark: Bool = false, sidebarWidth: Double = 290, pagePopup: Bool = false, chat: Bool = false,
     onIntent: @escaping ([String: Any]) -> Void = { _ in },
     _ body: (RadiusNativeBrowserShellController, Canvas, PointerWindow, () -> RadiusNativeBrowserGeometry?) throws -> Void) throws {
     let window = PointerWindow(contentRect: .init(x: 0, y: 0, width: 1200, height: 760),
@@ -44,7 +44,8 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
          bookmarkActionVisible: true, siteMenuVisible: true),
       addressBarPresentation: .init(tabId: 11, url: "https://example.test/"),
       nativeSplitControlEnabled: !pagePopup,
-      tabs: [.init(tabId: 11, title: "Example", url: "https://example.test/", active: true),
+      tabs: [.init(tabId: 11, title: chat ? "New Chat" : "Example",
+        url: chat ? "radius://newtab/" : "https://example.test/", active: true, isChatPane: chat),
         .init(tabId: 12, title: "Documentation", url: "https://docs.example.test/")],
       splitLayout: .init(slots: [.init(id: "one", root: .leaf(id: "cell", tabId: 11))], activeSlotId: "one"))
     var geometry: RadiusNativeBrowserGeometry?
@@ -94,6 +95,31 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
         XCTAssertFalse(controller.state.nativeSplitControlEnabled)
         XCTAssertFalse(descendants(canvas).contains { $0 is RadiusNativePaneBackingView })
         try image(canvas, name: dark ? "compact-popup-dark" : "compact-popup")
+      }
+    }
+  }
+
+  func testStandaloneChatHeaderReservesSpaceAndTargetsItsTab() throws {
+    for action in [RadiusNativeSplitTitleHeader.Action.sideways, .down, .close] {
+      var intents: [[String: Any]] = []
+      try withController(chat: true, onIntent: { intents.append($0) }) { controller, _, _, readGeometry in
+        let header = try XCTUnwrap(controller.debugSplitTitleHeader(tabId: 11))
+        let geometry = try XCTUnwrap(readGeometry())
+        XCTAssertEqual(header.titleLabel.stringValue, "New Chat")
+        XCTAssertFalse(header.isHiddenOrHasHiddenAncestor)
+        XCTAssertTrue(header.navigation.isHidden)
+        XCTAssertTrue(header.siteControl.isHidden)
+        XCTAssertEqual(header.closeButton.accessibilityLabel(), "Close Tab")
+        XCTAssertEqual(geometry.viewportRect?.y, header.frame.maxY)
+        XCTAssertTrue(geometry.splitViewports.isEmpty)
+        XCTAssertTrue(header.perform(action))
+        XCTAssertEqual(intents.last?["tabId"] as? Int, 11)
+        XCTAssertNil(intents.last?["cellId"] as? String)
+        if action == .close {
+          XCTAssertEqual(intents.last?["action"] as? String, "close-tab")
+        } else {
+          XCTAssertEqual(intents.last?["command"] as? String, action == .down ? "add-down-split" : "add-right-split")
+        }
       }
     }
   }

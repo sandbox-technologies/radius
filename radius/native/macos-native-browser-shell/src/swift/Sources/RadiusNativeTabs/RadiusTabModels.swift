@@ -33,7 +33,7 @@ public struct RadiusNativeTab: Codable, Equatable, Identifiable, Sendable {
   public let pinned: Bool
   public let loading: Bool
   var showsBrowserPageControls: Bool {
-    guard chatInspectorAvailable != true, let scheme = URL(string: url)?.scheme?.lowercased() else { return false }
+    guard isChatPane != true, chatInspectorAvailable != true, let scheme = URL(string: url)?.scheme?.lowercased() else { return false }
     return ["http", "https", "file", "chrome"].contains(scheme)
   }
   public let canGoBack: Bool
@@ -43,6 +43,7 @@ public struct RadiusNativeTab: Codable, Equatable, Identifiable, Sendable {
   public let favicons: [String]
   public let agentControlId: String?
   public let faviconStatus: RadiusNativeTabFaviconStatus?
+  public let isChatPane: Bool?
   public let chatInspectorAvailable: Bool?
   public let chatIndicators: RadiusNativeChatIndicators?
 
@@ -60,6 +61,7 @@ public struct RadiusNativeTab: Codable, Equatable, Identifiable, Sendable {
     favicons: [String] = [],
     faviconStatus: RadiusNativeTabFaviconStatus? = nil,
     agentControlId: String? = nil,
+    isChatPane: Bool? = nil,
     chatInspectorAvailable: Bool? = nil,
     chatIndicators: RadiusNativeChatIndicators? = nil
   ) {
@@ -76,6 +78,7 @@ public struct RadiusNativeTab: Codable, Equatable, Identifiable, Sendable {
     self.favicons = favicons
     self.faviconStatus = faviconStatus
     self.agentControlId = agentControlId
+    self.isChatPane = isChatPane
     self.chatInspectorAvailable = chatInspectorAvailable
     self.chatIndicators = chatIndicators
   }
@@ -94,6 +97,7 @@ public struct RadiusNativeTab: Codable, Equatable, Identifiable, Sendable {
     case favicons
     case faviconStatus
     case agentControlId
+    case isChatPane
     case chatInspectorAvailable
     case chatIndicators
   }
@@ -113,6 +117,7 @@ public struct RadiusNativeTab: Codable, Equatable, Identifiable, Sendable {
     favicons = try values.decodeIfPresent([String].self, forKey: .favicons) ?? []
     agentControlId = try values.decodeIfPresent(String.self, forKey: .agentControlId)
     faviconStatus = try values.decodeIfPresent(RadiusNativeTabFaviconStatus.self, forKey: .faviconStatus)
+    isChatPane = try values.decodeIfPresent(Bool.self, forKey: .isChatPane)
     chatInspectorAvailable = try values.decodeIfPresent(Bool.self, forKey: .chatInspectorAvailable)
     chatIndicators = try values.decodeIfPresent(RadiusNativeChatIndicators.self, forKey: .chatIndicators)
   }

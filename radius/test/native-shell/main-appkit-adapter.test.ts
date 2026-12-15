@@ -47,6 +47,7 @@ test('main projection provides product icons and native cached website pixels wi
   const model = f.session.getSnapshot().model
   const images = new Map([[33, 'data:image/png;base64,AA==']])
   const state = projectAppKitWindow(model, { ...presentation, favicons: images }, 1)
+  assert.deepEqual(state.tabs.map(tab => tab.isChatPane), [true, false, false])
   assert(state.tabs.every(tab => tab.favicons[0]?.startsWith('data:image/')))
   assert.notEqual(state.tabs[0].favicons[0], state.tabs[1].favicons[0])
   assert.equal(state.tabs[2].favicons[0], images.get(33))
@@ -60,6 +61,7 @@ test('AppKit clears the unresolved agent icon when the renderer clears the unrea
   f.change({ states: [{ id: 11, url: buildRadiusCoreExtensionSurfaceUrl('chat', { query: { id: 'first' } })! }] })
   const model = f.session.getSnapshot().model
   const native = projectAppKitWindow(model, presentation, 1)
+  assert.equal(native.tabs[0].isChatPane, true)
   const rendererChat = { ...native.tabs[0], url: chatUrl }
   const darkPresentation = { ...presentation, dark: true }
   const unread = projectAppKitWindow(model, darkPresentation, 2, {

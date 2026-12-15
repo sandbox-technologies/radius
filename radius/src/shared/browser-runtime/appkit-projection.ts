@@ -1,3 +1,4 @@
+import { isChatPageUrl } from '../chat/chat-url'
 import { activeSlotPanes } from '../tabs/adjacent-split-pane'
 import { runtimeModelIconName } from '../chat/runtime-model-icon'
 import { isChatCreationUrl } from '../chat/chat-creation-seed'
@@ -13,7 +14,7 @@ import {
   getBrowserTabFaviconsForUrl,
   getTerminalPageFaviconDataUri,
 } from '../tabs/page-favicon'
-import { toUserFacingInternalPageUrl } from '../internal-pages/urls'
+import { isNewtabUrl, toUserFacingInternalPageUrl } from '../internal-pages/urls'
 import { parseRadiusCoreSurfaceUrl } from '../radius-core-surfaces'
 import {
   NATIVE_BROWSER_SHELL_PROTOCOL_VERSION,
@@ -244,6 +245,7 @@ export function projectAppKitWindow(model: BrowserWindowModel, presentation: Win
         return {
           ...extra,
           faviconStatus,
+          isChatPane: isNewtabUrl(tab?.url) || isChatPageUrl(tab?.url),
           tabId, title, url: tab?.url ?? '',
           active: model.activeTabId === tabId, pinned: Boolean(tab?.pinned), loading: Boolean(tab?.loading),
           canGoBack: Boolean(tab?.canGoBack), canGoForward: Boolean(tab?.canGoForward),

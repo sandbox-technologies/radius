@@ -1,3 +1,5 @@
+import { isChatPageUrl } from '../chat/chat-url'
+import { isNewtabUrl } from '../internal-pages/urls'
 import { parseSpaceIcon } from '../profiles/spaces'
 import { parseSpaceLook } from '../profiles/space-look'
 import type { ChatTabIndicators, PullRequestIndicator } from '../chat/inspector'
@@ -733,12 +735,13 @@ export function sanitizeNativeBrowserShellState(value: unknown): NativeBrowserSh
         const tabId = Number(tab?.tabId)
         if (!Number.isInteger(tabId) || tabId <= 0 || seenTabIds.has(tabId)) return []
         seenTabIds.add(tabId)
+        const url = String(tab?.url ?? '').slice(0, 16_384)
         const chatIndicators = sanitizeChatIndicators(tab?.chatIndicators)
         return [
           {
             tabId,
             title: String(tab?.title ?? '').slice(0, 1_000),
-            url: String(tab?.url ?? '').slice(0, 16_384),
+            url,
             active: Boolean(tab?.active),
             pinned: Boolean(tab?.pinned),
             loading: Boolean(tab?.loading),
@@ -746,6 +749,7 @@ export function sanitizeNativeBrowserShellState(value: unknown): NativeBrowserSh
             canGoForward: Boolean(tab?.canGoForward),
             audible: Boolean(tab?.audible),
             muted: Boolean(tab?.muted),
+            ...(isNewtabUrl(url) || isChatPageUrl(url) ? { isChatPane: true } : {}),
             ...(tab?.chatInspectorAvailable === true ? { chatInspectorAvailable: true } : {}),
             ...(chatIndicators ? { chatIndicators } : {}),
             ...(typeof tab?.agentControlId === 'string' && tab.agentControlId.length <= 1_000
