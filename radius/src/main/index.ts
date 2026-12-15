@@ -9422,7 +9422,7 @@ app.whenReady().then(async () => {
         if (!window) return
         const runtime = browserWindowRuntimes.get(window.id)
         if (!runtime) { dispatchBrowserShortcut('address-bar.focus', { source: options.source, targetWindow: window }); return }
-        void runtime.executeWhenReady({ type: 'capability', capability: 'omnibox', command: 'actions' })
+        void runtime.executeWhenReady({ type: 'capability', capability: 'omnibox', command: 'new-tab' })
           .catch(error => console.error('[main-omnibox]', error))
       },
       ...Object.fromEntries((['actions.open', 'tabs.search'] as const).map(id => [id, (options: BrowserShortcutDispatchOptions) => {

@@ -785,7 +785,7 @@ export function TabsContextProvider({
     }).catch(error => console.error('[browser-shortcuts] chat.split-with-page failed', error))
   })
   useBrowserShortcut('address-bar.focus', () => {
-    void getWindowRendererOmniboxWindowController().activateActions().catch(error => console.error('[control-panel]', error))
+    void getWindowRendererOmniboxWindowController().activatePicker().catch(error => console.error('[control-panel]', error))
   })
   // Temporary verification bindings for the renderer-side reorder primitive.
   // Drag-based reorder will replace these once the in-strip stage lands.

@@ -630,7 +630,7 @@ export const BROWSER_SHORTCUTS: readonly BrowserShortcutDefinition[] = [
     id: 'address-bar.focus',
     accelerator: 'CommandOrControl+L',
     label: 'Open Control Panel',
-    description: 'Open the Radius command palette.',
+    description: 'Open the Radius search picker.',
     category: 'view',
     menu: { menuId: 'view', order: 50 },
   },

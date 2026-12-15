@@ -133,7 +133,7 @@ export const rendererNativeBrowserShortcutService =
     rendererBrowserShortcutRegistry,
     rendererFindInPageService,
     {
-      openControlPanel: () => getWindowRendererOmniboxWindowController().activateActions(),
+      openControlPanel: () => getWindowRendererOmniboxWindowController().activatePicker(),
       reportFailure: (operation, error) => {
         console.error(`[browser-shortcuts] ${operation} failed`, error)
       },

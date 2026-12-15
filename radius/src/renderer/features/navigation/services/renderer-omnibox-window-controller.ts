@@ -214,16 +214,24 @@ export class RendererOmniboxWindowController {
     return this.entries.get(owner)?.focusedSession.activateCurrent() ?? Promise.resolve(false)
   }
 
-  async activateActions(initialSubaction?: OmnibarOverlayShowRequest['initialSubaction']): Promise<boolean> {
+  activatePicker(): Promise<boolean> {
+    return this.openPicker('search')
+  }
+
+  activateActions(initialSubaction?: OmnibarOverlayShowRequest['initialSubaction']): Promise<boolean> {
+    return this.openPicker('actions', initialSubaction)
+  }
+
+  private async openPicker(mode: 'search' | 'actions', initialSubaction?: OmnibarOverlayShowRequest['initialSubaction']): Promise<boolean> {
     if (isMainOwnedWindow()) {
       await getMainWindowClient().execute({ type: 'capability', capability: 'omnibox',
-        command: initialSubaction?.id === 'tabs' ? 'search-tabs' : initialSubaction ? 'files' : 'actions' })
+        command: mode === 'search' ? 'new-tab' : initialSubaction?.id === 'tabs' ? 'search-tabs' : initialSubaction ? 'files' : 'actions' })
       return true
     }
     const entry = [...this.entries.values()].filter(entry => entry.binding.enabled && entry.binding.acceptsFocusRequests)
       .sort((a, b) => b.activationSequence - a.activationSequence)[0]
     if (!entry) return false
-    entry.initialActionsMode = true
+    entry.initialActionsMode = mode === 'actions'
     entry.initialSubaction = initialSubaction
     return this.activateForNewTab(entry.owner, target => {
       const tabs = rendererNativeBrowserShellTabsBridgeStore.getSnapshot()?.source.getSnapshot()

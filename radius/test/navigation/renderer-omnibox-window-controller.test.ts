@@ -313,7 +313,7 @@ function createHarness(options: {
   }
 }
 
-test('Cmd+Shift+A dispatch opens the child without a sidebar mount, and Cmd+L resets to address editing', async () => {
+test('Cmd+Shift+A dispatch opens the child without a sidebar mount, and Cmd+L opens the empty picker', async () => {
   const h = createHarness()
   const owner = {}
   h.controller.update(owner, h.binding())
@@ -339,6 +339,10 @@ test('Cmd+Shift+A dispatch opens the child without a sidebar mount, and Cmd+L re
     rendererBrowserShortcutRegistry.get('actions.open')!()
     await opening
     assert.equal(h.overlayRequests.at(-1)?.initialActionsMode, true)
+    assert.equal(h.overlayRequests.at(-1)?.initialSubaction, undefined)
+    await h.controller.activatePicker()
+    assert.equal(h.overlayRequests.at(-1)?.initialValue, '')
+    assert.equal(h.overlayRequests.at(-1)?.initialActionsMode, false)
     assert.equal(h.overlayRequests.at(-1)?.initialSubaction, undefined)
     await h.controller.activateSurface(owner)
     assert.equal(h.overlayRequests.at(-1)?.initialActionsMode, false)
