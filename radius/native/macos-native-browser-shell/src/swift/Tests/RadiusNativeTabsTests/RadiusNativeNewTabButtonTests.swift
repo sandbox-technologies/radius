@@ -47,7 +47,7 @@ final class RadiusNativeNewTabButtonTests: XCTestCase {
       view.subviews.flatMap { [$0] + descendants($0) }
     }
     let views = descendants(canvas)
-    XCTAssertEqual(views.filter { $0.accessibilityIdentifier() == "radius.native-shell.new-tab" }.count, 1)
+    XCTAssertEqual(views.filter { $0.accessibilityIdentifier() == "radius.native-shell.new-tab" }.count, 0)
     let selectedTab = try XCTUnwrap(views.compactMap { $0 as? RadiusNativeTabRowView }.first {
       $0.item.kind == .tab && $0.item.active
     })

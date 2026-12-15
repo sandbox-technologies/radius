@@ -46,9 +46,6 @@ public struct RadiusSidebarScene: Equatable, Sendable {
   public let projectsHeaderTop: CGFloat
   public let scrollContentHeight: CGFloat
 
-  var pinnedGroupDivider: RadiusSidebarChromeItem? {
-    chromeItems.first { $0.kind == .projectsBoundary }
-  }
 }
 
 public enum RadiusSidebarSceneBuilder {
@@ -90,9 +87,8 @@ public enum RadiusSidebarSceneBuilder {
     let normalRows = scrollBaseRows.filter { row in
       row.groupId.map(pinnedGroupIds.contains) != true
     }
-    let newTabHeight = style == .sidebarBrowser ? CGFloat(metrics.rowHeight + metrics.rowSpacing) : 0
     let projectsHeaderTop =
-      CGFloat(metrics.sidebarHeaderHeight) + (pinnedGroupRows.isEmpty ? newTabHeight : 0)
+      CGFloat(metrics.sidebarHeaderHeight)
       + (pinnedRows.isEmpty
         ? CGFloat(metrics.emptyPinnedSectionHeight + metrics.projectsHeaderEmptyMargin)
         : style == .sidebarBrowser ? pinnedSectionHeight : max(0, pinnedSectionHeight - 6))
@@ -169,7 +165,6 @@ public enum RadiusSidebarSceneBuilder {
       appendRows(pinnedGroupRows)
       let dividerHeight = style == .sidebarBrowser ? 1 : metrics.projectsBoundaryHeight
       appendChrome(id: "projects-tabs-boundary", kind: .projectsBoundary, height: dividerHeight)
-      y += newTabHeight
     }
     if style != .sidebarBrowser {
       appendChrome(
@@ -281,10 +276,8 @@ public enum RadiusSidebarSceneBuilder {
           frame: frame(height: metrics.rowHeight)))
       }
     }
-    // Review mode flattens pinned groups, so New Tab returns to the fixed header.
-    let fixedButtonHeight = base.pinnedGroupDivider == nil ? 0 : CGFloat(metrics.rowHeight + metrics.rowSpacing)
     return .init(pinnedRows: base.pinnedRows, rows: rows, chromeItems: headers, groupSurfaces: [],
-      pinnedSectionHeight: base.pinnedSectionHeight, projectsHeaderTop: base.projectsHeaderTop + fixedButtonHeight,
+      pinnedSectionHeight: base.pinnedSectionHeight, projectsHeaderTop: base.projectsHeaderTop,
       scrollContentHeight: max(1, y + CGFloat(metrics.listBottomInset)))
   }
 

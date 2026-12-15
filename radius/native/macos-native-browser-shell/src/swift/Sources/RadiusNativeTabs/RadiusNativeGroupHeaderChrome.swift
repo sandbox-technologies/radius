@@ -50,6 +50,7 @@ struct RadiusNativeGroupHeaderChrome: Equatable, Sendable {
   let identityEmoji: String?
   let nameLoading: Bool
   let nameGeneration: Int?
+  let section: Bool
   let collapsed: Bool
   let project: Bool
   let worktree: Bool
@@ -59,13 +60,14 @@ struct RadiusNativeGroupHeaderChrome: Equatable, Sendable {
   let projectMenuSectionID: String?
 
   init(group: RadiusNativeTabGroup, collapsed: Bool, preview: RadiusNativeGroupFaviconPreview,
-       projectMenuSectionID: String? = nil) {
+       projectMenuSectionID: String? = nil, section: Bool = false) {
+    self.section = section
     groupID = group.id; title = group.name; self.collapsed = collapsed
     nameLoading = group.nameLoading
     nameGeneration = group.nameGeneration
     // Match production exactly. Managed/kind flags do not establish a project.
     project = group.projectId?.isEmpty == false
-    let identity = project ? (emoji: nil as String?, text: group.name) : Self.splitIdentity(group.name)
+    let identity = project || section ? (emoji: nil as String?, text: group.name) : Self.splitIdentity(group.name)
     identityEmoji = identity.emoji; displayTitle = identity.text
     worktree = project && group.workspaceKind == "worktree"
     self.preview = preview
@@ -114,12 +116,12 @@ struct RadiusNativeGroupHeaderChrome: Equatable, Sendable {
   }
   var leadingSize: CGFloat { project ? 16 : 17 }
   var leadingStroke: CGFloat { project ? 1.9 : 2.4 }
-  var trailingGlyph: RadiusNativeTabChromeGlyph { project ? .squarePen : .groupClose }
+  var trailingGlyph: RadiusNativeTabChromeGlyph { section ? .circlePlus : project ? .squarePen : .groupClose }
   var trailingSize: CGFloat { project ? 14 : 16 }
   var trailingStroke: CGFloat { project ? 2.1 : 2.4 }
-  var trailingCommand: RadiusNativeGroupCommand { project ? .newTabInGroup : .closeGroup }
+  var trailingCommand: RadiusNativeGroupCommand { section || project ? .newTabInGroup : .closeGroup }
   var toggleLabel: String { collapsed ? "Expand tab group" : "Collapse tab group" }
-  var trailingLabel: String { project ? "New tab in project group" : "Close tab group" }
+  var trailingLabel: String { section ? "New chat in \(title)" : project ? "New tab in project group" : "Close tab group" }
   var disclosureRotation: Double { collapsed ? -.pi / 2 : 0 }
 
   func activationIdentity(for command: RadiusNativeGroupCommand) -> String {
@@ -137,6 +139,17 @@ struct RadiusNativeGroupHeaderChrome: Equatable, Sendable {
                 appearance: RadiusNativeTabAppearance = .radiusDefaults,
                 naturalTitleWidth: CGFloat? = nil) -> RadiusNativeGroupHeaderGeometry {
     let y = bounds.midY, right = bounds.maxX
+    if section {
+      let disclosure = CGRect(x: right - 26, y: y - 11, width: 22, height: 22)
+      let add = disclosure.offsetBy(dx: -24, dy: 0)
+      let menu = showsProjectMenu ? add.offsetBy(dx: -24, dy: 0) : .zero
+      let titleEnd = (showsProjectMenu ? menu.minX : add.minX) - 4
+      let badge = worktree ? CGRect(x: titleEnd - 14, y: y - 7, width: 14, height: 14) : .zero
+      let titleX = bounds.minX + 10
+      return .init(leading: .zero, title: CGRect(x: titleX, y: bounds.minY,
+        width: max(0, (worktree ? badge.minX - 4 : titleEnd) - titleX), height: bounds.height),
+        disclosure: disclosure, projectMenu: menu, trailing: add, worktree: badge)
+    }
     // Center the smaller folder/disclosure glyph on the ordinary favicon
     // column, keeping its full click target and the same text starting edge.
     let normal = RadiusTabChromeLayoutEngine.layout(bounds: CGRect(origin: .zero, size: bounds.size),
@@ -206,6 +219,7 @@ enum RadiusNativeGroupHeaderPalette {
 @MainActor
 final class RadiusNativeGroupSurfaceView: NSView {
   private var dark = false
+  private var showsContainer = true
 
   override init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
@@ -220,7 +234,8 @@ final class RadiusNativeGroupSurfaceView: NSView {
   override var isFlipped: Bool { true }
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-  func configure(dark: Bool, appearance _: RadiusNativeTabAppearance, cornerRadius: CGFloat) {
+  func configure(dark: Bool, appearance _: RadiusNativeTabAppearance, showsContainer: Bool = true, cornerRadius: CGFloat) {
+    self.showsContainer = showsContainer
     self.dark = dark
     layer?.cornerRadius = cornerRadius
     refreshEnvironment()
@@ -234,11 +249,11 @@ final class RadiusNativeGroupSurfaceView: NSView {
   func applyEnvironment(reduceTransparency: Bool, increaseContrast: Bool) {
     let opaque = reduceTransparency || increaseContrast
     CATransaction.begin(); CATransaction.setDisableActions(true)
-    layer?.backgroundColor = RadiusNativeGroupHeaderPalette.container(dark: dark, opaque: opaque).chromeCGColor
+    layer?.backgroundColor = showsContainer ? RadiusNativeGroupHeaderPalette.container(dark: dark, opaque: opaque).chromeCGColor : nil
     layer?.borderColor = (increaseContrast
       ? RadiusNativeGroupHeaderPalette.primary(dark: dark).withAlpha(0.45)
       : RadiusNativeGroupHeaderPalette.border(dark: dark)).chromeCGColor
-    layer?.borderWidth = increaseContrast ? 1 : 0.5
+    layer?.borderWidth = showsContainer ? (increaseContrast ? 1 : 0.5) : 0
     layer?.shadowOpacity = 0
     CATransaction.commit()
   }

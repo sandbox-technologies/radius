@@ -61,7 +61,7 @@ final class RadiusSidebarSceneTests: XCTestCase {
       let last = try XCTUnwrap(scene.pinnedRows.last)
       let regular = try XCTUnwrap(scene.rows.first)
       XCTAssertEqual(first.frame.minY, RadiusNativeSidebarBrowserGeometry.headerHeight + 2)
-      XCTAssertEqual(scene.projectsHeaderTop + regular.frame.minY - last.frame.maxY, CGFloat(RadiusNativeTabStyle.sidebarBrowser.metrics.rowHeight) + 8)
+      XCTAssertEqual(scene.projectsHeaderTop + regular.frame.minY - last.frame.maxY, 4)
     }
   }
 
@@ -76,7 +76,7 @@ final class RadiusSidebarSceneTests: XCTestCase {
       let regular = try XCTUnwrap(scene.rows.first { $0.tabIds == [2] })
       XCTAssertEqual(divider.frame.minY - surface.frame.maxY, 4)
       XCTAssertEqual(divider.frame.height, 1)
-      XCTAssertEqual(regular.frame.minY - divider.frame.maxY, CGFloat(RadiusNativeTabStyle.sidebarBrowser.metrics.rowHeight) + 8)
+      XCTAssertEqual(regular.frame.minY - divider.frame.maxY, 4)
     }
   }
 

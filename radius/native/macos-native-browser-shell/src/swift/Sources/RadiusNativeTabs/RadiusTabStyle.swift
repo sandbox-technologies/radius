@@ -290,7 +290,8 @@ public struct RadiusNativeTabMetrics: Equatable, Sendable {
   public let rowHeight: Double
   public let rowSpacing: Double
   public let rowCornerRadius: Double
-  public let groupHeaderHeight: Double
+  var sectionHeaders = false
+  public var groupHeaderHeight: Double
   public let groupBackgroundBottomPadding: Double
   public func groupSurfaceBottomPadding(collapsed: Bool) -> Double {
     collapsed ? groupBackgroundBottomPadding / 2 : groupBackgroundBottomPadding
@@ -486,6 +487,10 @@ public struct RadiusNativeTabStyle: Equatable, Sendable {
     // Empty favorites have no onboarding card or reserved vertical space.
     // Real pinned tiles still contribute their measured section height.
     metrics.emptyPinnedSectionHeight = 0
+    metrics.sectionHeaders = true
+    metrics.groupHeaderHeight = 28
+    metrics.groupedLeftInset = metrics.normalLeftInset
+    metrics.groupedRightInset = metrics.normalRightInset
     metrics.pinnedSectionTopInset = 2
     metrics.pinnedSectionBottomInset = metrics.rowSpacing
     return .init(metrics: metrics, motion: .radiusDefaults, appearance: .radiusDefaults)

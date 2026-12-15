@@ -1937,7 +1937,7 @@ final class RadiusNativeTabRowView: RadiusNativeInteractiveView, RadiusNativeTab
     header.isHidden = false
     header.frame = bounds
     header.apply(.init(group: group, collapsed: item.collapsed, preview: item.groupFaviconPreview,
-        projectMenuSectionID: projectMenuSectionID),
+        projectMenuSectionID: projectMenuSectionID, section: metrics.sectionHeaders),
       dark: dark, rowFocused: window?.firstResponder === self,
       dragging: tabDragInProgress || draggingPresentation,
       draggingFromThisGroup: tabDragInProgress && tabDragSourceGroupID == item.groupId,
@@ -2418,8 +2418,6 @@ final class RadiusNativeBrowserShellController: NSObject {
   private var pendingWindowBackdropPath: CGPath = CGMutablePath()
   private var emptyCanvasBackdropPath: CGPath?
   private let spacesView = RadiusNativeSpacesView(frame: .zero)
-  private let newTabButton = RadiusNativeSidebarChromeRowView(item: .init(
-    id: "new-tab", kind: .newTab, frame: .zero, title: "New Tab"))
   private let addSpaceButton = RadiusNativeAddSpaceButton(frame: .zero)
   private let addSpaceGlass = RadiusNativeGlassEffectView(placement: .overlay)
   private let spaceCreationView = RadiusNativeSpaceCreationView(frame: .zero)
@@ -3982,7 +3980,6 @@ final class RadiusNativeBrowserShellController: NSObject {
     }
     sidebarPageView.onInputEligibilityChanged = { [weak self] enabled in
       guard let self else { return }
-      self.newTabButton.setSpaceInputEnabled(enabled)
       for view in self.chromeViews.values { view.setSpaceInputEnabled(enabled) }
       if enabled {
         // AppKit may last have refreshed a retained row while its page was
@@ -4091,12 +4088,6 @@ final class RadiusNativeBrowserShellController: NSObject {
       self?.showCommandFailure("The display could not start drag autoscroll.", action: .reorderTab)
     }
     sidebarPageView.addSubview(tabScrollView)
-    newTabButton.autoresizingMask = [.width, .maxYMargin]
-    newTabButton.onPrimary = { [weak self] item in
-      guard let self, self.sidebarPageView.acceptsSpaceInput, !self.newTabButton.isHiddenOrHasHiddenAncestor else { return }
-      self.activateChrome(item)
-    }
-    sidebarPageView.addSubview(newTabButton)
     selectionHighlight.attach(sidebar: sidebarPageView, document: tabDocumentView, scrollView: tabScrollView)
     selectionHighlight.onPresentationChanged = { [weak self] in self?.refreshSelectionFillOcclusion() }
     sidebarPageView.addSubview(selectedTabIndicator)
@@ -8965,18 +8956,6 @@ final class RadiusNativeBrowserShellController: NSObject {
     let motion = sidebarLayoutMotion
     let sidebarWidth = CGFloat(metrics.sidebarWidth)
     let scrollTop = scene.projectsHeaderTop
-    let rowHeight = CGFloat(metrics.rowHeight)
-    let divider = scene.pinnedGroupDivider
-    let buttonParent: NSView = divider == nil ? sidebarPageView : tabDocumentView
-    if newTabButton.superview !== buttonParent {
-      buttonParent.addSubview(newTabButton)
-    }
-    let buttonY = divider.map { $0.frame.maxY + CGFloat(metrics.rowSpacing) }
-      ?? (scrollTop - rowHeight - CGFloat(metrics.rowSpacing))
-    newTabButton.frame = CGRect(x: CGFloat(metrics.normalLeftInset), y: buttonY,
-      width: max(0, sidebarWidth - CGFloat(metrics.normalLeftInset + metrics.normalRightInset)), height: rowHeight)
-    newTabButton.dark = state.dark
-    newTabButton.reducedMotion = reducedMotion
     let scrollFrame = CGRect(
       x: 0,
       y: scrollTop,
@@ -9135,6 +9114,7 @@ final class RadiusNativeBrowserShellController: NSObject {
       }
       groupBackgroundExits.removeValue(forKey: groupId)
       background.configure(dark: renderState.dark, appearance: style.appearance,
+        showsContainer: previewingGroupBackground,
         cornerRadius: CGFloat(metrics.rowCornerRadius + metrics.groupBackgroundBottomPadding))
       motionCoordinator.setFrameEased(
         surface.frame, for: background, key: "group-background:\(groupId)",
@@ -9393,12 +9373,9 @@ final class RadiusNativeBrowserShellController: NSObject {
       }
       // Use committed scene order, not animated/scrolled view positions. Pins
       // precede the document, whose section controls and rows interleave.
-      var documentChildren: [(view: NSView, y: CGFloat)] =
+      let documentChildren: [(view: NSView, y: CGFloat)] =
         scene.chromeItems.compactMap { item in chromeViews[item.id].map { ($0, item.frame.minY) } }
         + scene.rows.compactMap { item in rowViews[item.id].map { ($0, item.frame.minY) } }
-      if newTabButton.superview === tabDocumentView {
-        documentChildren.append((newTabButton, newTabButton.frame.minY))
-      }
       tabDocumentView.setAccessibilityChildren(
         scene.pinnedRows.compactMap { rowViews[$0.id] }
           + documentChildren.sorted { $0.y < $1.y }.map(\.view))

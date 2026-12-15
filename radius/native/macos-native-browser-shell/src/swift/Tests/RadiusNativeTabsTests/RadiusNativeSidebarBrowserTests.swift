@@ -52,6 +52,7 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
     let controller = RadiusNativeBrowserShellController(sourceView: source, state: state,
       intentHandler: { onIntent($0) }, geometryHandler: { geometry = $0 },
       sidebarPreferenceStore: .init(defaults: defaults))
+    if window.screen == nil { controller.debugSetReducedMotion(true) }
     XCTAssertTrue(controller.attach()); defer { controller.detach() }
     canvas.layoutSubtreeIfNeeded()
     try body(controller, canvas, window, { geometry })
@@ -148,7 +149,7 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
       XCTAssertFalse(views.compactMap { $0 as? NSTextField }.contains { $0.stringValue == "Drag to add Favorites" })
       let scene = RadiusSidebarSceneBuilder.build(state: controller.state, style: .sidebarBrowser)
       XCTAssertTrue(scene.pinnedRows.isEmpty)
-      XCTAssertEqual(scene.projectsHeaderTop, 88, "Tabs follow the fixed New Tab row with the normal spacing")
+      XCTAssertEqual(scene.projectsHeaderTop, RadiusNativeSidebarBrowserGeometry.headerHeight + 4)
     }
   }
 
@@ -424,61 +425,26 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
     }
   }
 
-  func testNewTabFollowsAllPinnedGroupsBeforeRegularTabs() throws {
-    try withController { controller, canvas, _, _ in
-      for (index, collapsed) in [false, true].enumerated() {
-        controller.update(state: .init(revision: index + 2, shellId: "sidebar-browser-test",
-          tabs: (1...4).map { .init(tabId: $0, title: "Tab", pinned: $0 == 1) },
-          tabGroups: [.init(id: "first", name: "First", tabIds: [2], pinned: true),
-            .init(id: "last", name: "Last", tabIds: [3], collapsed: collapsed, pinned: true)]), animated: false)
-        canvas.layoutSubtreeIfNeeded()
-        let views = descendants(canvas)
-        let buttons = views.filter { $0.accessibilityIdentifier() == "radius.native-shell.new-tab" }
-        XCTAssertEqual(buttons.count, 1)
-        let button = try XCTUnwrap(buttons.first)
-        let frame = button.convert(button.bounds, to: canvas)
-        let rows = views.compactMap { $0 as? RadiusNativeTabRowView }
-        let lastPinned = try XCTUnwrap(rows.filter { $0.item.groupId == "last" }.map {
-          $0.convert($0.bounds, to: canvas).maxY
-        }.max())
-        XCTAssertLessThan(lastPinned, frame.minY)
-        let regular = try XCTUnwrap(rows.first { $0.item.tabIds == [4] })
-        XCTAssertLessThan(frame.maxY, regular.convert(regular.bounds, to: canvas).minY)
-        let children = try XCTUnwrap(button.superview?.accessibilityChildren() as? [NSView])
-        let buttonIndex = try XCTUnwrap(children.firstIndex(of: button))
-        XCTAssertLessThan(buttonIndex, try XCTUnwrap(children.firstIndex(of: regular)))
-        let point = CGPoint(x: frame.midX, y: frame.midY)
-        XCTAssertTrue(canvas.hitTest(canvas.convert(point, to: canvas.superview)) === button)
-      }
-    }
-  }
-
-  func testNewTabButtonStaysAboveTheScrollingListAndOpensOneTab() throws {
+  func testSectionHeaderOffersAnInlineChatActionAndDisclosure() throws {
     var intents: [[String: Any]] = []
     try withController(onIntent: { intents.append($0) }) { controller, canvas, _, _ in
-      for count in [0, 80] {
-        controller.update(state: .init(revision: count + 2, shellId: "sidebar-browser-test",
-          tabs: (0..<count).map { .init(tabId: $0 + 1, title: "Chat") }), animated: false)
+      for (index, collapsed) in [false, true].enumerated() {
+        controller.update(state: .init(revision: index + 2, shellId: "sidebar-browser-test",
+          tabs: [.init(tabId: 1, title: "Chat")],
+          tabGroups: [.init(id: "section", name: "Forest", tabIds: [1], collapsed: collapsed)]), animated: false)
         canvas.layoutSubtreeIfNeeded()
-        let buttons = descendants(canvas).filter { $0.accessibilityIdentifier() == "radius.native-shell.new-tab" }
-        XCTAssertEqual(buttons.count, 1)
-        let button = try XCTUnwrap(buttons.first)
-        let list = try XCTUnwrap(descendants(canvas).compactMap { $0 as? NSScrollView }.first {
-          $0.documentView?.accessibilityLabel() == "Open tabs"
-        })
-        let frame = button.convert(button.bounds, to: canvas)
-        XCTAssertEqual(frame.minY, RadiusNativeSidebarBrowserGeometry.headerHeight + 4)
-        XCTAssertLessThanOrEqual(frame.maxY, list.convert(list.bounds, to: canvas).minY)
-        let bottom = max(0, (list.documentView?.bounds.height ?? 0) - list.contentView.bounds.height)
-        list.contentView.scroll(to: CGPoint(x: 0, y: bottom))
-        list.reflectScrolledClipView(list.contentView)
-        if count == 80 { XCTAssertGreaterThan(list.contentView.bounds.minY, 0) }
-        XCTAssertEqual(button.convert(button.bounds, to: canvas), frame)
-        let point = CGPoint(x: frame.midX, y: frame.midY)
-        XCTAssertTrue(canvas.hitTest(canvas.convert(point, to: canvas.superview)) === button)
-        XCTAssertTrue(button.accessibilityPerformPress())
+        let views = descendants(canvas)
+        XCTAssertFalse(views.contains { $0.accessibilityIdentifier() == "radius.native-shell.new-tab" })
+        let add = try XCTUnwrap(views.first { $0.accessibilityIdentifier() == "radius.native-shell.group.section.action" } as? NSButton)
+        let disclosure = try XCTUnwrap(views.first { $0.accessibilityIdentifier() == "radius.native-shell.group.section.disclosure" })
+        XCTAssertEqual(add.accessibilityLabel(), "New chat in Forest")
+        XCTAssertEqual(add.alphaValue, 1)
+        XCTAssertEqual(disclosure.alphaValue, 1)
+        XCTAssertLessThan(add.frame.maxX, disclosure.frame.minX)
+        add.performClick(nil)
+        XCTAssertEqual(intents.last?["command"] as? String, "new-tab-in-group")
+        XCTAssertEqual(intents.last?["groupId"] as? String, "section")
       }
-      XCTAssertEqual(intents.compactMap { $0["action"] as? String }.filter { $0 == "new-tab" }.count, 2)
     }
   }
 
