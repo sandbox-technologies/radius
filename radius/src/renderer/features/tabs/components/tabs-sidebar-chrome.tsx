@@ -1,4 +1,4 @@
-import { ArrowDown, ChevronRight, FolderPlus, Loader2, Plus } from 'lucide-react'
+import { ArrowDown, Plus } from 'lucide-react'
 import {
   useContext,
   useLayoutEffect,
@@ -43,13 +43,6 @@ type TabsSidebarHeaderProps = {
 type TabsSidebarFooterProps = {
   footerRef?: Ref<HTMLDivElement>
   onNewTab: () => void
-}
-
-type TabsSidebarProjectsHeaderProps = {
-  addingProject: boolean
-  collapsed: boolean
-  onAddProject: () => void
-  onToggleCollapsed: () => void
 }
 
 type TabsSidebarTabsHeaderProps = {
@@ -138,64 +131,17 @@ export function TabsSidebarHeader({
 export function TabsSidebarFooter({ footerRef, onNewTab }: TabsSidebarFooterProps) {
   return (
     <div ref={footerRef} className="tabs-sidebar__footer">
-      <Tooltip title="New tab" shortcutId="tabs.new" fullWidth>
+      <Tooltip title="New chat tab" shortcutId="tabs.new" fullWidth>
         <button
           type="button"
           className="tabs-sidebar__footer-item"
-          aria-label="New tab"
+          aria-label="New chat tab"
           onClick={onNewTab}
         >
           <span className="tabs-sidebar__favicon" data-has-image="false">
             <Plus size={15} strokeWidth={2.2} />
           </span>
-          <span className="tabs-sidebar__title">New Tab</span>
-        </button>
-      </Tooltip>
-    </div>
-  )
-}
-
-export function TabsSidebarProjectsHeader({
-  addingProject,
-  collapsed,
-  onAddProject,
-  onToggleCollapsed,
-}: TabsSidebarProjectsHeaderProps) {
-  return (
-    <div
-      className="tabs-sidebar__projects-header"
-      data-collapsed={collapsed ? 'true' : 'false'}
-    >
-      <button
-        type="button"
-        className="tabs-sidebar__projects-toggle"
-        aria-expanded={!collapsed}
-        onClick={onToggleCollapsed}
-      >
-        <span className="tabs-sidebar__projects-title">Projects</span>
-        <span className="tabs-sidebar__projects-chevron" aria-hidden="true">
-          <ChevronRight size={14} strokeWidth={2.2} />
-        </span>
-      </button>
-      <Tooltip title="Add project">
-        <button
-          type="button"
-          className="tabs-sidebar__projects-add"
-          aria-busy={addingProject ? true : undefined}
-          aria-label={addingProject ? 'Adding project' : 'Add project'}
-          disabled={addingProject}
-          onClick={onAddProject}
-        >
-          {addingProject ? (
-            <Loader2
-              className="tabs-sidebar__projects-spinner"
-              size={15}
-              strokeWidth={1.8}
-              aria-hidden="true"
-            />
-          ) : (
-            <FolderPlus size={15} strokeWidth={1.7} aria-hidden="true" />
-          )}
+          <span className="tabs-sidebar__title">New Chat Tab</span>
         </button>
       </Tooltip>
     </div>

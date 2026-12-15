@@ -100,8 +100,7 @@ public enum RadiusSidebarSceneBuilder {
 
     var rows: [RadiusTabPresentationItem] = []
     var chromeItems: [RadiusSidebarChromeItem] = []
-    // The Projects header is the first item in the scrolling document.
-    var y = CGFloat(metrics.projectsHeaderHeight)
+    var y: CGFloat = 0
 
     func appendChrome(
       id: String,
@@ -160,17 +159,15 @@ public enum RadiusSidebarSceneBuilder {
       }
     }
 
-    if !state.projectsCollapsed {
-      if pinnedGroupRows.isEmpty {
-        appendChrome(
-          id: "projects-empty",
-          kind: .projectsEmpty,
-          height: metrics.projectsEmptyRowHeight,
-          title: "Add a project"
-        )
-      } else {
-        appendRows(pinnedGroupRows)
-      }
+    if pinnedGroupRows.isEmpty {
+      appendChrome(
+        id: "projects-empty",
+        kind: .projectsEmpty,
+        height: metrics.projectsEmptyRowHeight,
+        title: "Add a project"
+      )
+    } else {
+      appendRows(pinnedGroupRows)
     }
     appendChrome(
       id: "projects-tabs-boundary",
@@ -188,7 +185,7 @@ public enum RadiusSidebarSceneBuilder {
 
     let newTabFirst = style == .sidebarBrowser
     if newTabFirst {
-      appendChrome(id: "new-tab", kind: .newTab, height: metrics.rowHeight, title: "New Tab")
+      appendChrome(id: "new-tab", kind: .newTab, height: metrics.rowHeight, title: "New Chat Tab")
     }
     let normalListStart = y
     appendRows(normalRows)
@@ -199,7 +196,7 @@ public enum RadiusSidebarSceneBuilder {
       id: "new-tab",
       kind: .newTab,
       height: metrics.rowHeight,
-      title: "New Tab"
+      title: "New Chat Tab"
     ) }
     y += max(0, CGFloat(metrics.sidebarFooterHeight - metrics.rowHeight - metrics.rowSpacing))
 

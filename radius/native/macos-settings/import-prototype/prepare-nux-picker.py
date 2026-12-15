@@ -13,6 +13,7 @@ def declaration(file, start, end=None):
         raise SystemExit(f"Native picker extraction boundary changed: {file}")
     return start + source.split(start, 1)[1].split(end, 1)[0] if end else start + source.split(start, 1)[1]
 geometry = declaration("RadiusNativeBrowserGeometry.swift", "public struct RadiusNativeBrowserGeometryRect:", "public struct RadiusNativeBrowserGeometryLayout:")
+sidebar_metrics = declaration("RadiusNativeSidebarBrowserGeometry.swift", "enum RadiusNativeSidebarBrowserGeometry {", "  static func address(")
 search = declaration("RadiusNativeSidebarBrowserGeometry.swift", "  static func searchAnchor(in bounds: CGRect)")
 split_models = declaration("RadiusTabModels.swift", "public enum RadiusNativeSplitAxis:", "public struct RadiusNativeAddressBarPresentation:")
 split_pane = declaration("RadiusNativeBrowserGeometry.swift", "public struct RadiusNativeSplitPaneGeometry:", "public struct RadiusNativeBrowserSplitViewportGeometry:")
@@ -42,7 +43,7 @@ card_layers = declaration("RadiusNativeBrowserCardChromeView.swift", "@MainActor
 card_layers = card_layers.replace("private final class RadiusNativeBrowserCardLayerGroup", "final class RadiusNativeBrowserCardLayerGroup", 1)
 corners = declaration("RadiusNativePageCorners.swift", "enum RadiusNativePageCorners {", "  static func viewport(") + "}\n"
 output.write_text("// Generated from production sources; renderers and geometry unchanged.\nimport AppKit\nimport QuartzCore\nimport CoreVideo\n" +
-    geometry + "enum RadiusNativeSidebarBrowserGeometry {\n" + search +
+    geometry + sidebar_metrics + search +
     split_models + split_pane + split_geometry + chrome_constants + split_chrome + drag_type +
     segments + favicon + pointer + policy + shortcut + driver + hover_card_marker + segment_view + projects_header +
     card_paint + card_path + "enum RadiusNativeBrowserCardChromePlan {\n" + card_factory + "}\n" + card_layers + corners)

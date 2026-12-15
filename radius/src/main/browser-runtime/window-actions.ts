@@ -15,7 +15,7 @@ import { browserShellTabExtrasFromMetadata } from '@shared/tabs/tab-extras'
 import { getBrowserTabChromeTitle } from '@shared/tabs/browser-tab-title'
 import { CHROME_BOOKMARKS_URL, CHROME_HISTORY_URL, FOCUSED_NEWTAB_URL, NEWTAB_URL, isNewtabUrl } from '@shared/internal-pages/urls'
 import { isChatComposerSurfaceUrl } from '@shared/tabs/chat-composer-surface'
-import { nativeGroupProject, nativeProductGroups } from './tab-creation-policy'
+import { newChatTabCommand, nativeGroupProject, nativeProductGroups } from './tab-creation-policy'
 import { resolvePinnedTabCloseShortcutTarget } from '@shared/tabs/pinned-tab-close-shortcut'
 import { MAIN_WINDOW_ACTION_IDS, windowSelectionForShortcut } from '@shared/actions/window-command-ids'
 
@@ -156,7 +156,8 @@ export function createWindowActions(promptId: string, environment: WindowActions
         const right = id === 'tabs.split-right'
         await port.tabs().splitTabWithUrl(right ? FOCUSED_NEWTAB_URL : NEWTAB_URL, right ? 'right' : 'left', { anchorTabId: requireTab() })
       } else if (id === 'tabs.new' || id === 'address-bar.focus') {
-        await port.execute({ type: 'capability', capability: 'omnibox', command: id === 'tabs.new' ? 'new-tab' : 'focus-address' })
+        await port.execute(id === 'tabs.new' ? newChatTabCommand(port.read())
+          : { type: 'capability', capability: 'omnibox', command: 'actions' })
       } else if (id === 'tabs.reopen-closed') {
         await port.execute({ type: 'capability', capability: 'recently-closed', command: 'restore' })
       } else if (id === 'tabs.close') {

@@ -56,7 +56,7 @@ type IntentFor<Action extends NativeBrowserShellIntent['action']> = Extract<
 
 export interface NativeBrowserShellIntentEffects {
   controlAgentTab?: (tabId: number, controlId: string, action: 'take-control' | 'stop') => Promise<boolean>
-  openNewTabSearch: () => Promise<boolean>
+  createChatTab: () => Promise<number | null>
   addProject: () => Promise<ProjectWorkspaceCommandResult<unknown>>
   clearTabs: (
     sourceNativeRevision: number,
@@ -376,8 +376,7 @@ export async function dispatchNativeBrowserShellIntent({
         : rejected('The tab could not be closed.')
     }
     case 'new-tab': {
-      return await effects.openNewTabSearch()
-        ? accepted() : rejected('New-tab search could not be opened.')
+      return (await effects.createChatTab()) !== null ? accepted() : rejected('The chat tab could not be created.')
     }
     case 'open-extensions': {
       if (intent.tabId !== state.activeTabId) return rejected('The source page changed.')

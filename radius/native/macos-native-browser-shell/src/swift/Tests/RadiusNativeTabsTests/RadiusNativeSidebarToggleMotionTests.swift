@@ -315,15 +315,13 @@ final class RadiusNativeSidebarToggleMotionTests: XCTestCase {
     let f = try Fixture(collapsed: true)
     defer { f.close() }
     let root = try f.view("radius.native-shell.root")
-    let address = try f.view("radius.toolbar.url-surface.1:n")
-    let copy = try f.view("radius.sidebar.copy-link")
+    let site = try f.view("radius.toolbar.site-settings")
     let toggle = try f.view("radius.toolbar.toggle-sidebar")
     let navigation = try XCTUnwrap(toggle.superview)
     let backdrop = try f.view("radius.native-shell.floating-sidebar-backdrop")
     XCTAssertTrue(f.controller.revealCollapsedSidebarOverlay())
     let start = f.controller.debugSidebarFrameInRoot
-    let addressOffset = address.convert(address.bounds, to: root).minX - start.minX
-    let copyOffset = copy.convert(copy.bounds, to: root).minX - start.minX
+    let siteOffset = site.convert(site.bounds, to: root).minX - start.minX
     let navOffset = navigation.frame.minX - start.minX
     var peak: CGFloat = 6
     for _ in 0..<44 {
@@ -331,11 +329,9 @@ final class RadiusNativeSidebarToggleMotionTests: XCTestCase {
       let frame = f.controller.debugSidebarFrameInRoot
       peak = max(peak, frame.minX)
       XCTAssertEqual(f.controller.debugSidebarOpacity, 1)
-      XCTAssertFalse(address.isHidden)
-      XCTAssertFalse(copy.isHidden)
+      XCTAssertFalse(site.isHiddenOrHasHiddenAncestor)
       XCTAssertFalse(navigation.isHidden)
-      XCTAssertEqual(address.convert(address.bounds, to: root).minX - frame.minX, addressOffset, accuracy: 0.001)
-      XCTAssertEqual(copy.convert(copy.bounds, to: root).minX - frame.minX, copyOffset, accuracy: 0.001)
+      XCTAssertEqual(site.convert(site.bounds, to: root).minX - frame.minX, siteOffset, accuracy: 0.001)
       XCTAssertEqual(navigation.frame.minX - frame.minX, navOffset, accuracy: 0.001)
       XCTAssertEqual(backdrop.frame, frame)
       f.refresh()
@@ -352,31 +348,28 @@ final class RadiusNativeSidebarToggleMotionTests: XCTestCase {
       defer { f.close() }
       if floating { XCTAssertTrue(f.controller.revealCollapsedSidebarOverlay()); f.settle() }
       let root = try f.view("radius.native-shell.root")
-      let address = try f.view("radius.toolbar.url-surface.1:n")
-      let copy = try f.view("radius.sidebar.copy-link")
+      let site = try f.view("radius.toolbar.site-settings")
       let navigation = try XCTUnwrap(try f.view("radius.toolbar.toggle-sidebar").superview)
       if floating { XCTAssertTrue(f.controller.hideCollapsedSidebarOverlay()) }
       else { XCTAssertTrue(f.controller.requestSidebarToggleFromShortcut()) }
-      XCTAssertFalse(address.isHidden, "Dismissal must not remove the address bar before the first frame")
+      XCTAssertFalse(site.isHiddenOrHasHiddenAncestor, "Dismissal must not remove page controls before the first frame")
       XCTAssertFalse(navigation.isHidden)
       let start = f.controller.debugSidebarFrameInRoot
-      let addressOffset = address.convert(address.bounds, to: root).minX - start.minX
+      let siteOffset = site.convert(site.bounds, to: root).minX - start.minX
       for _ in 0..<7 {
         f.advance(f.dismissDuration / 8)
         let frame = f.controller.debugSidebarFrameInRoot
         XCTAssertGreaterThan(frame.maxX, 0)
         XCTAssertEqual(f.controller.debugSidebarOpacity, 1)
-        XCTAssertFalse(address.isHidden)
-        XCTAssertFalse(copy.isHidden)
+        XCTAssertFalse(site.isHiddenOrHasHiddenAncestor)
         XCTAssertFalse(navigation.isHidden)
-        XCTAssertEqual(address.convert(address.bounds, to: root).minX - frame.minX, addressOffset, accuracy: 0.001)
+        XCTAssertEqual(site.convert(site.bounds, to: root).minX - frame.minX, siteOffset, accuracy: 0.001)
         f.refresh()
       }
       f.advance(f.dismissDuration / 8 + 0.000001)
       XCTAssertEqual(f.controller.debugSidebarFrameInRoot.maxX, 0)
       XCTAssertEqual(f.controller.debugSidebarOpacity, 0)
-      XCTAssertTrue(address.isHidden)
-      XCTAssertTrue(copy.isHidden)
+      XCTAssertTrue(site.isHiddenOrHasHiddenAncestor)
       XCTAssertTrue(navigation.isHidden)
       XCTAssertEqual(f.clock.activeCount, 0)
     }

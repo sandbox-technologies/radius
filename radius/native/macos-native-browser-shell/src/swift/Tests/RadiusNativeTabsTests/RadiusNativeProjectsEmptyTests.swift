@@ -26,14 +26,12 @@ final class RadiusNativeProjectsEmptyTests: XCTestCase {
     XCTAssertEqual(scene.rows.flatMap(\.tabIds), [1])
   }
 
-  func testCollapsedProjectsReserveNoPlaceholderSpace() {
-    let expanded = RadiusSidebarSceneBuilder.build(state: state(), style: .sidebarBrowser)
-    let collapsed = RadiusSidebarSceneBuilder.build(state: state(collapsed: true), style: .sidebarBrowser)
-    XCTAssertFalse(collapsed.chromeItems.contains { $0.kind == .projectsEmpty })
-    XCTAssertEqual(collapsed.chromeItems.first?.kind, .projectsBoundary)
-    XCTAssertEqual(collapsed.chromeItems.first?.frame.minY, CGFloat(RadiusNativeTabMetrics.radiusDefaults.projectsHeaderHeight))
-    XCTAssertEqual(expanded.scrollContentHeight - collapsed.scrollContentHeight,
-      RadiusNativeTabMetrics.radiusDefaults.projectsEmptyRowHeight + RadiusNativeTabMetrics.radiusDefaults.rowSpacing)
+  func testLegacyCollapsedProjectsRemainReachableWithoutTheHeader() {
+    for hasProject in [true, false] {
+      let expanded = RadiusSidebarSceneBuilder.build(state: state(project: hasProject), style: .sidebarBrowser)
+      let collapsed = RadiusSidebarSceneBuilder.build(state: state(project: hasProject, collapsed: true), style: .sidebarBrowser)
+      XCTAssertEqual(expanded, collapsed)
+    }
   }
 
   func testAnEmptyOrCollapsedProjectIsNotAnEmptyProjectsSection() {
@@ -77,20 +75,11 @@ final class RadiusNativeProjectsEmptyTests: XCTestCase {
         }
         XCTAssertTrue(window.firstResponder === responder)
       }
-      let toggle = try XCTUnwrap(descendants(canvas).first {
-        $0.accessibilityIdentifier() == "radius.native-shell.projects-toggle"
-      } as? NSButton)
-      toggle.performClick(nil)
-      canvas.layoutSubtreeIfNeeded()
-      XCTAssertTrue(placeholders().isEmpty)
-      toggle.performClick(nil)
-      canvas.layoutSubtreeIfNeeded()
-      XCTAssertEqual(placeholders().count, 1)
       XCTAssertFalse(window.isVisible, "Never show the fixture on the user's desktop")
     }
   }
 
-  func testEmptyButtonUsesExistingAddProjectCommandAndSharesPendingStateWithHeader() throws {
+  func testEmptyButtonUsesExistingAddProjectCommandAndPreventsDuplicateRequests() throws {
     let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 900, height: 600),
       styleMask: [.borderless], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
@@ -109,9 +98,6 @@ final class RadiusNativeProjectsEmptyTests: XCTestCase {
     source.layoutSubtreeIfNeeded()
     func descendants(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + descendants($0) } }
     let button = try XCTUnwrap(descendants(source).compactMap { $0 as? RadiusNativeAddProjectButton }.first)
-    let header = try XCTUnwrap(descendants(source).compactMap { $0 as? NSButton }.first {
-      $0.accessibilityIdentifier() == "radius.native-shell.add-project"
-    })
     let frame = button.frame
     for (index, status) in [RadiusNativeCommandStatus.accepted, .failed, .rejected, .accepted].enumerated() {
       XCTAssertTrue(button.isEnabled)
@@ -124,15 +110,13 @@ final class RadiusNativeProjectsEmptyTests: XCTestCase {
           modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
           characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49))
         button.keyDown(with: event)
-      default: header.performClick(nil)
+      default: button.performClick(nil)
       }
       let command = try XCTUnwrap(intents.last { $0["action"] as? String == "add-project" })
       let commandID = try XCTUnwrap(command["commandId"] as? String)
       XCTAssertFalse(button.isEnabled)
-      XCTAssertFalse(header.isEnabled)
       XCTAssertFalse(button.accessibilityPerformPress())
       button.performClick(nil)
-      header.performClick(nil)
       XCTAssertEqual(intents.filter { $0["action"] as? String == "add-project" }.count, index + 1)
       XCTAssertEqual(button.frame, frame, "Pending state does not shift the row or text")
       XCTAssertTrue(controller.acknowledge(commandResult: .init(shellId: state.shellId,
@@ -140,7 +124,6 @@ final class RadiusNativeProjectsEmptyTests: XCTestCase {
         sourceNativeRevision: state.nativeRevision, sourceNativeLayoutRevision: state.nativeLayoutRevision,
         status: status, acceptedRevision: state.nativeRevision, acceptedLayoutRevision: state.nativeLayoutRevision, message: nil)))
       XCTAssertTrue(button.isEnabled)
-      XCTAssertTrue(header.isEnabled)
     }
     XCTAssertFalse(window.isVisible)
   }

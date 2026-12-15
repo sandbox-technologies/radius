@@ -271,7 +271,7 @@ final class RadiusNativeSpaceHostTests: XCTestCase {
         for index in indices {
           let page = pages[index]
           let elements = try XCTUnwrap(page.stationaryElements?())
-          XCTAssertEqual(elements.count, 5, "Projects, divider, Tabs header, and New Tab")
+          XCTAssertEqual(elements.count, 4, "Projects, divider, Tabs header, and New Tab")
           XCTAssertFalse(elements.contains { $0.content.first?.first == "pinned-layout" })
           for kind in ["projectsBoundary", "tabsHeader", "newTab"] {
             XCTAssertEqual(elements.filter { $0.content.first?.first == kind }.count, 1)

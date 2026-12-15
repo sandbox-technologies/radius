@@ -1,3 +1,4 @@
+import { FOCUSED_NEWTAB_URL } from '../../src/shared/internal-pages/urls'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -131,7 +132,7 @@ test('application controller owns source subscriptions, snapshot publication, an
   let downloadsReleases = 0
   let openedDownloads = 0
   const addedTabUrls: Array<string | undefined> = []
-  const newTabDestinations: Array<(url: string) => void> = []
+
   let contentFullscreenWebContentsId: number | null = null
   const projectsById = {
     'project-1': {
@@ -618,7 +619,7 @@ test('application controller owns source subscriptions, snapshot publication, an
     getShellId: () => 'application-controller-test',
     getSidebarMinimumWidth: () => 180,
     omnibox: {
-      activateForNewTab: async (_owner, navigate) => { newTabDestinations.push(navigate); return true },
+
       activateForSplit: async (_owner, tabId, cancel) => {
         assert.equal(typeof cancel, 'function')
         splitPickerTargets.push(tabId)
@@ -820,11 +821,8 @@ test('application controller owns source subscriptions, snapshot publication, an
   )
   controller.update(binding(source))
   controller.update(binding(source))
-  assert.equal(await controller.openNewTabSearch(), true)
-  assert.deepEqual(addedTabUrls, [], 'opening the empty-window picker must not commit about:blank')
-  assert.equal(newTabDestinations.length, 1)
-  newTabDestinations[0]('https://chosen.test/')
-  assert.deepEqual(addedTabUrls, ['https://chosen.test/'], 'only a chosen destination creates a tab')
+  assert.equal(await controller.createChatTab(), 45)
+  assert.deepEqual(addedTabUrls, [FOCUSED_NEWTAB_URL])
   addedTabUrls.length = 0
 
 

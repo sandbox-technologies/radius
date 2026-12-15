@@ -747,7 +747,8 @@ test('detaching a renderer leaves native chrome, observation and commands alive'
   assert.equal(f.hides(), 0)
   f.intent('new-tab')
   await new Promise(resolve => setImmediate(resolve))
-  assert.deepEqual(f.commands, [{ type: 'capability', capability: 'omnibox', command: 'new-tab' }])
+  assert.deepEqual(f.commands, [{ type: 'capability', capability: 'tab-creation', command: 'open',
+    argument: { url: 'radius://chat/', focus: 'chat-composer' } }])
   assert.equal(f.replies.at(-1)?.status, 'accepted')
   f.adapter.dispose()
   assert.equal(f.hides(), 1)

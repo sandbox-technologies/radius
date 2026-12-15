@@ -64,7 +64,7 @@ import {
   useBookmarkState,
 } from '@renderer/features/bookmarks/hooks/use-bookmark-state'
 import { useBrowserShortcut } from '@renderer/lib/shortcuts/use-browser-shortcut'
-import { rendererOmniboxFocusedSessionService } from '@renderer/features/navigation/services/renderer-omnibox-focused-session-service'
+import { getWindowRendererOmniboxWindowController } from '@renderer/features/navigation/services/renderer-omnibox-window-controller'
 import { runFocusedTerminalShortcut as runFocusedLocalTerminalShortcut } from '@renderer/features/terminal/terminal-shortcut-scope'
 import { openTerminalSplitDown } from '@renderer/features/terminal/open-terminal-split-down'
 import { openPageChatSplit } from '@renderer/features/chat/open-page-chat-split'
@@ -521,7 +521,7 @@ export function TabsContextProvider({
   }, [runtime])
 
   const addTabToGroupRight = React.useCallback(async (groupId: string, url?: string) => {
-    if (url) {
+    if (url && url !== FOCUSED_NEWTAB_URL) {
       const tabId = await runtime.addTabToGroupRight(groupId, url)
       if (tabId !== null) removeBrowserTab(tabId)
       return tabId
@@ -534,7 +534,7 @@ export function TabsContextProvider({
         // Grouped chat creation intentionally uses the production cold-create
         // path. Final project metadata is part of native creation, and this
         // callback attaches the matching Radius project record afterward.
-        return runtime.addTabToGroupRight(groupId, undefined, {
+        return runtime.addTabToGroupRight(groupId, url, {
           tabExtras: {
             projectPath: workspace.rootPath,
             projectLabel: workspace.label,
@@ -549,7 +549,7 @@ export function TabsContextProvider({
         })
       }
     }
-    const tabId = await runtime.addTabToGroupRight(groupId)
+    const tabId = await runtime.addTabToGroupRight(groupId, url)
     return tabId
   }, [projectsById, removeBrowserTab, runtime])
 
@@ -595,18 +595,6 @@ export function TabsContextProvider({
       activeTabId,
       tabCount: runtime.browser.tabs.length,
     })
-    if (runFocusedLocalTerminalShortcut('new-tab')) {
-      recordBenchmarkDuration('shortcut.tabs.new.total', startedAtMs, {
-        handledBy: 'local-terminal',
-      })
-      return
-    }
-    if (rendererTabContentRuntimeService.runFocusedContentTerminalShortcut('new-tab')) {
-      recordBenchmarkDuration('shortcut.tabs.new.total', startedAtMs, {
-        handledBy: 'content-terminal',
-      })
-      return
-    }
     recordBenchmarkEvent('shortcut.tabs.new.addTabDispatch', {
       activeTabId,
       tabCount: runtime.browser.tabs.length,
@@ -623,7 +611,7 @@ export function TabsContextProvider({
         tabCount: runtime.browser.tabs.length,
       })
     })
-    void addTab().then((tabId) => {
+    void (activeTabGroup ? addTabToGroupRight(activeTabGroup.id, FOCUSED_NEWTAB_URL) : addTab(FOCUSED_NEWTAB_URL)).then((tabId) => {
       recordBenchmarkDuration('shortcut.tabs.new.total', startedAtMs, {
         handledBy: 'tabs-runtime',
         tabCountAfter: runtime.browser.tabs.length,
@@ -797,8 +785,7 @@ export function TabsContextProvider({
     }).catch(error => console.error('[browser-shortcuts] chat.split-with-page failed', error))
   })
   useBrowserShortcut('address-bar.focus', () => {
-    if (!activeTab) return
-    rendererOmniboxFocusedSessionService.requestFocus(activeTab.tabId)
+    void getWindowRendererOmniboxWindowController().activateActions().catch(error => console.error('[control-panel]', error))
   })
   // Temporary verification bindings for the renderer-side reorder primitive.
   // Drag-based reorder will replace these once the in-strip stage lands.

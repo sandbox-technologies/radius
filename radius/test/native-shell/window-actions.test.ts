@@ -58,6 +58,17 @@ function fixture(loadPageFavicon: (url: string) => Promise<string | null> = asyn
   }
 }
 
+test('New Chat Tab keeps native group membership and Control Panel opens actions', async () => {
+  const f = fixture()
+  await f.actions.perform('tabs.new')
+  await f.actions.perform('address-bar.focus')
+  assert.deepEqual(f.commands, [
+    { type: 'capability', capability: 'group-creation', command: 'open',
+      argument: { groupId: 'native-7', url: FOCUSED_NEWTAB_URL } },
+    { type: 'capability', capability: 'omnibox', command: 'actions' },
+  ])
+})
+
 test('main Actions offer only implemented commands and honor configuration and recency', async () => {
   const f = fixture(), rows = f.actions.read()
   assert(rows.some(row => row.actionId === 'tabs.search' && row.subaction?.id === 'tabs'))

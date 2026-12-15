@@ -37,17 +37,12 @@ test('native browser shortcuts resolve the latest exact tab target outside React
     },
   } as NativeBrowserShellTabsSourceSnapshot
   const findCommands: string[] = []
-  const focusedTabIds: number[] = []
   const failures: string[] = []
   const service = new RendererNativeBrowserShortcutService(
     registry,
     { runCommand: (command) => { findCommands.push(command) } },
-    { requestFocus: (tabId) => {
-      focusedTabIds.push(tabId)
-      return { id: 1, targetTabId: tabId }
-    } },
     {
-      openNewTabSearch: async () => { calls.push({ action: 'open-new-tab-search' }); return true },
+      openControlPanel: async () => { calls.push({ action: 'control-panel' }); return true },
       reportFailure: (operation) => { failures.push(operation) },
     },
   )
@@ -70,10 +65,10 @@ test('native browser shortcuts resolve the latest exact tab target outside React
     { action: 'forward', value: 7 },
     { action: 'reload', value: 7 },
     { action: 'reload-bypass', value: 7 },
+    { action: 'control-panel' },
     { action: 'add-tab', value: 'chrome://history' },
     { action: 'reopen' },
   ])
-  assert.deepEqual(focusedTabIds, [7])
   assert.deepEqual(findCommands, ['open', 'next', 'previous'])
   assert.deepEqual(failures, [])
 
@@ -81,9 +76,8 @@ test('native browser shortcuts resolve the latest exact tab target outside React
   registry.get('nav.back')?.()
   registry.get('tabs.reload')?.()
   registry.get('address-bar.focus')?.()
-  assert.equal(calls.length, 7)
-  assert.deepEqual(calls[6], { action: 'open-new-tab-search' })
-  assert.deepEqual(focusedTabIds, [7])
+  assert.equal(calls.length, 8)
+  assert.deepEqual(calls[7], { action: 'control-panel' })
 
   service.stop()
   assert.equal(registry.get('nav.back'), undefined)
@@ -106,8 +100,7 @@ test('native browser shortcut service retargets without re-registering handlers'
   const service = new RendererNativeBrowserShortcutService(
     registry,
     { runCommand: () => {} },
-    { requestFocus: (tabId) => ({ id: 1, targetTabId: tabId }) },
-    { openNewTabSearch: async () => false, reportFailure: () => {} },
+    { openControlPanel: async () => false, reportFailure: () => {} },
   )
 
   service.update(makeSource(2))
@@ -135,9 +128,8 @@ function splitRightFixture() {
   const service = new RendererNativeBrowserShortcutService(
     registry,
     { runCommand: () => { throw new Error('unexpected find') } },
-    { requestFocus: () => { throw new Error('do not refocus the source') } },
     {
-      openNewTabSearch: async () => { throw new Error('unexpected new-tab search') },
+      openControlPanel: async () => { throw new Error('unexpected new-tab search') },
       reportFailure: (...args) => { failures.push(args) },
     },
   )

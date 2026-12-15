@@ -311,8 +311,8 @@ export const BROWSER_SHORTCUTS: readonly BrowserShortcutDefinition[] = [
   {
     id: 'tabs.new',
     accelerator: 'CommandOrControl+T',
-    label: 'New Tab',
-    description: 'Create a new tab.',
+    label: 'New Chat Tab',
+    description: 'Open a new chat in the active tab group, or on its own.',
     category: 'file',
     target: 'main',
     menu: { menuId: 'file', order: 10 },
@@ -629,8 +629,8 @@ export const BROWSER_SHORTCUTS: readonly BrowserShortcutDefinition[] = [
   {
     id: 'address-bar.focus',
     accelerator: 'CommandOrControl+L',
-    label: 'Focus Address Bar',
-    description: 'Focus the address bar.',
+    label: 'Open Control Panel',
+    description: 'Open the Radius command palette.',
     category: 'view',
     menu: { menuId: 'view', order: 50 },
   },

@@ -52,7 +52,7 @@ export interface RendererNativeTabShortcutServiceHost {
 }
 
 export interface RendererNativeTabShortcutApplication {
-  openNewTabSearch: () => Promise<boolean>
+  createChatTab: () => Promise<number | null>
   addTabToActiveGroupFromShortcut: () => Promise<number | null>
 }
 
@@ -144,14 +144,6 @@ export class RendererNativeTabShortcutService {
       activeTabId: snapshot.activeTabId,
       tabCount: snapshot.tabs.length,
     })
-    const handledByTerminal = this.routeTerminalShortcut('new-tab')
-    if (handledByTerminal) {
-      recordBenchmarkDuration('shortcut.tabs.new.total', startedAtMs, {
-        handledBy: handledByTerminal,
-      })
-      return
-    }
-
     recordBenchmarkEvent('shortcut.tabs.new.addTabDispatch', {
       activeTabId: snapshot.activeTabId,
       tabCount: snapshot.tabs.length,
@@ -172,12 +164,12 @@ export class RendererNativeTabShortcutService {
         })
       })
     }
-    void this.application.openNewTabSearch().then((opened) => {
-      if (!opened) throw new Error('New-tab search could not be opened.')
+    void this.application.createChatTab().then((tabId) => {
+      if (tabId === null) throw new Error('The chat tab could not be created.')
       recordBenchmarkDuration('shortcut.tabs.new.total', startedAtMs, {
-        handledBy: 'native-search',
+        handledBy: 'tabs-runtime',
         tabCountAfter: this.source?.getSnapshot().tabs.length ?? 0,
-        tabId: null,
+        tabId,
       })
     }).catch((error) => {
       recordBenchmarkDuration('shortcut.tabs.new.failed', startedAtMs, {
@@ -299,7 +291,7 @@ export const rendererNativeTabShortcutService = new RendererNativeTabShortcutSer
     },
   },
   {
-    openNewTabSearch: () => getWindowNativeBrowserShellApplicationController().openNewTabSearch(),
+    createChatTab: () => getWindowNativeBrowserShellApplicationController().createChatTab(),
     addTabToActiveGroupFromShortcut: () => (
       getWindowNativeBrowserShellApplicationController().addTabToActiveGroupFromShortcut()
     ),

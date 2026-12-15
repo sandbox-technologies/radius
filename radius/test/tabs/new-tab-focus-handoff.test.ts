@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import test from 'node:test'
 import { acceptNewTabFocusOperation } from '@renderer/features/navigation/lib/new-tab-focus-operation-gate'
-import { NEW_TAB_ADDRESS_BAR_FOCUS_REQUEST_CHANNEL } from '@shared/tabs/new-tab-focus'
 
 const repoRoot = resolve(import.meta.dirname, '../..')
 
@@ -32,25 +31,11 @@ test('new-tab focus handoff keeps a bounded operation history', () => {
   assert.equal(handledOperationIds.has('create:64'), true)
 })
 
-test('accepted foreground native creates publish a target-specific focus request', () => {
+test('foreground chat creation leaves focus with the new chat', () => {
   const main = source('src/main/index.ts')
-  const preload = source('src/preload/lib/browser-shell.ts')
   const runtime = source('src/renderer/features/tabs/hooks/use-contentview-runtime.ts')
-  const focusService = source(
-    'src/renderer/features/tabs/runtime/renderer-newtab-focus-service.ts',
-  )
-
-  assert.equal(
-    NEW_TAB_ADDRESS_BAR_FOCUS_REQUEST_CHANNEL,
-    'browser-shell:new-tab:address-bar-focus-request',
-  )
-  assert.match(main, /requestNewTabAddressBarFocus\(window, createdTabIds\[0\], cause\)/)
-  assert.match(main, /requestNewTabAddressBarFocus\(window, created\.targetTabId, created\.cause\)/)
-  assert.match(preload, /onNewTabAddressBarFocusRequested/)
-  assert.match(runtime, /scheduleAcceptedNewTabAddressBarFocus/)
-  assert.match(focusService, /onNewTabAddressBarFocusRequested/)
-  assert.match(focusService, /'main-native-tab-create'/)
-  assert.match(runtime, /'native-tab-create-ack'/)
+  assert.doesNotMatch(main, /requestNewTabAddressBarFocus/)
+  assert.doesNotMatch(runtime, /scheduleAcceptedNewTabAddressBarFocus/)
 })
 
 test('new-tab operation IDs cannot collide within the same millisecond', () => {
@@ -73,5 +58,4 @@ test('Cmd+T preempts the old omnibar before focusing the newly active tab', () =
     /id === 'address-bar\.focus' \? 'allow' : 'preempt'/,
   )
   assert.match(main, /createNativeBlankBrowserTabs\(window, 1, \{\s*active: true,/)
-  assert.match(main, /requestNewTabAddressBarFocus\(window, createdTabIds\[0\], cause\)/)
 })

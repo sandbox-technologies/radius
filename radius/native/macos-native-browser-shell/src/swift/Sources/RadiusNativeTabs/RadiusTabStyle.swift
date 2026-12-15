@@ -309,7 +309,7 @@ public struct RadiusNativeTabMetrics: Equatable, Sendable {
     sidebarHeaderHeight: 40,
     sidebarFooterHeight: 42,
     emptyPinnedSectionHeight: 1,
-    projectsHeaderHeight: 30,
+    projectsHeaderHeight: 0,
     projectsHeaderEmptyMargin: 4,
     projectsEmptyRowHeight: 88,
     projectsBoundaryHeight: 8,
@@ -479,11 +479,10 @@ public struct RadiusNativeTabStyle: Equatable, Sendable {
     appearance: .radiusDefaults
   )
 
-  /// The Arc-reference layout retains Radius colors, glyphs, group ownership,
-  /// and motion, but reserves a native navigation/address header in the sidebar.
+  /// The navigation row sits directly above the pinned tabs.
   public static let sidebarBrowser: RadiusNativeTabStyle = {
     var metrics = RadiusNativeTabMetrics.radiusDefaults
-    metrics.sidebarHeaderHeight = 88
+    metrics.sidebarHeaderHeight = Double(RadiusNativeSidebarBrowserGeometry.headerHeight)
     // Empty favorites have no onboarding card or reserved vertical space.
     // Real pinned tiles still contribute their measured section height.
     metrics.emptyPinnedSectionHeight = 0

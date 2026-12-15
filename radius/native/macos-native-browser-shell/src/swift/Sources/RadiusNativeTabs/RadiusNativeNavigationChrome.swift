@@ -319,6 +319,7 @@ extension CALayer {
 
 final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
   var sidebarLayout = false { didSet { needsLayout = true } }
+  weak var pageControl: NSView?
   var compactSplit = false { didSet { needsLayout = true } }
   var downloadsControlView: RadiusNativeDownloadsControlView? {
     didSet {
@@ -349,6 +350,7 @@ final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
   private var pageActionViews: [NSView] {
     var views: [NSView] = [backButton, forwardButton, reloadButton]
     if let downloadsControlView { views.append(downloadsControlView) }
+    if let pageControl { views.append(pageControl) }
     return views
   }
 
@@ -421,7 +423,11 @@ final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
       sidebarButton.frame = CGRect(x: bounds.maxX - size, y: 0, width: size, height: hitHeight)
       let showsDownloads = downloadsControlView?.isHidden == false
       let gap = RadiusNativeNavigationChromeGeometry.gap
-      let trailingWidth = showsDownloads ? size + gap + size : size
+      let downloadWidth = showsDownloads ? size + gap : 0
+      let pageWidth = pageControl?.isHidden == false ? size + gap : 0
+      let trailingWidth = size + downloadWidth + pageWidth
+      pageControl?.frame = CGRect(x: sidebarButton.frame.minX - downloadWidth - pageWidth,
+        y: (hitHeight - size) / 2, width: size, height: size)
       let clusterGap = showsDownloads ? gap : 2
       let availableWidth = max(0, bounds.width - trailingWidth - clusterGap)
       // At the minimum sidebar width, retain Downloads and Reload without

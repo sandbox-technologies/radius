@@ -134,7 +134,7 @@ final class RadiusNativeNewTabButtonTests: XCTestCase {
   func testRepeatedHoverClickAndAccessibilityPressDoNotLatchTheBackground() throws {
     try withButton { button, background, _, _, actions, _ in
       XCTAssertEqual(button.accessibilityRole(), .button)
-      XCTAssertEqual(button.accessibilityLabel(), "New tab")
+      XCTAssertEqual(button.accessibilityLabel(), "New chat tab")
       for _ in 0..<5 {
         button.mouseEntered(with: try hoverEvent(for: button))
         XCTAssertGreaterThan(try XCTUnwrap(background.layer?.backgroundColor?.alpha), 0)
@@ -215,49 +215,8 @@ final class RadiusNativeNewTabButtonTests: XCTestCase {
     }
   }
 
-  @discardableResult private func assertPaletteGlass(_ button: NSView, background: NSView,
-    matches selectedTab: RadiusNativeTabRowView? = nil,
-    file: StaticString = #filePath, line: UInt = #line
-  ) throws -> RadiusNativeTabSelectionSurface {
-    let surface = try XCTUnwrap(button.subviews.compactMap { $0 as? RadiusNativeTabSelectionSurface }.first,
-      "New Tab retains its native glass surface", file: file, line: line)
-    XCTAssertEqual(background.layer?.backgroundColor?.alpha, 0, file: file, line: line)
-    let glass = try XCTUnwrap(surface.glassView, file: file, line: line)
-    XCTAssertFalse(glass.isHidden, file: file, line: line)
-    XCTAssertNil(surface.debugFillColors, "Native glass replaces the painted gradient", file: file, line: line)
-    if let selectedTab {
-      let selection = try XCTUnwrap(selectedTab.selectionManagedExternally
-        ? selectedTab.superview?.subviews.first { $0.identifier?.rawValue == "radius.tab.selection-glide.document" } as? RadiusNativeTabSelectionSurface
-        : selectedTab.subviews.compactMap { $0 as? RadiusNativeTabSelectionSurface }.first)
-      XCTAssertEqual(glass.cornerRadius, try XCTUnwrap(selection.glassView).cornerRadius, file: file, line: line)
-    }
-    XCTAssertNil(surface.hitTest(.init(x: 20, y: 17)), file: file, line: line)
-    XCTAssertFalse(surface.isAccessibilityElement(), file: file, line: line)
-    return surface
-  }
-
-  func testPaletteRetainsNativeGlassAndReusesItAcrossSessions() throws {
-    for dark in [false, true] {
-      try withButton(dark: dark) { button, background, selectedTab, _, _, controller in
-        XCTAssertTrue(controller.showOmnibox(request: request("glass"), inputHandler: { _ in }, resolveHandler: { _ in }))
-        button.layoutSubtreeIfNeeded()
-        let surface = try assertPaletteGlass(button, background: background, matches: selectedTab)
-        let glass = try XCTUnwrap(surface.glassView)
-        XCTAssertEqual(surface.frame, button.bounds)
-        for increaseContrast in [false, true] {
-          surface.applyEnvironment(reduceTransparency: true, increaseContrast: increaseContrast)
-          XCTAssertTrue(glass.isHidden)
-          XCTAssertTrue(try XCTUnwrap(surface.debugFillColors).allSatisfy { $0.alpha == 1 })
-        }
-        XCTAssertTrue(controller.hideOmnibox(promptId: "glass"))
-        XCTAssertTrue(glass.isHidden)
-        XCTAssertNil(surface.debugFillColors)
-        XCTAssertTrue(controller.showOmnibox(request: request("glass-again"), inputHandler: { _ in }, resolveHandler: { _ in }))
-        XCTAssertTrue(try assertPaletteGlass(button, background: background, matches: selectedTab) === surface)
-        XCTAssertTrue(surface.glassView === glass)
-        XCTAssertTrue(glass.layer?.animationKeys()?.isEmpty ?? true)
-      }
-    }
+  private func assertNewTabUnselected(_ button: NSView, file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertFalse(button.subviews.contains { $0 is RadiusNativeTabSelectionSurface }, file: file, line: line)
   }
 
   func testLiveNewTabPaletteGlass() throws {
@@ -277,7 +236,7 @@ final class RadiusNativeNewTabButtonTests: XCTestCase {
         window.orderFront(nil)
         XCTAssertTrue(controller.showOmnibox(request: request("live-glass"), inputHandler: { _ in }, resolveHandler: { _ in }))
         window.contentView?.layoutSubtreeIfNeeded()
-        try assertPaletteGlass(button, background: background, matches: selectedTab)
+        assertNewTabUnselected(button)
         window.contentView?.displayIfNeeded(); CATransaction.flush()
         RunLoop.current.run(until: Date().addingTimeInterval(0.1))
         let capture = Process()
@@ -305,21 +264,21 @@ final class RadiusNativeNewTabButtonTests: XCTestCase {
             XCTAssertTrue(controller.showOmnibox(request: request(id, split: split,
               value: index == 0 ? "" : "https://example.test/"),
               inputHandler: { _ in }, resolveHandler: { responses.append($0) }))
-            try assertPaletteGlass(button, background: background, matches: selectedTab)
+            assertNewTabUnselected(button)
             button.mouseEntered(with: try hoverEvent(for: button))
             button.mouseExited(with: try hoverEvent(for: button, entered: false))
-            try assertPaletteGlass(button, background: background, matches: selectedTab)
+            assertNewTabUnselected(button)
             XCTAssertTrue(controller.replaceOmniboxTextForTest(promptId: id, value: "typed search"))
             XCTAssertTrue(controller.updateOmnibox(.init(suggestions: [.init(id: "search", title: "Search result")])))
-            try assertPaletteGlass(button, background: background, matches: selectedTab)
+            assertNewTabUnselected(button)
             XCTAssertTrue(controller.replaceOmniboxTextForTest(promptId: id, value: ""))
             window.setContentSize(.init(width: 1000 + index * 10, height: 600))
             window.contentView?.layoutSubtreeIfNeeded()
-            try assertPaletteGlass(button, background: background, matches: selectedTab)
+            assertNewTabUnselected(button)
             XCTAssertEqual(button.frame, frame)
             XCTAssertEqual(selectedTab.subviews.map { $0.layer?.backgroundColor }, selectedPaint)
             XCTAssertFalse(controller.hideOmnibox(promptId: "stale"))
-            try assertPaletteGlass(button, background: background, matches: selectedTab)
+            assertNewTabUnselected(button)
             if index == 0, let directory = ProcessInfo.processInfo.environment["RADIUS_NEW_TAB_BUTTON_IMAGES"] {
               try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
               let bitmap = try XCTUnwrap(button.bitmapImageRepForCachingDisplay(in: button.bounds))
@@ -347,13 +306,13 @@ final class RadiusNativeNewTabButtonTests: XCTestCase {
       @MainActor func show(_ id: String) throws {
         XCTAssertTrue(controller.showOmnibox(request: request(id), inputHandler: { _ in },
           resolveHandler: { responses.append($0) }))
-        try assertPaletteGlass(button, background: background)
+        assertNewTabUnselected(button)
       }
       try show("first")
       try show("replacement")
       XCTAssertEqual(responses.count, 1)
       XCTAssertFalse(controller.hideOmnibox(promptId: "first"))
-      try assertPaletteGlass(button, background: background)
+      assertNewTabUnselected(button)
       editor.debugSubmit(commandHeld: true)
       XCTAssertEqual(responses.last?.action, "submit")
       XCTAssertEqual(responses.last?.selectedSuggestion?.id, "terminal")

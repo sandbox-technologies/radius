@@ -4,12 +4,8 @@ import {
   rendererFindInPageService,
   type RendererFindInPageService,
 } from '@renderer/features/find-in-page/renderer-find-in-page-service'
-import {
-  rendererOmniboxFocusedSessionService,
-  type RendererOmniboxFocusedSessionService,
-} from '@renderer/features/navigation/services/renderer-omnibox-focused-session-service'
+import { getWindowRendererOmniboxWindowController } from '@renderer/features/navigation/services/renderer-omnibox-window-controller'
 import type { NativeBrowserShellTabsSource } from '@renderer/features/native-shell/native-browser-shell-tabs-source'
-import { getWindowNativeBrowserShellApplicationController } from '@renderer/features/native-shell/native-browser-shell-application-controller'
 import {
   rendererBrowserShortcutRegistry,
   type RendererBrowserShortcutRegistry,
@@ -35,7 +31,7 @@ const OWNED_SHORTCUTS = [
 ] as const satisfies readonly BrowserShortcutId[]
 
 export interface RendererNativeBrowserShortcutServiceHost {
-  openNewTabSearch: () => Promise<boolean>
+  openControlPanel: () => Promise<boolean>
   reportFailure: (operation: BrowserShortcutId, error: unknown) => void
 }
 
@@ -52,7 +48,6 @@ export class RendererNativeBrowserShortcutService {
   constructor(
     private readonly registry: Pick<RendererBrowserShortcutRegistry, 'register'>,
     private readonly findInPage: Pick<RendererFindInPageService, 'runCommand'>,
-    private readonly omnibox: Pick<RendererOmniboxFocusedSessionService, 'requestFocus'>,
     private readonly host: RendererNativeBrowserShortcutServiceHost,
   ) {}
 
@@ -76,8 +71,7 @@ export class RendererNativeBrowserShortcutService {
 
     switch (id) {
       case 'address-bar.focus':
-        if (activeTabId !== null) this.omnibox.requestFocus(activeTabId)
-        else if (snapshot.tabs.length === 0) this.runAsync(id, this.host.openNewTabSearch())
+        this.runAsync(id, this.host.openControlPanel())
         return
       case 'history.open':
         this.runAsync(id, snapshot.addTab(CHROME_HISTORY_URL))
@@ -138,9 +132,8 @@ export const rendererNativeBrowserShortcutService =
   new RendererNativeBrowserShortcutService(
     rendererBrowserShortcutRegistry,
     rendererFindInPageService,
-    rendererOmniboxFocusedSessionService,
     {
-      openNewTabSearch: () => getWindowNativeBrowserShellApplicationController().openNewTabSearch(),
+      openControlPanel: () => getWindowRendererOmniboxWindowController().activateActions(),
       reportFailure: (operation, error) => {
         console.error(`[browser-shortcuts] ${operation} failed`, error)
       },

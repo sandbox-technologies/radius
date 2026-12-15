@@ -1,4 +1,4 @@
-import { NEWTAB_URL } from '@shared/internal-pages/urls'
+import { FOCUSED_NEWTAB_URL, NEWTAB_URL } from '@shared/internal-pages/urls'
 import {
   type CSSProperties,
   type MouseEvent as ReactMouseEvent,
@@ -20,7 +20,6 @@ import { TabsSidebarVisibility, TabsSidebarVisibilityContext } from './tabs-side
 import {
   TabsSidebarFooter,
   TabsSidebarHeader,
-  TabsSidebarProjectsHeader,
   TabsSidebarResizeHandle,
   TabsSidebarTabsHeader,
 } from '@renderer/features/tabs/components/tabs-sidebar-chrome'
@@ -235,7 +234,6 @@ function readCollapsedSidebarSectionIds(): Set<SidebarSectionId> {
     return new Set(
       parsed.filter((value): value is SidebarSectionId =>
         value === 'pinned-tabs' ||
-        value === 'pinned-tab-groups' ||
         value === 'normal-tabs' ||
         (typeof value === 'string' && value.startsWith('project:'))
       ),
@@ -1327,7 +1325,7 @@ function TabsSidebarComponent({ onEnterFocusMode, sidebarOnRight }: Omit<TabsSid
   const sidebarLayoutDebugFrameBudgetRef = useRef(0)
   const sidebarLayoutDebugSignatureRef = useRef<string | null>(null)
   const [collapsedSectionIds, setCollapsedSectionIds] = useState<ReadonlySet<SidebarSectionId>>(
-    () => readCollapsedSidebarSectionIds(),
+    readCollapsedSidebarSectionIds,
   )
   useEffect(() => {
     writeCollapsedSidebarSectionIds(collapsedSectionIds)
@@ -1344,9 +1342,6 @@ function TabsSidebarComponent({ onEnterFocusMode, sidebarOnRight }: Omit<TabsSid
     })
   }, [])
   const projectsSectionCollapsed = collapsedSectionIds.has('pinned-tab-groups')
-  const toggleProjectsSectionCollapsed = useCallback(() => {
-    toggleSidebarSectionCollapsed('pinned-tab-groups')
-  }, [toggleSidebarSectionCollapsed])
   const closeProjectSection = useCallback((section: SidebarGroupSectionModel) => {
     void (async () => {
       if (section.groupIds.length > 0) {
@@ -3967,7 +3962,10 @@ function TabsSidebarComponent({ onEnterFocusMode, sidebarOnRight }: Omit<TabsSid
     rowActions,
   } = useSidebarRowActions({
     activeTabId,
-    addTab,
+    addTab: () => {
+      const groupId = activeTabId === null ? undefined : tabGroupIdByTabId.get(activeTabId)
+      return groupId ? addTabToGroupRightForSidebar(groupId, FOCUSED_NEWTAB_URL) : addTab(FOCUSED_NEWTAB_URL)
+    },
     addTabToGroup,
     addTabToRight,
     addTabToGroupRight: addTabToGroupRightForSidebar,
@@ -4497,13 +4495,6 @@ function TabsSidebarComponent({ onEnterFocusMode, sidebarOnRight }: Omit<TabsSid
         tabSwitcherHighlightedTabId={tabSwitcherHighlightedTabId}
         tabById={tabById}
         tornOutTabId={tornOutTabId}
-      />
-
-      <TabsSidebarProjectsHeader
-        addingProject={addingProject}
-        collapsed={projectsSectionCollapsed}
-        onAddProject={handleAddProject}
-        onToggleCollapsed={toggleProjectsSectionCollapsed}
       />
 
       <div
