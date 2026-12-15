@@ -25,7 +25,7 @@ final class RadiusNativeFloatingSidebarTests: XCTestCase {
     canvas.hitTest(canvas.convert(point, to: canvas.superview))
   }
 
-  private func withShell(dark: Bool = false, split: Bool = false, sidebarWidth: Double = 290,
+  private func withShell(dark: Bool = false, split: Bool = false, chat: Bool = false, sidebarWidth: Double = 290,
     sidebarOnRight: Bool = false, pinnedTab: Bool = false, claimedTab: Bool = false,
     styleMask: NSWindow.StyleMask = [.borderless], motionCoordinator: RadiusTabMotionCoordinator? = nil,
     _ body: (RadiusNativeBrowserShellController, NSWindow, NSView,
@@ -42,8 +42,8 @@ final class RadiusNativeFloatingSidebarTests: XCTestCase {
     var intents: [[String: Any]] = []
     let tabs: [RadiusNativeTab] = (pinnedTab
       ? [.init(tabId: 3, title: "Pinned Chat", url: "radius://chat", pinned: true)] : []) + [
-      .init(tabId: 1, title: "Example", url: "https://example.test", active: true,
-        agentControlId: claimedTab ? "agent:turn" : nil),
+      .init(tabId: 1, title: chat ? "New Chat" : "Example", url: chat ? "radius://chat/" : "https://example.test", active: true,
+        agentControlId: claimedTab ? "agent:turn" : nil, isChatPane: chat),
       .init(tabId: 2, title: "Documentation", url: "https://docs.example.test")
     ]
     let state = RadiusNativeBrowserShellState(revision: 1, nativeLayoutRevision: 3,
@@ -188,7 +188,7 @@ final class RadiusNativeFloatingSidebarTests: XCTestCase {
         }
       }
       XCTAssertTrue(controller.requestSidebarToggleFromShortcut())
-      XCTAssertTrue(buttons.allSatisfy(\.isHidden))
+      XCTAssertTrue(buttons.allSatisfy { !$0.isHidden })
       XCTAssertTrue(controller.revealCollapsedSidebarOverlay())
       XCTAssertTrue(buttons.allSatisfy { !$0.isHidden })
       for floating in [true, false] {
@@ -570,6 +570,32 @@ final class RadiusNativeFloatingSidebarTests: XCTestCase {
     }
   }
 
+  func testClosedSidebarToggleReopensAtTheSamePointInTheFirstPaneHeader() throws {
+    for (split, chat) in [(false, true), (false, false), (true, true)] {
+      try withShell(split: split, chat: chat, styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]) {
+        controller, _, canvas, _, intents in
+        let button = try XCTUnwrap(descendants(canvas).first {
+          $0.accessibilityIdentifier() == "radius.toolbar.toggle-sidebar"
+        } as? NSButton)
+        let frame = button.convert(button.bounds, to: canvas)
+        let point = CGPoint(x: frame.midX, y: frame.midY)
+        button.performClick(nil)
+        canvas.layoutSubtreeIfNeeded()
+        XCTAssertFalse(button.isHiddenOrHasHiddenAncestor)
+        XCTAssertEqual(button.convert(button.bounds, to: canvas), frame)
+        XCTAssertTrue(hit(canvas, at: point) === button)
+        let first = try XCTUnwrap(controller.debugSplitTitleHeader(tabId: 1))
+        XCTAssertGreaterThanOrEqual(first.convert(first.titleDragRect, to: canvas).minX, frame.maxX)
+        if split {
+          XCTAssertEqual(controller.debugSplitTitleHeader(tabId: 2)?.leadingInset, 0)
+        }
+        button.performClick(nil)
+        XCTAssertFalse(controller.debugSidebarCollapsed)
+        XCTAssertEqual(intents().compactMap { $0["collapsed"] as? Bool }.suffix(2), [true, false])
+      }
+    }
+  }
+
   func testToggleButtonHidesSidebarAndEdgeRevealCanPinAgain() throws {
     for dark in [false, true] {
       for split in [false, true] {
@@ -765,7 +791,9 @@ final class RadiusNativeFloatingSidebarTests: XCTestCase {
             let sidebarY = controller.debugSidebarFrameInRoot.minY
             XCTAssertTrue((0...6).contains(sidebarY))
             for button in buttons {
-              XCTAssertEqual(button.convert(button.bounds, to: canvas).midY, sidebarY + 24, accuracy: 0.01)
+              let fixedToggle = button.accessibilityIdentifier() == "radius.toolbar.toggle-sidebar"
+                && controller.debugSidebarCollapsed && !controller.debugCollapsedSidebarOverlayVisible
+              XCTAssertEqual(button.convert(button.bounds, to: canvas).midY, (fixedToggle ? 0 : sidebarY) + 24, accuracy: 0.01)
             }
           }
         }

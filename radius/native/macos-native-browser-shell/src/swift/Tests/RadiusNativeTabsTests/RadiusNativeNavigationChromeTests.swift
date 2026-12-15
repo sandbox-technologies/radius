@@ -318,19 +318,10 @@ final class RadiusNativeNavigationChromeTests: XCTestCase {
     XCTAssertTrue(controller.debugSiteControlIsHidden)
     let left = try XCTUnwrap(controller.debugSplitTitleHeader(tabId: 11))
     let right = try XCTUnwrap(controller.debugSplitTitleHeader(tabId: 12))
-    XCTAssertFalse(left.siteControl.isHiddenOrHasHiddenAncestor)
-    XCTAssertFalse(left.reloadButton.isHiddenOrHasHiddenAncestor)
-    XCTAssertTrue(right.siteControl.isHiddenOrHasHiddenAncestor)
-    XCTAssertTrue(right.reloadButton.isHiddenOrHasHiddenAncestor)
-    XCTAssertLessThanOrEqual(left.titleLabel.frame.maxX, left.reloadButton.frame.minX)
-    XCTAssertEqual(left.reloadButton.frame.width, left.siteControl.frame.width)
-    func hasHistoryButton(_ view: NSView) -> Bool {
-      ["Back", "Forward"].contains(view.accessibilityLabel() ?? "") || view.subviews.contains(where: hasHistoryButton)
+    for header in [left, right] {
+      XCTAssertFalse(header.subviews.contains { $0 is RadiusNativeNavigationButton || $0 is RadiusNativeSiteControlView })
+      XCTAssertLessThanOrEqual(header.titleLabel.frame.maxX, header.sidewaysButton.frame.minX)
     }
-    XCTAssertFalse(hasHistoryButton(left))
-    left.reloadButton.performClick(nil)
-    XCTAssertEqual(intents.last?["action"] as? String, "reload-active-tab")
-    XCTAssertEqual(intents.last?["tabId"] as? Int, 11)
     XCTAssertEqual(left.titleLabel.stringValue, "Left")
     XCTAssertEqual(right.titleLabel.stringValue, "Right")
     XCTAssertEqual(left.sidewaysButton.accessibilityIdentifier(), "radius.split-header.sideways.left")

@@ -509,7 +509,7 @@ public enum RadiusNativeBrowserGeometryEngine {
     nativeSplitControlEnabled: Bool = false,
     sidebarNavigation: Bool = false,
     pagePopup: Bool = false,
-    showsChatTitleHeader: Bool = false,
+    showsPaneTitleHeader: Bool = false,
     input: RadiusNativeSinglePaneLayout
   ) -> RadiusNativeBrowserGeometryLayout {
     let bounds = CGRect(
@@ -610,7 +610,7 @@ public enum RadiusNativeBrowserGeometryEngine {
 
     if sidebarNavigation && !pagePopup {
       let origin = CGPoint(x: sidebarOnRight ? bounds.width - clampedSidebarWidth - outerInset : 0, y: 0)
-      let header = showsChatTitleHeader ? RadiusNativeSplitTitleHeaderGeometry.frame(in: browserCardFrame) : nil
+      let header = showsPaneTitleHeader ? RadiusNativeSplitTitleHeaderGeometry.frame(in: browserCardFrame) : nil
       let viewport = header.map { browserCardFrame.divided(atDistance: $0.maxY - browserCardFrame.minY, from: .minYEdge).remainder } ?? browserCardFrame
       let chrome = RadiusNativeSidebarBrowserGeometry.toolbar(sidebarWidth: clampedSidebarWidth, sidebarOnRight: sidebarOnRight, floating: sidebarCollapsed, origin: origin)
       return RadiusNativeBrowserGeometryLayout(

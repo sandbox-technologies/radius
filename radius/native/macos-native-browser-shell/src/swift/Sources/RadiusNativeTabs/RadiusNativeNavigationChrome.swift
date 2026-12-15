@@ -239,7 +239,7 @@ final class RadiusNativeNavigationButton: NSButton, RadiusNativeSidebarPointerTa
 
   // The sidebar row includes vertical click padding around the original glass.
   private var visualBounds: CGRect {
-    guard (superview as? RadiusNativeNavigationControlsView)?.sidebarLayout == true else { return bounds }
+    guard (superview as? RadiusNativeNavigationControlsView)?.sidebarLayout == true || superview is RadiusNativeSidebarToggleHost else { return bounds }
     let size = RadiusNativeNavigationChromeGeometry.buttonSize
     return bounds.insetBy(dx: max(0, bounds.width - size) / 2,
       dy: max(0, bounds.height - size) / 2)
@@ -326,6 +326,8 @@ extension CALayer {
     if mask !== clip { mask = clip }
   }
 }
+
+final class RadiusNativeSidebarToggleHost: RadiusNativeInteractiveView {}
 
 final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
   var sidebarLayout = false { didSet { needsLayout = true } }
@@ -476,6 +478,18 @@ final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
     navigationGlass.setCornerRadius(min(RadiusNativeNavigationChromeGeometry.controlCornerRadius,
       min(navigationGlass.bounds.width, navigationGlass.bounds.height) / 2))
     applyCreationPresentation()
+  }
+
+  func hostToggle(in host: RadiusNativeSidebarToggleHost?) {
+    let parent: NSView = host ?? self
+    guard sidebarButton.superview !== parent else { return }
+    parent.addSubview(sidebarGlass)
+    parent.addSubview(sidebarButton)
+    if let host {
+      sidebarButton.frame = host.bounds
+      sidebarGlass.setControlFrame(sidebarButton.visualFrame)
+    }
+    needsLayout = true
   }
 
   func presentSpaceCreation(translation: CGFloat, viewport: CGRect? = nil, hidden: Bool, interactive: Bool = true) {

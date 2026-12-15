@@ -317,10 +317,10 @@ final class RadiusNativeSidebarToggleMotionTests: XCTestCase {
     let root = try f.view("radius.native-shell.root")
     let site = try f.view("radius.toolbar.site-settings")
     let toggle = try f.view("radius.toolbar.toggle-sidebar")
-    let navigation = try XCTUnwrap(toggle.superview)
     let backdrop = try f.view("radius.native-shell.floating-sidebar-backdrop")
     XCTAssertTrue(f.controller.revealCollapsedSidebarOverlay())
     let start = f.controller.debugSidebarFrameInRoot
+    let navigation = try XCTUnwrap(toggle.superview)
     let siteOffset = site.convert(site.bounds, to: root).minX - start.minX
     let navOffset = navigation.frame.minX - start.minX
     var peak: CGFloat = 6
@@ -375,7 +375,7 @@ final class RadiusNativeSidebarToggleMotionTests: XCTestCase {
     }
   }
 
-  func testLeftWindowButtonsFollowSidebarMotion() throws {
+  func testLeftWindowButtonsStayAnchoredDuringSidebarToggle() throws {
     let f = try Fixture(windowControls: true)
     defer { f.close() }
     let close = try XCTUnwrap(f.window.standardWindowButton(.closeButton))
@@ -390,12 +390,12 @@ final class RadiusNativeSidebarToggleMotionTests: XCTestCase {
         f.refresh()
         XCTAssertFalse(close.isHidden)
         XCTAssertEqual(close.convert(close.bounds, to: f.window.contentView).minX,
-          f.controller.debugSidebarFrameInRoot.minX + 16, accuracy: 0.01)
+          16, accuracy: 0.01)
         XCTAssertTrue(close.target === originalTarget)
         XCTAssertEqual(close.action, originalAction)
       }
       f.settle()
-      XCTAssertEqual(close.isHidden, collapsed)
+      XCTAssertFalse(close.isHidden)
     }
   }
 

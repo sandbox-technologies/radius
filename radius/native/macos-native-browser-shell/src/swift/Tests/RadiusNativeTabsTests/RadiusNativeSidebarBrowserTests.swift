@@ -107,8 +107,6 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
         let geometry = try XCTUnwrap(readGeometry())
         XCTAssertEqual(header.titleLabel.stringValue, "New Chat")
         XCTAssertFalse(header.isHiddenOrHasHiddenAncestor)
-        XCTAssertTrue(header.reloadButton.isHidden)
-        XCTAssertTrue(header.siteControl.isHidden)
         XCTAssertEqual(header.closeButton.accessibilityLabel(), "Close Tab")
         XCTAssertEqual(geometry.viewportRect?.y, header.frame.maxY)
         XCTAssertTrue(geometry.splitViewports.isEmpty)
@@ -127,10 +125,12 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
   func testSinglePageSidebarHasNoURLField() throws {
     try withController { controller, canvas, _, readGeometry in
       let geometry = try XCTUnwrap(readGeometry())
-      XCTAssertNil(geometry.toolbarFrame)
-      XCTAssertEqual(controller.debugSplitTitleHeaderCount, 0)
+      let header = try XCTUnwrap(controller.debugSplitTitleHeader(tabId: 11))
+      XCTAssertEqual(header.titleLabel.stringValue, "Example")
+      XCTAssertEqual(geometry.toolbarFrame?.cgRect, header.frame)
+      XCTAssertEqual(controller.debugSplitTitleHeaderCount, 1)
       XCTAssertNil(geometry.bookmarksFrame)
-      XCTAssertEqual(geometry.viewportRect, geometry.browserCardFrame)
+      XCTAssertEqual(geometry.viewportRect?.y, header.frame.maxY)
       XCTAssertEqual(geometry.viewportRect?.width, geometry.browserCardFrame?.width)
       XCTAssertFalse(descendants(canvas).contains {
         $0.accessibilityIdentifier() == "radius.toolbar.address" && !$0.isHiddenOrHasHiddenAncestor

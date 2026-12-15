@@ -22,17 +22,15 @@ struct RadiusNativeSplitTitleHeaderGeometry: Equatable {
   }
   let favicon: CGRect
   let title: CGRect
-  let reload: CGRect
-  let site: CGRect
   let inspectorToggle: CGRect
   let sideways: CGRect
   let down: CGRect
   let close: CGRect
 
-  static func layout(in bounds: CGRect, showsInspectorToggle: Bool = false, browserControls: Bool = false) -> Self {
+  static func layout(in bounds: CGRect, showsInspectorToggle: Bool = false) -> Self {
     let inset = min(actionOuterInset, max(0, bounds.width / 2))
     let availableWidth = max(0, bounds.width - inset * 2)
-    let count: CGFloat = (showsInspectorToggle ? 4 : 3) + (browserControls ? 2 : 0)
+    let count: CGFloat = showsInspectorToggle ? 4 : 3
     let size = min(controlHeight, max(0, bounds.height), availableWidth / count)
     let gap = min(4, max(0, (availableWidth - size * count) / (count - 1)))
     let y = bounds.midY - size / 2
@@ -40,10 +38,7 @@ struct RadiusNativeSplitTitleHeaderGeometry: Equatable {
     let down = close.offsetBy(dx: -size - gap, dy: 0)
     let sideways = CGRect(x: max(bounds.minX, down.minX - size - gap), y: y, width: size, height: size)
     let inspectorToggle = showsInspectorToggle ? sideways.offsetBy(dx: -size - gap, dy: 0) : .zero
-    let firstSplitAction = showsInspectorToggle ? inspectorToggle : sideways
-    let site = browserControls ? firstSplitAction.offsetBy(dx: -size - gap, dy: 0) : .zero
-    let reload = browserControls ? site.offsetBy(dx: -size - gap, dy: 0) : .zero
-    let firstActionX = browserControls ? reload.minX : firstSplitAction.minX
+    let firstActionX = showsInspectorToggle ? inspectorToggle.minX : sideways.minX
     let contentX = min(firstActionX, bounds.minX + titleOuterInset + titleHorizontalPadding)
     let contentRight = max(contentX, firstActionX - 8 - titleHorizontalPadding)
     let available = max(0, contentRight - contentX)
@@ -56,7 +51,7 @@ struct RadiusNativeSplitTitleHeaderGeometry: Equatable {
       // text field. Its cap-height renderer supplies the optical centering.
       title: CGRect(x: titleX, y: bounds.minY,
         width: max(0, contentRight - titleX), height: max(0, bounds.height)),
-      reload: reload, site: site, inspectorToggle: inspectorToggle, sideways: sideways, down: down, close: close)
+      inspectorToggle: inspectorToggle, sideways: sideways, down: down, close: close)
   }
 }
 
@@ -73,9 +68,6 @@ final class RadiusNativeSplitTitleHeader: NSView {
   let sidewaysButton = RadiusNativeSidebarActionButton(frame: .zero)
   let downButton = RadiusNativeSidebarActionButton(frame: .zero)
   let closeButton = RadiusNativeSidebarActionButton(frame: .zero)
-  let reloadButton = RadiusNativeNavigationButton(frame: .zero)
-  var onReload: (() -> Void)?
-  let siteControl: NSView
   let activityView = RadiusNativeChatActivityView()
   var onAction: ((Action) -> Void)?
   var onFocus: (() -> Void)?
@@ -111,8 +103,16 @@ final class RadiusNativeSplitTitleHeader: NSView {
     let showsInspectorToggle: Bool
   }
   private var lastPresentation: Presentation?
+  var leadingInset: CGFloat = 0 {
+    didSet { if leadingInset != oldValue { needsLayout = true } }
+  }
+  private var contentGeometry: RadiusNativeSplitTitleHeaderGeometry {
+    let content = bounds.divided(atDistance: min(bounds.width, leadingInset), from: .minXEdge).remainder
+    return RadiusNativeSplitTitleHeaderGeometry.layout(in: content, showsInspectorToggle: showsInspectorToggle)
+  }
+
   var titleDragRect: CGRect {
-    let geometry = RadiusNativeSplitTitleHeaderGeometry.layout(in: bounds, showsInspectorToggle: showsInspectorToggle, browserControls: !reloadButton.isHidden)
+    let geometry = contentGeometry
     guard !geometry.favicon.isEmpty else { return .zero }
     let title = CGRect(x: geometry.title.minX, y: geometry.title.minY,
       width: min(geometry.title.width, titleTextWidth), height: geometry.title.height)
@@ -123,11 +123,7 @@ final class RadiusNativeSplitTitleHeader: NSView {
       width: content.width + 2 * padding, height: height).intersection(bounds)
   }
 
-  override convenience init(frame frameRect: NSRect) {
-    self.init(frame: frameRect, siteControl: NSView(frame: .zero))
-  }
-  init(frame frameRect: NSRect, siteControl: NSView) {
-    self.siteControl = siteControl
+  override init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
     wantsLayer = true
     // Paint only: no extra view that could intercept title or button input.
@@ -159,12 +155,6 @@ final class RadiusNativeSplitTitleHeader: NSView {
       button.toolTip = name; button.setAccessibilityLabel(name)
     }
     inspectorToggleButton.isHidden = true
-    reloadButton.target = self
-    reloadButton.action = #selector(reloadPressed)
-    for view in [reloadButton, siteControl] {
-      addSubview(view)
-      view.isHidden = true
-    }
     closeButton.onHoverChanged = { [weak self] _ in self?.updateCloseActivity() }
     closeButton.onFocusChanged = { [weak self] _ in self?.updateCloseActivity() }
     setAccessibilityRole(.group)
@@ -172,8 +162,6 @@ final class RadiusNativeSplitTitleHeader: NSView {
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
   override var isFlipped: Bool { true }
   override var mouseDownCanMoveWindow: Bool { false }
-
-  @objc private func reloadPressed() { onReload?() }
 
   @discardableResult
   func openSplitMenu() -> Bool {
@@ -308,12 +296,10 @@ final class RadiusNativeSplitTitleHeader: NSView {
 
   override func layout() {
     super.layout()
-    let geometry = RadiusNativeSplitTitleHeaderGeometry.layout(in: bounds, showsInspectorToggle: showsInspectorToggle, browserControls: !reloadButton.isHidden)
+    let geometry = contentGeometry
     favicon.frame = geometry.favicon; favicon.isHidden = geometry.favicon.isEmpty
     moveIcon.frame = geometry.favicon; moveIcon.isHidden = geometry.favicon.isEmpty
     titleLabel.frame = geometry.title; titleLabel.isHidden = geometry.title.isEmpty
-    reloadButton.frame = geometry.reload
-    siteControl.frame = geometry.site
     inspectorToggleButton.frame = geometry.inspectorToggle
     sidewaysButton.frame = geometry.sideways; downButton.frame = geometry.down; closeButton.frame = geometry.close
     activityView.frame = geometry.close
