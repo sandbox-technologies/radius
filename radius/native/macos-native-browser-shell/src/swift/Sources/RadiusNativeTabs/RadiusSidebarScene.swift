@@ -81,7 +81,7 @@ public enum RadiusSidebarSceneBuilder {
       CGFloat(metrics.sidebarHeaderHeight)
       + (pinnedRows.isEmpty
         ? CGFloat(metrics.emptyPinnedSectionHeight + metrics.projectsHeaderEmptyMargin)
-        : max(0, pinnedSectionHeight - 6))
+        : style == .sidebarBrowser ? pinnedSectionHeight : max(0, pinnedSectionHeight - 6))
 
     let pinnedGroupIds = Set(state.tabGroups.filter(\.pinned).map(\.id))
     let scrollBaseRows = baseRows.filter { $0.kind != .pinnedTab }
@@ -161,7 +161,8 @@ public enum RadiusSidebarSceneBuilder {
 
     if !pinnedGroupRows.isEmpty {
       appendRows(pinnedGroupRows)
-      appendChrome(id: "projects-tabs-boundary", kind: .projectsBoundary, height: metrics.projectsBoundaryHeight)
+      let dividerHeight = style == .sidebarBrowser ? 1 : metrics.projectsBoundaryHeight
+      appendChrome(id: "projects-tabs-boundary", kind: .projectsBoundary, height: dividerHeight)
     }
     if style != .sidebarBrowser {
       appendChrome(

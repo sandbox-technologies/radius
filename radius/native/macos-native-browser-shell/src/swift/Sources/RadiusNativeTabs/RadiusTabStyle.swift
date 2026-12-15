@@ -279,7 +279,7 @@ public struct RadiusNativeTabMetrics: Equatable, Sendable {
   public let projectsBoundaryHeight: Double
   public let tabsHeaderHeight: Double
   public let sectionHeaderHeight: Double
-  public let pinnedSectionTopInset: Double
+  public var pinnedSectionTopInset: Double
   public let listTopInset: Double
   public let listBottomInset: Double
   public var normalLeftInset: Double
@@ -300,7 +300,7 @@ public struct RadiusNativeTabMetrics: Equatable, Sendable {
   public let pinnedTileMinimumWidth: Double
   public let pinnedTileSpacing: Double
   public let pinnedTileCornerRadius: Double
-  public let pinnedSectionBottomInset: Double
+  public var pinnedSectionBottomInset: Double
 
   public static let radiusDefaults = RadiusNativeTabMetrics(
     sidebarWidth: 220,
@@ -486,6 +486,8 @@ public struct RadiusNativeTabStyle: Equatable, Sendable {
     // Empty favorites have no onboarding card or reserved vertical space.
     // Real pinned tiles still contribute their measured section height.
     metrics.emptyPinnedSectionHeight = 0
+    metrics.pinnedSectionTopInset = 2
+    metrics.pinnedSectionBottomInset = metrics.rowSpacing
     return .init(metrics: metrics, motion: .radiusDefaults, appearance: .radiusDefaults)
   }()
 

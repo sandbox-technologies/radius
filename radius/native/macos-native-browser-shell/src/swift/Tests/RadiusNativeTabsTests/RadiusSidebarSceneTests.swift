@@ -32,6 +32,34 @@ final class RadiusSidebarSceneTests: XCTestCase {
     }
   }
 
+  func testSidebarPinnedGridAndRegularListShareRowSpacing() throws {
+    for count in [1, 8] {
+      let state = RadiusNativeBrowserShellState(shellId: "spacing", sidebarWidth: 220,
+        tabs: (1...(count + 1)).map { RadiusNativeTab(tabId: $0, title: "Tab", pinned: $0 <= count) })
+      let scene = RadiusSidebarSceneBuilder.build(state: state, style: .sidebarBrowser)
+      let first = try XCTUnwrap(scene.pinnedRows.first)
+      let last = try XCTUnwrap(scene.pinnedRows.last)
+      let regular = try XCTUnwrap(scene.rows.first)
+      XCTAssertEqual(first.frame.minY, RadiusNativeSidebarBrowserGeometry.headerHeight + 2)
+      XCTAssertEqual(scene.projectsHeaderTop + regular.frame.minY - last.frame.maxY, 4)
+    }
+  }
+
+  func testPinnedGroupDividerHasEqualSpaceOnBothSides() throws {
+    for collapsed in [false, true] {
+      let state = RadiusNativeBrowserShellState(shellId: "group-spacing",
+        tabs: [.init(tabId: 1, title: "Grouped"), .init(tabId: 2, title: "Regular")],
+        tabGroups: [.init(id: "pinned", name: "Group", tabIds: [1], collapsed: collapsed, pinned: true)])
+      let scene = RadiusSidebarSceneBuilder.build(state: state, style: .sidebarBrowser)
+      let surface = try XCTUnwrap(scene.groupSurfaces.first)
+      let divider = try XCTUnwrap(scene.chromeItems.first { $0.kind == .projectsBoundary })
+      let regular = try XCTUnwrap(scene.rows.first { $0.tabIds == [2] })
+      XCTAssertEqual(divider.frame.minY - surface.frame.maxY, 4)
+      XCTAssertEqual(divider.frame.height, 1)
+      XCTAssertEqual(regular.frame.minY - divider.frame.maxY, 4)
+    }
+  }
+
   func testEmptyProjectsAndTabsChromeMatchRadiusVerticalGeometry() {
     let state = RadiusNativeBrowserShellState(
       shellId: "sidebar",

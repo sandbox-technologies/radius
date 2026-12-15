@@ -601,7 +601,7 @@ private final class RadiusNativeSidebarChromeRowView: RadiusNativeInteractiveVie
   override func layout() {
     super.layout()
     backgroundView.frame = bounds
-    boundaryView.frame = CGRect(x: 0, y: 4, width: bounds.width, height: 1)
+    boundaryView.frame = CGRect(x: 0, y: floor(bounds.height / 2), width: bounds.width, height: 1)
     switch item.kind {
     case .projectsEmpty:
       projectButton?.frame = bounds
