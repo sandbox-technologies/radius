@@ -1,16 +1,13 @@
-import { ArrowDown, Plus } from 'lucide-react'
 import {
   useContext,
   useLayoutEffect,
   useRef,
   useState,
-  type Ref,
   type PointerEventHandler,
 } from 'react'
 
 import { TabsSidebarVisibilityContext } from './tabs-sidebar-visibility'
 
-import Tooltip from '@renderer/components/native-tooltip'
 import { DownloadsTrigger } from '@renderer/features/downloads/components/DownloadsTrigger'
 import ProfileSwitcherButton from '@renderer/features/profiles/components/profile-switcher-button'
 import TabSearchButton from '@renderer/features/tabs/components/tab-search-button'
@@ -38,18 +35,6 @@ type TabsSidebarHeaderProps = {
   onSelectTab: (tabId: number) => void | Promise<void>
   sidebarWidth: number
   tabs: BrowserTab[]
-}
-
-type TabsSidebarFooterProps = {
-  footerRef?: Ref<HTMLDivElement>
-  onNewTab: () => void
-}
-
-type TabsSidebarTabsHeaderProps = {
-  clearDisabled: boolean
-  clearingTabs: boolean
-  headerRef?: Ref<HTMLLIElement>
-  onClear: () => void
 }
 
 type TabsSidebarResizeHandleProps = {
@@ -125,50 +110,6 @@ export function TabsSidebarHeader({
         </div>
       </div>
     </div>
-  )
-}
-
-export function TabsSidebarFooter({ footerRef, onNewTab }: TabsSidebarFooterProps) {
-  return (
-    <div ref={footerRef} className="tabs-sidebar__footer">
-      <Tooltip title="New chat tab" shortcutId="tabs.new" fullWidth>
-        <button
-          type="button"
-          className="tabs-sidebar__footer-item"
-          aria-label="New chat tab"
-          onClick={onNewTab}
-        >
-          <span className="tabs-sidebar__favicon" data-has-image="false">
-            <Plus size={15} strokeWidth={2.2} />
-          </span>
-          <span className="tabs-sidebar__title">New Chat Tab</span>
-        </button>
-      </Tooltip>
-    </div>
-  )
-}
-
-export function TabsSidebarTabsHeader({
-  clearDisabled,
-  clearingTabs,
-  headerRef,
-  onClear,
-}: TabsSidebarTabsHeaderProps) {
-  return (
-    <li ref={headerRef} className="tabs-sidebar__tabs-header">
-      <span className="tabs-sidebar__tabs-header-title">Tabs</span>
-      <button
-        type="button"
-        className="tabs-sidebar__tabs-clear"
-        aria-busy={clearingTabs ? true : undefined}
-        aria-label="Clear tabs"
-        disabled={clearDisabled}
-        onClick={onClear}
-      >
-        <ArrowDown size={13} strokeWidth={1.8} aria-hidden="true" />
-        <span>Clear</span>
-      </button>
-    </li>
   )
 }
 

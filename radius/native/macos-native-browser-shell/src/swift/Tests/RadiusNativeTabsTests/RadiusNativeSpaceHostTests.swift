@@ -271,11 +271,7 @@ final class RadiusNativeSpaceHostTests: XCTestCase {
         for index in indices {
           let page = pages[index]
           let elements = try XCTUnwrap(page.stationaryElements?())
-          XCTAssertEqual(elements.count, 2, "Tabs header and New Chat Tab")
-          XCTAssertFalse(elements.contains { $0.content.first?.first == "pinned-layout" })
-          for kind in ["tabsHeader", "newTab"] {
-            XCTAssertEqual(elements.filter { $0.content.first?.first == kind }.count, 1)
-          }
+          XCTAssertTrue(elements.isEmpty)
           let pageTranslation = try XCTUnwrap(page.superview?.layer).sublayerTransform.m41
             + (host.surface.track.layer?.sublayerTransform.m41 ?? 0)
           for element in elements {
@@ -416,51 +412,8 @@ final class RadiusNativeSpaceHostTests: XCTestCase {
         XCTAssertEqual(view.bounds.width, host.surface.bounds.width, accuracy: 0.001,
           "Nested clips must meet at the same seam as the moving pages")
       }
-      let tabsHeader = try XCTUnwrap(page.stationaryElements?().first { $0.content.first?.first == "tabsHeader" })
-      XCTAssertLessThan(tabsHeader.frame.maxX, 260, "Widening transparent clips must not widen visible rows")
-    }
-    if let displayID = ProcessInfo.processInfo.environment["CODEX_VIRTUAL_DISPLAY_ID"].flatMap(UInt32.init) {
-      let screen = try XCTUnwrap(NSScreen.screens.first {
-        ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == displayID
-      })
-      let foreground = NSWorkspace.shared.frontmostApplication?.processIdentifier
-      f.window.setFrameOrigin(.init(x: screen.frame.minX + 40, y: screen.frame.minY + 40))
-      XCTAssertTrue(screen.frame.contains(f.window.frame))
-      f.window.orderFront(nil)
-      f.window.contentView?.displayIfNeeded()
-      RunLoop.current.run(until: Date().addingTimeInterval(0.05))
-      host.surface.layoutSubtreeIfNeeded()
-      let headers = try pages.filter { !$0.isHidden }.map { page in
-        try XCTUnwrap(page.stationaryElements?().first { $0.content.first?.first == "tabsHeader" })
-      }
-      XCTAssertEqual(headers.count, 2)
-      // Solid test ink makes a missing seam column measurable.
-      for item in headers {
-        let view = try XCTUnwrap(item.views.first)
-        view.subviews.forEach { $0.isHidden = true }
-        view.layer?.cornerRadius = 0
-        view.layer?.backgroundColor = NSColor.red.cgColor
-      }
-      for translation: CGFloat in [-60, -130.25, -200.5, -100.75] {
-        host.trackSwipe(from: source, spaces: f.states[0].spaces, translation: translation)
-        let scale = f.window.backingScaleFactor
-        let width = Int(host.surface.bounds.width * scale), height = Int(host.surface.bounds.height * scale)
-        let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height,
-          bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
-          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue))
-        context.scaleBy(x: scale, y: scale)
-        try XCTUnwrap(host.surface.layer).render(in: context)
-        let bytes = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
-        let fullestRow = (0..<height).map { y in
-          (0..<width).filter { x in
-            bytes[(y * width + x) * 4] > 240 && bytes[(y * width + x) * 4 + 1] < 10
-          }.count
-        }.max()
-        XCTAssertEqual(fullestRow, Int(headers[0].frame.width * scale),
-          "No missing strip when the seam crosses the stationary header at \(translation)")
-      }
-      f.window.orderOut(nil)
-      XCTAssertEqual(NSWorkspace.shared.frontmostApplication?.processIdentifier, foreground)
+      let row = try XCTUnwrap(descendants(document).compactMap { $0 as? RadiusNativeTabRowView }.first)
+      XCTAssertLessThan(row.frame.maxX, 260, "Widening transparent clips must not widen visible rows")
     }
     host.cancelSwipe(from: source, animated: false)
   }

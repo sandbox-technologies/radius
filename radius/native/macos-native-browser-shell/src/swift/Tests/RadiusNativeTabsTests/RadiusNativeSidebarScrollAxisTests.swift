@@ -100,24 +100,20 @@ final class RadiusNativeSidebarScrollAxisTests: XCTestCase {
     }
   }
 
-  func testTabsHeaderScrollsAwayAndReturnsWithItsControls() throws {
+  func testFirstTabScrollsAwayAndReturns() throws {
     try withSidebar { scroll, clip in
       let document = try XCTUnwrap(scroll.documentView)
       func descendants(_ view: NSView) -> [NSView] {
         view.subviews.flatMap { [$0] + descendants($0) }
       }
-      let clear = try XCTUnwrap(descendants(document).first {
-        $0.accessibilityIdentifier() == "radius.native-shell.clear-tabs"
-      } as? NSButton)
-      let header = try XCTUnwrap(clear.superview)
-      XCTAssertTrue(header.superview === document)
+      let row = try XCTUnwrap(descendants(document).compactMap { $0 as? RadiusNativeTabRowView }.min { $0.frame.minY < $1.frame.minY })
       clip.scroll(to: .zero)
-      XCTAssertTrue(header.frame.intersects(clip.documentVisibleRect))
-      clip.scroll(to: .init(x: 0, y: header.frame.maxY + 1))
+      XCTAssertTrue(row.frame.intersects(clip.documentVisibleRect))
+      clip.scroll(to: .init(x: 0, y: row.frame.maxY + 1))
       scroll.reflectScrolledClipView(clip)
-      XCTAssertLessThan(header.frame.maxY, clip.documentVisibleRect.minY)
+      XCTAssertLessThan(row.frame.maxY, clip.documentVisibleRect.minY)
       clip.scroll(to: .zero)
-      XCTAssertTrue(header.frame.intersects(clip.documentVisibleRect))
+      XCTAssertTrue(row.frame.intersects(clip.documentVisibleRect))
     }
   }
 

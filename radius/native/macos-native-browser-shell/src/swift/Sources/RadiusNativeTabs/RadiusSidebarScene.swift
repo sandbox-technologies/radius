@@ -163,25 +163,22 @@ public enum RadiusSidebarSceneBuilder {
       appendRows(pinnedGroupRows)
       appendChrome(id: "projects-tabs-boundary", kind: .projectsBoundary, height: metrics.projectsBoundaryHeight)
     }
-    appendChrome(
-      id: "tabs-header",
-      kind: .tabsHeader,
-      height: metrics.tabsHeaderHeight,
-      title: "Tabs",
-      enabled: !clearTabsPending && hasClearableTabs(in: state)
-    )
-    y += CGFloat(metrics.rowSpacing)
-
-    let newTabFirst = style == .sidebarBrowser
-    if newTabFirst {
-      appendChrome(id: "new-tab", kind: .newTab, height: metrics.rowHeight, title: "New Chat Tab")
+    if style != .sidebarBrowser {
+      appendChrome(
+        id: "tabs-header",
+        kind: .tabsHeader,
+        height: metrics.tabsHeaderHeight,
+        title: "Tabs",
+        enabled: !clearTabsPending && hasClearableTabs(in: state)
+      )
+      y += CGFloat(metrics.rowSpacing)
     }
     let normalListStart = y
     appendRows(normalRows)
     if y > normalListStart {
       y += max(0, CGFloat(metrics.listBottomInset - metrics.rowSpacing))
     }
-    if !newTabFirst { appendChrome(
+    if style != .sidebarBrowser { appendChrome(
       id: "new-tab",
       kind: .newTab,
       height: metrics.rowHeight,

@@ -17,8 +17,8 @@ final class RadiusNativeProjectsEmptyTests: XCTestCase {
   func testEmptyProjectSectionLeavesNoPlaceholderOrGap() {
     let scene = RadiusSidebarSceneBuilder.build(state: state(), style: .sidebarBrowser)
     XCTAssertFalse(scene.chromeItems.contains { $0.kind == .projectsEmpty || $0.kind == .projectsBoundary })
-    XCTAssertEqual(scene.chromeItems.first?.kind, .tabsHeader)
-    XCTAssertEqual(scene.chromeItems.first?.frame.minY, 0)
+    XCTAssertTrue(scene.chromeItems.isEmpty)
+    XCTAssertEqual(scene.rows.first?.frame.minY, 0)
   }
 
   func testLegacyCollapsedProjectsRemainReachableWithoutTheHeader() {

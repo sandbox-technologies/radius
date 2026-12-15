@@ -339,8 +339,9 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
       XCTAssertEqual(anchor["y"] as? CGFloat, 0)
       XCTAssertEqual(controller.debugSidebarAddressFrame, before)
       XCTAssertEqual(controller.state.tabs.count, 2, "View dispatch does not invent a tab")
-      XCTAssertTrue(descendants(canvas).contains { $0.accessibilityIdentifier() == "radius.native-shell.new-tab" },
-        "Keep the New Tab action in the tab list")
+      for id in ["radius.native-shell.new-tab", "radius.native-shell.clear-tabs"] {
+        XCTAssertFalse(descendants(canvas).contains { $0.accessibilityIdentifier() == id })
+      }
     }
   }
 

@@ -281,7 +281,7 @@ final class RadiusNativeFloatingSidebarTests: XCTestCase {
               try XCTUnwrap(views.first { $0.accessibilityIdentifier() == id && !$0.isHiddenOrHasHiddenAncestor })
             }
             @MainActor func frame(_ view: NSView) -> CGRect { view.convert(view.bounds, to: canvas) }
-            let field = try frame(view("radius.native-shell.new-tab"))
+            let field = try frame(XCTUnwrap(views.compactMap { $0 as? RadiusNativeTabRowView }.first { !$0.item.pinned }))
             XCTAssertEqual(field.minX, card.minX + (right ? 6 : 8))
             XCTAssertEqual(field.maxX, card.maxX - (right && floating ? 6 : 8))
             if right {
@@ -293,10 +293,7 @@ final class RadiusNativeFloatingSidebarTests: XCTestCase {
             XCTAssertEqual(try frame(view("radius.toolbar.toggle-sidebar")).minX, field.minX)
             XCTAssertEqual(try frame(view("radius.native-shell.app-update")).minX, field.minX)
             XCTAssertEqual(try frame(view("radius.native-shell.add-space")).maxX, field.maxX)
-            let rows = [
-              try XCTUnwrap(view("radius.native-shell.clear-tabs").superview),
-              try view("radius.native-shell.new-tab"),
-            ]
+            let rows = views.compactMap { $0 as? RadiusNativeTabRowView }.filter { !$0.item.pinned }
             for row in rows {
               XCTAssertEqual(frame(row).minX, field.minX)
               XCTAssertEqual(frame(row).maxX, field.maxX)
@@ -641,7 +638,7 @@ final class RadiusNativeFloatingSidebarTests: XCTestCase {
               canvas.layoutSubtreeIfNeeded()
               XCTAssertTrue(controller.debugFloatingSidebarVisible)
               let row = try XCTUnwrap(descendants(canvas).first {
-                $0.accessibilityIdentifier() == "radius.native-shell.new-tab" && !$0.isHiddenOrHasHiddenAncestor
+                ($0 as? RadiusNativeTabRowView)?.item.pinned == false && !$0.isHiddenOrHasHiddenAncestor
               })
               let listFrame = row.convert(row.bounds, to: canvas)
               let frames = controls.map { $0.convert($0.bounds, to: canvas) }

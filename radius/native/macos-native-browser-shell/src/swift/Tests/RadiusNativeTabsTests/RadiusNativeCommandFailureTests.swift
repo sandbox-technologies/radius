@@ -26,10 +26,10 @@ final class RadiusNativeCommandFailureTests: XCTestCase {
       XCTAssertFalse(views.contains { $0.identifier?.rawValue.contains("command-status") == true }, file: file, line: line)
       XCTAssertFalse(views.contains { ($0 as? NSTextField)?.stringValue.contains("INTERNAL") == true }, file: file, line: line)
     }
-    let newTab = try XCTUnwrap(descendants(window.contentView!).first {
-      $0.accessibilityIdentifier() == "radius.native-shell.new-tab"
+    let firstTab = try XCTUnwrap(descendants(window.contentView!).first {
+      ($0 as? RadiusNativeTabRowView)?.item.tabIds == [1]
     })
-    let initialHeaderFrame = newTab.frame
+    let initialHeaderFrame = firstTab.frame
     func drag() throws -> String {
       intents.removeAll()
       XCTAssertTrue(controller.debugPerformTabDrag(sourceTabId: 1, targetTabId: 3,
@@ -52,7 +52,7 @@ final class RadiusNativeCommandFailureTests: XCTestCase {
     XCTAssertEqual(controller.debugCommandFailureMessage, "The tab move was not committed. INTERNAL diagnostic")
     XCTAssertEqual(controller.state.tabs.map(\.tabId), [1, 2, 3])
     XCTAssertEqual(controller.state.activeTabId, 1)
-    XCTAssertEqual(newTab.frame, initialHeaderFrame, "Failures must not reserve blank banner space")
+    XCTAssertEqual(firstTab.frame, initialHeaderFrame, "Failures must not reserve blank banner space")
     assertNoFeedback()
     let retry = try drag()
     // Only an authoritative update moves rows; acceptance alone cannot invent order.
