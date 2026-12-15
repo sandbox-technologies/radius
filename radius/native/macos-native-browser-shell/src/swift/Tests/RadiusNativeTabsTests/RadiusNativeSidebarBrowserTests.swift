@@ -424,6 +424,35 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
     }
   }
 
+  func testNewTabFollowsAllPinnedGroupsBeforeRegularTabs() throws {
+    try withController { controller, canvas, _, _ in
+      for (index, collapsed) in [false, true].enumerated() {
+        controller.update(state: .init(revision: index + 2, shellId: "sidebar-browser-test",
+          tabs: (1...4).map { .init(tabId: $0, title: "Tab", pinned: $0 == 1) },
+          tabGroups: [.init(id: "first", name: "First", tabIds: [2], pinned: true),
+            .init(id: "last", name: "Last", tabIds: [3], collapsed: collapsed, pinned: true)]), animated: false)
+        canvas.layoutSubtreeIfNeeded()
+        let views = descendants(canvas)
+        let buttons = views.filter { $0.accessibilityIdentifier() == "radius.native-shell.new-tab" }
+        XCTAssertEqual(buttons.count, 1)
+        let button = try XCTUnwrap(buttons.first)
+        let frame = button.convert(button.bounds, to: canvas)
+        let rows = views.compactMap { $0 as? RadiusNativeTabRowView }
+        let lastPinned = try XCTUnwrap(rows.filter { $0.item.groupId == "last" }.map {
+          $0.convert($0.bounds, to: canvas).maxY
+        }.max())
+        XCTAssertLessThan(lastPinned, frame.minY)
+        let regular = try XCTUnwrap(rows.first { $0.item.tabIds == [4] })
+        XCTAssertLessThan(frame.maxY, regular.convert(regular.bounds, to: canvas).minY)
+        let children = try XCTUnwrap(button.superview?.accessibilityChildren() as? [NSView])
+        let buttonIndex = try XCTUnwrap(children.firstIndex(of: button))
+        XCTAssertLessThan(buttonIndex, try XCTUnwrap(children.firstIndex(of: regular)))
+        let point = CGPoint(x: frame.midX, y: frame.midY)
+        XCTAssertTrue(canvas.hitTest(canvas.convert(point, to: canvas.superview)) === button)
+      }
+    }
+  }
+
   func testNewTabButtonStaysAboveTheScrollingListAndOpensOneTab() throws {
     var intents: [[String: Any]] = []
     try withController(onIntent: { intents.append($0) }) { controller, canvas, _, _ in

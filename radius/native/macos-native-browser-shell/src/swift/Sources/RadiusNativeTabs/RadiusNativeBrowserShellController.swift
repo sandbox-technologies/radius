@@ -8966,7 +8966,13 @@ final class RadiusNativeBrowserShellController: NSObject {
     let sidebarWidth = CGFloat(metrics.sidebarWidth)
     let scrollTop = scene.projectsHeaderTop
     let rowHeight = CGFloat(metrics.rowHeight)
-    let buttonY = scrollTop - rowHeight - CGFloat(metrics.rowSpacing)
+    let divider = scene.pinnedGroupDivider
+    let buttonParent: NSView = divider == nil ? sidebarPageView : tabDocumentView
+    if newTabButton.superview !== buttonParent {
+      buttonParent.addSubview(newTabButton)
+    }
+    let buttonY = divider.map { $0.frame.maxY + CGFloat(metrics.rowSpacing) }
+      ?? (scrollTop - rowHeight - CGFloat(metrics.rowSpacing))
     newTabButton.frame = CGRect(x: CGFloat(metrics.normalLeftInset), y: buttonY,
       width: max(0, sidebarWidth - CGFloat(metrics.normalLeftInset + metrics.normalRightInset)), height: rowHeight)
     newTabButton.dark = state.dark
@@ -9387,9 +9393,12 @@ final class RadiusNativeBrowserShellController: NSObject {
       }
       // Use committed scene order, not animated/scrolled view positions. Pins
       // precede the document, whose section controls and rows interleave.
-      let documentChildren: [(view: NSView, y: CGFloat)] =
+      var documentChildren: [(view: NSView, y: CGFloat)] =
         scene.chromeItems.compactMap { item in chromeViews[item.id].map { ($0, item.frame.minY) } }
         + scene.rows.compactMap { item in rowViews[item.id].map { ($0, item.frame.minY) } }
+      if newTabButton.superview === tabDocumentView {
+        documentChildren.append((newTabButton, newTabButton.frame.minY))
+      }
       tabDocumentView.setAccessibilityChildren(
         scene.pinnedRows.compactMap { rowViews[$0.id] }
           + documentChildren.sorted { $0.y < $1.y }.map(\.view))

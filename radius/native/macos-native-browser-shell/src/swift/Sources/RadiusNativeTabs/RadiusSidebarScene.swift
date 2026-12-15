@@ -45,6 +45,10 @@ public struct RadiusSidebarScene: Equatable, Sendable {
   public let pinnedSectionHeight: CGFloat
   public let projectsHeaderTop: CGFloat
   public let scrollContentHeight: CGFloat
+
+  var pinnedGroupDivider: RadiusSidebarChromeItem? {
+    chromeItems.first { $0.kind == .projectsBoundary }
+  }
 }
 
 public enum RadiusSidebarSceneBuilder {
@@ -78,13 +82,6 @@ public enum RadiusSidebarSceneBuilder {
     } else {
       pinnedSectionHeight = 0
     }
-    let newTabHeight = style == .sidebarBrowser ? CGFloat(metrics.rowHeight + metrics.rowSpacing) : 0
-    let projectsHeaderTop =
-      CGFloat(metrics.sidebarHeaderHeight) + newTabHeight
-      + (pinnedRows.isEmpty
-        ? CGFloat(metrics.emptyPinnedSectionHeight + metrics.projectsHeaderEmptyMargin)
-        : style == .sidebarBrowser ? pinnedSectionHeight : max(0, pinnedSectionHeight - 6))
-
     let pinnedGroupIds = Set(state.tabGroups.filter(\.pinned).map(\.id))
     let scrollBaseRows = baseRows.filter { $0.kind != .pinnedTab }
     let pinnedGroupRows = scrollBaseRows.filter { row in
@@ -93,6 +90,13 @@ public enum RadiusSidebarSceneBuilder {
     let normalRows = scrollBaseRows.filter { row in
       row.groupId.map(pinnedGroupIds.contains) != true
     }
+    let newTabHeight = style == .sidebarBrowser ? CGFloat(metrics.rowHeight + metrics.rowSpacing) : 0
+    let projectsHeaderTop =
+      CGFloat(metrics.sidebarHeaderHeight) + (pinnedGroupRows.isEmpty ? newTabHeight : 0)
+      + (pinnedRows.isEmpty
+        ? CGFloat(metrics.emptyPinnedSectionHeight + metrics.projectsHeaderEmptyMargin)
+        : style == .sidebarBrowser ? pinnedSectionHeight : max(0, pinnedSectionHeight - 6))
+
     let sectionsByGroupId = state.tabSections.reduce(into: [String: RadiusNativeTabSection]()) {
       result, section in
       for groupId in section.groupIds where result[groupId] == nil {
@@ -165,6 +169,7 @@ public enum RadiusSidebarSceneBuilder {
       appendRows(pinnedGroupRows)
       let dividerHeight = style == .sidebarBrowser ? 1 : metrics.projectsBoundaryHeight
       appendChrome(id: "projects-tabs-boundary", kind: .projectsBoundary, height: dividerHeight)
+      y += newTabHeight
     }
     if style != .sidebarBrowser {
       appendChrome(
@@ -276,8 +281,10 @@ public enum RadiusSidebarSceneBuilder {
           frame: frame(height: metrics.rowHeight)))
       }
     }
+    // Review mode flattens pinned groups, so New Tab returns to the fixed header.
+    let fixedButtonHeight = base.pinnedGroupDivider == nil ? 0 : CGFloat(metrics.rowHeight + metrics.rowSpacing)
     return .init(pinnedRows: base.pinnedRows, rows: rows, chromeItems: headers, groupSurfaces: [],
-      pinnedSectionHeight: base.pinnedSectionHeight, projectsHeaderTop: base.projectsHeaderTop,
+      pinnedSectionHeight: base.pinnedSectionHeight, projectsHeaderTop: base.projectsHeaderTop + fixedButtonHeight,
       scrollContentHeight: max(1, y + CGFloat(metrics.listBottomInset)))
   }
 

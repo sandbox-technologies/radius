@@ -76,7 +76,7 @@ final class RadiusSidebarSceneTests: XCTestCase {
       let regular = try XCTUnwrap(scene.rows.first { $0.tabIds == [2] })
       XCTAssertEqual(divider.frame.minY - surface.frame.maxY, 4)
       XCTAssertEqual(divider.frame.height, 1)
-      XCTAssertEqual(regular.frame.minY - divider.frame.maxY, 4)
+      XCTAssertEqual(regular.frame.minY - divider.frame.maxY, CGFloat(RadiusNativeTabStyle.sidebarBrowser.metrics.rowHeight) + 8)
     }
   }
 
