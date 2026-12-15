@@ -2540,7 +2540,7 @@ final class RadiusNativeBrowserShellController: NSObject {
   private weak var accessibilitySelectedChild: NSView?
   private(set) var debugAccessibilityStructureUpdateCount = 0
   private var reviewQueueVisible = false
-  private var lastActiveByTab: [Int: Date] = [:]
+  private var firstSeenByTab: [Int: Date] = [:]
   private var sidebarScene: RadiusSidebarScene?
   private var sidebarSceneCache = RadiusSidebarSceneCache()
   private var isAttached = false
@@ -3628,7 +3628,7 @@ final class RadiusNativeBrowserShellController: NSObject {
       clearTabsPending: isCommandPending(.clearTabs)
     )
     guard reviewQueueVisible else { return base }
-    return RadiusSidebarSceneBuilder.reviewQueue(state: state, lastActive: lastActiveByTab, base: base, metrics: metrics)
+    return RadiusSidebarSceneBuilder.reviewQueue(state: state, firstSeen: firstSeenByTab, base: base, metrics: metrics)
   }
 
   private func isCommandPending(
@@ -3749,7 +3749,7 @@ final class RadiusNativeBrowserShellController: NSObject {
     self.motionCoordinator = motionCoordinator ?? RadiusTabMotionCoordinator()
     selectedTabRevealScroll = RadiusNativeTabRevealScroll(clock: revealAnimationClock)
     let opened = Date()
-    lastActiveByTab = Dictionary(state.tabs.map { ($0.tabId, opened) }, uniquingKeysWith: { first, _ in first })
+    firstSeenByTab = Dictionary(state.tabs.map { ($0.tabId, opened) }, uniquingKeysWith: { first, _ in first })
     self.state = state
     self.intentDelivery = intentDelivery
     self.geometryHandler = geometryHandler
@@ -4451,12 +4451,8 @@ final class RadiusNativeBrowserShellController: NSObject {
     }
     if state.shellId != self.state.shellId { hoverCardSelection = .init() }
     let now = Date()
-    var activity: [Int: Date] = [:]
-    for tab in state.tabs {
-      activity[tab.tabId] = tab.tabId == state.activeTabId && state.activeTabId != self.state.activeTabId
-        ? now : lastActiveByTab[tab.tabId] ?? now
-    }
-    lastActiveByTab = activity
+    firstSeenByTab = Dictionary(state.tabs.map { ($0.tabId, firstSeenByTab[$0.tabId] ?? now) },
+      uniquingKeysWith: { first, _ in first })
     self.state = state
     hoverCardSelection.observe(activeTabID: state.activeTabId, liveTabIDs: state.tabs.map(\.tabId))
     hoverCardSession?.refreshSelection()

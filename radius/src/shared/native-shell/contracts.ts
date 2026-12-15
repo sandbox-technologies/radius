@@ -78,6 +78,8 @@ export interface NativeBrowserShellTab {
   muted: boolean
   favicons: string[]
   agentControlId?: string
+  lastMessageAt?: number
+  needsAttention?: boolean
   faviconStatus?: 'streaming' | 'done'
 }
 

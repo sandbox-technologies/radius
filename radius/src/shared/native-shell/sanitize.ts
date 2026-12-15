@@ -754,6 +754,9 @@ export function sanitizeNativeBrowserShellState(value: unknown): NativeBrowserSh
             ...(chatIndicators ? { chatIndicators } : {}),
             ...(typeof tab?.agentControlId === 'string' && tab.agentControlId.length <= 1_000
               ? { agentControlId: tab.agentControlId } : {}),
+            ...(tab?.needsAttention === true ? { needsAttention: true } : {}),
+            ...(typeof tab?.lastMessageAt === 'number' && Number.isSafeInteger(tab.lastMessageAt) && tab.lastMessageAt > 0
+              ? { lastMessageAt: tab.lastMessageAt } : {}),
             ...(tab?.faviconStatus === 'streaming' || tab?.faviconStatus === 'done'
               ? { faviconStatus: tab.faviconStatus } : {}),
             favicons: Array.isArray(tab?.favicons)

@@ -232,18 +232,30 @@ public enum RadiusSidebarSceneBuilder {
     )
   }
 
-  static func reviewQueue(state: RadiusNativeBrowserShellState, lastActive: [Int: Date], base: RadiusSidebarScene,
+  static func reviewQueue(state: RadiusNativeBrowserShellState, firstSeen: [Int: Date], base: RadiusSidebarScene,
     metrics: RadiusNativeTabMetrics, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent) -> RadiusSidebarScene {
     let pinnedGroupTabs = Set(state.tabGroups.filter(\.pinned).flatMap(\.tabIds))
     let shelfIDs = Set(base.pinnedRows.flatMap(\.tabIds))
+    func activityDate(_ tab: RadiusNativeTab) -> Date {
+      if let timestamp = tab.lastMessageAt, timestamp > 0 {
+        return Date(timeIntervalSince1970: timestamp / 1000)
+      }
+      return firstSeen[tab.tabId] ?? now
+    }
+    func priority(_ tab: RadiusNativeTab) -> Int {
+      if tab.needsAttention { return 3 }
+      if tab.faviconStatus == .done { return 2 }
+      if tab.faviconStatus == .streaming { return 1 }
+      return pinnedGroupTabs.contains(tab.tabId) ? 0 : -1
+    }
     let tabs = state.tabs.enumerated().filter { !shelfIDs.contains($0.element.tabId) }.sorted { lhs, rhs in
-      let left = lastActive[lhs.element.tabId] ?? now, right = lastActive[rhs.element.tabId] ?? now
-      return left == right ? lhs.offset < rhs.offset : left > right
+      let left = lhs.element, right = rhs.element
+      if priority(left) != priority(right) { return priority(left) > priority(right) }
+      let leftDate = activityDate(left), rightDate = activityDate(right)
+      return leftDate == rightDate ? lhs.offset < rhs.offset : leftDate > rightDate
     }.map(\.element)
-    // Zero denotes Priority. Calendar weekday values run from Sunday (1) through Saturday (7).
     let sections = Dictionary(grouping: tabs) { tab in
-      tab.pinned || pinnedGroupTabs.contains(tab.tabId) || tab.faviconStatus == .done
-        ? 0 : calendar.component(.weekday, from: lastActive[tab.tabId] ?? now)
+      priority(tab) >= 0 ? 0 : calendar.component(.weekday, from: activityDate(tab))
     }
     let today = calendar.component(.weekday, from: now)
     let order = [0] + (0..<7).map { (today - 1 - $0 + 7) % 7 + 1 }
@@ -254,7 +266,7 @@ public enum RadiusSidebarSceneBuilder {
       return CGRect(x: metrics.normalLeftInset, y: y,
         width: max(0, metrics.sidebarWidth - metrics.normalLeftInset - metrics.normalRightInset), height: height)
     }
-    for section in order where section == 0 || sections[section] != nil {
+    for section in order where sections[section] != nil {
       let title = section == 0 ? "Priority" : calendar.standaloneWeekdaySymbols[section - 1]
       headers.append(.init(id: "review-section-\(section)", kind: .reviewHeader,
         frame: frame(height: metrics.tabsHeaderHeight), title: title))

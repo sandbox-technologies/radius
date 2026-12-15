@@ -12,13 +12,14 @@ final class RadiusSidebarSceneTests: XCTestCase {
     let tuesday = calendar.date(byAdding: .day, value: 1, to: monday)!
     let state = RadiusNativeBrowserShellState(shellId: "review", activeTabId: 4,
       tabs: [.init(tabId: 1, title: "Pinned", pinned: true), .init(tabId: 2, title: "Finished", faviconStatus: .done),
-        .init(tabId: 3, title: "Grouped"), .init(tabId: 4, title: "Current")],
+        .init(tabId: 3, title: "Grouped", lastMessageAt: monday.timeIntervalSince1970 * 1000), .init(tabId: 4, title: "Current"),
+        .init(tabId: 5, title: "Running", faviconStatus: .streaming), .init(tabId: 6, title: "Needs input", needsAttention: true)],
       tabGroups: [.init(id: "g", name: "Group", tabIds: [3], collapsed: true)])
-    let scene = RadiusSidebarSceneBuilder.reviewQueue(state: state, lastActive: [3: monday, 4: tuesday],
+    let scene = RadiusSidebarSceneBuilder.reviewQueue(state: state, firstSeen: [3: tuesday, 4: tuesday],
       base: RadiusSidebarSceneBuilder.build(state: state, style: .sidebarBrowser),
       metrics: RadiusNativeTabStyle.sidebarBrowser.metrics, now: tuesday, calendar: calendar)
     XCTAssertEqual(scene.chromeItems.map(\.title), ["Priority", "Tuesday", "Monday"])
-    XCTAssertEqual(scene.rows.flatMap(\.tabIds), [2, 4, 3])
+    XCTAssertEqual(scene.rows.flatMap(\.tabIds), [6, 2, 5, 4, 3])
     XCTAssertEqual(scene.rows.filter(\.active).flatMap(\.tabIds), [4])
     XCTAssertEqual(scene.pinnedRows.flatMap(\.tabIds), [1])
   }

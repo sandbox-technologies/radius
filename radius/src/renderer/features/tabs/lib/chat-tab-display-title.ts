@@ -230,6 +230,7 @@ export function deriveChatTabDisplayMetadata(
       ? normalizeChatChromeTitle(conversation.label)
       : CHAT_NOT_FOUND_CHROME_TITLE,
     displayTitleSource: 'chat',
+    ...(conversation?.lastMessageAt ? { lastMessageAt: conversation.lastMessageAt } : {}),
     ...(faviconStatus ? { faviconStatus } : {}),
     ...(hoverPreviewText ? { hoverPreviewText } : {}),
     ...(faviconStatus && faviconTheme ? { faviconTheme } : {}),

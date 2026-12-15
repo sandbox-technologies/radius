@@ -52,6 +52,8 @@ public struct RadiusNativeTab: Codable, Equatable, Identifiable, Sendable {
   public let muted: Bool
   public let favicons: [String]
   public let agentControlId: String?
+  public let needsAttention: Bool
+  public let lastMessageAt: Double?
   public let faviconStatus: RadiusNativeTabFaviconStatus?
   public let isChatPane: Bool?
   public let chatInspectorAvailable: Bool?
@@ -69,6 +71,8 @@ public struct RadiusNativeTab: Codable, Equatable, Identifiable, Sendable {
     audible: Bool = false,
     muted: Bool = false,
     favicons: [String] = [],
+    needsAttention: Bool = false,
+    lastMessageAt: Double? = nil,
     faviconStatus: RadiusNativeTabFaviconStatus? = nil,
     agentControlId: String? = nil,
     isChatPane: Bool? = nil,
@@ -86,6 +90,8 @@ public struct RadiusNativeTab: Codable, Equatable, Identifiable, Sendable {
     self.audible = audible
     self.muted = muted
     self.favicons = favicons
+    self.needsAttention = needsAttention
+    self.lastMessageAt = lastMessageAt
     self.faviconStatus = faviconStatus
     self.agentControlId = agentControlId
     self.isChatPane = isChatPane
@@ -105,6 +111,7 @@ public struct RadiusNativeTab: Codable, Equatable, Identifiable, Sendable {
     case audible
     case muted
     case favicons
+    case needsAttention, lastMessageAt
     case faviconStatus
     case agentControlId
     case isChatPane
@@ -126,6 +133,8 @@ public struct RadiusNativeTab: Codable, Equatable, Identifiable, Sendable {
     muted = try values.decodeIfPresent(Bool.self, forKey: .muted) ?? false
     favicons = try values.decodeIfPresent([String].self, forKey: .favicons) ?? []
     agentControlId = try values.decodeIfPresent(String.self, forKey: .agentControlId)
+    needsAttention = try values.decodeIfPresent(Bool.self, forKey: .needsAttention) ?? false
+    lastMessageAt = try values.decodeIfPresent(Double.self, forKey: .lastMessageAt)
     faviconStatus = try values.decodeIfPresent(RadiusNativeTabFaviconStatus.self, forKey: .faviconStatus)
     isChatPane = try values.decodeIfPresent(Bool.self, forKey: .isChatPane)
     chatInspectorAvailable = try values.decodeIfPresent(Bool.self, forKey: .chatInspectorAvailable)

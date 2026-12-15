@@ -245,6 +245,7 @@ export function projectAppKitWindow(model: BrowserWindowModel, presentation: Win
         return {
           ...extra,
           faviconStatus,
+          lastMessageAt: surfaceExtra?.lastMessageAt,
           isChatPane: isNewtabUrl(tab?.url) || isChatPageUrl(tab?.url),
           tabId, title, url: tab?.url ?? '',
           active: model.activeTabId === tabId, pinned: Boolean(tab?.pinned), loading: Boolean(tab?.loading),

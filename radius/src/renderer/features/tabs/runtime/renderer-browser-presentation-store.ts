@@ -121,6 +121,7 @@ function browserTabsEqual(left: readonly BrowserTab[], right: readonly BrowserTa
         tab.title === other.title &&
         tab.displayTitle === other.displayTitle &&
         tab.displayTitleSource === other.displayTitleSource &&
+        tab.lastMessageAt === other.lastMessageAt &&
         (tab.faviconStatus ?? null) === (other.faviconStatus ?? null) &&
         (tab.hoverPreviewText ?? null) === (other.hoverPreviewText ?? null) &&
         (tab.diffStats?.additions ?? null) === (other.diffStats?.additions ?? null) &&

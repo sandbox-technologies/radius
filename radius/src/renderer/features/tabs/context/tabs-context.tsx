@@ -383,6 +383,7 @@ function tabsHaveSameTabsBarPresentation(
       tab.title === other.title &&
       tab.displayTitle === other.displayTitle &&
       tab.displayTitleSource === other.displayTitleSource &&
+      tab.lastMessageAt === other.lastMessageAt &&
       tab.faviconStatus === other.faviconStatus &&
       tab.hoverPreviewText === other.hoverPreviewText &&
       tab.diffStats?.additions === other.diffStats?.additions &&

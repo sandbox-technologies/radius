@@ -80,6 +80,8 @@ enum RadiusNativeBrowserProjection {
         canGoForward: nav?.flags.contains(.forwardButtonEnabled) ?? false,
         audible: tab.flags.contains(.audible), muted: tab.flags.contains(.muted),
         favicons: annotations[Int(tab.webContentsID)]?.favicons ?? [],
+        needsAttention: tab.flags.contains(.needsAttention) || annotation?.needsAttention == true,
+        lastMessageAt: annotation?.lastMessageAt,
         faviconStatus: annotations[Int(tab.webContentsID)]?.faviconStatus,
         agentControlId: annotations[Int(tab.webContentsID)]?.agentControlId,
         isChatPane: annotation?.url == url ? annotation?.isChatPane : nil,

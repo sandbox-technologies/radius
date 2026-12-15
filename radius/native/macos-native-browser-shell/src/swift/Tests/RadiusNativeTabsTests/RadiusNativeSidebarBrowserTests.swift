@@ -383,7 +383,7 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
   }
 
   func testBellTogglesReviewQueueAndBlueSelection() throws {
-    try withController { _, canvas, _, _ in
+    try withController { controller, canvas, _, _ in
       let bell = try XCTUnwrap(descendants(canvas).first {
         $0.accessibilityIdentifier() == "radius.toolbar.notifications"
       } as? RadiusNativeNavigationButton)
@@ -394,7 +394,21 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
         XCTAssertEqual(bell.state, enabled ? .on : .off)
         XCTAssertEqual(bell.contentTintColor?.usingColorSpace(.sRGB),
           (enabled ? NSColor.systemBlue : restingTint)?.usingColorSpace(.sRGB))
-        XCTAssertEqual(descendants(canvas).contains { $0.accessibilityLabel() == "Priority" && !$0.isHiddenOrHasHiddenAncestor }, enabled)
+        let calendar = Calendar.autoupdatingCurrent
+        let weekday = calendar.standaloneWeekdaySymbols[calendar.component(.weekday, from: Date()) - 1]
+        XCTAssertEqual(descendants(canvas).contains { $0.accessibilityLabel() == weekday && !$0.isHiddenOrHasHiddenAncestor }, enabled)
+        XCTAssertFalse(descendants(canvas).contains { $0.accessibilityLabel() == "Priority" && !$0.isHiddenOrHasHiddenAncestor })
+        if enabled {
+          @MainActor func orderedTabs() -> [Int] {
+            descendants(canvas).compactMap { $0 as? RadiusNativeTabRowView }
+              .filter { $0.item.id.hasPrefix("review-tab-") }
+              .sorted { $0.frame.minY < $1.frame.minY }.flatMap { $0.item.tabIds }
+          }
+          XCTAssertEqual(orderedTabs(), [11, 12])
+          controller.update(state: .init(revision: 2, shellId: controller.state.shellId,
+            activeTabId: 12, tabs: controller.state.tabs), animated: false)
+          XCTAssertEqual(orderedTabs(), [11, 12])
+        }
       }
     }
   }
