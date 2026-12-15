@@ -479,10 +479,10 @@ public struct RadiusNativeTabStyle: Equatable, Sendable {
     appearance: .radiusDefaults
   )
 
-  /// The navigation row sits directly above the pinned tabs.
+  /// Reserve the navigation and fixed New Tab rows above the pinned tabs.
   public static let sidebarBrowser: RadiusNativeTabStyle = {
     var metrics = RadiusNativeTabMetrics.radiusDefaults
-    metrics.sidebarHeaderHeight = Double(RadiusNativeSidebarBrowserGeometry.headerHeight)
+    metrics.sidebarHeaderHeight = Double(RadiusNativeSidebarBrowserGeometry.headerHeight) + metrics.rowHeight
     // Empty favorites have no onboarding card or reserved vertical space.
     // Real pinned tiles still contribute their measured section height.
     metrics.emptyPinnedSectionHeight = 0

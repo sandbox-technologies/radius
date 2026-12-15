@@ -148,7 +148,7 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
       XCTAssertFalse(views.compactMap { $0 as? NSTextField }.contains { $0.stringValue == "Drag to add Favorites" })
       let scene = RadiusSidebarSceneBuilder.build(state: controller.state, style: .sidebarBrowser)
       XCTAssertTrue(scene.pinnedRows.isEmpty)
-      XCTAssertEqual(scene.projectsHeaderTop, 50, "Projects follow the navigation row with only the normal four-point gap")
+      XCTAssertEqual(scene.projectsHeaderTop, 84, "Tabs follow the fixed New Tab row with the normal spacing")
     }
   }
 
@@ -382,7 +382,7 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
     }
   }
 
-  func testNewTabButtonStaysBelowTheScrollingListAndOpensOneTab() throws {
+  func testNewTabButtonStaysAboveTheScrollingListAndOpensOneTab() throws {
     var intents: [[String: Any]] = []
     try withController(onIntent: { intents.append($0) }) { controller, canvas, _, _ in
       for count in [0, 80] {
@@ -396,8 +396,8 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
           $0.documentView?.accessibilityLabel() == "Open tabs"
         })
         let frame = button.convert(button.bounds, to: canvas)
-        XCTAssertEqual(frame.minY, list.convert(list.bounds, to: canvas).maxY)
-        XCTAssertEqual(frame.maxY, canvas.bounds.maxY - RadiusNativeSidebarBrowserGeometry.footerHeight)
+        XCTAssertEqual(frame.minY, RadiusNativeSidebarBrowserGeometry.headerHeight)
+        XCTAssertLessThanOrEqual(frame.maxY, list.convert(list.bounds, to: canvas).minY)
         let bottom = max(0, (list.documentView?.bounds.height ?? 0) - list.contentView.bounds.height)
         list.contentView.scroll(to: CGPoint(x: 0, y: bottom))
         list.reflectScrolledClipView(list.contentView)

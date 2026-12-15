@@ -4077,7 +4077,7 @@ final class RadiusNativeBrowserShellController: NSObject {
       self?.showCommandFailure("The display could not start drag autoscroll.", action: .reorderTab)
     }
     sidebarPageView.addSubview(tabScrollView)
-    newTabButton.autoresizingMask = [.width, .minYMargin]
+    newTabButton.autoresizingMask = [.width, .maxYMargin]
     newTabButton.onPrimary = { [weak self] item in
       guard let self, self.sidebarPageView.acceptsSpaceInput, !self.newTabButton.isHiddenOrHasHiddenAncestor else { return }
       self.activateChrome(item)
@@ -8956,7 +8956,7 @@ final class RadiusNativeBrowserShellController: NSObject {
     let sidebarWidth = CGFloat(metrics.sidebarWidth)
     let scrollTop = scene.projectsHeaderTop
     let rowHeight = CGFloat(metrics.rowHeight)
-    let buttonY = max(0, sidebarView.bounds.height - RadiusNativeSidebarBrowserGeometry.footerHeight - rowHeight)
+    let buttonY = RadiusNativeSidebarBrowserGeometry.headerHeight
     newTabButton.frame = CGRect(x: CGFloat(metrics.normalLeftInset), y: buttonY,
       width: max(0, sidebarWidth - CGFloat(metrics.normalLeftInset + metrics.normalRightInset)), height: rowHeight)
     newTabButton.dark = state.dark
@@ -8968,7 +8968,7 @@ final class RadiusNativeBrowserShellController: NSObject {
       // it in transparent ancestors so stationary copies meet at that seam.
       // Scene geometry still uses sidebarWidth for every visible row.
       width: sidebarView.bounds.width,
-      height: max(0, buttonY - scrollTop)
+      height: max(0, sidebarView.bounds.height - RadiusNativeSidebarBrowserGeometry.footerHeight - scrollTop)
     )
     // Drawer presentation can relayout without reconciling the tab scene.
     // Keep the document clip in sync even when the retained rows are reused.

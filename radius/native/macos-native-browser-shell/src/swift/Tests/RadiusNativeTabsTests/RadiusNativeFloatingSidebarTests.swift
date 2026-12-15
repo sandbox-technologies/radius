@@ -982,7 +982,7 @@ final class RadiusNativeFloatingSidebarTests: XCTestCase {
       XCTAssertEqual(view.frame.midY, sidebar.bounds.maxY - 24, accuracy: tolerance, file: file, line: line)
     }
     XCTAssertEqual(sidebar.bounds.maxY - scroll.frame.maxY,
-      RadiusNativeSidebarBrowserGeometry.footerHeight + CGFloat(RadiusNativeTabStyle.sidebarBrowser.metrics.rowHeight),
+      RadiusNativeSidebarBrowserGeometry.footerHeight,
       accuracy: tolerance, "Tab scrolling must leave room for the moving footer", file: file, line: line)
   }
 
