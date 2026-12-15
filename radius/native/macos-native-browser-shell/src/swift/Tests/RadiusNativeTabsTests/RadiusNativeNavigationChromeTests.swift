@@ -125,7 +125,7 @@ final class RadiusNativeNavigationChromeTests: XCTestCase {
         controls.layoutSubtreeIfNeeded()
 
         XCTAssertTrue(downloads.superview === controls)
-        XCTAssertEqual(downloads.frame.maxX, controls.bounds.width)
+        XCTAssertEqual(downloads.frame.maxX, controls.bounds.maxX - RadiusNativeNavigationChromeGeometry.buttonSize - RadiusNativeNavigationChromeGeometry.gap)
         XCTAssertEqual(controls.debugSidebarFrame.minX, 0)
         XCTAssertEqual(downloads.frame.size, CGSize(width: 28, height: 28))
         XCTAssertEqual(downloads.frame.midY, controls.debugSidebarFrame.midY)

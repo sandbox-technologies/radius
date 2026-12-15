@@ -342,11 +342,14 @@ final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
       needsLayout = true
     }
   }
+  var onNotifications: ((NSView) -> Void)?
   var onToggleSidebar: (() -> Void)?
   var onNavigateBack: (() -> Void)?
   var onNavigateForward: (() -> Void)?
   var onReload: (() -> Void)?
 
+  private let bellButton = RadiusNativeNavigationButton()
+  private let bellGlass = RadiusNativeGlassEffectView(placement: .overlay)
   private let sidebarButton = RadiusNativeNavigationButton()
   private let backButton = RadiusNativeNavigationButton()
   private let forwardButton = RadiusNativeNavigationButton()
@@ -361,7 +364,7 @@ final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
     creationActionsEnabled && !creationPageVisible && abs(creationTranslation) < 0.01
   }
   private var pageActionViews: [NSView] {
-    var views: [NSView] = [backButton, forwardButton, reloadButton]
+    var views: [NSView] = [bellButton, backButton, forwardButton, reloadButton]
     if let downloadsControlView { views.append(downloadsControlView) }
     if let pageControl { views.append(pageControl) }
     return views
@@ -371,6 +374,10 @@ final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
     super.init(frame: frameRect)
     sidebarGlass.identifier = .init("radius.toolbar.sidebar-glass")
     navigationGlass.identifier = .init("radius.toolbar.navigation-glass")
+    bellGlass.identifier = .init("radius.toolbar.notifications-glass")
+    addSubview(bellGlass)
+    configure(bellButton, symbol: "bell", label: "Notifications", identifier: "radius.toolbar.notifications",
+      action: #selector(notificationsPressed))
     addSubview(sidebarGlass)
     addSubview(navigationGlass)
     configure(
@@ -436,6 +443,8 @@ final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
         button.frame = CGRect(x: CGFloat(index) * step, y: 0, width: size, height: size)
       }
     }
+    bellButton.isHidden = !sidebarLayout
+    bellGlass.isHidden = !sidebarLayout
     if sidebarLayout {
       let hitHeight = bounds.height
       sidebarButton.frame = CGRect(x: bounds.minX, y: 0, width: size, height: hitHeight)
@@ -443,8 +452,12 @@ final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
       let gap = RadiusNativeNavigationChromeGeometry.gap
       let downloadWidth = showsDownloads ? size + gap : 0
       let pageWidth = pageControl?.isHidden == false ? size + gap : 0
-      let trailingWidth = size + downloadWidth + pageWidth
-      pageControl?.frame = CGRect(x: bounds.maxX - downloadWidth - pageWidth,
+      let bellWidth = size + gap
+      bellButton.frame = CGRect(x: bounds.maxX - size, y: 0, width: size, height: hitHeight)
+      bellGlass.setControlFrame(bellButton.visualFrame)
+      bellGlass.setCornerRadius(RadiusNativeNavigationChromeGeometry.controlCornerRadius)
+      let trailingWidth = size + downloadWidth + pageWidth + bellWidth
+      pageControl?.frame = CGRect(x: bounds.maxX - bellWidth - downloadWidth - pageWidth,
         y: (hitHeight - size) / 2, width: size, height: size)
       let clusterGap = showsDownloads ? gap : 2
       let availableWidth = max(0, bounds.width - trailingWidth - clusterGap)
@@ -457,9 +470,9 @@ final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
       reloadButton.isHidden = navigationButtons.isEmpty
       // Adjacent hit targets tile the same compact pill as the visible controls.
       let buttonPitch = min(size, availableWidth / CGFloat(max(1, navigationButtons.count)))
-      downloadsControlView?.frame = CGRect(x: bounds.maxX - size, y: (hitHeight - size) / 2, width: size, height: size)
+      downloadsControlView?.frame = CGRect(x: bounds.maxX - bellWidth - size, y: (hitHeight - size) / 2, width: size, height: size)
       for (index, button) in navigationButtons.enumerated() {
-        button.frame = CGRect(x: bounds.maxX - pageWidth - downloadWidth - CGFloat(navigationButtons.count - index) * buttonPitch, y: 0, width: buttonPitch, height: hitHeight)
+        button.frame = CGRect(x: bounds.maxX - bellWidth - pageWidth - downloadWidth - CGFloat(navigationButtons.count - index) * buttonPitch, y: 0, width: buttonPitch, height: hitHeight)
       }
     } else {
       backButton.isHidden = false
@@ -521,10 +534,10 @@ final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
     } else {
       layer?.mask = nil
     }
-    for view in pageActionViews + [navigationGlass] {
+    for view in pageActionViews + [navigationGlass, bellGlass] {
       view.layer?.transform = CATransform3DMakeTranslation(creationTranslation, 0, 0)
       if creationPageVisible { view.isHidden = true }
-      view.setAccessibilityHidden(view === navigationGlass || !pageActionsInteractive || view.isHidden)
+      view.setAccessibilityHidden(view === navigationGlass || view === bellGlass || !pageActionsInteractive || view.isHidden)
     }
   }
 
@@ -547,6 +560,8 @@ final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
     sidebarButton.setAccessibilityValue(sidebarCollapsed ? "Collapsed" : "Expanded")
     sidebarButton.selected = !sidebarCollapsed
     sidebarButton.state = sidebarCollapsed ? .off : .on
+    bellGlass.updateControlAppearance(dark: dark)
+    bellButton.dark = dark
     sidebarGlass.updateControlAppearance(dark: dark)
     navigationGlass.updateControlAppearance(dark: dark)
     backButton.isEnabled = activeTab?.canGoBack == true
@@ -592,6 +607,7 @@ final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
     addSubview(button)
   }
 
+  @objc private func notificationsPressed() { if pageActionsInteractive { onNotifications?(bellButton) } }
   @objc private func toggleSidebarPressed() { onToggleSidebar?() }
   @objc private func navigateBackPressed() { if pageActionsInteractive { onNavigateBack?() } }
   @objc private func navigateForwardPressed() { if pageActionsInteractive { onNavigateForward?() } }

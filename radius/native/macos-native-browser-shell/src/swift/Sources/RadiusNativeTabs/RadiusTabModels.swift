@@ -36,6 +36,16 @@ public struct RadiusNativeTab: Codable, Equatable, Identifiable, Sendable {
     guard isChatPane != true, chatInspectorAvailable != true, let scheme = URL(string: url)?.scheme?.lowercased() else { return false }
     return ["http", "https", "file", "chrome"].contains(scheme)
   }
+  var isSearchResultsPage: Bool {
+    guard showsBrowserPageControls, let parts = URLComponents(string: url),
+      let host = parts.host?.lowercased(), parts.queryItems?.contains(where: { $0.name == "q" }) == true
+    else { return false }
+    switch host {
+    case "google.com", "www.google.com", "bing.com", "www.bing.com": return parts.path == "/search"
+    case "duckduckgo.com", "www.duckduckgo.com": return parts.path.isEmpty || parts.path == "/"
+    default: return false
+    }
+  }
   public let canGoBack: Bool
   public let canGoForward: Bool
   public let audible: Bool

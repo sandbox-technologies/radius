@@ -24,7 +24,7 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
         .foregroundColor: dark ? NSColor.white : NSColor.labelColor])
     }
   }
-  private func withController(dark: Bool = false, sidebarWidth: Double = 290, pagePopup: Bool = false, chat: Bool = false,
+  private func withController(dark: Bool = false, sidebarWidth: Double = 290, pagePopup: Bool = false, chat: Bool = false, webURL: String = "https://example.test/",
     onIntent: @escaping ([String: Any]) -> Void = { _ in },
     _ body: (RadiusNativeBrowserShellController, Canvas, PointerWindow, () -> RadiusNativeBrowserGeometry?) throws -> Void) throws {
     let window = PointerWindow(contentRect: .init(x: 0, y: 0, width: 1200, height: 760),
@@ -45,7 +45,7 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
       addressBarPresentation: .init(tabId: 11, url: "https://example.test/"),
       nativeSplitControlEnabled: !pagePopup,
       tabs: [.init(tabId: 11, title: chat ? "New Chat" : "Example",
-        url: chat ? "radius://newtab/" : "https://example.test/", active: true, isChatPane: chat),
+        url: chat ? "radius://newtab/" : webURL, active: true, isChatPane: chat),
         .init(tabId: 12, title: "Documentation", url: "https://docs.example.test/")],
       splitLayout: .init(slots: [.init(id: "one", root: .leaf(id: "cell", tabId: 11))], activeSlotId: "one"))
     var geometry: RadiusNativeBrowserGeometry?
@@ -280,7 +280,7 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
         let root = try XCTUnwrap(descendants(canvas).first {
           $0.accessibilityIdentifier() == "radius.native-shell.root"
         })
-        for id in ["toggle-sidebar", "navigate-back", "navigate-forward", "reload"] {
+        for id in ["toggle-sidebar", "navigate-back", "navigate-forward", "reload", "notifications"] {
           let button = try XCTUnwrap(descendants(canvas).first {
             $0.accessibilityIdentifier() == "radius.toolbar.\(id)"
           } as? NSButton)
@@ -306,6 +306,19 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
         XCTAssertEqual(controller.debugSidebarAddressFrame, CGRect(x: 8, y: 46, width: 280, height: 36))
         try image(canvas, name: dark ? "top-controls-dark" : "top-controls-light")
       }
+    }
+  }
+
+  func testSearchSettingsAppearInTheStandalonePaneHeader() throws {
+    try withController(webURL: "https://www.google.com/search?q=radius") { _, canvas, _, _ in
+      let site = try XCTUnwrap(descendants(canvas).first {
+        $0.accessibilityIdentifier() == "radius.toolbar.site-settings.cell" && !$0.isHiddenOrHasHiddenAncestor
+      })
+      let header = try XCTUnwrap(site.superview?.superview as? RadiusNativeSplitTitleHeader)
+      XCTAssertGreaterThan(site.convert(site.bounds, to: header).minX, header.bounds.midX)
+      XCTAssertFalse(descendants(canvas).contains {
+        $0.accessibilityIdentifier() == "radius.toolbar.site-settings" && !$0.isHiddenOrHasHiddenAncestor
+      })
     }
   }
 
@@ -365,9 +378,36 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
       XCTAssertEqual(anchor["y"] as? CGFloat, 0)
       XCTAssertEqual(controller.debugSidebarAddressFrame, before)
       XCTAssertEqual(controller.state.tabs.count, 2, "View dispatch does not invent a tab")
-      for id in ["radius.native-shell.new-tab", "radius.native-shell.clear-tabs"] {
-        XCTAssertFalse(descendants(canvas).contains { $0.accessibilityIdentifier() == id })
+      XCTAssertFalse(descendants(canvas).contains { $0.accessibilityIdentifier() == "radius.native-shell.clear-tabs" })
+    }
+  }
+
+  func testNewTabButtonStaysBelowTheScrollingListAndOpensOneTab() throws {
+    var intents: [[String: Any]] = []
+    try withController(onIntent: { intents.append($0) }) { controller, canvas, _, _ in
+      for count in [0, 80] {
+        controller.update(state: .init(revision: count + 2, shellId: "sidebar-browser-test",
+          tabs: (0..<count).map { .init(tabId: $0 + 1, title: "Chat") }), animated: false)
+        canvas.layoutSubtreeIfNeeded()
+        let buttons = descendants(canvas).filter { $0.accessibilityIdentifier() == "radius.native-shell.new-tab" }
+        XCTAssertEqual(buttons.count, 1)
+        let button = try XCTUnwrap(buttons.first)
+        let list = try XCTUnwrap(descendants(canvas).compactMap { $0 as? NSScrollView }.first {
+          $0.documentView?.accessibilityLabel() == "Open tabs"
+        })
+        let frame = button.convert(button.bounds, to: canvas)
+        XCTAssertEqual(frame.minY, list.convert(list.bounds, to: canvas).maxY)
+        XCTAssertEqual(frame.maxY, canvas.bounds.maxY - RadiusNativeSidebarBrowserGeometry.footerHeight)
+        let bottom = max(0, (list.documentView?.bounds.height ?? 0) - list.contentView.bounds.height)
+        list.contentView.scroll(to: CGPoint(x: 0, y: bottom))
+        list.reflectScrolledClipView(list.contentView)
+        if count == 80 { XCTAssertGreaterThan(list.contentView.bounds.minY, 0) }
+        XCTAssertEqual(button.convert(button.bounds, to: canvas), frame)
+        let point = CGPoint(x: frame.midX, y: frame.midY)
+        XCTAssertTrue(canvas.hitTest(canvas.convert(point, to: canvas.superview)) === button)
+        XCTAssertTrue(button.accessibilityPerformPress())
       }
+      XCTAssertEqual(intents.compactMap { $0["action"] as? String }.filter { $0 == "new-tab" }.count, 2)
     }
   }
 
