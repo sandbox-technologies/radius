@@ -5111,7 +5111,7 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
     capabilities: [{ descriptor: { id: 'recently-closed', title: 'Recently closed',
       commands: [{ id: 'restore', title: 'Reopen closed tab or window' }] }, load: loadUndo },
       { descriptor: { id: 'omnibox', title: 'Navigation', commands: [
-        { id: 'new-tab', title: 'New tab' }, { id: 'focus-address', title: 'Edit address' },
+        { id: 'new-tab', title: 'New tab' }, { id: 'change-tab', title: 'Change current tab' }, { id: 'focus-address', title: 'Edit address' },
         { id: 'focus-split', title: 'Choose split destination' },
         { id: 'actions', title: 'Actions' }, { id: 'search-tabs', title: 'Search tabs' },
         { id: 'files', title: 'Open file picker' }, { id: 'perform-action', title: 'Run action' },
@@ -9422,7 +9422,7 @@ app.whenReady().then(async () => {
         if (!window) return
         const runtime = browserWindowRuntimes.get(window.id)
         if (!runtime) { dispatchBrowserShortcut('address-bar.focus', { source: options.source, targetWindow: window }); return }
-        void runtime.executeWhenReady({ type: 'capability', capability: 'omnibox', command: 'new-tab' })
+        void runtime.executeWhenReady({ type: 'capability', capability: 'omnibox', command: 'change-tab' })
           .catch(error => console.error('[main-omnibox]', error))
       },
       ...Object.fromEntries((['actions.open', 'tabs.search'] as const).map(id => [id, (options: BrowserShortcutDispatchOptions) => {

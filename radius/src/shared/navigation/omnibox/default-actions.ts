@@ -38,7 +38,8 @@ export interface OmnibarDefaultActionContext {
   groupId: string | null
   /** A picker editing an already-created blank pane fills it in place. */
   replaceBlankTab?: boolean
-  /** Command+T can create in a group, but must not replace the current chat. */
+  replaceCurrentTab?: boolean
+  /** This picker creates a tab when the user submits a destination. */
   opensNewTab?: boolean
   projectChat?: OmnibarProject
   /** Group creation keeps attached workspace context on webpages and terminals too. */
@@ -74,16 +75,12 @@ export function buildOmnibarDefaultActions(
   const row = (action: OmnibarDefaultAction, title: string): OmnibarOverlaySuggestion => ({
     id: `${promptId}:action:${action}`, paletteAction: action, type: 'radius-action',
     title, url: '', allowedToBeDefaultMatch: true,
-    ...(action !== 'contact-team' && context.anchorTabId !== null && !context.replaceBlankTab
+    ...(action !== 'contact-team' && context.anchorTabId !== null && !context.replaceBlankTab && !context.replaceCurrentTab
       ? { affordance: 'Hold ⌘ to split' } : {}),
   })
   return [
-    ...(context.groupId && !context.replaceBlankTab ? [
-      row('new-chat-in-group', 'New Chat in Group'),
-      row('new-terminal-in-group', 'New Terminal in Group'),
-    ] : []),
-    row('new-terminal', 'New Terminal'),
     row('new-chat', 'New Chat'),
+    row('new-terminal', 'New Terminal'),
     row('contact-team', 'Contact the team'),
   ]
 }
@@ -113,11 +110,12 @@ export async function performOmnibarDefaultAction(
   if (context.anchorTabId !== null && current.anchorTabId !== context.anchorTabId) {
     throw new Error('The tab that opened this menu is no longer available.')
   }
+  const replaceTab = context.replaceCurrentTab || context.replaceBlankTab
   const groupedAction = action === 'new-tab-in-group' || action === 'new-chat-in-group' || action === 'new-terminal-in-group'
-  const splitTerminal = action === 'new-terminal' &&
-    (context.replaceBlankTab || (commandHeld && context.anchorTabId !== null))
-  const groupProject = groupedAction || splitTerminal ? current.groupProject : undefined
-  if (groupedAction || splitTerminal) {
+  const anchoredTerminal = action === 'new-terminal' &&
+    (replaceTab || (commandHeld && context.anchorTabId !== null))
+  const groupProject = groupedAction || anchoredTerminal ? current.groupProject : undefined
+  if (groupedAction || anchoredTerminal) {
     if ((groupedAction && (context.replaceBlankTab || !context.groupId)) || current.groupId !== context.groupId) {
       throw new Error('The original tab group is no longer available.')
     }
@@ -156,22 +154,22 @@ export async function performOmnibarDefaultAction(
         })
       : await tabs.addTabToGroupRight(context.groupId, url, creationOptions)
   } else {
+    const target = replaceTab ? tabs.tabs.find(tab => tab.tabId === context.anchorTabId) : undefined
+    const workspace = target
+      ? current.groupProject ?? projectActions?.readTabExtras(target.tabId) ?? browserShellTabExtrasFromMetadata(target.metadata)
+      : groupProject
     const terminalId = action === 'new-terminal' ? uniqueId() : null
     const url = terminalId ? buildRadiusCoreTerminalPopoutPageUrl({
       scopeId: `omnibox:${terminalId}`, conversationId: `omnibox:${terminalId}`,
-      terminalInstanceId: terminalId, projectPath: groupProject?.projectPath, projectLabel: groupProject?.projectLabel,
-      allowHomeDirectory: !groupProject,
-      ...(context.replaceBlankTab && context.anchorTabId !== null
-        ? { ownerBrowserTabId: context.anchorTabId } : {}),
+      terminalInstanceId: terminalId, projectPath: workspace?.projectPath, projectLabel: workspace?.projectLabel,
+      allowHomeDirectory: !workspace?.projectPath,
+      ...(target ? { ownerBrowserTabId: target.tabId } : {}),
     }) : action === 'contact-team' ? CONTACT_TEAM_URL : NEWTAB_URL
-    if (context.replaceBlankTab) {
-      const target = tabs.tabs.find(tab => tab.tabId === context.anchorTabId)
-      if (!target || target.url !== 'about:blank' || !navigate) {
-        throw new Error('The blank pane is no longer available.')
+    if (replaceTab) {
+      if (!target || (context.replaceBlankTab && target.url !== 'about:blank') || !navigate) {
+        throw new Error('The selected pane is no longer available.')
       }
       if (groupProject) projectActions?.attachProject(target.tabId, groupProject)
-      const workspace = current.groupProject ?? projectActions?.readTabExtras(target.tabId)
-        ?? browserShellTabExtrasFromMetadata(target.metadata)
       await navigate(target.tabId, withWorkspaceTabPresentation(url, workspace))
       return target.tabId
     }

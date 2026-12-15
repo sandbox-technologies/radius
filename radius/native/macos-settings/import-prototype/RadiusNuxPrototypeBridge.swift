@@ -209,7 +209,7 @@ public final class RadiusNuxPrototypeView: NSView {
     @objc public var pickerSelectedIndex: Int { picker.debugSelectedIndex ?? -1 }
     @objc public var pickerIsActionsMode: Bool { !picker.isHidden && picker.debugActionsMode }
     @objc public var tutorialQuickActionTitles: [String] {
-        RadiusNuxProductionPickerData.groupActions(prompt: "tutorial-picker", grouped: projectOpened).map(\.title)
+        RadiusNuxProductionPickerData.quickActions(prompt: "tutorial-picker").map(\.title)
     }
     @objc public var tutorialSpaceIcons: [String] { workspaceProvided ? [] : ["💻", "📣"] }
     // Production geometry, in the same flipped coordinates as contentFrame.
@@ -725,7 +725,7 @@ public final class RadiusNuxPrototypeView: NSView {
             anchor.origin.y = min(anchor.minY, max(bounds.minY + 16, bounds.maxY - 312 - cueRoom))
             anchor.size.height = min(anchor.height, max(96, bounds.maxY - anchor.minY - cueRoom))
         }
-        let groupActions = RadiusNuxProductionPickerData.groupActions(prompt: "tutorial-picker", grouped: projectOpened)
+        let groupActions = RadiusNuxProductionPickerData.quickActions(prompt: "tutorial-picker")
         let actions = RadiusNuxProductionPickerData.commandActions(prompt: "tutorial-picker")
         let request = RadiusNativeOmniboxShowRequest(promptId: "tutorial-picker-\(mode)", anchorRect: .init(anchor), initialValue: "", selectInitialText: false,
             placeholder: "Search or enter URL", accentColor: accentHex, appearance: dark ? "dark" : "light",
@@ -738,8 +738,6 @@ public final class RadiusNuxPrototypeView: NSView {
         _ = picker.setPassivePreviewValue(query)
         pickerRevision += 1
         if mode == "terminal" {
-            // The project-aware suggestion opens a sibling in this project.
-            // Actions' terminal.new is standalone and would lose that context.
             let index = min(groupActions.count - 1, max(0, selected))
             _ = picker.update(.init(suggestions: groupActions, selection: .init(line: index, matchId: groupActions[index].id), resultSeq: pickerRevision, sessionId: "tutorial"))
         } else if actionsMode {

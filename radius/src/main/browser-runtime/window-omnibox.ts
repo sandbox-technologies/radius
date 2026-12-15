@@ -105,7 +105,9 @@ export function createWindowOmnibox(port: WindowOmniboxPort): MainOmniboxService
         },
       }
     }
-    const context = { ...omnibarDefaultActionContext(tabs(), tabId), opensNewTab: command === 'new-tab',
+    const opensNewTab = command === 'new-tab' || (command === 'change-tab' && tabId === null)
+    const context = { ...omnibarDefaultActionContext(tabs(), tabId), opensNewTab,
+      replaceCurrentTab: command === 'change-tab' && tabId !== null,
       replaceBlankTab: (command === 'focus-address' || command === 'focus-split') && tab?.url === 'about:blank' }
     const performDefaultAction = async (action: Parameters<typeof performOmnibarDefaultAction>[0], held: boolean) => {
       requireCurrent()
@@ -138,7 +140,7 @@ export function createWindowOmnibox(port: WindowOmniboxPort): MainOmniboxService
       afterResponse: response => { if (!cancelSplit && response.action === 'dismiss' && response.restorePageFocus !== false && tabId !== null) port.focus(tabId) },
       onFinished: cancelSplit ? accepted => accepted ? undefined : cancelSplit() : undefined,
       ports: {
-        activeTabId: tabId, currentUrl: tab?.url ?? '', opensNewTab: command === 'new-tab',
+        activeTabId: tabId, currentUrl: tab?.url ?? '', opensNewTab,
         webContents: source, searchProvider: resolveProfileSearchProvider(profile),
         readTabs: () => port.read().states.map(tab => ({ tabId: tab.id, browserTabId: tab.browserTabId ?? tab.id,
           url: tab.url ?? '', title: tab.title, favicons: tab.favicons ?? [] })),
@@ -146,7 +148,7 @@ export function createWindowOmnibox(port: WindowOmniboxPort): MainOmniboxService
         initialActionsMode: ['actions', 'search-tabs', 'files'].includes(command),
         readActions: actions?.read, performAction: actions?.perform, subactions: actions?.subactions,
         navigate: async url => {
-          if (command === 'new-tab') await open(url)
+          if (opensNewTab) await open(url)
           else { const id = requireTab(); await port.execute({ type: 'navigate', tabId: id, url: resolveInternalPageAlias(url) }); port.focus(id) }
         },
         reload: () => { void port.execute({ type: 'reload', tabId: requireTab() }).catch(port.report) },

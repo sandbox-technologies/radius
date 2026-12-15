@@ -142,7 +142,6 @@ test('window new-tab picker is side-effect free until a product action is submit
 
 for (const [action, held] of [
   ['new-chat', false],
-  ['new-chat-in-group', false],
   ['new-chat', true],
 ] as const) test(`window product action ${action}, split=${held} submits one native create`, async () => {
   const f = fixture()
@@ -167,25 +166,15 @@ for (const [action, held] of [
     f.service.dispose()
     return
   }
-  if (action === 'new-chat-in-group') {
-    assert.equal(command.type, 'capability')
-    if (command.type !== 'capability') assert.fail()
-    assert.equal(command.capability, 'group-creation')
-    assert.equal(command.command, 'open')
-    assert.equal((command.argument as { groupId: string }).groupId, 'native-7')
-    assert.equal((command.argument as { expectedRevision: number }).expectedRevision, 4)
-    f.service.dispose()
-    return
-  }
   assert.deepEqual(command, { type: 'capability', capability: 'tab-creation', command: 'open',
     argument: { url: 'radius://chat/', active: true, expectedRevision: 4 } })
   f.service.dispose()
 })
 
-for (const invalidate of ['revoke', 'profile', 'tab', 'group'] as const) test(`stale ${invalidate} cannot submit a grouped action`, async () => {
+for (const invalidate of ['revoke', 'profile', 'tab', 'group'] as const) test(`stale ${invalidate} cannot submit a replacement terminal`, async () => {
   const f = fixture()
-  await f.service.execute('new-tab')
-  const prompt = f.prompts[0], row = prompt.request.defaultActions!.find(row => row.paletteAction === 'new-chat-in-group')!
+  await f.service.execute('change-tab')
+  const prompt = f.prompts[0], row = prompt.request.defaultActions!.find(row => row.paletteAction === 'new-terminal')!
   if (invalidate === 'revoke' || invalidate === 'profile') f[invalidate]()
   else f.change(invalidate === 'tab' ? { ids: [], states: [], activeTabId: null } : { groups: [] })
   prompt.respond({ action: 'submit', value: '', selectedSuggestion: { id: row.id, index: 0, type: 'radius-action' } })
@@ -193,6 +182,48 @@ for (const invalidate of ['revoke', 'profile', 'tab', 'group'] as const) test(`s
   assert.deepEqual(f.commands, [])
   f.service.dispose()
 })
+
+test('change-tab in an empty window waits for submission before creating the first tab', async () => {
+  const f = fixture()
+  f.change({ ids: [], states: [], activeTabId: null, groups: [],
+    layout: { slots: [], activeSlotId: null, focusedCellId: null } })
+  await f.service.execute('change-tab')
+  assert.deepEqual(f.commands, [])
+  f.prompts[0].respond({ action: 'submit', value: 'https://first.example/' })
+  await flush()
+  assert.deepEqual(f.errors, [])
+  assert.deepEqual(f.commands, [{ type: 'capability', capability: 'tab-creation', command: 'open',
+    argument: { url: 'https://first.example/', active: true, expectedRevision: 4 } }])
+  f.service.dispose()
+})
+
+for (const choice of ['new-chat', 'new-terminal', 'https://example.org/', 'coffee beans']) {
+  test(`change-tab submits ${choice} in the focused split pane`, async () => {
+    const f = splitFixture()
+    f.change({ states: [{ id: 11, url: 'https://old.example/' }, { id: 22, url: 'https://other.example/' }] })
+    await f.service.execute('change-tab')
+    const prompt = f.prompts[0]
+    assert.equal(prompt.request.initialValue, '')
+    assert.equal(prompt.request.targetCellId, 'blank')
+    const rows = prompt.request.defaultActions!
+    assert.deepEqual(rows.map(row => row.paletteAction), ['new-chat', 'new-terminal', 'contact-team'])
+    const row = rows.find(row => row.paletteAction === choice)
+    prompt.respond(row ? { action: 'submit', value: '', commandHeld: true,
+      selectedSuggestion: { id: row.id, index: rows.indexOf(row), type: 'radius-action' } }
+      : { action: 'submit', value: choice })
+    await flush()
+    assert.deepEqual(f.errors, [])
+    assert.equal(f.commands.length, 1)
+    const command = f.commands[0]
+    assert(command.type === 'navigate')
+    assert.equal(command.tabId, 11)
+    if (choice === 'new-chat') assert.equal(command.url, 'radius://chat/')
+    else if (choice === 'new-terminal') assert.match(command.url, /terminal/)
+    else if (choice.startsWith('https:')) assert.equal(command.url, choice)
+    else assert.match(command.url, /coffee[+%].*beans/)
+    f.service.dispose()
+  })
+}
 
 test('editing a blank pane replaces that native tab instead of opening another one', async () => {
   const f = fixture()

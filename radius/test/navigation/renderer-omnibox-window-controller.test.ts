@@ -341,6 +341,10 @@ test('Cmd+Shift+A dispatch opens the child without a sidebar mount, and Cmd+L op
     assert.equal(h.overlayRequests.at(-1)?.initialActionsMode, true)
     assert.equal(h.overlayRequests.at(-1)?.initialSubaction, undefined)
     await h.controller.activatePicker()
+    const picker = h.sessionBegins.at(-1)!
+    assert.equal(picker.opensNewTab, false)
+    picker.navigate('https://destination.test')
+    assert(h.surfaceCalls.some(call => call.includes('https://destination.test')))
     assert.equal(h.overlayRequests.at(-1)?.initialValue, '')
     assert.equal(h.overlayRequests.at(-1)?.initialActionsMode, false)
     assert.equal(h.overlayRequests.at(-1)?.initialSubaction, undefined)
@@ -413,7 +417,7 @@ test('address and New Tab menus preserve the project-aware group creation port',
     else await harness.controller.activateSurface(owner)
     const session = harness.sessionBegins[0]
     assert.deepEqual(session.defaultActions?.map(row => row.title),
-      ['New Chat in Group', 'New Terminal in Group', 'New Terminal', 'New Chat', 'Contact the team'])
+      ['New Chat', 'New Terminal', 'Contact the team'])
     assert.equal(session.initialValue, newTab ? '' : 'https://example.test/path')
     await session.performDefaultAction?.('new-chat-in-group', false)
     assert.deepEqual(groups, ['project-group'])
@@ -472,7 +476,7 @@ test('both project menus offer the same deduplicated group actions', async () =>
     else await h.controller.activateSurface(owner)
     const rows = h.sessionBegins[0].defaultActions!
     assert.deepEqual(rows.map(row => row.paletteAction),
-      ['new-chat-in-group', 'new-terminal-in-group', 'new-terminal', 'new-chat', 'contact-team'])
+      ['new-chat', 'new-terminal', 'contact-team'])
     assert.equal(h.sessionBegins[0].initialValue, '')
     assert.deepEqual(h.overlayRequests[0].defaultActions, rows)
   }

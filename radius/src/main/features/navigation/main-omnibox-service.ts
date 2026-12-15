@@ -13,7 +13,7 @@ import type { OmnibarOverlayInputEvent, OmnibarOverlayShowRequest, OmnibarOverla
 import { ACTIONS_SCOPE } from '@shared/actions/contracts'
 import type { BrowserShortcutId } from '@shared/shortcuts/contracts'
 
-export type MainOmniboxCommand = 'new-tab' | 'focus-address' | 'focus-split' | 'actions' | 'search-tabs' | 'files'
+export type MainOmniboxCommand = 'new-tab' | 'change-tab' | 'focus-address' | 'focus-split' | 'actions' | 'search-tabs' | 'files'
 
 export interface MainOmniboxTarget {
   /** Captures profile/auth generation and native tab ownership, not UI state. */
@@ -96,7 +96,7 @@ export class MainOmniboxService {
 
   async execute(command: string, argument?: unknown): Promise<{ promptId: string }> {
     if (this.disposed) throw Error('The window omnibox is disposed')
-    if (!['new-tab', 'focus-address', 'focus-split', 'actions', 'search-tabs', 'files'].includes(command)) throw Error('Unknown omnibox command')
+    if (!['new-tab', 'change-tab', 'focus-address', 'focus-split', 'actions', 'search-tabs', 'files'].includes(command)) throw Error('Unknown omnibox command')
     const generation = ++this.launchGeneration
     const promptId = randomUUID()
     let target = this.host.resolve(command as MainOmniboxCommand, argument, promptId, () => !this.disposed)
@@ -130,7 +130,7 @@ export class MainOmniboxService {
     const launch = buildOmniboxLaunchPlan({
       promptId: prompt.id, addressBarDisplayValue: '', displayTitle: target.displayTitle,
       displaySubtitle: target.displaySubtitle, searchDescription: `${ports.searchProvider.name} Search`,
-      streamingAvailable: true, url: ports.opensNewTab ? '' : ports.currentUrl,
+      streamingAvailable: true, url: command === 'change-tab' || ports.opensNewTab ? '' : ports.currentUrl,
       defaultActions: ports.defaultActions,
     })
     if (ports.initialActionsMode) {

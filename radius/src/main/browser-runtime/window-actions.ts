@@ -157,7 +157,7 @@ export function createWindowActions(promptId: string, environment: WindowActions
         await port.tabs().splitTabWithUrl(right ? FOCUSED_NEWTAB_URL : NEWTAB_URL, right ? 'right' : 'left', { anchorTabId: requireTab() })
       } else if (id === 'tabs.new' || id === 'address-bar.focus') {
         await port.execute(id === 'tabs.new' ? newChatTabCommand(port.read())
-          : { type: 'capability', capability: 'omnibox', command: 'new-tab' })
+          : { type: 'capability', capability: 'omnibox', command: 'change-tab' })
       } else if (id === 'tabs.reopen-closed') {
         await port.execute({ type: 'capability', capability: 'recently-closed', command: 'restore' })
       } else if (id === 'tabs.close') {

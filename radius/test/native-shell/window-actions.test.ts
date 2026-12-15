@@ -65,7 +65,7 @@ test('New Chat Tab keeps native group membership and Control Panel opens the unf
   assert.deepEqual(f.commands, [
     { type: 'capability', capability: 'group-creation', command: 'open',
       argument: { groupId: 'native-7', url: FOCUSED_NEWTAB_URL } },
-    { type: 'capability', capability: 'omnibox', command: 'new-tab' },
+    { type: 'capability', capability: 'omnibox', command: 'change-tab' },
   ])
 })
 

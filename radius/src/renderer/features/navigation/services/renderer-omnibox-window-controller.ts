@@ -113,8 +113,8 @@ export interface RendererOmniboxWindowControllerHost {
 type SurfaceEntry = {
   activationSequence: number
   splitPicker?: SplitPicker
-  pendingDestination?: (url: string) => void
-  newTabSession?: boolean
+  pendingDestination?: 'current-tab' | ((url: string) => void)
+  destinationPickerSession?: boolean
   initialActionsMode?: boolean
   initialSubaction?: OmnibarOverlayShowRequest['initialSubaction']
   activate: (lease: RendererOmniboxFocusedSessionActivationLease) => Promise<boolean>
@@ -225,7 +225,7 @@ export class RendererOmniboxWindowController {
   private async openPicker(mode: 'search' | 'actions', initialSubaction?: OmnibarOverlayShowRequest['initialSubaction']): Promise<boolean> {
     if (isMainOwnedWindow()) {
       await getMainWindowClient().execute({ type: 'capability', capability: 'omnibox',
-        command: mode === 'search' ? 'new-tab' : initialSubaction?.id === 'tabs' ? 'search-tabs' : initialSubaction ? 'files' : 'actions' })
+        command: mode === 'search' ? 'change-tab' : initialSubaction?.id === 'tabs' ? 'search-tabs' : initialSubaction ? 'files' : 'actions' })
       return true
     }
     const entry = [...this.entries.values()].filter(entry => entry.binding.enabled && entry.binding.acceptsFocusRequests)
@@ -233,6 +233,7 @@ export class RendererOmniboxWindowController {
     if (!entry) return false
     entry.initialActionsMode = mode === 'actions'
     entry.initialSubaction = initialSubaction
+    if (mode === 'search' && entry.binding.activeTabId !== null) return this.activateDestination(entry, 'current-tab')
     return this.activateForNewTab(entry.owner, target => {
       const tabs = rendererNativeBrowserShellTabsBridgeStore.getSnapshot()?.source.getSnapshot()
       void tabs?.addTab(target)
@@ -247,15 +248,19 @@ export class RendererOmniboxWindowController {
       await getMainWindowClient().execute({ type: 'capability', capability: 'omnibox', command: 'new-tab' })
       return true
     }
+    return this.activateDestination(entry, navigate)
+  }
+
+  private async activateDestination(entry: SurfaceEntry, destination: NonNullable<SurfaceEntry['pendingDestination']>): Promise<boolean> {
     const splitPicker = entry.splitPicker
     entry.focusedSession.invalidateForCancellation()
     entry.focusedSession.releaseSession('new-tab-search')
     if (splitPicker) {
       this.finishSplitPicker(entry, splitPicker, false)
       await splitPicker.cleanup
-      if (this.entries.get(owner) !== entry) return false
+      if (this.entries.get(entry.owner) !== entry) return false
     }
-    entry.pendingDestination = navigate
+    entry.pendingDestination = destination
     return entry.focusedSession.activateCurrent()
   }
 
@@ -273,7 +278,7 @@ export class RendererOmniboxWindowController {
     entry.focusedSession.releaseSession('split-picker')
     if (entry.splitPicker) this.finishSplitPicker(entry, entry.splitPicker, false)
     entry.pendingDestination = undefined
-    entry.newTabSession = false
+    entry.destinationPickerSession = false
     const picker: SplitPicker = {
       tabId, cancel, submitting: false, settled: false, accepted: false,
     }
@@ -345,10 +350,10 @@ export class RendererOmniboxWindowController {
     entry.initialSubaction = undefined
     entry.initialActionsMode = false
     entry.pendingDestination = undefined
-    if (!destination && entry.newTabSession) {
+    if (!destination && entry.destinationPickerSession) {
       entry.focusedSession.releaseSession('edit-current-address')
     }
-    entry.newTabSession = Boolean(destination)
+    entry.destinationPickerSession = Boolean(destination)
     const prepared = lease.prepareSession()
     if (prepared.status === 'stale') return false
     if (prepared.status === 'existing' || prepared.replacedExisting) {
@@ -375,7 +380,7 @@ export class RendererOmniboxWindowController {
     })
     // A Cmd+L/address request can supersede a Cmd+T launch while native
     // availability is pending without changing the host tab identity.
-    if (!available || !lease.isCurrent() || entry.newTabSession !== Boolean(destination)) return false
+    if (!available || !lease.isCurrent() || entry.destinationPickerSession !== Boolean(destination)) return false
 
     const binding = this.currentBinding(entry, lease)
     if (!binding) {
@@ -454,7 +459,8 @@ export class RendererOmniboxWindowController {
       this.session.setSearchDescription(searchDescription)
       const actionContext = {
         ...this.host.readDefaultActionContext(binding.activeTabId),
-        opensNewTab: Boolean(destination),
+        replaceCurrentTab: destination === 'current-tab',
+        opensNewTab: typeof destination === 'function',
         ...(!destination && binding.currentUrl === 'about:blank'
           ? { replaceBlankTab: true } : {}),
       }
@@ -519,7 +525,7 @@ export class RendererOmniboxWindowController {
         canUseStreamingSession: launchPlan.canUseStreamingSession,
         captureSearch: this.host.captureSearch,
         currentUrl: binding.currentUrl,
-        opensNewTab: Boolean(destination),
+        opensNewTab: typeof destination === 'function',
         defaultActions,
         performDefaultAction: (action, commandHeld) => (
           this.host.performDefaultAction(action, actionContext, commandHeld, binding.createTabInGroup)
@@ -529,7 +535,7 @@ export class RendererOmniboxWindowController {
         isPromptCurrent: (candidatePromptId) =>
           entry.focusedSession.isCurrentPrompt(candidatePromptId),
         isShowingFriendlyUrlValue: launchPlan.isShowingFriendlyUrlValue,
-        navigate: destination ?? ((target) => this.host.navigate(binding.activeTabId, target)),
+        navigate: typeof destination === 'function' ? destination : target => this.host.navigate(binding.activeTabId, target),
         openPageSearch: this.host.openPageSearch,
         promptId,
         readTabs: this.host.readTabs,
