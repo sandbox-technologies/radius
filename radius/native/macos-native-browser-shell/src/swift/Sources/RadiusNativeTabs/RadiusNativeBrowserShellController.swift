@@ -6510,7 +6510,7 @@ final class RadiusNativeBrowserShellController: NSObject {
           } else { self.presentSidebarPageActions(from: source, pane: self.state.singlePaneLayout.enabled ? nil : context) }
         }
       }
-      let showsInspectorToggle = !state.singlePaneLayout.enabled && tab?.chatInspectorAvailable == true
+      let showsInspectorToggle = tab?.chatInspectorAvailable == true
       header.onInspectorToggle = showsInspectorToggle ? { [weak self, weak header] in
         guard let self, let header, self.isAttached, !header.isHiddenOrHasHiddenAncestor,
           self.state.nativeLayoutRevision == envelope.sourceNativeLayoutRevision,

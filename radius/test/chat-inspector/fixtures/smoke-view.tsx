@@ -20,7 +20,7 @@ theme.textContent = `*{box-sizing:border-box}body{margin:0;font-family:-apple-sy
 document.head.append(theme)
 createRoot(root).render(<>
   <main className="codex-subagent-parent-content"><div className="transcript-scroll" data-streaming-style-part="chat-scroll-container"><div className="transcript"><h1>Chat inspector</h1><div className="reply">Add worktree and pull request status to the chat.</div><p>The inspector shares one snapshot with the native tab indicators. Checks, reviews and merge readiness remain separate.</p><p>Opening attachments and child chats keeps this conversation and its draft mounted.</p></div></div><div className="composer-frame" data-chat-input-frame><div className="composer"><input aria-label="Draft message" placeholder="Ask a follow-up…" defaultValue="Keep my draft" /></div></div></main>
-  <ChatInspector conversationId="inspector-smoke" chatTitle="Wire the chat inspector" inSplitPane={new URLSearchParams(location.search).has("splitPane")} workspacePath="/fixture/worktree" api={api}
+  <ChatInspector conversationId="inspector-smoke" chatTitle="Wire the chat inspector" hasPaneHeader={new URLSearchParams(location.search).has("splitPane")} workspacePath="/fixture/worktree" api={api}
     agents={[{ threadId: 'child-1', agentPath: '/root/atlas', name: 'Atlas', status: 'running', updatedAt: Date.now() }, { threadId: 'child-2', agentPath: '/root/lyra', name: 'Lyra', status: 'completed', updatedAt: Date.now() }]}
     onOpenSubagent={id => window.inspectorSmoke.record({ child: id })}
     onOpenTarget={target => window.inspectorSmoke.record({ target })}

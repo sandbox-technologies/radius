@@ -45,7 +45,7 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
       addressBarPresentation: .init(tabId: 11, url: "https://example.test/"),
       nativeSplitControlEnabled: !pagePopup,
       tabs: [.init(tabId: 11, title: chat ? "New Chat" : "Example",
-        url: chat ? "radius://newtab/" : webURL, active: true, isChatPane: chat),
+        url: chat ? "radius://newtab/" : webURL, active: true, isChatPane: chat, chatInspectorAvailable: chat),
         .init(tabId: 12, title: "Documentation", url: "https://docs.example.test/")],
       splitLayout: .init(slots: [.init(id: "one", root: .leaf(id: "cell", tabId: 11))], activeSlotId: "one"))
     var geometry: RadiusNativeBrowserGeometry?
@@ -306,6 +306,17 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
         XCTAssertEqual(controller.debugSidebarAddressFrame, CGRect(x: 8, y: 46, width: 280, height: 36))
         try image(canvas, name: dark ? "top-controls-dark" : "top-controls-light")
       }
+    }
+  }
+
+  func testStandaloneChatHeaderOwnsTheChatDetailsButton() throws {
+    var intents: [[String: Any]] = []
+    try withController(chat: true, onIntent: { intents.append($0) }) { controller, _, _, _ in
+      let header = try XCTUnwrap(controller.debugSplitTitleHeader(tabId: 11))
+      XCTAssertFalse(header.inspectorToggleButton.isHiddenOrHasHiddenAncestor)
+      header.inspectorToggleButton.performClick(nil)
+      XCTAssertEqual(intents.last?["command"] as? String, "open-chat-inspector")
+      XCTAssertEqual(intents.last?["tabId"] as? Int, 11)
     }
   }
 
