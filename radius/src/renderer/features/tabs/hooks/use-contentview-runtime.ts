@@ -23,6 +23,7 @@ import {
 } from '@renderer/features/contentview/lib/devtools-mode'
 import { isValidAddressBarUrl, normalizeAddressBarInput } from '@renderer/features/navigation/lib/url'
 import {
+  FOCUSED_NEWTAB_URL,
 
   isNewtabUrl,
   metadataWithRadiusCoreSurfaceInstanceForInternalPageUrl,
@@ -6562,16 +6563,8 @@ export function useContentViewRuntime(options: {
             postedComposerFocus,
           }
         },
-        resolveBlankTabUrl: (purpose) => {
-          const target = resolveTargetUrl('', initialUrl)
-          if (!target) return null
-          return purpose === 'drag-partner'
-            ? withCurrentNewtabPresentation(
-                resolveInternalPageAlias(target),
-                newtabPresentationSeed,
-              )
-            : target
-        },
+        resolveBlankTabUrl: (purpose) => purpose === 'drag-partner'
+          ? FOCUSED_NEWTAB_URL : resolveTargetUrl('', initialUrl),
         onCommitted: (commit) => {
           if (commit.presentation === 'layout-only') {
             tabSlotsRef.current = commit.snapshot.splits

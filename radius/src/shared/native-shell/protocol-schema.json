@@ -1146,7 +1146,11 @@
         "tabId",
         "cellId",
         "command",
-        "targetTabId"
+        "targetTabId",
+        "chatCompanion"
+      ],
+      "optionalFields": [
+        "chatCompanion"
       ],
       "nullableFields": [
         "cellId",
@@ -1155,8 +1159,9 @@
       "example": {
         "tabId": 11,
         "cellId": "cell-primary",
-        "command": "select",
-        "targetTabId": 12
+        "command": "add-left-split",
+        "targetTabId": null,
+        "chatCompanion": true
       }
     },
     {

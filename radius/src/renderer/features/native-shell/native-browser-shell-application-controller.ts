@@ -688,8 +688,14 @@ export class NativeBrowserShellApplicationController {
         openSplitMenu: (menuIntent) => this.services.splitMenu.open(menuIntent),
         applySplitMenuCommand: async (menuIntent) => {
           if (['new-tab', 'add-left-split', 'add-right-split', 'add-down-split', 'add-up-split'].includes(menuIntent.command)) {
-            const id = await binding.actions.splitTabWithNewTab(
-              menuIntent.command === 'add-up-split' ? 'up' : menuIntent.command === 'add-down-split' ? 'down' : menuIntent.command === 'add-left-split' ? 'left' : 'right',
+            const direction = menuIntent.command === 'add-up-split' ? 'up' : menuIntent.command === 'add-down-split' ? 'down' : menuIntent.command === 'add-left-split' ? 'left' : 'right'
+            if (menuIntent.chatCompanion) {
+              const snapshot = binding.tabsSource.getSnapshot()
+              if (snapshot.nativeRevision !== menuIntent.sourceNativeRevision ||
+                snapshot.nativeLayoutRevision !== menuIntent.sourceNativeLayoutRevision) return false
+              return (await binding.actions.splitTabWithUrl(FOCUSED_NEWTAB_URL, direction, { anchorTabId: menuIntent.tabId })) !== null
+            }
+            const id = await binding.actions.splitTabWithNewTab(direction,
               { anchorTabId: menuIntent.tabId, expectedRevision: menuIntent.sourceNativeRevision,
                 expectedLayoutRevision: menuIntent.sourceNativeLayoutRevision })
             return id !== null

@@ -607,6 +607,8 @@ private final class RadiusNativeSidebarChromeRowView: RadiusNativeInteractiveVie
       projectButton?.frame = bounds
     case .projectsBoundary:
       break
+    case .reviewHeader:
+      titleLabel.frame = bounds.insetBy(dx: 6, dy: 0)
     case .tabsHeader:
       titleLabel.frame = CGRect(
         x: 6, y: 0, width: max(0, bounds.width - 72), height: bounds.height)
@@ -656,6 +658,12 @@ private final class RadiusNativeSidebarChromeRowView: RadiusNativeInteractiveVie
       setAccessibilityElement(false)
     case .projectsBoundary:
       setAccessibilityElement(false)
+    case .reviewHeader:
+      titleLabel.font = .systemFont(ofSize: CGFloat(visualStyle.headerFontSize), weight: .medium)
+      titleLabel.textColor = visualStyle.secondaryText(dark: dark).nsColor
+      setAccessibilityElement(true)
+      setAccessibilityRole(.staticText)
+      setAccessibilityLabel(item.title)
     case .tabsHeader:
       titleLabel.font = .systemFont(ofSize: CGFloat(visualStyle.headerFontSize), weight: .regular)
       titleLabel.textColor = visualStyle.secondaryText(dark: dark).nsColor
@@ -2531,6 +2539,8 @@ final class RadiusNativeBrowserShellController: NSObject {
   private var sidebarAccessibilityKey: RadiusNativeSidebarAccessibilityKey?
   private weak var accessibilitySelectedChild: NSView?
   private(set) var debugAccessibilityStructureUpdateCount = 0
+  private var reviewQueueVisible = false
+  private var lastActiveByTab: [Int: Date] = [:]
   private var sidebarScene: RadiusSidebarScene?
   private var sidebarSceneCache = RadiusSidebarSceneCache()
   private var isAttached = false
@@ -3611,12 +3621,14 @@ final class RadiusNativeBrowserShellController: NSObject {
   ) -> RadiusSidebarScene {
     let traceStart = performanceTrace.beginSpan()
     defer { performanceTrace.finishSpan(.sceneProjection, startedAt: traceStart, nativeRevision: state.nativeRevision) }
-    return sidebarSceneCache.build(
+    let base = sidebarSceneCache.build(
       state: sidebarPresentationState.applying(to: state),
       style: style,
       previewEmptyGroupIds: previewEmptyGroupIds,
       clearTabsPending: isCommandPending(.clearTabs)
     )
+    guard reviewQueueVisible else { return base }
+    return RadiusSidebarSceneBuilder.reviewQueue(state: state, lastActive: lastActiveByTab, base: base, metrics: metrics)
   }
 
   private func isCommandPending(
@@ -3736,6 +3748,8 @@ final class RadiusNativeBrowserShellController: NSObject {
     self.paneColorClientFactory = paneColorClientFactory
     self.motionCoordinator = motionCoordinator ?? RadiusTabMotionCoordinator()
     selectedTabRevealScroll = RadiusNativeTabRevealScroll(clock: revealAnimationClock)
+    let opened = Date()
+    lastActiveByTab = Dictionary(state.tabs.map { ($0.tabId, opened) }, uniquingKeysWith: { first, _ in first })
     self.state = state
     self.intentDelivery = intentDelivery
     self.geometryHandler = geometryHandler
@@ -4114,16 +4128,14 @@ final class RadiusNativeBrowserShellController: NSObject {
     paneToggleHost.isHidden = true
     paneToggleHost.layer?.zPosition = RadiusNativeChromeLayer.floatingSidebarControls
     rootView.addSubview(paneToggleHost)
-    navigationControlsView.onNotifications = { [weak self] source in
+    navigationControlsView.onNotifications = { [weak self] _ in
       guard let self else { return }
-      let menu = NSMenu(title: "Notifications")
-      for tab in self.state.tabs where tab.faviconStatus == .done {
-        let item = menu.addItem(withTitle: tab.title, action: #selector(self.openCompletedChat(_:)), keyEquivalent: "")
-        item.target = self
-        item.tag = tab.tabId
-      }
-      if menu.items.isEmpty { menu.addItem(withTitle: "No notifications", action: nil, keyEquivalent: "") }
-      menu.popUp(positioning: nil, at: NSPoint(x: 0, y: source.bounds.maxY + 2), in: source)
+      self.reviewQueueVisible.toggle()
+      self.navigationControlsView.setReviewQueueVisible(self.reviewQueueVisible)
+      self.pendingTabProjection = nil
+      self.layoutChrome(animated: false)
+      self.tabScrollView.contentView.scroll(to: .zero)
+      self.tabScrollView.reflectScrolledClipView(self.tabScrollView.contentView)
     }
     navigationControlsView.onToggleSidebar = { [weak self] in
       self?.toggleSidebarCollapsed()
@@ -4438,6 +4450,13 @@ final class RadiusNativeBrowserShellController: NSObject {
       permissionPopoverSourceView = nil
     }
     if state.shellId != self.state.shellId { hoverCardSelection = .init() }
+    let now = Date()
+    var activity: [Int: Date] = [:]
+    for tab in state.tabs {
+      activity[tab.tabId] = tab.tabId == state.activeTabId && state.activeTabId != self.state.activeTabId
+        ? now : lastActiveByTab[tab.tabId] ?? now
+    }
+    lastActiveByTab = activity
     self.state = state
     hoverCardSelection.observe(activeTabID: state.activeTabId, liveTabIDs: state.tabs.map(\.tabId))
     hoverCardSession?.refreshSelection()
@@ -6398,7 +6417,7 @@ final class RadiusNativeBrowserShellController: NSObject {
 
   private func commitSingletonSplit(_ split: RadiusNativeSingletonSplit) {
     guard canSplitSingleton(split.source), UInt64(state.nativeLayoutRevision) == split.layoutRevision else { return }
-    emit(.splitMenuCommand(tabId: split.source, cellId: nil, command: split.command, targetTabId: nil))
+    emit(.splitMenuCommand(tabId: split.source, cellId: nil, command: split.command, targetTabId: nil, chatCompanion: true))
   }
 
   private func makePaneInsertionChrome(_ pane: RadiusNativePaneInsertionLayout.Pane) -> NativeBrowserPaneChrome? {
@@ -7747,11 +7766,6 @@ final class RadiusNativeBrowserShellController: NSObject {
     return true
   }
 
-  @objc private func openCompletedChat(_ sender: NSMenuItem) {
-    guard state.tabs.contains(where: { $0.tabId == sender.tag }) else { return }
-    emit(.activateTab(tabId: sender.tag))
-  }
-
   private func resolveSiteControlView(
     sourceTabId: Int?,
     sourceCellId: String?
@@ -8956,7 +8970,7 @@ final class RadiusNativeBrowserShellController: NSObject {
     let sidebarWidth = CGFloat(metrics.sidebarWidth)
     let scrollTop = scene.projectsHeaderTop
     let rowHeight = CGFloat(metrics.rowHeight)
-    let buttonY = RadiusNativeSidebarBrowserGeometry.headerHeight
+    let buttonY = scrollTop - rowHeight - CGFloat(metrics.rowSpacing)
     newTabButton.frame = CGRect(x: CGFloat(metrics.normalLeftInset), y: buttonY,
       width: max(0, sidebarWidth - CGFloat(metrics.normalLeftInset + metrics.normalRightInset)), height: rowHeight)
     newTabButton.dark = state.dark
@@ -9811,7 +9825,7 @@ final class RadiusNativeBrowserShellController: NSObject {
       emit(.newTab)
     case .projectsEmpty:
       emit(.addProject)
-    case .projectsBoundary, .tabsHeader:
+    case .projectsBoundary, .tabsHeader, .reviewHeader:
       break
     }
   }
@@ -9820,7 +9834,7 @@ final class RadiusNativeBrowserShellController: NSObject {
     switch item.kind {
     case .tabsHeader:
       emit(.clearTabs)
-    case .projectsEmpty, .projectsBoundary, .newTab:
+    case .projectsEmpty, .projectsBoundary, .newTab, .reviewHeader:
       break
     }
   }
@@ -10238,18 +10252,20 @@ final class RadiusNativeBrowserShellController: NSObject {
         state: state,
         items: dragCanonicalItems
       )
-      let projection = dragProjectionCache.project(
-        state: presentationState,
-        presentation: presentation,
-        source: sourceItem,
-        decision: decision,
-        style: style
-      )
-      applyTabDragProjection(
-        projection,
-        pointerGhostFrame: pointerGhostFrame,
-        sourceItem: sourceItem
-      )
+      if !reviewQueueVisible {
+        let projection = dragProjectionCache.project(
+          state: presentationState,
+          presentation: presentation,
+          source: sourceItem,
+          decision: decision,
+          style: style
+        )
+        applyTabDragProjection(
+          projection,
+          pointerGhostFrame: pointerGhostFrame,
+          sourceItem: sourceItem
+        )
+      }
       // Tick on an accepted insertion boundary, not every pointer sample or
       // spring frame. Tear-out/docking feedback belongs to the tear-out flow.
       let destination: RadiusNativeDragSession.Destination
@@ -10815,7 +10831,7 @@ final class RadiusNativeBrowserShellController: NSObject {
             targetSectionIndex: drop.targetSectionIndex
           ))
       }
-    } else if let tabId = preferredDragTabId(for: commandSource),
+    } else if !reviewQueueVisible, let tabId = preferredDragTabId(for: commandSource),
       let drop = dragAcceptedTabDrop
         ?? dragPlacementDecision?.resolvedDrop(
           source: commandSource,

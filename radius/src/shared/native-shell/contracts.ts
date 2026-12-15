@@ -431,6 +431,7 @@ export type NativeBrowserShellIntent = NativeBrowserShellIntentEnvelope & (
       tabId: number
       cellId: string | null
       command: SplitWithTabMenuMutationAction
+      chatCompanion?: boolean
       targetTabId: number | null
     }
   | {

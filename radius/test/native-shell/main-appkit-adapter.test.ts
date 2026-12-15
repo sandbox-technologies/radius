@@ -1,3 +1,4 @@
+import { FOCUSED_NEWTAB_URL } from '../../src/shared/internal-pages/urls'
 import assert from 'node:assert/strict'
 import { nativeTabMoveStructure } from '../../src/main/browser-runtime/tab-move-fence'
 import test from 'node:test'
@@ -232,7 +233,7 @@ function setup(result: unknown = { closed: false }, clearCapability = false) {
     capabilities: [{ descriptor: { id: 'omnibox', title: 'Navigation', commands: [{ id: 'new-tab', title: 'New tab' }, { id: 'focus-address', title: 'Address' }, { id: 'search-tabs', title: 'Search tabs' }] },
       load: async () => ({ execute: async (command, argument) => {
         commands.push({ type: 'capability', capability: 'omnibox', command, ...(argument === undefined ? {} : { argument }) }); return result
-      }, dispose() {} }) }, { descriptor: { id: 'splits', title: 'Split panes', commands: ['show', 'split', 'open', 'open-picker', 'move', 'separate'].map(id => ({ id, title: id })) },
+      }, dispose() {} }) }, { descriptor: { id: 'splits', title: 'Split panes', commands: ['show', 'split', 'open', 'open-url', 'open-picker', 'move', 'separate'].map(id => ({ id, title: id })) },
       load: async () => ({ execute: async (command, argument) => {
         commands.push({ type: 'capability', capability: 'splits', command, argument }); return result
       }, dispose() {} }) }, { descriptor: { id: 'tear-out', title: 'Drag', commands: [{ id: 'intent', title: 'Drag' }] },
@@ -447,7 +448,9 @@ for (const attached of [false, true]) test(`native split picker and commands rem
   f.intent('open-split-menu')
   f.intent('split-menu-command', 'move', 'move-tab-left')
   f.intent('split-menu-command', 'separate', 'separate-tab-from-split')
-  f.intent('split-menu-command', 'open', 'add-down-split')
+  const open = f.intent('split-menu-command', 'open', 'add-down-split')
+  if (open.action !== 'split-menu-command') throw Error('Expected split intent')
+  f.dispatch({ ...open, commandId: 'drag', command: 'add-left-split', chatCompanion: true })
   await new Promise(resolve => setImmediate(resolve))
   const fence = { tabId: 11, cellId: 'cell', expectedRevision: 1, expectedLayoutRevision: 1 }
   assert.deepEqual(f.commands, [
@@ -456,6 +459,7 @@ for (const attached of [false, true]) test(`native split picker and commands rem
     { type: 'capability', capability: 'splits', command: 'move', argument: { ...fence, direction: 'left' } },
     { type: 'capability', capability: 'splits', command: 'separate', argument: fence },
     { type: 'capability', capability: 'splits', command: 'open-picker', argument: { ...fence, direction: 'down' } },
+    { type: 'capability', capability: 'splits', command: 'open-url', argument: { ...fence, direction: 'left', url: FOCUSED_NEWTAB_URL } },
   ])
   assert.deepEqual(f.forwarded, [])
   assert(f.replies.every(reply => reply.status === 'accepted'))

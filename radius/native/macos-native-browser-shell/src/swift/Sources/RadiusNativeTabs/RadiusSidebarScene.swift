@@ -5,6 +5,7 @@ public enum RadiusSidebarChromeKind: String, Codable, Equatable, Sendable {
   case projectsEmpty
   case projectsBoundary
   case tabsHeader
+  case reviewHeader
   case newTab
 }
 
@@ -77,8 +78,9 @@ public enum RadiusSidebarSceneBuilder {
     } else {
       pinnedSectionHeight = 0
     }
+    let newTabHeight = style == .sidebarBrowser ? CGFloat(metrics.rowHeight + metrics.rowSpacing) : 0
     let projectsHeaderTop =
-      CGFloat(metrics.sidebarHeaderHeight)
+      CGFloat(metrics.sidebarHeaderHeight) + newTabHeight
       + (pinnedRows.isEmpty
         ? CGFloat(metrics.emptyPinnedSectionHeight + metrics.projectsHeaderEmptyMargin)
         : style == .sidebarBrowser ? pinnedSectionHeight : max(0, pinnedSectionHeight - 6))
@@ -228,6 +230,43 @@ public enum RadiusSidebarSceneBuilder {
       projectsHeaderTop: projectsHeaderTop,
       scrollContentHeight: max(1, y)
     )
+  }
+
+  static func reviewQueue(state: RadiusNativeBrowserShellState, lastActive: [Int: Date], base: RadiusSidebarScene,
+    metrics: RadiusNativeTabMetrics, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent) -> RadiusSidebarScene {
+    let pinnedGroupTabs = Set(state.tabGroups.filter(\.pinned).flatMap(\.tabIds))
+    let shelfIDs = Set(base.pinnedRows.flatMap(\.tabIds))
+    let tabs = state.tabs.enumerated().filter { !shelfIDs.contains($0.element.tabId) }.sorted { lhs, rhs in
+      let left = lastActive[lhs.element.tabId] ?? now, right = lastActive[rhs.element.tabId] ?? now
+      return left == right ? lhs.offset < rhs.offset : left > right
+    }.map(\.element)
+    // Zero denotes Priority. Calendar weekday values run from Sunday (1) through Saturday (7).
+    let sections = Dictionary(grouping: tabs) { tab in
+      tab.pinned || pinnedGroupTabs.contains(tab.tabId) || tab.faviconStatus == .done
+        ? 0 : calendar.component(.weekday, from: lastActive[tab.tabId] ?? now)
+    }
+    let today = calendar.component(.weekday, from: now)
+    let order = [0] + (0..<7).map { (today - 1 - $0 + 7) % 7 + 1 }
+    var y: CGFloat = 0
+    var rows: [RadiusTabPresentationItem] = [], headers: [RadiusSidebarChromeItem] = []
+    func frame(height: Double) -> CGRect {
+      defer { y += CGFloat(height + metrics.rowSpacing) }
+      return CGRect(x: metrics.normalLeftInset, y: y,
+        width: max(0, metrics.sidebarWidth - metrics.normalLeftInset - metrics.normalRightInset), height: height)
+    }
+    for section in order where section == 0 || sections[section] != nil {
+      let title = section == 0 ? "Priority" : calendar.standaloneWeekdaySymbols[section - 1]
+      headers.append(.init(id: "review-section-\(section)", kind: .reviewHeader,
+        frame: frame(height: metrics.tabsHeaderHeight), title: title))
+      for tab in sections[section] ?? [] {
+        rows.append(.init(id: "review-tab-\(tab.tabId)", kind: .tab, tabIds: [tab.tabId], groupId: nil,
+          title: tab.title, active: tab.tabId == state.activeTabId, pinned: tab.pinned, collapsed: false,
+          frame: frame(height: metrics.rowHeight)))
+      }
+    }
+    return .init(pinnedRows: base.pinnedRows, rows: rows, chromeItems: headers, groupSurfaces: [],
+      pinnedSectionHeight: base.pinnedSectionHeight, projectsHeaderTop: base.projectsHeaderTop,
+      scrollContentHeight: max(1, y + CGFloat(metrics.listBottomInset)))
   }
 
   public static func clearableTabIds(in state: RadiusNativeBrowserShellState) -> [Int] {

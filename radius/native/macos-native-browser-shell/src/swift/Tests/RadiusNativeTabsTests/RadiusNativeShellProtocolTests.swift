@@ -222,8 +222,9 @@ final class RadiusNativeShellProtocolTests: XCTestCase {
       .splitMenuCommand(
         tabId: 11,
         cellId: "cell-primary",
-        command: .select,
-        targetTabId: 12
+        command: .addLeftSplit,
+        targetTabId: nil,
+        chatCompanion: true
       ),
       .newWorktreeInSection(sectionId: "section-contract"),
       .resizeSidebar(width: 248),

@@ -174,6 +174,7 @@ struct RadiusNativePermissionPromptPresentationGate {
 final class RadiusNativeNavigationButton: NSButton, RadiusNativeSidebarPointerTarget {
   var dark = false { didSet { updatePresentation() } }
   var selected = false { didSet { updatePresentation() } }
+  var selectionTint: NSColor?
   private var pressed = false
   private var hovered = false { didSet { RadiusNativeSidebarPointer.record(self, hovered: hovered) } }
   private var trackingAreaRef: NSTrackingArea?
@@ -297,10 +298,16 @@ final class RadiusNativeNavigationButton: NSButton, RadiusNativeSidebarPointerTa
     let ink = NSColor(srgbRed: foreground.red, green: foreground.green,
       blue: foreground.blue, alpha: foreground.alpha)
     alphaValue = isEnabled ? 1 : 0.38
-    contentTintColor = ink.withAlphaComponent(isEnabled ? (selected ? 1 : 0.72) : 0.46)
-    let background = (hovered || pressed) && isEnabled
-      ? ink.withAlphaComponent(dark ? (pressed ? 0.18 : 0.12) : (pressed ? 0.12 : 0.07)).cgColor
-      : NSColor.clear.cgColor
+    let tint = selected ? selectionTint ?? ink : ink
+    contentTintColor = tint.withAlphaComponent(isEnabled ? (selected ? 1 : 0.72) : 0.46)
+    let background: CGColor
+    if selected, let selectionTint {
+      background = selectionTint.withAlphaComponent(pressed ? 0.28 : hovered ? 0.23 : 0.18).cgColor
+    } else if (hovered || pressed) && isEnabled {
+      background = ink.withAlphaComponent(dark ? (pressed ? 0.18 : 0.12) : (pressed ? 0.12 : 0.07)).cgColor
+    } else {
+      background = NSColor.clear.cgColor
+    }
     let previous = layer?.presentation()?.backgroundColor ?? layer?.backgroundColor
     guard layer?.backgroundColor != background else { return }
     CATransaction.begin(); CATransaction.setDisableActions(true)
@@ -376,7 +383,8 @@ final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
     navigationGlass.identifier = .init("radius.toolbar.navigation-glass")
     bellGlass.identifier = .init("radius.toolbar.notifications-glass")
     addSubview(bellGlass)
-    configure(bellButton, symbol: "bell", label: "Notifications", identifier: "radius.toolbar.notifications",
+    bellButton.selectionTint = .systemBlue
+    configure(bellButton, symbol: "bell", label: "Review queue", identifier: "radius.toolbar.notifications",
       action: #selector(notificationsPressed))
     addSubview(sidebarGlass)
     addSubview(navigationGlass)
@@ -605,6 +613,12 @@ final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
     button.target = self
     button.action = action
     addSubview(button)
+  }
+
+  func setReviewQueueVisible(_ visible: Bool) {
+    bellButton.selected = visible
+    bellButton.state = visible ? .on : .off
+    bellButton.setAccessibilityValue(visible ? "On" : "Off")
   }
 
   @objc private func notificationsPressed() { if pageActionsInteractive { onNotifications?(bellButton) } }

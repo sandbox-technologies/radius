@@ -1,3 +1,4 @@
+import { FOCUSED_NEWTAB_URL } from '@shared/internal-pages/urls'
 import { equalBrowserWireValue } from './window-session'
 import { AppKitProjectionCache, freezeAppKitProjection, projectAppKitWindow, projectNativeGroups, type WindowPresentation } from '@shared/browser-runtime/appkit-projection'
 import type { BrowserWindowCommand, BrowserWindowCloseBatchResult } from '@shared/browser-runtime/window-session'
@@ -215,11 +216,12 @@ export class MainAppKitAdapter {
           expectedRevision: intent.sourceNativeRevision, expectedLayoutRevision: intent.sourceNativeLayoutRevision }
         const action = intent.command
         const operation = action === 'select' ? 'split' : action === 'separate-tab-from-split' ? 'separate'
-          : action === 'move-tab-left' || action === 'move-tab-right' ? 'move' : 'open-picker'
+          : action === 'move-tab-left' || action === 'move-tab-right' ? 'move' : intent.chatCompanion ? 'open-url' : 'open-picker'
         command = { type: 'capability', capability: 'splits', command: operation, argument: {
           ...argument,
           ...(operation === 'separate' ? {} : { direction: action === 'move-tab-left' || action === 'add-left-split' ? 'left'
             : action === 'add-up-split' ? 'up' : action === 'add-down-split' ? 'down' : 'right' }),
+          ...(operation === 'open-url' ? { url: FOCUSED_NEWTAB_URL } : {}),
           ...(operation === 'split' ? { targetTabId: intent.targetTabId } : {}),
         } }
         break

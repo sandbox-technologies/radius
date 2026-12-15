@@ -111,7 +111,7 @@ struct RadiusNativeSingletonSplit: Equatable {
     guard changed else { return }
     sourceHeader.update(tab: sourceTab ?? .init(tabId: next.source, title: "Pane"),
       cellId: "preview-source", dark: dark, splitEnabled: true, closeEnabled: true)
-    companionHeader.update(tab: .init(tabId: 0, title: "New Tab"),
+    companionHeader.update(tab: .init(tabId: 0, title: "New Chat"),
       cellId: "preview-companion", dark: dark, splitEnabled: true, closeEnabled: true)
     companionCard.layer?.backgroundColor = (dark
       ? NSColor(srgbRed: 0.13, green: 0.13, blue: 0.14, alpha: 1) : NSColor.windowBackgroundColor).cgColor

@@ -113,7 +113,7 @@ import XCTest
     let blank = try XCTUnwrap(preview.subviews.flatMap(\.subviews).first as? RadiusNativeBlankPageView)
     XCTAssertEqual(blank.convert(blank.bounds, to: root), RadiusNativeSingletonSplitPreview.viewport(in: split.companionFrame))
     XCTAssertEqual(preview.sourceHeader.titleLabel.stringValue, "Original page")
-    XCTAssertEqual(preview.companionHeader.titleLabel.stringValue, "New Tab")
+    XCTAssertEqual(preview.companionHeader.titleLabel.stringValue, "New Chat")
     XCTAssertNil(preview.sourceHeader.onPaneDragPress, "Preview headers cannot start another drag")
     XCTAssertEqual(preview.sourceHeader.convert(preview.sourceHeader.bounds, to: root),
       RadiusNativeSplitTitleHeaderGeometry.frame(in: split.sourceFrame))

@@ -516,7 +516,8 @@ export const NATIVE_BROWSER_SHELL_INTENT_FIELDS = {
     'tabId',
     'cellId',
     'command',
-    'targetTabId'
+    'targetTabId',
+    'chatCompanion'
   ],
   'add-project': [],
   'clear-tabs': [],
@@ -618,6 +619,9 @@ export const NATIVE_BROWSER_SHELL_OPTIONAL_INTENT_FIELDS = {
   ],
   'bookmark-bar-command': [
     'value'
+  ],
+  'split-menu-command': [
+    'chatCompanion'
   ],
   'tab-command': [
     'value'

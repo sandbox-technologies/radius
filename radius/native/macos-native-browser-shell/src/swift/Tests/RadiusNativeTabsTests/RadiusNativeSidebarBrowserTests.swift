@@ -148,7 +148,7 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
       XCTAssertFalse(views.compactMap { $0 as? NSTextField }.contains { $0.stringValue == "Drag to add Favorites" })
       let scene = RadiusSidebarSceneBuilder.build(state: controller.state, style: .sidebarBrowser)
       XCTAssertTrue(scene.pinnedRows.isEmpty)
-      XCTAssertEqual(scene.projectsHeaderTop, 84, "Tabs follow the fixed New Tab row with the normal spacing")
+      XCTAssertEqual(scene.projectsHeaderTop, 88, "Tabs follow the fixed New Tab row with the normal spacing")
     }
   }
 
@@ -382,6 +382,23 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
     }
   }
 
+  func testBellTogglesReviewQueueAndBlueSelection() throws {
+    try withController { _, canvas, _, _ in
+      let bell = try XCTUnwrap(descendants(canvas).first {
+        $0.accessibilityIdentifier() == "radius.toolbar.notifications"
+      } as? RadiusNativeNavigationButton)
+      let restingTint = bell.contentTintColor
+      for enabled in [true, false] {
+        bell.performClick(nil)
+        canvas.layoutSubtreeIfNeeded()
+        XCTAssertEqual(bell.state, enabled ? .on : .off)
+        XCTAssertEqual(bell.contentTintColor?.usingColorSpace(.sRGB),
+          (enabled ? NSColor.systemBlue : restingTint)?.usingColorSpace(.sRGB))
+        XCTAssertEqual(descendants(canvas).contains { $0.accessibilityLabel() == "Priority" && !$0.isHiddenOrHasHiddenAncestor }, enabled)
+      }
+    }
+  }
+
   func testNewTabButtonStaysAboveTheScrollingListAndOpensOneTab() throws {
     var intents: [[String: Any]] = []
     try withController(onIntent: { intents.append($0) }) { controller, canvas, _, _ in
@@ -396,7 +413,7 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
           $0.documentView?.accessibilityLabel() == "Open tabs"
         })
         let frame = button.convert(button.bounds, to: canvas)
-        XCTAssertEqual(frame.minY, RadiusNativeSidebarBrowserGeometry.headerHeight)
+        XCTAssertEqual(frame.minY, RadiusNativeSidebarBrowserGeometry.headerHeight + 4)
         XCTAssertLessThanOrEqual(frame.maxY, list.convert(list.bounds, to: canvas).minY)
         let bottom = max(0, (list.documentView?.bounds.height ?? 0) - list.contentView.bounds.height)
         list.contentView.scroll(to: CGPoint(x: 0, y: bottom))

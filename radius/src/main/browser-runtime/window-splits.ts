@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import type { BrowserTabLayoutNode, BrowserWindowCommand, BrowserWindowModel } from '@inspector/browser-runtime'
 import type { SplitWithTabMenuShowRequest, SplitWithTabMenuShowResponse } from '@shared/split-with-tab/contracts'
 import { buildSplitWithTabMenuCommands, buildSplitWithTabMenuEntries } from '@shared/split-with-tab/menu'
-import { MAX_SPLIT_URL_LENGTH } from '@shared/internal-pages/urls'
+import { FOCUSED_NEWTAB_URL, MAX_SPLIT_URL_LENGTH } from '@shared/internal-pages/urls'
 import { nativeProductGroups } from './tab-creation-policy'
 import { captureWindowSplitPlaceholder } from './window-split-placeholder'
 
@@ -187,14 +187,14 @@ export class WindowSplitService {
       }
       if (value.createNewTabForSameSplitDrop === true && cells.length > 1 && cells.some(cell => cell.tabId === target.id)
         || value.createNewTabOnSelfDrop === true && target.id === tabId) {
-        return this.execute('open', { ...fence, direction, url: 'about:blank' })
+        return this.execute('open', { ...fence, direction, url: FOCUSED_NEWTAB_URL })
       }
       if (target.id === tabId) {
         const siblings = cells.filter(cell => cell.tabId !== tabId)
         const sibling = direction === 'right' || direction === 'down' ? siblings.at(-1) : siblings[0]
         if (sibling) return this.execute('split', { ...fence, tabId: sibling.tabId, targetTabId: tabId, direction })
         const opposite = { left: 'right', right: 'left', up: 'down', down: 'up' } as const
-        return this.execute('open', { ...fence, direction: opposite[direction], url: 'about:blank' })
+        return this.execute('open', { ...fence, direction: opposite[direction], url: FOCUSED_NEWTAB_URL })
       }
     }
     if (target.id === tabId) throw Error('Invalid split target')

@@ -405,6 +405,7 @@ public enum RadiusNativeShellProtocol {
       "cellId",
       "command",
       "targetTabId",
+      "chatCompanion",
     ],
     "add-project": [],
     "clear-tabs": [],
