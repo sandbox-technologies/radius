@@ -5786,9 +5786,11 @@ final class RadiusNativeBrowserShellController: NSObject {
       dark: state.dark,
       hidden: pageChromeHidden
     )
+    let showsSidebarPageControls = !creatingSpace && activeTab?.showsBrowserPageControls == true
+      && activePaneToolbarTargetTabId == activeTab?.tabId
     if !browserChromeHidden {
       downloadsControlView.isHidden = creatingSpace || !state.downloadsPresentation.visible
-      navigationControlsView.showsSidebarPageNavigation = splitPaneToolbarContexts.isEmpty && !creatingSpace && activeTab?.showsBrowserPageControls == true
+      navigationControlsView.showsSidebarPageNavigation = showsSidebarPageControls
       navigationControlsView.sidebarLayout = !state.pagePopup
       let navigationFrame = state.pagePopup
         ? browserGeometry.addressBarFrame.map {
@@ -5914,7 +5916,7 @@ final class RadiusNativeBrowserShellController: NSObject {
     if let paneToolbarPresentation,
       let paneToolbarGeometry,
       !state.contentFullscreen,
-      state.pagePopup || (splitPaneToolbarContexts.isEmpty && activeTab?.showsBrowserPageControls == true),
+      state.pagePopup || showsSidebarPageControls,
       let siteFrame = paneToolbarGeometry.siteControlFrame,
       !siteFrame.isEmpty,
       !omniboxEditorView.isInlinePresentationActive

@@ -352,7 +352,7 @@ final class RadiusNativeFloatingSidebarTests: XCTestCase {
         XCTAssertEqual(readGeometry(), collapsed)
         let site = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == "radius.toolbar.site-settings" })
         let siteFrame = site.convert(site.bounds, to: canvas)
-        XCTAssertEqual(controller.debugSidebarFrameInRoot.contains(siteFrame), !split)
+        XCTAssertTrue(controller.debugSidebarFrameInRoot.contains(siteFrame))
         XCTAssertTrue(controller.requestSidebarToggleFromShortcut())
         XCTAssertEqual(readGeometry()?.sidebarFrame?.cgRect.minX, 680)
       }
@@ -402,7 +402,7 @@ final class RadiusNativeFloatingSidebarTests: XCTestCase {
           })
           XCTAssertEqual(sidebar.layer?.cornerRadius, RadiusNativePageCorners.radius)
           XCTAssertNil(sidebar.hitTest(sidebar.convert(.init(x: 0.5, y: 0.5), to: sidebar.superview)))
-          for identifier in ["radius.toolbar.toggle-sidebar", "radius.native-shell.add-space"] + (split ? [] : ["radius.toolbar.site-settings"]) {
+          for identifier in ["radius.toolbar.toggle-sidebar", "radius.native-shell.add-space", "radius.toolbar.site-settings"] {
             let button = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == identifier })
             XCTAssertFalse(button.isHiddenOrHasHiddenAncestor, identifier)
             let point = button.convert(CGPoint(x: button.bounds.midX, y: button.bounds.midY), to: canvas)
@@ -414,12 +414,8 @@ final class RadiusNativeFloatingSidebarTests: XCTestCase {
             $0.accessibilityIdentifier() == "radius.toolbar.site-settings"
           })
           let settingsFrame = settings.convert(settings.bounds, to: canvas)
-          if split {
-            XCTAssertTrue(settings.isHiddenOrHasHiddenAncestor)
-          } else {
-            XCTAssertEqual(settingsFrame.midY, 30, accuracy: 0.001)
-            XCTAssertTrue(backdrop.frame.contains(settingsFrame))
-          }
+          XCTAssertEqual(settingsFrame.midY, 30, accuracy: 0.001)
+          XCTAssertTrue(backdrop.frame.contains(settingsFrame))
           try render(canvas, name: "\(dark ? "dark" : "light")-\(split ? "split" : "single")")
           XCTAssertTrue(controller.requestSidebarToggleFromShortcut())
           XCTAssertFalse(controller.debugSidebarCollapsed)
@@ -623,7 +619,7 @@ final class RadiusNativeFloatingSidebarTests: XCTestCase {
     for dark in [false, true] {
       for split in [false, true] {
         for width in [180.0, 220, 290, 360] {
-          try withShell(dark: dark, split: split, sidebarWidth: width) { controller, window, canvas, _, _ in
+          try withShell(dark: dark, split: split, sidebarWidth: width) { controller, window, canvas, _, intents in
             let pointerWindow = try XCTUnwrap(window as? PointerWindow)
             let identifiers = ["toggle-sidebar", "navigate-back", "navigate-forward", "reload"]
             let controls = try identifiers.map { identifier in
@@ -643,10 +639,9 @@ final class RadiusNativeFloatingSidebarTests: XCTestCase {
               let listFrame = row.convert(row.bounds, to: canvas)
               let frames = controls.map { $0.convert($0.bounds, to: canvas) }
               XCTAssertEqual(frames[0].minX, listFrame.minX, accuracy: 0.001)
-              if split {
-                XCTAssertTrue(controls.dropFirst().allSatisfy(\.isHiddenOrHasHiddenAncestor))
-                controls[0].performClick(nil)
-                continue
+              XCTAssertFalse(controls[3].isHiddenOrHasHiddenAncestor)
+              if width >= 290 {
+                XCTAssertTrue(controls.allSatisfy { !$0.isHiddenOrHasHiddenAncestor })
               }
               for index in 1...3 where !controls[index].isHiddenOrHasHiddenAncestor {
                 XCTAssertGreaterThan(frames[index].minX, frames[0].maxX)
@@ -654,6 +649,9 @@ final class RadiusNativeFloatingSidebarTests: XCTestCase {
                 let point = CGPoint(x: frames[index].maxX - 1, y: frames[index].midY)
                 XCTAssertTrue(hit(canvas, at: point) === controls[index])
               }
+              controls[3].performClick(nil)
+              XCTAssertEqual(intents().last?["action"] as? String, "reload-active-tab")
+              XCTAssertEqual(intents().last?["tabId"] as? Int, 1)
               pointerWindow.testPointerLocation = controls[3].convert(
                 .init(x: controls[3].bounds.midX, y: controls[3].bounds.midY), to: nil)
               controls[3].mouseEntered(with: NSEvent())
