@@ -5,6 +5,7 @@ public enum RadiusSidebarChromeKind: String, Codable, Equatable, Sendable {
   case projectsEmpty
   case projectsBoundary
   case tabsHeader
+  case defaultGroupHeader
   case reviewHeader
   case newTab
 }
@@ -153,11 +154,25 @@ public enum RadiusSidebarSceneBuilder {
         guard laidOutSections.insert(section.id).inserted else { return [] }
         return rowsBySection[section.id] ?? []
       }
-      for item in sectionRows {
+      func appendRow(_ item: RadiusTabPresentationItem) {
         var frame = item.frame
         frame.origin.y = y
         rows.append(item.withFrame(frame))
         y += item.frame.height + CGFloat(metrics.rowSpacing)
+      }
+
+      var emittedDefaultGroup = false
+      for item in sectionRows {
+        if style == .sidebarBrowser, item.groupId == nil {
+          if emittedDefaultGroup { continue }
+          emittedDefaultGroup = true
+          let localName = defaultGroupName(spaceID: state.spaces.first(where: \.active)?.id)
+          appendChrome(id: "default-group", kind: .defaultGroupHeader, height: metrics.groupHeaderHeight,
+            title: "This computer · \(localName)")
+          for looseRow in sectionRows where looseRow.groupId == nil { appendRow(looseRow) }
+        } else {
+          appendRow(item)
+        }
       }
     }
 
@@ -230,6 +245,17 @@ public enum RadiusSidebarSceneBuilder {
       projectsHeaderTop: projectsHeaderTop,
       scrollContentHeight: max(1, y)
     )
+  }
+
+  private static func defaultGroupName(spaceID: String?) -> String {
+    guard let spaceID else { return "wandering-forest" }
+    // Swift's Hasher is randomized on launch. Use a repeatable seed so the
+    // same Space keeps its local section name when a window is restored.
+    let seed = spaceID.utf8.reduce(UInt32(2166136261)) { ($0 ^ UInt32($1)) &* 16777619 }
+    let adjectives = ["wandering", "quiet", "silver", "amber", "misty", "golden", "hidden", "distant"]
+    let nouns = ["forest", "meadow", "valley", "grove", "river", "canyon", "ridge", "harbor"]
+    return adjectives[Int(seed % UInt32(adjectives.count))] + "-"
+      + nouns[Int((seed >> 8) % UInt32(nouns.count))]
   }
 
   static func reviewQueue(state: RadiusNativeBrowserShellState, firstSeen: [Int: Date], base: RadiusSidebarScene,
