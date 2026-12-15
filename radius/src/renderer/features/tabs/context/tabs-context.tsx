@@ -749,7 +749,7 @@ export function TabsContextProvider({
   })
   useBrowserShortcut('tabs.split-down', () => {
     if (!activeTab) return
-    void runtime.splitTabWithNewTab('down', { anchorTabId: activeTab.tabId })
+    void runtime.splitTabWithUrl(FOCUSED_NEWTAB_URL, 'down', { anchorTabId: activeTab.tabId })
       .catch(error => console.error('[browser-shortcuts] tabs.split-down failed', error))
   })
   useBrowserShortcut('tabs.focus-previous-pane', () => {

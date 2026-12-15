@@ -9355,12 +9355,12 @@ app.whenReady().then(async () => {
           return
         }
         const { model } = runtime.session.synchronize()
-        if (id === 'tabs.split-right') {
+        if (id === 'tabs.split-right' || id === 'tabs.split-down') {
           // A focused page can also forward the same key to the renderer.
           window.webContents.send(BROWSER_SHORTCUT_TRIGGER_CHANNEL, { id, handledByMain: true } satisfies BrowserShortcutTriggerEvent)
           if (model.activeTabId === null || options.targetTabId !== undefined && options.targetTabId !== model.activeTabId) return
           void runtime.executeWhenReady({ type: 'capability', capability: 'splits', command: 'open-url',
-            argument: { tabId: model.activeTabId, direction: 'right',
+            argument: { tabId: model.activeTabId, direction: id === 'tabs.split-down' ? 'down' : 'right',
               url: FOCUSED_NEWTAB_URL, expectedRevision: model.revision, expectedLayoutRevision: model.layoutRevision } })
             .catch(error => console.error('[main-split]', error))
           return

@@ -60,7 +60,7 @@ test('keybinding catalog keeps stable command ids and categories', () => {
   )
 })
 
-test('address bar focus shortcut routes through the renderer-window omnibox service', async () => {
+test('Command-L opens the picker through the renderer-window omnibox service', async () => {
   const { readFileSync } = await import('node:fs')
   const { resolve } = await import('node:path')
   const repoRoot = resolve(import.meta.dirname, '../..')
@@ -70,7 +70,7 @@ test('address bar focus shortcut routes through the renderer-window omnibox serv
   )
 
   assert.match(tabsContextSource, /useBrowserShortcut\('address-bar\.focus'/)
-  assert.match(tabsContextSource, /rendererOmniboxFocusedSessionService\.requestFocus\(activeTab\.tabId\)/)
+  assert.match(tabsContextSource, /getWindowRendererOmniboxWindowController\(\)\.activatePicker\(\)/)
   assert.doesNotMatch(tabsContextSource, /browser-shell:focus-active-address-bar/)
 })
 
@@ -116,7 +116,7 @@ test('focus composer shortcut reaches the chat page from any focus state', async
   assert.doesNotMatch(chatPageSource, /'⌘E to focus'/)
 })
 
-test('new tab shortcut is neutral while command-n is group-only', async () => {
+test('new chat tabs follow the active group while command-n requires one', async () => {
   const { readFileSync } = await import('node:fs')
   const { resolve } = await import('node:path')
   const repoRoot = resolve(import.meta.dirname, '../..')
@@ -125,12 +125,11 @@ test('new tab shortcut is neutral while command-n is group-only', async () => {
     'utf8',
   )
 
-  const neutralNewTabHandler = tabsContextSource.match(
+  const newTabHandler = tabsContextSource.match(
     /useBrowserShortcut\('tabs\.new', \(\) => \{([\s\S]*?)\n\s{2}\}\)/,
   )
-  assert.ok(neutralNewTabHandler, 'tabs.new handler should be registered')
-  assert.match(neutralNewTabHandler[1] ?? '', /void addTab\(\)/)
-  assert.doesNotMatch(neutralNewTabHandler[1] ?? '', /addTabInActiveGroup|addTabToGroupRight/)
+  assert.ok(newTabHandler, 'tabs.new handler should be registered')
+  assert.match(newTabHandler[1] ?? '', /activeTabGroup \? addTabToGroupRight\(activeTabGroup\.id, FOCUSED_NEWTAB_URL\) : addTab\(FOCUSED_NEWTAB_URL\)/)
 
   const groupedNewTabHandler = tabsContextSource.match(
     /useBrowserShortcut\('tabs\.new-in-active-group', \(\) => \{([\s\S]*?)\n\s{2}\}\)/,
@@ -191,7 +190,7 @@ test('automatic blank newtab focus replaces an old-tab native omnibar owner', as
   )
 
   assert.match(newtabFocusServiceSource, /this\.focusedSession\.requestFocus\(targetTabId\)/)
-  assert.match(runtimeSource, /scheduleAcceptedNewTabAddressBarFocus/)
+  assert.match(runtimeSource, /rendererTabContentRuntimeService\.scheduleBlankTabAddressBarFocus/)
   assert.doesNotMatch(runtimeSource, /BLANK_TAB_ADDRESS_BAR_FOCUS_RETRY_DELAYS_MS/)
   assert.match(windowControllerSource, /this\.focusedSessions\.createHost\(\)/)
   assert.match(windowControllerSource, /entry\.focusedSession\.update\(\{/)

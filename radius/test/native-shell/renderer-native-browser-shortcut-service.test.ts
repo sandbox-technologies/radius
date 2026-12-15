@@ -185,9 +185,8 @@ for (const [shortcutId, direction, accelerator] of [
   ['tabs.split-right', 'right', 'Command+D'],
   ['tabs.split-down', 'down', 'Command+Shift+D'],
 ] as const) {
-  const destination = direction === 'right' ? [FOCUSED_NEWTAB_URL] : []
   test(`${direction} split uses the latest singular active pane`, async () => {
-    if (direction === 'right') assert.ok(hasInitialChatComposerFocus(FOCUSED_NEWTAB_URL))
+    assert.ok(hasInitialChatComposerFocus(FOCUSED_NEWTAB_URL))
     const fixture = splitRightFixture()
     const run = fixture.registry.get(shortcutId)!
     assert.equal(typeof run, 'function')
@@ -196,8 +195,8 @@ for (const [shortcutId, direction, accelerator] of [
     run()
     await Promise.resolve()
     assert.deepEqual(fixture.calls, [
-      [...destination, direction, { anchorTabId: 7 }],
-      [...destination, direction, { anchorTabId: 3 }],
+      [FOCUSED_NEWTAB_URL, direction, { anchorTabId: 7 }],
+      [FOCUSED_NEWTAB_URL, direction, { anchorTabId: 3 }],
     ])
     assert.deepEqual(fixture.failures, [])
     fixture.service.stop()
@@ -215,7 +214,7 @@ for (const [shortcutId, direction, accelerator] of [
     }
     assert.deepEqual(fixture.calls, [])
     const rejection = new Error('native rejected split')
-    fixture.update({ activeTabId: 7, [direction === 'right' ? 'splitTabWithUrl' : 'splitTabWithNewTab']: async () => { throw rejection } })
+    fixture.update({ activeTabId: 7, splitTabWithUrl: async () => { throw rejection } })
     run()
     await Promise.resolve()
     assert.deepEqual(fixture.failures, [[shortcutId, rejection]])
@@ -246,7 +245,7 @@ for (const [shortcutId, direction, accelerator] of [
     main({ id: shortcutId })
     scheduled.splice(0).forEach(callback => callback())
     await Promise.resolve()
-    assert.deepEqual(fixture.calls, [[...destination, direction, { anchorTabId: 7 }]])
+    assert.deepEqual(fixture.calls, [[FOCUSED_NEWTAB_URL, direction, { anchorTabId: 7 }]])
     now += 1000
     page({ accelerator, defaultPrevented: true })
     main({ id: shortcutId, handledByMain: true })

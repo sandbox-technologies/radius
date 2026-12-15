@@ -11,7 +11,7 @@ export function windowSelectionForShortcut(id: BrowserShortcutId): BrowserTabSel
 /** Cheap boot-time description. Implementations load with the window capability. */
 export const MAIN_WINDOW_ACTION_IDS: readonly BrowserShortcutId[] = [
   'tabs.new', 'tabs.close', 'tabs.reopen-closed', 'tabs.reload', 'nav.back', 'nav.forward', 'nav.stop',
-  'address-bar.focus', 'tabs.search', 'tabs.new-in-active-group', 'tabs.split-left', 'tabs.split-right',
+  'address-bar.focus', 'tabs.search', 'tabs.new-in-active-group', 'tabs.split-left', 'tabs.split-right', 'tabs.split-down',
   'chat.new', 'terminal.new', 'help.contact',
   'tabs.next', 'tabs.previous', 'tabs.select-1', 'tabs.select-2', 'tabs.select-3',
   'tabs.select-4', 'tabs.select-5', 'tabs.select-6', 'tabs.select-7', 'tabs.select-8', 'tabs.select-9',

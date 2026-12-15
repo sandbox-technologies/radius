@@ -437,7 +437,7 @@ export const BROWSER_SHORTCUTS: readonly BrowserShortcutDefinition[] = [
     accelerator: null,
     defaultAccelerators: { darwin: 'Command+Shift+D' },
     label: 'Add Split Below',
-    description: 'Open and focus a new tab below the active pane.',
+    description: 'Open a new chat below the active pane and focus its composer.',
     category: 'tabs',
     target: 'renderer',
     menu: { menuId: 'view', order: 27 },

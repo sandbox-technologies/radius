@@ -152,9 +152,9 @@ export function createWindowActions(promptId: string, environment: WindowActions
       } else if (id === 'chat.new' || id === 'terminal.new' || id === 'help.contact' || id === 'tabs.new-in-active-group') {
         await port.performDefault(id === 'chat.new' ? 'new-chat' : id === 'terminal.new' ? 'new-terminal'
           : id === 'tabs.new-in-active-group' ? 'new-chat-in-group' : 'contact-team')
-      } else if (id === 'tabs.split-left' || id === 'tabs.split-right') {
-        const right = id === 'tabs.split-right'
-        await port.tabs().splitTabWithUrl(right ? FOCUSED_NEWTAB_URL : NEWTAB_URL, right ? 'right' : 'left', { anchorTabId: requireTab() })
+      } else if (id === 'tabs.split-left' || id === 'tabs.split-right' || id === 'tabs.split-down') {
+        const direction = id === 'tabs.split-left' ? 'left' : id === 'tabs.split-down' ? 'down' : 'right'
+        await port.tabs().splitTabWithUrl(direction === 'left' ? NEWTAB_URL : FOCUSED_NEWTAB_URL, direction, { anchorTabId: requireTab() })
       } else if (id === 'tabs.new' || id === 'address-bar.focus') {
         await port.execute(id === 'tabs.new' ? newChatTabCommand(port.read())
           : { type: 'capability', capability: 'omnibox', command: 'change-tab' })
