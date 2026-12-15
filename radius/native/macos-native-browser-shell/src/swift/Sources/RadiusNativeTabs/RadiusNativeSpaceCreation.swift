@@ -223,7 +223,7 @@ struct RadiusNativeSpaceCreationLayout {
   let create: CGRect
   let cancel: CGRect
   static let inset: CGFloat = 16
-  static let topInset: CGFloat = 34
+  static let topInset: CGFloat = 50
 
   init(size: CGSize, formBottom: CGFloat) {
     let width = max(0, size.width - Self.inset * 2)
