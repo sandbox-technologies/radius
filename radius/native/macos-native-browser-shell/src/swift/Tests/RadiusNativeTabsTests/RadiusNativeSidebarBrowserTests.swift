@@ -321,22 +321,34 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
     }
   }
 
-  func testSearchSettingsAppearInTheStandalonePaneHeader() throws {
-    try withController(webURL: "https://www.google.com/search?q=radius") { _, canvas, _, _ in
-      let site = try XCTUnwrap(descendants(canvas).first {
-        $0.accessibilityIdentifier() == "radius.toolbar.site-settings.cell" && !$0.isHiddenOrHasHiddenAncestor
-      })
-      let header = try XCTUnwrap(site.superview?.superview as? RadiusNativeSplitTitleHeader)
-      XCTAssertGreaterThan(site.convert(site.bounds, to: header).minX, header.bounds.midX)
-      XCTAssertFalse(descendants(canvas).contains {
-        $0.accessibilityIdentifier() == "radius.toolbar.site-settings" && !$0.isHiddenOrHasHiddenAncestor
-      })
+  func testWebPagesShowSiteSettingsInTheRightOfThePaneHeader() throws {
+    for url in ["https://example.test/article", "http://localhost:5173/", "https://www.google.com/search?q=radius"] {
+      try withController(webURL: url) { _, canvas, _, _ in
+        let site = try XCTUnwrap(descendants(canvas).first {
+          $0.accessibilityIdentifier() == "radius.toolbar.site-settings.cell" && !$0.isHiddenOrHasHiddenAncestor
+        })
+        let header = try XCTUnwrap(site.superview?.superview as? RadiusNativeSplitTitleHeader)
+        XCTAssertGreaterThan(site.convert(site.bounds, to: header).minX, header.bounds.midX)
+        XCTAssertFalse(descendants(canvas).contains {
+          $0.accessibilityIdentifier() == "radius.toolbar.site-settings" && !$0.isHiddenOrHasHiddenAncestor
+        })
+      }
+    }
+  }
+
+  func testInternalPagesOmitSiteSettings() throws {
+    for url in ["radius://terminal/", "radius://newtab/", "chrome://settings/", "about:blank"] {
+      try withController(webURL: url) { _, canvas, _, _ in
+        XCTAssertFalse(descendants(canvas).contains {
+          $0.accessibilityIdentifier().hasPrefix("radius.toolbar.site-settings") && !$0.isHiddenOrHasHiddenAncestor
+        }, url)
+      }
     }
   }
 
   func testSwitchingFromAWebPageToChatHidesPageControls() throws {
     try withController { controller, canvas, _, _ in
-      let ids = ["navigate-back", "navigate-forward", "reload", "site-settings"]
+      let ids = ["navigate-back", "navigate-forward", "reload"]
       @MainActor func visible(_ id: String) -> Bool {
         descendants(canvas).contains {
           $0.accessibilityIdentifier() == "radius.toolbar.\(id)" && !$0.isHiddenOrHasHiddenAncestor

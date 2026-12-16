@@ -338,7 +338,6 @@ final class RadiusNativeSidebarToggleHost: RadiusNativeInteractiveView {}
 
 final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
   var sidebarLayout = false { didSet { needsLayout = true } }
-  weak var pageControl: NSView?
   var showsSidebarPageNavigation = false
   var compactSplit = false { didSet { needsLayout = true } }
   var downloadsControlView: RadiusNativeDownloadsControlView? {
@@ -373,7 +372,6 @@ final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
   private var pageActionViews: [NSView] {
     var views: [NSView] = [bellButton, backButton, forwardButton, reloadButton]
     if let downloadsControlView { views.append(downloadsControlView) }
-    if let pageControl { views.append(pageControl) }
     return views
   }
 
@@ -459,14 +457,11 @@ final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
       let showsDownloads = downloadsControlView?.isHidden == false
       let gap = RadiusNativeNavigationChromeGeometry.gap
       let downloadWidth = showsDownloads ? size + gap : 0
-      let pageWidth = pageControl?.isHidden == false ? size + gap : 0
       let bellWidth = size + gap
       bellButton.frame = CGRect(x: bounds.maxX - size, y: 0, width: size, height: hitHeight)
       bellGlass.setControlFrame(bellButton.visualFrame)
       bellGlass.setCornerRadius(RadiusNativeNavigationChromeGeometry.controlCornerRadius)
-      let trailingWidth = size + downloadWidth + pageWidth + bellWidth
-      pageControl?.frame = CGRect(x: bounds.maxX - bellWidth - downloadWidth - pageWidth,
-        y: (hitHeight - size) / 2, width: size, height: size)
+      let trailingWidth = size + downloadWidth + bellWidth
       let clusterGap = showsDownloads ? gap : 2
       let availableWidth = max(0, bounds.width - trailingWidth - clusterGap)
       // At the minimum sidebar width, retain Downloads and Reload without
@@ -480,7 +475,7 @@ final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
       let buttonPitch = min(size, availableWidth / CGFloat(max(1, navigationButtons.count)))
       downloadsControlView?.frame = CGRect(x: bounds.maxX - bellWidth - size, y: (hitHeight - size) / 2, width: size, height: size)
       for (index, button) in navigationButtons.enumerated() {
-        button.frame = CGRect(x: bounds.maxX - bellWidth - pageWidth - downloadWidth - CGFloat(navigationButtons.count - index) * buttonPitch, y: 0, width: buttonPitch, height: hitHeight)
+        button.frame = CGRect(x: bounds.maxX - bellWidth - downloadWidth - CGFloat(navigationButtons.count - index) * buttonPitch, y: 0, width: buttonPitch, height: hitHeight)
       }
     } else {
       backButton.isHidden = false

@@ -80,6 +80,18 @@ final class RadiusNativeFloatingSidebarTests: XCTestCase {
       eventNumber: 1, clickCount: type == .leftMouseDown ? 1 : 0, pressure: 0))
   }
 
+  func testEachSplitUsesItsOwnURLForSiteSettings() throws {
+    for chat in [false, true] {
+      try withShell(split: true, chat: chat) { controller, _, _, _, _ in
+        let first = try XCTUnwrap(controller.debugSplitTitleHeader(tabId: 1))
+        let second = try XCTUnwrap(controller.debugSplitTitleHeader(tabId: 2))
+        XCTAssertEqual(first.siteControl.isHiddenOrHasHiddenAncestor, chat)
+        XCTAssertFalse(second.siteControl.isHiddenOrHasHiddenAncestor)
+        XCTAssertGreaterThan(second.siteControl.frame.midX, second.bounds.midX)
+      }
+    }
+  }
+
   func testClaimedPageCannotCoverFloatingTabRowsOrFooter() throws {
     for split in [false, true] {
       for retainedPage in [false, true] {
@@ -350,9 +362,8 @@ final class RadiusNativeFloatingSidebarTests: XCTestCase {
         canvas.layoutSubtreeIfNeeded()
         XCTAssertEqual(toggle.convert(toggle.bounds, to: canvas).minX, controller.debugSidebarFrameInRoot.minX + 6)
         XCTAssertEqual(readGeometry(), collapsed)
-        let site = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == "radius.toolbar.site-settings" })
-        let siteFrame = site.convert(site.bounds, to: canvas)
-        XCTAssertTrue(controller.debugSidebarFrameInRoot.contains(siteFrame))
+        let reload = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == "radius.toolbar.reload" })
+        XCTAssertTrue(controller.debugSidebarFrameInRoot.contains(reload.convert(reload.bounds, to: canvas)))
         XCTAssertTrue(controller.requestSidebarToggleFromShortcut())
         XCTAssertEqual(readGeometry()?.sidebarFrame?.cgRect.minX, 680)
       }
@@ -402,7 +413,7 @@ final class RadiusNativeFloatingSidebarTests: XCTestCase {
           })
           XCTAssertEqual(sidebar.layer?.cornerRadius, RadiusNativePageCorners.radius)
           XCTAssertNil(sidebar.hitTest(sidebar.convert(.init(x: 0.5, y: 0.5), to: sidebar.superview)))
-          for identifier in ["radius.toolbar.toggle-sidebar", "radius.native-shell.add-space", "radius.toolbar.site-settings"] {
+          for identifier in ["radius.toolbar.toggle-sidebar", "radius.native-shell.add-space", "radius.toolbar.reload"] {
             let button = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == identifier })
             XCTAssertFalse(button.isHiddenOrHasHiddenAncestor, identifier)
             let point = button.convert(CGPoint(x: button.bounds.midX, y: button.bounds.midY), to: canvas)
@@ -410,12 +421,12 @@ final class RadiusNativeFloatingSidebarTests: XCTestCase {
               "\(identifier): \(String(describing: hit(canvas, at: point)))")
           }
           XCTAssertEqual(sidebar.frame.minY, 6)
-          let settings = try XCTUnwrap(descendants(canvas).first {
-            $0.accessibilityIdentifier() == "radius.toolbar.site-settings"
+          let reload = try XCTUnwrap(descendants(canvas).first {
+            $0.accessibilityIdentifier() == "radius.toolbar.reload"
           })
-          let settingsFrame = settings.convert(settings.bounds, to: canvas)
-          XCTAssertEqual(settingsFrame.midY, 30, accuracy: 0.001)
-          XCTAssertTrue(backdrop.frame.contains(settingsFrame))
+          let reloadFrame = reload.convert(reload.bounds, to: canvas)
+          XCTAssertEqual(reloadFrame.midY, 30, accuracy: 0.001)
+          XCTAssertTrue(backdrop.frame.contains(reloadFrame))
           try render(canvas, name: "\(dark ? "dark" : "light")-\(split ? "split" : "single")")
           XCTAssertTrue(controller.requestSidebarToggleFromShortcut())
           XCTAssertFalse(controller.debugSidebarCollapsed)

@@ -145,14 +145,14 @@ final class RadiusNativeSidebarHeaderWindowDragTests: XCTestCase {
     }
   }
 
-  func testSiteControlAndOverlayHitsNeverFallThroughToWindowDragging() throws {
+  func testReloadControlAndOverlayHitsNeverFallThroughToWindowDragging() throws {
     try withShell { _, window, canvas, sidebar, navigation, _ in
-      let site = try XCTUnwrap(descendants(canvas).first {
-        $0.accessibilityIdentifier() == "radius.toolbar.site-settings"
+      let reload = try XCTUnwrap(descendants(canvas).first {
+        $0.accessibilityIdentifier() == "radius.toolbar.reload"
       })
-      let siteDown = try event(in: site)
-      XCTAssertFalse(hit(canvas, event: siteDown) === sidebar)
-      sidebar.mouseDown(with: siteDown)
+      let reloadDown = try event(in: reload)
+      XCTAssertFalse(hit(canvas, event: reloadDown) === sidebar)
+      sidebar.mouseDown(with: reloadDown)
       let down = try event(in: navigation, at: gapPoint(navigation))
       let overlay = NSView(frame: navigation.convert(navigation.bounds, to: canvas))
       canvas.addSubview(overlay, positioned: .above, relativeTo: nil)

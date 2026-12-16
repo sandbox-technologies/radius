@@ -315,13 +315,13 @@ final class RadiusNativeSidebarToggleMotionTests: XCTestCase {
     let f = try Fixture(collapsed: true)
     defer { f.close() }
     let root = try f.view("radius.native-shell.root")
-    let site = try f.view("radius.toolbar.site-settings")
+    let reload = try f.view("radius.toolbar.reload")
     let toggle = try f.view("radius.toolbar.toggle-sidebar")
     let backdrop = try f.view("radius.native-shell.floating-sidebar-backdrop")
     XCTAssertTrue(f.controller.revealCollapsedSidebarOverlay())
     let start = f.controller.debugSidebarFrameInRoot
     let navigation = try XCTUnwrap(toggle.superview)
-    let siteOffset = site.convert(site.bounds, to: root).minX - start.minX
+    let reloadOffset = reload.convert(reload.bounds, to: root).minX - start.minX
     let navOffset = navigation.frame.minX - start.minX
     var peak: CGFloat = 6
     for _ in 0..<44 {
@@ -329,9 +329,9 @@ final class RadiusNativeSidebarToggleMotionTests: XCTestCase {
       let frame = f.controller.debugSidebarFrameInRoot
       peak = max(peak, frame.minX)
       XCTAssertEqual(f.controller.debugSidebarOpacity, 1)
-      XCTAssertFalse(site.isHiddenOrHasHiddenAncestor)
+      XCTAssertFalse(reload.isHiddenOrHasHiddenAncestor)
       XCTAssertFalse(navigation.isHidden)
-      XCTAssertEqual(site.convert(site.bounds, to: root).minX - frame.minX, siteOffset, accuracy: 0.001)
+      XCTAssertEqual(reload.convert(reload.bounds, to: root).minX - frame.minX, reloadOffset, accuracy: 0.001)
       XCTAssertEqual(navigation.frame.minX - frame.minX, navOffset, accuracy: 0.001)
       XCTAssertEqual(backdrop.frame, frame)
       f.refresh()
@@ -348,28 +348,28 @@ final class RadiusNativeSidebarToggleMotionTests: XCTestCase {
       defer { f.close() }
       if floating { XCTAssertTrue(f.controller.revealCollapsedSidebarOverlay()); f.settle() }
       let root = try f.view("radius.native-shell.root")
-      let site = try f.view("radius.toolbar.site-settings")
+      let reload = try f.view("radius.toolbar.reload")
       let navigation = try XCTUnwrap(try f.view("radius.toolbar.toggle-sidebar").superview)
       if floating { XCTAssertTrue(f.controller.hideCollapsedSidebarOverlay()) }
       else { XCTAssertTrue(f.controller.requestSidebarToggleFromShortcut()) }
-      XCTAssertFalse(site.isHiddenOrHasHiddenAncestor, "Dismissal must not remove page controls before the first frame")
+      XCTAssertFalse(reload.isHiddenOrHasHiddenAncestor, "Dismissal must not remove page controls before the first frame")
       XCTAssertFalse(navigation.isHidden)
       let start = f.controller.debugSidebarFrameInRoot
-      let siteOffset = site.convert(site.bounds, to: root).minX - start.minX
+      let reloadOffset = reload.convert(reload.bounds, to: root).minX - start.minX
       for _ in 0..<7 {
         f.advance(f.dismissDuration / 8)
         let frame = f.controller.debugSidebarFrameInRoot
         XCTAssertGreaterThan(frame.maxX, 0)
         XCTAssertEqual(f.controller.debugSidebarOpacity, 1)
-        XCTAssertFalse(site.isHiddenOrHasHiddenAncestor)
+        XCTAssertFalse(reload.isHiddenOrHasHiddenAncestor)
         XCTAssertFalse(navigation.isHidden)
-        XCTAssertEqual(site.convert(site.bounds, to: root).minX - frame.minX, siteOffset, accuracy: 0.001)
+        XCTAssertEqual(reload.convert(reload.bounds, to: root).minX - frame.minX, reloadOffset, accuracy: 0.001)
         f.refresh()
       }
       f.advance(f.dismissDuration / 8 + 0.000001)
       XCTAssertEqual(f.controller.debugSidebarFrameInRoot.maxX, 0)
       XCTAssertEqual(f.controller.debugSidebarOpacity, 0)
-      XCTAssertTrue(site.isHiddenOrHasHiddenAncestor)
+      XCTAssertTrue(reload.isHiddenOrHasHiddenAncestor)
       XCTAssertTrue(navigation.isHidden)
       XCTAssertEqual(f.clock.activeCount, 0)
     }

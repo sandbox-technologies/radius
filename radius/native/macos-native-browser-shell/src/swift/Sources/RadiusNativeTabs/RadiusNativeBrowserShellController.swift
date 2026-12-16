@@ -2384,7 +2384,6 @@ final class RadiusNativeBrowserShellController: NSObject {
   private var creationHeaderTranslation: CGFloat = 0
   private let sidebarPageActions = RadiusNativeSidebarPageActions()
   private var pageActionsTarget: RadiusNativeURLBarTarget?
-  private var pendingSidebarPageActionsTarget: RadiusNativeURLBarTarget?
   private weak var sourceView: NSView?
   // Physical rehosting must never change the Space whose native model owns
   // the tabs. This can be a hidden runtime window behind a neutral host.
@@ -2767,7 +2766,9 @@ final class RadiusNativeBrowserShellController: NSObject {
     splitPaneSiteControlViews.count
   }
   var debugBookmarkControlIsHidden: Bool { bookmarkControlView.isHidden }
-  var debugSiteControlIsHidden: Bool { siteControlView.isHidden }
+  var debugSiteControlIsHidden: Bool {
+    siteControlView.isHidden && !splitTitleHeaders.values.contains { !$0.siteControl.isHiddenOrHasHiddenAncestor }
+  }
   var debugPendingSplitResizeSessionId: String? { pendingSplitResize?.sessionId }
   var debugPendingSplitResizeSizes: [Double]? { pendingSplitResize?.sizes }
   var debugPendingCommandCount: Int { pendingCommandActions.count }
@@ -3615,7 +3616,7 @@ final class RadiusNativeBrowserShellController: NSObject {
 
   private var sidebarOverlayInteractionInProgress: Bool {
     draggedItemID != nil || tearOutTargetPreview != nil ||
-      sidebarPageActions.isShown || pendingSidebarPageActionsTarget != nil ||
+      sidebarPageActions.isShown ||
       omniboxEditorView.isSessionActive || renameSheetSession != nil ||
       inlineRenameTitle?.isEditing == true ||
       bookmarkPopoverSession != nil || permissionPopoverSession != nil || downloadsPopoverSession != nil ||
@@ -4407,7 +4408,6 @@ final class RadiusNativeBrowserShellController: NSObject {
       state.nativeLayoutRevision != self.state.nativeLayoutRevision ||
       state.contentFullscreen || state.browserContentHidden ||
       state.sidebarCollapsed != self.state.sidebarCollapsed {
-      pendingSidebarPageActionsTarget = nil
       sidebarPageActions.dismiss()
     }
     if let presentation = dragPresentation,
@@ -5146,7 +5146,6 @@ final class RadiusNativeBrowserShellController: NSObject {
     sidebarPageView.onRestore = nil
     sidebarPageView.transitionOwner?.cancel()
     spaceTransition.cancel()
-    pendingSidebarPageActionsTarget = nil
     sidebarPageActions.dismiss()
     guard isAttached else { return }
     clearTabPointerHover()
@@ -5522,7 +5521,6 @@ final class RadiusNativeBrowserShellController: NSObject {
       } else {
         self.presentSidebarChrome()
       }
-      self.presentPendingSidebarPageActions()
     }
     sidebarView.isHidden = state.pagePopup
     let creatingSpace = spaceCreationActive && !spaceCreationEntering
@@ -5986,19 +5984,12 @@ final class RadiusNativeBrowserShellController: NSObject {
     if let paneToolbarPresentation,
       let paneToolbarGeometry,
       !state.contentFullscreen,
-      state.pagePopup || (showsSidebarPageControls && activeTab?.isSearchResultsPage != true),
+      state.pagePopup, activeTab?.showsSiteSettings == true,
       let siteFrame = paneToolbarGeometry.siteControlFrame,
       !siteFrame.isEmpty,
       !omniboxEditorView.isInlinePresentationActive
     {
-      if state.pagePopup {
-        if siteControlView.superview !== rootView { rootView.addSubview(siteControlView) }
-        placeURLBarView(siteControlView, frameInRoot: siteFrame)
-      } else {
-        if siteControlView.superview !== navigationControlsView { navigationControlsView.addSubview(siteControlView) }
-        navigationControlsView.pageControl = siteControlView
-        navigationControlsView.needsLayout = true
-      }
+      placeURLBarView(siteControlView, frameInRoot: siteFrame)
       siteControlView.isHidden = false
       siteControlView.update(
         dark: state.dark,
@@ -6219,18 +6210,6 @@ final class RadiusNativeBrowserShellController: NSObject {
 
   private func placeURLBarView(_ view: NSView, frameInRoot: CGRect) {
     view.frame = view.superview?.convert(frameInRoot, from: rootView) ?? frameInRoot
-  }
-
-  private func presentPendingSidebarPageActions() {
-    guard !motionCoordinator.hasFrameAnimation(key: "chrome:sidebar"),
-      let target = pendingSidebarPageActionsTarget else { return }
-    pendingSidebarPageActionsTarget = nil
-    guard isAttached, isSpacePresented, sidebarPresented, !state.contentFullscreen,
-      !spaceCreationActive, target.tabID == activePaneToolbarTargetTabId,
-      target.cellID == activePaneToolbarTargetCellId,
-      let source = resolveSiteControlView(sourceTabId: target.tabID, sourceCellId: target.cellID),
-      !source.isHiddenOrHasHiddenAncestor else { return }
-    presentSidebarPageActions(from: source)
   }
 
   private func presentSidebarPageActions(from source: NSView, pane: RadiusNativeFocusedSplitPaneToolbarContext? = nil, siteControls: RadiusNativeSiteControlsState? = nil) {
@@ -6489,7 +6468,7 @@ final class RadiusNativeBrowserShellController: NSObject {
       }
       let tab = state.tabs.first(where: { $0.tabId == tabId })
       let site = header.siteControl
-      let showSite = tab?.isSearchResultsPage == true && context.sidebarNavigation
+      let showSite = tab?.showsSiteSettings == true && context.sidebarNavigation
       if site.isHidden == showSite {
         if showSite { header.addSubview(site) } else { site.removeFromSuperview() }
         site.isHidden = !showSite
@@ -7188,8 +7167,9 @@ final class RadiusNativeBrowserShellController: NSObject {
     accentColor: NSColor,
     hidden: Bool
   ) {
-    let visibleContexts = contexts.filter {
-      $0.presentation.siteMenuVisible || $0.presentation.permissionPromptId != nil
+    let visibleContexts = contexts.filter { context in
+      (context.presentation.siteMenuVisible || context.presentation.permissionPromptId != nil)
+        && state.tabs.first(where: { $0.tabId == context.presentation.tabId })?.showsSiteSettings == true
     }
     let nextKeys = Set(visibleContexts.map {
       splitPaneNavigationKey(cellId: $0.presentation.cellId, tabId: $0.presentation.tabId)
@@ -7527,7 +7507,6 @@ final class RadiusNativeBrowserShellController: NSObject {
       pwaInstallControlView.isHidden = true
       splitControlView.isHidden = true
       bookmarkControlView.isHidden = true
-      siteControlView.isHidden = !state.pagePopup
     }
     return shown
   }
@@ -7836,19 +7815,6 @@ final class RadiusNativeBrowserShellController: NSObject {
         request.sourceTabId == tabID,
         request.sourceCellId == nil || request.sourceCellId == activePaneToolbarTargetCellId,
         parentWindow?.isVisible == true else { return nil }
-      if let site = resolveSiteControlView(sourceTabId: tabID, sourceCellId: activePaneToolbarTargetCellId),
-        site.superview is RadiusNativeSplitTitleHeader, !site.isHiddenOrHasHiddenAncestor {
-        presentSidebarPageActions(from: site, siteControls: request.siteControls)
-        return .init(action: nil)
-      }
-      if sidebarCollapsed { _ = revealCollapsedSidebarOverlay() }
-      // NSPopover dismisses if its anchor starts offscreen. Present from the
-      // drawer's completion callback, preserving its interruptible motion.
-      if motionCoordinator.hasFrameAnimation(key: "chrome:sidebar") {
-        let target = RadiusNativeURLBarTarget(tabID: tabID, cellID: activePaneToolbarTargetCellId)
-        pendingSidebarPageActionsTarget = pendingSidebarPageActionsTarget == target ? nil : target
-        return .init(action: nil)
-      }
       guard let source = resolveSiteControlView(sourceTabId: tabID,
         sourceCellId: activePaneToolbarTargetCellId),
         !source.isHiddenOrHasHiddenAncestor, !source.bounds.isEmpty else { return nil }
