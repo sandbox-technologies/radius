@@ -28,6 +28,8 @@ import {
 } from '@renderer/features/chat/transport/browser-shell-chat-turn-subscription'
 import { agentBrowserPreviewStore, installAgentBrowserPreviewBridge } from '@renderer/features/browser-harness/agent-browser-preview-store'
 import { rendererAgentTabsBridgeService } from '@renderer/features/tabs/agent-tabs/renderer-agent-tabs-bridge-service'
+import { focusedLeaf, type TabSlotsState } from '@renderer/features/tabs/lib/tab-slots'
+import { activeTabIdFromNativeSnapshot } from '@renderer/features/tabs/runtime/renderer-native-tab-snapshot-policy'
 
 const runtimeMethodPaths = new Set(getRadiusCoreHostApiRequestGroupPaths('runtime'))
 const capabilityMethodPaths = new Set(getRadiusCoreHostApiRequestGroupPaths('capabilities'))
@@ -234,21 +236,32 @@ function browserTabIdFromState(state: ElectronWebContentsObservedState & { id: n
     : state.id
 }
 
-function findCurrentWindowStateByTabId(
+type CurrentWindowTabState = ElectronWebContentsObservedState & { id: number }
+
+// Index a snapshot's states by both webContents id and browser tab id. The
+// first state (in snapshot order) to claim an id wins, matching a linear
+// find() over the states.
+function indexCurrentWindowStatesByTabId(
   snapshot: BrowserShellElectronWebContentsCurrentWindowSnapshot,
-  tabId: number,
-): (ElectronWebContentsObservedState & { id: number }) | undefined {
-  return snapshot.states.find((state) => (
-    state.id === tabId ||
-    (typeof state.browserTabId === 'number' && state.browserTabId === tabId)
-  ))
+): Map<number, CurrentWindowTabState> {
+  const statesByTabId = new Map<number, CurrentWindowTabState>()
+  for (const state of snapshot.states) {
+    if (!statesByTabId.has(state.id)) statesByTabId.set(state.id, state)
+    if (typeof state.browserTabId === 'number' && !statesByTabId.has(state.browserTabId)) {
+      statesByTabId.set(state.browserTabId, state)
+    }
+  }
+  return statesByTabId
 }
 
-function currentWindowHandleForTabId(tabId: number): ElectronWebContents {
+function resolveCurrentWindowHandle(
+  tabId: number,
+  state: CurrentWindowTabState | undefined,
+  snapshotHandle: ElectronWebContents | undefined,
+): ElectronWebContents {
   const namespace = currentWebContentsNamespace()
-  const snapshot = namespace.getCurrentWindowSnapshot()
-  const state = findCurrentWindowStateByTabId(snapshot, tabId)
   if (state) {
+    if (snapshotHandle && snapshotHandle.isDestroyed !== true) return snapshotHandle
     const byWebContentsId = namespace.fromId(state.id, {
       adopt: true,
       assumeInCurrentWindow: true,
@@ -266,8 +279,28 @@ function currentWindowHandleForTabId(tabId: number): ElectronWebContents {
   throw new Error(`Corona tabs request could not resolve current-window tab: ${tabId}`)
 }
 
-function currentWindowHandlesForTabIds(tabIds: number[]): ElectronWebContents[] {
-  return tabIds.map((tabId) => currentWindowHandleForTabId(tabId))
+// Single-tab requests call methods on the handle (loadURL, reload, ...), so
+// they keep fromId()'s hydration and event-client rebind.
+function currentWindowHandleForTabId(tabId: number): ElectronWebContents {
+  const snapshot = currentWebContentsNamespace().getCurrentWindowSnapshot()
+  return resolveCurrentWindowHandle(tabId, indexCurrentWindowStatesByTabId(snapshot).get(tabId), undefined)
+}
+
+// Batch requests (group, ungroup) only read handle ids. Resolve every id from
+// one snapshot and reuse the handles that snapshot already built, instead of
+// a fresh snapshot plus a synchronous fromId() per tab.
+function currentWindowHandlesForTabIds(
+  tabIds: number[],
+  snapshot: BrowserShellElectronWebContentsCurrentWindowSnapshot =
+  currentWebContentsNamespace().getCurrentWindowSnapshot(),
+): ElectronWebContents[] {
+  const statesByTabId = indexCurrentWindowStatesByTabId(snapshot)
+  const handlesByWebContentsId = new Map<number, ElectronWebContents>()
+  for (const handle of snapshot.handles ?? []) handlesByWebContentsId.set(handle.id, handle)
+  return tabIds.map((tabId) => {
+    const state = statesByTabId.get(tabId)
+    return resolveCurrentWindowHandle(tabId, state, state ? handlesByWebContentsId.get(state.id) : undefined)
+  })
 }
 
 function setCurrentWindowTabHighlighted(handle: ElectronWebContents, highlighted: boolean): boolean {
@@ -298,8 +331,10 @@ function setCurrentWindowTabAutoDiscardable(handle: ElectronWebContents, autoDis
   return handle.setAutoDiscardable(autoDiscardable)
 }
 
-function currentWindowTabIdsForGroupId(groupId: number): number[] {
-  const snapshot = currentWebContentsNamespace().getCurrentWindowSnapshot()
+function currentWindowTabIdsForGroupId(
+  snapshot: BrowserShellElectronWebContentsCurrentWindowSnapshot,
+  groupId: number,
+): number[] {
   return snapshot.states
     .filter((state) => state.groupId === groupId)
     .map((state) => browserTabIdFromState(state))
@@ -322,11 +357,22 @@ function nativeGroupSnapshotFromCurrentWindow(
   }
 }
 
-function nativeTabSnapshotFromCurrentWindow(
+function activeTabIdForCurrentWindowSnapshot(
   snapshot: BrowserShellElectronWebContentsCurrentWindowSnapshot,
-  state: ElectronWebContentsObservedState & { id: number },
+): number | null {
+  const focusedSlotTabId = snapshot.layout
+    ? (focusedLeaf(snapshot.layout as TabSlotsState)?.tabId ?? null)
+    : null
+  return activeTabIdFromNativeSnapshot(snapshot, focusedSlotTabId)
+}
+
+function nativeTabSnapshotFromCurrentWindow(
+  state: CurrentWindowTabState,
+  index: number,
+  activeTabId: number | null,
 ): NativeBrowserTabSnapshot {
-  const active = state.highlighted === true
+  const highlighted = state.highlighted === true
+  const active = activeTabId !== null && state.id === activeTabId
   return {
     active,
     audible: state.audible === true,
@@ -337,9 +383,9 @@ function nativeTabSnapshotFromCurrentWindow(
     focused: active,
     frozen: state.frozen === true,
     groupId: typeof state.groupId === 'number' ? state.groupId : -1,
-    highlighted: active,
+    highlighted,
     id: browserTabIdFromState(state),
-    index: snapshot.ids.indexOf(state.id),
+    index,
     loading: state.loading === true,
     muted: state.muted === true,
     needsAttention: state.needsAttention === true,
@@ -355,18 +401,27 @@ function nativeTabSnapshotFromCurrentWindow(
 
 function currentWindowNativeTabsSnapshot(): NativeBrowserTabsSnapshot {
   const snapshot = currentWebContentsNamespace().getCurrentWindowSnapshot()
+  const activeTabId = activeTabIdForCurrentWindowSnapshot(snapshot)
+  const indexById = new Map<number, number>()
+  snapshot.ids.forEach((id, index) => {
+    if (!indexById.has(id)) indexById.set(id, index)
+  })
   return {
     groups: snapshot.groups.map((group) => nativeGroupSnapshotFromCurrentWindow(snapshot, group)),
     surfaceTabs: [],
-    tabs: snapshot.states.map((state) => nativeTabSnapshotFromCurrentWindow(snapshot, state)),
+    tabs: snapshot.states.map((state) => (
+      nativeTabSnapshotFromCurrentWindow(state, indexById.get(state.id) ?? -1, activeTabId)
+    )),
     windowId: snapshot.states.find((state) => typeof state.browserWindowId === 'number')?.browserWindowId ?? 0,
   }
 }
 
 function currentWindowNativeTabSnapshot(tabId: number): NativeBrowserTabSnapshot | null {
   const snapshot = currentWebContentsNamespace().getCurrentWindowSnapshot()
-  const state = findCurrentWindowStateByTabId(snapshot, tabId)
-  return state ? nativeTabSnapshotFromCurrentWindow(snapshot, state) : null
+  const state = indexCurrentWindowStatesByTabId(snapshot).get(tabId)
+  return state
+    ? nativeTabSnapshotFromCurrentWindow(state, snapshot.ids.indexOf(state.id), activeTabIdForCurrentWindowSnapshot(snapshot))
+    : null
 }
 
 function currentWindowNativeGroupSnapshot(groupId: number): NativeBrowserTabGroupSnapshot | null {
@@ -579,9 +634,11 @@ async function invokeTabsPath(path: string, args: unknown[]): Promise<unknown> {
     const request = firstArg(args)
     const groupId = currentWindowGroupIdFromRequest(request)
     const tabIds = numberListFromValue(request.tabIds)
-    const ungroupTabIds = tabIds.length || groupId === null ? tabIds : currentWindowTabIdsForGroupId(groupId)
+    if (!tabIds.length && groupId === null) return true
+    const snapshot = currentWebContentsNamespace().getCurrentWindowSnapshot()
+    const ungroupTabIds = tabIds.length || groupId === null ? tabIds : currentWindowTabIdsForGroupId(snapshot, groupId)
     if (!ungroupTabIds.length) return true
-    return currentWebContentsNamespace().ungroupTabs(currentWindowHandlesForTabIds(ungroupTabIds))
+    return currentWebContentsNamespace().ungroupTabs(currentWindowHandlesForTabIds(ungroupTabIds, snapshot))
   }
   if (path === 'tabs.updateGroup') {
     const request = firstArg(args)

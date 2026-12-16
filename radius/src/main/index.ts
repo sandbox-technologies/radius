@@ -852,7 +852,6 @@ import {
   CHAT_QUESTION_RESOLVE_CHANNEL,
   CHAT_PICK_FILES_CHANNEL,
   CHAT_PICK_PROJECT_DIRECTORY_CHANNEL,
-  CHAT_PREWARM_CHANNEL,
   CHAT_BLOB_GET_CHANNEL,
   CHAT_TURN_CANCEL_CHANNEL,
   CHAT_CONVERSATION_CANCEL_CHANNEL,
@@ -899,8 +898,6 @@ import {
   type BrowserShellSaveTextFileResponse,
   type BrowserShellPickProjectDirectoryResponse,
   type BrowserShellPickFilesResponse,
-  type BrowserShellChatPrewarmRequest,
-  type BrowserShellChatPrewarmResponse,
   type BrowserShellChatTurnCancelRequest,
   type BrowserShellChatTurnContinueRequest,
   type BrowserShellChatTurnContinueResponse,
@@ -941,7 +938,7 @@ import { registerChatVisualizationHandlers } from '@main/lib/chat/chat-visualiza
 import { registerChatInspectorHandlers } from '@main/lib/chat/chat-inspector-ipc'
 import { claudeSessionRuntime, closeAllClaudeCodeSessions } from '@main/lib/claude-code/session-runtime'
 import { createBrowserShellFilePreviewUrl } from '@main/lib/files/file-preview-stream'
-import { prewarmPi, resetIdlePiSessions, hasActivePiRuns, stopPiPrewarming } from '@main/lib/pi/pi-runtime-lifecycle'
+import { resetIdlePiSessions, hasActivePiRuns } from '@main/lib/pi/pi-runtime-lifecycle'
 import { registerDisplayMediaForAllProfiles } from '@main/features/profiles/session/display-media'
 import { registerWebAuthnAccountSelectionForAllProfiles } from '@main/features/profiles/session/webauthn-accounts'
 import { registerDevToolsHandlers } from '@main/features/devtools/devtools'
@@ -1041,6 +1038,8 @@ import { NativeAgentTabsService } from '@main/features/browser-harness/agent-tab
 import { agentTabsController } from '@main/features/browser-harness/agent-tabs/agent-tabs-controller'
 import { nativeAgentTabOwnership, registerNativeAgentTabsWindow } from '@main/features/browser-harness/agent-tabs/native-agent-tabs-registry'
 import { registerNativePopupWindowRouting } from '@main/browser-runtime/native-popup-routing'
+import { siteSearchStore } from './features/navigation/site-search-store'
+import { watchSearchSite } from './features/navigation/site-search-discovery'
 import { registerNativePictureInPictureRouting } from '@main/browser-runtime/native-picture-in-picture-routing'
 import { onWindowClosed } from '@main/browser-runtime/window-lifetime'
 import { resolvePinnedTabCloseShortcutTarget } from '@shared/tabs/pinned-tab-close-shortcut'
@@ -2839,7 +2838,7 @@ function syncMainRadiusLanguage(): void {
   )
 }
 
-let sidebarPreferences: Pick<NativeSettingsPreferences, 'spaceSwipeHaptics' | 'stackSplitTabFavicons'> | undefined
+let sidebarPreferences: Pick<NativeSettingsPreferences, 'spaceSwipeHaptics' | 'stackSplitTabFavicons' | 'sidebarOnRight'> | undefined
 function nativeSidebarPreferences() {
   return sidebarPreferences ??= getNativeSettingsPreferences()
 }
@@ -2852,7 +2851,7 @@ function handleSettingsPreferenceSideEffects(updates: Partial<NativeSettingsPref
     refreshSettingsWindow()
   }
   if ('appIcon' in updates) applySelectedAppIcon()
-  if ('spaceSwipeHaptics' in updates || 'stackSplitTabFavicons' in updates) {
+  if ('sidebarOnRight' in updates || 'spaceSwipeHaptics' in updates || 'stackSplitTabFavicons' in updates) {
     sidebarPreferences = undefined
     publishNativeProfileSpaces()
   }
@@ -5162,6 +5161,22 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
           const profile = currentProfile()
           return { key: JSON.stringify([profile.id, profile.partition, profile.offTheRecord]), authorized: runtime.captureAuthorization() }
         }, value => runtime.session.getSnapshot().model.states.find(tab => tab.url === value)?.favicons?.[0])
+        let observedSiteTabs = new Set<number>()
+        const observeSites = () => {
+          if (createdWindow.isDestroyed() || !runtime.isAuthorized() || currentProfile().offTheRecord) return
+          const ids = runtime.session.getSnapshot().model.ids
+          const next = new Set<number>()
+          for (const id of ids) {
+            if (observedSiteTabs.has(id)) { next.add(id); continue }
+            const page = nativeWindow.getBrowserTab(id)?.webContents as WebContents | undefined
+            if (!page || page.isDestroyed()) continue
+            watchSearchSite(page)
+            next.add(id)
+          }
+          observedSiteTabs = next
+        }
+        observeSites()
+        const stopObservingSites = runtime.session.subscribe(observeSites)
         const presenter = mainOmnibarPresenter(createdWindow)
         const service = createWindowOmnibox({
           ...presenter,
@@ -5173,6 +5188,11 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
           },
           read: () => runtime.session.getSnapshot().model,
           readForCommand: () => (nativeWindow as import('./browser-runtime/electron-window-driver').NativeSessionWindow).getBrowserTabModelSnapshot(),
+          siteIconDirectory: resolveBrowserShellAssetPath('settings/search-sites'),
+          siteSearch: () => {
+            const profile = currentProfile()
+            return siteSearchStore(profile.offTheRecord ? null : session.fromPartition(profile.partition).storagePath)
+          },
           profile: currentProfile, authorize: () => runtime.captureAuthorization(),
           observe: changed => runtime.session.subscribe(changed),
           execute: command => runtime.session.execute(command),
@@ -5225,7 +5245,7 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
           if (command === 'perform-action') return service.performAction(argument)
           return service.execute(command, argument)
         },
-          dispose: () => { service.dispose(); find.dispose(); if (emptySource && !emptySource.isDestroyed()) emptySource.close() } }
+          dispose: () => { stopObservingSites(); service.dispose(); find.dispose(); if (emptySource && !emptySource.isDestroyed()) emptySource.close() } }
       } },
       { descriptor: { id: 'tabs', title: 'Tabs', commands: [{ id: 'clear', title: 'Clear unpinned tabs' }] },
         load: async () => {
@@ -8782,6 +8802,7 @@ app.whenReady().then(async () => {
     selectSpace: async (source, spaceId) => { await selectBrowserSpace(source, spaceId) },
     createSpace: async (source, input, draftId, signal) => { await createBrowserSpace(source, input, draftId, signal) },
     spaceSwipeHaptics: () => nativeSidebarPreferences().spaceSwipeHaptics,
+    sidebarOnRight: () => nativeSidebarPreferences().sidebarOnRight,
     stackSplitTabFavicons: () => nativeSidebarPreferences().stackSplitTabFavicons,
     spacesForSender: sender => {
       const window = BrowserWindow.fromWebContents(sender)
@@ -9289,20 +9310,6 @@ app.whenReady().then(async () => {
     },
   )
   ipcMain.handle(
-    CHAT_PREWARM_CHANNEL,
-    async (_event, request: BrowserShellChatPrewarmRequest): Promise<BrowserShellChatPrewarmResponse> => {
-      try {
-        return await prewarmPi(request)
-      } catch (err) {
-        return {
-          success: false,
-          alreadyWarmed: false,
-          error: err instanceof Error ? err.message : String(err),
-        }
-      }
-    },
-  )
-  ipcMain.handle(
     CHAT_PERMISSION_REPLY_CHANNEL,
     async (_event, payload: BrowserShellPermissionReplyPayload): Promise<BrowserShellPermissionReplyResponse> => {
       const { replyToSubagentPermission } = await import('./lib/chat/subagent-store.ts')
@@ -9660,7 +9667,6 @@ async function runAppQuitCleanup(): Promise<void> {
   // callback was bypassed; finish is a no-op once a run is settled.
   nativeNuxAnalytics.finish(false)
   quitDiagnostics.setPhase('cleaning')
-  stopPiPrewarming()
   recentChatMenu.stop()
   quitDiagnostics.step('browser-sync', () => browserSync.stop())
   await quitDiagnostics.step('terminals', () => stopLoadedTerminalRuntime())

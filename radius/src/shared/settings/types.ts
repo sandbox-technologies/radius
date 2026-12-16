@@ -27,6 +27,7 @@ export type SettingsSectionId =
   | 'imports'
   | 'sync'
   | 'general'
+  | 'command-palette'
   | 'appearance'
   | 'extensions'
   | 'account'
@@ -36,6 +37,7 @@ export type SettingsSectionId =
   | 'passwords'
   | 'autofill'
   | 'saved-data'
+  | 'search-sites'
   | 'shortcuts'
   | 'chat'
   | 'memory'
@@ -47,6 +49,7 @@ export type SettingsSectionId =
 
 export type SettingsGroupId =
   | 'general'
+  | 'command-palette'
   | 'appearance'
   | 'extensions'
   | 'account'
@@ -64,6 +67,7 @@ export type SettingsGroupId =
   | 'about'
 
 export type SettingsIconId =
+  | 'search'
   | 'key'
   | 'creditcard'
   | 'account'
@@ -308,7 +312,6 @@ export type NativeSettingsTabLayoutOptionSnapshot = {
 }
 
 export type NativeSettingsTabsPaneSnapshot = {
-  layoutOptions: NativeSettingsTabLayoutOptionSnapshot[]
   appIconOptions?: NativeSettingsTabLayoutOptionSnapshot[]
 }
 
@@ -365,6 +368,11 @@ export type NativeSettingsPaneSnapshot = {
   title: string
   toolbarLabel: string
   toolbarIcon: string
+  siteSearch?: {
+    profileId: string
+    space: boolean
+    sites: Array<import('../navigation/site-search').SearchSite & { keywords: string[]; removable: boolean; iconPath?: string }>
+  }
   description?: string
   introTitle?: string
   introDescription?: string
@@ -398,6 +406,7 @@ export type NativeSettingsToolbarItemSnapshot = {
 }
 
 export type NativeSettingsSnapshot = {
+  showUpToDateToast?: boolean
   selectedPaneId: SettingsSectionId
   selectedToolbarItemId: string
   toolbarItems: NativeSettingsToolbarItemSnapshot[]
@@ -444,6 +453,7 @@ export type NativeSettingsAction =
         | 'keepMacAwake'
         | 'warnBeforeQuitting'
         | 'spaceSwipeHaptics'
+        | 'sidebarOnRight'
         | 'stackSplitTabFavicons'
         | 'fitPdfsInSplitView'
         | 'updateAutomatically'
@@ -576,6 +586,12 @@ export type NativeSettingsAction =
   | { type: 'reorder-spaces'; spaceIds: string[] }
   | { type: 'preview-space-look'; spaceId: string; look: SpaceLook | null }
   | { type: 'set-space-download-directory'; spaceId: string; directory: string | null }
+  | { type: 'edit-search-site'; profileId: string; site?: import('../navigation/site-search').SearchSite }
+  | { type: 'save-search-site'; id?: string; name: string; alias: string; template: string; enabled: boolean; profileId: string }
+  | { type: 'remove-search-site'; profileId: string; id: string }
+  | { type: 'set-site-alias'; profileId: string; id: string; alias: string }
+  | { type: 'set-site-enabled'; profileId: string; id: string; enabled: boolean }
+  | { type: 'set-site-search-space'; value: boolean; profileId: string }
   | { type: 'choose-default-download-directory' }
   | { type: 'set-default-download-directory'; directory: string }
   | { type: 'set-ask-download-location'; value: boolean }
@@ -637,8 +653,8 @@ export type NativeSettingsActionResult = {
   error?: string
 }
 
-/** Panes a handler readied while handling an action, shown ahead of the next snapshot. */
-export type NativeSettingsActionReply = {
+/** Synchronous native action acknowledgment or panes to show ahead of the next snapshot. */
+export type NativeSettingsActionReply = NativeSettingsActionResult | {
   panes: Partial<Record<SettingsSectionId, NativeSettingsPaneSnapshot>>
 }
 

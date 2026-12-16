@@ -48,6 +48,7 @@ export type NativeSettingsPreferences = {
   keepMacAwake: boolean
   warnBeforeQuitting: boolean
   spaceSwipeHaptics: boolean
+  sidebarOnRight: boolean
   stackSplitTabFavicons: boolean
   fitPdfsInSplitView: boolean
   updateAutomatically: boolean
@@ -153,6 +154,7 @@ const DEFAULT_SETTINGS_PREFERENCES: NativeSettingsPreferences = {
   keepMacAwake: false,
   warnBeforeQuitting: true,
   spaceSwipeHaptics: true,
+  sidebarOnRight: false,
   stackSplitTabFavicons: false,
   fitPdfsInSplitView: true,
   updateAutomatically: false,
@@ -211,6 +213,7 @@ function sanitizePreferences(input: NativeSettingsPreferencesInput | null | unde
     keepMacAwake: next.keepMacAwake === true,
     warnBeforeQuitting: next.warnBeforeQuitting !== false,
     spaceSwipeHaptics: next.spaceSwipeHaptics !== false,
+    sidebarOnRight: next.sidebarOnRight === true,
     stackSplitTabFavicons: next.stackSplitTabFavicons === true,
     fitPdfsInSplitView: next.fitPdfsInSplitView !== false,
     updateAutomatically: next.updateAutomatically === true,
