@@ -1946,7 +1946,7 @@ final class RadiusNativeTabRowView: RadiusNativeInteractiveView, RadiusNativeTab
     header.isHidden = false
     header.frame = bounds
     header.apply(.init(group: group, collapsed: item.collapsed, preview: item.groupFaviconPreview,
-        projectMenuSectionID: projectMenuSectionID, section: metrics.sectionHeaders),
+        projectMenuSectionID: projectMenuSectionID, offersNewChat: metrics.groupChatAction),
       dark: dark, rowFocused: window?.firstResponder === self,
       dragging: tabDragInProgress || draggingPresentation,
       draggingFromThisGroup: tabDragInProgress && tabDragSourceGroupID == item.groupId,
@@ -9163,7 +9163,6 @@ final class RadiusNativeBrowserShellController: NSObject {
       }
       groupBackgroundExits.removeValue(forKey: groupId)
       background.configure(dark: renderState.dark, appearance: style.appearance,
-        showsContainer: previewingGroupBackground,
         cornerRadius: CGFloat(metrics.rowCornerRadius + metrics.groupBackgroundBottomPadding))
       motionCoordinator.setFrameEased(
         surface.frame, for: background, key: "group-background:\(groupId)",
