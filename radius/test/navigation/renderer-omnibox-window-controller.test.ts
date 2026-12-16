@@ -347,11 +347,12 @@ test('Cmd+Shift+A dispatch opens the child without a sidebar mount, and Cmd+L op
     assert(h.surfaceCalls.some(call => call.includes('https://destination.test')))
     assert.equal(h.overlayRequests.at(-1)?.initialValue, '')
     assert.equal(h.overlayRequests.at(-1)?.initialActionsMode, false)
+    assert.equal(h.overlayRequests.at(-1)?.headerSearch, true)
     assert.equal(h.overlayRequests.at(-1)?.initialSubaction, undefined)
     await h.controller.activateSurface(owner)
-    assert.equal(h.overlayRequests.at(-1)?.initialActionsMode, false)
+    assert.equal(h.overlayRequests.at(-1)?.initialActionsMode, true)
     assert.equal(h.overlayRequests.at(-1)?.initialSubaction, undefined)
-    assert.equal(h.overlayRequests.at(-1)?.initialValue, 'https://example.test/path')
+    assert.equal(h.overlayRequests.at(-1)?.initialValue, '')
   } finally {
     stop()
     releaseLegacy()
@@ -416,15 +417,14 @@ test('address and New Tab menus preserve the project-aware group creation port',
     if (newTab) await harness.controller.activateForNewTab(owner, () => {})
     else await harness.controller.activateSurface(owner)
     const session = harness.sessionBegins[0]
-    assert.deepEqual(session.defaultActions?.map(row => row.title),
-      ['New Chat', 'New Terminal', 'Contact the team'])
-    assert.equal(session.initialValue, newTab ? '' : 'https://example.test/path')
+    assert.equal(session.defaultActions, undefined)
+    assert.equal(session.initialValue, '')
     await session.performDefaultAction?.('new-chat-in-group', false)
     assert.deepEqual(groups, ['project-group'])
   }
 })
 
-test('Cmd+L and Cmd+T enable Tab for Actions and advertise it unless disabled in config', async (t) => {
+test('The command palette honors tab_to_activate on both entry points', async (t) => {
   const snapshot = settingsPreferencesStore.getSnapshot()
   let tabToActivate: boolean | undefined
   t.mock.method(settingsPreferencesStore, 'getSnapshot', () => ({
@@ -440,10 +440,9 @@ test('Cmd+L and Cmd+T enable Tab for Actions and advertise it unless disabled in
       else await harness.controller.activateSurface(owner)
       const request = harness.overlayRequests[0]
       assert.equal(request.actionsTabEnabled, tabToActivate !== false)
-      assert.equal(request.placeholder, tabToActivate !== false
-        ? 'Search or enter URL. Tab for actions' : 'Search or enter URL')
-      assert.equal(request.initialValue, newTab ? '' : 'https://example.test/path')
-      assert.equal(request.selectInitialText, !newTab)
+      assert.equal(request.placeholder, 'Search or enter URL')
+      assert.equal(request.initialValue, '')
+      assert.equal(request.selectInitialText, false)
     }
   }
 })
@@ -460,29 +459,27 @@ test('new-tab search opens empty without navigating or creating until submission
   assert.equal(begin.currentUrl, 'https://example.test/path')
   assert.equal(begin.opensNewTab, true)
   assert.equal(begin.isShowingFriendlyUrlValue, false)
-  assert.equal(harness.overlayRequests.at(-1)?.placeholder, 'Search or enter URL. Tab for actions')
+  assert.equal(harness.overlayRequests.at(-1)?.placeholder, 'Search or enter URL')
   assert.equal(harness.overlayRequests.at(-1)?.initialValue, '')
   assert.equal(harness.overlayRequests.at(-1)?.selectInitialText, false)
   begin.navigate('https://new.example/')
   assert.deepEqual(destinations, ['https://new.example/'])
 })
 
-test('both project menus offer the same deduplicated group actions', async () => {
+test('both project entry points expose web search through the command palette', async () => {
   for (const newTab of [false, true]) {
     const h = createHarness({ groupId: 'project-group', projectChat: { projectPath: '/repos/radius' } })
     const owner = {}
     h.controller.update(owner, h.binding({ currentUrl: 'radius://chat/?id=original' }))
     if (newTab) await h.controller.activateForNewTab(owner, () => {})
     else await h.controller.activateSurface(owner)
-    const rows = h.sessionBegins[0].defaultActions!
-    assert.deepEqual(rows.map(row => row.paletteAction),
-      ['new-chat', 'new-terminal', 'contact-team'])
-    assert.equal(h.sessionBegins[0].initialValue, '')
-    assert.deepEqual(h.overlayRequests[0].defaultActions, rows)
+    assert.equal(h.overlayRequests[0].windowCommandPalette, true)
+    assert.equal(h.overlayRequests[0].defaultActions, undefined)
+    assert.ok(h.overlayRequests[0].actions?.some(row => row.actionId === 'palette.search-web'))
   }
 })
 
-test('Command-T always opens empty while the address selector selects document URLs', async () => {
+test('Address and new-tab entry points start at the same palette across page types', async () => {
   for (const newTab of [false, true]) {
     for (const url of [
       'https://example.test/search?q=a%20b&next=%2F#details',
@@ -506,14 +503,12 @@ test('Command-T always opens empty while the address selector selects document U
       if (newTab) await harness.controller.activateForNewTab(owner, () => assert.fail('dismissed'))
       else await harness.controller.activateSurface(owner)
       const request = harness.overlayRequests[0]
-      const selectsDocumentUrl = !newTab && /^(https?|file|blob):/.test(url)
-      assert.equal(request.initialValue, selectsDocumentUrl ? url : '', url)
-      assert.equal(request.selectInitialText, selectsDocumentUrl, url)
+      assert.equal(request.windowCommandPalette, true, url)
+      assert.equal(request.initialValue, '', url)
+      assert.equal(request.selectInitialText, false, url)
       assert.equal(harness.sessionBegins[0].opensNewTab, newTab, url)
-      assert.deepEqual(request.suggestions,
-        selectsDocumentUrl ? [] : harness.sessionBegins[0].defaultActions, url)
-      assert.deepEqual(request.defaultActions,
-        harness.sessionBegins[0].defaultActions, 'Native clear-to-empty actions must survive a prefilled URL')
+      assert.deepEqual(request.suggestions, [], url)
+      assert.equal(request.defaultActions, undefined, url)
       assert.equal(harness.surfaceCalls.some(call => call.startsWith('navigate:')), false)
       assert.equal(harness.lifecycle.isOpen(), false)
       assert.equal(harness.inputUnsubscribes, 1)
@@ -759,7 +754,7 @@ test('activation owns launch, lifecycle, session, and interaction orchestration'
   assert.ok(sessionBegin)
   assert.equal(sessionBegin.activeTabId, 7)
   assert.equal(sessionBegin.currentUrl, 'https://example.test/path')
-  assert.equal(sessionBegin.initialValue, 'https://example.test/path')
+  assert.equal(sessionBegin.initialValue, '')
   assert.equal(sessionBegin.canUseStreamingSession, true)
   assert.equal(sessionBegin.webContents, harness.webContents)
   assert.equal(sessionBegin.isPromptCurrent(sessionBegin.promptId), false)
@@ -783,21 +778,25 @@ test('activation owns launch, lifecycle, session, and interaction orchestration'
   assert.equal(harness.surfaceCalls.includes('switch:19'), true)
 
   assert.deepEqual(harness.overlayRequests, [{
-    actions: [filePickerAction(sessionBegin.promptId), tabSearchAction(sessionBegin.promptId)],
+    actions: [filePickerAction(sessionBegin.promptId), tabSearchAction(sessionBegin.promptId), {
+      id: sessionBegin.promptId + ':palette.search-web', actionId: 'palette.search-web', title: 'Search the Web…',
+      type: 'radius-command', url: '', allowedToBeDefaultMatch: true,
+    }],
+    headerSearch: false,
+    windowCommandPalette: true,
     actionsTabEnabled: true,
-    initialActionsMode: false,
+    initialActionsMode: true,
     promptId: sessionBegin.promptId,
     targetTabId: 7,
     targetCellId: 'cell-7',
     sourceNativeLayoutRevision: 19,
     anchorRect: { x: 10, y: 20, width: 600, height: 456 },
-    initialValue: 'https://example.test/path',
-    selectInitialText: true,
-    placeholder: 'Search or enter URL. Tab for actions',
+    initialValue: '',
+    selectInitialText: false,
+    placeholder: 'Search or enter URL',
     accentColor: '#123456',
     scope: null,
     suggestions: [],
-    defaultActions: sessionBegin.defaultActions,
   }])
   assert.deepEqual(harness.startedPrompts, [sessionBegin.promptId])
   assert.deepEqual(harness.inputEvents, [{

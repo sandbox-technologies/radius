@@ -264,6 +264,7 @@ public struct RadiusNativeOmniboxShowRequest: Codable, Equatable, Sendable {
   public let actionsTabEnabled: Bool?
   public let windowCommandPalette: Bool?
   public let initialActionsMode: Bool?
+  var opensCenteredWebSearch: Bool { windowCommandPalette == true && initialActionsMode != true }
   public let initialSubaction: RadiusNativeOmniboxSubaction?
 
   public init(
@@ -1140,6 +1141,10 @@ public struct RadiusNativeOmniboxSession: Equatable, Sendable {
       let haystack = ([action.title, action.actionId ?? ""] + (action.actionKeywords ?? [])).joined(separator: " ").lowercased()
       return terms.allSatisfy { haystack.contains($0) }
     }.prefix(Self.maximumActions))
+    if windowCommandPalette && !terms.isEmpty && actions.contains(where: { $0.actionId == "palette.search-web" }) {
+      suggestions.append(.init(id: "\(promptId):web-input", title: "Search or open “\(displayValue)”",
+        type: "radius-command", allowedToBeDefaultMatch: true, actionId: "palette.web-input"))
+    }
     if suggestions.isEmpty {
       let configAction = windowCommandPalette ? nil : actions.first {
         $0.isCommandAction && $0.actionId == "app.open-config" && $0.actionDisabledReason == nil

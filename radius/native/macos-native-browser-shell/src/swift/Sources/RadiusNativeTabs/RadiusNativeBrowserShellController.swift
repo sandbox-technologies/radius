@@ -5724,7 +5724,7 @@ final class RadiusNativeBrowserShellController: NSObject {
         !omniboxSurfaceFrame.isEmpty
       {
         if !omniboxEditorView.isHeaderSearch {
-          _ = omniboxEditorView.reanchor(anchorRect: .init(RadiusNativeSidebarBrowserGeometry.searchAnchor(in: rootView.bounds)),
+          _ = omniboxEditorView.reanchor(anchorRect: .init(RadiusNativeSidebarBrowserGeometry.searchAnchor(in: rootView.bounds, centeredWebSearch: omniboxEditorView.opensCenteredWebSearch)),
             accentColor: state.accentColor, appearance: state.dark ? "dark" : "light")
         }
       } else {

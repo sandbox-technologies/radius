@@ -5111,7 +5111,7 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
     capabilities: [{ descriptor: { id: 'recently-closed', title: 'Recently closed',
       commands: [{ id: 'restore', title: 'Reopen closed tab or window' }] }, load: loadUndo },
       { descriptor: { id: 'omnibox', title: 'Navigation', commands: [
-        { id: 'new-tab', title: 'New tab' }, { id: 'change-tab', title: 'Change current tab' }, { id: 'focus-address', title: 'Edit address' },
+        { id: 'new-tab', title: 'New tab' }, { id: 'change-tab', title: 'Search the web' }, { id: 'focus-address', title: 'Edit address' },
         { id: 'focus-split', title: 'Choose split destination' },
         { id: 'actions', title: 'Actions' }, { id: 'search-tabs', title: 'Search tabs' },
         { id: 'files', title: 'Open file picker' }, { id: 'perform-action', title: 'Run action' },
@@ -5154,6 +5154,7 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
         const presenter = mainOmnibarPresenter(createdWindow)
         const service = createWindowOmnibox({
           ...presenter,
+          hasPaneHeaders: chromeStyle === 'browser',
           show: (...args) => {
             // A newer chrome-input intent supersedes an earlier selection's
             // pending viewport handoff, even when the selected tab is unchanged.

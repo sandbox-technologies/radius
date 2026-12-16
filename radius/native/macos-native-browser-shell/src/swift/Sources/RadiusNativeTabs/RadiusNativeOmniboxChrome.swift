@@ -71,7 +71,7 @@ enum RadiusNativeOmniboxChromeGeometry {
       targetTabId: request.targetTabId,
       targetCellId: request.targetCellId,
       sourceNativeLayoutRevision: request.sourceNativeLayoutRevision,
-      anchorRect: .init(headerAnchor ?? centeredIn.map { RadiusNativeSidebarBrowserGeometry.searchAnchor(in: $0) } ?? editorFrame(from: omniboxSurfaceFrame)),
+      anchorRect: .init(headerAnchor ?? centeredIn.map { RadiusNativeSidebarBrowserGeometry.searchAnchor(in: $0, centeredWebSearch: request.opensCenteredWebSearch) } ?? editorFrame(from: omniboxSurfaceFrame)),
       initialValue: request.initialValue,
       selectInitialText: request.selectInitialText,
       initialSelectionStart: request.initialSelectionStart,

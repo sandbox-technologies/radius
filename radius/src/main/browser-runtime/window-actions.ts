@@ -134,7 +134,6 @@ export function createWindowActions(promptId: string, environment: WindowActions
     model: port.read, current: port.current, spaces: profile.offTheRecord ? undefined : environment.spaces,
     newWindow: profile.offTheRecord ? undefined : environment.newWindow,
     tabCommand: (id, command) => port.execute(basicTabCommand(id, command)!),
-    web: () => port.execute({ type: 'capability', capability: 'omnibox', command: 'focus-address' }),
     activate: id => port.execute({ type: 'activate', tabId: id }),
     renameTab: (id, name) => port.execute({ type: 'capability', capability: 'tab-metadata', command: 'set-title',
       argument: { tabId: id, title: name } }),

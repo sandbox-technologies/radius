@@ -279,7 +279,7 @@ export function registerOmnibarOverlayHandlers(): void {
       const useSwiftPresenter = Boolean(
         nativeShellId && nativeShellBridge.isOmniboxAvailable()
       )
-      const hasLegacyFallbackPresentation = hasUsableLegacyAnchorRect(rawRequest)
+      const hasLegacyFallbackPresentation = !rawRequest?.windowCommandPalette && !rawRequest?.headerSearch && hasUsableLegacyAnchorRect(rawRequest)
       if (
         !useSwiftPresenter &&
         (!bridge.isAvailable() || !hasLegacyFallbackPresentation)

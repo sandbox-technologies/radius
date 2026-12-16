@@ -50,6 +50,47 @@ final class RadiusNativeOmniboxPaletteOrganizationTests: XCTestCase {
     XCTAssertEqual(responses.first?.selectedSuggestion?.id, "notes")
   }
 
+  func testStandaloneWebSearchOpensAtTheWindowCenter() throws {
+    let bounds = CGRect(x: 0, y: 0, width: 1000, height: 800)
+    let request = RadiusNativeOmniboxChromeGeometry.nativePresentationRequest(
+      from: .init(promptId: "search", anchorRect: .init(bounds), initialValue: "",
+        windowCommandPalette: true, initialActionsMode: false),
+      omniboxSurfaceFrame: .zero, accentColor: "#ffffff", dark: false, centeredIn: bounds)
+    let layout = try XCTUnwrap(RadiusNativeOmniboxPanelLayout(anchor: request.anchorRect.cgRect,
+      suggestionCount: 0, parentIsFlipped: true, commandPalette: true))
+    XCTAssertEqual(layout.cardInParent.midX, bounds.midX)
+    XCTAssertEqual(layout.cardInParent.midY, bounds.midY)
+  }
+
+  func testWebSearchStaysInTheWindowPalette() throws {
+    let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 800, height: 640),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    let editor = RadiusNativeOmniboxEditorView(frame: .zero)
+    editor.commandPalette = true
+    window.contentView?.addSubview(editor)
+    defer { editor.dismissActiveSession(); window.close() }
+    var responses: [RadiusNativeOmniboxResponse] = []
+    let search = RadiusNativeOmniboxSuggestion(id: "web", title: "Search the Web…", type: "radius-command", actionId: "palette.search-web")
+    XCTAssertTrue(editor.show(request: .init(promptId: "window", anchorRect: .init(x: 0, y: 0, width: 720, height: 500),
+      initialValue: "", actions: [search], windowCommandPalette: true, initialActionsMode: true),
+      onInput: { _ in }, onResolve: { responses.append($0) }))
+    let width = editor.frame.width
+    let submit = try XCTUnwrap(descendants(editor).first { $0.accessibilityIdentifier() == "radius.omnibar.footer.submit" } as? NSButton)
+    submit.performClick(nil)
+    XCTAssertTrue(responses.isEmpty)
+    XCTAssertFalse(editor.debugActionsMode)
+    XCTAssertEqual(editor.frame.width, width)
+    XCTAssertEqual(editor.debugSuggestionCount, 0)
+    let commands = try XCTUnwrap(descendants(editor).first { $0.accessibilityIdentifier() == "radius.omnibar.footer.actions" } as? NSButton)
+    commands.performClick(nil)
+    XCTAssertTrue(editor.debugActionsMode)
+    editor.debugReplaceText("https://example.com")
+    XCTAssertEqual(editor.debugSuggestionCount, 1)
+    submit.performClick(nil)
+    XCTAssertEqual(responses.first?.value, "https://example.com")
+  }
+
   func testFooterUsesTheExistingModeAndSubmitHandlers() throws {
     let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 800, height: 600),
       styleMask: [.borderless], backing: .buffered, defer: false)

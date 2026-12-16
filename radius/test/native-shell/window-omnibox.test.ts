@@ -5,23 +5,34 @@ import { BROWSER_SHORTCUTS, type BrowserKeybindingsSnapshot } from '../../src/sh
 import { createWindowOmnibox } from '../../src/main/browser-runtime/window-omnibox'
 import type { BrowserWindowCommand, BrowserWindowModel } from '@inspector/browser-runtime'
 import type { BrowserShellProfileRecord } from '../../src/shared/profiles/contracts'
-import type { OmnibarOverlayShowRequest, OmnibarOverlayShowResponse } from '../../src/shared/omnibar-overlay/contracts'
+import type { OmnibarOverlayInputEvent, OmnibarOverlayShowRequest, OmnibarOverlayShowResponse } from '../../src/shared/omnibar-overlay/contracts'
 
 const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve)) }
-function fixture(actions?: WindowActionsEnvironment) {
-  let authorized = true, invalidate = () => {}, profileId = 'profile'
+const actions: WindowActionsEnvironment = {
+  settings: () => ({ configuration: {}, bindings: { platform: 'darwin', commands: BROWSER_SHORTCUTS } as BrowserKeybindingsSnapshot }),
+  observe: () => () => {}, listFiles: async () => { throw Error('unexpected file request') },
+  presentedTabs: () => [], recentlyClosed: async () => [], mainCommands: [], runMainCommand: () => {},
+  profileCount: () => 1, spaceCount: () => 1, spaces: {
+    list: () => [{ id: 'work', name: 'Work', active: true }], select: async () => {}, rename: () => {}, create: () => {},
+  },
+}
+
+function fixture() {
+  let authorized = true, profileId = 'profile'
+  const listeners = new Set<() => void>()
+  const invalidate = () => listeners.forEach(listener => listener())
   let model: BrowserWindowModel = { revision: 4, layoutRevision: 2, ids: [11], activeTabId: 11,
     states: [{ id: 11, url: 'https://example.test/full?q=yes#fragment', groupId: 7 }],
     groups: [{ id: 7, title: 'Group', collapsed: false }],
     layout: { slots: [{ id: 'slot', root: { kind: 'leaf', id: 'cell', tabId: 11 } }], activeSlotId: 'slot', focusedCellId: 'cell' } }
   const commands: BrowserWindowCommand[] = [], errors: unknown[] = [], focus: number[] = []
   let nativePatch: Partial<BrowserWindowModel> = {}
-  const prompts: Array<{ request: OmnibarOverlayShowRequest; respond(response: OmnibarOverlayShowResponse): void }> = []
+  const prompts: Array<{ request: OmnibarOverlayShowRequest; input(event: OmnibarOverlayInputEvent): void; respond(response: OmnibarOverlayShowResponse): void }> = []
   const service = createWindowOmnibox({
-    actions,
+    actions, hasPaneHeaders: true,
     read: () => model, profile: () => ({ id: profileId, partition: `persist:${profileId}` }) as BrowserShellProfileRecord,
     readForCommand: () => ({ ...model, ...nativePatch }),
-    authorize: () => () => authorized, observe: listener => { invalidate = listener; return () => {} },
+    authorize: () => () => authorized, observe: listener => { listeners.add(listener); return () => { listeners.delete(listener) } },
     execute: async command => { commands.push(command); return command.type === 'close-tabs'
       ? { closedTabIds: [...command.tabIds], activeTabId: 22 } : { tabId: 22 } },
     source: () => ({ id: 101, omnibox: {
@@ -30,7 +41,7 @@ function fixture(actions?: WindowActionsEnvironment) {
       stopSession: () => {}, closeSession: () => {}, onResultChanged: () => () => {},
     } }),
     focus: id => { focus.push(id) }, find: () => {},
-    show: request => new Promise(respond => { prompts.push({ request, respond }) }),
+    show: (request, input) => new Promise(respond => { prompts.push({ request, respond, input }) }),
     update: async () => true, hide: () => {}, report: error => { errors.push(error) },
     favicons: { getCachedFavicon: () => undefined, ensureFavicon: async () => null, ensureSavedPageFavicon: async () => null },
   })
@@ -68,11 +79,11 @@ test('split picker targets the blank native cell and dismisses only its own comp
   f.service.dispose()
 })
 
-for (const action of ['new-chat', 'new-terminal'] as const) test(`split picker fills its existing pane for ${action}`, async () => {
+for (const action of ['chat.new', 'terminal.new'] as const) test(`split picker fills its existing pane for ${action}`, async () => {
   const f = splitFixture()
   await f.service.execute('focus-split', { tabId: 11, splitAnchorTabId: 22 })
-  const prompt = f.prompts[0], row = prompt.request.defaultActions!.find(row => row.paletteAction === action)!
-  prompt.respond({ action: 'submit', value: '', selectedSuggestion: { id: row.id, index: 0, type: 'radius-action' } })
+  const prompt = f.prompts[0], row = prompt.request.actions!.find(row => row.actionId === action)!
+  prompt.respond({ action: 'submit', value: '', selectedSuggestion: { id: row.id, index: 0, type: 'radius-command' } })
   await flush()
   assert.deepEqual(f.errors, [])
   assert.equal(f.commands.length, 1)
@@ -104,9 +115,9 @@ test('deferred new-tab address focus cannot retarget a later active tab', async 
 test('native changes awaiting observer delivery supply current fences without inventing a UI snapshot', async () => {
   const f = fixture()
   await f.service.execute('new-tab')
-  const prompt = f.prompts[0], row = prompt.request.defaultActions!.find(row => row.paletteAction === 'new-chat')!
+  const prompt = f.prompts[0], row = prompt.request.actions!.find(row => row.actionId === 'chat.new')!
   f.nativeChange({ revision: 5 })
-  prompt.respond({ action: 'submit', value: '', commandHeld: true, selectedSuggestion: { id: row.id, index: 0, type: 'radius-action' } })
+  prompt.respond({ action: 'submit', value: '', commandHeld: true, selectedSuggestion: { id: row.id, index: 0, type: 'radius-command' } })
   await flush()
   assert.deepEqual(f.errors, [])
   assert.equal(f.commands.length, 1)
@@ -122,9 +133,9 @@ for (const patch of [{ activeTabId: 12 }, { ids: [] }, {
 }]) test('undelivered native target changes cannot mutate the old omnibox target', async () => {
   const f = fixture()
   await f.service.execute('new-tab')
-  const prompt = f.prompts[0], row = prompt.request.defaultActions!.find(row => row.paletteAction === 'new-chat')!
+  const prompt = f.prompts[0], row = prompt.request.actions!.find(row => row.actionId === 'chat.new')!
   f.nativeChange(patch)
-  prompt.respond({ action: 'submit', value: '', commandHeld: true, selectedSuggestion: { id: row.id, index: 0, type: 'radius-action' } })
+  prompt.respond({ action: 'submit', value: '', commandHeld: true, selectedSuggestion: { id: row.id, index: 0, type: 'radius-command' } })
   await flush()
   assert.deepEqual(f.commands, [])
   assert.match(String(f.errors[0]), /no longer available/)
@@ -144,14 +155,14 @@ test('window new-tab picker is side-effect free until a product action is submit
 })
 
 for (const [action, held] of [
-  ['new-chat', false],
-  ['new-chat', true],
+  ['chat.new', false],
+  ['tabs.split-right', true],
 ] as const) test(`window product action ${action}, split=${held} submits one native create`, async () => {
   const f = fixture()
   await f.service.execute('new-tab')
-  const prompt = f.prompts[0], row = prompt.request.defaultActions?.find(row => row.paletteAction === action)
+  const prompt = f.prompts[0], row = prompt.request.actions?.find(row => row.actionId === action)
   assert(row)
-  prompt.respond({ action: 'submit', value: '', commandHeld: held, selectedSuggestion: { id: row.id, index: 0, type: 'radius-action' } })
+  prompt.respond({ action: 'submit', value: '', commandHeld: held, selectedSuggestion: { id: row.id, index: 0, type: 'radius-command' } })
   await flush()
   assert.deepEqual(f.errors, [])
   assert.equal(f.commands.length, 1)
@@ -176,22 +187,23 @@ for (const [action, held] of [
 
 for (const invalidate of ['revoke', 'profile', 'tab', 'group'] as const) test(`stale ${invalidate} cannot submit a replacement terminal`, async () => {
   const f = fixture()
-  await f.service.execute('change-tab')
-  const prompt = f.prompts[0], row = prompt.request.defaultActions!.find(row => row.paletteAction === 'new-terminal')!
+  await f.service.execute('actions')
+  const prompt = f.prompts[0], row = prompt.request.actions!.find(row => row.actionId === 'terminal.new')!
   if (invalidate === 'revoke' || invalidate === 'profile') f[invalidate]()
   else f.change(invalidate === 'tab' ? { ids: [], states: [], activeTabId: null } : { groups: [] })
-  prompt.respond({ action: 'submit', value: '', selectedSuggestion: { id: row.id, index: 0, type: 'radius-action' } })
+  prompt.respond({ action: 'submit', value: '', selectedSuggestion: { id: row.id, index: 0, type: 'radius-command' } })
   await flush()
   assert.deepEqual(f.commands, [])
   f.service.dispose()
 })
 
-test('change-tab in an empty window waits for submission before creating the first tab', async () => {
+test('web search in an empty window waits for submission before creating the first tab', async () => {
   const f = fixture()
   f.change({ ids: [], states: [], activeTabId: null, groups: [],
     layout: { slots: [], activeSlotId: null, focusedCellId: null } })
   await f.service.execute('change-tab')
   assert.deepEqual(f.commands, [])
+  f.prompts[0].input({ promptId: f.prompts[0].request.promptId, value: 'https://first.example/', scopeActive: false })
   f.prompts[0].respond({ action: 'submit', value: 'https://first.example/' })
   await flush()
   assert.deepEqual(f.errors, [])
@@ -201,18 +213,19 @@ test('change-tab in an empty window waits for submission before creating the fir
 })
 
 for (const choice of ['new-chat', 'new-terminal', 'https://example.org/', 'coffee beans']) {
-  test(`change-tab submits ${choice} in the focused split pane`, async () => {
+  test(`command palette submits ${choice} in the focused split pane`, async () => {
     const f = splitFixture()
     f.change({ states: [{ id: 11, url: 'https://old.example/' }, { id: 22, url: 'https://other.example/' }] })
-    await f.service.execute('change-tab')
+    await f.service.execute('actions')
     const prompt = f.prompts[0]
     assert.equal(prompt.request.initialValue, '')
     assert.equal(prompt.request.targetCellId, 'blank')
-    const rows = prompt.request.defaultActions!
-    assert.deepEqual(rows.map(row => row.paletteAction), ['new-chat', 'new-terminal', 'contact-team'])
-    const row = rows.find(row => row.paletteAction === choice)
+    const rows = prompt.request.actions!
+    assert.deepEqual(prompt.request.defaultActions, [])
+    const row = rows.find(row => row.actionId === (choice === 'new-chat' ? 'chat.new' : choice === 'new-terminal' ? 'terminal.new' : ''))
+    if (!row) prompt.input({ promptId: prompt.request.promptId, value: choice, scopeActive: false })
     prompt.respond(row ? { action: 'submit', value: '', commandHeld: true,
-      selectedSuggestion: { id: row.id, index: rows.indexOf(row), type: 'radius-action' } }
+      selectedSuggestion: { id: row.id, index: rows.indexOf(row), type: 'radius-command' } }
       : { action: 'submit', value: choice })
     await flush()
     assert.deepEqual(f.errors, [])
@@ -247,8 +260,8 @@ test('editing a blank pane replaces that native tab instead of opening another o
   const f = fixture()
   f.change({ states: [{ id: 11, url: 'about:blank' }] })
   await f.service.execute('focus-address')
-  const prompt = f.prompts[0], row = prompt.request.defaultActions!.find(row => row.paletteAction === 'new-chat')!
-  prompt.respond({ action: 'submit', value: '', selectedSuggestion: { id: row.id, index: 0, type: 'radius-action' } })
+  const prompt = f.prompts[0], row = prompt.request.actions!.find(row => row.actionId === 'chat.new')!
+  prompt.respond({ action: 'submit', value: '', selectedSuggestion: { id: row.id, index: 0, type: 'radius-command' } })
   await flush()
   assert.deepEqual(f.errors, [])
   assert.equal(f.commands.length, 1)
@@ -266,10 +279,11 @@ test('dismissing a superseded native surface does not steal page focus', async (
   f.service.dispose()
 })
 
-test('address prompt keeps the exact native URL and rejects foreign or malformed targets', async () => {
+test('address prompt opens the command palette and rejects foreign or malformed targets', async () => {
   const f = fixture()
   await f.service.execute('focus-address', { tabId: 11 })
-  assert.equal(f.prompts[0].request.initialValue, 'https://example.test/full?q=yes#fragment')
+  assert.equal(f.prompts[0].request.windowCommandPalette, true)
+  assert.equal(f.prompts[0].request.initialValue, '')
   assert.equal(f.prompts[0].request.targetCellId, null)
   await assert.rejects(f.service.execute('focus-address', { tabId: 999 }), /not owned/)
   await assert.rejects(f.service.execute('new-tab', { tabId: '11' }), /Invalid/)
@@ -277,16 +291,9 @@ test('address prompt keeps the exact native URL and rejects foreign or malformed
   f.service.dispose()
 })
 
-test('Cmd+L opens the window command hierarchy and applies New Terminal to its original pane', async () => {
-  const f = fixture({
-    settings: () => ({ configuration: {}, bindings: { platform: 'darwin', commands: BROWSER_SHORTCUTS } as BrowserKeybindingsSnapshot }),
-    observe: () => () => {}, listFiles: async () => { throw Error('unexpected file request') },
-    presentedTabs: () => [], recentlyClosed: async () => [], mainCommands: [], runMainCommand: () => {},
-    profileCount: () => 1, spaceCount: () => 1, spaces: {
-      list: () => [{ id: 'work', name: 'Work', active: true }], select: async () => {}, rename: () => {}, create: () => {},
-    },
-  })
-  await f.service.execute('change-tab')
+test('Cmd+Shift+P opens the window command hierarchy and applies New Terminal to its original pane', async () => {
+  const f = fixture()
+  await f.service.execute('actions')
   const { request, respond } = f.prompts[0]
   assert.equal(request.windowCommandPalette, true)
   assert.equal(request.initialActionsMode, true)
@@ -302,3 +309,20 @@ test('Cmd+L opens the window command hierarchy and applies New Terminal to its o
   assert.equal((f.commands[0] as { tabId: number }).tabId, 11)
   f.service.dispose()
 })
+
+for (const [url, header] of [['https://example.test/', true], ['radius://chat/', false], ['radius://terminal/', false]] as const) {
+  test(`Cmd+L starts web search in the ${header ? 'pane header' : 'centered palette'} on ${url}`, async () => {
+    const f = splitFixture()
+    f.change({ states: [{ id: 11, url }, { id: 22, url: 'https://other.test/' }] })
+    await f.service.execute('change-tab')
+    const { request, respond } = f.prompts[0]
+    assert.equal(request.headerSearch, header)
+    assert.equal(request.windowCommandPalette, !header)
+    assert.equal(request.initialActionsMode, false)
+    assert.equal(request.initialValue, '')
+    respond({ action: 'submit', value: 'https://destination.test/' })
+    await flush()
+    assert.deepEqual(f.commands, [{ type: 'navigate', tabId: 11, url: 'https://destination.test/' }])
+    f.service.dispose()
+  })
+}

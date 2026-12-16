@@ -287,7 +287,7 @@ const tabNumberSwitchEntries: BrowserShortcutDefinition[] = Array.from(
 )
 
 export const BROWSER_SHORTCUTS: readonly BrowserShortcutDefinition[] = [
-  { id: 'actions.open', label: 'Actions', description: 'Search and run Radius actions.', category: 'radius', accelerator: 'CommandOrControl+Shift+P', target: 'main' },
+  { id: 'actions.open', label: 'Command Palette', description: 'Search commands, spaces, and tabs.', category: 'radius', accelerator: 'CommandOrControl+Shift+P', target: 'main' },
   { id: 'app.open-config', label: 'Open config.toml', description: 'Edit settings, shortcuts and Actions in one file.', category: 'radius', accelerator: null, target: 'main' },
   { id: 'help.contact', label: 'Contact the Team', description: 'Get help with Radius.', category: 'help', accelerator: null },
   {
@@ -629,8 +629,8 @@ export const BROWSER_SHORTCUTS: readonly BrowserShortcutDefinition[] = [
   {
     id: 'address-bar.focus',
     accelerator: 'CommandOrControl+L',
-    label: 'Open Control Panel',
-    description: 'Open the Radius search picker.',
+    label: 'Search the Web',
+    description: 'Search the web or enter a URL in the focused pane.',
     category: 'view',
     menu: { menuId: 'view', order: 50 },
   },

@@ -814,6 +814,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
   private var sectionLabels: [Int: NSTextField] = [:]
   private var sectionDividers: [Int: NSView] = [:]
   private var isTabSearch: Bool { session?.subactionPath.first == "tabs" }
+  var opensCenteredWebSearch: Bool { request?.opensCenteredWebSearch == true }
   var isHeaderSearch: Bool { request?.headerSearch == true }
   private var usesGroupedList: Bool { (commandPalette && !isHeaderSearch) || isTabSearch }
   private var compactCommands: Bool { session?.windowCommandPalette == true && session?.isActionsMode == true }
@@ -1605,6 +1606,8 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
           preservingDisplayValue: !session.displayValue
             .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         )
+      } else if session.windowCommandPalette && !session.isActionsMode && !opensCenteredWebSearch {
+        _ = toggleActions()
       } else {
         finish(with: session.dismissResponse())
       }
@@ -1634,7 +1637,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
 
   private func normalizedFrame(_ rawFrame: CGRect, suggestionCount: Int, headerSearch: Bool? = nil, emptyInput: Bool? = nil, compact: Bool? = nil) -> CGRect? {
     var anchor = rawFrame
-    if compact ?? compactCommands {
+    if compact ?? (session?.windowCommandPalette == true) {
       anchor.size.width = min(420, rawFrame.width)
       anchor.origin.x = rawFrame.midX - anchor.width / 2
     }
@@ -2074,10 +2077,10 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     else if selected?.subaction != nil { primary = "Open" }
     else if selected?.isPaletteAction == true { primary = selected?.isCommandAction == true ? "Run command" : "Open" }
     else { primary = "Search or open" }
-    let toggleAvailable = !compactCommands && (session.isActionsMode || (session.actionsTabEnabled && session.scope == nil))
+    let toggleAvailable = !compactCommands && (session.isActionsMode || ((session.windowCommandPalette || session.actionsTabEnabled) && session.scope == nil))
     footer.update(primaryTitle: primary, enabled: selected?.actionDisabledReason == nil &&
       (selected != nil || !session.rawValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty),
-      actionsTitle: toggleAvailable ? (session.isActionsMode ? "Search" : "Actions") : nil,
+      actionsTitle: toggleAvailable ? (session.isActionsMode ? "Search" : session.windowCommandPalette ? "Commands" : "Actions") : nil,
       hint: split ? "⌘↵  Open in split" : "↑↓  Navigate", dark: request?.appearance == "dark")
   }
 
@@ -2087,7 +2090,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
       clearScope(preservingDisplayValue: false)
       return true
     }
-    if session.actionsTabEnabled && session.scope == nil {
+    if (session.windowCommandPalette || session.actionsTabEnabled) && session.scope == nil {
       let transition = panelPaintView.captureActionsTransition()
       let event = session.enterActions()
       self.session = session
@@ -2154,6 +2157,17 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
 
   private func submit(commandHeld: Bool? = nil) {
     guard permitsCommittedInteraction else { return }
+    if commandRoot, let session, session.selectedSuggestion?.actionId == "palette.web-input" {
+      let query = session.literalDisplayValue
+      onInput?(.init(promptId: session.promptId, value: query, type: "input", scopeActive: false, scopeChanged: true))
+      finish(with: .init(action: "submit", value: query))
+      return
+    }
+    if commandRoot, session?.selectedSuggestion?.actionId == "palette.search-web" {
+      clearScope(preservingDisplayValue: false)
+      window?.makeFirstResponder(textField)
+      return
+    }
     if var session, let event = session.enterSelectedSubaction() {
       self.session = session
       render(selectInitialText: false)

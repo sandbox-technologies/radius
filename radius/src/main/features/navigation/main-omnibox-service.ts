@@ -173,8 +173,8 @@ export class MainOmniboxService {
     const request: OmnibarOverlayShowRequest = {
       promptId: prompt.id, initialValue: launch.initialValue,
       headerSearch: target.headerSearch,
-      windowCommandPalette: command === 'change-tab' && ports.initialActionsMode,
-      selectInitialText: launch.selectInitialText, placeholder: target.headerSearch ? 'Search the web' : launch.placeholder,
+      windowCommandPalette: !target.headerSearch && (ports.initialActionsMode || command === 'change-tab'),
+      selectInitialText: launch.selectInitialText, placeholder: target.headerSearch || command === 'change-tab' ? 'Search the web' : launch.placeholder,
       actions: ports.readActions ? [...ports.readActions()] : undefined,
       actionsTabEnabled: target.actionsTabEnabled ?? Boolean(ports.readActions), initialActionsMode: ports.initialActionsMode,
       siteSearch: target.siteSearch?.catalog(this.host.siteIconDirectory, this.host.favicons.getCachedFavicon),

@@ -27,7 +27,6 @@ export function windowCommandPalette(promptId: string, host: {
   spaces?: PaletteSpaces
   newWindow?: () => void
   tabCommand(id: number, command: 'mute' | 'unmute' | 'close-others'): Promise<unknown>
-  web(): Promise<unknown>
   activate(id: number): Promise<unknown>
   renameTab(id: number, name: string): Promise<unknown>
   current(): boolean
@@ -64,7 +63,7 @@ export function windowCommandPalette(promptId: string, host: {
       if (host.model().ids.length > 1) add(row('palette.close-others', 'Close Other Tabs'))
     }
     if (active && !isChatComposerSurfaceUrl(active.url ?? '')) add(row('palette.rename-tab', 'Rename Tab', 'Enter a new tab name…'))
-    if (active) add(row('palette.search-web', 'Search the Web…'))
+    add(row('palette.search-web', 'Search the Web…'))
     const ordered: Row[] = []
     for (const [sectionTitle, ids] of groups) {
       for (const id of ids) {
@@ -96,7 +95,6 @@ export function windowCommandPalette(promptId: string, host: {
         return
       }
     }
-    if (id === 'palette.search-web' && active) { await host.web(); return }
     if (id === 'palette.new-space' && spaces().length) { host.spaces!.create(); return }
     const space = spaces().find(s => id === 'palette.space:' + s.id)
     if (space) { if (!space.active) await host.spaces!.select(space.id); return }
