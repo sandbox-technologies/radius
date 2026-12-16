@@ -53,6 +53,46 @@ final class RadiusNativePageSiteControlsTests: XCTestCase {
     }
   }
 
+  func testKeyboardTraversesCardAndActivatesSiteControl() throws {
+    let menu = RadiusNativeSidebarPageActions()
+    var actions: [RadiusNativeSidebarPageAction] = []
+    var closed = false
+    let content = menu.makeContent(presentation: .init(enabled: true, targetWebContentsId: 1,
+      extensionActions: [.init(extensionId: "example", title: "Example")]),
+      dark: false, maxHeight: 120, url: "https://example.com",
+      siteControls: .init(adsBlocked: true, autoPip: true, developerMode: false),
+      onAction: { actions.append($0) }, onClose: { closed = true })
+    let window = NSWindow(contentRect: content.view.bounds, styleMask: [.borderless], backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    window.contentView = content.view
+    content.view.layoutSubtreeIfNeeded()
+    XCTAssertTrue(window.makeFirstResponder(content.view))
+    func press(_ key: UInt16, shift: Bool = false) throws {
+      let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: shift ? [.shift] : [],
+        timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "",
+        isARepeat: false, keyCode: key))
+      window.firstResponder?.keyDown(with: event)
+    }
+    for title in ["Share", "Copy Link", "Split", "Manage", "Example", "Manage Extensions…"] {
+      try press(48)
+      XCTAssertEqual((window.firstResponder as? NSButton)?.title, title)
+    }
+    let controls = rows(content.view)
+    try press(125)
+    XCTAssertTrue(window.firstResponder === controls[0])
+    try press(124)
+    XCTAssertTrue(window.firstResponder === controls[1])
+    try press(48)
+    XCTAssertEqual((window.firstResponder as? NSButton)?.title, "Share")
+    try press(48, shift: true)
+    try press(36)
+    XCTAssertEqual(actions, [.siteControl(.toggleAutoPip)])
+    XCTAssertFalse(closed)
+    try press(53)
+    XCTAssertTrue(closed)
+  }
+
   func testInternalPagesHaveNoSiteToggles() {
     for url in ["", "radius://chat/", "file:///tmp/page.html", "chrome://settings/"] {
       let menu = RadiusNativeSidebarPageActions()

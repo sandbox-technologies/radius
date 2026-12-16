@@ -17,6 +17,13 @@ class RadiusNativeSidebarActionButton: NSButton, RadiusNativeSidebarPointerTarge
   var headerSearchPageColor: RadiusNativeRGBA?
   private var surface: Surface = .plain
   var retainsDisabledHover: Bool { surface == .siteControl }
+  var handleNavigationKey: ((NSEvent) -> Bool)?
+  override var acceptsFirstResponder: Bool {
+    handleNavigationKey != nil ? isEnabled : super.acceptsFirstResponder
+  }
+  override func keyDown(with event: NSEvent) {
+    if handleNavigationKey?(event) != true { super.keyDown(with: event) }
+  }
   var onFocusChanged: ((Bool) -> Void)?
   var onHoverChanged: ((Bool) -> Void)?
   var isPointerHovered: Bool { hovered }
@@ -184,6 +191,10 @@ class RadiusNativeSidebarActionButton: NSButton, RadiusNativeSidebarPointerTarge
         : RadiusNativeTabAppearance.radiusDefaults.secondaryText(dark: dark)
       contentTintColor = surface == .accent ? .white
         : isEnabled ? NSColor(cgColor: text.withAlpha(1).chromeCGColor) : .disabledControlTextColor
+    }
+    if handleNavigationKey != nil && surface != .text && keyboardFocused && isEnabled {
+      layer.borderWidth = 2
+      layer.borderColor = NSColor.keyboardFocusIndicatorColor.cgColor
     }
     layer.shadowColor = NSColor.black.cgColor
     // The layer-backed button's shadow uses screen-oriented Y: positive drops

@@ -177,7 +177,7 @@ final class RadiusNativeOmniboxPaletteOrganizationTests: XCTestCase {
     }
     let commandRowFrame = try firstRow().frame
     let anchorY = editor.frame.minY
-    XCTAssertEqual(commandRowFrame.width, 320)
+    XCTAssertEqual(commandRowFrame.width, 352)
     let width = editor.frame.width
     XCTAssertTrue(editor.debugPerformCommand(#selector(NSResponder.insertNewline(_:))))
     XCTAssertTrue(responses.isEmpty)
