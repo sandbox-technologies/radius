@@ -524,7 +524,7 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
     }
   }
 
-  func testNewGroupSitsBesideBellAndTargetsActiveTab() throws {
+  func testNewGroupSitsBesideBellAndCreatesFreshTab() throws {
     var intents: [[String: Any]] = []
     try withController(chat: true, onIntent: { intents.append($0) }) { _, canvas, _, _ in
       @MainActor func button(_ id: String) throws -> NSButton {
@@ -538,8 +538,8 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
       XCTAssertEqual(group.frame.maxX + RadiusNativeNavigationChromeGeometry.gap, bell.frame.minX)
       try image(canvas, name: "new-group")
       group.performClick(nil)
-      XCTAssertEqual(intents.last?["command"] as? String, "new-group")
-      XCTAssertEqual(intents.last?["tabId"] as? Int, 11)
+      XCTAssertEqual(intents.last?["action"] as? String, "new-group-tab")
+      XCTAssertNil(intents.last?["tabId"])
     }
   }
 

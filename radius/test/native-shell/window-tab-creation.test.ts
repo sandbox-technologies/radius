@@ -4,7 +4,7 @@ import { WindowTabCreationService, type WindowTabCreationPort, type CreatedTabFo
 import type { BrowserWindowModel } from '@inspector/browser-runtime'
 import type { NativeSessionWindow } from '@inspector/browser-runtime/electron'
 import { browserShellTabExtrasFromMetadata } from '@shared/tabs/tab-extras'
-import { buildRadiusCoreTerminalPopoutPageUrl, buildRadiusCoreProjectGitDiffPageUrl } from '@shared/internal-pages/urls'
+import { FOCUSED_NEWTAB_URL, buildRadiusCoreTerminalPopoutPageUrl, buildRadiusCoreProjectGitDiffPageUrl } from '@shared/internal-pages/urls'
 
 function fixture() {
   const model: BrowserWindowModel = { revision: 4, layoutRevision: 3, ids: [1], activeTabId: 1,
@@ -35,6 +35,24 @@ function fixture() {
   return { port, service, model, calls, focused, revoke: () => { allowed = false },
     profile: () => { profile = 'other' }, close: () => { closed = true } }
 }
+
+test('New Group always places a fresh focused chat in its own expanded group', async () => {
+  const f = fixture()
+  f.port.promoteWarm = () => assert.fail('Must not promote an ungrouped tab')
+  const ids = new Set<string>()
+  for (let i = 0; i < 2; i++) {
+    await f.service.execute('open', { url: FOCUSED_NEWTAB_URL, focus: 'chat-composer', newGroup: true })
+    const { method, options } = f.calls[i]
+    assert.equal(method, 'placed')
+    const { newGroup } = options.placement as { newGroup: { collapsed: boolean; metadata: { radius: { group: { id: string } } } } }
+    assert.equal(newGroup.collapsed, false)
+    ids.add(newGroup.metadata.radius.group.id)
+    assert.equal(options.active, true)
+    assert.equal(options.pinned, false)
+    assert.deepEqual(f.focused[i], [2, 'chat-composer'])
+  }
+  assert.equal(ids.size, 2)
+})
 
 test('plain new-tab creation uses main defaults and requests the address surface after native acceptance', async () => {
   const f = fixture()

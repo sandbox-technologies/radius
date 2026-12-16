@@ -187,6 +187,10 @@ export class MainAppKitAdapter {
         })
         return
       }
+      case 'new-group-tab':
+        command = { type: 'capability', capability: 'tab-creation', command: 'open',
+          argument: { url: FOCUSED_NEWTAB_URL, focus: 'chat-composer', newGroup: true } }
+        break
       case 'new-tab': command = newChatTabCommand(model); break
       case 'tab-tear-out': command = { type: 'capability', capability: 'tear-out', command: 'intent', argument: intent }; break
       case 'reorder-tab': command = { type: 'capability', capability: 'tab-moves', command: 'move', argument: {

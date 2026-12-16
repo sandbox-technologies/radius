@@ -117,7 +117,8 @@ export const NATIVE_BROWSER_SHELL_INTENT_ACTIONS = [
   'tab-tear-out',
   'reorder-tab',
   'page-site-control',
-  'reorder-group'
+  'reorder-group',
+  'new-group-tab'
 ] as const
 export const NATIVE_BROWSER_SHELL_MODEL_FIELDS = {
   state: [
@@ -179,7 +180,8 @@ export const NATIVE_BROWSER_SHELL_MODEL_FIELDS = {
     'audible',
     'muted',
     'favicons',
-    'agentControlId'
+    'agentControlId',
+    'needsAttention'
   ],
   tabGroup: [
     'id',
@@ -611,7 +613,8 @@ export const NATIVE_BROWSER_SHELL_INTENT_FIELDS = {
     'index',
     'targetPinned',
     'targetSectionIndex'
-  ]
+  ],
+  'new-group-tab': []
 } as const
 export const NATIVE_BROWSER_SHELL_OPTIONAL_INTENT_FIELDS = {
   'toggle-terminal': [

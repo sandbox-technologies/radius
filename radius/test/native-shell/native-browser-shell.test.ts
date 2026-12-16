@@ -1,3 +1,4 @@
+import { FOCUSED_NEWTAB_URL } from '../../src/shared/internal-pages/urls'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -485,7 +486,8 @@ test('sidebar chat creation, extensions, and bookmark library retain identity an
   const calls: string[] = []
   const state = { ...before, singlePaneLayout: { ...before.singlePaneLayout,
     enabled: true, targetWebContentsId: 2, bookmarksVisible: false }, splitPaneToolbars: [] }
-  const actions = { tabs, addTab: async (url: string) => { calls.push(url); return 9 } } as unknown as NativeBrowserShellCommandActions
+  const actions = { tabs, addTab: async (url: string) => { calls.push(url); return 9 },
+    createGroupWithTab: (id: number) => { calls.push(`group:${id}`); return 'group-id' } } as unknown as NativeBrowserShellCommandActions
   const effects = { createChatTab: async () => { calls.push('chat'); return 8 },
     executeBookmarkBarCommand: async () => { calls.push('bookmarks'); return true } } as unknown as NativeBrowserShellIntentEffects
   const dispatch = (action: string, fields = {}) => dispatchNativeBrowserShellIntent({ actions, effects, state,
@@ -499,6 +501,8 @@ test('sidebar chat creation, extensions, and bookmark library retain identity an
   assert.equal((await dispatch('bookmark-bar-command', { tabId: 2, cellId: null, bookmarkId: null, command: 'manage-bookmarks' })).status, 'accepted')
   assert.equal((await dispatch('bookmark-bar-command', { tabId: 2, cellId: null, bookmarkId: null, command: 'delete' })).status, 'rejected')
   assert.deepEqual(calls, ['chat', 'chrome://extensions', 'bookmarks'])
+  assert.equal((await dispatch('new-group-tab')).status, 'accepted')
+  assert.deepEqual(calls.slice(-2), [FOCUSED_NEWTAB_URL, 'group:9'])
 })
 
 test('native sanitizer preserves inactive split-pane site, permission, PWA, terminal, Diff, and Chat semantics', () => {

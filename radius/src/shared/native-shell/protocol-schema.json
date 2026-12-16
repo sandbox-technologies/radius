@@ -124,7 +124,8 @@
       "audible",
       "muted",
       "favicons",
-      "agentControlId"
+      "agentControlId",
+      "needsAttention"
     ],
     "tabGroup": [
       "id",
@@ -646,6 +647,7 @@
         "audible": true,
         "muted": false,
         "agentControlId": "agent-control-primary",
+        "needsAttention": true,
         "favicons": [
           "data:image/png;base64,AA=="
         ]
@@ -1414,6 +1416,11 @@
         "targetPinned": false,
         "targetSectionIndex": 0
       }
+    },
+    {
+      "action": "new-group-tab",
+      "fields": [],
+      "example": {}
     }
   ]
 }

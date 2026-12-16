@@ -5875,14 +5875,8 @@ final class RadiusNativeBrowserShellController: NSObject {
         : RadiusNativeSidebarBrowserGeometry.navigation(sidebarWidth: sidebarWidth, sidebarOnRight: state.sidebarOnRight,
           floating: sidebarCollapsed, hasWindowButtons: !originalTrafficLightVisibility.isEmpty)
       sidebarNavigationFrame = navigationFrame
-      navigationControlsView.onNewGroup = nil
-      if let activeTab, !activeTab.pinned, !creatingSpace,
-        !state.tabGroups.contains(where: { $0.managed && $0.tabIds.contains(activeTab.tabId) }) {
-        let tabId = activeTab.tabId
-        navigationControlsView.onNewGroup = { [weak self] in
-          guard let self, self.state.activeTabId == tabId else { return }
-          self.emit(.tabCommand(tabId: tabId, command: .newGroup))
-        }
+      navigationControlsView.onNewGroup = creatingSpace ? nil : { [weak self] in
+        self?.emit(.newGroupTab)
       }
       navigationControlsView.update(
         activeTab: creatingSpace ? nil : activeTab,

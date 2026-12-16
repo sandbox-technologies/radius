@@ -6,6 +6,7 @@ import { nativeSplitResizeTargetAvailable } from '@shared/native-shell/split-res
 import type { ProjectWorkspaceCommandResult } from '@renderer/features/tabs/runtime/project-workspace-command'
 import type { RendererProjectCommandPort } from '@renderer/features/tabs/runtime/renderer-project-command-service'
 import type { NativeBrowserShellTabsSourceSnapshot } from './native-browser-shell-tabs-source'
+import { FOCUSED_NEWTAB_URL } from '@shared/internal-pages/urls'
 import { parseChatPageUrl } from '@shared/chat/chat-url'
 import { requestChatInspectorOpen } from '@renderer/features/chat/inspector/inspector-navigation'
 
@@ -374,6 +375,11 @@ export async function dispatchNativeBrowserShellIntent({
       return closeRequestHandled(await actions.removeTab(intent.tabId))
         ? accepted()
         : rejected('The tab could not be closed.')
+    }
+    case 'new-group-tab': {
+      const id = await actions.addTab(FOCUSED_NEWTAB_URL)
+      if (id === null) return rejected('The chat tab could not be created.')
+      return await actions.createGroupWithTab(id) ? accepted() : rejected('The new tab could not be grouped.')
     }
     case 'new-tab': {
       return (await effects.createChatTab()) !== null ? accepted() : rejected('The chat tab could not be created.')

@@ -350,6 +350,7 @@ export function parseNativeBrowserShellIntent(raw: string): NativeBrowserShellIn
         : null
     }
     if (
+      value.action === 'new-group-tab' ||
       value.action === 'new-tab' ||
       value.action === 'add-project' ||
       value.action === 'clear-tabs' ||

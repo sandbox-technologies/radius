@@ -68,6 +68,7 @@ public enum RadiusNativeShellProtocol {
       "muted",
       "favicons",
       "agentControlId",
+      "needsAttention",
     ],
     "tabGroup": [
       "id",
@@ -500,6 +501,7 @@ public enum RadiusNativeShellProtocol {
       "targetPinned",
       "targetSectionIndex",
     ],
+    "new-group-tab": [],
   ]
 }
 
@@ -554,6 +556,7 @@ public enum RadiusNativeIntentAction: String, Codable, CaseIterable, Sendable {
   case reorderTab = "reorder-tab"
   case pageSiteControl = "page-site-control"
   case reorderGroup = "reorder-group"
+  case newGroupTab = "new-group-tab"
 }
 
 public enum RadiusNativeTabCommand: String, Codable, CaseIterable, Sendable {

@@ -61,6 +61,7 @@ public enum RadiusNativeShellIntent: Sendable {
   case openGroupContextMenu(groupId: String, anchorRect: CGRect, point: CGPoint)
   case openSectionContextMenu(sectionId: String, collapsed: Bool, anchorRect: CGRect, point: CGPoint)
   case newTab
+  case newGroupTab
   case setSidebarCollapsed(collapsed: Bool)
   case navigateBack(tabId: Int)
   case navigateForward(tabId: Int)
@@ -166,6 +167,7 @@ public enum RadiusNativeShellIntent: Sendable {
     case .openGroupContextMenu: .openGroupContextMenu
     case .openSectionContextMenu: .openSectionContextMenu
     case .newTab: .newTab
+    case .newGroupTab: .newGroupTab
     case .setSidebarCollapsed: .setSidebarCollapsed
     case .navigateBack: .navigateBack
     case .navigateForward: .navigateForward
@@ -242,7 +244,7 @@ public enum RadiusNativeShellIntent: Sendable {
     case .tabTearOut(_, let tabId, _, _, _, _),
       .reorderTab(let tabId, _, _, _, _, _, _, _, _):
       return tabId
-    case .newTab,
+    case .newTab, .newGroupTab,
       .setSidebarCollapsed,
       .openGroupContextMenu,
       .openSectionContextMenu,
@@ -305,7 +307,7 @@ public enum RadiusNativeShellIntent: Sendable {
       payload["point"] = Self.jsonObject(point)
     case .setSidebarCollapsed(let collapsed):
       payload["collapsed"] = collapsed
-    case .newTab,
+    case .newTab, .newGroupTab,
       .addProject,
       .runUpdate,
       .clearTabs:
