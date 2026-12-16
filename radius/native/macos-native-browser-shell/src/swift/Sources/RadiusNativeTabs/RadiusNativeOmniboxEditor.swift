@@ -818,12 +818,10 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
   private var isTabSearch: Bool { session?.subactionPath.first == "tabs" }
   var isHeaderSearch: Bool { request?.headerSearch == true }
   private var scopedHeaderSearch: Bool { isHeaderSearch && session?.activeSite != nil }
-  private var hasPaletteWebResults: Bool {
-    showsWebScope && (session?.literalDisplayValue.isEmpty == false || session?.suggestions.isEmpty == false)
-  }
-  private var usesCompactLayout: Bool { (usesWindowPaletteLayout && !hasPaletteWebResults) || scopedHeaderSearch }
-  private var usesHeaderFieldLayout: Bool { (isHeaderSearch && !scopedHeaderSearch) || hasPaletteWebResults }
-  private var usesGroupedList: Bool { (commandPalette && !usesHeaderFieldLayout) || isTabSearch }
+  private var usesCompactLayout: Bool { usesWindowPaletteLayout || scopedHeaderSearch }
+  private var usesHeaderFieldLayout: Bool { isHeaderSearch && !scopedHeaderSearch }
+  private var usesWebResultRows: Bool { usesHeaderFieldLayout || showsWebScope }
+  private var usesGroupedList: Bool { (commandPalette && !usesWebResultRows) || isTabSearch }
   private var usesWindowPaletteLayout: Bool { session?.windowCommandPalette == true }
   private var browsingCommands: Bool { usesWindowPaletteLayout && session?.isActionsMode == true }
   private var commandRoot: Bool { browsingCommands && session?.subactionPath.isEmpty == true }
@@ -1028,8 +1026,8 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     guard let session, session.suggestions.indices.contains(index) else { row.isHidden = true; return }
     row.index = index
     row.isHidden = false
-    row.compactCommand = usesCompactLayout
-    row.headerSearchRow = usesHeaderFieldLayout
+    row.compactCommand = usesCompactLayout && !usesWebResultRows
+    row.headerSearchRow = usesWebResultRows
     row.commandPalette = commandPalette
     row.update(suggestion: session.suggestions[index],
       selected: session.selectionHighlightVisible && session.selectedIndex == index,
@@ -1159,7 +1157,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     } else if usesHeaderFieldLayout {
       let height = RadiusNativeOmniboxPanelLayout.headerFieldHeight
       let textHeight = ceil(textField.intrinsicContentSize.height)
-      let x = hasPaletteWebResults && showsScopePill ? actionsBadge.frame.maxX + 5 : scopeWidth == 0 ? RadiusNativeOmniboxPanelLayout.headerHorizontalOutset + RadiusNativeOmniboxRowMetrics.headerTextX : textField.frame.minX
+      let x = scopeWidth == 0 ? RadiusNativeOmniboxPanelLayout.headerHorizontalOutset + RadiusNativeOmniboxRowMetrics.headerTextX : textField.frame.minX
       var trailing = cardView.bounds.width - 12
       if let site = searchHeader?.siteControl {
         site.frame = CGRect(x: cardView.bounds.width - RadiusNativeOmniboxPanelLayout.headerHorizontalOutset - height,
@@ -1205,9 +1203,9 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     let groupedLayout = RadiusNativeOmniboxTabSearchLayout(suggestions: usesGroupedList ? session?.suggestions ?? [] : [],
       width: max(0, cardView.bounds.width - 2 * listInset), commandPalette: commandPalette,
       compactCommands: usesCompactLayout, sectionTitles: usesGroupedList ? sectionTitles : nil)
-    let rowHeight = usesHeaderFieldLayout ? RadiusNativeOmniboxPanelLayout.headerRowHeight :
+    let rowHeight = usesWebResultRows ? RadiusNativeOmniboxPanelLayout.headerRowHeight :
       (commandPalette ? RadiusNativeOmniboxPanelLayout.paletteRowHeight : RadiusNativeOmniboxPanelLayout.rowHeight)
-    let rowPitch = usesHeaderFieldLayout ? RadiusNativeOmniboxPanelLayout.headerRowPitch :
+    let rowPitch = usesWebResultRows ? RadiusNativeOmniboxPanelLayout.headerRowPitch :
       (commandPalette ? RadiusNativeOmniboxPanelLayout.paletteRowPitch : RadiusNativeOmniboxPanelLayout.rowPitch)
     let listHeight = usesGroupedList ? groupedLayout.height : commandPalette
       ? (visibleSuggestionCount > 0 ? CGFloat(visibleSuggestionCount - 1) * rowPitch + rowHeight : 0)
@@ -1283,7 +1281,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
       let index = session.selectedIndex,
       let row = rows.first(where: { !$0.isHidden && $0.index == index })
     else { selectionHighlight.reset(); return }
-    selectionHighlight.layer?.cornerRadius = usesHeaderFieldLayout ? 8 : 11
+    selectionHighlight.layer?.cornerRadius = usesWebResultRows ? 8 : 11
     selectionHighlight.update(frame: row.frame, color: row.selectionFill,
       borderColor: row.selectionBorder, borderWidth: row.selectionBorderWidth)
   }
@@ -1684,7 +1682,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     guard let frame = RadiusNativeOmniboxPanelLayout(anchor: anchor, suggestionCount: suggestionCount,
       headerSearch: headerSearch ?? usesHeaderFieldLayout, emptyInput: emptyInput ?? (session?.displayValue.isEmpty == true),
       parentIsFlipped: superview?.isFlipped ?? true, commandPalette: commandPalette,
-      compactCommands: compact ?? usesCompactLayout, groupedListHeight: usesGroupedList ? RadiusNativeOmniboxTabSearchLayout(
+      compactCommands: compact ?? usesCompactLayout, webResultRows: showsWebScope, groupedListHeight: usesGroupedList ? RadiusNativeOmniboxTabSearchLayout(
         suggestions: session?.suggestions ?? [], width: rawFrame.width, commandPalette: commandPalette,
         compactCommands: usesCompactLayout, sectionTitles: presentedSectionTitles).height : nil)?.paintInParent else { return nil }
     return RadiusNativeTextRendering.alignedFrame(frame, in: superview)
@@ -1878,7 +1876,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
   }
 
   private func updateSearchIcon(for suggestion: RadiusNativeOmniboxSuggestion?) {
-    searchIcon.isHidden = usesCompactLayout || (hasPaletteWebResults && showsScopePill)
+    searchIcon.isHidden = usesCompactLayout
     actionPreviewFileIcon.isHidden = true
     if searchIcon.isHidden { return }
     searchIcon.contentTintColor = panelTheme.lens.omniboxNSColor

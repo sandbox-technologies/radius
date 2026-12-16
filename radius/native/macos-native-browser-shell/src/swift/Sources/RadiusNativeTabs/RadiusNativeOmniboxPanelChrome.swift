@@ -124,7 +124,7 @@ struct RadiusNativeOmniboxPanelLayout: Equatable, Sendable {
   let cardInPaint: CGRect
 
   init?(anchor: CGRect, suggestionCount: Int, headerSearch: Bool = false, emptyInput: Bool = false, parentIsFlipped: Bool = true, commandPalette: Bool = false,
-    compactCommands: Bool = false, groupedListHeight: CGFloat? = nil) {
+    compactCommands: Bool = false, webResultRows: Bool = false, groupedListHeight: CGFloat? = nil) {
     guard Self.valid(anchor) else { return nil }
     let maxHeight = anchor.height > 0 ? max(96, anchor.height) : 456
     let height: CGFloat
@@ -136,6 +136,10 @@ struct RadiusNativeOmniboxPanelLayout: Equatable, Sendable {
       } else {
         height = Self.headerSearchListTop + CGFloat(count - 1) * Self.headerRowPitch + Self.headerRowHeight + Self.headerListInset
       }
+    } else if compactCommands && webResultRows {
+      let count = min(Self.maximumRows, max(0, suggestionCount))
+      height = Self.compactInputHeight + (count > 0
+        ? CGFloat(count - 1) * Self.headerRowPitch + Self.headerRowHeight + Self.compactInset : 0)
     } else if compactCommands {
       let rows = groupedListHeight ?? CGFloat(suggestionCount) * Self.commandRowHeight
       height = Self.compactInputHeight + (rows > 0 ? min(rows, 10 * Self.commandRowHeight) + Self.compactInset : 0)

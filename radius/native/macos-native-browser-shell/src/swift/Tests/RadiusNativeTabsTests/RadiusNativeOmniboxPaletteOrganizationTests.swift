@@ -193,6 +193,11 @@ final class RadiusNativeOmniboxPaletteOrganizationTests: XCTestCase {
     editor.layoutSubtreeIfNeeded()
     XCTAssertEqual(editor.debugFrameHeight, RadiusNativeOmniboxPanelLayout.compactInputHeight)
     let webBadge = try XCTUnwrap(descendants(editor).first { $0.accessibilityIdentifier() == "radius.omnibar.actions-badge" })
+    let input = try XCTUnwrap(descendants(editor).first { $0.accessibilityIdentifier() == "radius.omnibar.input" })
+    let glass = try XCTUnwrap(descendants(editor).first { $0.accessibilityIdentifier() == "radius.omnibar.glass" })
+    let emptyField = input.frame
+    let emptyBadge = webBadge.frame
+    let emptyGlassHidden = glass.isHidden
     XCTAssertFalse(webBadge.isHidden)
     XCTAssertEqual(webBadge.accessibilityRole(), .button)
     XCTAssertIdentical(webBadge.hitTest(NSPoint(x: webBadge.frame.midX, y: webBadge.frame.midY)), webBadge)
@@ -209,9 +214,12 @@ final class RadiusNativeOmniboxPaletteOrganizationTests: XCTestCase {
     XCTAssertFalse(editor.debugActionsMode)
     XCTAssertTrue(editor.update(.init(suggestions: [.init(id: "example", title: "Example", url: "https://example.com", type: "history-url")])))
     let resultRowFrame = try firstRow().frame
+    XCTAssertEqual(input.frame, emptyField)
+    XCTAssertEqual(webBadge.frame, emptyBadge)
+    XCTAssertEqual(glass.isHidden, emptyGlassHidden)
     XCTAssertTrue(footer.isHidden)
     XCTAssertEqual(editor.frame.minY, anchorY)
-    XCTAssertEqual(editor.debugFrameHeight, RadiusNativeOmniboxPanelLayout.headerSearchListTop + RadiusNativeOmniboxPanelLayout.headerRowHeight + RadiusNativeOmniboxPanelLayout.headerListInset)
+    XCTAssertEqual(editor.debugFrameHeight, RadiusNativeOmniboxPanelLayout.compactInputHeight + RadiusNativeOmniboxPanelLayout.headerRowHeight + RadiusNativeOmniboxPanelLayout.compactInset)
     let row = try firstRow()
     XCTAssertTrue(row.subviews.contains { $0 is NSImageView && !$0.isHidden })
     XCTAssertEqual(resultRowFrame.height, commandRowFrame.height)
@@ -224,7 +232,7 @@ final class RadiusNativeOmniboxPaletteOrganizationTests: XCTestCase {
     editor.layoutSubtreeIfNeeded()
     XCTAssertTrue(webBadge.isHidden)
     let lens = try XCTUnwrap(descendants(editor).first { $0.accessibilityIdentifier() == "radius.omnibar.search-icon" })
-    XCTAssertFalse(lens.isHidden)
+    XCTAssertTrue(lens.isHidden)
     XCTAssertFalse(editor.debugActionsMode)
     XCTAssertEqual(editor.debugSuggestionCount, 1)
     XCTAssertTrue(editor.debugPerformCommand(#selector(NSResponder.insertNewline(_:))))
