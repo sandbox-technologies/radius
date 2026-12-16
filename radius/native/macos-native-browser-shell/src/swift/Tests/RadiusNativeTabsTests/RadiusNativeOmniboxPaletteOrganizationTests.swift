@@ -57,8 +57,7 @@ final class RadiusNativeOmniboxPaletteOrganizationTests: XCTestCase {
     editor.debugReplaceText("studio")
     XCTAssertEqual(editor.debugSuggestionCount, 2)
     editor.debugMoveSelection(by: 1)
-    let submit = try XCTUnwrap(descendants(editor).first { $0.accessibilityIdentifier() == "radius.omnibar.footer.submit" } as? NSButton)
-    submit.performClick(nil)
+    XCTAssertTrue(editor.debugPerformCommand(#selector(NSResponder.insertNewline(_:))))
     XCTAssertEqual(responses.first?.selectedSuggestion?.id, "notes")
   }
 
@@ -92,9 +91,9 @@ final class RadiusNativeOmniboxPaletteOrganizationTests: XCTestCase {
       return try XCTUnwrap(descendants(editor).first { !$0.isHidden && $0.accessibilityIdentifier().hasPrefix("radius.omnibar.suggestion.") })
     }
     let commandRowFrame = try firstRow().frame
+    XCTAssertEqual(commandRowFrame.width, 320)
     let width = editor.frame.width
-    let submit = try XCTUnwrap(descendants(editor).first { $0.accessibilityIdentifier() == "radius.omnibar.footer.submit" } as? NSButton)
-    submit.performClick(nil)
+    XCTAssertTrue(editor.debugPerformCommand(#selector(NSResponder.insertNewline(_:))))
     XCTAssertTrue(responses.isEmpty)
     XCTAssertFalse(editor.debugActionsMode)
     XCTAssertEqual(editor.frame.width, width)
@@ -111,14 +110,15 @@ final class RadiusNativeOmniboxPaletteOrganizationTests: XCTestCase {
     editor.debugReplaceText("example")
     XCTAssertTrue(editor.update(.init(suggestions: [.init(id: "example", title: "Example", url: "https://example.com", type: "history-url")])))
     let resultRowFrame = try firstRow().frame
-    XCTAssertFalse(footer.isHidden)
+    XCTAssertTrue(footer.isHidden)
+    XCTAssertEqual(editor.debugFrameHeight, 38 + 28 + 4)
     XCTAssertEqual(resultRowFrame.height, commandRowFrame.height)
     XCTAssertEqual(resultRowFrame.minY, commandRowFrame.minY)
     XCTAssertTrue(editor.debugPerformCommand(#selector(NSResponder.cancelOperation(_:))))
     XCTAssertTrue(editor.debugActionsMode)
     editor.debugReplaceText("https://example.com")
     XCTAssertEqual(editor.debugSuggestionCount, 1)
-    submit.performClick(nil)
+    XCTAssertTrue(editor.debugPerformCommand(#selector(NSResponder.insertNewline(_:))))
     XCTAssertEqual(responses.first?.value, "https://example.com")
   }
 
