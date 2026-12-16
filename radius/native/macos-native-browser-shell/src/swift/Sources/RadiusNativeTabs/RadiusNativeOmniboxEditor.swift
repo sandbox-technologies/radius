@@ -1263,7 +1263,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
   ) -> Bool {
     let initialSession = RadiusNativeOmniboxSession(request: request, allowsZeroPrefixResults: commandPalette)
     guard !request.promptId.isEmpty,
-      let paintFrame = normalizedFrame(request.anchorRect.cgRect, suggestionCount: initialSession.suggestions.count, headerSearch: request.headerSearch, compact: initialSession.windowCommandPalette) else { return false }
+      let paintFrame = normalizedFrame(request.anchorRect.cgRect, suggestionCount: initialSession.suggestions.count, headerSearch: request.headerSearch, emptyInput: initialSession.displayValue.isEmpty, compact: initialSession.windowCommandPalette) else { return false }
     if !finished {
       finish(with: session?.dismissResponse() ?? .init(action: "dismiss", value: nil))
     }
@@ -1632,14 +1632,14 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     return false
   }
 
-  private func normalizedFrame(_ rawFrame: CGRect, suggestionCount: Int, headerSearch: Bool? = nil, compact: Bool? = nil) -> CGRect? {
+  private func normalizedFrame(_ rawFrame: CGRect, suggestionCount: Int, headerSearch: Bool? = nil, emptyInput: Bool? = nil, compact: Bool? = nil) -> CGRect? {
     var anchor = rawFrame
     if compact ?? compactCommands {
       anchor.size.width = min(420, rawFrame.width)
       anchor.origin.x = rawFrame.midX - anchor.width / 2
     }
     guard let frame = RadiusNativeOmniboxPanelLayout(anchor: anchor, suggestionCount: suggestionCount,
-      headerSearch: headerSearch ?? isHeaderSearch,
+      headerSearch: headerSearch ?? isHeaderSearch, emptyInput: emptyInput ?? (session?.displayValue.isEmpty == true),
       parentIsFlipped: superview?.isFlipped ?? true, commandPalette: commandPalette,
       compactCommands: compact ?? compactCommands, groupedListHeight: usesGroupedList ? RadiusNativeOmniboxTabSearchLayout(
         suggestions: session?.suggestions ?? [], width: rawFrame.width, commandPalette: commandPalette,

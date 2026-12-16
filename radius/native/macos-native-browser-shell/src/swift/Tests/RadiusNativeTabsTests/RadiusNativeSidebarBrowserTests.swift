@@ -403,7 +403,12 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
       XCTAssertTrue(controller.showOmnibox(request: .init(promptId: "header", headerSearch: true,
         targetTabId: 11, sourceNativeLayoutRevision: 3, anchorRect: .init(x: 0, y: 0, width: 1, height: 1),
         initialValue: ""), inputHandler: { _ in }, resolveHandler: { _ in }))
-      XCTAssertEqual(controller.omniboxDiagnosticsForTest().editorFrame.height, Double(button.bounds.height) + 3)
+      let emptyHeight = Double(button.bounds.height) + 6
+      XCTAssertEqual(controller.omniboxDiagnosticsForTest().editorFrame.height, emptyHeight)
+      XCTAssertTrue(controller.replaceOmniboxTextForTest(promptId: "header", value: "rec"))
+      XCTAssertEqual(controller.omniboxDiagnosticsForTest().editorFrame.height, emptyHeight - 3)
+      XCTAssertTrue(controller.replaceOmniboxTextForTest(promptId: "header", value: ""))
+      XCTAssertEqual(controller.omniboxDiagnosticsForTest().editorFrame.height, emptyHeight)
       XCTAssertTrue(controller.replaceOmniboxTextForTest(promptId: "header", value: "rec"))
       let rows = [RadiusNativeOmniboxSuggestion(id: "recent", title: "Recent search", url: "https://example.test")]
       XCTAssertTrue(controller.updateOmnibox(.init(appearance: "light", suggestions: rows)))
