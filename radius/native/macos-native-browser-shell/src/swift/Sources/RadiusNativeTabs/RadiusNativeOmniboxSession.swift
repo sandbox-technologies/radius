@@ -465,6 +465,7 @@ public struct RadiusNativeOmniboxSession: Equatable, Sendable {
   public private(set) var keywordModeEntryMethod: String?
   public private(set) var resultGate = RadiusNativeOmniboxResultSequenceGate()
 
+  private var awaitingWebResults = false
   private let siteSearch: RadiusSiteSearchCatalog?
   private(set) var activeSite: RadiusAddressFieldSite?
   private var siteTrigger = ""
@@ -638,6 +639,10 @@ public struct RadiusNativeOmniboxSession: Equatable, Sendable {
       )
     else { return false }
 
+    if awaitingWebResults && update.done == false && update.suggestions.isEmpty && update.scope == nil {
+      return true
+    }
+    awaitingWebResults = false
     scope = normalizedScope(update.scope)
     let previousIdentity = selectedSuggestion?.stableIdentity
     // Empty-query batches carry the local actions alongside provider sites.
@@ -724,10 +729,12 @@ public struct RadiusNativeOmniboxSession: Equatable, Sendable {
       }
     }
     if windowCommandPalette && scope == nil && nextRawValue != previousTypedValue {
-      let typed = typedWebSuggestion(for: nextRawValue)
-      // Update the Return target immediately. Keep the other rows in place
-      // until the browser supplies the next result set.
-      suggestions = typed.isEmpty ? [] : typed + suggestions.dropFirst()
+      // Keep the provider's entire row until its replacement arrives. Swapping
+      // in a local row here flashes the icon, description and delete control.
+      let query = nextRawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+      awaitingWebResults = !query.isEmpty && !previousTypedValue.isEmpty && !suggestions.isEmpty
+        && suggestions.first?.id != promptId + ":typed-web" && suggestions.first?.id != promptId + ":typed-search"
+      if !awaitingWebResults { suggestions = typedWebSuggestion(for: nextRawValue) }
     }
     self.preventInlineAutocomplete = preventInlineAutocomplete
     selectedIndex = defaultSelectionIndex(in: suggestions)
@@ -976,6 +983,9 @@ public struct RadiusNativeOmniboxSession: Equatable, Sendable {
 
   public func submitResponse(commandHeld: Bool = false) -> RadiusNativeOmniboxResponse? {
     if let site = activeSite { return .init(action: "submit", value: displayValue, siteId: site.id) }
+    if awaitingWebResults && scope == nil && !previewingSelection {
+      return .init(action: "submit", value: userTypedRawValue.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
     let selected = selectedSuggestion
     if selected?.subaction != nil { return nil }
     if isActionsMode && (selected?.isCommandAction != true || selected?.actionDisabledReason != nil) { return nil }
@@ -1123,6 +1133,7 @@ public struct RadiusNativeOmniboxSession: Equatable, Sendable {
   }
 
   public mutating func enterActions(query: String = "") -> RadiusNativeOmniboxInputEvent {
+    awaitingWebResults = false
     automaticWebSearch = false
     webSearchParent = nil
     actionParents.removeAll()

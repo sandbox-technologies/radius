@@ -72,6 +72,7 @@ export interface OmniboxSessionPorts {
 }
 
 export interface OmniboxSessionBeginOptions extends OmniboxSessionPorts {
+  windowCommandPalette?: boolean
   canUseStreamingSession: boolean
   initialValue: string
   isShowingFriendlyUrlValue: boolean
@@ -455,7 +456,9 @@ export class OmniboxSessionController {
       active.promptId,
       transition.input,
     )
-    if (fallbackSuggestions.length > 0) {
+    // The floating palette handles typing locally. Publishing a second
+    // placeholder here would replace the first result during the debounce.
+    if (fallbackSuggestions.length > 0 && (!active.windowCommandPalette || transition.keywordModeChanged || this.dependencies.queryState.keywordMode)) {
       const previousRows = this.dependencies.queryState.suggestions
       const pendingRows = !transition.keywordModeChanged && !this.dependencies.queryState.keywordMode
         ? [...fallbackSuggestions, ...previousRows.slice(1)]

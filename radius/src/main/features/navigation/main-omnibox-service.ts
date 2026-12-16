@@ -141,7 +141,8 @@ export class MainOmniboxService {
       launch.suggestions = [...(ports.defaultActions ?? [])]
     }
     this.controller.setSearchDescription(`${ports.searchProvider.name} Search`)
-    this.controller.begin({ ...ports, ...launch, promptId: prompt.id,
+    const windowCommandPalette = !target.headerSearch && (ports.initialActionsMode || command === 'change-tab')
+    this.controller.begin({ ...ports, ...launch, promptId: prompt.id, windowCommandPalette,
       webContents: guardedSource, isPromptCurrent: current,
       navigate: url => { requireCurrent(); return ports.navigate(url) },
       reload: ports.reload && (() => { requireCurrent(); ports.reload?.() }),
@@ -173,7 +174,7 @@ export class MainOmniboxService {
     const request: OmnibarOverlayShowRequest = {
       promptId: prompt.id, initialValue: launch.initialValue,
       headerSearch: target.headerSearch,
-      windowCommandPalette: !target.headerSearch && (ports.initialActionsMode || command === 'change-tab'),
+      windowCommandPalette,
       selectInitialText: launch.selectInitialText, placeholder: target.headerSearch || command === 'change-tab' ? 'Search the web' : launch.placeholder,
       actions: ports.readActions ? [...ports.readActions()] : undefined,
       actionsTabEnabled: target.actionsTabEnabled ?? Boolean(ports.readActions), initialActionsMode: ports.initialActionsMode,

@@ -138,7 +138,10 @@ final class RadiusNativeOmniboxPaletteOrganizationTests: XCTestCase {
     XCTAssertEqual(session.submitResponse()?.value, history.url)
     for query in ["close encounters r", "close encounters re"] {
       _ = session.edit(displayValue: query)
-      XCTAssertEqual(session.suggestions.map(\.title), [query, related.title])
+      XCTAssertEqual(session.suggestions, [history, related])
+      XCTAssertTrue(session.apply(.init(suggestions: [], done: false)))
+      XCTAssertEqual(session.suggestions, [history, related])
+      XCTAssertNil(session.submitResponse()?.selectedSuggestion)
       XCTAssertEqual(session.submitResponse()?.value, query)
     }
     _ = session.edit(displayValue: "close")
@@ -224,6 +227,15 @@ final class RadiusNativeOmniboxPaletteOrganizationTests: XCTestCase {
     XCTAssertTrue(row.subviews.contains { $0 is NSImageView && !$0.isHidden })
     XCTAssertEqual(resultRowFrame.height, commandRowFrame.height)
     XCTAssertEqual(resultRowFrame.minY, commandRowFrame.minY)
+    let resultLabel = row.accessibilityLabel()
+    let highlight = try XCTUnwrap(descendants(editor).first { $0.accessibilityIdentifier() == "radius.omnibar.selection-highlight" })
+    for query in ["example s", "example se"] {
+      editor.debugReplaceText(query)
+      let pendingRow = try firstRow()
+      XCTAssertEqual(pendingRow.accessibilityLabel(), resultLabel)
+      XCTAssertEqual(pendingRow.frame, resultRowFrame)
+      XCTAssertFalse(highlight.isHidden)
+    }
     try XCTUnwrap(webBadge as? NSButton).performClick(nil)
     XCTAssertTrue(responses.isEmpty)
     XCTAssertTrue(editor.debugTextFieldIsFirstResponder)

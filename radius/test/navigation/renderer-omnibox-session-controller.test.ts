@@ -683,12 +683,12 @@ test('typed input paints a fallback immediately, then runs one debounced native 
 test('typing keeps the result list in place until the debounced search returns', async () => {
   const harness = createHarness()
   const history = { id: 'history', title: 'Radius docs', url: 'https://example.com/docs', type: 'history-url' }
-  harness.controller.begin(harness.beginOptions({ suggestions: [{ ...history, id: 'first' }, history] }))
+  harness.controller.begin(harness.beginOptions({ windowCommandPalette: true, suggestions: [history] }))
   for (const value of ['radius', 'radius d']) {
     harness.controller.handleInput({ promptId: 'prompt-1', value })
-    const update = harness.presentationUpdates.at(-1)
-    assert.deepEqual(update?.suggestions.map(row => row.title), [value, history.title])
-    assert.equal(update?.metadata?.defaultIndex, 0)
+    assert.equal(harness.presentationUpdates.length, 0)
+    assert.deepEqual(harness.queryState.suggestions, [history])
+    assert.equal(harness.queryState.input, value)
   }
   harness.fireTimers()
   await settleAsyncWork()
