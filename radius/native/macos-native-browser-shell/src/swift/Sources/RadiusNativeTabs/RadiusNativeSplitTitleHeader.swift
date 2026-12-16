@@ -29,7 +29,7 @@ struct RadiusNativeSplitTitleHeaderGeometry: Equatable {
   let down: CGRect
   let close: CGRect
 
-  static func layout(in bounds: CGRect, showsInspectorToggle: Bool = false, showsSite: Bool = false) -> Self {
+  static func layout(in bounds: CGRect, showsInspectorToggle: Bool = false, showsSite: Bool = false, paneMidX: CGFloat? = nil) -> Self {
     let inset = min(actionOuterInset, max(0, bounds.width / 2))
     let availableWidth = max(0, bounds.width - inset * 2)
     let count: CGFloat = 3 + (showsInspectorToggle ? 1 : 0) + (showsSite ? 1 : 0)
@@ -52,10 +52,13 @@ struct RadiusNativeSplitTitleHeaderGeometry: Equatable {
     let titleX = min(contentRight, favicon.maxX + iconTitleGap)
     let searchLeft = titleX + titleHorizontalPadding
     let searchRight = firstActionX - 8
-    let width = min(400, bounds.width * 0.43, max(0, searchRight - searchLeft))
+    let center = paneMidX ?? bounds.midX
+    let centeredWidth = 2 * min(center - searchLeft, searchRight - center)
+    let width = min(400, bounds.width * 0.43, max(28, centeredWidth), max(0, searchRight - searchLeft))
+    let fieldHeight = min(size, RadiusNativeOmniboxPanelLayout.headerFieldHeight)
     let search = showsSite && width >= 28
-      ? CGRect(x: max(searchLeft, min(bounds.midX - width / 2, searchRight - width)),
-        y: y, width: width, height: size) : .zero
+      ? CGRect(x: max(searchLeft, min(center - width / 2, searchRight - width)),
+        y: bounds.midY - fieldHeight / 2, width: width, height: fieldHeight) : .zero
     let titleEnd = search.isEmpty ? contentRight : search.minX - titleHorizontalPadding
     return .init(favicon: favicon,
       // Full row height avoids independent half-point frame rounding by the
@@ -69,7 +72,7 @@ struct RadiusNativeSplitTitleHeaderGeometry: Equatable {
 /// One accessible button owns the whole field, including its decorative contents.
 final class RadiusNativeHeaderSearchButton: RadiusNativeSidebarActionButton {
   private let lens = NSImageView()
-  private let prompt = RadiusNativeSplitTitleLabel(labelWithString: "")
+  private let prompt = NSTextField(labelWithString: "")
 
   override init(frame: NSRect) {
     super.init(frame: frame)
@@ -77,9 +80,12 @@ final class RadiusNativeHeaderSearchButton: RadiusNativeSidebarActionButton {
     setButtonType(.momentaryChange)
     focusRingType = .exterior
     layer?.cornerRadius = RadiusNativeOmniboxPanelTheme(dark: false, headerSearch: true).cornerRadius
-    lens.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)?
-      .withSymbolConfiguration(.init(pointSize: 12, weight: .regular))
+    lens.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
+    lens.imageScaling = .scaleProportionallyDown
     prompt.font = .systemFont(ofSize: 13)
+    prompt.alignment = .center
+    prompt.lineBreakMode = .byTruncatingTail
+    prompt.maximumNumberOfLines = 1
     for view in [lens, prompt] {
       view.setAccessibilityElement(false)
       addSubview(view)
@@ -104,13 +110,15 @@ final class RadiusNativeHeaderSearchButton: RadiusNativeSidebarActionButton {
 
   override func layout() {
     super.layout()
-    let compact = bounds.width < 64
-    let size: CGFloat = 14
-    lens.frame = CGRect(x: compact ? (bounds.width - size) / 2 : 12, y: (bounds.height - size) / 2,
+    let compact = bounds.width < 96
+    let size = RadiusNativeOmniboxRowMetrics.iconSize
+    lens.frame = CGRect(x: compact ? (bounds.width - size) / 2 : RadiusNativeOmniboxRowMetrics.headerIconX, y: (bounds.height - size) / 2,
       width: size, height: size)
     prompt.isHidden = compact
-    let width = min(ceil(prompt.intrinsicContentSize.width), max(0, bounds.width - 2 * (lens.frame.maxX + 6)))
-    prompt.frame = CGRect(x: (bounds.width - width) / 2, y: 0, width: width, height: bounds.height)
+    let textHeight = ceil(prompt.intrinsicContentSize.height)
+    let inset = RadiusNativeOmniboxRowMetrics.headerTextX
+    prompt.frame = CGRect(x: inset, y: (bounds.height - textHeight) / 2,
+      width: max(0, bounds.width - 2 * inset), height: textHeight)
   }
 
   override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
@@ -143,7 +151,7 @@ final class RadiusNativeSplitTitleHeader: NSView {
       needsLayout = true
       updateTrackingAreas()
       window?.invalidateCursorRects(for: self)
-      setAccessibilityHelp(onPaneDragPress == nil ? nil : "Drag the title to rearrange this pane.")
+      setAccessibilityHelp(onPaneDragPress == nil ? nil : "Drag the pane handle to rearrange this pane.")
     }
   }
   var onBackgroundMouseDown: RadiusNativeSidebarWindowDrag.Handler?
@@ -173,7 +181,7 @@ final class RadiusNativeSplitTitleHeader: NSView {
   }
   private var contentGeometry: RadiusNativeSplitTitleHeaderGeometry {
     let content = bounds.divided(atDistance: min(bounds.width, leadingInset), from: .minXEdge).remainder
-    return RadiusNativeSplitTitleHeaderGeometry.layout(in: content, showsInspectorToggle: showsInspectorToggle, showsSite: !siteControl.isHidden)
+    return RadiusNativeSplitTitleHeaderGeometry.layout(in: content, showsInspectorToggle: showsInspectorToggle, showsSite: !siteControl.isHidden, paneMidX: bounds.midX)
   }
 
   var titleDragRect: CGRect {
@@ -181,7 +189,7 @@ final class RadiusNativeSplitTitleHeader: NSView {
     guard !geometry.favicon.isEmpty else { return .zero }
     let title = CGRect(x: geometry.title.minX, y: geometry.title.minY,
       width: min(geometry.title.width, titleTextWidth), height: geometry.title.height)
-    let content = geometry.favicon.union(title)
+    let content = siteControl.isHidden ? geometry.favicon.union(title) : geometry.favicon
     let height = min(bounds.height, RadiusNativeSplitTitleHeaderGeometry.controlHeight)
     let padding = RadiusNativeSplitTitleHeaderGeometry.titleHorizontalPadding
     return CGRect(x: content.minX - padding, y: bounds.midY - height / 2,
@@ -377,7 +385,7 @@ final class RadiusNativeSplitTitleHeader: NSView {
     let geometry = contentGeometry
     favicon.frame = geometry.favicon; favicon.isHidden = geometry.favicon.isEmpty
     moveIcon.frame = geometry.favicon; moveIcon.isHidden = geometry.favicon.isEmpty
-    titleLabel.frame = geometry.title; titleLabel.isHidden = geometry.title.isEmpty
+    titleLabel.frame = geometry.title; titleLabel.isHidden = !siteControl.isHidden || geometry.title.isEmpty
     searchButton.frame = geometry.search
     searchButton.isHidden = geometry.search.isEmpty
     siteControl.frame = geometry.site
@@ -444,8 +452,9 @@ final class RadiusNativeSplitTitleHeader: NSView {
   }
   func setTitleHovered(_ hovered: Bool, animated: Bool = true) {
     titleHovered = hovered && onPaneDragPress != nil && !isHiddenOrHasHiddenAncestor
-    for (candidate, target) in [(favicon.layer, titleHovered ? Float(0) : 1),
-                                (moveIcon.layer, titleHovered ? Float(1) : 0),
+    let showsMove = titleHovered || (!siteControl.isHidden && onPaneDragPress != nil)
+    for (candidate, target) in [(favicon.layer, showsMove ? Float(0) : 1),
+                                (moveIcon.layer, showsMove ? Float(1) : 0),
                                 (Optional(titleHoverBackground), titleHovered ? Float(1) : 0)] {
       guard let layer = candidate else { continue }
       let shouldAnimate = animated && window != nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion

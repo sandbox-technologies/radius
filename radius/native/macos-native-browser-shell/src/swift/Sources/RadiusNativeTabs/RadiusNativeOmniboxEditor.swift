@@ -4,6 +4,8 @@ enum RadiusNativeOmniboxRowMetrics {
   static let iconSize: CGFloat = 16
   static let iconX: CGFloat = 13
   static let textX: CGFloat = 37
+  static let headerIconX = RadiusNativeOmniboxPanelLayout.headerListInset + iconX
+  static let headerTextX = RadiusNativeOmniboxPanelLayout.headerListInset + textX
   static let trailingInset: CGFloat = 12
   static let actionGap: CGFloat = 6
   static let actionHeight: CGFloat = 22
@@ -1080,7 +1082,8 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     let iconSize = RadiusNativeOmniboxRowMetrics.iconSize
     searchIcon.frame = CGRect(x: 29 - iconSize / 2, y: 29 - iconSize / 2, width: iconSize, height: iconSize)
     if isHeaderSearch {
-      searchIcon.frame = CGRect(x: 12, y: 9, width: 14, height: 14)
+      searchIcon.frame = CGRect(x: RadiusNativeOmniboxRowMetrics.headerIconX,
+        y: (RadiusNativeOmniboxPanelLayout.headerFieldHeight - iconSize) / 2, width: iconSize, height: iconSize)
     }
     actionPreviewFileIcon.frame = searchIcon.frame
     actionsBadge.isHidden = !showsScopePill
@@ -1096,8 +1099,18 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     }
     textField.frame = RadiusNativeOmniboxPanelLayout.textField(cardWidth: cardView.bounds.width,
       scopeWidth: scopeWidth, actionsMode: showsScopePill)
-    if isHeaderSearch && scopeWidth == 0 {
-      textField.frame = CGRect(x: 33, y: 6, width: max(0, cardView.bounds.width - 45), height: 26)
+    textField.font = .systemFont(ofSize: commandPalette && !isHeaderSearch ? 16 : 13)
+    if isHeaderSearch {
+      let height = RadiusNativeOmniboxPanelLayout.headerFieldHeight
+      let textHeight = ceil(textField.intrinsicContentSize.height)
+      let x = scopeWidth == 0 ? RadiusNativeOmniboxRowMetrics.headerTextX : textField.frame.minX
+      textField.frame = CGRect(x: x, y: (height - textHeight) / 2,
+        width: max(0, cardView.bounds.width - x - 12), height: textHeight)
+      if scopeWidth > 0 {
+        for view in [scopeLabel, scopeSeparator, actionsBadge] {
+          view.frame.origin.y = (height - view.frame.height) / 2
+        }
+      }
     }
     if let site = session?.matchingSite {
       let field = textField.frame
@@ -1123,24 +1136,28 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
       siteOfferIcon.frame = CGRect(x: siteOfferTitle.frame.minX - iconGap - iconSize, y: field.midY - iconSize / 2, width: iconSize, height: iconSize)
       textField.frame.size.width = max(1, siteOfferIcon.frame.minX - gap - field.minX)
     }
-    textField.font = .systemFont(ofSize: commandPalette && !isHeaderSearch ? 16 : 13)
     updatePassiveCaret()
     let visibleSuggestionCount = session?.suggestions.count ?? 0
     let sectionTitles = presentedSectionTitles
     let groupedLayout = RadiusNativeOmniboxTabSearchLayout(suggestions: usesGroupedList ? session?.suggestions ?? [] : [],
       width: max(0, cardView.bounds.width - 16), commandPalette: commandPalette,
       sectionTitles: usesGroupedList ? sectionTitles : nil)
+    let rowHeight = isHeaderSearch ? RadiusNativeOmniboxPanelLayout.headerRowHeight :
+      (commandPalette ? RadiusNativeOmniboxPanelLayout.paletteRowHeight : RadiusNativeOmniboxPanelLayout.rowHeight)
+    let rowPitch = isHeaderSearch ? RadiusNativeOmniboxPanelLayout.headerRowPitch :
+      (commandPalette ? RadiusNativeOmniboxPanelLayout.paletteRowPitch : RadiusNativeOmniboxPanelLayout.rowPitch)
     let listHeight = usesGroupedList ? groupedLayout.height : commandPalette
-      ? CGFloat(visibleSuggestionCount) * RadiusNativeOmniboxPanelLayout.paletteRowPitch
+      ? (visibleSuggestionCount > 0 ? CGFloat(visibleSuggestionCount - 1) * rowPitch + rowHeight : 0)
       : RadiusNativeOmniboxPanelLayout.listHeight(suggestionCount: visibleSuggestionCount)
     suggestionScrollView.frame = RadiusNativeOmniboxPanelLayout.listViewport(
       cardBounds: cardView.bounds, suggestionCount: visibleSuggestionCount)
     if commandPalette {
       let listTop = isHeaderSearch ? RadiusNativeOmniboxPanelLayout.headerSearchListTop : RadiusNativeOmniboxPanelLayout.paletteListTop
-      suggestionScrollView.frame = CGRect(x: 8, y: listTop,
-        width: max(0, cardView.bounds.width - 16),
+      let inset = isHeaderSearch ? RadiusNativeOmniboxPanelLayout.headerListInset : 8
+      suggestionScrollView.frame = CGRect(x: inset, y: listTop,
+        width: max(0, cardView.bounds.width - 2 * inset),
         height: min(listHeight, max(0, cardView.bounds.height - listTop
-          - (isHeaderSearch ? 0 : RadiusNativeOmniboxPanelLayout.paletteFooterHeight) - 8)))
+          - (isHeaderSearch ? 0 : RadiusNativeOmniboxPanelLayout.paletteFooterHeight) - inset)))
     }
     suggestionListView.frame = CGRect(
       x: 0,
@@ -1152,9 +1169,9 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     for divider in sectionDividers.values { divider.isHidden = true }
     resultFrames = usesGroupedList ? groupedLayout.rows : (0..<visibleSuggestionCount).map { index in
       CGRect(x: 0,
-        y: CGFloat(index) * (commandPalette ? RadiusNativeOmniboxPanelLayout.paletteRowPitch : RadiusNativeOmniboxPanelLayout.rowPitch),
+        y: CGFloat(index) * rowPitch,
         width: suggestionListView.bounds.width,
-        height: commandPalette ? RadiusNativeOmniboxPanelLayout.paletteRowHeight : RadiusNativeOmniboxPanelLayout.rowHeight)
+        height: rowHeight)
     }
     if usesGroupedList {
       for index in groupedLayout.rows.indices {

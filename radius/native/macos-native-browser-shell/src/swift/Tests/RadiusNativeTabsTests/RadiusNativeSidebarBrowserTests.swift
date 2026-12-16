@@ -127,7 +127,9 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
     try withController { controller, canvas, _, readGeometry in
       let geometry = try XCTUnwrap(readGeometry())
       let header = try XCTUnwrap(controller.debugSplitTitleHeader(tabId: 11))
-      XCTAssertEqual(header.titleLabel.stringValue, "Example")
+      XCTAssertTrue(header.titleLabel.isHidden)
+      XCTAssertEqual(header.titleDragRect.midX, header.favicon.frame.midX)
+      XCTAssertLessThan(header.titleDragRect.maxX, header.searchButton.frame.minX)
       XCTAssertEqual(geometry.toolbarFrame?.cgRect, header.frame)
       XCTAssertEqual(controller.debugSplitTitleHeaderCount, 1)
       XCTAssertNil(geometry.bookmarksFrame)
@@ -360,6 +362,13 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
     try withController(onIntent: { intents.append($0) }) { controller, canvas, _, _ in
       let header = try XCTUnwrap(controller.debugSplitTitleHeader(tabId: 11))
       header.layoutSubtreeIfNeeded()
+      header.leadingInset = 100
+      header.onPaneDragPress = { _ in true }
+      header.layoutSubtreeIfNeeded()
+      header.setTitleHovered(false, animated: false)
+      XCTAssertEqual(header.moveIcon.layer?.opacity, 1)
+      XCTAssertTrue(header.titleLabel.isHidden)
+      XCTAssertLessThanOrEqual(header.titleDragRect.width, header.favicon.frame.width + 2 * RadiusNativeSplitTitleHeaderGeometry.titleHorizontalPadding)
       let button = header.searchButton
       XCTAssertFalse(button.isHiddenOrHasHiddenAncestor)
       let label = try XCTUnwrap(button.subviews.compactMap { $0 as? NSTextField }.first)
@@ -372,6 +381,7 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
       XCTAssertTrue(controller.showOmnibox(request: .init(promptId: "header", headerSearch: true,
         targetTabId: 11, sourceNativeLayoutRevision: 3, anchorRect: .init(x: 0, y: 0, width: 1, height: 1),
         initialValue: ""), inputHandler: { _ in }, resolveHandler: { _ in }))
+      XCTAssertEqual(controller.omniboxDiagnosticsForTest().editorFrame.height, Double(button.bounds.height))
       XCTAssertTrue(controller.replaceOmniboxTextForTest(promptId: "header", value: "rec"))
       let rows = [RadiusNativeOmniboxSuggestion(id: "recent", title: "Recent search", url: "https://example.test")]
       XCTAssertTrue(controller.updateOmnibox(.init(appearance: "light", suggestions: rows)))
@@ -381,7 +391,19 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
       let frame = diagnostics.editorFrame
       XCTAssertEqual(frame.width, Double(button.bounds.width), accuracy: 1)
       XCTAssertEqual(frame.y, Double(button.convert(button.bounds, to: canvas).minY), accuracy: 1)
-      XCTAssertEqual(frame.height, 86)
+      XCTAssertEqual(frame.height, 68)
+      let queryIcon = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == "radius.omnibar.search-icon" })
+      let restingIcon = try XCTUnwrap(button.subviews.compactMap { $0 as? NSImageView }.first)
+      XCTAssertEqual(queryIcon.convert(queryIcon.bounds, to: canvas).midX,
+        restingIcon.convert(restingIcon.bounds, to: canvas).midX, accuracy: 0.5)
+      XCTAssertEqual(diagnostics.textFieldFrame.y + diagnostics.textFieldFrame.height / 2,
+        frame.y + Double(button.bounds.height) / 2, accuracy: 0.5)
+      let row = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier().hasPrefix("radius.omnibar.suggestion.") && !$0.isHiddenOrHasHiddenAncestor })
+      let rowIcon = try XCTUnwrap(row.subviews.compactMap { $0 as? NSImageView }.first { !$0.isHidden })
+      let rowLabel = try XCTUnwrap(row.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue.contains("Recent search") })
+      XCTAssertEqual(queryIcon.convert(queryIcon.bounds, to: canvas).midX, rowIcon.convert(rowIcon.bounds, to: canvas).midX, accuracy: 0.5)
+      let input = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == "radius.omnibar.input" })
+      XCTAssertEqual(input.convert(input.bounds, to: canvas).minX, rowLabel.convert(rowLabel.bounds, to: canvas).minX, accuracy: 0.5)
       try image(canvas, name: "web-header-search")
     }
   }

@@ -95,7 +95,11 @@ struct RadiusNativeOmniboxPanelLayout: Equatable, Sendable {
   static let rowPitch: CGFloat = 41
   static let paletteRowHeight: CGFloat = 36
   static let paletteRowPitch: CGFloat = 38
-  static let headerSearchListTop: CGFloat = 40
+  static let headerFieldHeight: CGFloat = 26
+  static let headerListInset: CGFloat = 6
+  static let headerRowHeight: CGFloat = 32
+  static let headerRowPitch: CGFloat = 34
+  static let headerSearchListTop = headerFieldHeight + 4
   static let paletteListTop: CGFloat = 58
   static let paletteFooterHeight: CGFloat = 44
   static let maximumRows = 8
@@ -109,14 +113,16 @@ struct RadiusNativeOmniboxPanelLayout: Equatable, Sendable {
     let maxHeight = anchor.height > 0 ? max(96, anchor.height) : 456
     let height: CGFloat
     if headerSearch {
-      height = Self.headerSearchListTop + CGFloat(min(Self.maximumRows, suggestionCount)) * Self.paletteRowPitch + 8
+      let count = min(Self.maximumRows, max(0, suggestionCount))
+      height = count == 0 ? Self.headerFieldHeight : Self.headerSearchListTop
+        + CGFloat(count - 1) * Self.headerRowPitch + Self.headerRowHeight + Self.headerListInset
     } else if let groupedListHeight {
       let maxListHeight = CGFloat(Self.maximumRows) * Self.paletteRowPitch + 48
       height = Self.paletteListTop + Self.paletteFooterHeight + 8 + min(maxListHeight, groupedListHeight)
     } else {
       height = commandPalette ? Self.paletteHeight(suggestionCount: suggestionCount) : Self.height(suggestionCount: suggestionCount)
     }
-    let card = CGRect(x: anchor.minX, y: anchor.minY, width: max(320, anchor.width), height: min(maxHeight, height))
+    let card = CGRect(x: anchor.minX, y: anchor.minY, width: headerSearch ? anchor.width : max(320, anchor.width), height: min(maxHeight, height))
     // This view is flipped, but an independent AppKit host need not be. Keep
     // the interactive card in the supplied parent coordinates in either case.
     let paint = CGRect(x: card.minX-Self.sideInset, y: card.minY-(parentIsFlipped ? 0 : Self.bottomInset),
