@@ -22,6 +22,8 @@ export interface NativePeerProjectorOptions {
   socksDir?: string
   /** Node binary used to spawn the lightweight UDS proxy helper (default `process.execPath`). */
   nodeExecutable?: string
+  /** Bounded startup timeout for the UDS proxy child to bind and report ready (default `5_000` ms). */
+  startupTimeoutMs?: number
   /** Called whenever a local Claude session sends a `SendMessage` frame to a projected remote peer. */
   onOutboundMessage: (
     msg: OutboundProjectedPeerMessage,
@@ -161,21 +163,25 @@ export async function sendFrameToLocalPeerSocket(args: {
 
   return await new Promise<boolean>((resolve) => {
     const conn = createConnection(args.socketPath)
+    let settled = false
+    const finish = (ok: boolean) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(ok)
+    }
     const timer = setTimeout(() => {
       conn.destroy()
-      resolve(false)
+      finish(false)
     }, 3_000)
     timer.unref?.()
-    conn.on('error', () => {
-      clearTimeout(timer)
-      resolve(false)
-    })
+    conn.on('error', () => finish(false))
+    conn.on('close', () => finish(false))
     conn.on('connect', () => {
       conn.write(`${JSON.stringify({ type: 'auth', token: peerToken })}\n`)
-      conn.write(`${JSON.stringify(args.frame)}\n`, () => {
-        clearTimeout(timer)
+      conn.write(`${JSON.stringify(args.frame)}\n`, (err) => {
         conn.end()
-        resolve(true)
+        finish(!err)
       })
     })
   })
@@ -190,7 +196,9 @@ export class NativePeerProjector {
   private readonly sessionsDir: string
   private readonly socksDir: string
   private readonly nodeExecutable: string
+  private readonly startupTimeoutMs: number
   private readonly projected = new Map<string, ProjectedPeerEntry>()
+  private readonly pendingSpawns = new Set<(err: Error) => void>()
   private reconcileQueue: Promise<void> = Promise.resolve()
   private desiredPeerIds = new Set<string>()
   private closed = false
@@ -199,6 +207,17 @@ export class NativePeerProjector {
     this.sessionsDir = options.sessionsDir ?? path.join(homedir(), '.claude', 'sessions')
     this.socksDir = options.socksDir ?? '/tmp/cc-socks'
     this.nodeExecutable = options.nodeExecutable ?? process.execPath
+    this.startupTimeoutMs = Math.max(1, options.startupTimeoutMs ?? 5_000)
+  }
+
+  private killChildProcess(child: ChildProcess): void {
+    try { child.kill('SIGTERM') } catch { /* ignore */ }
+  }
+
+  private cleanupProxyFiles(paths: readonly string[]): void {
+    for (const p of paths) {
+      try { rmSync(p, { force: true }) } catch { /* ignore */ }
+    }
   }
 
   /** Lists active projected remote peer entries (useful for diagnostics & tests). */
@@ -249,6 +268,9 @@ export class NativePeerProjector {
   }
 
   private async spawnProxyForPeer(peer: CloudPeerPresence): Promise<ProjectedPeerEntry> {
+    if (this.closed) {
+      throw new Error('NativePeerProjector closed')
+    }
     mkdirSync(this.sessionsDir, { recursive: true, mode: 0o700 })
     mkdirSync(this.socksDir, { recursive: true, mode: 0o700 })
     const peerToken = randomBytes(16).toString('hex')
@@ -270,14 +292,34 @@ export class NativePeerProjector {
 
     const pid = child.pid
     if (!pid) {
-      child.kill('SIGTERM')
+      child.on('error', () => { /* ignore deferred spawn error (e.g. ENOENT) */ })
+      this.killChildProcess(child)
+      this.cleanupProxyFiles([socketPath])
       throw new Error(`Failed to spawn UDS peer proxy for ${peer.peerName}`)
     }
 
     // Wait for proxy to bind socketPath before publishing session metadata.
     await new Promise<void>((resolve, reject) => {
       let buf = ''
-      const timer = setTimeout(() => reject(new Error('UDS peer proxy startup timed out')), 5_000)
+      let settled = false
+      const cleanupListeners = () => {
+        clearTimeout(timer)
+        this.pendingSpawns.delete(abortStartup)
+        child.stdout?.off('data', onData)
+        child.off('exit', onExit)
+        child.off('error', onError)
+      }
+      const abortStartup = (err: Error) => {
+        if (settled) return
+        settled = true
+        cleanupListeners()
+        this.killChildProcess(child)
+        this.cleanupProxyFiles([socketPath])
+        reject(err)
+      }
+      const timer = setTimeout(() => {
+        abortStartup(new Error('UDS peer proxy startup timed out'))
+      }, this.startupTimeoutMs)
       timer.unref?.()
       const onData = (chunk: Buffer) => {
         buf += chunk.toString('utf8')
@@ -288,8 +330,9 @@ export class NativePeerProjector {
           try {
             const msg = JSON.parse(line) as { kind?: string }
             if (msg.kind === 'ready') {
-              clearTimeout(timer)
-              child.stdout?.off('data', onData)
+              if (settled) return
+              settled = true
+              cleanupListeners()
               resolve()
               return
             }
@@ -298,12 +341,25 @@ export class NativePeerProjector {
           }
         }
       }
-      child.stdout?.on('data', onData)
-      child.once('exit', (code) => {
-        clearTimeout(timer)
+      const onExit = (code: number | null) => {
+        if (settled) return
+        settled = true
+        cleanupListeners()
+        this.cleanupProxyFiles([socketPath])
         reject(new Error(`UDS peer proxy exited early (code=${code ?? 'null'})`))
-      })
+      }
+      const onError = (err: Error) => {
+        abortStartup(err)
+      }
+      this.pendingSpawns.add(abortStartup)
+      child.stdout?.on('data', onData)
+      child.once('exit', onExit)
+      child.once('error', onError)
+      if (this.closed) {
+        abortStartup(new Error('NativePeerProjector closed'))
+      }
     })
+    child.on('error', () => { /* ignore post-startup child process errors */ })
 
     const procStart = readProcessStartTime(pid)
     const keyFilePath = path.join(this.sessionsDir, derivePeerKeyFileName(pid, socketPath))
@@ -377,9 +433,7 @@ export class NativePeerProjector {
       if (this.projected.get(peer.sessionId)?.pid === pid) {
         this.projected.delete(peer.sessionId)
       }
-      for (const p of [sessionJsonPath, keyFilePath, socketPath]) {
-        try { rmSync(p, { force: true }) } catch { /* ignore */ }
-      }
+      this.cleanupProxyFiles([sessionJsonPath, keyFilePath, socketPath])
     })
 
     return entry
@@ -389,10 +443,8 @@ export class NativePeerProjector {
     const entry = this.projected.get(sessionId)
     if (!entry) return
     this.projected.delete(sessionId)
-    try { entry.child.kill('SIGTERM') } catch { /* ignore */ }
-    for (const p of [entry.sessionJsonPath, entry.keyFilePath, entry.socketPath]) {
-      try { rmSync(p, { force: true }) } catch { /* ignore */ }
-    }
+    this.killChildProcess(entry.child)
+    this.cleanupProxyFiles([entry.sessionJsonPath, entry.keyFilePath, entry.socketPath])
   }
 
   /**
@@ -422,12 +474,16 @@ export class NativePeerProjector {
         existing.peer = peer
         this.writeSessionMetadata(existing)
       } else {
-        const entry = await this.spawnProxyForPeer(peer)
+        let entry: ProjectedPeerEntry
+        try {
+          entry = await this.spawnProxyForPeer(peer)
+        } catch (err) {
+          if (this.closed) return
+          throw err
+        }
         if (this.closed || !this.desiredPeerIds.has(peer.sessionId)) {
-          try { entry.child.kill('SIGTERM') } catch { /* ignore */ }
-          for (const p of [entry.sessionJsonPath, entry.keyFilePath, entry.socketPath]) {
-            try { rmSync(p, { force: true }) } catch { /* ignore */ }
-          }
+          this.killChildProcess(entry.child)
+          this.cleanupProxyFiles([entry.sessionJsonPath, entry.keyFilePath, entry.socketPath])
           continue
         }
         this.projected.set(peer.sessionId, entry)
@@ -473,6 +529,10 @@ export class NativePeerProjector {
   close(): void {
     this.closed = true
     this.desiredPeerIds.clear()
+    for (const abortStartup of [...this.pendingSpawns]) {
+      abortStartup(new Error('NativePeerProjector closed'))
+    }
+    this.pendingSpawns.clear()
     for (const sessionId of [...this.projected.keys()]) {
       this.removeEntry(sessionId)
     }

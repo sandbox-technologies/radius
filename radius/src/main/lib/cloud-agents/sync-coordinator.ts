@@ -22,6 +22,8 @@ export interface CloudSyncCoordinatorOptions {
   sessionsDir?: string
   socksDir?: string
   claudeHome?: string
+  /** Bounded timeout for `/v1/relay/peer` WebSocket handshake (default `10_000` ms). */
+  peerConnectTimeoutMs?: number
 }
 
 /**
@@ -38,7 +40,10 @@ export class CloudSyncCoordinator {
   private readonly machineName: string
   private readonly sessionsDir: string
   private readonly claudeHome: string
+  private readonly peerConnectTimeoutMs: number
   private peerSocket: MinimalWebSocketClient | null = null
+  private pendingPeerSocket: MinimalWebSocketClient | null = null
+  private abortPendingPeerConnect: ((err: Error) => void) | null = null
   private peerMeshConfig: {
     relayWsUrl: string
     getAccessToken: () => Promise<string | null>
@@ -59,6 +64,7 @@ export class CloudSyncCoordinator {
     this.machineName = options.machineName ?? hostname().replace(/\.local$/iu, '')
     this.claudeHome = options.claudeHome ?? path.join(homedir(), '.claude')
     this.sessionsDir = options.sessionsDir ?? path.join(this.claudeHome, 'sessions')
+    this.peerConnectTimeoutMs = Math.max(1, options.peerConnectTimeoutMs ?? 10_000)
     this.memoryEngine = new CloudMemorySyncEngine({
       syncMemory: (req) => this.options.client.syncMemory(req),
     })
@@ -94,15 +100,26 @@ export class CloudSyncCoordinator {
           },
         })
       })
-      this.peerSocket.send(JSON.stringify({
-        type: 'peer.message.send',
-        clientMsgId,
-        fromSessionId: senderSessionId,
-        fromName: senderName,
-        toSessionId: msg.toSessionId,
-        toName: msg.toName,
-        body: msg.body,
-      } satisfies RelayEnvelope))
+      try {
+        this.peerSocket.send(JSON.stringify({
+          type: 'peer.message.send',
+          clientMsgId,
+          fromSessionId: senderSessionId,
+          fromName: senderName,
+          toSessionId: msg.toSessionId,
+          toName: msg.toName,
+          body: msg.body,
+        } satisfies RelayEnvelope))
+      } catch (err) {
+        const pending = this.pendingAcks.get(clientMsgId)
+        if (pending) {
+          this.pendingAcks.delete(clientMsgId)
+          pending.resolve({
+            status: 'failed',
+            error: err instanceof Error ? err.message : String(err),
+          })
+        }
+      }
       return await ackPromise
     }
 
@@ -325,6 +342,7 @@ export class CloudSyncCoordinator {
 
     const connecting = (async () => {
       const token = await args.getAccessToken()
+      if (this.closed) return
       if (!token) throw new Error('WorkOS access token required for Cloud Peer Mesh')
       const base = args.relayWsUrl.replace(/\/$/, '')
       const qs = new URLSearchParams({
@@ -334,12 +352,78 @@ export class CloudSyncCoordinator {
       const ws = args.connectWebSocket(`${base}/v1/relay/peer?${qs.toString()}`, {
         authorization: `Bearer ${token}`,
       })
-      await new Promise<void>((resolve, reject) => {
-        ws.onOpen(resolve)
-        ws.onError(reject)
+      this.pendingPeerSocket = ws
+      let openSettled = false
+      let resolveOpen!: () => void
+      let rejectOpen!: (err: Error) => void
+      const openPromise = new Promise<void>((resolve, reject) => {
+        resolveOpen = resolve
+        rejectOpen = reject
       })
+      let handshakeTimer: ReturnType<typeof setTimeout> | null = null
+      const settleOpen = (err?: Error) => {
+        if (openSettled) return
+        openSettled = true
+        if (handshakeTimer) {
+          clearTimeout(handshakeTimer)
+          handshakeTimer = null
+        }
+        if (this.abortPendingPeerConnect === abortConnect) {
+          this.abortPendingPeerConnect = null
+        }
+        if (err) rejectOpen(err)
+        else resolveOpen()
+      }
+      const abortConnect = (err: Error) => {
+        if (this.pendingPeerSocket === ws) {
+          this.pendingPeerSocket = null
+        }
+        try { ws.close() } catch { /* ignore */ }
+        settleOpen(err)
+      }
+      this.abortPendingPeerConnect = abortConnect
+      handshakeTimer = setTimeout(() => {
+        abortConnect(new Error('Cloud Peer Mesh WebSocket handshake timed out'))
+      }, this.peerConnectTimeoutMs)
+
+      ws.onOpen(() => {
+        settleOpen()
+      })
+      ws.onError((err) => {
+        if (!openSettled) {
+          abortConnect(err)
+        }
+      })
+      ws.onClose(() => {
+        if (!openSettled) {
+          if (this.pendingPeerSocket === ws) {
+            this.pendingPeerSocket = null
+          }
+          settleOpen(new Error('Cloud Peer Mesh WebSocket closed before opening'))
+          return
+        }
+        if (this.peerSocket === ws) {
+          this.peerSocket = null
+          this.failPendingAcks('Cloud Peer Mesh disconnected')
+          if (!this.closed) {
+            // Clear stale projected remote peers while offline, then reconnect with fresh auth.
+            void this.projector.reconcile([]).catch(() => {})
+            this.schedulePeerReconnect()
+          }
+        }
+      })
+      try {
+        await openPromise
+      } catch (err) {
+        if (this.closed) return
+        throw err
+      } finally {
+        if (this.pendingPeerSocket === ws) {
+          this.pendingPeerSocket = null
+        }
+      }
       if (this.closed) {
-        ws.close()
+        try { ws.close() } catch { /* ignore */ }
         return
       }
       if (this.peerSocket && this.peerSocket !== ws) {
@@ -377,14 +461,6 @@ export class CloudSyncCoordinator {
               sourceMachine: this.machineName,
             }).catch(() => {})
           }
-        }
-      })
-      ws.onClose(() => {
-        if (this.peerSocket === ws) {
-          this.peerSocket = null
-          // Clear stale projected remote peers while offline, then reconnect with fresh auth.
-          void this.projector.reconcile([]).catch(() => {})
-          this.schedulePeerReconnect()
         }
       })
       this.ensureLocalSessionWatcher()
@@ -447,6 +523,13 @@ export class CloudSyncCoordinator {
     return this.projector.listProjected()
   }
 
+  private failPendingAcks(error: string): void {
+    for (const [clientMsgId, pending] of this.pendingAcks) {
+      this.pendingAcks.delete(clientMsgId)
+      pending.resolve({ status: 'failed', error })
+    }
+  }
+
   close(): void {
     this.closed = true
     if (this.reconnectTimer) {
@@ -457,8 +540,16 @@ export class CloudSyncCoordinator {
       clearInterval(this.localSessionPollTimer)
       this.localSessionPollTimer = null
     }
-    this.peerSocket?.close()
-    this.peerSocket = null
+    this.abortPendingPeerConnect?.(new Error('CloudSyncCoordinator closed'))
+    if (this.pendingPeerSocket) {
+      try { this.pendingPeerSocket.close() } catch { /* ignore */ }
+      this.pendingPeerSocket = null
+    }
+    if (this.peerSocket) {
+      try { this.peerSocket.close() } catch { /* ignore */ }
+      this.peerSocket = null
+    }
+    this.failPendingAcks('CloudSyncCoordinator closed')
     this.projector.close()
   }
 }
