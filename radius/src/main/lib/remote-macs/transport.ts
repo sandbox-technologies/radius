@@ -53,8 +53,12 @@ export interface RemoteHostTransport {
 
 export function createSshHostTransport(host: RemoteHost): RemoteHostTransport {
   const children = new Set<ChildProcess>()
+  let closed = false
 
   function spawnRemote(command: string, args: readonly string[]): ChildProcess {
+    if (closed) {
+      throw new Error('SSH host transport closed')
+    }
     const script = host.machineId
       ? `${identityGuard(host.machineId)} exec "$@"`
       : 'exec "$@"'
@@ -62,6 +66,7 @@ export function createSshHostTransport(host: RemoteHost): RemoteHostTransport {
     const child = spawn(cmd.program, cmd.args, { stdio: ['pipe', 'pipe', 'pipe'] })
     children.add(child)
     child.on('close', () => children.delete(child))
+    child.on('error', () => children.delete(child))
     return child
   }
 
@@ -95,7 +100,10 @@ export function createSshHostTransport(host: RemoteHost): RemoteHostTransport {
     },
 
     close() {
-      for (const child of children) child.kill('SIGTERM')
+      closed = true
+      for (const child of children) {
+        try { child.kill('SIGTERM') } catch { /* ignore */ }
+      }
       children.clear()
     },
   }
@@ -118,10 +126,19 @@ export interface CloudRelayTransportOptions {
   /** Optional control-plane client used to auto-wake a stopped cloud VM on demand. */
   controlPlaneClient?: Pick<CloudAgentsClient, 'wakeCloudVm'>
   connectWebSocket: (url: string, headers: Record<string, string>) => MinimalWebSocketClient
+  /** Bounded timeout for Cloud Relay WebSocket handshake (default `15_000` ms). */
+  connectTimeoutMs?: number
+  /** Bounded timeout for individual Cloud Relay RPC calls (default `30_000` ms). */
+  rpcTimeoutMs?: number
 }
 
 export function createCloudRelayHostTransport(options: CloudRelayTransportOptions): RemoteHostTransport {
+  const connectTimeoutMs = Math.max(1, options.connectTimeoutMs ?? 15_000)
+  const rpcTimeoutMs = Math.max(1, options.rpcTimeoutMs ?? 30_000)
+  let closed = false
   let socket: MinimalWebSocketClient | null = null
+  let pendingSocket: MinimalWebSocketClient | null = null
+  let abortConnect: ((err: Error) => void) | null = null
   let connectPromise: Promise<MinimalWebSocketClient> | null = null
   const pendingRpc = new Map<string, { resolve: (env: Extract<RelayEnvelope, { type: 'rpc.response' }>) => void; reject: (err: Error) => void }>()
   const activeHandles = new Map<string, { handle: RemoteProcessHandle; push: (event: 'stdout' | 'stderr' | 'exit', payload: string | Buffer | number | null) => void }>()
@@ -133,6 +150,22 @@ export function createCloudRelayHostTransport(options: CloudRelayTransportOption
       iceHandlers: Array<(c: Record<string, unknown>) => void>
     }
   >()
+
+  function rejectAllPending(reason: string): void {
+    const err = new Error(reason)
+    for (const [id, w] of pendingRpc) {
+      pendingRpc.delete(id)
+      w.reject(err)
+    }
+    for (const [sid, w] of webrtcWaiters) {
+      webrtcWaiters.delete(sid)
+      w.rejectAnswer(err)
+    }
+    for (const [rid, entry] of activeHandles) {
+      activeHandles.delete(rid)
+      entry.push('exit', null)
+    }
+  }
 
   function createBufferedHandle(): {
     handle: RemoteProcessHandle
@@ -185,23 +218,72 @@ export function createCloudRelayHostTransport(options: CloudRelayTransportOption
   }
 
   async function ensureConnected(): Promise<MinimalWebSocketClient> {
+    if (closed) throw new Error('Cloud Relay transport closed')
     if (socket) return socket
     if (connectPromise) return connectPromise
-    connectPromise = (async () => {
+    const inFlight = (async () => {
       if (options.controlPlaneClient) {
         await options.controlPlaneClient.wakeCloudVm(options.vmId)
       }
+      if (closed) throw new Error('Cloud Relay transport closed')
       const token = await options.getWorkOSAccessToken()
+      if (closed) throw new Error('Cloud Relay transport closed')
       if (!token) throw new Error('WorkOS access token required for Cloud Relay')
       const base = options.relayWsUrl.replace(/\/$/, '')
       const url = `${base}/v1/relay/client?vmId=${encodeURIComponent(options.vmId)}`
       const ws = options.connectWebSocket(url, { authorization: `Bearer ${token}` })
+      pendingSocket = ws
 
-      await new Promise<void>((resolve, reject) => {
-        ws.onOpen(resolve)
-        ws.onError(reject)
+      let openSettled = false
+      let resolveOpen!: () => void
+      let rejectOpen!: (err: Error) => void
+      const openPromise = new Promise<void>((resolve, reject) => {
+        resolveOpen = resolve
+        rejectOpen = reject
       })
+      let handshakeTimer: ReturnType<typeof setTimeout> | null = null
+      const settleOpen = (err?: Error) => {
+        if (openSettled) return
+        openSettled = true
+        if (handshakeTimer) {
+          clearTimeout(handshakeTimer)
+          handshakeTimer = null
+        }
+        if (abortConnect === abortHandshake) {
+          abortConnect = null
+        }
+        if (pendingSocket === ws) {
+          pendingSocket = null
+        }
+        if (err) rejectOpen(err)
+        else resolveOpen()
+      }
+      const abortHandshake = (err: Error) => {
+        try { ws.close() } catch { /* ignore */ }
+        settleOpen(err)
+      }
+      abortConnect = abortHandshake
+      handshakeTimer = setTimeout(() => {
+        abortHandshake(new Error('Cloud Relay WebSocket handshake timed out'))
+      }, connectTimeoutMs)
 
+      ws.onOpen(() => settleOpen())
+      ws.onError((err) => {
+        if (!openSettled) {
+          abortHandshake(err)
+        }
+      })
+      ws.onClose(() => {
+        if (!openSettled) {
+          settleOpen(new Error('Cloud Relay WebSocket closed before opening'))
+          return
+        }
+        if (socket === ws) {
+          socket = null
+          connectPromise = null
+          rejectAllPending('Cloud Relay disconnected')
+        }
+      })
       ws.onMessage((raw) => {
         let msg: RelayEnvelope
         try {
@@ -238,25 +320,22 @@ export function createCloudRelayHostTransport(options: CloudRelayTransportOption
         }
       })
 
-      ws.onClose(() => {
-        socket = null
-        connectPromise = null
-        for (const [, w] of pendingRpc) w.reject(new Error('Cloud Relay disconnected'))
-        pendingRpc.clear()
-        for (const [, w] of webrtcWaiters) w.rejectAnswer(new Error('Cloud Relay disconnected'))
-        webrtcWaiters.clear()
-        for (const [, entry] of activeHandles) entry.push('exit', null)
-        activeHandles.clear()
-      })
+      await openPromise
+      if (closed) {
+        try { ws.close() } catch { /* ignore */ }
+        throw new Error('Cloud Relay transport closed')
+      }
 
       socket = ws
       return ws
     })()
+    connectPromise = inFlight
     try {
-      return await connectPromise
-    } catch (error) {
-      connectPromise = null
-      throw error
+      return await inFlight
+    } finally {
+      if (connectPromise === inFlight) {
+        connectPromise = null
+      }
     }
   }
 
@@ -266,11 +345,33 @@ export function createCloudRelayHostTransport(options: CloudRelayTransportOption
     payload: Record<string, unknown>,
     requestId: string = randomUUID(),
   ): Promise<Extract<RelayEnvelope, { type: 'rpc.response' }>> {
+    if (closed) throw new Error('Cloud Relay transport closed')
     const responsePromise = new Promise<Extract<RelayEnvelope, { type: 'rpc.response' }>>((resolve, reject) => {
-      pendingRpc.set(requestId, { resolve, reject })
+      const timer = setTimeout(() => {
+        pendingRpc.delete(requestId)
+        reject(new Error(`Cloud Relay RPC timed out (${method})`))
+      }, rpcTimeoutMs)
+      pendingRpc.set(requestId, {
+        resolve: (env) => {
+          clearTimeout(timer)
+          resolve(env)
+        },
+        reject: (err) => {
+          clearTimeout(timer)
+          reject(err)
+        },
+      })
     })
     const env: RelayEnvelope = { type: 'rpc.request', requestId, vmId: options.vmId, method, payload }
-    ws.send(JSON.stringify(env))
+    try {
+      ws.send(JSON.stringify(env))
+    } catch (err) {
+      const waiter = pendingRpc.get(requestId)
+      if (waiter) {
+        pendingRpc.delete(requestId)
+        waiter.reject(err instanceof Error ? err : new Error(String(err)))
+      }
+    }
     return await responsePromise
   }
 
@@ -301,7 +402,13 @@ export function createCloudRelayHostTransport(options: CloudRelayTransportOption
       void sendRpc(ws, 'kill', { targetRequestId: requestId }).catch(() => {})
     }
     onHandleCreated?.(handle)
-    const res = await sendRpc(ws, 'spawn', { command, args, ...(binary ? { binary: true } : {}) }, requestId)
+    let res: Extract<RelayEnvelope, { type: 'rpc.response' }>
+    try {
+      res = await sendRpc(ws, 'spawn', { command, args, ...(binary ? { binary: true } : {}) }, requestId)
+    } catch (err) {
+      activeHandles.delete(requestId)
+      throw err
+    }
     if (!res.ok) {
       activeHandles.delete(requestId)
       throw new Error(res.error ?? 'Cloud VM spawn failed')
@@ -354,6 +461,7 @@ export function createCloudRelayHostTransport(options: CloudRelayTransportOption
     async openWebRtcSignaling(): Promise<WebRtcSignalingSession> {
       const ws = await ensureConnected()
       const sessionId = randomUUID()
+      let sessionClosedError: Error | null = null
       let resolveAnswerFn: ((sdp: string) => void) | null = null
       let rejectAnswerFn: ((err: Error) => void) | null = null
       const iceHandlers: Array<(candidate: Record<string, unknown>) => void> = []
@@ -365,6 +473,7 @@ export function createCloudRelayHostTransport(options: CloudRelayTransportOption
           fn?.(sdp)
         },
         rejectAnswer: (err) => {
+          sessionClosedError ??= err
           const fn = rejectAnswerFn
           resolveAnswerFn = null
           rejectAnswerFn = null
@@ -375,13 +484,15 @@ export function createCloudRelayHostTransport(options: CloudRelayTransportOption
 
       return {
         async sendOffer(sdp: string, timeoutMs = 25_000) {
+          if (closed || sessionClosedError || !socket) {
+            throw (sessionClosedError ?? new Error('Cloud Relay disconnected'))
+          }
           const answerPromise = new Promise<string>((resolve, reject) => {
             const timer = setTimeout(() => {
               resolveAnswerFn = null
               rejectAnswerFn = null
               reject(new Error('Timed out waiting for Cloud VM WebRTC answer'))
             }, timeoutMs)
-            timer.unref?.()
             resolveAnswerFn = (ansSdp) => {
               clearTimeout(timer)
               resolve(ansSdp)
@@ -391,27 +502,51 @@ export function createCloudRelayHostTransport(options: CloudRelayTransportOption
               reject(err)
             }
           })
-          ws.send(JSON.stringify({ type: 'webrtc.offer', sessionId, vmId: options.vmId, sdp } satisfies RelayEnvelope))
+          try {
+            ws.send(JSON.stringify({ type: 'webrtc.offer', sessionId, vmId: options.vmId, sdp } satisfies RelayEnvelope))
+          } catch (err) {
+            const sendErr = err instanceof Error ? err : new Error(String(err))
+            const fn = rejectAnswerFn
+            resolveAnswerFn = null
+            rejectAnswerFn = null
+            fn?.(sendErr)
+          }
           return { sdp: await answerPromise }
         },
         sendIceCandidate(candidate) {
-          ws.send(JSON.stringify({ type: 'webrtc.ice', sessionId, vmId: options.vmId, candidate } satisfies RelayEnvelope))
+          if (closed || sessionClosedError) return
+          try {
+            ws.send(JSON.stringify({ type: 'webrtc.ice', sessionId, vmId: options.vmId, candidate } satisfies RelayEnvelope))
+          } catch {
+            // Best-effort ICE trickle; ignore send failure on tearing-down socket.
+          }
         },
         onIceCandidate(handler) {
           iceHandlers.push(handler)
         },
         close() {
+          sessionClosedError ??= new Error('WebRTC signaling closed')
           const waiter = webrtcWaiters.get(sessionId)
           webrtcWaiters.delete(sessionId)
-          waiter?.rejectAnswer(new Error('WebRTC signaling closed'))
+          waiter?.rejectAnswer(sessionClosedError)
         },
       }
     },
 
     close() {
-      socket?.close()
-      socket = null
+      if (closed) return
+      closed = true
+      abortConnect?.(new Error('Cloud Relay transport closed'))
+      if (pendingSocket) {
+        try { pendingSocket.close() } catch { /* ignore */ }
+        pendingSocket = null
+      }
+      if (socket) {
+        try { socket.close() } catch { /* ignore */ }
+        socket = null
+      }
       connectPromise = null
+      rejectAllPending('Cloud Relay transport closed')
     },
   }
 }
