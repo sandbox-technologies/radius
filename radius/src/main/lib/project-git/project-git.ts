@@ -12,13 +12,13 @@ import type {
   ProjectGitStatusResponse,
 } from '@shared/project-git/contracts'
 import { parseGitBranchNames, rankProjectGitBranchNames } from './branch-ranking.ts'
+import { GitCommandError, runGitMutation, type GitResult } from './git-mutation.ts'
 import {
   countPorcelainStatusFiles,
   extractCheckoutConflictedPaths,
   parseNumstatFiles,
   parsePorcelainStatusFiles,
 } from './status-parsing.ts'
-export { openProjectGitFile } from './open-project-git-file-native.ts'
 
 export {
   parseGitBranchNames,
@@ -31,7 +31,7 @@ export {
   parsePorcelainStatusFiles,
 } from './status-parsing.ts'
 
-const GIT_TIMEOUT_MS = 5000
+const GIT_READ_TIMEOUT_MS = 5000
 const FALLBACK_DEFAULT_BRANCH_NAMES = ['main', 'master', 'trunk'] as const
 const CHECKOUT_STASH_MESSAGE = 'Stashed Radius branch checkout changes'
 const NO_LOCAL_CHANGES_TO_SAVE = 'No local changes to save'
@@ -44,26 +44,7 @@ interface CommitAndCheckoutProjectBranchOptions {
   includeUnstaged?: boolean
 }
 
-interface GitResult {
-  stdout: string
-  stderr: string
-}
-
-class GitCommandError extends Error {
-  readonly stdout: string
-  readonly stderr: string
-
-  constructor(message: string, stdout: string, stderr: string) {
-    super(message)
-    this.stdout = stdout
-    this.stderr = stderr
-  }
-
-  get output(): string {
-    return [this.stderr, this.stdout].filter(Boolean).join('\n').trim()
-  }
-}
-
+/** Runs a Git command that only reads. Use `runGitMutation` for anything that changes the repository. */
 function git(projectPath: string, args: string[]): Promise<GitResult> {
   return new Promise((resolve, reject) => {
     execFile(
@@ -71,7 +52,7 @@ function git(projectPath: string, args: string[]): Promise<GitResult> {
       ['-C', projectPath, ...args],
       {
         encoding: 'utf8',
-        timeout: GIT_TIMEOUT_MS,
+        timeout: GIT_READ_TIMEOUT_MS,
           maxBuffer: 16 * 1024 * 1024,
       },
       (error, stdout, stderr) => {
@@ -312,7 +293,7 @@ export async function createAndCheckoutProjectBranch(
       return failure(status.projectPath, error, 'invalid-branch-name', { isGitRepository: true })
     }
     try {
-      await git(status.projectPath, ['checkout', '-b', normalizedBranch])
+      await runGitMutation(status.projectPath, ['checkout', '-b', normalizedBranch])
     } catch (error) {
       return await checkoutFailure(status.projectPath, error)
     }
@@ -346,12 +327,12 @@ export async function commitAndCheckoutProjectBranch(
         const pathsToCommit = paths.map((path) => path.trim()).filter(Boolean)
         if (options.includeUnstaged !== false) {
           if (pathsToCommit.length > 0) {
-            await git(status.projectPath, ['add', '--', ...pathsToCommit])
+            await runGitMutation(status.projectPath, ['add', '--', ...pathsToCommit])
           } else {
-            await git(status.projectPath, ['add', '-A'])
+            await runGitMutation(status.projectPath, ['add', '-A'])
           }
         }
-        await git(status.projectPath, [
+        await runGitMutation(status.projectPath, [
           'commit',
           '-m',
           normalizedMessage,
@@ -372,7 +353,7 @@ export async function commitAndCheckoutProjectBranch(
 
 async function checkoutDirect(projectPath: string, branchName: string): Promise<ProjectGitStatusResponse> {
   try {
-    await git(projectPath, ['checkout', branchName])
+    await runGitMutation(projectPath, ['checkout', branchName])
   } catch (error) {
     return await checkoutFailure(projectPath, error)
   }
@@ -389,7 +370,7 @@ async function checkoutWithStash(projectPath: string, branchName: string): Promi
   }
 
   try {
-    await git(projectPath, ['checkout', branchName])
+    await runGitMutation(projectPath, ['checkout', branchName])
   } catch (error) {
     const rollbackError = stashResult.stashRef
       ? await restoreStash(projectPath, stashResult.stashRef)
@@ -413,7 +394,7 @@ async function stashUncommittedChanges(projectPath: string): Promise<
   | { success: false; error: string }
 > {
   try {
-    const result = await git(projectPath, ['stash', 'push', '--include-untracked', '-m', CHECKOUT_STASH_MESSAGE])
+    const result = await runGitMutation(projectPath, ['stash', 'push', '--include-untracked', '-m', CHECKOUT_STASH_MESSAGE])
     if (hasNoLocalChangesToSave(result)) return { success: true, stashRef: null }
     try {
       await git(projectPath, ['rev-parse', '--verify', 'refs/stash'])
@@ -433,7 +414,7 @@ async function stashUncommittedChanges(projectPath: string): Promise<
 
 async function restoreStash(projectPath: string, stashRef: string): Promise<string | null> {
   try {
-    await git(projectPath, ['stash', 'pop', stashRef])
+    await runGitMutation(projectPath, ['stash', 'pop', stashRef])
     return null
   } catch (error) {
     return getErrorMessage(error) || 'Failed to restore stashed changes.'

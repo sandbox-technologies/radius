@@ -1,7 +1,7 @@
-import test from 'node:test'
+import test, { describe } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -78,8 +78,8 @@ test('extractCheckoutConflictedPaths reads paths from checkout failure output', 
   assert.deepEqual(
     extractCheckoutConflictedPaths([
       'error: Your local changes to the following files would be overwritten by checkout:',
-      '\tsol/src/main.ts',
-      '\tsol/src/renderer/App.tsx',
+      '\tradius/src/main.ts',
+      '\tradius/src/renderer/App.tsx',
       'Please commit your changes or stash them before you switch branches.',
       'Aborting',
     ].join('\n')),
@@ -236,6 +236,112 @@ test('checkoutProjectBranch can stash dirty work before switching branch', async
     rmSync(repo, { recursive: true, force: true })
   }
 })
+
+// These commands change the repository, so stopping one part-way leaves it in a
+// state the user never asked for. Each takes about 7 seconds, longer than the
+// 5 second limit that suits status reads. They run together to keep this fast.
+describe('slow branch switches', { concurrency: true }, () => {
+  test('checkoutProjectBranch finishes a slow checkout instead of leaving it half switched', async () => {
+    const repo = createSlowCheckoutRepo()
+    try {
+      const response = await checkoutProjectBranch(repo, 'feature')
+
+      assert.deepEqual(readRepoState(repo), { branch: 'feature', changes: '' })
+      assert.equal(response.success, true, response.success ? undefined : response.error)
+      if (response.success) {
+        assert.equal(response.currentBranch, 'feature')
+        assert.equal(response.dirtyFileCount, 0)
+      }
+    } finally {
+      rmSync(repo, { recursive: true, force: true })
+    }
+  })
+
+  test('a slow checkout never ends up committed to the branch being left', async () => {
+    const repo = createSlowCheckoutRepo()
+    try {
+      // The branch menu offers to commit when a switch is blocked, so follow the
+      // same path a user would: switch, retry, then accept the commit dialog.
+      let response = await checkoutProjectBranch(repo, 'feature')
+      if (!response.success) response = await checkoutProjectBranch(repo, 'feature')
+      if (!response.success && response.errorType === 'blocked-by-working-tree-changes') {
+        await commitAndCheckoutProjectBranch(repo, 'feature', '')
+      }
+
+      assert.equal(gitOutput(repo, ['log', 'main', '--pretty=%s']).trim(), 'Initial commit')
+    } finally {
+      rmSync(repo, { recursive: true, force: true })
+    }
+  })
+
+  test('commitAndCheckoutProjectBranch waits for a slow pre-commit hook', async () => {
+    const repo = createCheckoutConflictRepo()
+    try {
+      writeHook(repo, 'pre-commit', 'sleep 7')
+
+      const response = await commitAndCheckoutProjectBranch(repo, 'feature', 'Save my work', ['file.txt'])
+
+      assert.equal(response.success, true, response.success ? undefined : response.error)
+      assert.equal(gitOutput(repo, ['log', 'main', '-1', '--pretty=%s']).trim(), 'Save my work')
+      assert.deepEqual(readRepoState(repo), { branch: 'feature', changes: '' })
+    } finally {
+      rmSync(repo, { recursive: true, force: true })
+    }
+  })
+
+  test('checkoutProjectBranch reports success when only the post-checkout hook is slow', async () => {
+    const repo = createCheckoutConflictRepo()
+    try {
+      git(repo, ['checkout', '--', 'file.txt'])
+      writeHook(repo, 'post-checkout', 'sleep 7')
+
+      const response = await checkoutProjectBranch(repo, 'feature')
+
+      assert.deepEqual(readRepoState(repo), { branch: 'feature', changes: '' })
+      assert.equal(response.success, true, response.success ? undefined : response.error)
+      if (response.success) assert.equal(response.currentBranch, 'feature')
+    } finally {
+      rmSync(repo, { recursive: true, force: true })
+    }
+  })
+})
+
+/** Switching to `feature` rewrites seven files through a filter that takes a second each, like Git LFS. */
+function createSlowCheckoutRepo(): string {
+  const repo = mkdtempSync(join(tmpdir(), 'radius-project-git-slow-'))
+  const assets = Array.from({ length: 7 }, (_, index) => join(repo, `asset${index}.bin`))
+  git(repo, ['init', '-b', 'main'])
+  git(repo, ['config', 'user.name', 'Radius Test'])
+  git(repo, ['config', 'user.email', 'radius-test@example.com'])
+  git(repo, ['config', 'filter.slow.clean', 'cat'])
+  git(repo, ['config', 'filter.slow.smudge', 'cat'])
+  writeFileSync(join(repo, '.gitattributes'), '*.bin filter=slow\n')
+  for (const asset of assets) writeFileSync(asset, 'main\n')
+  git(repo, ['add', '.'])
+  git(repo, ['commit', '-m', 'Initial commit'])
+  git(repo, ['checkout', '-b', 'feature'])
+  for (const asset of assets) writeFileSync(asset, 'feature\n')
+  git(repo, ['commit', '-am', 'Feature assets'])
+  git(repo, ['checkout', 'main'])
+  git(repo, ['config', 'filter.slow.smudge', 'sleep 1; cat'])
+  return repo
+}
+
+function writeHook(repo: string, name: string, command: string): void {
+  const hooksPath = join(repo, '.git', 'hooks')
+  mkdirSync(hooksPath, { recursive: true })
+  writeFileSync(join(hooksPath, name), `#!/bin/sh\n${command}\n`)
+  chmodSync(join(hooksPath, name), 0o755)
+  // A contributor's global core.hooksPath would otherwise skip this hook.
+  git(repo, ['config', 'core.hooksPath', hooksPath])
+}
+
+function readRepoState(repo: string): { branch: string; changes: string } {
+  return {
+    branch: gitOutput(repo, ['branch', '--show-current']).trim(),
+    changes: gitOutput(repo, ['status', '--porcelain=v1']).trimEnd(),
+  }
+}
 
 function createCheckoutConflictRepo(): string {
   const repo = mkdtempSync(join(tmpdir(), 'radius-project-git-'))
