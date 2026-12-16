@@ -333,3 +333,61 @@ test('over-budget turns render durable replies and steers without a viewport rou
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+test('history without a journal paints the saved reply until a journal turn exists', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'radius-history-only-'))
+  try {
+    const db = openAgentChatDatabase({ dbPath: join(dir, 'chat.sqlite') })
+    const store = new SqliteChatHistoryStore(db)
+    const request = { scopeId: 'scope', sessionId: 'conversation' }
+    await store.save({ ...request, state: { messages: [
+      { id: 'user', role: 'user', parts: [{ type: 'text', text: 'Hello' }] },
+      { id: 'answer', role: 'assistant', metadata: { turnId: 'turn' }, parts: [{ type: 'text', text: answer }] },
+    ] } })
+    const firstItem = async () => buildHistoricalMessageAgentRuns(
+      (await store.load(request)).messages as ChatMessage[], false, { unmasked: new Set() },
+    )[0].items[0]
+    const saved = await firstItem()
+    assert.equal(saved.kind === 'assistant' && saved.text, answer)
+    openChatTurnJournal({ db }).createTurn({
+      id: 'retry', conversationId: request.sessionId, requestId: 'retry', status: 'running',
+      model: 'fixture', activeTurnIndex: 0, createdAt: 1,
+    })
+    const pending = await firstItem()
+    assert.equal(pending.kind === 'system' && pending.details?.projectionPending, true)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('a bounded opening read returns complete saved turns without altering the full session', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'radius-opening-tail-'))
+  try {
+    const db = openAgentChatDatabase({ dbPath: join(dir, 'chat.sqlite') })
+    const store = new SqliteChatHistoryStore(db)
+    const request = { scopeId: 'scope', sessionId: 'conversation' }
+    const messages = Array.from({ length: 120 }, (_, activeTurnIndex) => {
+      const metadata = { activeTurnIndex, turnId: String(activeTurnIndex) }
+      return ['user', 'assistant'].map(role => ({
+        role, metadata, id: role + activeTurnIndex, parts: [{ type: 'text', text: '**Hello**' }],
+      }))
+    }).flat()
+    messages.push({ ...messages[0], id: 'last', metadata: { activeTurnIndex: 120, turnId: '120' } })
+    await store.save({ ...request, state: { messages } })
+    const opening = await store.load({ ...request, opening: true })
+    assert.equal(opening.openingTail, true)
+    assert.deepEqual(opening.messages, messages.slice(-63))
+    const full = await store.load(request)
+    assert.equal(full.openingTail, undefined)
+    assert.equal(full.messages.length, messages.length)
+    openChatTurnJournal({ db }).createTurn({
+      id: '120', conversationId: request.sessionId, requestId: 'request', status: 'running',
+      model: 'fixture', activeTurnIndex: 120, createdAt: 1,
+    })
+    const live = await store.load({ ...request, opening: true })
+    assert.equal(live.openingTail, undefined)
+    assert.equal(live.messages.length, messages.length)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})

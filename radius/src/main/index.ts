@@ -66,10 +66,14 @@ if (browserShellUserDataDir) {
 }
 
 const RADIUS_ENABLED_CHROMIUM_FEATURES = [
+  // Keep a sandboxed process available for the next tab, without a page or frame.
+  'SpareRendererForSitePerProcess',
   'ExperimentalOmniboxLabs',
   'AIPromptAPI',
 ] as const
-const RADIUS_ENABLED_BLINK_FEATURES = ['AIPromptAPI'] as const
+// Declare these once, before Chromium launches renderers. Per-tab Blink
+// switches force a process launch and used to split the list at the comma.
+const RADIUS_ENABLED_BLINK_FEATURES = ['WebBluetooth', 'AIPromptAPI'] as const
 
 function configureDevElectronSecurityWarningNoise(): void {
   if (app.isPackaged) return
@@ -732,7 +736,7 @@ import { registerAuthDialogHandlers } from '@main/features/auth/auth-dialogs'
 import { registerJavaScriptDialogHandlers } from '@main/features/dialogs/javascript-dialogs'
 import { registerDialogPlaygroundHandlers } from '@main/features/dialogs/dialog-playground'
 import { confirmInstallPwa, confirmOpenPwaAppWindow } from '@main/features/pwa/pwa-dialogs'
-import { registerChatStorageHistoryHandlers } from '@main/lib/chat/chat-history-ipc'
+import { lookupProfileConversation, registerChatStorageHistoryHandlers } from '@main/lib/chat/chat-history-ipc'
 import { chatStorage, closeChatStorage } from '@main/lib/chat/chat-storage-runtime'
 import { createRecentChatMenuCache } from '@main/lib/chat/recent-chat-menu-cache'
 import {
@@ -1255,7 +1259,7 @@ const NEW_TAB_SHORTCUT_REFILL_SETTLE_MS = 24
 
 // Mirrors RADIUS_CONTENT_WEB_PREFERENCES in the renderer tab-manager and the
 // restored-session webPreferences in browser-window-options.ts.
-const RADIUS_CONTENT_WEB_PREFERENCES_BASE = 'enableBlinkFeatures=WebBluetooth,AIPromptAPI,plugins=yes'
+const RADIUS_CONTENT_WEB_PREFERENCES_BASE = 'plugins=yes'
 // Mirrors `--pane-bg-solid` in browser-shell.css: pre-paint background for
 // newly created content frames (the fork plumbs webPreferences.backgroundColor
 // to every new render frame), theme resolved at create time.
@@ -5300,6 +5304,7 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
         return new WindowTabCreationService({ window: nativeWindow, policy: { newTabOptions, confirmBeforeUnload },
           authorize: () => runtime.captureAuthorization(), profileId: () => currentProfile().id,
           seed: scope => newtabPresentationSeedForWindow(createdWindow, scope),
+          conversation: (id, profileId) => lookupProfileConversation(chatStorage, id, profileId),
           promoteWarm: url => {
             const service = nativeWindowNewtabServices.get(createdWindow.id)
             if (!service) return null

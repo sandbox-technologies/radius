@@ -1254,6 +1254,7 @@ declare global {
      * live one. Idempotent; returns whether the pipe is live.
      */
     ensureEventClientBinding(): boolean
+    ensureEventClientBindingAsync?(): Promise<void>
     /** True when this renderer holds the live per-tab event pipe. */
     hasLiveEventClientBinding?(): boolean
     observeState(callback: (state: ElectronWebContentsObservedState) => void): () => void
@@ -2783,7 +2784,7 @@ declare global {
       visualizations: ChatVisualizationApi
       writeTextFile: (request: BrowserShellWriteTextFileRequest) => Promise<BrowserShellWriteTextFileResponse>
       listWorkspaceFiles: (request: BrowserShellListWorkspaceFilesRequest) => Promise<BrowserShellListWorkspaceFilesResponse>
-      loadChatHistory: (request: ChatHistoryLoadRequest) => Promise<BrowserShellPersistedChatSession>
+      loadChatHistory: (request: ChatHistoryLoadRequest) => Promise<BrowserShellPersistedChatSession & { openingTail?: true }>
       lookupChatConversation: (request: ChatConversationLookupRequest) => Promise<BrowserShellChatConversationIndexEntry | null>
       saveChatHistory: (request: ChatHistorySaveRequest) => Promise<void>
       upsertChatConversations: (

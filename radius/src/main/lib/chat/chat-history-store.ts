@@ -23,10 +23,12 @@ export interface SqliteChatHistoryMessage {
 
 export interface SqlitePersistedChatSession {
   messages: SqliteChatHistoryMessage[]
+  openingTail?: true
   persistence?: SqliteChatHistoryState
 }
 
 export interface SqliteChatHistoryLoadRequest {
+  opening?: boolean
   scopeId: string
   sessionId: string
   persistenceRootPath?: string
@@ -296,6 +298,22 @@ export class SqliteChatHistoryStore {
     const session = this.selectSession.get(key.scopeHash, key.sessionHash) as { updated_at: number } | undefined
     if (!session) return emptyChatHistory()
 
+    // Seek backwards through the ordinal index. Never start midway through
+    // a turn or infer a reply when a journal may own its current projection.
+    if (request.opening && !this.db.prepare('SELECT 1 FROM turns WHERE conversation_id = ? LIMIT 1').get(request.sessionId)) {
+      const rows = this.db.prepare(`SELECT message_json FROM chat_messages
+        WHERE scope_hash = ? AND session_hash = ? ORDER BY ordinal DESC LIMIT 65`)
+        .all(key.scopeHash, key.sessionHash)
+      if (rows.length === 65) {
+        const tail = rows.slice(0, 64).reverse().map((row, index) =>
+          withoutRestorationLayout(parsePersistedMessage(String((row as { message_json: string }).message_json), `opening row ${index}`)))
+        const start = tail.findIndex(message => message.role === 'user' && isRecord(message.metadata)
+          && message.metadata.delivery !== 'steer' && Number.isSafeInteger(message.metadata.activeTurnIndex))
+        if (start >= 0 && start < tail.length / 2) {
+          return { openingTail: true, messages: tail.slice(start), persistence: { updatedAt: session.updated_at } }
+        }
+      }
+    }
     const savedMessages = this.selectMessages
       .all(key.scopeHash, key.sessionHash)
       .map((row, index) => {
@@ -317,8 +335,16 @@ export class SqliteChatHistoryStore {
       }
       if (message.role === 'assistant' && turnIndex >= 0) finalAssistantByTurn.set(turnIndex, message)
     }
+    // A history-only import has no journal to project. Its saved answers
+    // are authoritative, just like answers over the projection limit.
+    // An absent layout alone could instead mean a retry or a running turn.
+    const historyOnly = layouts.size === 0 && finalAssistantByTurn.size > 0 &&
+      !this.db.prepare('SELECT 1 FROM turns WHERE conversation_id = ? LIMIT 1').get(request.sessionId)
     for (const [index, message] of finalAssistantByTurn) {
-      const layout = layouts.get(index)
+      const savedId = isRecord(message.metadata) ? message.metadata.turnId : undefined
+      const layout = layouts.get(index) ?? (historyOnly && typeof savedId === 'string' && savedId
+        ? { turnId: savedId, revision: `${savedId}:history`, projectionUnavailable: true }
+        : undefined)
       if (!layout) continue
       if ('projectionUnavailable' in layout) {
         if (isRecord(message.metadata) && message.metadata.turnId === layout.turnId) {

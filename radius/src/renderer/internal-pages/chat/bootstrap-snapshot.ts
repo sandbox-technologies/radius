@@ -34,12 +34,23 @@ export function createChatBootstrapSnapshot({
   let requestedGeneration: string | null = null
   let acknowledged = false
   let cancelRetry: (() => void) | undefined
+  let openingTail: ChatPageSnapshot | undefined
+  let requesting = false
+  const waiting = new Set<() => void>()
+  const finishRequest = () => {
+    requesting = false
+    for (const resolve of waiting) resolve()
+    waiting.clear()
+  }
+  const openingListeners = new Set<(snapshot: ChatPageSnapshot) => void>()
   const listeners = new Set<(snapshot: ChatPageSnapshot) => void>()
   return {
     connect(bridge: SnapshotBridge | undefined, chatId: string | null, presentationGeneration: string | null) {
       requestedGeneration = presentationGeneration
       if (unsubscribe) {
         if (chatId !== requestedChatId) {
+          finishRequest()
+          openingTail = undefined
           requestedChatId = chatId
           acknowledged = true
           cancelRetry?.()
@@ -49,12 +60,20 @@ export function createChatBootstrapSnapshot({
       }
       if (!bridge) return
       requestedChatId = chatId
-      const capabilities = { surfaceOwnedTurnHydration: CHAT_PAGE_SURFACE_OWNED_TURN_HYDRATION_VERSION, messageReferences: true }
+      const capabilities = { surfaceOwnedTurnHydration: CHAT_PAGE_SURFACE_OWNED_TURN_HYDRATION_VERSION, messageReferences: true, openingTail: true }
       unsubscribe = bridge.onMessage('chat:snapshot', (payload) => {
         let next = payload as ChatPageSnapshot
         if (!next?.route) return
         const session = next.session
         if (session?.messages != null && !Array.isArray(session.messages)) return
+        // Partial history must never become the base for a patch, edit or
+        // resubmit. Only the read-only opening transcript can consume it.
+        if (session?.openingTail) {
+          if (next.route.chatId !== requestedChatId || snapshot || !session.messages?.length) return
+          openingTail = next
+          for (const listener of openingListeners) listener(next)
+          return
+        }
         if (session?.messagePatch) {
           const { baseRevision, start, messages } = session.messagePatch
           const previous = snapshot?.session
@@ -95,7 +114,10 @@ export function createChatBootstrapSnapshot({
           cancelRetry = undefined
         }
         if (next.session?.messages && !prefixes.has(next.session.messages)) prefixes.set(next.session.messages, {})
+        openingTail = undefined
         snapshot = next
+        if (acknowledged) finishRequest()
+        for (const listener of openingListeners) listener(next)
         for (const listener of listeners) listener(next)
       })
       // During document restore the page bridge can exist before its native
@@ -110,12 +132,28 @@ export function createChatBootstrapSnapshot({
         })
         if (!acknowledged && attempt < retryDelays.length) {
           cancelRetry = scheduleRetry(() => requestSnapshot(attempt + 1), retryDelays[attempt])
+        } else if (!openingTail) {
+          finishRequest()
         }
       }
+      requesting = Boolean(chatId)
       requestSnapshot(0)
     },
     read(chatId: string | null) {
       return snapshot?.route.chatId === chatId ? snapshot : null
+    },
+    whenComplete() {
+      // A reused tab can evaluate the editor before the host has even
+      // resolved the conversation. Keep the opening listener until the
+      // authoritative response or the end of the existing ready retries.
+      if (!requesting && !openingTail) return
+      return new Promise<void>(resolve => { waiting.add(resolve) })
+    },
+    subscribeOpening(listener: (snapshot: ChatPageSnapshot) => void) {
+      openingListeners.add(listener)
+      const current = snapshot ?? openingTail
+      if (current) listener(current)
+      return () => { openingListeners.delete(listener) }
     },
     subscribe(listener: (snapshot: ChatPageSnapshot) => void) {
       listeners.add(listener)
