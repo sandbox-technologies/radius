@@ -1,6 +1,11 @@
 import AppKit
 import QuartzCore
 
+@MainActor
+protocol RadiusNativeSiteControlAppearance: AnyObject {
+  func setDark(_ dark: Bool)
+}
+
 /// Compact chrome only: committed split membership and focus remain engine-owned.
 struct RadiusNativeSplitTitleHeaderGeometry: Equatable {
   // One compact toolbar rhythm, measured from the pane rather than an
@@ -371,7 +376,7 @@ final class RadiusNativeSplitTitleHeader: NSView {
     favicon.updateAppearance(dark: dark)
     let foreground = pageAppearance?.foreground ?? NSColor(white: dark ? 0.82 : 0.24, alpha: 1)
     searchButton.headerSearchPageColor = pageAppearance?.color
-    (siteControl as? RadiusNativeSiteControlView)?.setDark(dark)
+    (siteControl as? RadiusNativeSiteControlAppearance)?.setDark(dark)
     searchButton.apply(dark: dark, foreground: foreground)
     titleLabel.textColor = foreground
     moveIcon.contentTintColor = foreground

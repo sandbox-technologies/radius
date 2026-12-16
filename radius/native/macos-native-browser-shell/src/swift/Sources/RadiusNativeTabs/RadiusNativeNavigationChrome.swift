@@ -849,7 +849,7 @@ final class RadiusNativePwaInstallControlView: RadiusNativeInteractiveView {
   }
 }
 
-final class RadiusNativeSiteControlView: RadiusNativeInteractiveView {
+final class RadiusNativeSiteControlView: RadiusNativeInteractiveView, RadiusNativeSiteControlAppearance {
   var onOpenMenu: ((NSView) -> Void)?
   private let button = RadiusNativeURLBarActionButton(kind: .site)
 
