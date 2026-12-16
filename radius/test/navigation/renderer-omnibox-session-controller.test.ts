@@ -680,6 +680,21 @@ test('typed input paints a fallback immediately, then runs one debounced native 
   assert.equal(harness.queryState.suggestions[0]?.id, 'native-match')
 })
 
+test('typing keeps the result list in place until the debounced search returns', async () => {
+  const harness = createHarness()
+  const history = { id: 'history', title: 'Radius docs', url: 'https://example.com/docs', type: 'history-url' }
+  harness.controller.begin(harness.beginOptions({ suggestions: [{ ...history, id: 'first' }, history] }))
+  for (const value of ['radius', 'radius d']) {
+    harness.controller.handleInput({ promptId: 'prompt-1', value })
+    const update = harness.presentationUpdates.at(-1)
+    assert.deepEqual(update?.suggestions.map(row => row.title), [value, history.title])
+    assert.equal(update?.metadata?.defaultIndex, 0)
+  }
+  harness.fireTimers()
+  await settleAsyncWork()
+  assert.deepEqual(harness.queryState.suggestions.map(row => row.id), ['native-match'])
+})
+
 test('a one-shot result is fenced when input changes while the request is pending', async () => {
   const pending = deferred<OmniboxSuggestionResult>()
   const harness = createHarness({ suggest: () => pending.promise })

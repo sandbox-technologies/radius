@@ -456,10 +456,14 @@ export class OmniboxSessionController {
       transition.input,
     )
     if (fallbackSuggestions.length > 0) {
-      this.dependencies.queryState.storeSuggestions(fallbackSuggestions)
-      void this.updateOverlay(active.promptId, fallbackSuggestions, {
+      const previousRows = this.dependencies.queryState.suggestions
+      const pendingRows = !transition.keywordModeChanged && !this.dependencies.queryState.keywordMode
+        ? [...fallbackSuggestions, ...previousRows.slice(1)]
+        : fallbackSuggestions
+      this.dependencies.queryState.storeSuggestions(pendingRows)
+      void this.updateOverlay(active.promptId, pendingRows, {
         selection: null,
-        defaultIndex: null,
+        defaultIndex: pendingRows.length > fallbackSuggestions.length ? 0 : null,
       })
     }
     this.dependencies.queryState.scheduleSuggest(() => {

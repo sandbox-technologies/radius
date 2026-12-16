@@ -133,8 +133,14 @@ final class RadiusNativeOmniboxPaletteOrganizationTests: XCTestCase {
     XCTAssertEqual(session.selectedSuggestion?.fillIntoEdit, event.value)
     let history = RadiusNativeOmniboxSuggestion(id: "visited", title: "Film", url: "https://example.org/film",
       type: "history-url", deletable: true)
-    XCTAssertTrue(session.apply(.init(suggestions: [history])))
+    let related = RadiusNativeOmniboxSuggestion(id: "related", title: "Film review", type: "search")
+    XCTAssertTrue(session.apply(.init(suggestions: [history, related])))
     XCTAssertEqual(session.submitResponse()?.value, history.url)
+    for query in ["close encounters r", "close encounters re"] {
+      _ = session.edit(displayValue: query)
+      XCTAssertEqual(session.suggestions.map(\.title), [query, related.title])
+      XCTAssertEqual(session.submitResponse()?.value, query)
+    }
     _ = session.edit(displayValue: "close")
     XCTAssertTrue(session.isActionsMode)
     XCTAssertEqual(session.selectedSuggestion?.id, "close")

@@ -535,6 +535,7 @@ public struct RadiusNativeOmniboxSession: Equatable, Sendable {
   private var actionParents: [ActionParent] = []
   public private(set) var subactionPath: [String] = []
   private var subactionRevision = 0
+  private var displayedSubactionRevision: Int?
   public var subactionRequest: RadiusNativeOmniboxSubactionRequest {
     .init(path: subactionPath, revision: subactionRevision, query: displayValue)
   }
@@ -592,7 +593,8 @@ public struct RadiusNativeOmniboxSession: Equatable, Sendable {
   }
 
   public var selectedSuggestion: RadiusNativeOmniboxSuggestion? {
-    guard let selectedIndex, suggestions.indices.contains(selectedIndex) else { return nil }
+    guard subactionPath.isEmpty || displayedSubactionRevision == subactionRevision,
+      let selectedIndex, suggestions.indices.contains(selectedIndex) else { return nil }
     return suggestions[selectedIndex]
   }
 
@@ -609,6 +611,7 @@ public struct RadiusNativeOmniboxSession: Equatable, Sendable {
     if let child = update.subaction {
       guard isActionsMode, !subactionPath.isEmpty, child == subactionRequest else { return false }
       let selectedId = selectedSuggestion?.id
+      displayedSubactionRevision = child.revision
       suggestions = Array(update.suggestions.filter {
         $0.isCommandAction || $0.type == "radius-subaction-status"
       }.prefix(Self.maximumActions))
@@ -698,7 +701,7 @@ public struct RadiusNativeOmniboxSession: Equatable, Sendable {
       userTypedRawValue = rawValue
       previewingSelection = false
       if subactionPath.isEmpty { filterActions() }
-      else { subactionRevision += 1; showSubactionLoading() }
+      else { subactionRevision += 1 }
       return actionsInputEvent(scopeChanged: false)
     }
     if scope == nil && displayValue.hasPrefix(">") && actionsAvailable {
@@ -721,7 +724,10 @@ public struct RadiusNativeOmniboxSession: Equatable, Sendable {
       }
     }
     if windowCommandPalette && scope == nil && nextRawValue != previousTypedValue {
-      suggestions = typedWebSuggestion(for: nextRawValue)
+      let typed = typedWebSuggestion(for: nextRawValue)
+      // Update the Return target immediately. Keep the other rows in place
+      // until the browser supplies the next result set.
+      suggestions = typed.isEmpty ? [] : typed + suggestions.dropFirst()
     }
     self.preventInlineAutocomplete = preventInlineAutocomplete
     selectedIndex = defaultSelectionIndex(in: suggestions)
