@@ -204,7 +204,13 @@ export class MainAppKitAdapter {
           : intent.targetPinned ? { pinnedGroupIndex: intent.targetSectionIndex } : { normalGroupOrderIndex: intent.targetSectionIndex }) },
       } }; break
       case 'open-tab-search': command = { type: 'capability', capability: 'omnibox', command: 'search-tabs' }; break
-      case 'focus-address': command = { type: 'capability', capability: 'omnibox', command: 'focus-address', argument: { tabId: intent.tabId } }; break
+      case 'focus-address': {
+        const tab = model.states.find(tab => tab.id === intent.tabId)
+        const headerSearch = !this.state.pagePopup && /^https?:\/\//i.test(tab?.url ?? '')
+        command = { type: 'capability', capability: 'omnibox', command: 'focus-address',
+          argument: { tabId: intent.tabId, ...(headerSearch ? { headerSearch: true } : {}) } }
+        break
+      }
       case 'open-split-menu':
         command = { type: 'capability', capability: 'splits', command: 'show', argument: {
           tabId: intent.tabId, cellId: intent.cellId, anchorRect: intent.anchorRect, coordinateSpace: 'view',

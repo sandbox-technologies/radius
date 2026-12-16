@@ -69,7 +69,7 @@ final class RadiusNativeOmniboxPanelPaintView: NSView {
     configured = true; self.card = card; self.theme = theme; contrast = increasedContrast
     self.reduceTransparency = reduceTransparency
     settle()
-    let glass = !reduceTransparency && !increasedContrast
+    let glass = !theme.headerSearch && !reduceTransparency && !increasedContrast
       && (theme.commandPalette || glassView.usesLiquidGlass)
     CATransaction.begin(); CATransaction.setDisableActions(true)
     glassView.frame = card
@@ -82,7 +82,7 @@ final class RadiusNativeOmniboxPanelPaintView: NSView {
     cardLayer.path = RadiusNativeOmniboxPanelPath.rounded(card, radius: theme.cornerRadius)
     cardLayer.fillColor = (glass ? (glassView.usesLiquidGlass ? .clear : theme.glassTint) : theme.surface).chromeCGColor
     // Native glass owns its edge; accessible opaque mode retains a clear rim.
-    cardLayer.lineWidth = increasedContrast ? 1.5 : 0
+    cardLayer.lineWidth = increasedContrast ? 1.5 : theme.headerSearch ? 0.5 : 0
     cardLayer.strokeColor = glass
       ? NSColor.white.withAlphaComponent(theme.dark ? 0.20 : 0.65).cgColor
       : theme.primary.withAlpha(increasedContrast ? 0.8 : 0.22).chromeCGColor

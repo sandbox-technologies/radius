@@ -22,6 +22,7 @@ struct RadiusNativeSplitTitleHeaderGeometry: Equatable {
   }
   let favicon: CGRect
   let title: CGRect
+  let search: CGRect
   let site: CGRect
   let inspectorToggle: CGRect
   let sideways: CGRect
@@ -49,12 +50,19 @@ struct RadiusNativeSplitTitleHeaderGeometry: Equatable {
     let favicon = CGRect(x: contentX, y: bounds.midY - iconSize / 2,
       width: iconSize, height: iconSize)
     let titleX = min(contentRight, favicon.maxX + iconTitleGap)
+    let searchLeft = titleX + titleHorizontalPadding
+    let searchRight = firstActionX - 8
+    let width = min(560, bounds.width * 0.52, max(0, searchRight - searchLeft))
+    let search = showsSite && width >= 28
+      ? CGRect(x: max(searchLeft, min(bounds.midX - width / 2, searchRight - width)),
+        y: y, width: width, height: size) : .zero
+    let titleEnd = search.isEmpty ? contentRight : search.minX - titleHorizontalPadding
     return .init(favicon: favicon,
       // Full row height avoids independent half-point frame rounding by the
       // text field. Its cap-height renderer supplies the optical centering.
       title: CGRect(x: titleX, y: bounds.minY,
-        width: max(0, contentRight - titleX), height: max(0, bounds.height)),
-      site: site, inspectorToggle: inspectorToggle, sideways: sideways, down: down, close: close)
+        width: max(0, titleEnd - titleX), height: max(0, bounds.height)),
+      search: search, site: site, inspectorToggle: inspectorToggle, sideways: sideways, down: down, close: close)
   }
 }
 
@@ -65,6 +73,8 @@ final class RadiusNativeSplitTitleHeader: NSView {
   let titleLabel = RadiusNativeSplitTitleLabel(labelWithString: "")
   let moveIcon = NSImageView()
   let titleHoverBackground = CALayer()
+  let searchButton = NSButton(title: "Search", target: nil, action: nil)
+  var onSearch: (() -> Void)?
   let siteControl: NSView
   let inspectorToggleButton = RadiusNativeSidebarActionButton(frame: .zero)
   private var showsInspectorToggle = false
@@ -150,6 +160,19 @@ final class RadiusNativeSplitTitleHeader: NSView {
     moveIcon.setAccessibilityElement(false)
     moveIcon.setAccessibilityIdentifier("radius.pane-move-icon")
     moveIcon.layer?.opacity = 0
+    searchButton.bezelStyle = .inline
+    searchButton.isBordered = false
+    searchButton.wantsLayer = true
+    searchButton.layer?.cornerRadius = 8
+    searchButton.layer?.borderWidth = 0.5
+    searchButton.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
+    searchButton.imagePosition = .imageLeading
+    searchButton.font = .systemFont(ofSize: 13)
+    searchButton.setAccessibilityLabel("Search the web")
+    searchButton.target = self
+    searchButton.action = #selector(openSearch)
+    searchButton.isHidden = true
+    addSubview(searchButton)
     siteControl.isHidden = true
     for view in [favicon, moveIcon, titleLabel, inspectorToggleButton, sidewaysButton, downButton, closeButton, activityView] { addSubview(view) }
     for (button, name, image) in [
@@ -282,6 +305,9 @@ final class RadiusNativeSplitTitleHeader: NSView {
 
   private func applyPageForeground() {
     let dark = pageAppearance?.dark ?? fallbackDark
+    searchButton.layer?.backgroundColor = NSColor(white: dark ? 1 : 0, alpha: 0.055).cgColor
+    searchButton.layer?.borderColor = NSColor(white: dark ? 1 : 0, alpha: 0.13).cgColor
+    searchButton.contentTintColor = .secondaryLabelColor
     favicon.updateAppearance(dark: dark)
     let foreground = pageAppearance?.foreground ?? NSColor(white: dark ? 0.82 : 0.24, alpha: 1)
     titleLabel.textColor = foreground
@@ -309,6 +335,9 @@ final class RadiusNativeSplitTitleHeader: NSView {
     favicon.frame = geometry.favicon; favicon.isHidden = geometry.favicon.isEmpty
     moveIcon.frame = geometry.favicon; moveIcon.isHidden = geometry.favicon.isEmpty
     titleLabel.frame = geometry.title; titleLabel.isHidden = geometry.title.isEmpty
+    searchButton.frame = geometry.search
+    searchButton.isHidden = geometry.search.isEmpty
+    searchButton.imagePosition = geometry.search.width < 70 ? .imageOnly : .imageLeading
     siteControl.frame = geometry.site
     inspectorToggleButton.frame = geometry.inspectorToggle
     sidewaysButton.frame = geometry.sideways; downButton.frame = geometry.down; closeButton.frame = geometry.close
@@ -393,6 +422,7 @@ final class RadiusNativeSplitTitleHeader: NSView {
       }
     }
   }
+  @objc private func openSearch() { onSearch?() }
   @objc private func activate(_ sender: NSButton) {
     guard window != nil, !isHiddenOrHasHiddenAncestor, sender.isEnabled else { return }
     if sender === inspectorToggleButton { onInspectorToggle?() }

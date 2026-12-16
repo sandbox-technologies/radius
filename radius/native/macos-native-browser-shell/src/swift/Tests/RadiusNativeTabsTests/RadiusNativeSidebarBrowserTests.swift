@@ -336,9 +336,35 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
     }
   }
 
+  func testHeaderSearchUsesTheWebPanesFieldAndProviderRows() throws {
+    var intents: [[String: Any]] = []
+    try withController(onIntent: { intents.append($0) }) { controller, canvas, _, _ in
+      let header = try XCTUnwrap(controller.debugSplitTitleHeader(tabId: 11))
+      header.layoutSubtreeIfNeeded()
+      let button = header.searchButton
+      XCTAssertFalse(button.isHiddenOrHasHiddenAncestor)
+      XCTAssertEqual(button.frame.midX, header.bounds.midX, accuracy: 1)
+      XCTAssertLessThan(button.frame.maxX, header.siteControl.frame.minX)
+      button.performClick(nil)
+      XCTAssertEqual(intents.last?["action"] as? String, "focus-address")
+      XCTAssertTrue(controller.showOmnibox(request: .init(promptId: "header", headerSearch: true,
+        targetTabId: 11, sourceNativeLayoutRevision: 3, anchorRect: .init(x: 0, y: 0, width: 1, height: 1),
+        initialValue: ""), inputHandler: { _ in }, resolveHandler: { _ in }))
+      let rows = [RadiusNativeOmniboxSuggestion(id: "recent", title: "Recent search", url: "https://example.test")]
+      XCTAssertTrue(controller.updateOmnibox(.init(suggestions: rows)))
+      canvas.layoutSubtreeIfNeeded()
+      let frame = controller.omniboxDiagnosticsForTest().editorFrame
+      XCTAssertEqual(frame.width, Double(button.bounds.width), accuracy: 1)
+      XCTAssertEqual(frame.y, Double(button.convert(button.bounds, to: canvas).minY), accuracy: 1)
+      XCTAssertEqual(frame.height, 86)
+      try image(canvas, name: "web-header-search")
+    }
+  }
+
   func testInternalPagesOmitSiteSettings() throws {
     for url in ["radius://terminal/", "radius://newtab/", "chrome://settings/", "about:blank"] {
-      try withController(webURL: url) { _, canvas, _, _ in
+      try withController(webURL: url) { controller, canvas, _, _ in
+        XCTAssertTrue(controller.debugSplitTitleHeader(tabId: 11)?.searchButton.isHidden ?? true)
         XCTAssertFalse(descendants(canvas).contains {
           $0.accessibilityIdentifier().hasPrefix("radius.toolbar.site-settings") && !$0.isHiddenOrHasHiddenAncestor
         }, url)

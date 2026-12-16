@@ -6,8 +6,15 @@ import Foundation
 struct RadiusNativeOmniboxPanelTheme: Equatable, Sendable {
   let dark: Bool
   var commandPalette = false
+  var headerSearch = false
   var actionsAccent: RadiusNativeRGBA? = nil
-  var surface: RadiusNativeRGBA { dark ? rgba(0.12, 0.11, 0.16) : commandPalette ? rgba(0.98, 0.97, 0.985) : .white }
+  var surface: RadiusNativeRGBA {
+    if headerSearch {
+      let gray = dark ? 0.16 : 0.945
+      return rgba(gray, gray, gray)
+    }
+    return dark ? rgba(0.12, 0.11, 0.16) : commandPalette ? rgba(0.98, 0.97, 0.985) : .white
+  }
   func usesGlass(reduceTransparency: Bool, increasedContrast: Bool) -> Bool {
     commandPalette && !reduceTransparency && !increasedContrast
   }
@@ -48,7 +55,7 @@ struct RadiusNativeOmniboxPanelTheme: Equatable, Sendable {
     actionsAccent?.withAlpha(dark ? 0.44 : 0.32)
       ?? .black.withAlpha(commandPalette ? 0.28 : dark ? 0.30 : 0.08)
   }
-  var cornerRadius: CGFloat { commandPalette ? Self.paletteRadius : Self.radius }
+  var cornerRadius: CGFloat { headerSearch ? 9 : commandPalette ? Self.paletteRadius : Self.radius }
   static let paletteRadius: CGFloat = 20
   static let shadowOffset = CGSize(width: 0, height: -11)
   static let shadowBlur: CGFloat = 18
@@ -88,6 +95,7 @@ struct RadiusNativeOmniboxPanelLayout: Equatable, Sendable {
   static let rowPitch: CGFloat = 41
   static let paletteRowHeight: CGFloat = 36
   static let paletteRowPitch: CGFloat = 38
+  static let headerSearchListTop: CGFloat = 40
   static let paletteListTop: CGFloat = 58
   static let paletteFooterHeight: CGFloat = 44
   static let maximumRows = 8
@@ -95,13 +103,20 @@ struct RadiusNativeOmniboxPanelLayout: Equatable, Sendable {
   let paintInParent: CGRect
   let cardInPaint: CGRect
 
-  init?(anchor: CGRect, suggestionCount: Int, parentIsFlipped: Bool = true, commandPalette: Bool = false,
+  init?(anchor: CGRect, suggestionCount: Int, headerSearch: Bool = false, parentIsFlipped: Bool = true, commandPalette: Bool = false,
     groupedListHeight: CGFloat? = nil) {
     guard Self.valid(anchor) else { return nil }
     let maxHeight = anchor.height > 0 ? max(96, anchor.height) : 456
-    let card = CGRect(x: anchor.minX, y: anchor.minY, width: max(320, anchor.width),
-      height: min(maxHeight, groupedListHeight.map { Self.paletteListTop + Self.paletteFooterHeight + 8 + min(CGFloat(Self.maximumRows) * Self.paletteRowPitch + 48, $0) }
-        ?? (commandPalette ? Self.paletteHeight(suggestionCount: suggestionCount) : Self.height(suggestionCount: suggestionCount))))
+    let height: CGFloat
+    if headerSearch {
+      height = Self.headerSearchListTop + CGFloat(min(Self.maximumRows, suggestionCount)) * Self.paletteRowPitch + 8
+    } else if let groupedListHeight {
+      let maxListHeight = CGFloat(Self.maximumRows) * Self.paletteRowPitch + 48
+      height = Self.paletteListTop + Self.paletteFooterHeight + 8 + min(maxListHeight, groupedListHeight)
+    } else {
+      height = commandPalette ? Self.paletteHeight(suggestionCount: suggestionCount) : Self.height(suggestionCount: suggestionCount)
+    }
+    let card = CGRect(x: anchor.minX, y: anchor.minY, width: max(320, anchor.width), height: min(maxHeight, height))
     // This view is flipped, but an independent AppKit host need not be. Keep
     // the interactive card in the supplied parent coordinates in either case.
     let paint = CGRect(x: card.minX-Self.sideInset, y: card.minY-(parentIsFlipped ? 0 : Self.bottomInset),

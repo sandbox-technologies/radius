@@ -61,15 +61,17 @@ enum RadiusNativeOmniboxChromeGeometry {
     omniboxSurfaceFrame: CGRect,
     accentColor: String,
     dark: Bool,
-    centeredIn: CGRect? = nil
+    centeredIn: CGRect? = nil,
+    headerAnchor: CGRect? = nil
   ) -> RadiusNativeOmniboxShowRequest {
     RadiusNativeOmniboxShowRequest(
       promptId: request.promptId,
+      headerSearch: request.headerSearch,
       siteSearch: request.siteSearch,
       targetTabId: request.targetTabId,
       targetCellId: request.targetCellId,
       sourceNativeLayoutRevision: request.sourceNativeLayoutRevision,
-      anchorRect: .init(centeredIn.map { RadiusNativeSidebarBrowserGeometry.searchAnchor(in: $0) } ?? editorFrame(from: omniboxSurfaceFrame)),
+      anchorRect: .init(headerAnchor ?? centeredIn.map { RadiusNativeSidebarBrowserGeometry.searchAnchor(in: $0) } ?? editorFrame(from: omniboxSurfaceFrame)),
       initialValue: request.initialValue,
       selectInitialText: request.selectInitialText,
       initialSelectionStart: request.initialSelectionStart,

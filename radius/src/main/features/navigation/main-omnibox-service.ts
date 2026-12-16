@@ -19,6 +19,7 @@ export interface MainOmniboxTarget {
   /** Captures profile/auth generation and native tab ownership, not UI state. */
   isCurrent(): boolean
   ports: Omit<OmniboxSessionPorts, 'isPromptCurrent'>
+  headerSearch?: boolean
   siteSearch?: SiteSearchStore
   displayTitle?: string
   displaySubtitle?: string
@@ -130,7 +131,7 @@ export class MainOmniboxService {
     const launch = buildOmniboxLaunchPlan({
       promptId: prompt.id, addressBarDisplayValue: '', displayTitle: target.displayTitle,
       displaySubtitle: target.displaySubtitle, searchDescription: `${ports.searchProvider.name} Search`,
-      streamingAvailable: true, url: command === 'change-tab' || ports.opensNewTab ? '' : ports.currentUrl,
+      streamingAvailable: true, url: target.headerSearch || command === 'change-tab' || ports.opensNewTab ? '' : ports.currentUrl,
       defaultActions: ports.defaultActions,
     })
     if (ports.initialActionsMode) {
@@ -171,7 +172,8 @@ export class MainOmniboxService {
     }
     const request: OmnibarOverlayShowRequest = {
       promptId: prompt.id, initialValue: launch.initialValue,
-      selectInitialText: launch.selectInitialText, placeholder: launch.placeholder,
+      headerSearch: target.headerSearch,
+      selectInitialText: launch.selectInitialText, placeholder: target.headerSearch ? 'Search the web' : launch.placeholder,
       actions: ports.readActions ? [...ports.readActions()] : undefined,
       actionsTabEnabled: target.actionsTabEnabled ?? Boolean(ports.readActions), initialActionsMode: ports.initialActionsMode,
       siteSearch: target.siteSearch?.catalog(this.host.siteIconDirectory, this.host.favicons.getCachedFavicon),

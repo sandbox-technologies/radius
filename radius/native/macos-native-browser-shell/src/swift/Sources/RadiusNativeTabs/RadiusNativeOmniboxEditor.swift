@@ -800,7 +800,8 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
   private var sectionLabels: [Int: NSTextField] = [:]
   private var sectionDividers: [Int: NSView] = [:]
   private var isTabSearch: Bool { session?.subactionPath.first == "tabs" }
-  private var usesGroupedList: Bool { commandPalette || isTabSearch }
+  var isHeaderSearch: Bool { request?.headerSearch == true }
+  private var usesGroupedList: Bool { (commandPalette && !isHeaderSearch) || isTabSearch }
   private var presentedSectionTitles: [String?] {
     let suggestions = session?.suggestions ?? []
     return isTabSearch ? suggestions.map(\.sectionTitle)
@@ -1078,6 +1079,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     let scopeWidth = measuredScopeWidth()
     let iconSize = RadiusNativeOmniboxRowMetrics.iconSize
     searchIcon.frame = CGRect(x: 29 - iconSize / 2, y: 29 - iconSize / 2, width: iconSize, height: iconSize)
+    if isHeaderSearch { searchIcon.frame.origin.y -= 10 }
     actionPreviewFileIcon.frame = searchIcon.frame
     actionsBadge.isHidden = !showsScopePill
     if scopeWidth > 0 {
@@ -1092,6 +1094,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     }
     textField.frame = RadiusNativeOmniboxPanelLayout.textField(cardWidth: cardView.bounds.width,
       scopeWidth: scopeWidth, actionsMode: showsScopePill)
+    if isHeaderSearch { textField.frame.origin.y -= 10 }
     if let site = session?.matchingSite {
       let field = textField.frame
       let gap: CGFloat = 8
@@ -1129,10 +1132,11 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     suggestionScrollView.frame = RadiusNativeOmniboxPanelLayout.listViewport(
       cardBounds: cardView.bounds, suggestionCount: visibleSuggestionCount)
     if commandPalette {
-      suggestionScrollView.frame = CGRect(x: 8, y: RadiusNativeOmniboxPanelLayout.paletteListTop,
+      let listTop = isHeaderSearch ? RadiusNativeOmniboxPanelLayout.headerSearchListTop : RadiusNativeOmniboxPanelLayout.paletteListTop
+      suggestionScrollView.frame = CGRect(x: 8, y: listTop,
         width: max(0, cardView.bounds.width - 16),
-        height: min(listHeight, max(0, cardView.bounds.height - RadiusNativeOmniboxPanelLayout.paletteListTop
-          - RadiusNativeOmniboxPanelLayout.paletteFooterHeight - 8)))
+        height: min(listHeight, max(0, cardView.bounds.height - listTop
+          - (isHeaderSearch ? 0 : RadiusNativeOmniboxPanelLayout.paletteFooterHeight) - 8)))
     }
     suggestionListView.frame = CGRect(
       x: 0,
@@ -1178,7 +1182,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     }
     if isTabSearch { reconcileVisibleRows() }
     else { for row in rows where resultFrames.indices.contains(row.index) { row.frame = resultFrames[row.index] } }
-    footer.isHidden = !commandPalette
+    footer.isHidden = !commandPalette || isHeaderSearch
     footer.frame = CGRect(x: 0, y: max(0, cardView.bounds.height - RadiusNativeOmniboxPanelLayout.paletteFooterHeight),
       width: cardView.bounds.width, height: RadiusNativeOmniboxPanelLayout.paletteFooterHeight)
     submitButton.frame = RadiusNativeOmniboxPanelLayout.submitButton(cardBounds: cardView.bounds)
@@ -1206,7 +1210,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
   ) -> Bool {
     let initialSession = RadiusNativeOmniboxSession(request: request, allowsZeroPrefixResults: commandPalette)
     guard !request.promptId.isEmpty,
-      let paintFrame = normalizedFrame(request.anchorRect.cgRect, suggestionCount: initialSession.suggestions.count) else { return false }
+      let paintFrame = normalizedFrame(request.anchorRect.cgRect, suggestionCount: initialSession.suggestions.count, headerSearch: request.headerSearch) else { return false }
     if !finished {
       finish(with: session?.dismissResponse() ?? .init(action: "dismiss", value: nil))
     }
@@ -1363,6 +1367,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     }
     self.request = RadiusNativeOmniboxShowRequest(
       promptId: request.promptId,
+      headerSearch: request.headerSearch,
       siteSearch: request.siteSearch,
       targetTabId: request.targetTabId,
       targetCellId: request.targetCellId,
@@ -1552,8 +1557,9 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     return false
   }
 
-  private func normalizedFrame(_ rawFrame: CGRect, suggestionCount: Int) -> CGRect? {
+  private func normalizedFrame(_ rawFrame: CGRect, suggestionCount: Int, headerSearch: Bool? = nil) -> CGRect? {
     guard let frame = RadiusNativeOmniboxPanelLayout(anchor: rawFrame, suggestionCount: suggestionCount,
+      headerSearch: headerSearch ?? isHeaderSearch,
       parentIsFlipped: superview?.isFlipped ?? true, commandPalette: commandPalette,
       groupedListHeight: usesGroupedList ? RadiusNativeOmniboxTabSearchLayout(
         suggestions: session?.suggestions ?? [], width: rawFrame.width, commandPalette: commandPalette,
@@ -1572,7 +1578,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
   private var showsScopePill: Bool { session?.isActionsMode == true || session?.activeSite != nil }
 
   private var panelTheme: RadiusNativeOmniboxPanelTheme {
-    .init(dark: request?.appearance == "dark", commandPalette: commandPalette,
+    .init(dark: request?.appearance == "dark", commandPalette: commandPalette, headerSearch: isHeaderSearch,
       actionsAccent: showsScopePill ? panelAccent : nil)
   }
   private var panelAccent: RadiusNativeRGBA {

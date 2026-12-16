@@ -245,6 +245,7 @@ public struct RadiusSiteSearchCatalog: Codable, Equatable, Sendable {
 
 public struct RadiusNativeOmniboxShowRequest: Codable, Equatable, Sendable {
   public let promptId: String
+  public let headerSearch: Bool?
   public let siteSearch: RadiusSiteSearchCatalog?
   public let targetTabId: Int?
   public let targetCellId: String?
@@ -266,6 +267,7 @@ public struct RadiusNativeOmniboxShowRequest: Codable, Equatable, Sendable {
 
   public init(
     promptId: String,
+    headerSearch: Bool? = nil,
     siteSearch: RadiusSiteSearchCatalog? = nil,
     targetTabId: Int? = nil,
     targetCellId: String? = nil,
@@ -286,6 +288,7 @@ public struct RadiusNativeOmniboxShowRequest: Codable, Equatable, Sendable {
     initialSubaction: RadiusNativeOmniboxSubaction? = nil
   ) {
     self.promptId = promptId
+    self.headerSearch = headerSearch
     self.siteSearch = siteSearch
     self.targetTabId = targetTabId
     self.targetCellId = targetCellId
@@ -507,6 +510,7 @@ public struct RadiusNativeOmniboxSession: Equatable, Sendable {
       keywordModeEntryMethod: keywordModeEntryMethod, scopeChanged: scopeChanged)
   }
 
+  private let headerSearch: Bool
   private let allowsZeroPrefixResults: Bool
   private let defaultActions: [RadiusNativeOmniboxSuggestion]
   private var suggestedSites: [RadiusNativeOmniboxSuggestion] = []
@@ -540,6 +544,7 @@ public struct RadiusNativeOmniboxSession: Equatable, Sendable {
     actionsAvailable = request.actions != nil
     actions = Array((request.actions ?? []).filter(\.isCommandAction).prefix(Self.maximumActions))
     actionsTabEnabled = request.actionsTabEnabled == true
+    headerSearch = request.headerSearch == true
     self.allowsZeroPrefixResults = allowsZeroPrefixResults
     // Cmd+L initially shows a selected address, not the empty-input palette.
     // Keep its actions independently so deletion can reveal them synchronously.
@@ -632,7 +637,7 @@ public struct RadiusNativeOmniboxSession: Equatable, Sendable {
       suggestedSites = Array(update.suggestions.filter { !$0.isPaletteAction }
         .prefix(max(0, RadiusNativeOmniboxMaximumVisibleSuggestions - defaultActions.count)))
     }
-    let shouldShowSuggestions =
+    let shouldShowSuggestions = headerSearch ||
       (!defaultActions.isEmpty && userTypedRawValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) ||
       (allowsZeroPrefixResults && update.sessionId?.isEmpty == false) || (hasUserEditedInput
       && (!userTypedRawValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

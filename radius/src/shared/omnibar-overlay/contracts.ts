@@ -105,6 +105,7 @@ export interface OmnibarOverlayShowRequest {
   siteSearch?: { space: boolean; sites: import('../navigation/site-search').AddressFieldSite[] }
   actions?: OmnibarOverlaySuggestion[]
   actionsTabEnabled?: boolean
+  headerSearch?: boolean
   initialActionsMode?: boolean
   /** Open a child action immediately, before the native editor's first paint. */
   initialSubaction?: NonNullable<OmnibarOverlaySuggestion['subaction']>

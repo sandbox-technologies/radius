@@ -2488,6 +2488,7 @@ final class RadiusNativeBrowserShellController: NSObject {
   private var groupBackgroundViews: [String: RadiusNativeGroupSurfaceView] = [:]
   private var groupBackgroundExits: [String: UUID] = [:]
   private var splitPaneNavigationViews: [String: RadiusNativeNavigationControlsView] = [:]
+  private var pendingHeaderFocus: (commandId: String, tabId: Int, cellId: String)?
   private var splitTitleHeaders: [String: RadiusNativeSplitTitleHeader] = [:]
   private var pendingSplitTitleHeaders: [RadiusNativeFocusedSplitPaneToolbarContext] = []
   private var pendingSplitDividers: [RadiusNativeSplitDividerGeometry] = []
@@ -4491,6 +4492,11 @@ final class RadiusNativeBrowserShellController: NSObject {
       beginSpaceCreation()
     }
     layoutChrome(animated: animated && !sideChanged)
+    if let pending = pendingHeaderFocus, activePaneToolbarTargetTabId == pending.tabId,
+      activePaneToolbarTargetCellId == pending.cellId {
+      pendingHeaderFocus = nil
+      if headerSearchAnchor(tabId: pending.tabId) != nil { emit(.focusAddress(tabId: pending.tabId)) }
+    }
     resumePendingSplitMenuPresentationIfReady()
     publishSidebarLayoutReservationIfNeeded()
     refreshActiveSidebarDragAfterStateUpdate()
@@ -4498,6 +4504,9 @@ final class RadiusNativeBrowserShellController: NSObject {
 
   func acknowledge(commandResult: RadiusNativeShellCommandResult) -> Bool {
     guard commandResult.shellId == state.shellId else { return false }
+    if pendingHeaderFocus?.commandId == commandResult.commandId, commandResult.status != .accepted {
+      pendingHeaderFocus = nil
+    }
     acknowledgeDragRestore(commandResult)
     if let operation = finishingTearOutSources.first(where: { $0.value.commandID == commandResult.commandId })?.key {
       releaseFinishingTearOutSource(operation)
@@ -5714,11 +5723,10 @@ final class RadiusNativeBrowserShellController: NSObject {
           ?? (RadiusNativeWindowBackdropGeometry.hasEmptyCanvas(state) ? browserGeometry.browserCardFrame : nil),
         !omniboxSurfaceFrame.isEmpty
       {
-        _ = omniboxEditorView.reanchor(
-          anchorRect: .init(RadiusNativeSidebarBrowserGeometry.searchAnchor(in: rootView.bounds)),
-          accentColor: state.accentColor,
-          appearance: state.dark ? "dark" : "light"
-        )
+        if !omniboxEditorView.isHeaderSearch {
+          _ = omniboxEditorView.reanchor(anchorRect: .init(RadiusNativeSidebarBrowserGeometry.searchAnchor(in: rootView.bounds)),
+            accentColor: state.accentColor, appearance: state.dark ? "dark" : "light")
+        }
       } else {
         omniboxEditorView.dismissActiveSession()
         // Dismissing a palette must not abort the layout transaction. A split
@@ -6147,10 +6155,7 @@ final class RadiusNativeBrowserShellController: NSObject {
     // Keep both paint order and NSView hit order above split/page headers while
     // preserving native palettes and higher-priority dialog siblings.
     if floatingSidebarMode || sidebarChromeWasFloating {
-      rootView.sortSubviews({ first, second, _ in
-        let a = first.layer?.zPosition ?? 0, b = second.layer?.zPosition ?? 0
-        return a == b ? .orderedSame : a < b ? .orderedAscending : .orderedDescending
-      }, context: nil)
+      orderChromeSubviews()
     }
     sidebarChromeWasFloating = floatingSidebarMode
     if floatingSidebar { orderOmniboxAbovePageSurfaces() }
@@ -6467,6 +6472,19 @@ final class RadiusNativeBrowserShellController: NSObject {
         self.emit(.focusSplitCell(tabId: tabId, cellId: cellId))
       }
       let tab = state.tabs.first(where: { $0.tabId == tabId })
+      header.onSearch = { [weak self, weak header] in
+        guard let self, let header, !header.searchButton.isHiddenOrHasHiddenAncestor,
+          self.hasCurrentPaneTitle(cellID: cellId, tabID: tabId),
+          self.state.nativeLayoutRevision == envelope.sourceNativeLayoutRevision else { return }
+        if self.activePaneToolbarTargetTabId == tabId {
+          self.pendingHeaderFocus = nil
+          self.emit(.focusAddress(tabId: tabId))
+        } else {
+          let focus = self.currentIntentEnvelope()
+          self.pendingHeaderFocus = (focus.commandId, tabId, cellId)
+          self.emit(.focusSplitCell(tabId: tabId, cellId: cellId), envelope: focus)
+        }
+      }
       let site = header.siteControl
       let showSite = tab?.showsSiteSettings == true && context.sidebarNavigation
       if site.isHidden == showSite {
@@ -7414,6 +7432,13 @@ final class RadiusNativeBrowserShellController: NSObject {
     )
   }
 
+  private func orderChromeSubviews() {
+    rootView.sortSubviews({ first, second, _ in
+      let a = first.layer?.zPosition ?? 0, b = second.layer?.zPosition ?? 0
+      return a == b ? .orderedSame : a < b ? .orderedAscending : .orderedDescending
+    }, context: nil)
+  }
+
   private func orderOmniboxAbovePageSurfaces() {
     guard let container = rootView.superview else { return }
     // CALayer.zPosition controls painting, not NSView hit testing. The engine
@@ -7440,6 +7465,20 @@ final class RadiusNativeBrowserShellController: NSObject {
         return a == b ? .orderedSame : a < b ? .orderedAscending : .orderedDescending
       }, context: pointer)
     }
+  }
+
+  private func headerSearchAnchor(tabId: Int?) -> CGRect? {
+    guard let tabId, let pane = pendingSplitTitleHeaders.first(where: { $0.presentation.tabId == tabId }),
+      let header = splitTitleHeaders[splitPaneNavigationKey(cellId: pane.presentation.cellId, tabId: tabId)]
+    else { return nil }
+    header.layoutSubtreeIfNeeded()
+    let button = header.searchButton
+    guard !button.isHiddenOrHasHiddenAncestor else { return nil }
+    let rect = button.convert(button.bounds, to: rootView)
+    let width = min(rootView.bounds.width, max(320, rect.width))
+    return CGRect(x: max(0, min(rect.midX - width / 2, rootView.bounds.maxX - width)),
+      y: rect.minY, width: width,
+      height: min(RadiusNativeOmniboxChromeGeometry.editorMaximumHeight, max(0, rootView.bounds.maxY - rect.minY)))
   }
 
   func showOmnibox(
@@ -7474,11 +7513,13 @@ final class RadiusNativeBrowserShellController: NSObject {
       omniboxSurfaceFrame: omniboxSurfaceFrame,
       accentColor: state.accentColor,
       dark: state.dark,
-      centeredIn: rootView.bounds
+      centeredIn: rootView.bounds,
+      headerAnchor: request.headerSearch == true ? headerSearchAnchor(tabId: request.targetTabId) : nil
     )
     sidebarPageActions.dismiss()
     hoverCardSession?.dismiss()
     hoverCardSession = nil
+    if request.headerSearch == true { orderChromeSubviews() }
     orderOmniboxAbovePageSurfaces()
     let shown = omniboxEditorView.show(
       request: nativeRequest,
@@ -8826,6 +8867,14 @@ final class RadiusNativeBrowserShellController: NSObject {
         // of the card layer. Commit them with the same presented geometry;
         // otherwise rapid splits paint new headers over retained old pixels.
         updateSplitTitleHeaders(pendingSplitTitleHeaders, hidden: pendingSplitChromeHidden)
+        if omniboxEditorView.isSessionActive, omniboxEditorView.isHeaderSearch {
+          if let anchor = headerSearchAnchor(tabId: activePaneToolbarTargetTabId) {
+            _ = omniboxEditorView.reanchor(anchorRect: .init(anchor), accentColor: state.accentColor,
+              appearance: state.dark ? "dark" : "light")
+          } else {
+            omniboxEditorView.dismissActiveSession()
+          }
+        }
         updateSplitResizeHandles(pendingSplitDividers, dark: state.dark, hidden: pendingSplitChromeHidden)
       }
       browserCardChromeView.update(plan)
@@ -11685,6 +11734,7 @@ final class RadiusNativeBrowserShellController: NSObject {
     let envelope = suppliedEnvelope ?? currentIntentEnvelope()
     guard isSpacePresented else { return envelope.commandId }
     if intent.action == .activateTab || intent.action == .focusSplitCell {
+      if pendingHeaderFocus?.commandId != envelope.commandId { pendingHeaderFocus = nil }
       // Also cover keyboard/accessibility activation before command delivery.
       hoverCardSession?.dismiss()
       hoverCardSession = nil

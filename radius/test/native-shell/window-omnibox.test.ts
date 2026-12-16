@@ -225,6 +225,21 @@ for (const choice of ['new-chat', 'new-terminal', 'https://example.org/', 'coffe
   })
 }
 
+test('web header search navigates its pane and opens without picker actions', async () => {
+  const f = fixture()
+  await f.service.execute('focus-address', { tabId: 11, headerSearch: true })
+  const prompt = f.prompts[0]
+  assert.equal(prompt.request.headerSearch, true)
+  assert.equal(prompt.request.initialValue, '')
+  assert.deepEqual(prompt.request.defaultActions, [])
+  assert.equal(prompt.request.actionsTabEnabled, false)
+  prompt.respond({ action: 'submit', value: 'https://example.org/article' })
+  await flush()
+  assert.deepEqual(f.commands, [{ type: 'navigate', tabId: 11, url: 'https://example.org/article' }])
+  assert.deepEqual(f.errors, [])
+  f.service.dispose()
+})
+
 test('editing a blank pane replaces that native tab instead of opening another one', async () => {
   const f = fixture()
   f.change({ states: [{ id: 11, url: 'about:blank' }] })
