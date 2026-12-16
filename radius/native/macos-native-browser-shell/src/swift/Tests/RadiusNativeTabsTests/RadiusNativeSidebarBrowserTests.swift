@@ -336,6 +336,24 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
     }
   }
 
+  func testWebHeaderOffersBothSplitDirectionsFromOneControl() throws {
+    try withController { controller, _, _, _ in
+      let header = try XCTUnwrap(controller.debugSplitTitleHeader(tabId: 11))
+      header.layoutSubtreeIfNeeded()
+      XCTAssertTrue(header.downButton.isHidden)
+      XCTAssertEqual(header.sidewaysButton.accessibilityLabel(), "Split Pane")
+      let menu = header.splitDirectionMenu
+      XCTAssertEqual(menu.items.map(\.title), ["Split Right", "Split Below"])
+      var actions: [RadiusNativeSplitTitleHeader.Action] = []
+      header.onAction = { actions.append($0) }
+      header.sidewaysButton.isEnabled = true
+      header.downButton.isEnabled = true
+      menu.performActionForItem(at: 0)
+      menu.performActionForItem(at: 1)
+      XCTAssertEqual(actions, [.sideways, .down])
+    }
+  }
+
   func testHeaderSearchUsesTheWebPanesFieldAndProviderRows() throws {
     var intents: [[String: Any]] = []
     try withController(onIntent: { intents.append($0) }) { controller, canvas, _, _ in

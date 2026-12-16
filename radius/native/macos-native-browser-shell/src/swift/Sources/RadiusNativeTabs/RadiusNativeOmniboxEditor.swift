@@ -1079,7 +1079,9 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     let scopeWidth = measuredScopeWidth()
     let iconSize = RadiusNativeOmniboxRowMetrics.iconSize
     searchIcon.frame = CGRect(x: 29 - iconSize / 2, y: 29 - iconSize / 2, width: iconSize, height: iconSize)
-    if isHeaderSearch { searchIcon.frame.origin.y -= 10 }
+    if isHeaderSearch {
+      searchIcon.frame = CGRect(x: 12, y: 9, width: 14, height: 14)
+    }
     actionPreviewFileIcon.frame = searchIcon.frame
     actionsBadge.isHidden = !showsScopePill
     if scopeWidth > 0 {
@@ -1094,7 +1096,9 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     }
     textField.frame = RadiusNativeOmniboxPanelLayout.textField(cardWidth: cardView.bounds.width,
       scopeWidth: scopeWidth, actionsMode: showsScopePill)
-    if isHeaderSearch { textField.frame.origin.y -= 10 }
+    if isHeaderSearch && scopeWidth == 0 {
+      textField.frame = CGRect(x: 33, y: 6, width: max(0, cardView.bounds.width - 45), height: 26)
+    }
     if let site = session?.matchingSite {
       let field = textField.frame
       let gap: CGFloat = 8
@@ -1119,7 +1123,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
       siteOfferIcon.frame = CGRect(x: siteOfferTitle.frame.minX - iconGap - iconSize, y: field.midY - iconSize / 2, width: iconSize, height: iconSize)
       textField.frame.size.width = max(1, siteOfferIcon.frame.minX - gap - field.minX)
     }
-    textField.font = .systemFont(ofSize: commandPalette ? 16 : 13)
+    textField.font = .systemFont(ofSize: commandPalette && !isHeaderSearch ? 16 : 13)
     updatePassiveCaret()
     let visibleSuggestionCount = session?.suggestions.count ?? 0
     let sectionTitles = presentedSectionTitles

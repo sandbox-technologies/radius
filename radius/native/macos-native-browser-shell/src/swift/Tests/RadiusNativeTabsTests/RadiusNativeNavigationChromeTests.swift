@@ -315,11 +315,15 @@ final class RadiusNativeNavigationChromeTests: XCTestCase {
     XCTAssertEqual(controller.debugSplitPaneSplitControlViewCount, 0)
     XCTAssertEqual(controller.debugSplitPaneCloseSplitControlViewCount, 0)
     XCTAssertEqual(controller.debugSplitPaneSiteControlViewCount, 0)
-    XCTAssertTrue(controller.debugSiteControlIsHidden)
+    XCTAssertFalse(controller.debugSiteControlIsHidden)
     let left = try XCTUnwrap(controller.debugSplitTitleHeader(tabId: 11))
     let right = try XCTUnwrap(controller.debugSplitTitleHeader(tabId: 12))
+    XCTAssertFalse(left.siteControl.isHiddenOrHasHiddenAncestor)
+    XCTAssertTrue(right.siteControl.isHidden)
+    XCTAssertTrue(left.downButton.isHidden)
+    XCTAssertFalse(right.downButton.isHidden)
     for header in [left, right] {
-      XCTAssertFalse(header.subviews.contains { $0 is RadiusNativeNavigationButton || $0 is RadiusNativeSiteControlView })
+      XCTAssertFalse(header.subviews.contains { $0 is RadiusNativeNavigationButton })
       XCTAssertLessThanOrEqual(header.titleLabel.frame.maxX, header.sidewaysButton.frame.minX)
     }
     XCTAssertEqual(left.titleLabel.stringValue, "Left")
