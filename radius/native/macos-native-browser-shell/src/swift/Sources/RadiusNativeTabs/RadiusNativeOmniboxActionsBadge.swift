@@ -42,13 +42,14 @@ final class RadiusNativeOmniboxActionsBadge: NSButton {
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
   func update(title: String, accent: RadiusNativeRGBA,
-    accessibility: RadiusNativeOmniboxAccessibilityAppearance, compact: Bool = false) {
+    accessibility: RadiusNativeOmniboxAccessibilityAppearance, compact: Bool = false, backToSearch: Bool = false) {
     self.compact = compact
     label.font = compact ? .systemFont(ofSize: 11, weight: .medium) : .systemFont(ofSize: 13, weight: .semibold)
     label.stringValue = title
     setAccessibilityRole(compact ? .button : .staticText)
-    setAccessibilityLabel(compact ? "\(title), back to command palette" : "\(title) mode")
-    toolTip = compact ? "Back to Command Palette" : nil
+    let backTitle = backToSearch ? "Back to Search" : "Back to Command Palette"
+    setAccessibilityLabel(compact ? "\(title), \(backTitle.lowercased())" : "\(title) mode")
+    toolTip = compact ? backTitle : nil
     let fill = RadiusNativeActionColor.resolve(accent,
       increasedContrast: accessibility.increasedContrast)
     label.textColor = compact ? .labelColor : .white

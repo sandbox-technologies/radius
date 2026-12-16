@@ -11,6 +11,54 @@ final class RadiusNativeSiteOfferLayoutTests: XCTestCase {
     try check(width: 320, siteName: "Customer Support Knowledge Base", expectedTitle: "Site search", dark: true, capture: "long-site")
   }
 
+  func testScopedPaneSearchMatchesTheFloatingPalette() throws {
+    let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 840, height: 480),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let site = RadiusAddressFieldSite(id: "github", name: "GitHub", keywords: ["gh"], color: "#854CE6", recent: [])
+    for width: CGFloat in [414, 200] {
+      var paletteFrames: [CGRect] = []
+      for pane in [false, true] {
+        let editor = RadiusNativeOmniboxEditorView(frame: .zero)
+        let header = pane ? RadiusNativeSplitTitleHeader(frame: .zero) : nil
+        editor.commandPalette = true
+        window.contentView?.addSubview(editor)
+        defer { editor.dismissActiveSession(); editor.removeFromSuperview() }
+        let request = RadiusNativeOmniboxShowRequest(promptId: "github", headerSearch: pane,
+          siteSearch: .init(space: true, sites: [site]), anchorRect: .init(x: 40, y: 20, width: width, height: 350),
+          initialValue: "", appearance: "light", windowCommandPalette: !pane)
+        XCTAssertTrue(editor.show(request: request, header: header, onInput: { _ in }, onResolve: { _ in }))
+        editor.debugReplaceText("gh")
+        XCTAssertTrue(editor.debugPerformCommand(#selector(NSResponder.insertTab(_:))))
+        editor.layoutSubtreeIfNeeded()
+        func descendants(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + descendants($0) } }
+        let views = descendants(editor)
+        let badge = try XCTUnwrap(views.compactMap { $0 as? RadiusNativeOmniboxActionsBadge }.first)
+        let input = try XCTUnwrap(views.first { $0.accessibilityIdentifier() == "radius.omnibar.input" } as? NSTextField)
+        let lens = try XCTUnwrap(views.first { $0.accessibilityIdentifier() == "radius.omnibar.search-icon" })
+        let frames = [editor.frame, badge.frame, input.frame]
+        XCTAssertTrue(lens.isHidden)
+        XCTAssertEqual(input.placeholderString, "Search GitHub")
+        XCTAssertEqual(editor.debugFrameHeight, RadiusNativeOmniboxPanelLayout.compactInputHeight)
+        if let header {
+          XCTAssertEqual(frames, paletteFrames)
+          XCTAssertEqual(header.searchButton.alphaValue, 0)
+          XCTAssertEqual(header.siteControl.alphaValue, 0)
+          if width == 414 { try snapshot(editor, "github-pane") }
+          badge.performClick(nil)
+          editor.layoutSubtreeIfNeeded()
+          XCTAssertTrue(badge.isHidden)
+          XCTAssertFalse(lens.isHidden)
+          XCTAssertEqual(header.searchButton.alphaValue, 1)
+          XCTAssertEqual(header.siteControl.alphaValue, 1)
+        } else {
+          paletteFrames = frames
+        }
+      }
+    }
+  }
+
   private func check(width: CGFloat, siteName: String, expectedTitle: String, dark: Bool, capture: String) throws {
     let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 840, height: 480),
       styleMask: [.borderless], backing: .buffered, defer: false)
