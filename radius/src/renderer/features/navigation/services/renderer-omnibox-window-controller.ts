@@ -1,3 +1,4 @@
+import { paletteChatActions } from '@shared/actions/catalog'
 import { ensureSavedPageFaviconDataUri } from '@renderer/shared/lib/favicon-cache'
 import type { BrowserTab } from '@renderer/features/tabs/runtime/browser-tab-model'
 import { readActionsConfiguration, readOpenFilePickerWorkspaces, readRendererActionCatalog, performRendererAction, startRendererActions, subscribeRendererActionCatalog } from './renderer-actions-service'
@@ -112,7 +113,7 @@ export interface RendererOmniboxWindowControllerHost {
 
 type SurfaceEntry = {
   activationSequence: number
-  openWebSearch?: boolean
+  pickerMode?: 'search' | 'actions'
   splitPicker?: SplitPicker
   pendingDestination?: 'current-tab' | ((url: string) => void)
   destinationPickerSession?: boolean
@@ -221,7 +222,7 @@ export class RendererOmniboxWindowController {
     const entry = [...this.entries.values()].filter(entry => entry.binding.enabled && entry.binding.acceptsFocusRequests)
       .sort((a, b) => b.activationSequence - a.activationSequence)[0]
     if (!entry) return false
-    entry.openWebSearch = mode === 'search'
+    entry.pickerMode = mode
     entry.initialSubaction = initialSubaction
     if (entry.binding.activeTabId !== null) return this.activateDestination(entry, 'current-tab')
     return this.activateForNewTab(entry.owner, target => {
@@ -335,8 +336,9 @@ export class RendererOmniboxWindowController {
     const splitPicker = entry.splitPicker?.tabId === initialBinding.activeTabId
       ? entry.splitPicker : undefined
     const destination = entry.pendingDestination
-    const webSearch = entry.openWebSearch === true
-    entry.openWebSearch = false
+    const webSearch = entry.pickerMode === 'search'
+    const destinationPicker = entry.pickerMode === undefined
+    entry.pickerMode = undefined
     const initialSubaction = entry.initialSubaction
     entry.initialSubaction = undefined
     entry.pendingDestination = undefined
@@ -463,7 +465,7 @@ export class RendererOmniboxWindowController {
         streamingAvailable: this.session.isStreamingAvailable(suggestionSource),
         url: '',
       })
-      const readActions = () => [...readRendererActionCatalog(promptId), {
+      const readActions = () => [...paletteChatActions(readRendererActionCatalog(promptId), destinationPicker), {
         id: promptId + ':palette.search-web', actionId: 'palette.search-web', title: 'Search the Web…',
         type: 'radius-command', url: '', allowedToBeDefaultMatch: true,
       }]

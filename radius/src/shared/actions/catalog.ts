@@ -108,6 +108,15 @@ export function buildActionCatalog(
     .sort((a, b) => rank(a.actionId) - rank(b.actionId) || a.title.localeCompare(b.title))
 }
 
+/** Destination pickers fill the requested pane. The command palette uses the new-tab shortcut. */
+export function paletteChatActions(rows: OmnibarOverlaySuggestion[], destinationPicker: boolean): OmnibarOverlaySuggestion[] {
+  const preferred = destinationPicker ? 'chat.new' : 'tabs.new'
+  const alternate = destinationPicker ? 'tabs.new' : 'chat.new'
+  const hasPreferred = rows.some(row => row.actionId === preferred)
+  return rows.filter(row => !hasPreferred || row.actionId !== alternate)
+    .map(row => row.actionId === 'tabs.new' && row.title === 'New Chat Tab' ? { ...row, title: 'New Chat' } : row)
+}
+
 export function selectedActionId(
   catalog: readonly OmnibarOverlaySuggestion[], rowId: string,
 ): BrowserShortcutId | null {

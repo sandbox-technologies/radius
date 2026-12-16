@@ -83,6 +83,7 @@ for (const action of ['chat.new', 'terminal.new'] as const) test(`split picker f
   const f = splitFixture()
   await f.service.execute('focus-split', { tabId: 11, splitAnchorTabId: 22 })
   const prompt = f.prompts[0], row = prompt.request.actions!.find(row => row.actionId === action)!
+  assert.equal(prompt.request.actions!.some(item => item.actionId === 'tabs.new'), false)
   prompt.respond({ action: 'submit', value: '', selectedSuggestion: { id: row.id, index: 0, type: 'radius-command' } })
   await flush()
   assert.deepEqual(f.errors, [])
@@ -212,7 +213,7 @@ test('web search in an empty window waits for submission before creating the fir
   f.service.dispose()
 })
 
-for (const choice of ['new-chat', 'new-terminal', 'https://example.org/', 'coffee beans']) {
+for (const choice of ['new-terminal', 'https://example.org/', 'coffee beans']) {
   test(`command palette submits ${choice} in the focused split pane`, async () => {
     const f = splitFixture()
     f.change({ states: [{ id: 11, url: 'https://old.example/' }, { id: 22, url: 'https://other.example/' }] })
@@ -222,7 +223,7 @@ for (const choice of ['new-chat', 'new-terminal', 'https://example.org/', 'coffe
     assert.equal(prompt.request.targetCellId, 'blank')
     const rows = prompt.request.actions!
     assert.deepEqual(prompt.request.defaultActions, [])
-    const row = rows.find(row => row.actionId === (choice === 'new-chat' ? 'chat.new' : choice === 'new-terminal' ? 'terminal.new' : ''))
+    const row = rows.find(row => row.actionId === (choice === 'new-terminal' ? 'terminal.new' : ''))
     if (!row) prompt.input({ promptId: prompt.request.promptId, value: choice, scopeActive: false })
     prompt.respond(row ? { action: 'submit', value: '', commandHeld: true,
       selectedSuggestion: { id: row.id, index: rows.indexOf(row), type: 'radius-command' } }
@@ -233,8 +234,7 @@ for (const choice of ['new-chat', 'new-terminal', 'https://example.org/', 'coffe
     const command = f.commands[0]
     assert(command.type === 'navigate')
     assert.equal(command.tabId, 11)
-    if (choice === 'new-chat') assert.equal(command.url, 'radius://chat/')
-    else if (choice === 'new-terminal') assert.match(command.url, /terminal/)
+    if (choice === 'new-terminal') assert.match(command.url, /terminal/)
     else if (choice.startsWith('https:')) assert.equal(command.url, choice)
     else assert.match(command.url, /coffee[+%].*beans/)
     f.service.dispose()
@@ -288,6 +288,22 @@ test('address prompt opens the command palette and rejects foreign or malformed 
   await assert.rejects(f.service.execute('focus-address', { tabId: 999 }), /not owned/)
   await assert.rejects(f.service.execute('new-tab', { tabId: '11' }), /Invalid/)
   await assert.rejects(f.service.execute('new-tab', { url: 'https://injected.test' }), /Invalid/)
+  f.service.dispose()
+})
+
+test('command palette has one New Chat action and opens it in the active group', async () => {
+  const f = fixture()
+  await f.service.execute('actions')
+  const { request, respond } = f.prompts[0]
+  const chatRows = request.actions!.filter(row => row.actionId === 'tabs.new' || row.actionId === 'chat.new')
+  assert.deepEqual(chatRows.map(row => [row.actionId, row.title]), [['tabs.new', 'New Chat']])
+  const row = chatRows[0]
+  respond({ action: 'submit', selectedSuggestion: { id: row.id, type: 'radius-command', index: request.actions!.indexOf(row) }, value: '' })
+  await flush()
+  assert.deepEqual(f.errors, [])
+  assert.equal(f.commands.length, 1)
+  const cmd = f.commands[0]
+  assert(cmd.type === 'capability' && cmd.capability === 'group-creation')
   f.service.dispose()
 })
 

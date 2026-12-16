@@ -1,3 +1,4 @@
+import { paletteChatActions } from '@shared/actions/catalog'
 import { MainOmniboxService, type MainOmniboxHost, type MainOmniboxTarget } from '../features/navigation/main-omnibox-service'
 import type { BrowserWindowCommand, BrowserWindowModel } from '@inspector/browser-runtime'
 import { omnibarDefaultActionContext, performOmnibarDefaultAction,
@@ -113,6 +114,7 @@ export function createWindowOmnibox(port: WindowOmniboxPort): MainOmniboxService
         },
       }
     }
+    const destinationPicker = command === 'focus-split' || command === 'focus-address' || command === 'new-tab'
     const opensNewTab = command === 'new-tab' || tabId === null
     const context = { ...omnibarDefaultActionContext(tabs(), tabId), opensNewTab,
       replaceCurrentTab: !headerSearch && !opensNewTab && tabId !== null,
@@ -156,7 +158,7 @@ export function createWindowOmnibox(port: WindowOmniboxPort): MainOmniboxService
           url: tab.url ?? '', title: tab.title, favicons: tab.favicons ?? [] })),
         defaultActions: [],
         initialActionsMode: !headerSearch && !webShortcut,
-        readActions: headerSearch ? undefined : actions.read, performAction: actions.perform, subactions: actions.subactions,
+        readActions: headerSearch ? undefined : () => paletteChatActions(actions.read(), destinationPicker), performAction: actions.perform, subactions: actions.subactions,
         navigate: async url => {
           if (opensNewTab) await open(url)
           else { const id = requireTab(); await port.execute({ type: 'navigate', tabId: id, url: resolveInternalPageAlias(url) }); port.focus(id) }
