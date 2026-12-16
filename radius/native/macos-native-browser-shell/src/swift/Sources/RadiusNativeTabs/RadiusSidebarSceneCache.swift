@@ -9,7 +9,6 @@ struct RadiusSidebarSceneCache {
     let groups: [RadiusNativeTabGroup]
     let sections: [RadiusNativeTabSection]
     let splitLayout: RadiusNativeTabLayout
-    let defaultGroupSpaceID: String?
     let activeTabId: Int?
     let sidebarWidth: Double
     let floatingOnRight: Bool
@@ -28,7 +27,6 @@ struct RadiusSidebarSceneCache {
       groups = state.tabGroups
       sections = state.tabSections
       splitLayout = state.splitLayout
-      defaultGroupSpaceID = style == .sidebarBrowser ? state.spaces.first(where: \.active)?.id : nil
       activeTabId = state.activeTabId
       sidebarWidth = state.sidebarWidth
       floatingOnRight = state.sidebarOnRight && state.sidebarCollapsed
