@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
-import { randomBytes } from 'node:crypto'
+import { spawn, type ChildProcess } from 'node:child_process'
+import { EventEmitter, once } from 'node:events'
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:net'
+import type { createConnection } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -102,25 +103,43 @@ function createStubClient(): CloudAgentsClient {
   } as unknown as CloudAgentsClient
 }
 
-test('NativePeerProjector rejects on startup timeout or spawn error and leaves no leaked proxy state', async (t) => {
+async function waitForChildExit(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return
+  await Promise.race([
+    once(child, 'exit'),
+    new Promise<never>((_, reject) => {
+      setTimeout(() => reject(new Error(`Spawned proxy child (pid=${child.pid ?? 'unknown'}) did not exit`)), 3_000)
+    }),
+  ])
+}
+
+test('NativePeerProjector rejects on startup timeout or spawn error and terminates spawned children', async (t) => {
   const root = scratchDir(t)
   const sessionsDir = path.join(root, 'sessions')
   const socksDir = path.join(root, 'socks')
   mkdirSync(sessionsDir, { recursive: true })
   mkdirSync(socksDir, { recursive: true })
 
+  const spawnedOnTimeout: ChildProcess[] = []
   const timedOutProjector = new NativePeerProjector({
     sessionsDir,
     socksDir,
-    startupTimeoutMs: 1,
+    startupTimeoutMs: 25,
+    spawnProcess: ((_command, _args, options) => {
+      const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 10_000)'], options)
+      spawnedOnTimeout.push(child)
+      return child
+    }) as typeof spawn,
     onOutboundMessage: async () => ({ status: 'delivered' }),
   })
   t.after(() => timedOutProjector.close())
 
   await assert.rejects(
     () => timedOutProjector.reconcile([makePeer('sess-timeout')]),
-    /UDS peer proxy startup timed out|exited early/,
+    /UDS peer proxy startup timed out/,
   )
+  assert.equal(spawnedOnTimeout.length, 1)
+  await waitForChildExit(spawnedOnTimeout[0]!)
   assert.equal(timedOutProjector.listProjected().length, 0)
   assert.deepEqual(readdirSync(socksDir), [])
   assert.deepEqual(readdirSync(sessionsDir), [])
@@ -139,25 +158,39 @@ test('NativePeerProjector rejects on startup timeout or spawn error and leaves n
   assert.deepEqual(readdirSync(socksDir), [])
 })
 
-test('NativePeerProjector.close aborts in-flight proxy startup without waiting for startupTimeoutMs', async (t) => {
+test('NativePeerProjector.close aborts in-flight proxy startup and terminates the spawned child immediately', async (t) => {
   const root = scratchDir(t)
   const sessionsDir = path.join(root, 'sessions')
   const socksDir = path.join(root, 'socks')
   mkdirSync(sessionsDir, { recursive: true })
   mkdirSync(socksDir, { recursive: true })
 
+  const spawnedOnAbort: ChildProcess[] = []
+  let markSpawned!: () => void
+  const spawnedPromise = new Promise<void>((resolve) => { markSpawned = resolve })
+
   const projector = new NativePeerProjector({
     sessionsDir,
     socksDir,
     startupTimeoutMs: 10_000,
+    spawnProcess: ((_command, _args, options) => {
+      const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 10_000)'], options)
+      spawnedOnAbort.push(child)
+      markSpawned()
+      return child
+    }) as typeof spawn,
     onOutboundMessage: async () => ({ status: 'delivered' }),
   })
 
   const reconcilePromise = projector.reconcile([makePeer('sess-abort')])
-  await new Promise((r) => setTimeout(r, 2))
+  await spawnedPromise
+  assert.equal(spawnedOnAbort.length, 1)
+  assert.equal(spawnedOnAbort[0]!.exitCode, null)
+
   const closeStartedAt = Date.now()
   projector.close()
   await reconcilePromise
+  await waitForChildExit(spawnedOnAbort[0]!)
   const elapsedMs = Date.now() - closeStartedAt
 
   assert.ok(elapsedMs < 2_000, `expected immediate shutdown, took ${elapsedMs}ms`)
@@ -165,24 +198,27 @@ test('NativePeerProjector.close aborts in-flight proxy startup without waiting f
   assert.deepEqual(readdirSync(socksDir), [])
 })
 
-test('sendFrameToLocalPeerSocket returns false immediately when peer socket closes before write completes', async (t) => {
+test('sendFrameToLocalPeerSocket returns false immediately when peer socket closes before write callback', async (t) => {
   const root = scratchDir(t)
   const sessionsDir = path.join(root, 'sessions')
   mkdirSync(sessionsDir, { recursive: true })
-  const socketPath = process.platform === 'win32'
-    ? `\\\\.\\pipe\\radius-peer-close-${randomBytes(6).toString('hex')}`
-    : path.join(root, '1234.sock')
+  const socketPath = path.join(root, '1234.sock')
   const keyFile = path.join(sessionsDir, derivePeerKeyFileName(1234, socketPath))
   writeFileSync(keyFile, JSON.stringify({ peerToken: 'test-token' }), 'utf8')
 
-  const server = createServer((conn) => {
-    conn.destroy()
-  })
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject)
-    server.listen(socketPath, resolve)
-  })
-  t.after(() => server.close())
+  const fakeConn = new EventEmitter() as ReturnType<typeof createConnection>
+  let destroyed = false
+  fakeConn.write = ((_chunk: unknown, cb?: unknown) => {
+    if (typeof cb === 'function') {
+      queueMicrotask(() => fakeConn.emit('close'))
+    }
+    return true
+  }) as typeof fakeConn.write
+  fakeConn.end = (() => fakeConn) as typeof fakeConn.end
+  fakeConn.destroy = (() => {
+    destroyed = true
+    return fakeConn
+  }) as typeof fakeConn.destroy
 
   const startedAt = Date.now()
   const ok = await sendFrameToLocalPeerSocket({
@@ -190,10 +226,15 @@ test('sendFrameToLocalPeerSocket returns false immediately when peer socket clos
     socketPath,
     targetPid: 1234,
     frame: { type: 'control', action: 'peer_message_status', orig_msg_id: 'm1', status: 'delivered' },
+    connectSocket: (() => {
+      queueMicrotask(() => fakeConn.emit('connect'))
+      return fakeConn
+    }) as typeof createConnection,
   })
   const elapsedMs = Date.now() - startedAt
 
   assert.equal(ok, false)
+  assert.equal(destroyed, false)
   assert.ok(elapsedMs < 1_000, `expected fast close handling, took ${elapsedMs}ms`)
 })
 

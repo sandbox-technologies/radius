@@ -24,6 +24,8 @@ export interface NativePeerProjectorOptions {
   nodeExecutable?: string
   /** Bounded startup timeout for the UDS proxy child to bind and report ready (default `5_000` ms). */
   startupTimeoutMs?: number
+  /** Custom spawn implementation (primarily for deterministic lifecycle tests). */
+  spawnProcess?: typeof spawn
   /** Called whenever a local Claude session sends a `SendMessage` frame to a projected remote peer. */
   onOutboundMessage: (
     msg: OutboundProjectedPeerMessage,
@@ -150,6 +152,7 @@ export async function sendFrameToLocalPeerSocket(args: {
   socketPath: string
   targetPid: number
   frame: Record<string, unknown>
+  connectSocket?: typeof createConnection
 }): Promise<boolean> {
   const keyFile = path.join(args.sessionsDir, derivePeerKeyFileName(args.targetPid, args.socketPath))
   let peerToken = ''
@@ -161,8 +164,9 @@ export async function sendFrameToLocalPeerSocket(args: {
   }
   if (!peerToken) return false
 
+  const connect = args.connectSocket ?? createConnection
   return await new Promise<boolean>((resolve) => {
-    const conn = createConnection(args.socketPath)
+    const conn = connect(args.socketPath)
     let settled = false
     const finish = (ok: boolean) => {
       if (settled) return
@@ -197,6 +201,7 @@ export class NativePeerProjector {
   private readonly socksDir: string
   private readonly nodeExecutable: string
   private readonly startupTimeoutMs: number
+  private readonly spawnProcess: typeof spawn
   private readonly projected = new Map<string, ProjectedPeerEntry>()
   private readonly pendingSpawns = new Set<(err: Error) => void>()
   private reconcileQueue: Promise<void> = Promise.resolve()
@@ -208,6 +213,7 @@ export class NativePeerProjector {
     this.socksDir = options.socksDir ?? '/tmp/cc-socks'
     this.nodeExecutable = options.nodeExecutable ?? process.execPath
     this.startupTimeoutMs = Math.max(1, options.startupTimeoutMs ?? 5_000)
+    this.spawnProcess = options.spawnProcess ?? spawn
   }
 
   private killChildProcess(child: ChildProcess): void {
@@ -280,7 +286,7 @@ export class NativePeerProjector {
     const sockFile = `proxy-${randomBytes(4).toString('hex')}.sock`
     const socketPath = path.join(this.socksDir, sockFile)
 
-    const child = spawn(this.nodeExecutable, ['-e', PEER_PROXY_SCRIPT], {
+    const child = this.spawnProcess(this.nodeExecutable, ['-e', PEER_PROXY_SCRIPT], {
       stdio: ['ignore', 'pipe', 'ignore'],
       env: {
         ...process.env,

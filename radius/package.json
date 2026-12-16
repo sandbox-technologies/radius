@@ -66,7 +66,7 @@
     "test:macos-e2e": "node scripts/run-macos-e2e.mjs",
     "test:file-viewer": "tsx --tsconfig tsconfig.test.json --test test/file-viewer/*.test.ts test/file-viewer/*.test.tsx",
     "test:oss": "tsx --tsconfig tsconfig.test.json --test test/oss/default-off.test.ts",
-    "test:amika": "tsx --tsconfig tsconfig.test.json --test test/cloud-agents/amika-access.test.ts test/cloud-agents/amika-host.test.ts test/cloud-agents/amika-tools.test.ts",
+    "test:amika": "tsx --tsconfig tsconfig.test.json --test test/cloud-agents/amika-access.test.ts test/cloud-agents/amika-host.test.ts test/cloud-agents/amika-tools.test.ts test/cloud-agents/sync-lifecycle.test.ts",
     "benchmark:chat-render": "pnpm build:internal-pages && electron test/chat-streaming/browser/chat-delivery-benchmark.mjs --use-mock-keychain",
     "test:chat-surface": "vitest run --config test/chat-surface/vitest.config.mjs",
     "test:electron-fork": "tsx --tsconfig tsconfig.test.json --test test/contentview/contentview-link-target-preview-contract.test.ts test/contentview/contentview-native-device-chooser-contract.test.ts test/shell/page-topbar-tint-contract.test.ts test/terminal/project-terminal-dock-contract.test.ts test/dev/electron-prompt-api-contract.test.ts test/dev/electron-webcontents-handle-performance-contract.test.ts test/tabs/electron-source-root.test.ts",
