@@ -23,6 +23,33 @@ final class RadiusNativeOmniboxPaletteOrganizationTests: XCTestCase {
     XCTAssertEqual(RadiusNativeOmniboxPaletteOrganization.headings(mixed), ["Suggested Actions", nil, nil, "Suggested Sites"])
   }
 
+  func testWindowPaletteSearchesNamesAndRestoresTheCommandHierarchy() throws {
+    let editor = RadiusNativeOmniboxEditorView(frame: .zero)
+    editor.commandPalette = true
+    let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 800, height: 640),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView?.addSubview(editor)
+    defer { editor.dismissActiveSession(); window.close() }
+    let actions: [RadiusNativeOmniboxSuggestion] = [
+      .init(id: "change", title: "Change Space…", type: "radius-command", actionId: "palette.change-space",
+        subaction: .init(id: "palette.change-space", label: "Change Space")),
+      .init(id: "work", title: "Studio", type: "radius-command", actionId: "palette.space:work", sectionTitle: "Spaces"),
+      .init(id: "notes", title: "Studio notes", type: "radius-command", actionId: "palette.tab:11", sectionTitle: "Tabs"),
+    ]
+    var responses: [RadiusNativeOmniboxResponse] = []
+    XCTAssertTrue(editor.show(request: .init(promptId: "window", anchorRect: .init(x: 40, y: 40, width: 720, height: 500),
+      initialValue: "", actions: actions, windowCommandPalette: true, initialActionsMode: true),
+      onInput: { _ in }, onResolve: { responses.append($0) }))
+    XCTAssertEqual(editor.debugSuggestionCount, 1)
+    editor.debugReplaceText("studio")
+    XCTAssertEqual(editor.debugSuggestionCount, 2)
+    editor.debugMoveSelection(by: 1)
+    let submit = try XCTUnwrap(descendants(editor).first { $0.accessibilityIdentifier() == "radius.omnibar.footer.submit" } as? NSButton)
+    submit.performClick(nil)
+    XCTAssertEqual(responses.first?.selectedSuggestion?.id, "notes")
+  }
+
   func testFooterUsesTheExistingModeAndSubmitHandlers() throws {
     let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 800, height: 600),
       styleMask: [.borderless], backing: .buffered, defer: false)

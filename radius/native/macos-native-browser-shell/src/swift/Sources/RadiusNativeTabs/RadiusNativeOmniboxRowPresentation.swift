@@ -204,16 +204,16 @@ struct RadiusNativeOmniboxTabSearchLayout {
   let rows: [CGRect]
   let headings: [CGRect?]
   let height: CGFloat
-  init(suggestions: [RadiusNativeOmniboxSuggestion], width: CGFloat, commandPalette: Bool = true, sectionTitles: [String?]? = nil) {
+  init(suggestions: [RadiusNativeOmniboxSuggestion], width: CGFloat, commandPalette: Bool = true, compactCommands: Bool = false, sectionTitles: [String?]? = nil) {
     // Sections add headings, not a second density. Use the same selectable
     // rows and spacing as Files and every other action in this picker.
-    let rowHeight = commandPalette ? RadiusNativeOmniboxPanelLayout.paletteRowHeight : RadiusNativeOmniboxPanelLayout.rowHeight
-    let rowPitch = commandPalette ? RadiusNativeOmniboxPanelLayout.paletteRowPitch : RadiusNativeOmniboxPanelLayout.rowPitch
+    let rowHeight = compactCommands ? RadiusNativeOmniboxPanelLayout.commandRowHeight : commandPalette ? RadiusNativeOmniboxPanelLayout.paletteRowHeight : RadiusNativeOmniboxPanelLayout.rowHeight
+    let rowPitch = compactCommands ? RadiusNativeOmniboxPanelLayout.commandRowHeight : commandPalette ? RadiusNativeOmniboxPanelLayout.paletteRowPitch : RadiusNativeOmniboxPanelLayout.rowPitch
     var y: CGFloat = 0
     var rows: [CGRect] = []
     var headings: [CGRect?] = []
     for (index, suggestion) in suggestions.enumerated() {
-      if let title = sectionTitles?[index] ?? suggestion.sectionTitle {
+      if let title = sectionTitles.map({ $0[index] }) ?? suggestion.sectionTitle {
         let height: CGFloat = title.isEmpty ? 9 : 24
         headings.append(CGRect(x: 12, y: y, width: max(0, width - 24), height: height))
         y += height

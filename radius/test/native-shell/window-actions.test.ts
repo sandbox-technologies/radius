@@ -10,7 +10,7 @@ import type { TabSearchRecentlyClosedEntry } from '../../src/shared/tab-search/c
 import { projectIdForRootPath } from '../../src/shared/workspaces/project-record'
 
 const flush = () => new Promise(resolve => setImmediate(resolve))
-function fixture(loadPageFavicon: (url: string) => Promise<string | null> = async () => null) {
+function fixture(loadPageFavicon: (url: string) => Promise<string | null> = async () => null, palette = false) {
   let valid = true, authorized = true, settingsChanged = () => {}, modelChanged = () => {}
   const configuration: ActionsConfiguration = { custom: [{ id: 'custom.docs', label: 'Docs', command: 'browser.open-url',
     args: { url: 'https://docs.example.test', target: 'new-tab' } }] }
@@ -38,6 +38,12 @@ function fixture(loadPageFavicon: (url: string) => Promise<string | null> = asyn
     recentlyClosed: () => { ledgerReads++; return closed() },
     mainCommands: ['app.open-settings'], runMainCommand: (id, tabId) => { calls.push([id, tabId]) },
     profileCount: () => 2, spaceCount: () => 3,
+    spaces: {
+      list: () => [{ id: 'a', name: 'Home', active: true }, { id: 'b', name: 'Work', active: false }],
+      select: async id => { calls.push(['select-space', id]) },
+      rename: (id, name) => { calls.push(['rename-space', id, name]) },
+      create: () => { calls.push('create-space') },
+    },
   }
   const actions = createWindowActions('prompt', environment, { read: () => model, profile: () => profile,
     observe: changed => { modelChanged = changed; return () => { calls.push('unobserve-model') } },
@@ -50,7 +56,7 @@ function fixture(loadPageFavicon: (url: string) => Promise<string | null> = asyn
       splitTabWithUrl: async (url, direction = 'right', options) => { await execute({ type: 'open', url,
         placement: { splitTabId: options?.anchorTabId ?? 11, direction }, expectedRevision: model.revision }); return 99 },
     }),
-  }, recent)
+  }, recent, palette)
   return { actions, model, presented, profile, configuration, calls, commands, errors, recent,
     invalidate: () => { valid = false }, revoke: () => { authorized = false },
     setClosed: (load: typeof closed) => { closed = load }, reads: () => ledgerReads,
@@ -224,4 +230,16 @@ test('removing a native workspace revokes its previously returned file rows', as
   f.model.groups = []
   await assert.rejects(f.actions.subactions.perform(rows[0]), /no longer open/)
   assert.deepEqual(f.commands, [])
+})
+
+test('window palette filters named Spaces, renames the active Space, and rejects stale targets', async () => {
+  const f = fixture(undefined, true)
+  const spaces = await f.actions.subactions.read({ path: ['palette.change-space'], query: 'wor', revision: 1 })
+  assert.deepEqual(spaces.map(row => row.title), ['Work'])
+  await f.actions.subactions.perform(spaces[0])
+  const rename = await f.actions.subactions.read({ path: ['palette.rename-space'], query: 'Studio', revision: 2 })
+  await f.actions.subactions.perform(rename[0])
+  assert.deepEqual(f.calls, [['select-space', 'b'], ['rename-space', 'a', 'Studio']])
+  f.revoke()
+  await assert.rejects(f.actions.subactions.perform(spaces[0]), /changed/)
 })

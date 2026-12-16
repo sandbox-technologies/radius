@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import type { WindowActionsEnvironment } from '../../src/main/browser-runtime/window-actions'
+import { BROWSER_SHORTCUTS, type BrowserKeybindingsSnapshot } from '../../src/shared/shortcuts/contracts'
 import { createWindowOmnibox } from '../../src/main/browser-runtime/window-omnibox'
 import type { BrowserWindowCommand, BrowserWindowModel } from '@inspector/browser-runtime'
 import type { BrowserShellProfileRecord } from '../../src/shared/profiles/contracts'
 import type { OmnibarOverlayShowRequest, OmnibarOverlayShowResponse } from '../../src/shared/omnibar-overlay/contracts'
 
 const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve)) }
-function fixture() {
+function fixture(actions?: WindowActionsEnvironment) {
   let authorized = true, invalidate = () => {}, profileId = 'profile'
   let model: BrowserWindowModel = { revision: 4, layoutRevision: 2, ids: [11], activeTabId: 11,
     states: [{ id: 11, url: 'https://example.test/full?q=yes#fragment', groupId: 7 }],
@@ -16,6 +18,7 @@ function fixture() {
   let nativePatch: Partial<BrowserWindowModel> = {}
   const prompts: Array<{ request: OmnibarOverlayShowRequest; respond(response: OmnibarOverlayShowResponse): void }> = []
   const service = createWindowOmnibox({
+    actions,
     read: () => model, profile: () => ({ id: profileId, partition: `persist:${profileId}` }) as BrowserShellProfileRecord,
     readForCommand: () => ({ ...model, ...nativePatch }),
     authorize: () => () => authorized, observe: listener => { invalidate = listener; return () => {} },
@@ -271,5 +274,31 @@ test('address prompt keeps the exact native URL and rejects foreign or malformed
   await assert.rejects(f.service.execute('focus-address', { tabId: 999 }), /not owned/)
   await assert.rejects(f.service.execute('new-tab', { tabId: '11' }), /Invalid/)
   await assert.rejects(f.service.execute('new-tab', { url: 'https://injected.test' }), /Invalid/)
+  f.service.dispose()
+})
+
+test('Cmd+L opens the window command hierarchy and applies New Terminal to its original pane', async () => {
+  const f = fixture({
+    settings: () => ({ configuration: {}, bindings: { platform: 'darwin', commands: BROWSER_SHORTCUTS } as BrowserKeybindingsSnapshot }),
+    observe: () => () => {}, listFiles: async () => { throw Error('unexpected file request') },
+    presentedTabs: () => [], recentlyClosed: async () => [], mainCommands: [], runMainCommand: () => {},
+    profileCount: () => 1, spaceCount: () => 1, spaces: {
+      list: () => [{ id: 'work', name: 'Work', active: true }], select: async () => {}, rename: () => {}, create: () => {},
+    },
+  })
+  await f.service.execute('change-tab')
+  const { request, respond } = f.prompts[0]
+  assert.equal(request.windowCommandPalette, true)
+  assert.equal(request.initialActionsMode, true)
+  assert.deepEqual(request.actions!.slice(0, 5).map(row => row.actionId), [
+    'palette.change-space', 'palette.rename-space', 'palette.rename-tab', 'palette.new-space', 'tabs.new',
+  ])
+  const row = request.actions!.find(row => row.actionId === 'terminal.new')!
+  respond({ action: 'submit', selectedSuggestion: { id: row.id, type: 'radius-command', index: 0 }, value: '> Terminal' })
+  await flush()
+  assert.deepEqual(f.errors, [])
+  assert.equal(f.commands.length, 1)
+  assert.equal(f.commands[0].type, 'navigate')
+  assert.equal((f.commands[0] as { tabId: number }).tabId, 11)
   f.service.dispose()
 })

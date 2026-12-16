@@ -106,6 +106,7 @@ export interface OmnibarOverlayShowRequest {
   actions?: OmnibarOverlaySuggestion[]
   actionsTabEnabled?: boolean
   headerSearch?: boolean
+  windowCommandPalette?: boolean
   initialActionsMode?: boolean
   /** Open a child action immediately, before the native editor's first paint. */
   initialSubaction?: NonNullable<OmnibarOverlaySuggestion['subaction']>

@@ -131,7 +131,7 @@ export function createWindowOmnibox(port: WindowOmniboxPort): MainOmniboxService
     const actions = port.actions && createWindowActions(promptId, port.actions, { ...port,
       loadPageFavicon: url => port.favicons.ensureSavedPageFavicon(url, source),
       current: isCurrent, effectAuthorized, tabs, performDefault: action => performDefaultAction(action, false),
-    }, recent)
+    }, recent, command === 'change-tab')
     return {
       headerSearch,
       siteSearch: port.siteSearch?.(),
@@ -152,7 +152,7 @@ export function createWindowOmnibox(port: WindowOmniboxPort): MainOmniboxService
         readTabs: () => port.read().states.map(tab => ({ tabId: tab.id, browserTabId: tab.browserTabId ?? tab.id,
           url: tab.url ?? '', title: tab.title, favicons: tab.favicons ?? [] })),
         defaultActions: headerSearch ? [] : buildOmnibarDefaultActions('window', context),
-        initialActionsMode: ['actions', 'search-tabs', 'files'].includes(command),
+        initialActionsMode: Boolean(actions) && ['change-tab', 'actions', 'search-tabs', 'files'].includes(command),
         readActions: headerSearch ? undefined : actions?.read, performAction: actions?.perform, subactions: actions?.subactions,
         navigate: async url => {
           if (opensNewTab) await open(url)

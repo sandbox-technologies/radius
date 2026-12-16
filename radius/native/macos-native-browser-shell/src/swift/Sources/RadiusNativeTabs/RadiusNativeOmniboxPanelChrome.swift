@@ -98,6 +98,7 @@ struct RadiusNativeOmniboxPanelLayout: Equatable, Sendable {
   static let rowsTop: CGFloat = 58
   static let rowHeight: CGFloat = 36
   static let rowPitch: CGFloat = 41
+  static let commandRowHeight: CGFloat = 28
   static let paletteRowHeight: CGFloat = 36
   static let paletteRowPitch: CGFloat = 38
   // Helium compact omnibox, in logical points. The frame surrounds the
@@ -117,7 +118,7 @@ struct RadiusNativeOmniboxPanelLayout: Equatable, Sendable {
   let cardInPaint: CGRect
 
   init?(anchor: CGRect, suggestionCount: Int, headerSearch: Bool = false, parentIsFlipped: Bool = true, commandPalette: Bool = false,
-    groupedListHeight: CGFloat? = nil) {
+    compactCommands: Bool = false, groupedListHeight: CGFloat? = nil) {
     guard Self.valid(anchor) else { return nil }
     let maxHeight = anchor.height > 0 ? max(96, anchor.height) : 456
     let height: CGFloat
@@ -126,7 +127,7 @@ struct RadiusNativeOmniboxPanelLayout: Equatable, Sendable {
       height = count == 0 ? Self.headerTopOutset + Self.headerFieldHeight : Self.headerSearchListTop
         + CGFloat(count - 1) * Self.headerRowPitch + Self.headerRowHeight + Self.headerListInset
     } else if let groupedListHeight {
-      let maxListHeight = CGFloat(Self.maximumRows) * Self.paletteRowPitch + 48
+      let maxListHeight = compactCommands ? 15 * Self.commandRowHeight : CGFloat(Self.maximumRows) * Self.paletteRowPitch + 48
       height = Self.paletteListTop + Self.paletteFooterHeight + 8 + min(maxListHeight, groupedListHeight)
     } else {
       height = commandPalette ? Self.paletteHeight(suggestionCount: suggestionCount) : Self.height(suggestionCount: suggestionCount)

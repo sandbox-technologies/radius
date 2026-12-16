@@ -262,6 +262,7 @@ public struct RadiusNativeOmniboxShowRequest: Codable, Equatable, Sendable {
   public let defaultActions: [RadiusNativeOmniboxSuggestion]?
   public let actions: [RadiusNativeOmniboxSuggestion]?
   public let actionsTabEnabled: Bool?
+  public let windowCommandPalette: Bool?
   public let initialActionsMode: Bool?
   public let initialSubaction: RadiusNativeOmniboxSubaction?
 
@@ -284,6 +285,7 @@ public struct RadiusNativeOmniboxShowRequest: Codable, Equatable, Sendable {
     defaultActions: [RadiusNativeOmniboxSuggestion]? = nil,
     actions: [RadiusNativeOmniboxSuggestion]? = nil,
     actionsTabEnabled: Bool? = nil,
+    windowCommandPalette: Bool? = nil,
     initialActionsMode: Bool? = nil,
     initialSubaction: RadiusNativeOmniboxSubaction? = nil
   ) {
@@ -305,6 +307,7 @@ public struct RadiusNativeOmniboxShowRequest: Codable, Equatable, Sendable {
     self.defaultActions = defaultActions
     self.actions = actions
     self.actionsTabEnabled = actionsTabEnabled
+    self.windowCommandPalette = windowCommandPalette
     self.initialActionsMode = initialActionsMode
     self.initialSubaction = initialSubaction
   }
@@ -516,6 +519,7 @@ public struct RadiusNativeOmniboxSession: Equatable, Sendable {
   private var suggestedSites: [RadiusNativeOmniboxSuggestion] = []
   private var defaultSuggestions: [RadiusNativeOmniboxSuggestion] { defaultActions + suggestedSites }
   private var actions: [RadiusNativeOmniboxSuggestion]
+  public let windowCommandPalette: Bool
   private let actionsAvailable: Bool
   public let actionsTabEnabled: Bool
   private var valueBeforeActions = ""
@@ -541,6 +545,7 @@ public struct RadiusNativeOmniboxSession: Equatable, Sendable {
 
   public init(request: RadiusNativeOmniboxShowRequest, allowsZeroPrefixResults: Bool = false) {
     siteSearch = request.siteSearch
+    windowCommandPalette = request.windowCommandPalette == true
     actionsAvailable = request.actions != nil
     actions = Array((request.actions ?? []).filter(\.isCommandAction).prefix(Self.maximumActions))
     actionsTabEnabled = request.actionsTabEnabled == true
@@ -1085,7 +1090,7 @@ public struct RadiusNativeOmniboxSession: Equatable, Sendable {
       valueBeforeActions = userTypedRawValue.hasPrefix(">") ? "" : userTypedRawValue
       inputWasEditedBeforeActions = hasUserEditedInput
     }
-    scope = .init(keyword: ">", label: "Actions", placeholder: "Search actions…")
+    scope = .init(keyword: ">", label: "Actions", placeholder: windowCommandPalette ? "Search commands, spaces, and tabs…" : "Search actions…")
     rawValue = "> " + query
     userTypedRawValue = rawValue
     hasUserEditedInput = true
@@ -1131,11 +1136,12 @@ public struct RadiusNativeOmniboxSession: Equatable, Sendable {
     let selectedId = preservingSelection ? selectedSuggestion?.id : nil
     let terms = displayValue.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
     suggestions = Array(actions.filter { action in
+      if windowCommandPalette && terms.isEmpty && (action.actionId?.hasPrefix("palette.space:") == true || action.actionId?.hasPrefix("palette.tab:") == true) { return false }
       let haystack = ([action.title, action.actionId ?? ""] + (action.actionKeywords ?? [])).joined(separator: " ").lowercased()
       return terms.allSatisfy { haystack.contains($0) }
     }.prefix(Self.maximumActions))
     if suggestions.isEmpty {
-      let configAction = actions.first {
+      let configAction = windowCommandPalette ? nil : actions.first {
         $0.isCommandAction && $0.actionId == "app.open-config" && $0.actionDisabledReason == nil
       }
       suggestions = [.init(

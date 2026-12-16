@@ -83,6 +83,7 @@ enum RadiusNativeOmniboxChromeGeometry {
       defaultActions: request.defaultActions,
       actions: request.actions,
       actionsTabEnabled: request.actionsTabEnabled,
+      windowCommandPalette: request.windowCommandPalette,
       initialActionsMode: request.initialActionsMode,
       initialSubaction: request.initialSubaction
     )

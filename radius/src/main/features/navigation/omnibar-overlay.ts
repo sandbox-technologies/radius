@@ -185,6 +185,7 @@ function sanitizeRequest(
     siteSearch: request?.siteSearch,
     actionsTabEnabled: request?.actionsTabEnabled === true,
     headerSearch: request?.headerSearch === true,
+    windowCommandPalette: request?.windowCommandPalette === true,
     initialActionsMode: request?.initialActionsMode === true,
     initialSubaction: request?.initialSubaction && typeof request.initialSubaction.id === 'string'
       && typeof request.initialSubaction.label === 'string' ? {

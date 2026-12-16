@@ -5209,6 +5209,18 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
             mainCommands: ['app.open-settings', 'help.shortcuts', 'app.open-config', 'sidebar.toggle'],
             runMainCommand: (id, targetTabId) => runBrowserShortcut(id, { targetWindow: createdWindow, targetTabId, source: 'menu' }),
             profileCount: () => profileRegistry.listProfiles().length,
+            newWindow: () => { createAndRegisterManagedWindow({ profileId: currentProfile().id }) },
+            spaces: {
+              list: () => spaceRegistry.project(spaceForWindow(createdWindow)?.id ?? null),
+              select: async id => { await selectBrowserSpace(createdWindow, id) },
+              create: () => beginBrowserSpaceCreation(createdWindow),
+              rename: (id, name) => {
+                spaceRegistry.update(id, { name })
+                refreshNativeProfileSpaces()
+                refreshSettingsWindow()
+                refreshApplicationMenu()
+              },
+            },
             spaceCount: () => spaceRegistry.project(spaceForWindow(createdWindow)?.id ?? null).length,
           },
         })

@@ -1,3 +1,5 @@
+import { basicTabCommand } from './basic-tab-menu'
+import { windowCommandPalette, type PaletteSpaces } from './window-command-palette'
 import { activeSlotPanes } from '@shared/tabs/adjacent-split-pane'
 import type { BrowserWindowCommand, BrowserWindowModel } from '@inspector/browser-runtime'
 import { buildActionCatalog } from '@shared/actions/catalog'
@@ -29,6 +31,8 @@ export interface WindowActionsEnvironment {
   mainCommands: readonly BrowserShortcutId[]
   runMainCommand(id: BrowserShortcutId, tabId: number | null): void
   profileCount(): number
+  newWindow?(): void
+  spaces?: PaletteSpaces
   spaceCount(): number
 }
 
@@ -44,7 +48,7 @@ export function createWindowActions(promptId: string, environment: WindowActions
   focus(id: number): void
   performDefault(action: OmnibarDefaultAction): Promise<void>
   report(error: unknown): void
-}, recent: string[]) {
+}, recent: string[], commandPalette = false) {
   const profile = port.profile(), tabId = port.read().activeTabId
   let closed: TabSearchRecentlyClosedEntry[] = [], disposed = false
   let historyGeneration = 0
@@ -125,11 +129,21 @@ export function createWindowActions(promptId: string, environment: WindowActions
         isPrivate: profile.offTheRecord === true, hasRecentlyClosed: closed.length > 0, availableRendererCommands: available,
       }, recent)]
   }
+  const children = combineOmniboxSubactions(files, tabs)
+  const palette = commandPalette && windowCommandPalette(promptId, {
+    model: port.read, current: port.current, spaces: profile.offTheRecord ? undefined : environment.spaces,
+    newWindow: profile.offTheRecord ? undefined : environment.newWindow,
+    tabCommand: (id, command) => port.execute(basicTabCommand(id, command)!),
+    web: () => port.execute({ type: 'capability', capability: 'omnibox', command: 'focus-address' }),
+    activate: id => port.execute({ type: 'activate', tabId: id }),
+    renameTab: (id, name) => port.execute({ type: 'capability', capability: 'tab-metadata', command: 'set-title',
+      argument: { tabId: id, title: name } }),
+  }, children)
   return {
-    read,
+    read: () => palette ? palette.read(read()) : read(),
     initialSubaction: (command: string) => command === 'search-tabs' ? TAB_SEARCH_SUBACTION
       : command === 'files' ? filePickerAction(promptId, workspaces()).subaction : undefined,
-    subactions: combineOmniboxSubactions(files, tabs),
+    subactions: palette ? palette.subactions : children,
     observe(changed: () => void) {
       notify = changed
       const releases = [environment.observe(changed), port.observe(changed)]
@@ -138,6 +152,7 @@ export function createWindowActions(promptId: string, environment: WindowActions
     },
     async perform(id: BrowserShortcutId) {
       requireCurrent()
+      if (palette && id.startsWith('palette.')) return palette.perform(id)
       if (id === 'tabs.reopen-closed') await loadRecent()
       requireCurrent()
       if (!read(true).some(row => row.actionId === id)) throw Error('This action is no longer available')
