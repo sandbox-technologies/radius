@@ -7475,10 +7475,11 @@ final class RadiusNativeBrowserShellController: NSObject {
     let button = header.searchButton
     guard !button.isHiddenOrHasHiddenAncestor else { return nil }
     let rect = button.convert(button.bounds, to: rootView)
-    let width = min(rootView.bounds.width, max(180, rect.width))
+    let width = min(rootView.bounds.width, max(180, rect.width) + 2 * RadiusNativeOmniboxPanelLayout.headerHorizontalOutset)
+    let top = max(rootView.bounds.minY, rect.minY - RadiusNativeOmniboxPanelLayout.headerTopOutset)
     let frame = CGRect(x: max(0, min(rect.midX - width / 2, rootView.bounds.maxX - width)),
-      y: rect.minY, width: width,
-      height: min(RadiusNativeOmniboxChromeGeometry.editorMaximumHeight, max(0, rootView.bounds.maxY - rect.minY)))
+      y: top, width: width,
+      height: min(RadiusNativeOmniboxChromeGeometry.editorMaximumHeight, max(0, rootView.bounds.maxY - top)))
     return (frame, header.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
   }
 

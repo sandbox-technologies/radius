@@ -55,7 +55,7 @@ struct RadiusNativeOmniboxPanelTheme: Equatable, Sendable {
     actionsAccent?.withAlpha(dark ? 0.44 : 0.32)
       ?? .black.withAlpha(commandPalette ? 0.28 : dark ? 0.30 : 0.08)
   }
-  var cornerRadius: CGFloat { headerSearch ? 9 : commandPalette ? Self.paletteRadius : Self.radius }
+  var cornerRadius: CGFloat { headerSearch ? 12 : commandPalette ? Self.paletteRadius : Self.radius }
   static let paletteRadius: CGFloat = 20
   static let shadowOffset = CGSize(width: 0, height: -11)
   static let shadowBlur: CGFloat = 18
@@ -95,11 +95,15 @@ struct RadiusNativeOmniboxPanelLayout: Equatable, Sendable {
   static let rowPitch: CGFloat = 41
   static let paletteRowHeight: CGFloat = 36
   static let paletteRowPitch: CGFloat = 38
-  static let headerFieldHeight: CGFloat = 26
-  static let headerListInset: CGFloat = 6
-  static let headerRowHeight: CGFloat = 32
-  static let headerRowPitch: CGFloat = 34
-  static let headerSearchListTop = headerFieldHeight + 4
+  // Helium compact omnibox, in logical points. The frame surrounds the
+  // location field while the input and result content retain their columns.
+  static let headerHorizontalOutset: CGFloat = 7
+  static let headerTopOutset: CGFloat = 3
+  static let headerFieldHeight: CGFloat = 28
+  static let headerListInset: CGFloat = 4
+  static let headerRowHeight: CGFloat = 28
+  static let headerRowPitch: CGFloat = headerRowHeight + 2
+  static let headerSearchListTop = headerTopOutset + headerFieldHeight + 2
   static let paletteListTop: CGFloat = 58
   static let paletteFooterHeight: CGFloat = 44
   static let maximumRows = 8
@@ -114,7 +118,7 @@ struct RadiusNativeOmniboxPanelLayout: Equatable, Sendable {
     let height: CGFloat
     if headerSearch {
       let count = min(Self.maximumRows, max(0, suggestionCount))
-      height = count == 0 ? Self.headerFieldHeight : Self.headerSearchListTop
+      height = count == 0 ? Self.headerTopOutset + Self.headerFieldHeight : Self.headerSearchListTop
         + CGFloat(count - 1) * Self.headerRowPitch + Self.headerRowHeight + Self.headerListInset
     } else if let groupedListHeight {
       let maxListHeight = CGFloat(Self.maximumRows) * Self.paletteRowPitch + 48

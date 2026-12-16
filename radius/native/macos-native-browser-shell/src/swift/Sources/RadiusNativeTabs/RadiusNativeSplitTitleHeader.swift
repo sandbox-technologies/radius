@@ -79,7 +79,7 @@ final class RadiusNativeHeaderSearchButton: RadiusNativeSidebarActionButton {
     title = ""
     setButtonType(.momentaryChange)
     focusRingType = .exterior
-    layer?.cornerRadius = RadiusNativeOmniboxPanelTheme(dark: false, headerSearch: true).cornerRadius
+    layer?.cornerRadius = 8
     lens.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
     lens.imageScaling = .scaleProportionallyDown
     prompt.font = .systemFont(ofSize: 13)

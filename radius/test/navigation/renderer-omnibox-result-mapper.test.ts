@@ -45,6 +45,18 @@ test('mapper filters entity rows and preserves tail suggestions within the eight
   assert.equal(result.suggestions.some((item) => item.type === 'search-suggest-tail'), true)
 })
 
+test('header search preserves Chromium descriptions and leaves undescribed suggestions plain', async () => {
+  const result = await mapper.map({
+    result: { requestId: 'header', suggestions: ['', 'Search Google'].map((description, index) => ({
+      matchId: String(index), type: 'search-suggest', contents: `query ${index}`, description,
+      destinationUrl: '', fillIntoEdit: `query ${index}`,
+    })) },
+    input: 'query', promptId: 'header', searchProvider: DEFAULT_SEARCH_PROVIDER,
+    webContents: null, lastSearchDescription: 'Google Search', useNativeSearchDescriptions: true,
+  })
+  assert.deepEqual(result.suggestions.map(row => row.subtitle), ['', 'Search Google'])
+})
+
 test('mapper preserves Chromium identity in streaming mode', async () => {
   const result = await mapper.map({
     result: {

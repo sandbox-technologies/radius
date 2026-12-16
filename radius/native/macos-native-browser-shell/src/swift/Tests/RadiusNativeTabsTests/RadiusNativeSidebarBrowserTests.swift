@@ -381,7 +381,7 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
       XCTAssertTrue(controller.showOmnibox(request: .init(promptId: "header", headerSearch: true,
         targetTabId: 11, sourceNativeLayoutRevision: 3, anchorRect: .init(x: 0, y: 0, width: 1, height: 1),
         initialValue: ""), inputHandler: { _ in }, resolveHandler: { _ in }))
-      XCTAssertEqual(controller.omniboxDiagnosticsForTest().editorFrame.height, Double(button.bounds.height))
+      XCTAssertEqual(controller.omniboxDiagnosticsForTest().editorFrame.height, Double(button.bounds.height) + 3)
       XCTAssertTrue(controller.replaceOmniboxTextForTest(promptId: "header", value: "rec"))
       let rows = [RadiusNativeOmniboxSuggestion(id: "recent", title: "Recent search", url: "https://example.test")]
       XCTAssertTrue(controller.updateOmnibox(.init(appearance: "light", suggestions: rows)))
@@ -389,21 +389,26 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
       let diagnostics = controller.omniboxDiagnosticsForTest()
       XCTAssertEqual(diagnostics.value, "rec")
       let frame = diagnostics.editorFrame
-      XCTAssertEqual(frame.width, Double(button.bounds.width), accuracy: 1)
-      XCTAssertEqual(frame.y, Double(button.convert(button.bounds, to: canvas).minY), accuracy: 1)
-      XCTAssertEqual(frame.height, 68)
+      XCTAssertEqual(frame.width, Double(button.bounds.width) + 14, accuracy: 1)
+      XCTAssertEqual(frame.y, Double(button.convert(button.bounds, to: canvas).minY) - 3, accuracy: 1)
+      XCTAssertEqual(frame.height, 65)
       let queryIcon = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == "radius.omnibar.search-icon" })
       let restingIcon = try XCTUnwrap(button.subviews.compactMap { $0 as? NSImageView }.first)
       XCTAssertEqual(queryIcon.convert(queryIcon.bounds, to: canvas).midX,
         restingIcon.convert(restingIcon.bounds, to: canvas).midX, accuracy: 0.5)
       XCTAssertEqual(diagnostics.textFieldFrame.y + diagnostics.textFieldFrame.height / 2,
-        frame.y + Double(button.bounds.height) / 2, accuracy: 0.5)
+        frame.y + 3 + Double(button.bounds.height) / 2, accuracy: 0.5)
       let row = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier().hasPrefix("radius.omnibar.suggestion.") && !$0.isHiddenOrHasHiddenAncestor })
       let rowIcon = try XCTUnwrap(row.subviews.compactMap { $0 as? NSImageView }.first { !$0.isHidden })
       let rowLabel = try XCTUnwrap(row.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue.contains("Recent search") })
       XCTAssertEqual(queryIcon.convert(queryIcon.bounds, to: canvas).midX, rowIcon.convert(rowIcon.bounds, to: canvas).midX, accuracy: 0.5)
       let input = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == "radius.omnibar.input" })
       XCTAssertEqual(input.convert(input.bounds, to: canvas).minX, rowLabel.convert(rowLabel.bounds, to: canvas).minX, accuracy: 0.5)
+      let terms = ["recipes", "recent searches", "record store", "recycling", "recipe ideas", "record player", "recreation", "recovery"]
+      let fullList = terms.map { RadiusNativeOmniboxSuggestion(id: $0, title: $0, type: "search-suggest") }
+      XCTAssertTrue(controller.updateOmnibox(.init(suggestions: fullList, selection: .init(line: 0, matchId: terms[0]))))
+      canvas.layoutSubtreeIfNeeded()
+      XCTAssertEqual(controller.omniboxDiagnosticsForTest().editorFrame.height, 275)
       try image(canvas, name: "web-header-search")
     }
   }

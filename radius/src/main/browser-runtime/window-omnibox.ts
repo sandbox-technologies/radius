@@ -146,6 +146,7 @@ export function createWindowOmnibox(port: WindowOmniboxPort): MainOmniboxService
       afterResponse: response => { if (!cancelSplit && response.action === 'dismiss' && response.restorePageFocus !== false && tabId !== null) port.focus(tabId) },
       onFinished: cancelSplit ? accepted => accepted ? undefined : cancelSplit() : undefined,
       ports: {
+        useNativeSearchDescriptions: headerSearch,
         activeTabId: tabId, currentUrl: tab?.url ?? '', opensNewTab,
         webContents: source, searchProvider: resolveProfileSearchProvider(profile),
         readTabs: () => port.read().states.map(tab => ({ tabId: tab.id, browserTabId: tab.browserTabId ?? tab.id,

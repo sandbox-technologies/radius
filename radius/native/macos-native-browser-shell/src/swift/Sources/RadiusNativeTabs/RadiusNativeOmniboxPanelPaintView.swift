@@ -195,6 +195,10 @@ private final class RadiusNativeOmniboxShadowView: NSView {
     let shadow = NSShadow()
     shadow.shadowOffset = theme.actionsAccent == nil ? RadiusNativeOmniboxPanelTheme.shadowOffset : .zero
     shadow.shadowBlurRadius = RadiusNativeOmniboxPanelTheme.shadowBlur
+    if theme.headerSearch {
+      shadow.shadowBlurRadius = 8
+      shadow.shadowOffset = CGSize(width: 0, height: -4)
+    }
     shadow.shadowColor = theme.shadow.omniboxNSColor
     shadow.set(); theme.surface.omniboxNSColor.setFill(); path.fill()
   }

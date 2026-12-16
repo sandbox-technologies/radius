@@ -4,8 +4,8 @@ enum RadiusNativeOmniboxRowMetrics {
   static let iconSize: CGFloat = 16
   static let iconX: CGFloat = 13
   static let textX: CGFloat = 37
-  static let headerIconX = RadiusNativeOmniboxPanelLayout.headerListInset + iconX
-  static let headerTextX = RadiusNativeOmniboxPanelLayout.headerListInset + textX
+  static let headerIconX: CGFloat = 9
+  static let headerTextX = headerIconX + iconSize + 12
   static let trailingInset: CGFloat = 12
   static let actionGap: CGFloat = 6
   static let actionHeight: CGFloat = 22
@@ -164,6 +164,7 @@ private final class RadiusNativeOmniboxCardView: NSView {
 
 @MainActor
 private final class RadiusNativeOmniboxSuggestionRow: NSControl {
+  var headerSearchRow = false
   var commandPalette = false
   var index = 0
   var onHover: ((Int, NSEvent) -> Bool)?
@@ -267,13 +268,15 @@ private final class RadiusNativeOmniboxSuggestionRow: NSControl {
 
   override func layout() {
     super.layout()
+    let inset = RadiusNativeOmniboxPanelLayout.headerHorizontalOutset - RadiusNativeOmniboxPanelLayout.headerListInset
+    let iconX = headerSearchRow ? inset + RadiusNativeOmniboxRowMetrics.headerIconX : RadiusNativeOmniboxRowMetrics.iconX
     let textX =
       usesTailLayout
       ? tailSuggestionTextX(contentsPrefix: tailContentsPrefix)
-      : RadiusNativeOmniboxRowMetrics.textX
+      : headerSearchRow ? inset + RadiusNativeOmniboxRowMetrics.headerTextX : RadiusNativeOmniboxRowMetrics.textX
     let iconSize = RadiusNativeOmniboxRowMetrics.iconSize
     iconView.frame = CGRect(
-      x: RadiusNativeOmniboxRowMetrics.iconX, y: (bounds.height - iconSize) / 2, width: iconSize, height: iconSize)
+      x: iconX, y: (bounds.height - iconSize) / 2, width: iconSize, height: iconSize)
     var accessoryRight = bounds.width - RadiusNativeOmniboxRowMetrics.trailingInset
     let minimumAccessoryX = textX + 90
     deleteButton.isHidden = !wantsDeleteButton
@@ -991,6 +994,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     guard let session, session.suggestions.indices.contains(index) else { row.isHidden = true; return }
     row.index = index
     row.isHidden = false
+    row.headerSearchRow = isHeaderSearch
     row.commandPalette = commandPalette
     row.update(suggestion: session.suggestions[index],
       selected: session.selectionHighlightVisible && session.selectedIndex == index,
@@ -1082,8 +1086,8 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     let iconSize = RadiusNativeOmniboxRowMetrics.iconSize
     searchIcon.frame = CGRect(x: 29 - iconSize / 2, y: 29 - iconSize / 2, width: iconSize, height: iconSize)
     if isHeaderSearch {
-      searchIcon.frame = CGRect(x: RadiusNativeOmniboxRowMetrics.headerIconX,
-        y: (RadiusNativeOmniboxPanelLayout.headerFieldHeight - iconSize) / 2, width: iconSize, height: iconSize)
+      searchIcon.frame = CGRect(x: RadiusNativeOmniboxPanelLayout.headerHorizontalOutset + RadiusNativeOmniboxRowMetrics.headerIconX,
+        y: RadiusNativeOmniboxPanelLayout.headerTopOutset + (RadiusNativeOmniboxPanelLayout.headerFieldHeight - iconSize) / 2, width: iconSize, height: iconSize)
     }
     actionPreviewFileIcon.frame = searchIcon.frame
     actionsBadge.isHidden = !showsScopePill
@@ -1103,12 +1107,12 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     if isHeaderSearch {
       let height = RadiusNativeOmniboxPanelLayout.headerFieldHeight
       let textHeight = ceil(textField.intrinsicContentSize.height)
-      let x = scopeWidth == 0 ? RadiusNativeOmniboxRowMetrics.headerTextX : textField.frame.minX
-      textField.frame = CGRect(x: x, y: (height - textHeight) / 2,
+      let x = scopeWidth == 0 ? RadiusNativeOmniboxPanelLayout.headerHorizontalOutset + RadiusNativeOmniboxRowMetrics.headerTextX : textField.frame.minX
+      textField.frame = CGRect(x: x, y: RadiusNativeOmniboxPanelLayout.headerTopOutset + (height - textHeight) / 2,
         width: max(0, cardView.bounds.width - x - 12), height: textHeight)
       if scopeWidth > 0 {
         for view in [scopeLabel, scopeSeparator, actionsBadge] {
-          view.frame.origin.y = (height - view.frame.height) / 2
+          view.frame.origin.y = RadiusNativeOmniboxPanelLayout.headerTopOutset + (height - view.frame.height) / 2
         }
       }
     }
@@ -1219,6 +1223,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
       let index = session.selectedIndex,
       let row = rows.first(where: { !$0.isHidden && $0.index == index })
     else { selectionHighlight.reset(); return }
+    selectionHighlight.layer?.cornerRadius = isHeaderSearch ? 8 : 11
     selectionHighlight.update(frame: row.frame, color: row.selectionFill,
       borderColor: row.selectionBorder, borderWidth: row.selectionBorderWidth)
   }
