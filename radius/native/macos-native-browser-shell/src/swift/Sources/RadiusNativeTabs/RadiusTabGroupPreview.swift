@@ -701,7 +701,9 @@ public struct RadiusTabDragPlacementMachine: Equatable, Sendable {
         blocks.append((item.frame, item.tabIds, item))
       }
     }
-    guard !blocks.isEmpty else { return (0, nil, .after) }
+    // With no regular row to anchor the drop, the first regular tab belongs
+    // after the remaining pinned tabs. Native indices count individual panes.
+    guard !blocks.isEmpty else { return (remainingTabIds.count, nil, .after) }
     let target = blocks.min { abs(center - $0.frame.midY) < abs(center - $1.frame.midY) }!
     let after = center > target.frame.midY
     let targetIndices = target.tabIds.compactMap { remainingTabIds.firstIndex(of: $0) }
