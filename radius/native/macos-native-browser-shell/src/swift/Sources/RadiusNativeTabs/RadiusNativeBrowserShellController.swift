@@ -6494,13 +6494,16 @@ final class RadiusNativeBrowserShellController: NSObject {
       }
       if showSite, let site = site as? RadiusNativeSiteControlView {
         let toolbar = state.singlePaneLayout.enabled ? state.singlePaneLayout : context.toolbarPresentation
-        site.update(dark: state.dark, accentColor: NSColor.radiusHex(state.accentColor, fallback: .controlAccentColor),
+        site.update(dark: paneHeaderAppearance(tabID: tabId)?.dark ?? state.dark, accentColor: NSColor.radiusHex(state.accentColor, fallback: .controlAccentColor),
           enabled: !isCommandPending(.openSiteMenu, tabId: tabId), menuOpen: toolbar.siteActionMenuOpen,
           privateBrowsing: toolbar.siteActionPrivateBrowsing, permissionKind: toolbar.permissionPromptKind,
           permissionHost: toolbar.permissionPromptHost, accessibilityScope: cellId)
         site.onOpenMenu = { [weak self] source in
           guard let self, self.state.nativeLayoutRevision == envelope.sourceNativeLayoutRevision,
             self.hasCurrentPaneTitle(cellID: cellId, tabID: tabId) else { return }
+          if self.omniboxEditorView.isHeaderSearch {
+            self.omniboxEditorView.dismissActiveSession(restorePageFocus: false)
+          }
           if let prompt = toolbar.permissionPromptId {
             self.emit(.openPermissionPrompt(tabId: tabId, cellId: self.state.singlePaneLayout.enabled ? nil : cellId,
               promptId: prompt, anchorRect: source.convert(source.bounds, to: self.rootView)))
@@ -6703,7 +6706,8 @@ final class RadiusNativeBrowserShellController: NSObject {
       value.sequence > (paneColorValues[Int(value.tabID)]?.sequence ?? 0) else { return }
     paneColorValues[Int(value.tabID)] = value
     let appearance = paneHeaderAppearance(tabID: Int(value.tabID))
-    for pane in state.splitPaneToolbars where pane.tabId == Int(value.tabID) {
+    for context in pendingSplitTitleHeaders where context.presentation.tabId == Int(value.tabID) {
+      let pane = context.presentation
       splitTitleHeaders[splitPaneNavigationKey(cellId: pane.cellId, tabId: pane.tabId)]?
         .setPageAppearance(appearance)
       browserCardChromeView.setHeaderAppearance(appearance,
@@ -7467,7 +7471,7 @@ final class RadiusNativeBrowserShellController: NSObject {
     }
   }
 
-  private func headerSearchAnchor(tabId: Int?) -> (frame: CGRect, dark: Bool)? {
+  private func headerSearchAnchor(tabId: Int?) -> (frame: CGRect, header: RadiusNativeSplitTitleHeader)? {
     guard let tabId, let pane = pendingSplitTitleHeaders.first(where: { $0.presentation.tabId == tabId }),
       let header = splitTitleHeaders[splitPaneNavigationKey(cellId: pane.presentation.cellId, tabId: tabId)]
     else { return nil }
@@ -7480,7 +7484,7 @@ final class RadiusNativeBrowserShellController: NSObject {
     let frame = CGRect(x: max(0, min(rect.midX - width / 2, rootView.bounds.maxX - width)),
       y: top, width: width,
       height: min(RadiusNativeOmniboxChromeGeometry.editorMaximumHeight, max(0, rootView.bounds.maxY - top)))
-    return (frame, header.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
+    return (frame, header)
   }
 
   func showOmnibox(
@@ -7516,7 +7520,7 @@ final class RadiusNativeBrowserShellController: NSObject {
       from: request,
       omniboxSurfaceFrame: omniboxSurfaceFrame,
       accentColor: state.accentColor,
-      dark: headerAnchor?.dark ?? state.dark,
+      dark: headerAnchor.map { $0.header.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua } ?? state.dark,
       centeredIn: rootView.bounds,
       headerAnchor: headerAnchor?.frame
     )
@@ -7527,6 +7531,7 @@ final class RadiusNativeBrowserShellController: NSObject {
     orderOmniboxAbovePageSurfaces()
     let shown = omniboxEditorView.show(
       request: nativeRequest,
+      header: headerAnchor?.header,
       onInput: inputHandler
     ) { [weak self] response in
       self?.layoutChrome(animated: false)
@@ -8874,7 +8879,7 @@ final class RadiusNativeBrowserShellController: NSObject {
         if omniboxEditorView.isSessionActive, omniboxEditorView.isHeaderSearch {
           if let anchor = headerSearchAnchor(tabId: activePaneToolbarTargetTabId) {
             _ = omniboxEditorView.reanchor(anchorRect: .init(anchor.frame), accentColor: state.accentColor,
-              appearance: anchor.dark ? "dark" : "light")
+              appearance: anchor.header.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? "dark" : "light")
           } else {
             omniboxEditorView.dismissActiveSession()
           }

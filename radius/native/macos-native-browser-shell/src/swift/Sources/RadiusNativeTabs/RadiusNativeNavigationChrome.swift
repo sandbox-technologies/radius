@@ -872,6 +872,8 @@ final class RadiusNativeSiteControlView: RadiusNativeInteractiveView {
     button.frame = bounds
   }
 
+  func setDark(_ dark: Bool) { button.setDark(dark) }
+
   func update(
     dark: Bool,
     accentColor: NSColor,

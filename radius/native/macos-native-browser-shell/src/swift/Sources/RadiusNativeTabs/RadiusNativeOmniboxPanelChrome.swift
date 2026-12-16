@@ -7,10 +7,15 @@ struct RadiusNativeOmniboxPanelTheme: Equatable, Sendable {
   let dark: Bool
   var commandPalette = false
   var headerSearch = false
+  var pageColor: RadiusNativeRGBA?
   var actionsAccent: RadiusNativeRGBA? = nil
   var surface: RadiusNativeRGBA {
     if headerSearch {
       let gray = dark ? 0.16 : 0.945
+      if let pageColor {
+        let wash = dark ? 0.37 : 0.76
+        return mix(pageColor, rgba(wash, wash, wash), amount: 0.22)
+      }
       return rgba(gray, gray, gray)
     }
     return dark ? rgba(0.12, 0.11, 0.16) : commandPalette ? rgba(0.98, 0.97, 0.985) : .white

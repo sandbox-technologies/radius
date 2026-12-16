@@ -14,6 +14,7 @@ class RadiusNativeSidebarActionButton: NSButton, RadiusNativeSidebarPointerTarge
   private var keyboardFocused = false
   private var dark = false
   private var menuOpen = false
+  var headerSearchPageColor: RadiusNativeRGBA?
   private var surface: Surface = .plain
   var retainsDisabledHover: Bool { surface == .siteControl }
   var onFocusChanged: ((Bool) -> Void)?
@@ -146,7 +147,7 @@ class RadiusNativeSidebarActionButton: NSButton, RadiusNativeSidebarPointerTarge
         ? (pressed ? 0.20 : active ? 0.35 : 0.29)
         : (pressed ? 0.88 : active ? 1 : 0.99), alpha: 1)
     case .headerSearch:
-      let theme = RadiusNativeOmniboxPanelTheme(dark: dark, headerSearch: true)
+      let theme = RadiusNativeOmniboxPanelTheme(dark: dark, headerSearch: true, pageColor: headerSearchPageColor)
       let base = NSColor(cgColor: theme.surface.chromeCGColor) ?? .controlBackgroundColor
       background = active ? base.blended(withFraction: pressed ? 0.10 : 0.05,
         of: dark ? .white : .black) ?? base : base

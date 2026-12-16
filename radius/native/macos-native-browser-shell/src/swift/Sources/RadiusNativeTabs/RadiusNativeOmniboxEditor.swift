@@ -774,6 +774,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
   var onInput: ((RadiusNativeOmniboxInputEvent) -> Void)?
   var onResolve: ((RadiusNativeOmniboxResponse) -> Void)?
 
+  private var searchHeader: RadiusNativeSplitTitleHeader?
   private let cardView = RadiusNativeOmniboxCardView()
   private let panelPaintView = RadiusNativeOmniboxPanelPaintView(frame: .zero)
   private let searchIcon = NSImageView()
@@ -998,7 +999,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     row.commandPalette = commandPalette
     row.update(suggestion: session.suggestions[index],
       selected: session.selectionHighlightVisible && session.selectedIndex == index,
-      dark: request?.appearance == "dark",
+      dark: editorDark,
       accentColor: NSColor.radiusHex(request?.accentColor ?? "", fallback: .controlAccentColor),
       tabSwitchActionConfirmed: session.confirmedTabSwitchIdentity == session.suggestions[index].stableIdentity,
       position: index, count: session.suggestions.count,
@@ -1108,8 +1109,14 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
       let height = RadiusNativeOmniboxPanelLayout.headerFieldHeight
       let textHeight = ceil(textField.intrinsicContentSize.height)
       let x = scopeWidth == 0 ? RadiusNativeOmniboxPanelLayout.headerHorizontalOutset + RadiusNativeOmniboxRowMetrics.headerTextX : textField.frame.minX
+      var trailing = cardView.bounds.width - 12
+      if let site = searchHeader?.siteControl {
+        site.frame = CGRect(x: cardView.bounds.width - RadiusNativeOmniboxPanelLayout.headerHorizontalOutset - height,
+          y: RadiusNativeOmniboxPanelLayout.headerTopOutset, width: height, height: height)
+        trailing = site.frame.minX - 4
+      }
       textField.frame = CGRect(x: x, y: RadiusNativeOmniboxPanelLayout.headerTopOutset + (height - textHeight) / 2,
-        width: max(0, cardView.bounds.width - x - 12), height: textHeight)
+        width: max(0, trailing - x), height: textHeight)
       if scopeWidth > 0 {
         for view in [scopeLabel, scopeSeparator, actionsBadge] {
           view.frame.origin.y = RadiusNativeOmniboxPanelLayout.headerTopOutset + (height - view.frame.height) / 2
@@ -1230,6 +1237,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
 
   func show(
     request: RadiusNativeOmniboxShowRequest,
+    header: RadiusNativeSplitTitleHeader? = nil,
     onInput: @escaping (RadiusNativeOmniboxInputEvent) -> Void,
     onResolve: @escaping (RadiusNativeOmniboxResponse) -> Void,
     passivePreview: Bool = false
@@ -1241,6 +1249,15 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
       finish(with: session?.dismissResponse() ?? .init(action: "dismiss", value: nil))
     }
     self.request = request
+    searchHeader = header
+    if let header {
+      cardView.addSubview(header.siteControl)
+      header.onPageColorChange = { [weak self] in
+        guard let self, self.isSessionActive else { return }
+        self.updateAppearance()
+        self.render(selectInitialText: false, preserveEditorValue: true)
+      }
+    }
     self.passivePreview = passivePreview
     self.session = initialSession
     self.onInput = onInput
@@ -1604,8 +1621,11 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
 
   private var showsScopePill: Bool { session?.isActionsMode == true || session?.activeSite != nil }
 
+  private var editorDark: Bool {
+    searchHeader?.pageAppearance?.dark ?? (request?.appearance == "dark")
+  }
   private var panelTheme: RadiusNativeOmniboxPanelTheme {
-    .init(dark: request?.appearance == "dark", commandPalette: commandPalette, headerSearch: isHeaderSearch,
+    .init(dark: editorDark, commandPalette: commandPalette, headerSearch: isHeaderSearch, pageColor: searchHeader?.pageAppearance?.color,
       actionsAccent: showsScopePill ? panelAccent : nil)
   }
   private var panelAccent: RadiusNativeRGBA {
@@ -1615,7 +1635,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
   }
 
   private func updateAppearance() {
-    let dark = request?.appearance == "dark"
+    let dark = editorDark
     appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
     textField.textColor = panelTheme.primary.omniboxNSColor
     searchIcon.contentTintColor = panelTheme.lens.omniboxNSColor
@@ -2119,6 +2139,15 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
   }
 
   private func cleanup() {
+    if let header = searchHeader {
+      header.onPageColorChange = nil
+      if header.siteControl.superview === cardView {
+        header.addSubview(header.siteControl)
+        header.needsLayout = true
+        header.layoutSubtreeIfNeeded()
+      }
+      searchHeader = nil
+    }
     passiveCaret?.isHidden = true
     layer?.removeAnimation(forKey: "siteActivation")
     panelPaintView.reset(); submitButton.settle()

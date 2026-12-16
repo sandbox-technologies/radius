@@ -320,7 +320,7 @@ final class RadiusNativeNavigationChromeTests: XCTestCase {
     let right = try XCTUnwrap(controller.debugSplitTitleHeader(tabId: 12))
     XCTAssertFalse(left.siteControl.isHiddenOrHasHiddenAncestor)
     XCTAssertTrue(right.siteControl.isHidden)
-    XCTAssertFalse(left.downButton.isHidden)
+    XCTAssertTrue(left.downButton.isHidden)
     XCTAssertFalse(right.downButton.isHidden)
     for header in [left, right] {
       XCTAssertFalse(header.subviews.contains { $0 is RadiusNativeNavigationButton })

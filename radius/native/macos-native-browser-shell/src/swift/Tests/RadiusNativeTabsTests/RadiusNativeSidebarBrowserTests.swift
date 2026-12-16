@@ -354,6 +354,24 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
       header.sidewaysButton.performClick(nil)
       header.downButton.performClick(nil)
       XCTAssertEqual(actions, [.sideways, .down])
+      let wideWidth = header.searchButton.frame.width
+      header.frame.size.width = 580
+      header.layoutSubtreeIfNeeded()
+      XCTAssertTrue(header.downButton.isHidden)
+      XCTAssertEqual(header.searchButton.frame.width, wideWidth)
+      XCTAssertEqual(header.sidewaysButton.accessibilityLabel(), "Split Pane")
+      header.splitDirectionMenu.performActionForItem(at: 0)
+      header.splitDirectionMenu.performActionForItem(at: 1)
+      XCTAssertEqual(actions, [.sideways, .down, .sideways, .down])
+      header.frame.size.width = 280
+      header.layoutSubtreeIfNeeded()
+      XCTAssertTrue(header.downButton.isHidden)
+      XCTAssertLessThan(header.searchButton.frame.width, wideWidth)
+      XCTAssertTrue(header.searchButton.frame.contains(header.siteControl.frame))
+      header.frame.size.width = 900
+      header.layoutSubtreeIfNeeded()
+      XCTAssertFalse(header.downButton.isHidden)
+      XCTAssertEqual(header.searchButton.frame.width, wideWidth)
     }
   }
 
@@ -375,7 +393,11 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
       XCTAssertEqual(label.stringValue, "example.test")
       XCTAssertEqual(label.frame.midX, button.bounds.midX, accuracy: 1)
       XCTAssertEqual(button.frame.midX, header.bounds.midX, accuracy: 1)
-      XCTAssertLessThan(button.frame.maxX, header.siteControl.frame.minX)
+      XCTAssertTrue(button.frame.contains(header.siteControl.frame))
+      let webColor = RadiusNativePaneHeaderAppearance(argb: 0xffdebb44)
+      header.setPageAppearance(webColor)
+      let expected = RadiusNativeOmniboxPanelTheme(dark: false, headerSearch: true, pageColor: webColor.color).surface
+      XCTAssertEqual(button.layer?.backgroundColor, expected.chromeCGColor)
       button.performClick(nil)
       XCTAssertEqual(intents.last?["action"] as? String, "focus-address")
       XCTAssertTrue(controller.showOmnibox(request: .init(promptId: "header", headerSearch: true,
@@ -409,7 +431,15 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
       XCTAssertTrue(controller.updateOmnibox(.init(suggestions: fullList, selection: .init(line: 0, matchId: terms[0]))))
       canvas.layoutSubtreeIfNeeded()
       XCTAssertEqual(controller.omniboxDiagnosticsForTest().editorFrame.height, 275)
+      XCTAssertFalse(header.siteControl.superview === header)
+      let accessory = header.siteControl.convert(header.siteControl.bounds, to: canvas)
+      XCTAssertGreaterThanOrEqual(accessory.minX, input.convert(input.bounds, to: canvas).maxX)
       try image(canvas, name: "web-header-search")
+      let siteControl = try XCTUnwrap(header.siteControl as? RadiusNativeSiteControlView)
+      siteControl.debugPerformOpenMenu()
+      XCTAssertFalse(controller.omniboxDiagnosticsForTest().active)
+      XCTAssertTrue(header.siteControl.superview === header)
+      XCTAssertTrue(button.frame.contains(header.siteControl.frame))
     }
   }
 
