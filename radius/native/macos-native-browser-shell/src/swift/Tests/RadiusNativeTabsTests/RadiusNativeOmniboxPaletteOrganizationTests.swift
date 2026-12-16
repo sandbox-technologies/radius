@@ -186,7 +186,8 @@ final class RadiusNativeOmniboxPaletteOrganizationTests: XCTestCase {
     }
     let commandRowFrame = try firstRow().frame
     let anchorY = editor.frame.minY
-    XCTAssertEqual(commandRowFrame.width, 352)
+    let searchBar = RadiusNativeSplitTitleHeaderGeometry.layout(in: window.contentLayoutRect, showsSite: true).search
+    XCTAssertEqual(commandRowFrame.width + 2 * RadiusNativeOmniboxPanelLayout.compactInset, searchBar.width)
     let width = editor.frame.width
     XCTAssertTrue(editor.debugPerformCommand(#selector(NSResponder.insertNewline(_:))))
     XCTAssertTrue(responses.isEmpty)

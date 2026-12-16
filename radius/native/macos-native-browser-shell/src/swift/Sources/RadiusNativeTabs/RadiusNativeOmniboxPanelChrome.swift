@@ -111,7 +111,7 @@ struct RadiusNativeOmniboxPanelLayout: Equatable, Sendable {
   static let headerRowHeight: CGFloat = 28
   static let headerRowPitch: CGFloat = headerRowHeight + 2
   static let headerSearchListTop = headerTopOutset + headerFieldHeight + 2
-  static let compactPaletteWidth: CGFloat = 360
+  static let preferredSearchWidth: CGFloat = 400
   static let compactInset: CGFloat = 4
   static let compactFieldHeight: CGFloat = 30
   static let compactInputHeight = compactFieldHeight + 2 * compactInset

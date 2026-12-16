@@ -38,7 +38,7 @@ struct RadiusNativeSplitTitleHeaderGeometry: Equatable {
     let inset = min(actionOuterInset, max(0, bounds.width / 2))
     let availableWidth = max(0, bounds.width - inset * 2)
     let center = paneMidX ?? bounds.midX
-    let preferredSearchWidth: CGFloat = 400
+    let preferredSearchWidth = RadiusNativeOmniboxPanelLayout.preferredSearchWidth
     let fullCount: CGFloat = 3 + (showsInspectorToggle ? 1 : 0)
     let fullActionsStart = bounds.maxX - inset - fullCount * controlHeight - (fullCount - 1) * 4
     let combinesSplits = showsSite && center + preferredSearchWidth / 2 + 8 > fullActionsStart

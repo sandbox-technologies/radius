@@ -1673,7 +1673,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
   private func normalizedFrame(_ rawFrame: CGRect, suggestionCount: Int, headerSearch: Bool? = nil, emptyInput: Bool? = nil, compact: Bool? = nil) -> CGRect? {
     var anchor = rawFrame
     if compact ?? (usesWindowPaletteLayout || scopedHeaderSearch) {
-      anchor.size.width = min(RadiusNativeOmniboxPanelLayout.compactPaletteWidth, rawFrame.width)
+      anchor.size.width = min(RadiusNativeOmniboxPanelLayout.preferredSearchWidth, rawFrame.width)
       anchor.origin.x = rawFrame.midX - anchor.width / 2
     }
     guard let frame = RadiusNativeOmniboxPanelLayout(anchor: anchor, suggestionCount: suggestionCount,
