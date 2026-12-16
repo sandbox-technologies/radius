@@ -6,32 +6,6 @@ enum RadiusNativeSidebarPageAction: Equatable {
   case siteControl(RadiusNativePageSiteControlCommand)
 }
 
-private final class RadiusNativePageActionTileCell: NSButtonCell {
-  override func drawInterior(withFrame cellFrame: NSRect, in controlView: NSView) {
-    if let button = controlView as? RadiusNativeSidebarActionButton, button.isKeyboardFocused, button.isEnabled {
-      let bounds = button.bounds
-      let rect = CGRect(x: bounds.midX - 14, y: bounds.midY - 14, width: 28, height: 28)
-      let highlight = NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7)
-      let dark = button.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-      NSColor.controlAccentColor.withAlphaComponent(dark ? 0.32 : 0.16).setFill()
-      highlight.fill()
-      if button.image?.isTemplate == false || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast {
-        NSColor.controlAccentColor.setStroke()
-        highlight.stroke()
-      }
-    }
-    super.drawInterior(withFrame: cellFrame, in: controlView)
-  }
-}
-
-private final class RadiusNativePageActionTile: RadiusNativeSidebarActionButton {
-  override var usesIconFocus: Bool { true }
-  override class var cellClass: AnyClass? {
-    get { RadiusNativePageActionTileCell.self }
-    set {}
-  }
-}
-
 /// Give the card its own responder path instead of forwarding Escape to the
 /// webpage. AppKit's transient-popover default is insufficient in an Electron host.
 private final class RadiusNativePageActionsRootView: RadiusNativeInteractiveView {
@@ -195,8 +169,7 @@ final class RadiusNativeSidebarPageActions: NSObject, NSPopoverDelegate {
     func button(_ title: String, _ symbol: String, _ action: RadiusNativeSidebarPageAction,
       enabled: Bool = true, surface: RadiusNativeSidebarActionButton.Surface = .plain,
       iconSize: CGFloat = 18, iconWeight: NSFont.Weight = .regular, height: CGFloat = 34) -> RadiusNativeSidebarActionButton {
-      let iconOnly = surface == .raised || surface == .tile
-      let button = iconOnly ? RadiusNativePageActionTile(frame: .zero) : RadiusNativeSidebarActionButton(frame: .zero)
+      let button = RadiusNativeSidebarActionButton(frame: .zero)
       button.title = title; button.font = .systemFont(ofSize: 13)
       button.cell?.lineBreakMode = .byTruncatingTail
       button.cell?.wraps = false
@@ -207,7 +180,8 @@ final class RadiusNativeSidebarPageActions: NSObject, NSPopoverDelegate {
       button.imageScaling = .scaleProportionallyDown; button.isEnabled = enabled
       button.setAccessibilityLabel(title); button.toolTip = title
       button.update(dark: dark, surface: surface)
-      button.focusRingType = iconOnly ? .none : .exterior
+      // The tile border already shows focus. Suppress AppKit’s second ring around the glyph.
+      button.focusRingType = (surface == .raised || surface == .tile) ? .none : .exterior
       button.target = self; button.action = #selector(pressed(_:))
       callbacks[ObjectIdentifier(button)] = action
       button.translatesAutoresizingMaskIntoConstraints = false

@@ -80,8 +80,8 @@ final class RadiusNativePageSiteControlsTests: XCTestCase {
       XCTAssertEqual(button.title, title)
       if button.imagePosition == .imageOnly {
         XCTAssertEqual(button.focusRingType, .none)
-        XCTAssertEqual(button.contentTintColor, .controlAccentColor)
-        XCTAssertLessThanOrEqual(button.layer?.borderWidth ?? 0, 0.5)
+        XCTAssertEqual(button.contentTintColor, .labelColor)
+        XCTAssertEqual(button.layer?.borderWidth, 2)
       }
     }
     let controls = rows(content.view)
