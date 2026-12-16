@@ -264,7 +264,6 @@ public struct RadiusNativeOmniboxShowRequest: Codable, Equatable, Sendable {
   public let actionsTabEnabled: Bool?
   public let windowCommandPalette: Bool?
   public let initialActionsMode: Bool?
-  var opensCenteredWebSearch: Bool { windowCommandPalette == true && initialActionsMode != true }
   public let initialSubaction: RadiusNativeOmniboxSubaction?
 
   public init(
@@ -531,6 +530,7 @@ public struct RadiusNativeOmniboxSession: Equatable, Sendable {
     let query: String
     let selectedId: String?
   }
+  private var webSearchParent: ActionParent?
   private var actionParents: [ActionParent] = []
   public private(set) var subactionPath: [String] = []
   private var subactionRevision = 0
@@ -1083,7 +1083,25 @@ public struct RadiusNativeOmniboxSession: Equatable, Sendable {
       : rawValue(forDisplayValue: preview)
   }
 
+  mutating func enterWebSearch() -> RadiusNativeOmniboxInputEvent {
+    webSearchParent = .init(scope: scope, query: literalDisplayValue, selectedId: selectedSuggestion?.id)
+    valueBeforeActions = ""
+    inputWasEditedBeforeActions = false
+    return clearScope(preservingDisplayValue: false)
+  }
+
+  mutating func returnToCommandPalette() -> RadiusNativeOmniboxInputEvent {
+    let parent = actionParents.first ?? webSearchParent
+    if !isActionsMode && scope != nil { _ = clearScope(preservingDisplayValue: false) }
+    let event = enterActions(query: parent?.query ?? "")
+    if let id = parent?.selectedId, let index = suggestions.firstIndex(where: { $0.id == id }) {
+      selectedIndex = index
+    }
+    return event
+  }
+
   public mutating func enterActions(query: String = "") -> RadiusNativeOmniboxInputEvent {
+    webSearchParent = nil
     actionParents.removeAll()
     subactionPath.removeAll()
     subactionRevision += 1

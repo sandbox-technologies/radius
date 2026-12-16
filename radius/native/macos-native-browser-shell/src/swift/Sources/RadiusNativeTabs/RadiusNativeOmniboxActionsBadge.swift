@@ -1,10 +1,8 @@
 import AppKit
 
-/// A passive mode indicator, not a button or an editable scope token. Keeping
-/// the capsule separate from NSTextField gives the text real padding and avoids
-/// the field cell's background/clipping affecting the rounded silhouette.
+/// Compact scope pills return to the window command palette.
 @MainActor
-final class RadiusNativeOmniboxActionsBadge: NSView {
+final class RadiusNativeOmniboxActionsBadge: NSButton {
   static let height: CGFloat = 24
   // NSTextFieldCell adds four more points on each side of the glyphs.
   static let horizontalPadding: CGFloat = 6
@@ -22,6 +20,9 @@ final class RadiusNativeOmniboxActionsBadge: NSView {
 
   override init(frame frameRect: NSRect) {
     super.init(frame: frameRect)
+    title = ""
+    isBordered = false
+    setButtonType(.momentaryChange)
     wantsLayer = true
     clipsToBounds = false
     layer?.masksToBounds = false
@@ -45,7 +46,9 @@ final class RadiusNativeOmniboxActionsBadge: NSView {
     self.compact = compact
     label.font = compact ? .systemFont(ofSize: 11, weight: .medium) : .systemFont(ofSize: 13, weight: .semibold)
     label.stringValue = title
-    setAccessibilityLabel("\(title) mode")
+    setAccessibilityRole(compact ? .button : .staticText)
+    setAccessibilityLabel(compact ? "\(title), back to command palette" : "\(title) mode")
+    toolTip = compact ? "Back to Command Palette" : nil
     let fill = RadiusNativeActionColor.resolve(accent,
       increasedContrast: accessibility.increasedContrast)
     label.textColor = compact ? .labelColor : .white
@@ -74,5 +77,12 @@ final class RadiusNativeOmniboxActionsBadge: NSView {
     CATransaction.commit()
   }
 
-  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    compact && super.hitTest(point) != nil ? self : nil
+  }
+
+  override func resetCursorRects() {
+    super.resetCursorRects()
+    if compact { addCursorRect(bounds, cursor: .pointingHand) }
+  }
 }

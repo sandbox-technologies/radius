@@ -330,13 +330,12 @@ private final class RadiusNativeOmniboxSuggestionRow: NSControl {
         width: iconSize, height: iconSize)
       iconBackground.frame = CGRect(x: 10, y: (bounds.height - 24) / 2, width: 24, height: 24)
       let titleX: CGFloat = compactCommand ? paletteTextInset : 44
-      let trailingX = max(titleX, bounds.width - 16)
+      let trailingX = max(titleX, bounds.width - (compactCommand ? paletteTextInset : 16))
       // Reserve stable space for either modifier label without displacing the title.
       let padding = RadiusNativeOmniboxRowMetrics.shortcutChipPadding
       let chipWidth = splitHintLabel.stringValue.isEmpty ? 0
         : min(RadiusNativeOmniboxShortcutMetrics.width(for: splitHintPreferredWidth),
           max(0, trailingX - titleX - 90 - 12))
-      let chipX = trailingX - chipWidth
       let hasHint = chipWidth > padding * 2
       let showsHint = hasHint && (!hintRequiresSelection || (selected && splitModifierHeld))
       shortcutBackground.isHidden = compactCommand || !showsHint
@@ -547,13 +546,13 @@ private final class RadiusNativeOmniboxSuggestionRow: NSControl {
         ? (dark ? 0.62 : 0.72)
         : (dark ? 0.44 : 0.55)
     )
-    if compactCommand {
-      selectedBackground = .systemBlue
-    } else if commandPalette {
+    if commandPalette {
       let accent = accentColor.usingColorSpace(.sRGB) ?? NSColor(srgbRed: 0.49, green: 0.69, blue: 0.95, alpha: 1)
       let rgba = RadiusNativeRGBA(red: accent.redComponent, green: accent.greenComponent,
         blue: accent.blueComponent, alpha: accent.alphaComponent)
-      selectedBackground = selectionTheme.paletteRowBackground(accent: rgba, selected: true,
+      selectedBackground = compactCommand
+        ? RadiusNativeActionColor.resolve(rgba, increasedContrast: accessibilityAppearance.increasedContrast).omniboxNSColor
+        : selectionTheme.paletteRowBackground(accent: rgba, selected: true,
         reduceTransparency: accessibilityAppearance.reduceTransparency,
         increasedContrast: accessibilityAppearance.increasedContrast).omniboxNSColor
     }
@@ -590,6 +589,7 @@ private final class RadiusNativeOmniboxSuggestionRow: NSControl {
     splitHintLabel.isHidden = !hasHint || (hintRequiresSelection && (!selected || !splitModifierHeld))
     shortcutBackground.isHidden = splitHintLabel.isHidden
     // Keep measuring hidden hints so hover/selection never shifts the title.
+    splitHintLabel.alignment = compactCommand ? .right : .center
     splitHintLabel.update(text: hasHint ? presentation.affordance : "", color: secondaryText)
     splitHintContentWidth = isDefaultAction ? splitHintLabel.contentWidth : 0
     splitHintPreferredWidth = isDefaultAction
@@ -816,7 +816,6 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
   private var sectionLabels: [Int: NSTextField] = [:]
   private var sectionDividers: [Int: NSView] = [:]
   private var isTabSearch: Bool { session?.subactionPath.first == "tabs" }
-  var opensCenteredWebSearch: Bool { request?.opensCenteredWebSearch == true }
   var isHeaderSearch: Bool { request?.headerSearch == true }
   private var usesGroupedList: Bool { (commandPalette && !isHeaderSearch) || isTabSearch }
   private var usesWindowPaletteLayout: Bool { session?.windowCommandPalette == true }
@@ -925,6 +924,8 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     scopeLabel.lineBreakMode = .byTruncatingTail
     scopeLabel.setAccessibilityIdentifier("radius.omnibar.scope-label")
     cardView.addSubview(scopeLabel)
+    actionsBadge.target = self
+    actionsBadge.action = #selector(returnToCommandPalette)
     cardView.addSubview(actionsBadge)
     scopeSeparator.wantsLayer = true
     scopeSeparator.layer?.cornerRadius = 0.5
@@ -1451,7 +1452,8 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
       let paintFrame = normalizedFrame(anchorRect.cgRect, suggestionCount: session?.suggestions.count ?? 0) else { return false }
     // Routine native layout acknowledgements must not interrupt Tab's pulse.
     // Actual geometry/theme changes still settle before retargeting the paint.
-    if frame != paintFrame || request.accentColor != accentColor || request.appearance != appearance {
+    let themeChanged = request.accentColor != accentColor || request.appearance != appearance
+    if frame != paintFrame || themeChanged {
       panelPaintView.settle(); submitButton.settle()
     }
     self.request = RadiusNativeOmniboxShowRequest(
@@ -1479,6 +1481,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     )
     frame = paintFrame
     updateAppearance()
+    if themeChanged { render(selectInitialText: false, preserveEditorValue: true) }
     needsLayout = true
     layoutSubtreeIfNeeded()
     return true
@@ -1630,8 +1633,8 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
           preservingDisplayValue: !session.displayValue
             .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         )
-      } else if session.windowCommandPalette && !session.isActionsMode && !opensCenteredWebSearch {
-        _ = toggleActions()
+      } else if showsWebScope {
+        returnToCommandPalette()
       } else {
         finish(with: session.dismissResponse())
       }
@@ -1645,6 +1648,11 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     {
       let modifiers = NSApp.currentEvent?.modifierFlags ?? []
       if modifiers.contains(.shift), deleteSelectedSuggestion() { return true }
+      if commandSelector == #selector(NSResponder.deleteBackward(_:)), showsWebScope,
+        session?.displayValue.isEmpty == true {
+        returnToCommandPalette()
+        return true
+      }
       if commandSelector == #selector(NSResponder.deleteBackward(_:)),
         let session,
         session.scope != nil, !commandRoot,
@@ -1683,7 +1691,9 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
   }
 
   private var showsWebScope: Bool { usesWindowPaletteLayout && session?.scope == nil && session?.activeSite == nil }
-  private var showsScopePill: Bool { showsWebScope || (!commandRoot && session?.isActionsMode == true) || session?.activeSite != nil }
+  private var showsScopePill: Bool {
+    usesWindowPaletteLayout ? !commandRoot : (session?.isActionsMode == true || session?.activeSite != nil)
+  }
 
   private var editorDark: Bool {
     searchHeader?.pageAppearance?.dark ?? (request?.appearance == "dark")
@@ -2110,6 +2120,15 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
       hint: split ? "⌘↵  Open in split" : "↑↓  Navigate", dark: request?.appearance == "dark")
   }
 
+  @objc private func returnToCommandPalette() {
+    guard permitsCommittedInteraction, usesWindowPaletteLayout, !commandRoot, var session else { return }
+    let event = session.returnToCommandPalette()
+    self.session = session
+    render(selectInitialText: false)
+    window?.makeFirstResponder(textField)
+    onInput?(event)
+  }
+
   private func toggleActions() -> Bool {
     guard permitsCommittedInteraction, var session else { return false }
     if session.isActionsMode {
@@ -2189,8 +2208,11 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
       finish(with: .init(action: "submit", value: query))
       return
     }
-    if commandRoot, session?.selectedSuggestion?.actionId == "palette.search-web" {
-      clearScope(preservingDisplayValue: false)
+    if commandRoot, var session, session.selectedSuggestion?.actionId == "palette.search-web" {
+      let event = session.enterWebSearch()
+      self.session = session
+      render(selectInitialText: false)
+      onInput?(event)
       window?.makeFirstResponder(textField)
       return
     }
