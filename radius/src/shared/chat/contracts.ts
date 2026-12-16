@@ -589,6 +589,8 @@ export interface BrowserShellChatConversationCancelRequest {
 }
 
 export interface BrowserShellChatTurnSteerRequest {
+  /** Durable display metadata only, without transient attachment data. */
+  historyMetadata?: { htmlContent?: string; imageAttachments?: ChatAttachment[]; quoteAttachments?: ChatQuoteAttachment[] }
   turnId: string
   requestId: string
   message: string

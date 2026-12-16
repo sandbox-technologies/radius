@@ -1,3 +1,4 @@
+import { presentationRuntimeForSelection } from '@shared/internal-pages/newtab-presentation-policy'
 import { buildGitSnapshot, buildProjectSnapshot, toConversationSnapshot } from './chat-snapshot-context'
 import type {
   BrowserTabContext,
@@ -561,6 +562,9 @@ export function installChatCommandBridge(
       }
     }
     setRadiusCoreSurfaceChatConversationScope(wc, chatId)
+    if (chatId && snapshotRuntime && !deliveredSnapshot.signature) {
+      basePayload.runtimePresentation = presentationRuntimeForSelection(snapshotRuntime)
+    }
     wc.internalPages?.postMessage?.('chat:snapshot', basePayload)
     deliveredSnapshot.messageRevision = baseSession.messageRevision
     deliveredSnapshot.signature = chatId ? snapshotSignature : undefined
@@ -737,8 +741,10 @@ export function installChatCommandBridge(
     }
     unsubscribeSession?.()
     unsubscribeRadiusTurn?.()
+    // The initial lookup belongs to this binding. Advancing its generation
+    // here would repeat the same lookup when the page confirms readiness.
+    if (boundSessionKey !== null) historyBindingGeneration += 1
     boundSessionKey = sessionKey
-    historyBindingGeneration += 1
     loadedHistorySessions.clear()
     initializingHistorySessions.add(sessionKey)
     // The shared live-status subscription performs one initial request per
@@ -1085,7 +1091,13 @@ export function installChatCommandBridge(
         .filter((image): image is { type: 'image'; data: string; mimeType: string } => Boolean(image))
       const imageAttachmentMetadata = stripTransientAttachmentData(command.imageAttachments ?? [])
       const attachments = chatSteerFileAttachments({ imageAttachments: command.imageAttachments })
+      const historyMetadata = {
+        ...(command.htmlContent ? { htmlContent: command.htmlContent } : {}),
+        ...(imageAttachmentMetadata.length ? { imageAttachments: imageAttachmentMetadata } : {}),
+        ...(command.quoteAttachments?.length ? { quoteAttachments: command.quoteAttachments } : {}),
+      }
       await window.browserShell.chatTurnSteer({
+        ...(Object.keys(historyMetadata).length ? { historyMetadata } : {}),
         turnId: activeTurnId,
         requestId: activeRequestId,
         message: trimmed,
@@ -1125,9 +1137,7 @@ export function installChatCommandBridge(
             // membership from a fragile non-steer message counter, which desynced
             // and produced stacked "Steered conversation" / "Worked" blocks.
             turnId: activeTurnId,
-            ...(command.htmlContent ? { htmlContent: command.htmlContent } : {}),
-            ...(imageAttachmentMetadata.length ? { imageAttachments: imageAttachmentMetadata } : {}),
-            ...(command.quoteAttachments?.length ? { quoteAttachments: command.quoteAttachments } : {}),
+            ...historyMetadata,
           },
         })
         settleQueueSteerReservation()
