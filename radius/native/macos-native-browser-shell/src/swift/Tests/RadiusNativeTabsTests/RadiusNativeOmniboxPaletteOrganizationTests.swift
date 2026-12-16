@@ -116,6 +116,31 @@ final class RadiusNativeOmniboxPaletteOrganizationTests: XCTestCase {
     }
   }
 
+  func testUnmatchedCommandQueriesUseWebSuggestionsAndCanBeShortenedBackToCommands() throws {
+    let commands: [RadiusNativeOmniboxSuggestion] = [
+      .init(id: "close", title: "Close Tab", type: "radius-command", actionId: "tabs.close"),
+      .init(id: "web", title: "Search the Web…", type: "radius-command", actionId: "palette.search-web")
+    ]
+    var session = RadiusNativeOmniboxSession(request: .init(promptId: "switch", anchorRect: .init(.zero),
+      initialValue: "", actions: commands, windowCommandPalette: true, initialActionsMode: true))
+    _ = session.edit(displayValue: "close")
+    XCTAssertTrue(session.isActionsMode)
+    let event = session.edit(displayValue: "close encounters")
+    XCTAssertFalse(event.scopeActive)
+    XCTAssertEqual(event.value, "close encounters")
+    XCTAssertEqual(session.submitResponse()?.value, event.value)
+    XCTAssertTrue(session.apply(.init(suggestions: [])))
+    XCTAssertEqual(session.selectedSuggestion?.fillIntoEdit, event.value)
+    let history = RadiusNativeOmniboxSuggestion(id: "visited", title: "Film", url: "https://example.org/film",
+      type: "history-url", deletable: true)
+    XCTAssertTrue(session.apply(.init(suggestions: [history])))
+    XCTAssertEqual(session.submitResponse()?.value, history.url)
+    _ = session.edit(displayValue: "close")
+    XCTAssertTrue(session.isActionsMode)
+    XCTAssertEqual(session.selectedSuggestion?.id, "close")
+    XCTAssertFalse(session.apply(.init(suggestions: [history])))
+  }
+
   func testReturningFromWebSearchRestoresTheCommandFilter() {
     let web = RadiusNativeOmniboxSuggestion(id: "web", title: "Search the Web…", type: "radius-command", actionId: "palette.search-web")
     var session = RadiusNativeOmniboxSession(request: .init(promptId: "search", anchorRect: .init(.zero),
@@ -180,7 +205,9 @@ final class RadiusNativeOmniboxPaletteOrganizationTests: XCTestCase {
     let resultRowFrame = try firstRow().frame
     XCTAssertTrue(footer.isHidden)
     XCTAssertEqual(editor.frame.minY, anchorY)
-    XCTAssertEqual(editor.debugFrameHeight, 38 + 28 + 4)
+    XCTAssertEqual(editor.debugFrameHeight, RadiusNativeOmniboxPanelLayout.headerSearchListTop + RadiusNativeOmniboxPanelLayout.headerRowHeight + RadiusNativeOmniboxPanelLayout.headerListInset)
+    let row = try firstRow()
+    XCTAssertTrue(row.subviews.contains { $0 is NSImageView && !$0.isHidden })
     XCTAssertEqual(resultRowFrame.height, commandRowFrame.height)
     XCTAssertEqual(resultRowFrame.minY, commandRowFrame.minY)
     try XCTUnwrap(webBadge as? NSButton).performClick(nil)
@@ -188,6 +215,11 @@ final class RadiusNativeOmniboxPaletteOrganizationTests: XCTestCase {
     XCTAssertTrue(editor.debugTextFieldIsFirstResponder)
     XCTAssertTrue(editor.debugActionsMode)
     editor.debugReplaceText("https://example.com")
+    editor.layoutSubtreeIfNeeded()
+    XCTAssertTrue(webBadge.isHidden)
+    let lens = try XCTUnwrap(descendants(editor).first { $0.accessibilityIdentifier() == "radius.omnibar.search-icon" })
+    XCTAssertFalse(lens.isHidden)
+    XCTAssertFalse(editor.debugActionsMode)
     XCTAssertEqual(editor.debugSuggestionCount, 1)
     XCTAssertTrue(editor.debugPerformCommand(#selector(NSResponder.insertNewline(_:))))
     XCTAssertEqual(responses.first?.value, "https://example.com")

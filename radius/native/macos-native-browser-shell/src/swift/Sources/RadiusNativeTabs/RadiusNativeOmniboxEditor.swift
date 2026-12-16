@@ -818,8 +818,11 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
   private var isTabSearch: Bool { session?.subactionPath.first == "tabs" }
   var isHeaderSearch: Bool { request?.headerSearch == true }
   private var scopedHeaderSearch: Bool { isHeaderSearch && session?.activeSite != nil }
-  private var usesCompactLayout: Bool { usesWindowPaletteLayout || scopedHeaderSearch }
-  private var usesHeaderFieldLayout: Bool { isHeaderSearch && !scopedHeaderSearch }
+  private var hasPaletteWebResults: Bool {
+    showsWebScope && (session?.literalDisplayValue.isEmpty == false || session?.suggestions.isEmpty == false)
+  }
+  private var usesCompactLayout: Bool { (usesWindowPaletteLayout && !hasPaletteWebResults) || scopedHeaderSearch }
+  private var usesHeaderFieldLayout: Bool { (isHeaderSearch && !scopedHeaderSearch) || hasPaletteWebResults }
   private var usesGroupedList: Bool { (commandPalette && !usesHeaderFieldLayout) || isTabSearch }
   private var usesWindowPaletteLayout: Bool { session?.windowCommandPalette == true }
   private var browsingCommands: Bool { usesWindowPaletteLayout && session?.isActionsMode == true }
@@ -1117,13 +1120,13 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     let scopeWidth = measuredScopeWidth()
     let iconSize = RadiusNativeOmniboxRowMetrics.iconSize
     searchIcon.frame = CGRect(x: 29 - iconSize / 2, y: 29 - iconSize / 2, width: iconSize, height: iconSize)
-    if isHeaderSearch {
+    if usesHeaderFieldLayout {
       searchIcon.frame = CGRect(x: RadiusNativeOmniboxPanelLayout.headerHorizontalOutset + RadiusNativeOmniboxRowMetrics.headerIconX,
         y: RadiusNativeOmniboxPanelLayout.headerTopOutset + (RadiusNativeOmniboxPanelLayout.headerFieldHeight - iconSize) / 2, width: iconSize, height: iconSize)
     }
     actionPreviewFileIcon.frame = searchIcon.frame
     actionsBadge.isHidden = !showsScopePill
-    let scopeX: CGFloat = usesCompactLayout ? RadiusNativeOmniboxPanelLayout.compactInputInset : 46
+    let scopeX: CGFloat = (usesWindowPaletteLayout || scopedHeaderSearch) ? RadiusNativeOmniboxPanelLayout.compactInputInset : 46
     if scopeWidth > 0 {
       scopeLabel.isHidden = showsScopePill
       scopeSeparator.isHidden = showsScopePill
@@ -1153,10 +1156,10 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
       let height = ceil(textField.intrinsicContentSize.height)
       textField.frame = CGRect(x: textX, y: floor(centerY - height / 2),
         width: max(0, cardView.bounds.width - textX - scopeX), height: height)
-    } else if isHeaderSearch {
+    } else if usesHeaderFieldLayout {
       let height = RadiusNativeOmniboxPanelLayout.headerFieldHeight
       let textHeight = ceil(textField.intrinsicContentSize.height)
-      let x = scopeWidth == 0 ? RadiusNativeOmniboxPanelLayout.headerHorizontalOutset + RadiusNativeOmniboxRowMetrics.headerTextX : textField.frame.minX
+      let x = hasPaletteWebResults && showsScopePill ? actionsBadge.frame.maxX + 5 : scopeWidth == 0 ? RadiusNativeOmniboxPanelLayout.headerHorizontalOutset + RadiusNativeOmniboxRowMetrics.headerTextX : textField.frame.minX
       var trailing = cardView.bounds.width - 12
       if let site = searchHeader?.siteControl {
         site.frame = CGRect(x: cardView.bounds.width - RadiusNativeOmniboxPanelLayout.headerHorizontalOutset - height,
@@ -1202,9 +1205,9 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     let groupedLayout = RadiusNativeOmniboxTabSearchLayout(suggestions: usesGroupedList ? session?.suggestions ?? [] : [],
       width: max(0, cardView.bounds.width - 2 * listInset), commandPalette: commandPalette,
       compactCommands: usesCompactLayout, sectionTitles: usesGroupedList ? sectionTitles : nil)
-    let rowHeight = isHeaderSearch ? RadiusNativeOmniboxPanelLayout.headerRowHeight :
+    let rowHeight = usesHeaderFieldLayout ? RadiusNativeOmniboxPanelLayout.headerRowHeight :
       (commandPalette ? RadiusNativeOmniboxPanelLayout.paletteRowHeight : RadiusNativeOmniboxPanelLayout.rowHeight)
-    let rowPitch = isHeaderSearch ? RadiusNativeOmniboxPanelLayout.headerRowPitch :
+    let rowPitch = usesHeaderFieldLayout ? RadiusNativeOmniboxPanelLayout.headerRowPitch :
       (commandPalette ? RadiusNativeOmniboxPanelLayout.paletteRowPitch : RadiusNativeOmniboxPanelLayout.rowPitch)
     let listHeight = usesGroupedList ? groupedLayout.height : commandPalette
       ? (visibleSuggestionCount > 0 ? CGFloat(visibleSuggestionCount - 1) * rowPitch + rowHeight : 0)
@@ -1674,7 +1677,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
 
   private func normalizedFrame(_ rawFrame: CGRect, suggestionCount: Int, headerSearch: Bool? = nil, emptyInput: Bool? = nil, compact: Bool? = nil) -> CGRect? {
     var anchor = rawFrame
-    if compact ?? usesCompactLayout {
+    if compact ?? (usesWindowPaletteLayout || scopedHeaderSearch) {
       anchor.size.width = min(RadiusNativeOmniboxPanelLayout.compactPaletteWidth, rawFrame.width)
       anchor.origin.x = rawFrame.midX - anchor.width / 2
     }
@@ -1697,7 +1700,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
 
   private var showsWebScope: Bool { usesWindowPaletteLayout && session?.scope == nil && session?.activeSite == nil }
   private var showsScopePill: Bool {
-    usesWindowPaletteLayout ? !commandRoot : (session?.isActionsMode == true || session?.activeSite != nil)
+    usesWindowPaletteLayout ? (!commandRoot && session?.automaticWebSearch != true) : (session?.isActionsMode == true || session?.activeSite != nil)
   }
 
   private var editorDark: Bool {
@@ -1705,7 +1708,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
   }
   private var panelTheme: RadiusNativeOmniboxPanelTheme {
     .init(dark: editorDark, commandPalette: commandPalette, compactPalette: usesCompactLayout, headerSearch: usesHeaderFieldLayout, pageColor: searchHeader?.pageAppearance?.color,
-      actionsAccent: showsScopePill && !usesCompactLayout ? panelAccent : nil)
+      actionsAccent: showsScopePill && !usesWindowPaletteLayout && !scopedHeaderSearch ? panelAccent : nil)
   }
   private var panelAccent: RadiusNativeRGBA {
     let color = NSColor.radiusHex(session?.activeSite?.color ?? request?.accentColor ?? "", fallback: .controlAccentColor).usingColorSpace(.sRGB)
@@ -1740,7 +1743,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
       layer?.removeAnimation(forKey: "siteActivation")
     }
     actionsBadge.update(title: session?.activeSite?.name ?? session?.scope?.label ?? (showsWebScope ? "Search the Web" : "Actions"), accent: panelAccent,
-      accessibility: currentAccessibilityAppearance, compact: usesCompactLayout, backToSearch: scopedHeaderSearch)
+      accessibility: currentAccessibilityAppearance, compact: usesWindowPaletteLayout || scopedHeaderSearch, backToSearch: scopedHeaderSearch)
   }
 
   private func render(
@@ -1875,9 +1878,9 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
   }
 
   private func updateSearchIcon(for suggestion: RadiusNativeOmniboxSuggestion?) {
-    searchIcon.isHidden = usesCompactLayout
+    searchIcon.isHidden = usesCompactLayout || (hasPaletteWebResults && showsScopePill)
     actionPreviewFileIcon.isHidden = true
-    if usesCompactLayout { return }
+    if searchIcon.isHidden { return }
     searchIcon.contentTintColor = panelTheme.lens.omniboxNSColor
     guard let suggestion else {
       searchIcon.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)

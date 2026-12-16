@@ -530,6 +530,7 @@ public struct RadiusNativeOmniboxSession: Equatable, Sendable {
     let query: String
     let selectedId: String?
   }
+  private(set) var automaticWebSearch = false
   private var webSearchParent: ActionParent?
   private var actionParents: [ActionParent] = []
   public private(set) var subactionPath: [String] = []
@@ -656,6 +657,9 @@ public struct RadiusNativeOmniboxSession: Equatable, Sendable {
         .prefix(RadiusNativeOmniboxMaximumVisibleSuggestions))
       : []
 
+    if suggestions.isEmpty && windowCommandPalette && scope == nil {
+      suggestions = typedWebSuggestion(for: userTypedRawValue)
+    }
     selectedIndex = resolvedSelectionIndex(
       update: update,
       previousIdentity: previousIdentity
@@ -679,6 +683,16 @@ public struct RadiusNativeOmniboxSession: Equatable, Sendable {
     if siteSearch?.space == true, !preventInlineAutocomplete, displayValue == userTypedRawValue + " ", let site = matchingSite, site.keywords.contains(userTypedRawValue.lowercased()) {
       return enterSite(site, method: "space-at-end")
     }
+    let previousScope = scope
+    if automaticWebSearch && scope == nil && !matchingActions(for: displayValue).isEmpty {
+      return enterActions(query: displayValue)
+    }
+    if isActionsMode, windowCommandPalette, subactionPath.isEmpty,
+      !displayValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+      actions.contains(where: { $0.actionId == "palette.search-web" }), matchingActions(for: displayValue).isEmpty {
+      _ = enterWebSearch()
+      automaticWebSearch = true
+    }
     if isActionsMode {
       rawValue = "> " + displayValue
       userTypedRawValue = rawValue
@@ -691,7 +705,6 @@ public struct RadiusNativeOmniboxSession: Equatable, Sendable {
       valueBeforeActions = ""
       return enterActions(query: String(displayValue.dropFirst()).trimmingCharacters(in: .whitespaces))
     }
-    let previousScope = scope
     let previousTypedValue = literalDisplayValue
     let wasPreviewingSelection = previewingSelection
     let nextRawValue = rawValue(forDisplayValue: displayValue)
@@ -706,6 +719,9 @@ public struct RadiusNativeOmniboxSession: Equatable, Sendable {
         suggestedSites = []
         if suggestions.contains(where: \.isPaletteAction) { suggestions = [] }
       }
+    }
+    if windowCommandPalette && scope == nil && nextRawValue != previousTypedValue {
+      suggestions = typedWebSuggestion(for: nextRawValue)
     }
     self.preventInlineAutocomplete = preventInlineAutocomplete
     selectedIndex = defaultSelectionIndex(in: suggestions)
@@ -1101,6 +1117,7 @@ public struct RadiusNativeOmniboxSession: Equatable, Sendable {
   }
 
   public mutating func enterActions(query: String = "") -> RadiusNativeOmniboxInputEvent {
+    automaticWebSearch = false
     webSearchParent = nil
     actionParents.removeAll()
     subactionPath.removeAll()
@@ -1151,15 +1168,25 @@ public struct RadiusNativeOmniboxSession: Equatable, Sendable {
     selectedIndex = nil; selectionHighlightVisible = false
   }
 
-  private mutating func filterActions(preservingSelection: Bool = false) {
-    let selectedId = preservingSelection ? selectedSuggestion?.id : nil
-    let terms = displayValue.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
-    suggestions = Array(actions.filter { action in
+  private func typedWebSuggestion(for value: String) -> [RadiusNativeOmniboxSuggestion] {
+    let query = value.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !query.isEmpty else { return [] }
+    return [.init(id: promptId + ":typed-web", title: query, fillIntoEdit: query, type: "search-what-you-typed")]
+  }
+
+  private func matchingActions(for query: String) -> [RadiusNativeOmniboxSuggestion] {
+    let terms = query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
+    return Array(actions.filter { action in
       if windowCommandPalette && terms.isEmpty && (action.actionId?.hasPrefix("palette.space:") == true || action.actionId?.hasPrefix("palette.tab:") == true) { return false }
       let haystack = ([action.title, action.actionId ?? ""] + (action.actionKeywords ?? [])).joined(separator: " ").lowercased()
       return terms.allSatisfy { haystack.contains($0) }
     }.prefix(Self.maximumActions))
-    if windowCommandPalette && !terms.isEmpty && actions.contains(where: { $0.actionId == "palette.search-web" }) {
+  }
+
+  private mutating func filterActions(preservingSelection: Bool = false) {
+    let selectedId = preservingSelection ? selectedSuggestion?.id : nil
+    suggestions = matchingActions(for: displayValue)
+    if windowCommandPalette && !displayValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && actions.contains(where: { $0.actionId == "palette.search-web" }) {
       suggestions.append(.init(id: "\(promptId):web-input", title: "Search or open “\(displayValue)”",
         type: "radius-command", allowedToBeDefaultMatch: true, actionId: "palette.web-input"))
     }

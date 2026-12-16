@@ -480,6 +480,7 @@ export class RendererOmniboxWindowController {
         webContentsId: binding.webContents?.id ?? null,
       })
       this.session.begin({
+        useNativeSearchDescriptions: true,
         readActions: headerSearch ? undefined : readActions,
         subactions: combineOmniboxSubactions(createFilePickerSubactions(promptId, {
           profileKey: () => rendererProfilesStore.getSnapshot().currentProfile?.id ?? '',
