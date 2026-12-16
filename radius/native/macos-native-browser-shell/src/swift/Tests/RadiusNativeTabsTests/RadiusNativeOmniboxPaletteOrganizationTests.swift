@@ -41,6 +41,18 @@ final class RadiusNativeOmniboxPaletteOrganizationTests: XCTestCase {
     XCTAssertTrue(editor.show(request: .init(promptId: "window", anchorRect: .init(x: 40, y: 40, width: 720, height: 500),
       initialValue: "", actions: actions, windowCommandPalette: true, initialActionsMode: true),
       onInput: { _ in }, onResolve: { responses.append($0) }))
+    editor.layoutSubtreeIfNeeded()
+    let views = descendants(editor)
+    XCTAssertTrue(try XCTUnwrap(views.first { $0.accessibilityIdentifier() == "radius.omnibar.search-icon" }).isHidden)
+    XCTAssertTrue(editor.debugPerformCommand(#selector(NSResponder.insertNewline(_:))))
+    editor.layoutSubtreeIfNeeded()
+    let badge = try XCTUnwrap(views.first { $0.accessibilityIdentifier() == "radius.omnibar.actions-badge" })
+    let input = try XCTUnwrap(views.first { $0.accessibilityIdentifier() == "radius.omnibar.input" })
+    XCTAssertFalse(badge.isHidden)
+    XCTAssertEqual(badge.frame.height, 18)
+    XCTAssertEqual(input.frame.minX - badge.frame.maxX, 5)
+    XCTAssertEqual(input.frame.midY, badge.frame.midY, accuracy: 0.5)
+    XCTAssertTrue(editor.debugPerformCommand(#selector(NSResponder.cancelOperation(_:))))
     XCTAssertEqual(editor.debugSuggestionCount, 1)
     editor.debugReplaceText("studio")
     XCTAssertEqual(editor.debugSuggestionCount, 2)
@@ -57,7 +69,7 @@ final class RadiusNativeOmniboxPaletteOrganizationTests: XCTestCase {
         windowCommandPalette: true, initialActionsMode: false),
       omniboxSurfaceFrame: .zero, accentColor: "#ffffff", dark: false, centeredIn: bounds)
     let layout = try XCTUnwrap(RadiusNativeOmniboxPanelLayout(anchor: request.anchorRect.cgRect,
-      suggestionCount: 0, parentIsFlipped: true, commandPalette: true))
+      suggestionCount: 0, emptyInput: true, parentIsFlipped: true, commandPalette: true, compactCommands: true))
     XCTAssertEqual(layout.cardInParent.midX, bounds.midX)
     XCTAssertEqual(layout.cardInParent.midY, bounds.midY)
   }
@@ -86,12 +98,20 @@ final class RadiusNativeOmniboxPaletteOrganizationTests: XCTestCase {
     XCTAssertTrue(responses.isEmpty)
     XCTAssertFalse(editor.debugActionsMode)
     XCTAssertEqual(editor.frame.width, width)
+    editor.layoutSubtreeIfNeeded()
+    XCTAssertEqual(editor.debugFrameHeight, RadiusNativeOmniboxPanelLayout.compactInputHeight)
+    let webBadge = try XCTUnwrap(descendants(editor).first { $0.accessibilityIdentifier() == "radius.omnibar.actions-badge" })
+    XCTAssertFalse(webBadge.isHidden)
+    XCTAssertEqual(webBadge.accessibilityLabel(), "Search the Web mode")
+    let footer = try XCTUnwrap(descendants(editor).first { $0 is RadiusNativeOmniboxFooterView })
+    XCTAssertTrue(footer.isHidden)
     XCTAssertEqual(editor.debugSuggestionCount, 0)
     let commands = try XCTUnwrap(descendants(editor).first { $0.accessibilityIdentifier() == "radius.omnibar.footer.actions" } as? NSButton)
     XCTAssertTrue(commands.isHidden)
     editor.debugReplaceText("example")
     XCTAssertTrue(editor.update(.init(suggestions: [.init(id: "example", title: "Example", url: "https://example.com", type: "history-url")])))
     let resultRowFrame = try firstRow().frame
+    XCTAssertFalse(footer.isHidden)
     XCTAssertEqual(resultRowFrame.height, commandRowFrame.height)
     XCTAssertEqual(resultRowFrame.minY, commandRowFrame.minY)
     XCTAssertTrue(editor.debugPerformCommand(#selector(NSResponder.cancelOperation(_:))))

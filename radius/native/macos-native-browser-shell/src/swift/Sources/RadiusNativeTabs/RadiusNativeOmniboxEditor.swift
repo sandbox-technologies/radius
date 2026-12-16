@@ -1114,12 +1114,13 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     }
     actionPreviewFileIcon.frame = searchIcon.frame
     actionsBadge.isHidden = !showsScopePill
+    let scopeX: CGFloat = usesWindowPaletteLayout ? RadiusNativeOmniboxPanelLayout.compactInputInset : 46
     if scopeWidth > 0 {
       scopeLabel.isHidden = showsScopePill
       scopeSeparator.isHidden = showsScopePill
-      actionsBadge.frame = CGRect(x: 46, y: 18, width: scopeWidth, height: RadiusNativeOmniboxActionsBadge.height)
-      scopeLabel.frame = CGRect(x: 46, y: 20, width: scopeWidth, height: 26)
-      scopeSeparator.frame = CGRect(x: 46 + scopeWidth + 12, y: 22, width: 1, height: 16)
+      actionsBadge.frame = CGRect(x: scopeX, y: 18, width: scopeWidth, height: actionsBadge.intrinsicContentSize.height)
+      scopeLabel.frame = CGRect(x: scopeX, y: 20, width: scopeWidth, height: 26)
+      scopeSeparator.frame = CGRect(x: scopeX + scopeWidth + 12, y: 22, width: 1, height: 16)
     } else {
       scopeLabel.isHidden = true
       scopeSeparator.isHidden = true
@@ -1127,7 +1128,16 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     textField.frame = RadiusNativeOmniboxPanelLayout.textField(cardWidth: cardView.bounds.width,
       scopeWidth: scopeWidth, actionsMode: showsScopePill)
     textField.font = .systemFont(ofSize: commandPalette && !isHeaderSearch ? 16 : 13)
-    if isHeaderSearch {
+    if usesWindowPaletteLayout {
+      let centerY = RadiusNativeOmniboxPanelLayout.compactInputHeight / 2
+      for view in [scopeLabel, scopeSeparator, actionsBadge] {
+        view.frame.origin.y = floor(centerY - view.frame.height / 2)
+      }
+      let textX = scopeWidth > 0 ? (showsScopePill ? actionsBadge.frame.maxX : scopeSeparator.frame.maxX) + 5 : scopeX
+      let height = ceil(textField.intrinsicContentSize.height)
+      textField.frame = CGRect(x: textX, y: floor(centerY - height / 2),
+        width: max(0, cardView.bounds.width - textX - scopeX), height: height)
+    } else if isHeaderSearch {
       let height = RadiusNativeOmniboxPanelLayout.headerFieldHeight
       let textHeight = ceil(textField.intrinsicContentSize.height)
       let x = scopeWidth == 0 ? RadiusNativeOmniboxPanelLayout.headerHorizontalOutset + RadiusNativeOmniboxRowMetrics.headerTextX : textField.frame.minX
@@ -1185,7 +1195,8 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     suggestionScrollView.frame = RadiusNativeOmniboxPanelLayout.listViewport(
       cardBounds: cardView.bounds, suggestionCount: visibleSuggestionCount)
     if commandPalette {
-      let listTop = isHeaderSearch ? RadiusNativeOmniboxPanelLayout.headerSearchListTop : RadiusNativeOmniboxPanelLayout.paletteListTop
+      let listTop = isHeaderSearch ? RadiusNativeOmniboxPanelLayout.headerSearchListTop :
+        usesWindowPaletteLayout ? RadiusNativeOmniboxPanelLayout.compactInputHeight : RadiusNativeOmniboxPanelLayout.paletteListTop
       let inset = isHeaderSearch ? RadiusNativeOmniboxPanelLayout.headerListInset : 8
       suggestionScrollView.frame = CGRect(x: inset, y: listTop,
         width: max(0, cardView.bounds.width - 2 * inset),
@@ -1237,6 +1248,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     if isTabSearch { reconcileVisibleRows() }
     else { for row in rows where resultFrames.indices.contains(row.index) { row.frame = resultFrames[row.index] } }
     footer.isHidden = !commandPalette || isHeaderSearch
+      || (usesWindowPaletteLayout && visibleSuggestionCount == 0 && session?.displayValue.isEmpty == true)
     footer.frame = CGRect(x: 0, y: max(0, cardView.bounds.height - RadiusNativeOmniboxPanelLayout.paletteFooterHeight),
       width: cardView.bounds.width, height: RadiusNativeOmniboxPanelLayout.paletteFooterHeight)
     submitButton.frame = RadiusNativeOmniboxPanelLayout.submitButton(cardBounds: cardView.bounds)
@@ -1660,14 +1672,15 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     needsLayout = true
   }
 
-  private var showsScopePill: Bool { (!commandRoot && session?.isActionsMode == true) || session?.activeSite != nil }
+  private var showsWebScope: Bool { usesWindowPaletteLayout && session?.scope == nil && session?.activeSite == nil }
+  private var showsScopePill: Bool { showsWebScope || (!commandRoot && session?.isActionsMode == true) || session?.activeSite != nil }
 
   private var editorDark: Bool {
     searchHeader?.pageAppearance?.dark ?? (request?.appearance == "dark")
   }
   private var panelTheme: RadiusNativeOmniboxPanelTheme {
     .init(dark: editorDark, commandPalette: commandPalette, headerSearch: isHeaderSearch, pageColor: searchHeader?.pageAppearance?.color,
-      actionsAccent: showsScopePill ? panelAccent : nil)
+      actionsAccent: showsScopePill && !usesWindowPaletteLayout ? panelAccent : nil)
   }
   private var panelAccent: RadiusNativeRGBA {
     let color = NSColor.radiusHex(session?.activeSite?.color ?? request?.accentColor ?? "", fallback: .controlAccentColor).usingColorSpace(.sRGB)
@@ -1701,8 +1714,8 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     if session?.activeSite == nil || currentAccessibilityAppearance.reduceMotion {
       layer?.removeAnimation(forKey: "siteActivation")
     }
-    actionsBadge.update(title: session?.activeSite?.name ?? session?.scope?.label ?? "Actions", accent: panelAccent,
-      accessibility: currentAccessibilityAppearance)
+    actionsBadge.update(title: session?.activeSite?.name ?? session?.scope?.label ?? (showsWebScope ? "Search the Web" : "Actions"), accent: panelAccent,
+      accessibility: currentAccessibilityAppearance, compact: usesWindowPaletteLayout)
   }
 
   private func render(
@@ -1753,7 +1766,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
         : "Type greater-than to search Actions."))
     submitButton.setAccessibilityLabel(session.isActionsMode ? "Run action" : "Search or navigate")
     textField.placeholderString =
-      session.scope?.placeholder ?? (usesWindowPaletteLayout && !session.isActionsMode ? "Search the web" : request?.placeholder) ?? (!commandPalette && session.actionsTabEnabled
+      session.scope?.placeholder ?? (showsWebScope ? "Search or enter URL" : request?.placeholder) ?? (!commandPalette && session.actionsTabEnabled
         ? "Search or enter URL. Tab for actions" : "Search or enter URL")
     // Compose the final value before touching NSText. Resetting to the literal
     // first loses the selected suffix and paints a blank-completion frame.
@@ -1837,8 +1850,9 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
   }
 
   private func updateSearchIcon(for suggestion: RadiusNativeOmniboxSuggestion?) {
-    searchIcon.isHidden = false
+    searchIcon.isHidden = usesWindowPaletteLayout
     actionPreviewFileIcon.isHidden = true
+    if usesWindowPaletteLayout { return }
     searchIcon.contentTintColor = panelTheme.lens.omniboxNSColor
     guard let suggestion else {
       searchIcon.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)

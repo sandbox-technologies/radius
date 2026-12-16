@@ -62,7 +62,7 @@ enum RadiusNativeSidebarBrowserGeometry {
   static func searchAnchor(in bounds: CGRect, centeredWebSearch: Bool) -> CGRect {
     let width = min(720, max(0, bounds.width - 32))
     let height = min(456, max(0, bounds.height - 32))
-    let referenceHeight = min(centeredWebSearch ? RadiusNativeOmniboxPanelLayout.paletteHeight(suggestionCount: 0) : 312, height)
+    let referenceHeight = min(centeredWebSearch ? RadiusNativeOmniboxPanelLayout.compactInputHeight : 312, height)
     let top = max(16, (bounds.height - referenceHeight) / 2)
     return CGRect(x: bounds.midX - width / 2, y: bounds.minY + top,
       width: width, height: min(height, max(0, bounds.height - top - 16)))

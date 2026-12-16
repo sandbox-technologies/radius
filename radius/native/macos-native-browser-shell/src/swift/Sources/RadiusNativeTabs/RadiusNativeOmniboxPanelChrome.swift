@@ -110,6 +110,8 @@ struct RadiusNativeOmniboxPanelLayout: Equatable, Sendable {
   static let headerRowHeight: CGFloat = 28
   static let headerRowPitch: CGFloat = headerRowHeight + 2
   static let headerSearchListTop = headerTopOutset + headerFieldHeight + 2
+  static let compactInputHeight: CGFloat = 42
+  static let compactInputInset: CGFloat = 16
   static let paletteListTop: CGFloat = 58
   static let paletteFooterHeight: CGFloat = 44
   static let maximumRows = 8
@@ -130,11 +132,13 @@ struct RadiusNativeOmniboxPanelLayout: Equatable, Sendable {
       } else {
         height = Self.headerSearchListTop + CGFloat(count - 1) * Self.headerRowPitch + Self.headerRowHeight + Self.headerListInset
       }
+    } else if compactCommands && suggestionCount == 0 && emptyInput {
+      height = Self.compactInputHeight
     } else if let groupedListHeight {
       let maxListHeight = compactCommands ? 15 * Self.commandRowHeight : CGFloat(Self.maximumRows) * Self.paletteRowPitch + 48
-      height = Self.paletteListTop + Self.paletteFooterHeight + 8 + min(maxListHeight, groupedListHeight)
+      height = Self.paletteHeight(suggestionCount: 0, compact: compactCommands) + min(maxListHeight, groupedListHeight)
     } else {
-      height = commandPalette ? Self.paletteHeight(suggestionCount: suggestionCount) : Self.height(suggestionCount: suggestionCount)
+      height = commandPalette ? Self.paletteHeight(suggestionCount: suggestionCount, compact: compactCommands) : Self.height(suggestionCount: suggestionCount)
     }
     let card = CGRect(x: anchor.minX, y: anchor.minY, width: headerSearch ? anchor.width : max(320, anchor.width), height: min(maxHeight, height))
     // This view is flipped, but an independent AppKit host need not be. Keep
@@ -151,8 +155,8 @@ struct RadiusNativeOmniboxPanelLayout: Equatable, Sendable {
     return count == 0 ? 14+31+42+12 : rowsTop+CGFloat(count-1)*rowPitch+rowHeight+42+12
   }
 
-  static func paletteHeight(suggestionCount: Int) -> CGFloat {
-    paletteListTop + CGFloat(min(maximumRows, max(0, suggestionCount))) * paletteRowPitch + paletteFooterHeight + 8
+  static func paletteHeight(suggestionCount: Int, compact: Bool = false) -> CGFloat {
+    (compact ? compactInputHeight : paletteListTop) + CGFloat(min(maximumRows, max(0, suggestionCount))) * paletteRowPitch + paletteFooterHeight + 8
   }
   static func valid(_ rect: CGRect) -> Bool {
     rect.origin.x.isFinite && rect.origin.y.isFinite && rect.size.width.isFinite && rect.size.height.isFinite
