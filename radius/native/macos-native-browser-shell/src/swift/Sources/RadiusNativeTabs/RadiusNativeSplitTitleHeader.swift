@@ -174,9 +174,8 @@ final class RadiusNativeSplitTitleHeader: NSView {
   private var titleTracking: NSTrackingArea?
   private(set) var titleHovered = false
   private var titleTextWidth: CGFloat = 0
-  var onPageColorChange: (() -> Void)?
   private(set) var pageAppearance: RadiusNativePaneHeaderAppearance?
-  private var fallbackDark = false
+  private(set) var fallbackDark = false
   private struct Presentation: Equatable {
     let title: String
     let url: String
@@ -357,7 +356,6 @@ final class RadiusNativeSplitTitleHeader: NSView {
   func setPageAppearance(_ next: RadiusNativePaneHeaderAppearance?) {
     guard pageAppearance != next else { return }
     pageAppearance = next
-    defer { onPageColorChange?() }
     let dark = next?.dark ?? fallbackDark
     appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
     CATransaction.begin(); CATransaction.setDisableActions(true)
@@ -376,7 +374,7 @@ final class RadiusNativeSplitTitleHeader: NSView {
     favicon.updateAppearance(dark: dark)
     let foreground = pageAppearance?.foreground ?? NSColor(white: dark ? 0.82 : 0.24, alpha: 1)
     searchButton.headerSearchPageColor = pageAppearance?.color
-    (siteControl as? RadiusNativeSiteControlAppearance)?.setDark(dark)
+    (siteControl as? RadiusNativeSiteControlAppearance)?.setDark(siteControl.superview === self ? dark : fallbackDark)
     searchButton.apply(dark: dark, foreground: foreground)
     titleLabel.textColor = foreground
     moveIcon.contentTintColor = foreground

@@ -4454,6 +4454,12 @@ final class RadiusNativeBrowserShellController: NSObject {
     let now = Date()
     firstSeenByTab = Dictionary(state.tabs.map { ($0.tabId, firstSeenByTab[$0.tabId] ?? now) },
       uniquingKeysWith: { first, _ in first })
+    // A web contents ID survives navigation. Drop its outgoing page tint
+    // before laying out the new document, even when capture is suspended.
+    paneColorValues = paneColorValues.filter { id, _ in
+      guard let tab = state.tabs.first(where: { $0.tabId == id }) else { return false }
+      return self.state.tabs.first(where: { $0.tabId == id })?.url == tab.url
+    }
     self.state = state
     hoverCardSelection.observe(activeTabID: state.activeTabId, liveTabIDs: state.tabs.map(\.tabId))
     hoverCardSession?.refreshSelection()
@@ -6435,7 +6441,7 @@ final class RadiusNativeBrowserShellController: NSObject {
     let traceStart = performanceTrace.beginSpan()
     defer { performanceTrace.finishSpan(.splitHeaders, startedAt: traceStart, nativeRevision: state.nativeRevision) }
     browserCardChromeView.retainHeaderAppearances(keys: Set(contexts.map {
-      RadiusNativeURLBarTarget(tabID: $0.presentation.tabId, cellID: $0.presentation.cellId).identity
+      headerCardKey($0.presentation)
     }))
     let keys = Set(contexts.map { splitPaneNavigationKey(cellId: $0.presentation.cellId, tabId: $0.presentation.tabId) })
     for key in splitTitleHeaders.keys.filter({ !keys.contains($0) }) {
@@ -6569,7 +6575,7 @@ final class RadiusNativeBrowserShellController: NSObject {
       let pageAppearance = paneHeaderAppearance(tabID: tabId)
       header.setPageAppearance(pageAppearance)
       browserCardChromeView.setHeaderAppearance(pageAppearance,
-        key: RadiusNativeURLBarTarget(tabID: tabId, cellID: cellId).identity, animated: false)
+        key: headerCardKey(context.presentation), animated: false)
       header.update(tab: tab, cellId: cellId,
         dark: state.dark || context.presentation.siteActionPrivateBrowsing,
         splitEnabled: state.nativeSplitControlEnabled && context.presentation.splitActionVisible && context.presentation.splitActionEnabled
@@ -6632,6 +6638,10 @@ final class RadiusNativeBrowserShellController: NSObject {
     "\(cellId):\(tabId)"
   }
 
+  private func headerCardKey(_ pane: RadiusNativeFocusedSplitPaneToolbar) -> String {
+    state.singlePaneLayout.enabled ? "single" : RadiusNativeURLBarTarget(tabID: pane.tabId, cellID: pane.cellId).identity
+  }
+
   private func paneHeaderAppearance(tabID: Int) -> RadiusNativePaneHeaderAppearance? {
     guard supportsPaneColor(tabID: tabID) else { return nil }
     return paneColorValues[tabID]?.argb.map { RadiusNativePaneHeaderAppearance(argb: $0) }
@@ -6649,9 +6659,8 @@ final class RadiusNativeBrowserShellController: NSObject {
   }
   var debugPaneDragHeaderColors: [String: UInt32] { paneDragPresenter?.debugHeaderColors ?? [:] }
   func debugPaneHeaderColor(tabID: Int) -> CGColor? {
-    guard let pane = state.splitPaneToolbars.first(where: { $0.tabId == tabID }) else { return nil }
-    return browserCardChromeView.debugHeaderColor(
-      key: RadiusNativeURLBarTarget(tabID: tabID, cellID: pane.cellId).identity)
+    guard let pane = pendingSplitTitleHeaders.first(where: { $0.presentation.tabId == tabID }) else { return nil }
+    return browserCardChromeView.debugHeaderColor(key: headerCardKey(pane.presentation))
   }
 
   @objc private func paneColorVisibilityChanged() { updatePaneColorObservation() }
@@ -6670,10 +6679,9 @@ final class RadiusNativeBrowserShellController: NSObject {
       paneResizePresenter?.active != true,
       let window = parentWindow, window.isVisible, !window.isMiniaturized,
       window.occlusionState.contains(.visible),
-      let modelSourceView, !state.singlePaneLayout.enabled,
-      state.splitPaneToolbars.count >= 2 else { stopPaneColorObservation(); return }
-    let paneIDs = state.splitPaneToolbars.compactMap { Int32(exactly: $0.tabId) }
-    guard paneIDs.count == state.splitPaneToolbars.count, paneIDs.count <= 16 else {
+      let modelSourceView else { stopPaneColorObservation(); return }
+    let paneIDs = pendingSplitTitleHeaders.compactMap { Int32(exactly: $0.presentation.tabId) }
+    guard paneIDs.count == pendingSplitTitleHeaders.count, paneIDs.count <= 16 else {
       stopPaneColorObservation(); return
     }
     // Filter per pane: a website beside a chat still gets its sampled header.
@@ -6711,8 +6719,7 @@ final class RadiusNativeBrowserShellController: NSObject {
       splitTitleHeaders[splitPaneNavigationKey(cellId: pane.cellId, tabId: pane.tabId)]?
         .setPageAppearance(appearance)
       browserCardChromeView.setHeaderAppearance(appearance,
-        key: RadiusNativeURLBarTarget(tabID: pane.tabId, cellID: pane.cellId).identity,
-        animated: value.argb != nil)
+        key: headerCardKey(pane), animated: value.argb != nil)
     }
   }
 
@@ -7520,7 +7527,7 @@ final class RadiusNativeBrowserShellController: NSObject {
       from: request,
       omniboxSurfaceFrame: omniboxSurfaceFrame,
       accentColor: state.accentColor,
-      dark: headerAnchor.map { $0.header.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua } ?? state.dark,
+      dark: headerAnchor?.header.fallbackDark ?? state.dark,
       centeredIn: rootView.bounds,
       headerAnchor: headerAnchor?.frame
     )
@@ -8879,7 +8886,7 @@ final class RadiusNativeBrowserShellController: NSObject {
         if omniboxEditorView.isSessionActive, omniboxEditorView.isHeaderSearch {
           if let anchor = headerSearchAnchor(tabId: activePaneToolbarTargetTabId) {
             _ = omniboxEditorView.reanchor(anchorRect: .init(anchor.frame), accentColor: state.accentColor,
-              appearance: anchor.header.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? "dark" : "light")
+              appearance: anchor.header.fallbackDark ? "dark" : "light")
           } else {
             omniboxEditorView.dismissActiveSession()
           }

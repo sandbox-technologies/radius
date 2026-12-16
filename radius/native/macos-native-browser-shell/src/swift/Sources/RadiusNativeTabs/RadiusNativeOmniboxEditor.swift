@@ -866,6 +866,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
   var debugSuggestionCount: Int { session?.suggestions.count ?? 0 }
   var debugSelectedIndex: Int? { session?.selectedIndex }
   var debugTextFieldIsFirstResponder: Bool { textField.currentEditor() != nil }
+  var debugPanelTheme: RadiusNativeOmniboxPanelTheme { panelTheme }
   var debugFrameHeight: CGFloat { cardView.bounds.height }
   var debugAllocatedRowCount: Int { rows.count }
   var debugPassivePreview: Bool { passivePreview }
@@ -1303,11 +1304,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     searchHeader = header
     if let header {
       cardView.addSubview(header.siteControl)
-      header.onPageColorChange = { [weak self] in
-        guard let self, self.isSessionActive else { return }
-        self.updateAppearance()
-        self.render(selectInitialText: false, preserveEditorValue: true)
-      }
+      (header.siteControl as? RadiusNativeSiteControlAppearance)?.setDark(header.fallbackDark)
     }
     self.passivePreview = passivePreview
     self.session = initialSession
@@ -1702,10 +1699,10 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
   }
 
   private var editorDark: Bool {
-    searchHeader?.pageAppearance?.dark ?? (request?.appearance == "dark")
+    request?.appearance == "dark"
   }
   private var panelTheme: RadiusNativeOmniboxPanelTheme {
-    .init(dark: editorDark, commandPalette: commandPalette, compactPalette: usesCompactLayout, headerSearch: usesHeaderFieldLayout, pageColor: searchHeader?.pageAppearance?.color,
+    .init(dark: editorDark, commandPalette: commandPalette, compactPalette: usesCompactLayout, headerSearch: usesHeaderFieldLayout,
       actionsAccent: showsScopePill && !usesWindowPaletteLayout && !scopedHeaderSearch ? panelAccent : nil)
   }
   private var panelAccent: RadiusNativeRGBA {
@@ -2256,7 +2253,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     if let header = searchHeader {
       header.searchButton.alphaValue = 1
       header.siteControl.alphaValue = 1
-      header.onPageColorChange = nil
+      (header.siteControl as? RadiusNativeSiteControlAppearance)?.setDark(header.pageAppearance?.dark ?? header.fallbackDark)
       if header.siteControl.superview === cardView {
         header.addSubview(header.siteControl)
         header.needsLayout = true

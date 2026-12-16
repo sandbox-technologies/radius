@@ -403,6 +403,10 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
       XCTAssertTrue(controller.showOmnibox(request: .init(promptId: "header", headerSearch: true,
         targetTabId: 11, sourceNativeLayoutRevision: 3, anchorRect: .init(x: 0, y: 0, width: 1, height: 1),
         initialValue: ""), inputHandler: { _ in }, resolveHandler: { _ in }))
+      let editor = try XCTUnwrap(descendants(canvas).first { $0 is RadiusNativeOmniboxEditorView } as? RadiusNativeOmniboxEditorView)
+      let neutral = RadiusNativeOmniboxPanelTheme(dark: false, headerSearch: true).surface
+      XCTAssertEqual(editor.debugPanelTheme.surface, neutral)
+      header.setPageAppearance(.init(argb: 0xff112233))
       let emptyHeight = Double(button.bounds.height) + 6
       XCTAssertEqual(controller.omniboxDiagnosticsForTest().editorFrame.height, emptyHeight)
       XCTAssertTrue(controller.replaceOmniboxTextForTest(promptId: "header", value: "rec"))
@@ -415,6 +419,7 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
       canvas.layoutSubtreeIfNeeded()
       let diagnostics = controller.omniboxDiagnosticsForTest()
       XCTAssertEqual(diagnostics.value, "rec")
+      XCTAssertEqual(editor.debugPanelTheme.surface, neutral)
       let frame = diagnostics.editorFrame
       XCTAssertEqual(frame.width, Double(button.bounds.width) + 14, accuracy: 1)
       XCTAssertEqual(frame.y, Double(button.convert(button.bounds, to: canvas).minY) - 3, accuracy: 1)
