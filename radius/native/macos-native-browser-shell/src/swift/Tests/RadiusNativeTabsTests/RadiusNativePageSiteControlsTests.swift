@@ -76,7 +76,13 @@ final class RadiusNativePageSiteControlsTests: XCTestCase {
     }
     for title in ["Share", "Copy Link", "Split", "Manage", "Example", "Manage Extensions…"] {
       try press(48)
-      XCTAssertEqual((window.firstResponder as? NSButton)?.title, title)
+      let button = try XCTUnwrap(window.firstResponder as? NSButton)
+      XCTAssertEqual(button.title, title)
+      if button.imagePosition == .imageOnly {
+        XCTAssertEqual(button.focusRingType, .none)
+        XCTAssertEqual(button.contentTintColor, .controlAccentColor)
+        XCTAssertLessThanOrEqual(button.layer?.borderWidth ?? 0, 0.5)
+      }
     }
     let controls = rows(content.view)
     try press(125)
@@ -181,6 +187,7 @@ final class RadiusNativePageSiteControlsTests: XCTestCase {
         XCTAssertEqual(button.frame.size, CGSize(width: 49, height: 36))
       }
       if let directory = ProcessInfo.processInfo.environment["RADIUS_SITE_CONTROLS_RENDER_DIR"] {
+        XCTAssertTrue(window.makeFirstResponder(quick.arrangedSubviews.first))
         try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
         let bitmap = try XCTUnwrap(root.bitmapImageRepForCachingDisplay(in: root.bounds))
         root.cacheDisplay(in: root.bounds, to: bitmap)

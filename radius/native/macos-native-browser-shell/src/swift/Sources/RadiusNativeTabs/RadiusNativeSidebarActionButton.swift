@@ -67,6 +67,8 @@ class RadiusNativeSidebarActionButton: NSButton, RadiusNativeSidebarPointerTarge
     // outsets even when isBordered is false. Our tile layer fills the frame.
     surface == .plain || surface == .text ? super.alignmentRectInsets : NSEdgeInsets()
   }
+  var usesIconFocus: Bool { false }
+
   override func highlight(_ flag: Bool) {
     super.highlight(flag); pressed = flag; refreshPaint()
   }
@@ -192,14 +194,13 @@ class RadiusNativeSidebarActionButton: NSButton, RadiusNativeSidebarPointerTarge
       contentTintColor = surface == .accent ? .white
         : isEnabled ? NSColor(cgColor: text.withAlpha(1).chromeCGColor) : .disabledControlTextColor
     }
-    if handleNavigationKey != nil && surface != .text && keyboardFocused && isEnabled {
+    if handleNavigationKey != nil && surface != .text && !usesIconFocus && keyboardFocused && isEnabled {
       layer.borderWidth = 2
       layer.borderColor = NSColor.keyboardFocusIndicatorColor.cgColor
     }
     layer.shadowColor = NSColor.black.cgColor
-    // The layer-backed button's shadow uses screen-oriented Y: positive drops
-    // below the tile. Keep this independent of NSStackView's layout direction.
-    layer.shadowOffset = CGSize(width: 0, height: 1)
+    // AppKit draws the custom icon cell in a Y-up layer.
+    layer.shadowOffset = CGSize(width: 0, height: usesIconFocus ? -1 : 1)
     layer.shadowRadius = 2.5
     layer.shadowOpacity = surface == .raised && isEnabled && !pressed ? (dark ? 0.26 : 0.16) : 0
     if surface == .raised { layer.masksToBounds = false }
@@ -207,6 +208,12 @@ class RadiusNativeSidebarActionButton: NSButton, RadiusNativeSidebarPointerTarge
     if surface == .raised || surface == .tile || surface == .accent {
       contentTintColor = surface == .accent ? .white : isEnabled ? .labelColor : .disabledControlTextColor
       alphaValue = isEnabled ? 1 : 0.45
+    }
+    if usesIconFocus {
+      if keyboardFocused && isEnabled {
+        contentTintColor = dark ? .white : .controlAccentColor
+      }
+      needsDisplay = true
     }
     CATransaction.commit()
     if surface == .placeholder || surface == .accent {
