@@ -336,20 +336,21 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
     }
   }
 
-  func testWebHeaderOffersBothSplitDirectionsFromOneControl() throws {
+  func testWebHeaderExposesBothSplitButtons() throws {
     try withController { controller, _, _, _ in
       let header = try XCTUnwrap(controller.debugSplitTitleHeader(tabId: 11))
       header.layoutSubtreeIfNeeded()
-      XCTAssertTrue(header.downButton.isHidden)
-      XCTAssertEqual(header.sidewaysButton.accessibilityLabel(), "Split Pane")
-      let menu = header.splitDirectionMenu
-      XCTAssertEqual(menu.items.map(\.title), ["Split Right", "Split Below"])
+      XCTAssertFalse(header.downButton.isHiddenOrHasHiddenAncestor)
+      XCTAssertFalse(header.sidewaysButton.isHiddenOrHasHiddenAncestor)
+      XCTAssertEqual(header.sidewaysButton.accessibilityLabel(), "Split Right")
+      XCTAssertEqual(header.downButton.accessibilityLabel(), "Split Below")
+      XCTAssertLessThanOrEqual(header.sidewaysButton.frame.maxX, header.downButton.frame.minX)
       var actions: [RadiusNativeSplitTitleHeader.Action] = []
       header.onAction = { actions.append($0) }
       header.sidewaysButton.isEnabled = true
       header.downButton.isEnabled = true
-      menu.performActionForItem(at: 0)
-      menu.performActionForItem(at: 1)
+      header.sidewaysButton.performClick(nil)
+      header.downButton.performClick(nil)
       XCTAssertEqual(actions, [.sideways, .down])
     }
   }
@@ -361,6 +362,9 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
       header.layoutSubtreeIfNeeded()
       let button = header.searchButton
       XCTAssertFalse(button.isHiddenOrHasHiddenAncestor)
+      let label = try XCTUnwrap(button.subviews.compactMap { $0 as? NSTextField }.first)
+      XCTAssertEqual(label.stringValue, "example.test")
+      XCTAssertEqual(label.frame.midX, button.bounds.midX, accuracy: 1)
       XCTAssertEqual(button.frame.midX, header.bounds.midX, accuracy: 1)
       XCTAssertLessThan(button.frame.maxX, header.siteControl.frame.minX)
       button.performClick(nil)
@@ -368,10 +372,13 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
       XCTAssertTrue(controller.showOmnibox(request: .init(promptId: "header", headerSearch: true,
         targetTabId: 11, sourceNativeLayoutRevision: 3, anchorRect: .init(x: 0, y: 0, width: 1, height: 1),
         initialValue: ""), inputHandler: { _ in }, resolveHandler: { _ in }))
+      XCTAssertTrue(controller.replaceOmniboxTextForTest(promptId: "header", value: "rec"))
       let rows = [RadiusNativeOmniboxSuggestion(id: "recent", title: "Recent search", url: "https://example.test")]
-      XCTAssertTrue(controller.updateOmnibox(.init(suggestions: rows)))
+      XCTAssertTrue(controller.updateOmnibox(.init(appearance: "light", suggestions: rows)))
       canvas.layoutSubtreeIfNeeded()
-      let frame = controller.omniboxDiagnosticsForTest().editorFrame
+      let diagnostics = controller.omniboxDiagnosticsForTest()
+      XCTAssertEqual(diagnostics.value, "rec")
+      let frame = diagnostics.editorFrame
       XCTAssertEqual(frame.width, Double(button.bounds.width), accuracy: 1)
       XCTAssertEqual(frame.y, Double(button.convert(button.bounds, to: canvas).minY), accuracy: 1)
       XCTAssertEqual(frame.height, 86)

@@ -1323,7 +1323,8 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     guard !finished, var session else { return false }
     guard session.apply(update) else { return true }
     self.session = session
-    if let appearance = update.appearance {
+    // The header owns its material and appearance for the entire edit session.
+    if !isHeaderSearch, let appearance = update.appearance {
       request = request.map {
         RadiusNativeOmniboxShowRequest(
           promptId: $0.promptId,

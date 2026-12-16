@@ -4,7 +4,7 @@ import QuartzCore
 /// Native Clear/section actions keep a stable hit target while providing the
 /// same light/dark hover feedback as the surrounding Radius sidebar controls.
 class RadiusNativeSidebarActionButton: NSButton, RadiusNativeSidebarPointerTarget {
-  enum Surface { case plain, groupAction, raised, tile, toolbar, siteControl, urlBar, text, placeholder, accent }
+  enum Surface { case plain, groupAction, raised, tile, headerSearch, toolbar, siteControl, urlBar, text, placeholder, accent }
   private var tracking: NSTrackingArea?
   private var hovered = false { didSet {
     RadiusNativeSidebarPointer.record(self, hovered: hovered)
@@ -145,6 +145,11 @@ class RadiusNativeSidebarActionButton: NSButton, RadiusNativeSidebarPointerTarge
       background = NSColor(calibratedWhite: dark
         ? (pressed ? 0.20 : active ? 0.35 : 0.29)
         : (pressed ? 0.88 : active ? 1 : 0.99), alpha: 1)
+    case .headerSearch:
+      let theme = RadiusNativeOmniboxPanelTheme(dark: dark, headerSearch: true)
+      let base = NSColor(cgColor: theme.surface.chromeCGColor) ?? .controlBackgroundColor
+      background = active ? base.blended(withFraction: pressed ? 0.10 : 0.05,
+        of: dark ? .white : .black) ?? base : base
     case .tile:
       background = NSColor.labelColor.withAlphaComponent(active ? (pressed ? 0.16 : 0.12) : 0.06)
     case .toolbar:
@@ -225,7 +230,7 @@ class RadiusNativeSidebarActionButton: NSButton, RadiusNativeSidebarPointerTarge
         }
       }
     }
-    if (surface == .toolbar || surface == .siteControl), backgroundChanged {
+    if (surface == .toolbar || surface == .siteControl || surface == .headerSearch), backgroundChanged {
       layer.removeAnimation(forKey: "toolbar-hover")
       if let previousBackground, (isEnabled || surface == .siteControl), window != nil, !interactionReducedMotion,
         !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {

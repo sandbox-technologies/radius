@@ -7467,7 +7467,7 @@ final class RadiusNativeBrowserShellController: NSObject {
     }
   }
 
-  private func headerSearchAnchor(tabId: Int?) -> CGRect? {
+  private func headerSearchAnchor(tabId: Int?) -> (frame: CGRect, dark: Bool)? {
     guard let tabId, let pane = pendingSplitTitleHeaders.first(where: { $0.presentation.tabId == tabId }),
       let header = splitTitleHeaders[splitPaneNavigationKey(cellId: pane.presentation.cellId, tabId: tabId)]
     else { return nil }
@@ -7476,9 +7476,10 @@ final class RadiusNativeBrowserShellController: NSObject {
     guard !button.isHiddenOrHasHiddenAncestor else { return nil }
     let rect = button.convert(button.bounds, to: rootView)
     let width = min(rootView.bounds.width, max(320, rect.width))
-    return CGRect(x: max(0, min(rect.midX - width / 2, rootView.bounds.maxX - width)),
+    let frame = CGRect(x: max(0, min(rect.midX - width / 2, rootView.bounds.maxX - width)),
       y: rect.minY, width: width,
       height: min(RadiusNativeOmniboxChromeGeometry.editorMaximumHeight, max(0, rootView.bounds.maxY - rect.minY)))
+    return (frame, header.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
   }
 
   func showOmnibox(
@@ -7508,13 +7509,15 @@ final class RadiusNativeBrowserShellController: NSObject {
         ?? (emptyWindow ? blankPageViews["empty-window"]?.frame : nil),
       !omniboxSurfaceFrame.isEmpty
     else { return false }
+    let headerAnchor = request.headerSearch == true ? headerSearchAnchor(tabId: request.targetTabId) : nil
+    if request.headerSearch == true && headerAnchor == nil { return false }
     let nativeRequest = RadiusNativeOmniboxChromeGeometry.nativePresentationRequest(
       from: request,
       omniboxSurfaceFrame: omniboxSurfaceFrame,
       accentColor: state.accentColor,
-      dark: state.dark,
+      dark: headerAnchor?.dark ?? state.dark,
       centeredIn: rootView.bounds,
-      headerAnchor: request.headerSearch == true ? headerSearchAnchor(tabId: request.targetTabId) : nil
+      headerAnchor: headerAnchor?.frame
     )
     sidebarPageActions.dismiss()
     hoverCardSession?.dismiss()
@@ -8869,8 +8872,8 @@ final class RadiusNativeBrowserShellController: NSObject {
         updateSplitTitleHeaders(pendingSplitTitleHeaders, hidden: pendingSplitChromeHidden)
         if omniboxEditorView.isSessionActive, omniboxEditorView.isHeaderSearch {
           if let anchor = headerSearchAnchor(tabId: activePaneToolbarTargetTabId) {
-            _ = omniboxEditorView.reanchor(anchorRect: .init(anchor), accentColor: state.accentColor,
-              appearance: state.dark ? "dark" : "light")
+            _ = omniboxEditorView.reanchor(anchorRect: .init(anchor.frame), accentColor: state.accentColor,
+              appearance: anchor.dark ? "dark" : "light")
           } else {
             omniboxEditorView.dismissActiveSession()
           }

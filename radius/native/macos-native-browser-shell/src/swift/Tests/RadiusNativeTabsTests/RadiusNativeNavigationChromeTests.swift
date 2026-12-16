@@ -320,7 +320,7 @@ final class RadiusNativeNavigationChromeTests: XCTestCase {
     let right = try XCTUnwrap(controller.debugSplitTitleHeader(tabId: 12))
     XCTAssertFalse(left.siteControl.isHiddenOrHasHiddenAncestor)
     XCTAssertTrue(right.siteControl.isHidden)
-    XCTAssertTrue(left.downButton.isHidden)
+    XCTAssertFalse(left.downButton.isHidden)
     XCTAssertFalse(right.downButton.isHidden)
     for header in [left, right] {
       XCTAssertFalse(header.subviews.contains { $0 is RadiusNativeNavigationButton })
@@ -329,7 +329,7 @@ final class RadiusNativeNavigationChromeTests: XCTestCase {
     XCTAssertEqual(left.titleLabel.stringValue, "Left")
     XCTAssertEqual(right.titleLabel.stringValue, "Right")
     XCTAssertEqual(left.sidewaysButton.accessibilityIdentifier(), "radius.split-header.sideways.left")
-    XCTAssertEqual(left.downButton.accessibilityLabel(), "Split Down")
+    XCTAssertEqual(left.downButton.accessibilityLabel(), "Split Below")
     XCTAssertEqual(left.closeButton.accessibilityLabel(), "Close Split")
     XCTAssertTrue(left.perform(.sideways))
     XCTAssertEqual(intents.last?["action"] as? String, "split-menu-command")

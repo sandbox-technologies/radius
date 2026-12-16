@@ -32,14 +32,13 @@ struct RadiusNativeSplitTitleHeaderGeometry: Equatable {
   static func layout(in bounds: CGRect, showsInspectorToggle: Bool = false, showsSite: Bool = false) -> Self {
     let inset = min(actionOuterInset, max(0, bounds.width / 2))
     let availableWidth = max(0, bounds.width - inset * 2)
-    let count: CGFloat = 3 + (showsInspectorToggle ? 1 : 0)
+    let count: CGFloat = 3 + (showsInspectorToggle ? 1 : 0) + (showsSite ? 1 : 0)
     let size = min(controlHeight, max(0, bounds.height), availableWidth / count)
     let gap = min(4, max(0, (availableWidth - size * count) / (count - 1)))
     let y = bounds.midY - size / 2
     let close = CGRect(x: bounds.maxX - inset - size, y: y, width: size, height: size)
-    let previous = close.offsetBy(dx: -size - gap, dy: 0)
-    let down = showsSite ? CGRect.zero : previous
-    let sideways = showsSite ? previous : CGRect(x: max(bounds.minX, down.minX - size - gap), y: y, width: size, height: size)
+    let down = close.offsetBy(dx: -size - gap, dy: 0)
+    let sideways = CGRect(x: max(bounds.minX, down.minX - size - gap), y: y, width: size, height: size)
     let inspectorToggle = showsInspectorToggle ? sideways.offsetBy(dx: -size - gap, dy: 0) : .zero
     let next = showsInspectorToggle ? inspectorToggle : sideways
     let site = showsSite ? next.offsetBy(dx: -size - gap, dy: 0) : .zero
@@ -70,14 +69,14 @@ struct RadiusNativeSplitTitleHeaderGeometry: Equatable {
 /// One accessible button owns the whole field, including its decorative contents.
 final class RadiusNativeHeaderSearchButton: RadiusNativeSidebarActionButton {
   private let lens = NSImageView()
-  private let prompt = RadiusNativeSplitTitleLabel(labelWithString: "Search the web")
+  private let prompt = RadiusNativeSplitTitleLabel(labelWithString: "")
 
   override init(frame: NSRect) {
     super.init(frame: frame)
     title = ""
     setButtonType(.momentaryChange)
     focusRingType = .exterior
-    layer?.cornerRadius = 7
+    layer?.cornerRadius = RadiusNativeOmniboxPanelTheme(dark: false, headerSearch: true).cornerRadius
     lens.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)?
       .withSymbolConfiguration(.init(pointSize: 12, weight: .regular))
     prompt.font = .systemFont(ofSize: 13)
@@ -86,25 +85,32 @@ final class RadiusNativeHeaderSearchButton: RadiusNativeSidebarActionButton {
       addSubview(view)
     }
     setAccessibilityChildren([])
-    setAccessibilityLabel(prompt.stringValue)
+    setAccessibilityLabel("Search the web")
   }
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+  func setSiteName(_ name: String) {
+    guard prompt.stringValue != name else { return }
+    prompt.stringValue = name
+    setAccessibilityValue(name)
+    needsLayout = true
+  }
+
   func apply(dark: Bool, foreground: NSColor) {
-    update(dark: dark, surface: .tile)
+    update(dark: dark, surface: .headerSearch)
     lens.contentTintColor = foreground.withAlphaComponent(0.65)
     prompt.textColor = foreground.withAlphaComponent(0.78)
   }
 
   override func layout() {
     super.layout()
-    let compact = bounds.width < 115
+    let compact = bounds.width < 64
     let size: CGFloat = 14
     lens.frame = CGRect(x: compact ? (bounds.width - size) / 2 : 12, y: (bounds.height - size) / 2,
       width: size, height: size)
     prompt.isHidden = compact
-    prompt.frame = CGRect(x: lens.frame.maxX + 7, y: 0,
-      width: max(0, bounds.width - lens.frame.maxX - 15), height: bounds.height)
+    let width = min(ceil(prompt.intrinsicContentSize.width), max(0, bounds.width - 2 * (lens.frame.maxX + 6)))
+    prompt.frame = CGRect(x: (bounds.width - width) / 2, y: 0, width: width, height: bounds.height)
   }
 
   override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
@@ -151,6 +157,7 @@ final class RadiusNativeSplitTitleHeader: NSView {
   private var fallbackDark = false
   private struct Presentation: Equatable {
     let title: String
+    let url: String
     let favicon: String?
     let loading: Bool
     let streaming: Bool
@@ -212,8 +219,8 @@ final class RadiusNativeSplitTitleHeader: NSView {
     for view in [favicon, moveIcon, titleLabel, inspectorToggleButton, sidewaysButton, downButton, closeButton, activityView] { addSubview(view) }
     for (button, name, image) in [
       (inspectorToggleButton, "Chat details", Self.inspectorToggleImage),
-      (sidewaysButton, "Split Sideways", Self.sidewaysImage),
-      (downButton, "Split Down", Self.downImage),
+      (sidewaysButton, "Split Right", Self.sidewaysImage),
+      (downButton, "Split Below", Self.downImage),
       (closeButton, "Close Split", Self.closeImage),
     ] {
       button.title = ""; button.image = image; button.imagePosition = .imageOnly
@@ -263,7 +270,7 @@ final class RadiusNativeSplitTitleHeader: NSView {
 
   func update(tab: RadiusNativeTab?, cellId: String, dark: Bool, splitEnabled: Bool, closeEnabled: Bool,
               showsInspectorToggle: Bool = false) {
-    let next = Presentation(title: tab?.title ?? "", favicon: tab?.favicons.first,
+    let next = Presentation(title: tab?.title ?? "", url: tab?.url ?? "", favicon: tab?.favicons.first,
       loading: tab?.loading == true, streaming: tab?.faviconStatus == .streaming,
       cellID: cellId, dark: dark, splitEnabled: splitEnabled, closeEnabled: closeEnabled,
       showsInspectorToggle: showsInspectorToggle)
@@ -273,6 +280,9 @@ final class RadiusNativeSplitTitleHeader: NSView {
     guard lastPresentation != next || sidewaysButton.isEnabled != splitEnabled ||
       downButton.isEnabled != splitEnabled || closeButton.isEnabled != closeEnabled else { return }
     lastPresentation = next
+    if tab?.showsSiteSettings == true {
+      searchButton.setSiteName(URL(string: next.url)?.host ?? next.title)
+    }
     self.showsInspectorToggle = showsInspectorToggle
     inspectorToggleButton.isHidden = !showsInspectorToggle
     inspectorToggleButton.setAccessibilityIdentifier("radius.split-header.chat-details.\(cellId)")
@@ -370,10 +380,6 @@ final class RadiusNativeSplitTitleHeader: NSView {
     titleLabel.frame = geometry.title; titleLabel.isHidden = geometry.title.isEmpty
     searchButton.frame = geometry.search
     searchButton.isHidden = geometry.search.isEmpty
-    downButton.isHidden = !siteControl.isHidden
-    let splitLabel = siteControl.isHidden ? "Split Sideways" : "Split Pane"
-    sidewaysButton.toolTip = splitLabel
-    sidewaysButton.setAccessibilityLabel(splitLabel)
     siteControl.frame = geometry.site
     inspectorToggleButton.frame = geometry.inspectorToggle
     sidewaysButton.frame = geometry.sideways; downButton.frame = geometry.down; closeButton.frame = geometry.close
@@ -458,27 +464,10 @@ final class RadiusNativeSplitTitleHeader: NSView {
       }
     }
   }
-  private(set) lazy var splitDirectionMenu: NSMenu = {
-    let menu = NSMenu()
-    for (name, selector, image) in [("Split Right", #selector(RadiusNativeSplitTitleHeader.splitRight), RadiusNativeSplitTitleHeader.sidewaysImage),
-                                    ("Split Below", #selector(RadiusNativeSplitTitleHeader.splitBelow), RadiusNativeSplitTitleHeader.downImage)] {
-      let item = menu.addItem(withTitle: name, action: selector, keyEquivalent: "")
-      item.target = self
-      item.image = image
-    }
-    return menu
-  }()
-
-  @objc private func splitRight() { _ = perform(.sideways) }
-  @objc private func splitBelow() { _ = perform(.down) }
   @objc private func openSearch() { onSearch?() }
   @objc private func activate(_ sender: NSButton) {
     guard window != nil, !isHiddenOrHasHiddenAncestor, sender.isEnabled else { return }
     if sender === inspectorToggleButton { onInspectorToggle?() }
-    else if sender === sidewaysButton && !siteControl.isHidden {
-      let y = sender.isFlipped ? sender.bounds.maxY : sender.bounds.minY
-      splitDirectionMenu.popUp(positioning: nil, at: CGPoint(x: 0, y: y), in: sender)
-    }
     else if sender === sidewaysButton { onAction?(.sideways) }
     else if sender === downButton { onAction?(.down) }
     else if sender === closeButton { onAction?(.close) }
@@ -486,7 +475,7 @@ final class RadiusNativeSplitTitleHeader: NSView {
   @discardableResult func perform(_ action: Action) -> Bool {
     let button = action == .sideways ? sidewaysButton : action == .down ? downButton : closeButton
     guard window != nil, !isHiddenOrHasHiddenAncestor, button.isEnabled else { return false }
-    onAction?(action)
+    button.performClick(nil)
     return true
   }
 
@@ -591,10 +580,9 @@ final class RadiusNativePaneDragActions: NSView {
     frame = RadiusNativeSplitTitleHeaderGeometry.frame(in: pane)
     isHidden = !frame.intersects(root.bounds)
     if superview !== root { root.addSubview(self, positioned: .above, relativeTo: nil) }
-    let web = icons.count == 2
     let showsInspectorToggle = icons.count == 4
-    let grid = RadiusNativeSplitTitleHeaderGeometry.layout(in: bounds, showsInspectorToggle: showsInspectorToggle, showsSite: web)
-    let frames = (showsInspectorToggle ? [grid.inspectorToggle] : []) + (web ? [grid.sideways, grid.close] : [grid.sideways, grid.down, grid.close])
+    let grid = RadiusNativeSplitTitleHeaderGeometry.layout(in: bounds, showsInspectorToggle: showsInspectorToggle)
+    let frames = (showsInspectorToggle ? [grid.inspectorToggle] : []) + [grid.sideways, grid.down, grid.close]
     for (icon, frame) in zip(icons, frames) { icon.frame = frame }
     CATransaction.commit()
   }
