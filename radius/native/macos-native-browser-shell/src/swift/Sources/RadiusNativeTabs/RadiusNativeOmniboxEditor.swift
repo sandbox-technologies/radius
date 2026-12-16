@@ -179,6 +179,7 @@ private final class RadiusNativeOmniboxSuggestionRow: NSControl {
   private let titleLabel = RadiusNativeTextField(labelWithString: "")
   private let splitHintLabel = RadiusNativeOmniboxShortcutLabel(labelWithString: "")
   private let kindLabel = RadiusNativeTextField(labelWithString: "")
+  private let paletteTextInset: CGFloat = 12
   var compactCommand = false
   private var isDefaultAction = false
   private var hintRequiresSelection = false
@@ -271,7 +272,7 @@ private final class RadiusNativeOmniboxSuggestionRow: NSControl {
     super.layout()
     let inset = RadiusNativeOmniboxPanelLayout.headerHorizontalOutset - RadiusNativeOmniboxPanelLayout.headerListInset
     let iconX = headerSearchRow ? inset + RadiusNativeOmniboxRowMetrics.headerIconX : RadiusNativeOmniboxRowMetrics.iconX
-    let textX =
+    let textX = compactCommand ? paletteTextInset :
       usesTailLayout
       ? tailSuggestionTextX(contentsPrefix: tailContentsPrefix)
       : headerSearchRow ? inset + RadiusNativeOmniboxRowMetrics.headerTextX : RadiusNativeOmniboxRowMetrics.textX
@@ -328,7 +329,7 @@ private final class RadiusNativeOmniboxSuggestionRow: NSControl {
       iconView.frame = CGRect(x: 22 - iconSize / 2, y: (bounds.height - iconSize) / 2,
         width: iconSize, height: iconSize)
       iconBackground.frame = CGRect(x: 10, y: (bounds.height - 24) / 2, width: 24, height: 24)
-      let titleX: CGFloat = compactCommand ? 12 : 44
+      let titleX: CGFloat = compactCommand ? paletteTextInset : 44
       let trailingX = max(titleX, bounds.width - 16)
       // Reserve stable space for either modifier label without displacing the title.
       let padding = RadiusNativeOmniboxRowMetrics.shortcutChipPadding
@@ -817,8 +818,9 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
   var opensCenteredWebSearch: Bool { request?.opensCenteredWebSearch == true }
   var isHeaderSearch: Bool { request?.headerSearch == true }
   private var usesGroupedList: Bool { (commandPalette && !isHeaderSearch) || isTabSearch }
-  private var compactCommands: Bool { session?.windowCommandPalette == true && session?.isActionsMode == true }
-  private var commandRoot: Bool { compactCommands && session?.subactionPath.isEmpty == true }
+  private var usesWindowPaletteLayout: Bool { session?.windowCommandPalette == true }
+  private var browsingCommands: Bool { usesWindowPaletteLayout && session?.isActionsMode == true }
+  private var commandRoot: Bool { browsingCommands && session?.subactionPath.isEmpty == true }
   private var presentedSectionTitles: [String?] {
     let suggestions = session?.suggestions ?? []
     if commandRoot {
@@ -829,7 +831,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
         return title
       }
     }
-    return isTabSearch || compactCommands ? suggestions.map(\.sectionTitle)
+    return isTabSearch || usesWindowPaletteLayout ? suggestions.map(\.sectionTitle)
       : commandPalette ? RadiusNativeOmniboxPaletteOrganization.headings(suggestions) : []
   }
   private var request: RadiusNativeOmniboxShowRequest?
@@ -1014,7 +1016,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     guard let session, session.suggestions.indices.contains(index) else { row.isHidden = true; return }
     row.index = index
     row.isHidden = false
-    row.compactCommand = compactCommands
+    row.compactCommand = usesWindowPaletteLayout
     row.headerSearchRow = isHeaderSearch
     row.commandPalette = commandPalette
     row.update(suggestion: session.suggestions[index],
@@ -1172,7 +1174,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     let sectionTitles = presentedSectionTitles
     let groupedLayout = RadiusNativeOmniboxTabSearchLayout(suggestions: usesGroupedList ? session?.suggestions ?? [] : [],
       width: max(0, cardView.bounds.width - 16), commandPalette: commandPalette,
-      compactCommands: compactCommands, sectionTitles: usesGroupedList ? sectionTitles : nil)
+      compactCommands: usesWindowPaletteLayout, sectionTitles: usesGroupedList ? sectionTitles : nil)
     let rowHeight = isHeaderSearch ? RadiusNativeOmniboxPanelLayout.headerRowHeight :
       (commandPalette ? RadiusNativeOmniboxPanelLayout.paletteRowHeight : RadiusNativeOmniboxPanelLayout.rowHeight)
     let rowPitch = isHeaderSearch ? RadiusNativeOmniboxPanelLayout.headerRowPitch :
@@ -1570,7 +1572,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     {
       return false
     }
-    if compactCommands && !textView.hasMarkedText() && session?.displayValue.isEmpty == true {
+    if browsingCommands && !textView.hasMarkedText() && session?.displayValue.isEmpty == true {
       if commandSelector == #selector(NSResponder.moveRight(_:)), session?.selectedSuggestion?.subaction != nil {
         submit()
         return true
@@ -1637,16 +1639,16 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
 
   private func normalizedFrame(_ rawFrame: CGRect, suggestionCount: Int, headerSearch: Bool? = nil, emptyInput: Bool? = nil, compact: Bool? = nil) -> CGRect? {
     var anchor = rawFrame
-    if compact ?? (session?.windowCommandPalette == true) {
+    if compact ?? usesWindowPaletteLayout {
       anchor.size.width = min(420, rawFrame.width)
       anchor.origin.x = rawFrame.midX - anchor.width / 2
     }
     guard let frame = RadiusNativeOmniboxPanelLayout(anchor: anchor, suggestionCount: suggestionCount,
       headerSearch: headerSearch ?? isHeaderSearch, emptyInput: emptyInput ?? (session?.displayValue.isEmpty == true),
       parentIsFlipped: superview?.isFlipped ?? true, commandPalette: commandPalette,
-      compactCommands: compact ?? compactCommands, groupedListHeight: usesGroupedList ? RadiusNativeOmniboxTabSearchLayout(
+      compactCommands: compact ?? usesWindowPaletteLayout, groupedListHeight: usesGroupedList ? RadiusNativeOmniboxTabSearchLayout(
         suggestions: session?.suggestions ?? [], width: rawFrame.width, commandPalette: commandPalette,
-        compactCommands: compactCommands, sectionTitles: presentedSectionTitles).height : nil)?.paintInParent else { return nil }
+        compactCommands: usesWindowPaletteLayout, sectionTitles: presentedSectionTitles).height : nil)?.paintInParent else { return nil }
     return RadiusNativeTextRendering.alignedFrame(frame, in: superview)
   }
 
@@ -1728,7 +1730,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     }
     // `autohidesScrollers` still shows a track under macOS's "Always" setting.
     // The window command list exposes a scrollbar for browsing commands.
-    suggestionScrollView.hasVerticalScroller = compactCommands || !session.isActionsMode
+    suggestionScrollView.hasVerticalScroller = usesWindowPaletteLayout || !session.isActionsMode
     suggestionScrollView.hasHorizontalScroller = false
     // Local edits can reveal/hide default actions before any browser reply.
     // Size from the same session as the rows, including the first frame.
@@ -1751,11 +1753,11 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
         : "Type greater-than to search Actions."))
     submitButton.setAccessibilityLabel(session.isActionsMode ? "Run action" : "Search or navigate")
     textField.placeholderString =
-      session.scope?.placeholder ?? request?.placeholder ?? (!commandPalette && session.actionsTabEnabled
+      session.scope?.placeholder ?? (usesWindowPaletteLayout && !session.isActionsMode ? "Search the web" : request?.placeholder) ?? (!commandPalette && session.actionsTabEnabled
         ? "Search or enter URL. Tab for actions" : "Search or enter URL")
     // Compose the final value before touching NSText. Resetting to the literal
     // first loses the selected suffix and paints a blank-completion frame.
-    let actionPreview = !compactCommands && session.previewingSelection && session.selectedSuggestion?.isPaletteAction == true
+    let actionPreview = !usesWindowPaletteLayout && session.previewingSelection && session.selectedSuggestion?.isPaletteAction == true
       && session.selectedSuggestion?.isActionsEmptyState != true
       ? session.selectedSuggestion : nil
     if actionPreview == nil { actionPreviewIdentity = nil }
@@ -2077,10 +2079,10 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     else if selected?.subaction != nil { primary = "Open" }
     else if selected?.isPaletteAction == true { primary = selected?.isCommandAction == true ? "Run command" : "Open" }
     else { primary = "Search or open" }
-    let toggleAvailable = !compactCommands && (session.isActionsMode || ((session.windowCommandPalette || session.actionsTabEnabled) && session.scope == nil))
+    let toggleAvailable = !usesWindowPaletteLayout && (session.isActionsMode || (session.actionsTabEnabled && session.scope == nil))
     footer.update(primaryTitle: primary, enabled: selected?.actionDisabledReason == nil &&
       (selected != nil || !session.rawValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty),
-      actionsTitle: toggleAvailable ? (session.isActionsMode ? "Search" : session.windowCommandPalette ? "Commands" : "Actions") : nil,
+      actionsTitle: toggleAvailable ? (session.isActionsMode ? "Search" : "Actions") : nil,
       hint: split ? "⌘↵  Open in split" : "↑↓  Navigate", dark: request?.appearance == "dark")
   }
 

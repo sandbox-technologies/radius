@@ -75,6 +75,11 @@ final class RadiusNativeOmniboxPaletteOrganizationTests: XCTestCase {
     XCTAssertTrue(editor.show(request: .init(promptId: "window", anchorRect: .init(x: 0, y: 0, width: 720, height: 500),
       initialValue: "", actions: [search], windowCommandPalette: true, initialActionsMode: true),
       onInput: { _ in }, onResolve: { responses.append($0) }))
+    func firstRow() throws -> NSView {
+      editor.layoutSubtreeIfNeeded()
+      return try XCTUnwrap(descendants(editor).first { !$0.isHidden && $0.accessibilityIdentifier().hasPrefix("radius.omnibar.suggestion.") })
+    }
+    let commandRowFrame = try firstRow().frame
     let width = editor.frame.width
     let submit = try XCTUnwrap(descendants(editor).first { $0.accessibilityIdentifier() == "radius.omnibar.footer.submit" } as? NSButton)
     submit.performClick(nil)
@@ -83,7 +88,13 @@ final class RadiusNativeOmniboxPaletteOrganizationTests: XCTestCase {
     XCTAssertEqual(editor.frame.width, width)
     XCTAssertEqual(editor.debugSuggestionCount, 0)
     let commands = try XCTUnwrap(descendants(editor).first { $0.accessibilityIdentifier() == "radius.omnibar.footer.actions" } as? NSButton)
-    commands.performClick(nil)
+    XCTAssertTrue(commands.isHidden)
+    editor.debugReplaceText("example")
+    XCTAssertTrue(editor.update(.init(suggestions: [.init(id: "example", title: "Example", url: "https://example.com", type: "history-url")])))
+    let resultRowFrame = try firstRow().frame
+    XCTAssertEqual(resultRowFrame.height, commandRowFrame.height)
+    XCTAssertEqual(resultRowFrame.minY, commandRowFrame.minY)
+    XCTAssertTrue(editor.debugPerformCommand(#selector(NSResponder.cancelOperation(_:))))
     XCTAssertTrue(editor.debugActionsMode)
     editor.debugReplaceText("https://example.com")
     XCTAssertEqual(editor.debugSuggestionCount, 1)
