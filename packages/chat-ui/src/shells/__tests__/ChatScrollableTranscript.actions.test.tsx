@@ -2709,10 +2709,14 @@ describe('ChatScrollableTranscript assistant actions', () => {
     }
     ;(globalThis as unknown as { IntersectionObserver: unknown }).IntersectionObserver =
       OffscreenIntersectionObserver
+    let finalRowHeightReads = 0
     const originalOffsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')
     Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
       configurable: true,
-      get: () => 100,
+      get(this: HTMLElement) {
+        if (this.dataset.chatAgentItemKey === 'run-1-assistant') finalRowHeightReads++
+        return 100
+      },
     })
 
     try {
@@ -2733,9 +2737,36 @@ describe('ChatScrollableTranscript assistant actions', () => {
 
       expect(container.textContent).toContain('Reply 0')
       expect(container.querySelector('[data-chat-agent-item-culled="true"]')).toBeNull()
+      expect(finalRowHeightReads).toBe(0)
     } finally {
       restorePropertyDescriptor(HTMLElement.prototype, 'offsetHeight', originalOffsetHeight)
     }
+  })
+
+  it.each([true, false])('avoids rescanning later segments (streaming: %s)', async (isStreaming) => {
+    const run = assistantRun('long', 0)
+    const items = Array.from({ length: 256 }, (_, i): AgentEventItem => ({
+      kind: 'assistant', key: 'part-' + i, runId: 'long', segmentId: String(i),
+      text: 'Segment ' + i, isFinal: i < 255,
+    }))
+    let reads = 0
+    run.items = new Proxy(items, {
+      get(target, key, receiver) {
+        if (typeof key === 'string' && /^\d+$/.test(key)) reads++
+        return Reflect.get(target, key, receiver)
+      },
+    })
+    await act(async () => root.render(
+      <ChatScrollableTranscript
+        userMessageEntries={[userEntry('user-1', 0, Date.UTC(2026, 5, 11))]}
+        agentRunEntries={[run]}
+        renderUserMessage={entry => <div>{entry.text}</div>}
+        renderAgentItem={renderAgentItem}
+        visualStyle="inline-start" isStreaming={isStreaming} suppressEmptyState
+      />,
+    ))
+    expect(container.textContent).toContain('Segment 255')
+    expect(reads).toBeLessThan(items.length * 64)
   })
 
   it('orders sparse turns and attaches continuations to the last message of their parent turn', async () => {

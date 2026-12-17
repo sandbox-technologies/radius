@@ -237,22 +237,15 @@ function hasRenderableWorkSurface(item: AgentEventItem): boolean {
   )
 }
 
-function hasLaterRenderableWorkItem(
+function nextRenderableWorkIndex(
   items: AgentEventItem[],
   originalIdx: number,
-  orderedIdx: number,
-  orderedAgentItems: AgentEventItem[],
-): boolean {
-  for (let idx = orderedIdx + 1; idx < orderedAgentItems.length; idx += 1) {
-    if (hasRenderableWorkSurface(orderedAgentItems[idx])) return true
-  }
-
+): number {
   for (let idx = originalIdx + 1; idx < items.length; idx += 1) {
     const laterItems = expandInterleavedWorkInArrivalOrder(items[idx])
-    if (laterItems.some(hasRenderableWorkSurface)) return true
+    if (laterItems.some(hasRenderableWorkSurface)) return idx
   }
-
-  return false
+  return items.length
 }
 
 function ProjectionPendingSkeletonBlock({
@@ -342,9 +335,10 @@ function useAgentItemOffscreenCulling(isLast: boolean, enabled: boolean): {
   const [isMounted, setIsMounted] = React.useState(true)
   const [culledHeight, setCulledHeight] = React.useState<number | null>(null)
 
-  // Measure the rendered height while mounted so we can reserve it on cull.
+  // Only a cullable row needs a spacer. Measure synchronously on the
+  // transition to eligible, before installing its intersection observer.
   React.useLayoutEffect(() => {
-    if (!isMounted) return undefined
+    if (!isMounted || isLast || !enabled || typeof IntersectionObserver === 'undefined') return undefined
     const element = ref.current
     if (!element) return undefined
     const measure = () => {
@@ -356,7 +350,7 @@ function useAgentItemOffscreenCulling(isLast: boolean, enabled: boolean): {
     const resizeObserver = new ResizeObserver(measure)
     resizeObserver.observe(element)
     return () => resizeObserver.disconnect()
-  }, [isMounted])
+  }, [isMounted, isLast, enabled])
 
   // The live last item is always changing and on-screen; never cull it. Final
   // responses and other top-level transcript primitives are already protected
@@ -510,6 +504,9 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
     isWorkItem: boolean
   }> = []
 
+  // Adjacent completed segments share the next work item, or the end of
+  // the run. Work inside an expanded item still follows its local order.
+  let nextWork = -1
   for (let originalIdx = 0; originalIdx < item.entry.items.length; originalIdx += 1) {
     const agentItem = item.entry.items[originalIdx]
     if (!hasRenderableAgentItemSurface(agentItem)) continue
@@ -545,6 +542,13 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
     }
 
     const orderedAgentItems = expandInterleavedWorkInArrivalOrder(agentItem)
+    const hasLaterWork = (orderedIdx: number) => {
+      for (let idx = orderedIdx + 1; idx < orderedAgentItems.length; idx += 1) {
+        if (hasRenderableWorkSurface(orderedAgentItems[idx])) return true
+      }
+      if (nextWork <= originalIdx) nextWork = nextRenderableWorkIndex(item.entry.items, originalIdx)
+      return nextWork < item.entry.items.length
+    }
 
     for (let orderedIdx = 0; orderedIdx < orderedAgentItems.length; orderedIdx += 1) {
       const orderedAgentItem = orderedAgentItems[orderedIdx]
@@ -561,9 +565,11 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
         orderedAgentItem.delivery !== 'async' &&
         orderedAgentItem.text.trim().length > 0 &&
         (orderedAgentItem.isFinal || originalIdx === lastAssistantTextIndex) &&
-        !hasLaterRenderableWorkItem(item.entry.items, originalIdx, orderedIdx, orderedAgentItems) &&
         (!(isStreaming && isLastAgentRun) ||
-          (orderedAgentItem.phase === 'final_answer' && originalIdx === lastAssistantTextIndex))
+          (orderedAgentItem.phase === 'final_answer' && originalIdx === lastAssistantTextIndex)) &&
+        // Only scan the suffix for a possible answer. Completed commentary
+        // segments otherwise rescan each other on every streaming update.
+        !hasLaterWork(orderedIdx)
       const isWorkItem =
         !isFinalAssistantText &&
         !(orderedAgentItem.kind === 'assistant' && orderedAgentItem.phase === 'partial_answer'

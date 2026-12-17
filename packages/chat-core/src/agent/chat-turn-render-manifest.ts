@@ -337,16 +337,16 @@ function collectExpandedWorkSource(item: AgentEventItem, block: ChatWorkBlockRen
   if (item.kind === 'error') block.hasError = true
 }
 
-function hasLaterWork(items: readonly AgentEventItem[], afterIndex: number): boolean {
+function nextWorkIndex(items: readonly AgentEventItem[], afterIndex: number): number {
   for (let index = afterIndex + 1; index < items.length; index += 1) {
     const item = items[index]
     if (!isRenderable(item) || isTurnDiffSurface(item)) continue
     if (isContextCompactionItem(item)) continue
     if (item.kind === 'tool' && (isCompactionItem(item.tool, item.toolName) || planMarkdown(item))) continue
     if (isStatusItem(item) && !isSteeringStatus(item) && !isReconnectStatus(item)) continue
-    if (item.kind !== 'assistant') return true
+    if (item.kind !== 'assistant') return index
   }
-  return false
+  return items.length
 }
 
 function itemTiming(item: AgentEventItem): { startedAtMs?: number; completedAtMs?: number } {
@@ -385,6 +385,13 @@ function appendRunSource(
   state: { nextSteerOrdinal: number },
 ): void {
   const items = run.items
+  // The forward pass asks in increasing index order. Reuse each match
+  // until we pass it; items.length also caches an exhausted suffix.
+  let nextWork = -1
+  const hasLaterWork = (index: number) => {
+    if (nextWork <= index) nextWork = nextWorkIndex(items, index)
+    return nextWork < items.length
+  }
   const firstRunWorkBlockIndex = source.workBlocks.length
   let lastAssistantIndex = -1
   for (let index = items.length - 1; index >= 0; index -= 1) {
@@ -499,7 +506,7 @@ function appendRunSource(
       && item.delivery !== 'async'
       && item.text.trim().length > 0
       && (item.phase === 'partial_answer'
-        || ((item.isFinal || index === lastAssistantIndex) && !hasLaterWork(items, index)))) {
+        || ((item.isFinal || index === lastAssistantIndex) && !hasLaterWork(index)))) {
       flushWork()
       const blockIndex = source.finalAssistantBlocks.length
       boundedPush(source.finalAssistantBlocks, item.text, MAX_TEXT_BLOCKS)
