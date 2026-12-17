@@ -3041,6 +3041,7 @@ final class RadiusNativeBrowserShellController: NSObject {
   }
 
   private func updateSpacePageEligibility() {
+    sidebarPageView.dockedEdge = (sidebarCollapsed || dockingFloatingSidebar) ? nil : (state.sidebarOnRight ? .maxX : .minX)
     spacePageHost?.update(sidebarPageView, eligible: !state.contentFullscreen,
       spaceId: state.spaces.first(where: \.active)?.id, spaces: state.spaces,
       sidebarWidth: Double(metrics.sidebarWidth))

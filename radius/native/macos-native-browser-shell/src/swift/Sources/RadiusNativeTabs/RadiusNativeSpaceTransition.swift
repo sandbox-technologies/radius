@@ -5,6 +5,19 @@ import QuartzCore
 /// position and selection glass do not acquire a second layout.
 @MainActor
 final class RadiusNativeSpacePageView: NSView {
+  // The sidebar includes the card gutter for stationary shadows. Moving rows
+  // must stop at the dock edge without changing the pager's coordinate system.
+  var dockedEdge: NSRectEdge?
+  func clipMovingSurface(_ surface: NSView) {
+    guard let dockedEdge else { surface.layer?.mask = nil; return }
+    let inset = RadiusNativeFloatingSidebarBackdrop.trailingSpace
+    let mask = CALayer()
+    mask.backgroundColor = NSColor.black.cgColor
+    mask.frame = CGRect(x: dockedEdge == .maxX ? inset : 0, y: 0,
+      width: max(0, surface.bounds.width - inset), height: surface.bounds.height)
+    surface.layer?.mask = mask
+  }
+
   weak var transitionOwner: RadiusNativeSpaceTransition?
   var onRestore: (() -> Void)?
   var onCreationTranslation: ((CGFloat) -> Void)?
@@ -242,6 +255,7 @@ final class RadiusNativeSpaceTransition {
     CATransaction.begin(); CATransaction.setDisableActions(true)
     surface.track.layer?.removeAllAnimations()
     surface.frame = Self.region(in: sidebar.bounds)
+    incoming.clipMovingSurface(surface)
     surface.track.frame = surface.bounds
     sidebar.addSubview(surface, positioned: .above, relativeTo: nil)
     for lease in leases {

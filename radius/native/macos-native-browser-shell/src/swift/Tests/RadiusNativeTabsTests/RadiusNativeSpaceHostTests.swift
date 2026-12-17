@@ -815,15 +815,20 @@ final class RadiusNativeSpaceHostTests: XCTestCase {
     XCTAssertFalse(pages[0].isHidden, "Registering a new background profile cannot blank the current page")
     XCTAssertTrue(pages[1].isHidden && pages[2].isHidden)
     let parents = pages.map(\.superview), children = pages.map(\.subviews)
+    pages[1].dockedEdge = .minX
+    pages[0].dockedEdge = .maxX
     var finishes = 0
     XCTAssertTrue(host.select(pages[1], direction: 1, animated: true, onFinish: { finishes += 1 }))
     XCTAssertFalse(host.surface.acceptsPageInput)
     now = 0.02; clock.advance()
     let position = host.position
+    XCTAssertEqual(try XCTUnwrap(host.surface.layer?.mask).frame.maxX,
+      host.surface.bounds.width - RadiusNativeBrowserGeometryEngine.outerInset)
     XCTAssertEqual(position, 0.578125, accuracy: 0.0001)
     XCTAssertEqual(host.surface.track.frame.origin, .zero, "Display ticks must not mutate the AppKit view tree")
     XCTAssertEqual(host.surface.track.layer?.sublayerTransform.m41 ?? 0, -position * host.surface.bounds.width, accuracy: 0.001)
     XCTAssertTrue(host.select(pages[0], direction: -1, animated: true, onFinish: { finishes += 1 }))
+    XCTAssertEqual(try XCTUnwrap(host.surface.layer?.mask).frame.minX, RadiusNativeBrowserGeometryEngine.outerInset)
     XCTAssertEqual(host.position, position, "Reversal starts at the current live position")
     now = 0.04; clock.advance()
     XCTAssertLessThan(host.position, position)
@@ -834,6 +839,7 @@ final class RadiusNativeSpaceHostTests: XCTestCase {
     XCTAssertEqual(host.surface.track.layer?.sublayerTransform.m41, 0)
     XCTAssertEqual(host.surface.track.frame.minX, -host.position * host.surface.bounds.width)
     XCTAssertTrue(host.surface.acceptsPageInput)
+    XCTAssertNil(host.surface.layer?.mask)
     XCTAssertEqual(finishes, 3)
     for i in 0..<3 {
       XCTAssertTrue(pages[i].superview === parents[i])
