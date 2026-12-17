@@ -3,25 +3,20 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import vm from 'node:vm'
 import ts from 'typescript'
-import { activePiRuns, hasActivePiRuns } from '../../src/main/lib/pi/pi-run-state'
 
-test('Pi lifecycle observations and reset stay cold without importing the runner', () => {
+test('reset clears local tab context and resets idle sessions in radiusd without importing providers', () => {
   const effects: string[] = []
   const source = readFileSync(new URL('../../src/main/lib/pi/pi-runtime-lifecycle.ts', import.meta.url), 'utf8')
   const code = ts.transpileModule(source, { compilerOptions: {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
   } }).outputText
-  const exports: { hasActivePiRuns?: () => boolean; resetIdlePiSessions?: () => void } = {}
+  const exports: { resetIdlePiSessions?: () => void } = {}
   vm.runInNewContext(code, { exports, require: (name: string) => {
     if (name.endsWith('provided-tab-context')) return { forgetProvidedTabContext: () => effects.push('forget-context') }
-    if (name.endsWith('agent-host-manager')) return { radiusAgentHostManager: { resetIdlePiSessions: () => effects.push('reset-host') } }
-    if (name === './pi-run-state') return { hasActivePiRuns }
+    if (name.endsWith('radiusd/desktop')) return { call: async (method: string) => effects.push(method) }
     throw Error('Unexpected dependency ' + name)
   } })
-  assert.equal(exports.hasActivePiRuns?.(), false)
-  activePiRuns.set('test', { run: { requestId: 'test', aborted: false } })
-  try { assert.equal(exports.hasActivePiRuns?.(), true) } finally { activePiRuns.delete('test') }
   assert.deepEqual(effects, [])
   exports.resetIdlePiSessions?.()
-  assert.deepEqual(effects, ['reset-host', 'forget-context'])
+  assert.deepEqual(effects, ['forget-context', 'resetIdlePiSessions'])
 })

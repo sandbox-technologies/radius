@@ -1,8 +1,7 @@
 import { forgetProvidedTabContext } from '@main/lib/content-fetch/provided-tab-context'
-import { radiusAgentHostManager } from '@main/lib/agent-runtime/host/agent-host-manager'
-export { hasActivePiRuns } from './pi-run-state'
+import { call } from '../../radiusd/desktop'
 
 export function resetIdlePiSessions(): void {
-  radiusAgentHostManager.resetIdlePiSessions()
   forgetProvidedTabContext()
+  void call('resetIdlePiSessions').catch(error => console.warn('Could not reset idle provider sessions', error))
 }

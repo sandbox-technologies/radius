@@ -22,8 +22,7 @@ import {
   getPiRuntimeEnv,
   getPiSessionsRoot,
 } from '@main/lib/pi/pi-cli'
-import { ensureBrowserHarnessRpcStarted } from '@main/features/browser-harness/rpc/browser-harness-runtime'
-import { captureProcessHealthDiagnostic } from '@main/lib/observability/process-health-sentry-adapter'
+import { browserRpc, emitHostEffect } from '../../../radiusd/host'
 import { loadEnabledSkillPaths, onSkillsChanged } from '@main/lib/skills/skills-service'
 import { writeJsonLineToWritable } from '@main/lib/encoding/safe-utf8'
 
@@ -195,7 +194,7 @@ class RadiusAgentHostManager {
       )
     }
 
-    const browserHarnessRpc = await ensureBrowserHarnessRpcStarted()
+    const browserHarnessRpc = await browserRpc.ensureStarted()
     const skillPaths = await loadEnabledSkillPaths().catch((error) => {
       console.warn('[radius-agent-host] failed to load Pi skill paths:', error)
       return [] as string[]
@@ -258,12 +257,12 @@ class RadiusAgentHostManager {
     child.once('exit', (code, signal) => {
       const exitDescription = signal ? `signal ${signal}` : `code ${code ?? 'unknown'}`
       if (signal !== null || (code !== null && code !== 0)) {
-        captureProcessHealthDiagnostic({
+        emitHostEffect({ type: 'health', diagnostic: {
           kind: 'agent-host-exited-abnormally',
           processName: 'agent-host',
           message: `Radius agent host exited abnormally with ${exitDescription}.`,
           extra: { code, signal },
-        })
+        } })
       }
       this.handleHostTerminated(new Error(`Radius agent host exited with ${exitDescription}`))
     })
@@ -329,13 +328,13 @@ class RadiusAgentHostManager {
       case 'pong':
         return
       case 'host_diagnostic':
-        captureProcessHealthDiagnostic({
+        emitHostEffect({ type: 'health', diagnostic: {
           kind: message.kind,
           processName: message.processName,
           level: message.kind === 'fatal-signal-listener-blocked' ? 'warning' : 'error',
           message: message.message,
           extra: message.extra,
-        })
+        } })
         return
       case 'pi_event': {
         const pending = this.pendingPiTurns.get(message.requestId)

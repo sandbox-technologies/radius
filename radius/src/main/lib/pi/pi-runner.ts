@@ -28,10 +28,7 @@ import {
   type PiCodexSpeed,
 } from '@shared/pi/codex-runtime-settings'
 
-import { activePiRuns as activeRuns, type ActivePiRun as ActiveRun, type PiRun } from './pi-run-state'
-import { resetIdlePiSessions as resetIdleSessions } from './pi-runtime-lifecycle'
-export { hasActivePiRuns, resetIdlePiSessions } from './pi-runtime-lifecycle'
-import { buildBrowserHarnessPromptHint } from '@main/features/browser-harness/rpc/browser-harness-service'
+import { buildBrowserHarnessPromptHint } from '../../radiusd/host'
 import { radiusAgentHostManager } from '@main/lib/agent-runtime/host/agent-host-manager'
 import type {
   RadiusAgentHostBrowserHarnessContext,
@@ -51,6 +48,10 @@ import {
 } from './pi-auth'
 import { isPiAuthError } from './pi-event-normalizer'
 import { buildPiPrompt } from './pi-prompt'
+
+type PiRun = { requestId: string; aborted: boolean }
+interface ActiveRun { run?: PiRun }
+const activeRuns = new Map<string, ActiveRun>()
 
 function parseRuntimeModelForCurrentDefault(value?: string | null): ParsedPiRuntimeModel {
   return parsePiRuntimeModelForDefaultProvider(value, PI_DEFAULT_INFERENCE_PROVIDER_ID)
@@ -204,7 +205,7 @@ export async function runPiChat(opts: RunOptions): Promise<void> {
   try {
     if (selectedModel.provider === PI_AZURE_OPENAI_PROVIDER_ID) {
       await ensurePiProviderModelsConfig(PI_AZURE_OPENAI_PROVIDER_ID)
-      resetIdleSessions()
+      radiusAgentHostManager.resetIdlePiSessions()
       if (selectedModel.modelId === PI_AZURE_OPENAI_CONFIGURE_MODEL_ID) {
         const message = 'Configure an Azure OpenAI deployment in Settings > Agents before starting the selected agent harness.'
         sink.authFallback(message)

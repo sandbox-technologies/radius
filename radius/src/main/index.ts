@@ -924,7 +924,7 @@ import { registerChatVisualizationHandlers } from '@main/lib/chat/chat-visualiza
 import { registerChatInspectorHandlers } from '@main/lib/chat/chat-inspector-ipc'
 import { call } from './radiusd/desktop'
 import { createBrowserShellFilePreviewUrl } from '@main/lib/files/file-preview-stream'
-import { resetIdlePiSessions, hasActivePiRuns } from '@main/lib/pi/pi-runtime-lifecycle'
+import { resetIdlePiSessions } from '@main/lib/pi/pi-runtime-lifecycle'
 import { registerDisplayMediaForAllProfiles } from '@main/features/profiles/session/display-media'
 import { registerWebAuthnAccountSelectionForAllProfiles } from '@main/features/profiles/session/webauthn-accounts'
 import { registerDevToolsHandlers } from '@main/features/devtools/devtools'
@@ -8284,7 +8284,7 @@ app.whenReady().then(async () => {
   initializeGeneralRuntimeSettings()
   setupBrowserShellAutoUpdater({
     deferStartup: true,
-    canInstallAutomatically: () => !hasActivePiRuns() && !appQuitRequested && !deletingSpaceIds.size
+    canInstallAutomatically: () => !appQuitRequested && !deletingSpaceIds.size
       && !downloadService.list().some(download => download.status === 'progressing'),
     beforeInstall: async targetVersion => {
       const accepted = await prepareGlobalRestart(signal => prepareUpdateRestartBrowserRestore(targetVersion, signal), targetVersion)

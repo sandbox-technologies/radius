@@ -16,6 +16,7 @@ export interface TurnContext {
 }
 
 export type HostEffect =
+  | { type: 'health'; diagnostic: Parameters<typeof import('../lib/observability/process-health-sentry-adapter').captureProcessHealthDiagnostic>[0] }
   | { type: 'started'; conversationId: string; provider: string; context: RadiusAgentHostBrowserHarnessContext }
   | { type: 'measure'; start: ChatTurnTelemetryStart; requestId: string; trace?: import('@inspector/observability').TraceCarrier; share: boolean }
   | { type: 'finish'; turnId: string; end: ChatTurnTelemetryEnd; metrics?: TurnMetrics }
@@ -57,8 +58,8 @@ export function hasDesktop() {
   return !!desktop && !desktop.destroyed
 }
 
-export const browserRpc = new BrowserHarnessRpcServer((payload: BrowserHarnessRpcPayload) =>
-  new Promise((resolve, reject) => {
+function requestBrowser(payload: BrowserHarnessRpcPayload): Promise<unknown> {
+  return new Promise((resolve, reject) => {
     const socket = desktop
     if (!socket || socket.destroyed) return reject(new Error(unavailable))
     const id = ++serial
@@ -72,4 +73,13 @@ export const browserRpc = new BrowserHarnessRpcServer((payload: BrowserHarnessRp
       if (error) reject(new Error(error))
       else resolve(value)
     })
-  }))
+  })
+}
+
+export const browserRpc = new BrowserHarnessRpcServer(requestBrowser)
+
+export async function buildBrowserHarnessPromptHint(context: RadiusAgentHostBrowserHarnessContext | undefined, text: string) {
+  if (!hasDesktop()) return ''
+  const value = await requestBrowser({ method: 'browser.promptHint', params: { context, text } }).catch(() => '')
+  return typeof value === 'string' ? value : ''
+}

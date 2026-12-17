@@ -51,6 +51,10 @@ async function handleCloudMacRpc(method: string, params: unknown): Promise<unkno
 }
 
 export function handleBrowserHarnessRpc(payload: BrowserHarnessRpcCorePayload) {
+    if (payload.method === 'browser.promptHint') {
+      const { context, text } = payload.params as { context?: Parameters<typeof browserHarnessService.buildPromptHint>[0]; text: string }
+      return browserHarnessService.buildPromptHint(context, text)
+    }
     if (typeof payload.method === 'string' && payload.method.startsWith('cloud_mac.')) {
       return handleCloudMacRpc(payload.method, payload.params)
     }

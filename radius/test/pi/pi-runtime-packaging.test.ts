@@ -349,7 +349,7 @@ test('Radius packages Pi runtime with browser harness tools and RPC bridge', asy
     /pi\.on\('tool_call',[\s\S]*?const browserHarnessResult = await handleBrowserHarnessToolCall\(event\)\s*if \(browserHarnessResult\) return browserHarnessResult/,
   )
 
-  assert.match(manager, /ensureBrowserHarnessRpcStarted\(\)/)
+  assert.match(manager, /browserRpc\.ensureStarted\(\)/)
   assert.match(manager, /INSPECTOR_BROWSER_HARNESS_RPC_URL/)
   assert.match(manager, /INSPECTOR_BROWSER_HARNESS_RPC_TOKEN/)
   assert.match(host, /writePiRuntimeOptions\((?:session|activeSession), runtimeSettings, message\.selectedModel/)
