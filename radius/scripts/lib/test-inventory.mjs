@@ -178,6 +178,19 @@ export function buildInventory(repoRoot, {
   return { rows, lanes, problems }
 }
 
+/**
+ * Entries `current` adds to the base revision's sourceText list. The list may
+ * only shrink: without this, a change could add a source-reading test and its
+ * entry together. `base` is null when the base revision has no list yet.
+ */
+export function grownSourceText(current, base) {
+  if (!base) return []
+  const before = new Set(base)
+  return current.filter(file => !before.has(file)).map(file => ({
+    kind: 'grown', file, message: `${file} was added to sourceText in radius/test/inventory.json; the list may only shrink`,
+  }))
+}
+
 export function summarize({ rows, lanes }) {
   const lines = [`Test inventory: ${rows.length} test files, ${rows.filter(row => row.inCi).length} run in CI`]
   for (const lane of lanes) {

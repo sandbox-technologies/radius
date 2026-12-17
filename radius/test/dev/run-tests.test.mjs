@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
-import { matches, parseArgs, plan } from '../../scripts/run-tests.mjs'
+import { matches, parseArgs, plan, vitestArgs, vitestResults } from '../../scripts/run-tests.mjs'
 
 const radiusRoot = path.resolve(import.meta.dirname, '../..')
 const runner = path.join(radiusRoot, 'scripts', 'run-tests.mjs')
@@ -87,4 +87,34 @@ test('a run reports each file: passes, failures by name, and files that ran noth
   const inCi = spawnSync(process.execPath, [runner, '--lane', 'unit', idleOnly], { encoding: 'utf8', env: { ...env, CI: 'true' } })
   assert.equal(inCi.status, 1, inCi.stdout)
   assert.match(inCi.stdout, /1 file ran no test: failing, because CI would report them as covered/)
+})
+
+test('--changed keeps Vitest files in the run and lets Vitest narrow them', () => {
+  const run = spawnSync(process.execPath, [runner, '--changed', '--lane', 'vitest', '--list'], { cwd: radiusRoot, env, encoding: 'utf8' })
+  assert.equal(run.status, 0, run.stderr)
+  const listed = run.stdout.split('\n').filter(line => line.startsWith('vitest\t'))
+  assert.ok(listed.length > 0, `expected Vitest files in a --changed run:\n${run.stdout}`)
+  const args = vitestArgs(['radius/test/a.test.tsx'], '/out.json', 'origin/main')
+  assert.deepEqual(args.slice(args.indexOf('--changed'), args.indexOf('--changed') + 3), ['--changed', 'origin/main', '--passWithNoTests'])
+  assert.ok(!vitestArgs(['radius/test/a.test.tsx'], '/out.json').includes('--changed'))
+})
+
+test('Vitest results count per file: passes, failures by name, skips, and files that failed to load', () => {
+  const root = '/repo'
+  const results = vitestResults({
+    testResults: [
+      { name: '/repo/radius/test/a.test.tsx', status: 'failed', startTime: 10, endTime: 40, assertionResults: [
+        { status: 'passed', fullName: 'a works' },
+        { status: 'failed', fullName: 'a breaks' },
+        { status: 'skipped', fullName: 'a later' },
+      ] },
+      { name: '/repo/radius/test/b.test.tsx', status: 'failed', message: 'Cannot find module x', assertionResults: [] },
+      { name: '/repo/radius/test/c.test.tsx', status: 'passed', assertionResults: [{ status: 'todo', fullName: 'c todo' }] },
+    ],
+  }, root)
+  assert.deepEqual(results, [
+    { file: 'radius/test/a.test.tsx', pass: 1, fail: 1, skip: 1, ms: 30, failures: ['a breaks'] },
+    { file: 'radius/test/b.test.tsx', pass: 0, fail: 1, skip: 0, ms: 0, failures: ['Cannot find module x'] },
+    { file: 'radius/test/c.test.tsx', pass: 0, fail: 0, skip: 1, ms: 0, failures: [] },
+  ])
 })

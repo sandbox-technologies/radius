@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { buildInventory, frameworkOf, groupOf, runnerOf } from '../../scripts/lib/test-inventory.mjs'
+import { buildInventory, frameworkOf, groupOf, grownSourceText, runnerOf } from '../../scripts/lib/test-inventory.mjs'
 
 // A small repository described in memory: sources by path, the two checked-in
 // lists, and the workflow text.
@@ -122,4 +122,11 @@ test('a file removed between the listing and the read is left out, not a crash',
     readWorkflow: () => WORKFLOW,
   })
   assert.deepEqual(result.rows.map(row => row.file), ['radius/test/a/kept.test.mjs'])
+})
+
+test('the sourceText list may only shrink against its base revision', () => {
+  const base = ['radius/test/a.test.ts', 'radius/test/b.test.ts']
+  assert.deepEqual(grownSourceText(['radius/test/a.test.ts'], base), [], 'removing an entry is fine')
+  assert.deepEqual(grownSourceText(['radius/test/a.test.ts', 'radius/test/c.test.ts'], base).map(problem => [problem.kind, problem.file]), [['grown', 'radius/test/c.test.ts']])
+  assert.deepEqual(grownSourceText(['radius/test/c.test.ts'], null), [], 'a base with no list has nothing to compare')
 })

@@ -144,11 +144,42 @@ function runGroup(group, rows, scratch) {
   return { group, ok, seconds: Math.round((Date.now() - started) / 1000), results }
 }
 
-function runVitest(rows, scratch) {
+/**
+ * Vitest's JSON report as this runner's per-file results. A file Vitest
+ * could not load has no assertion results and a failed status.
+ */
+export function vitestResults(report, root = repoRoot) {
+  return (report?.testResults ?? []).map((file) => {
+    const tests = file.assertionResults ?? []
+    const failed = tests.filter(test => test.status === 'failed')
+    const loadFailed = file.status === 'failed' && !failed.length
+    return {
+      file: relative(root, real(file.name)).split('\\').join('/'),
+      pass: tests.filter(test => test.status === 'passed').length,
+      fail: failed.length + (loadFailed ? 1 : 0),
+      skip: tests.filter(test => ['skipped', 'pending', 'todo'].includes(test.status)).length,
+      ms: Math.max(0, (file.endTime ?? 0) - (file.startTime ?? 0)),
+      failures: loadFailed ? [file.message || 'failed to load'] : failed.map(test => test.fullName ?? test.title),
+    }
+  })
+}
+
+/** Vitest's arguments. With a base, Vitest picks the files its own module graph ties to the changes. */
+export function vitestArgs(files, outputFile, changedBase = null) {
+  return [
+    'exec', 'vitest', 'run', '--config', VITEST_CONFIG,
+    '--reporter=default', '--reporter=json', `--outputFile.json=${outputFile}`,
+    ...(changedBase ? ['--changed', changedBase, '--passWithNoTests'] : []),
+    ...files,
+  ]
+}
+
+function runVitest(rows, scratch, changedBase) {
   const started = Date.now()
-  const files = rows.map(row => row.file)
-  const run = spawnSync('pnpm', ['exec', 'vitest', 'run', '--config', VITEST_CONFIG, ...files], { cwd: radiusRoot, stdio: 'inherit', shell: process.platform === 'win32', env: { ...process.env, RADIUS_HOME: isolatedEnv(scratch).RADIUS_HOME } })
-  return { group: 'vitest', ok: run.status === 0, seconds: Math.round((Date.now() - started) / 1000), results: [] }
+  const outputFile = join(scratch, 'vitest.json')
+  const run = spawnSync('pnpm', vitestArgs(rows.map(row => row.file), outputFile, changedBase), { cwd: radiusRoot, stdio: 'inherit', shell: process.platform === 'win32', env: { ...process.env, RADIUS_HOME: isolatedEnv(scratch).RADIUS_HOME } })
+  const results = existsSync(outputFile) ? vitestResults(JSON.parse(readFileSync(outputFile, 'utf8'))) : []
+  return { group: 'vitest', ok: run.status === 0, seconds: Math.round((Date.now() - started) / 1000), results }
 }
 
 function report(groups, shadow) {
@@ -213,10 +244,13 @@ function main(argv) {
   }
   let files = planned.files
   if (options.changed) {
-    const selected = selection(files.filter(row => row.lane !== 'vitest'), options.base)
-    console.log(selected.mode === 'full' ? `Running every file: ${selected.reason}` : `${selected.selected.length} of ${files.length} files selected for ${selected.changed.length} changed files since ${options.base}`)
+    // The import graph covers node:test files. Vitest files stay in the run,
+    // and Vitest narrows them with its own module graph (--changed).
+    const graphed = files.filter(row => row.lane !== 'vitest')
+    const selected = selection(graphed, options.base)
+    console.log(selected.mode === 'full' ? `Running every file: ${selected.reason}` : `${selected.selected.length} of ${graphed.length} node:test files selected for ${selected.changed.length} changed files since ${options.base}; Vitest selects its own`)
     const keep = new Set(selected.selected)
-    files = files.filter(row => keep.has(row.file))
+    files = files.filter(row => row.lane === 'vitest' || keep.has(row.file))
   }
 
   const nodeFiles = files.filter(row => row.lane !== 'vitest')
@@ -247,7 +281,7 @@ function main(argv) {
     }
     if (vitestFiles.length) {
       console.log('\n=== vitest')
-      done.push(runVitest(vitestFiles, scratch))
+      done.push(runVitest(vitestFiles, scratch, options.changed ? options.base : null))
     }
   } finally {
     rmSync(scratch, { recursive: true, force: true })

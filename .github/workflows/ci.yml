@@ -248,9 +248,18 @@ jobs:
         with:
           node-version: 22
 
+      # The sourceText list may only shrink: compare it with the PR's base.
+      - name: Fetch the PR base
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: git fetch --no-tags --depth=1 origin "$BASE_SHA"
+
       - name: Every test file runs in a lane
         working-directory: radius
-        run: node scripts/check-test-inventory.mjs
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/check-test-inventory.mjs ${BASE_SHA:+--base "$BASE_SHA"}
 
   chat-surface-tests:
     permissions:
