@@ -894,7 +894,6 @@ async function invokeAgentPath(path: string, args: unknown[], scope?: RadiusCore
       return result
     } catch (error) { submission.finish(false); throw error }
   }
-  if (path === 'agent.send') return await browserShell.chatTurnContinue(args[0] as never)
   if (path === 'agent.steer') return await browserShell.chatTurnSteer(args[0] as never)
   if (path === 'agent.stop') {
     browserShell.chatTurnCancel(args[0] as never)

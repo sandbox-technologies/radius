@@ -20,7 +20,12 @@ interface Entry {
   parent?: number
 }
 
-function reduce(row: Row, events: CanonicalRadiusAgentEvent[], readJournal: () => CanonicalRadiusAgentEvent[], before?: Entry): Entry {
+function reduce(
+  row: Row,
+  events: CanonicalRadiusAgentEvent[],
+  readJournal: () => CanonicalRadiusAgentEvent[],
+  before?: Entry,
+): Entry {
   const reducer = before?.reducer ?? new RadiusAgentEventReducer()
   const streaming = row.status === 'running'
   const state = reducer.apply(events, { isStreaming: streaming, readJournal })
@@ -37,13 +42,16 @@ function reduce(row: Row, events: CanonicalRadiusAgentEvent[], readJournal: () =
     }
   }
 
-  const runs = state.agentRuns.map(run => ({
-    ...run, turnId: row.id, turnIndex: row.idx,
+  const runs = state.agentRuns.map((run) => ({
+    ...run,
+    turnId: row.id,
+    turnIndex: row.idx,
     ...(parent === undefined ? {} : { origin: 'agent' as const, parentTurnIndex: parent }),
   }))
   // Settled turns keep just the rendered runs and their metadata.
   return {
-    reducer: streaming ? reducer : undefined, parent,
+    reducer: streaming ? reducer : undefined,
+    parent,
     turn: { id: row.id, index: row.idx, seq: row.seq, status: row.status, messages, runs, plans: state.planProgress },
   }
 }
@@ -53,6 +61,7 @@ export interface Subscription {
   limit: number
   initial?: boolean
   activeId?: string
+  queue?: object
   revisions: Map<string, string>
 }
 
@@ -89,8 +98,10 @@ export class ConversationService {
         if (!cached || cached.turn.seq !== row.seq || cached.turn.status !== row.status) {
           // If a late event changes a settled turn, rebuild that turn alone.
           const previous = cached?.reducer && row.seq > cached.turn.seq ? cached : undefined
-          const readAfter = (seq: number) => this.after.all(row.id, seq).map(raw =>
-            JSON.parse((raw as { payload_json: string }).payload_json) as CanonicalRadiusAgentEvent)
+          const readAfter = (seq: number) =>
+            this.after
+              .all(row.id, seq)
+              .map((raw) => JSON.parse((raw as { payload_json: string }).payload_json) as CanonicalRadiusAgentEvent)
           const events = readAfter(previous?.turn.seq ?? -1)
           entry = reduce(row, events, () => readAfter(-1), previous)
         }
@@ -104,7 +115,12 @@ export class ConversationService {
       if (!sub.initial && !changed.length && revisions.size === sub.revisions.size && sub.revisions.size > 0) return
       sub.initial = false
       sub.revisions = revisions
-      return { conversationId: sub.conversationId, changed, order: [...revisions.keys()], hasEarlier: rows.length > sub.limit }
+      return {
+        conversationId: sub.conversationId,
+        changed,
+        order: [...revisions.keys()],
+        hasEarlier: rows.length > sub.limit,
+      }
     } catch (error) {
       this.db.exec('ROLLBACK')
       throw error

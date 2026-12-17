@@ -11,7 +11,7 @@ import { setTabSwitcherCloudVmKeyboardCapture } from '@main/features/tabs/tab-sw
 import { setApplicationMenuAcceleratorsSuspended } from '@main/lib/application-menu'
 import { getRadiusBrowserBuildMetadata } from '@main/lib/build-metadata'
 import { setCloudVmKeyboardCapture } from '@main/lib/browser-shortcuts'
-import { claudeSessionRuntime } from '@main/lib/claude-code/session-runtime'
+import { call } from '@main/radiusd/desktop'
 import { getClaudeCodeSessionStore } from '@main/lib/claude-code/session-map'
 import { lookupMovedLocalCwdForChat } from '@main/lib/chat/chat-cwd'
 import type { CloudEnvironmentMaterializedBundle } from '@inspector/contracts/cloud-agents'
@@ -25,7 +25,6 @@ import {
 } from '@main/lib/cloud-agents/cloud-env-service'
 import { backfillRemoteClaudeCredentialIfMissing } from '@main/lib/cloud-agents/credential-sync'
 import { CloudSyncCoordinator } from '@main/lib/cloud-agents/sync-coordinator'
-import { setInitialCodexLocation } from '@main/lib/codex/thread-map'
 import {
   CLOUD_VM_TARGET_PREFIX,
   claudeProjectFolder,
@@ -948,11 +947,7 @@ class CloudVmController {
     vmId?: string
   }): Promise<ConversationMachineState> {
     if (input.kind === 'local') {
-      const accepted = await claudeSessionRuntime.run(value => {
-        const claudeOk = value.setInitialRemoteLocation(input.conversationId, null)
-        const codexOk = setInitialCodexLocation(input.conversationId, null)
-        return claudeOk && codexOk
-      })
+      const accepted = await call('setInitialLocation', input.conversationId, null)
       if (!accepted) {
         return this.getConversationMachine(input.conversationId)
       }
@@ -976,15 +971,7 @@ class CloudVmController {
         cloudVmId: input.vmId,
       }
       const remoteHome = await this.resolveRemoteHome(host)
-      const accepted = await claudeSessionRuntime.run(value => {
-        const claudeOk = value.setInitialRemoteLocation(input.conversationId, { host: hostTarget, cwd: remoteHome })
-        const codexOk = setInitialCodexLocation(input.conversationId, hostTarget, remoteHome)
-        if (!claudeOk || !codexOk) {
-          if (claudeOk) value.setInitialRemoteLocation(input.conversationId, null)
-          if (codexOk) setInitialCodexLocation(input.conversationId, null)
-        }
-        return claudeOk && codexOk
-      })
+      const accepted = await call('setInitialLocation', input.conversationId, hostTarget, remoteHome)
       if (!accepted) {
         return this.getConversationMachine(input.conversationId)
       }
@@ -997,15 +984,7 @@ class CloudVmController {
       }
       const remoteHome = await this.resolveRemoteHome(host)
       const hostName = input.name
-      const accepted = await claudeSessionRuntime.run(value => {
-        const claudeOk = value.setInitialRemoteLocation(input.conversationId, { host: hostName, cwd: remoteHome })
-        const codexOk = setInitialCodexLocation(input.conversationId, hostName, remoteHome)
-        if (!claudeOk || !codexOk) {
-          if (claudeOk) value.setInitialRemoteLocation(input.conversationId, null)
-          if (codexOk) setInitialCodexLocation(input.conversationId, null)
-        }
-        return claudeOk && codexOk
-      })
+      const accepted = await call('setInitialLocation', input.conversationId, hostName, remoteHome)
       if (!accepted) {
         return this.getConversationMachine(input.conversationId)
       }
@@ -1129,8 +1108,7 @@ class CloudVmController {
     if (explicit) return explicit
     if (!conversationId) return undefined
     // This is persisted harness metadata, not a reason to initialize the SDK.
-    const loaded = claudeSessionRuntime.peek()
-    const loc = loaded ? loaded.getRemoteLocation(conversationId) : getClaudeCodeSessionStore().getLocation(conversationId)
+    const loc = getClaudeCodeSessionStore().getLocation(conversationId)
     if (!loc?.cwd) return undefined
     const targetPrefix = `${CLOUD_VM_TARGET_PREFIX}${vmId}`
     if (loc.host === targetPrefix || parseCloudVmTarget(loc.host) === vmId) {

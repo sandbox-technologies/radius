@@ -106,7 +106,7 @@ test('Radius composer prepares queued payloads once and drains them after the ac
   // a steer anchored to the active run, so the bubble shows immediately instead
   // of flashing in after the host round-trip.
   assert.match(internalPageSource, /setPendingUserMessages\(\(current\) => \[[\s\S]*delivery: 'steer'/)
-  assert.match(bridgeSource, /markActiveTurnStopped\(scopeId, sessionId\)[\s\S]*BrowserShellStreamingSessionService\.stop\(scopeId, sessionId\)/)
+  assert.match(bridgeSource, /window\.browserShell\.chatConversationCancel\(/)
   assert.match(bridgeSource, /window\.browserShell\.chatTurnSteer\(/)
   assert.match(streamingServiceSource, /case 'append-message': \{[\s\S]*appendChunk\.message\.role === 'user'[\s\S]*assistantMessage = null/)
 })

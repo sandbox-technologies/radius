@@ -358,7 +358,6 @@ export const CORONA_DOMAIN_REGISTRY = {
   agent: {
     actions: {
       start: 'agent.start',
-      send: 'agent.send',
       steer: 'agent.steer',
       stop: 'agent.stop',
       resumeAdvice: 'agent.resumeAdvice',

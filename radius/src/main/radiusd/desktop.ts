@@ -5,105 +5,212 @@ import { createConnection, type Socket } from 'node:net'
 import { join } from 'node:path'
 import type { IpcMain, WebContents } from 'electron'
 import { CONVERSATION_ATTACH, CONVERSATION_DETACH, conversationChannel } from '@shared/chat/conversation'
-import { observeConversationCommits } from '../lib/chat/conversation-changes'
+import type { HostEffect } from './host'
 import { defaultAgentChatDbPath } from '../lib/chat/chat-sqlite'
 import { radiusBrowserStatePath } from '../lib/persistence/radius-browser-state'
-import { receive, send, type ActiveTurns, type Response } from './protocol'
+import { receive, send, type Commands, type Request, type Response } from './protocol'
 
-interface Observer { sender: WebContents; token: string; id: string; limit: number; known: [string, string][] }
+interface Observer {
+  sender: WebContents
+  token: string
+  id: string
+  limit: number
+  known: [string, string][]
+}
 
 export function conversationSocketPath() {
   return process.platform === 'win32'
-    ? `\\\\.\\pipe\\radiusd-${createHash('sha256').update(defaultAgentChatDbPath()).digest('hex')}`
-    : radiusBrowserStatePath('radiusd-v1.sock')
+    ? `\\\\.\\pipe\\radiusd-v2-${createHash('sha256').update(defaultAgentChatDbPath()).digest('hex')}`
+    : radiusBrowserStatePath('radiusd-v2.sock')
 }
 
-export function registerConversations(ipc: IpcMain, active: (id: string) => ActiveTurns) {
-  const observers = new Map<string, Observer>()
-  let socket: Socket | undefined
-  let connecting = false
-  let attempt = 0
+type Command = Extract<Request, { op: 'command' }>
+interface Pending {
+  request: Command
+  resolve(value: unknown): void
+  reject(error: Error): void
+  sent: boolean
+}
+const pending = new Map<number, Pending>()
+let serial = 0
+let desktop: ((effect: HostEffect) => void) | undefined
+let userDataPath: string | undefined
+let appPath: string | undefined
+let packaged = false
+export function call<K extends keyof Commands>(
+  method: K,
+  ...args: Parameters<Commands[K]>
+): Promise<Awaited<ReturnType<Commands[K]>>> {
+  return new Promise((resolve, reject) => {
+    const id = ++serial
+    const timer = setTimeout(() => {
+      pending.delete(id)
+      reject(Error('radiusd timed out: ' + method))
+    }, 120_000)
+    const entry: Pending = {
+      request: { op: 'command', id, method, args },
+      resolve(value) {
+        clearTimeout(timer)
+        resolve(value as Awaited<ReturnType<Commands[K]>>)
+      },
+      reject(error) {
+        clearTimeout(timer)
+        reject(error)
+      },
+      sent: false,
+    }
+    pending.set(id, entry)
+    if (socket) transmit(entry)
+    else connect()
+  })
+}
 
-  function attach(key: string, { id, limit, known }: Observer) {
-    if (socket) send(socket, { op: 'attach', key, id, limit, known, active: active(id) })
+function transmit(entry: Pending) {
+  if (!socket || entry.sent) return
+  try {
+    send(socket, entry.request)
+    entry.sent = true
+  } catch (error) {
+    pending.delete(entry.request.id)
+    entry.reject(error as Error)
   }
+}
 
-  function connect() {
-    if (socket || connecting || !observers.size) return
-    connecting = true
-    const path = conversationSocketPath()
-    try {
-      const client = createConnection(path)
-      client.once('connect', () => {
-        socket = client
-        connecting = false
-        attempt = 0
-        receive<Response>(client, ({ key, update }) => {
-          const observer = observers.get(key)
-          if (observer?.id === update.conversationId && !observer.sender.isDestroyed()) {
-            observer.sender.send(conversationChannel(observer.token), update)
-          }
-        })
-        for (const [key, observer] of observers) attach(key, observer)
-      })
-      client.on('error', (error: NodeJS.ErrnoException) => {
-        // Only remove an abandoned socket. A live server wins concurrent starts.
-        if (error.code === 'ECONNREFUSED' && process.platform !== 'win32' && !socket) {
-          try { unlinkSync(path) } catch { /* another launch cleaned it */ }
+const observers = new Map<string, Observer>()
+let socket: Socket | undefined
+let connecting = false
+let attempt = 0
+
+function attach(key: string, { id, limit, known }: Observer) {
+  if (socket) send(socket, { op: 'attach', key, id, limit, known })
+}
+
+function connect() {
+  if (socket || connecting || (!observers.size && !pending.size)) return
+  connecting = true
+  const path = conversationSocketPath()
+  try {
+    const client = createConnection(path)
+    client.once('connect', () => {
+      socket = client
+      connecting = false
+      attempt = 0
+      receive<Response>(client, (message) => {
+        if ('effect' in message) return desktop?.(message.effect)
+        if ('id' in message) {
+          const entry = pending.get(message.id)
+          pending.delete(message.id)
+          if (message.error) entry?.reject(Error(message.error))
+          else entry?.resolve(message.value)
+          return
+        }
+        const { key, update } = message
+        const observer = observers.get(key)
+        if (observer?.id === update.conversationId && !observer.sender.isDestroyed()) {
+          const revisions = new Map(observer.known)
+          for (const turn of update.changed) revisions.set(turn.id, turn.seq + '/' + turn.status)
+          observer.known = update.order.map((id) => [id, revisions.get(id)!])
+          observer.sender.send(conversationChannel(observer.token), update)
         }
       })
-      client.once('close', () => {
-        socket = undefined
-        reconnect(path)
-      })
-    } catch {
-      reconnect(path)
-    }
-  }
-
-  function reconnect(path: string) {
-    if (observers.size && attempt++ % 10 === 0) {
-      try {
-        // Electron's own Node runtime can import bundled ESM inside app.asar.
-        const helper = (process as NodeJS.Process & { helperExecPath?: string }).helperExecPath
-        const command = helper && existsSync(helper) ? helper : process.execPath
-        const entry = [join(__dirname, 'radiusd.js'), join(__dirname, '..', 'radiusd.js')].find(existsSync)
-        if (!entry) throw new Error('Missing radiusd entry')
-        const child = spawn(command, [entry, path, defaultAgentChatDbPath()], {
-          detached: true, stdio: 'ignore', env: { PATH: process.env.PATH, HOME: process.env.HOME, ELECTRON_RUN_AS_NODE: '1' },
-        })
-        child.on('error', () => console.warn('[radiusd] Launch failed'))
-        child.unref()
-      } catch {
-        console.warn('[radiusd] Could not launch conversation service')
+      for (const [key, observer] of observers) attach(key, observer)
+      for (const entry of pending.values()) transmit(entry)
+    })
+    client.on('error', (error: NodeJS.ErrnoException) => {
+      // Only remove an abandoned socket. A live server wins concurrent starts.
+      if (error.code === 'ECONNREFUSED' && process.platform !== 'win32' && !socket) {
+        try {
+          unlinkSync(path)
+        } catch {
+          /* another launch cleaned it */
+        }
       }
-    }
-    connecting = false
-    if (observers.size) setTimeout(() => connect(), Math.min(1000, 25 * attempt)).unref()
+    })
+    client.once('close', () => {
+      // A lost acknowledgement cannot safely replay a side-effecting command.
+      for (const [id, entry] of pending)
+        if (entry.sent) {
+          pending.delete(id)
+          entry.reject(Error('Lost radiusd connection'))
+        }
+      socket = undefined
+      reconnect(path)
+    })
+  } catch {
+    reconnect(path)
   }
+}
 
-  observeConversationCommits(id => {
-    if (socket && [...observers.values()].some(observer => observer.id === id)) {
-      send(socket, { op: 'refresh', id, active: active(id) })
+function reconnect(path: string) {
+  if ((observers.size || pending.size) && attempt++ % 10 === 0) {
+    try {
+      // Electron's own Node runtime can import bundled ESM inside app.asar.
+      const helper = (process as NodeJS.Process & { helperExecPath?: string }).helperExecPath
+      const command = helper && existsSync(helper) ? helper : process.execPath
+      const entry = [join(__dirname, 'radiusd.js'), join(__dirname, '..', 'radiusd.js')].find(existsSync)
+      if (!entry) throw new Error('Missing radiusd entry')
+      const child = spawn(command, [entry, path, defaultAgentChatDbPath()], {
+        detached: true,
+        stdio: 'ignore',
+        env: {
+          ...process.env,
+          ELECTRON_RUN_AS_NODE: '1',
+          RADIUS_USER_DATA_PATH: userDataPath,
+          RADIUSD_APP_PATH: appPath,
+          RADIUSD_PACKAGED: packaged ? '1' : '0',
+          RADIUSD_RESOURCES: process.resourcesPath,
+        },
+      })
+      child.on('error', () => console.warn('[radiusd] Launch failed'))
+      child.unref()
+    } catch {
+      console.warn('[radiusd] Could not launch conversation service')
     }
-  })
+  }
+  connecting = false
+  if (observers.size || pending.size) setTimeout(() => connect(), Math.min(1000, 25 * attempt)).unref()
+}
+
+export function registerConversations(
+  ipc: IpcMain,
+  options?: {
+    onEffect(effect: HostEffect): void
+    userDataPath: string
+    appPath: string
+    packaged: boolean
+  },
+) {
+  desktop = options?.onEffect
+  userDataPath = options?.userDataPath
+  appPath = options?.appPath
+  packaged = options?.packaged ?? false
   function detach(key: string) {
     if (observers.delete(key) && socket) send(socket, { op: 'detach', key })
   }
   const senders = new WeakSet<WebContents>()
-  ipc.on(CONVERSATION_ATTACH, ({ sender }, token: string, id: string, limit: number, known: [string, string][] = []) => {
-    if (typeof token !== 'string' || typeof id !== 'string' || !id.trim() || !Number.isSafeInteger(limit) || limit < 0) return
-    if (!senders.has(sender)) {
-      senders.add(sender)
-      sender.once('destroyed', () => {
-        for (const [key, observer] of observers) if (observer.sender === sender) detach(key)
-      })
-    }
-    const key = sender.id + '/' + token
-    const observer = { sender, token, id, limit, known }
-    observers.set(key, observer)
-    if (socket) attach(key, observer)
-    else connect()
-  })
+  ipc.on(
+    CONVERSATION_ATTACH,
+    ({ sender }, token: string, id: string, limit: number, known: [string, string][] = []) => {
+      if (
+        typeof token !== 'string' ||
+        typeof id !== 'string' ||
+        !id.trim() ||
+        !Number.isSafeInteger(limit) ||
+        limit < 0
+      )
+        return
+      if (!senders.has(sender)) {
+        senders.add(sender)
+        sender.once('destroyed', () => {
+          for (const [key, observer] of observers) if (observer.sender === sender) detach(key)
+        })
+      }
+      const key = sender.id + '/' + token
+      const observer = { sender, token, id, limit, known }
+      observers.set(key, observer)
+      if (socket) attach(key, observer)
+      else connect()
+    },
+  )
   ipc.on(CONVERSATION_DETACH, ({ sender }, token: string) => detach(sender.id + '/' + token))
 }

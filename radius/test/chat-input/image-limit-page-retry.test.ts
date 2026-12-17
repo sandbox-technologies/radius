@@ -12,7 +12,7 @@ test('full-page Try again carries legacy image recovery through the wire and pre
   assert.equal(h.sends.length, 1)
   assert.equal(h.commands[0].preserveDraft, true)
   assert.equal(h.commands[0].resubmit, undefined)
-  assert.equal(h.sends[0].input.metadata.codexContextRecovery, 'image-limit')
+  assert.equal(h.sends[0].options.codexContextRecovery, 'image-limit')
   assert.match(h.sends[0].input.text, /do not repeat actions that already succeeded/)
   assert.equal(h.sends[0].options.kind, undefined)
   assert.equal(h.sends[0].options.baseMessages, undefined)

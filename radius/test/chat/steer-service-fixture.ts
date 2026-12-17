@@ -39,7 +39,7 @@ export function steerServiceFixture(options: {
   }; createSteerReadiness: () => { promise: Promise<void>; resolve: () => void } }
   vm.runInNewContext(compiled, {
     randomUUID: () => "steer-id",
-    exports, Error, parseAsyncQuestionReplies, clearInterval, clearTimeout,
+    exports, Error, queueMicrotask, conversationCommitted() {}, emitHostEffect() {}, reportTurnStall() {}, parseAsyncQuestionReplies, clearInterval, clearTimeout,
     logChatSendDebug() {}, warnChatSendDebug() {},
     blockedWorkspaceActivity: () => false,
     hideBrowserHarnessCursorForLease() {}, cancelPermissionsForRequest() {}, abortActiveRuntimeRun() {}, reportHarnessFailureToSentry() {},
@@ -53,7 +53,7 @@ export function steerServiceFixture(options: {
     prepareSteerFileAttachments: options.prepare ?? prepareSteerFileAttachments,
     normalizeProviderImagesForPi: async (images: BrowserShellChatTurnSteerRequest['images']) => ({ sourceTextParts: [], images }),
   })
-  const active = { requestId: 'request', turnId: 'turn', cwd: '/test', phase: options.starting ? 'starting' : 'running',
+  const active = { requestId: 'request', turnId: 'turn', cwd: '/test', phase: options.starting ? 'launching' : 'running',
     request: { context: { runtime: { provider: 'codex-bridge', model: 'test' } } },
     startedAt: Date.now(), pendingPermissions: new Map(), subscribers: new Map(),
     observerAttachments: new Map(), controlAttachments: new Map(),
@@ -63,7 +63,7 @@ export function steerServiceFixture(options: {
   const activeByTurnId = new Map([['turn', active]])
   const activeByRequestId = new Map([['request', active]])
   const instance = Object.assign(new exports.Service(), {
-    activeByTurnId, activeByRequestId,
+    activeByTurnId, activeByRequestId, queue: { drain: async () => {} },
     journal: { completeTurn() {} }, hydration: { precomputeViewportProjection: async () => {} }, finishTurnTelemetry() {}, sendEnd() {},
     async releaseAgentControlledTabsAtTurnEnd() {}, stopDetachedBrowserControlHold() {},
     cancelPendingPermissions() {}, finalizeTurn() {},

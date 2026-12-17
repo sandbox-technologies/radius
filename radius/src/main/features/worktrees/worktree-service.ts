@@ -1607,8 +1607,8 @@ async function quiesceWorktreeActivity(
       owners.tabs.hasActive(tabScope) ? 'tabs' : null,
       owners.setup.hasActive(setupRequest) ? 'setup' : null,
       owners.terminal.hasActiveProject(projectPath) ? 'terminal' : null,
-      owners.chat.hasActiveProject(projectPath) ? 'agent' : null,
-      owners.claude.hasActiveProject(projectPath) ? 'Claude session' : null,
+      await owners.chat.hasActiveProject(projectPath) ? 'agent' : null,
+      await owners.claude.hasActiveProject(projectPath) ? 'Claude session' : null,
       owners.projectGit.hasActiveProjectGitChangeWatch(projectPath) ? 'Git watcher' : null,
     ].filter((owner): owner is string => Boolean(owner))
     if (activeOwners.length > 0) {
@@ -1665,8 +1665,8 @@ async function hasWorktreeActivity(record: BrowserShellWorkspaceRecord): Promise
   return owners.tabs.hasActive({ workspaceId: record.id, rootPath: projectPath }) ||
     owners.setup.hasActive(setupRequest) ||
     owners.terminal.hasActiveProject(projectPath) ||
-    owners.chat.hasActiveProject(projectPath) ||
-    owners.claude.hasActiveProject(projectPath) ||
+    await owners.chat.hasActiveProject(projectPath) ||
+    await owners.claude.hasActiveProject(projectPath) ||
     owners.projectGit.hasActiveProjectGitChangeWatch(projectPath)
 }
 

@@ -184,7 +184,6 @@ export const RADIUS_CORE_REQUEST_PATHS = [
   'fs.write',
   'fs.list',
   'agent.start',
-  'agent.send',
   'agent.steer',
   'agent.stop',
   'agent.resumeAdvice',

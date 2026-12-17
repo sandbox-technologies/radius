@@ -68,7 +68,7 @@ test('newtab start-chat forces a fresh conversation in the current tab', () => {
 test('fullscreen start submit is optimistic while delivery stays host-owned', () => {
   const chatPageSource = readRadiusSource('src/renderer/internal-pages/chat/use-chat-submission.ts')
   const queueSource = readRadiusSource(
-    'src/renderer/features/chat/host/browser-shell-queued-messages-store.ts',
+    'src/renderer/features/chat/transport/submit-page-message.ts',
   )
 
   // 7143890ef5 moved the start-chat payload into submitPayload and posts it
@@ -80,8 +80,8 @@ test('fullscreen start submit is optimistic while delivery stays host-owned', ()
   assert.doesNotMatch(chatPageSource, /PendingStartSend/)
   assert.doesNotMatch(chatPageSource, /pendingStartSendsRef/)
   assert.match(queueSource, /export function enqueuePageChatMessage/)
-  assert.match(queueSource, /clientMessageId: message\.clientMessageId/)
-  assert.match(queueSource, /chatContext: context/)
+  assert.match(queueSource, /clientMessageId: requestId/)
+  assert.match(queueSource, /context: \{ \.\.\.context, runtime \}/)
 })
 
 test('presentation seed cannot authorize a chat turn before Radius runtime state arrives', () => {
@@ -370,7 +370,6 @@ test('chat internal-page bridge exposes one snapshot stream and one command lane
   const bridgeSource = readRadiusSource('src/renderer/features/tabs/hooks/chat-command-bridge.ts')
   const hostBridgeSource = readRadiusSource('src/renderer/features/tabs/runtime/renderer-chat-internal-page-runtime-service.ts')
   const turnHydrationSource = readRadiusSource('src/renderer/internal-pages/chat/conversation-store.ts')
-  const turnStoreSource = readRadiusSource('src/renderer/features/chat/host/browser-shell-radius-turn-store.ts')
   const chatContractSource = readRadiusSource('src/shared/internal-pages/contracts/chat.ts')
   const chatPageSource = readChatPageSource(
     'use-chat-page-bridge.ts', 'use-chat-session.ts', 'use-chat-history.ts',
@@ -387,28 +386,17 @@ test('chat internal-page bridge exposes one snapshot stream and one command lane
   assert.match(bridgeSource, /conversation: toConversationSnapshot\(selected\)/)
   assert.match(bridgeSource, /const snapshotRuntime = context\?\.runtime/)
   assert.match(bridgeSource, /snapshotRuntime \? \{ runtime: snapshotRuntime \} : \{\}/)
-  // 32de949d17: snapshots without explicit session state consult the live
-  // session; the stored favicon status only applies when there is no context.
-  assert.match(bridgeSource, /const sessionIsStreaming = sessionState\?\.isStreaming \?\? \(context\s*\? BrowserShellStreamingSessionService\.isStreaming\(context\.identity\.scopeId, context\.identity\.sessionId\)/)
-  assert.match(bridgeSource, /browserShellRadiusTurnStore\.subscribe/)
-  assert.doesNotMatch(bridgeSource, /hydrateBrowserShellChatTurnJournal|subscribeHydratedBrowserShellActiveTurn/)
-  assert.doesNotMatch(turnStoreSource, /hydrateSession|RadiusAgentEventReducer/)
-  assert.match(turnStoreSource, /activeTurnIndex: input\.activeTurnIndex/)
+  assert.match(bridgeSource, /watchConversation\(selected\.conversation\.id/)
+  assert.doesNotMatch(bridgeSource, /hydrateBrowserShellChatTurnJournal|subscribeHydratedBrowserShellActiveTurn|RadiusAgentEventReducer/)
   assert.match(turnHydrationSource, /agent\?\.onConversation/)
-  assert.match(bridgeSource, /BrowserShellStreamingSessionService\.subscribe/)
-  assert.match(bridgeSource, /BrowserShellStreamingSessionService\.sendMessage/)
-  assert.match(bridgeSource, /BrowserShellStreamingSessionService\.sendMessageWithPreflight/)
-  assert.match(bridgeSource, /baseMessages,\s*\n\s*kind: 'resubmit'/)
-  assert.match(bridgeSource, /onAccepted: \(\) => settleResubmitResult\(\{ ok: true \}\)/)
-  assert.match(bridgeSource, /\.catch\(\(error\) => \{[\s\S]*settleResubmitResult\([\s\S]*chat-bridge:send-message-rejected/)
-  assert.match(bridgeSource, /chat-bridge:resubmit-message-start/)
+  assert.match(bridgeSource, /submitPageMessage\(session\.context/)
+  assert.match(bridgeSource, /replacesMessageId: command\.resubmit\?\.messageId/)
+  assert.match(bridgeSource, /then\(\(\) => settleResubmitResult\(\{ ok: true \}\)/)
   assert.deepEqual(toChatPageCommand({ type: 'generate-title', chatId: 'c', userMessage: ' First ' }),
     { type: 'generate-title', chatId: 'c', userMessage: 'First' })
   assert.equal(toChatPageCommand({ type: 'generate-title', chatId: 'c', userMessage: ' ' }), null)
   assert.match(bridgeSource, /maybeGenerateConversationTitle/)
   assert.match(bridgeSource, /updateConversationLabel\(/)
-  assert.match(bridgeSource, /chat-bridge:send-message-resolved[\s\S]*sendChatSnapshot/)
-  assert.match(bridgeSource, /chat-bridge:send-message-rejected[\s\S]*sendChatSnapshot/)
   assert.match(hostBridgeSource, /browserTabs: chatState\.browserTabs/)
   assert.match(bridgeSource, /resolveChatContext\(selected, \{ browserTabs: getDeps\(\)\.browserTabs \}\)/)
   assert.doesNotMatch(bridgeSource, /refreshSelectedChatSnapshotRef/)
@@ -417,7 +405,6 @@ test('chat internal-page bridge exposes one snapshot stream and one command lane
     /selectedSessionStillCurrent[\s\S]*currentSelectedSession\.context\.identity\.scopeId === context\.identity\.scopeId[\s\S]*currentSelectedSession\.context\.identity\.projectPath === context\.identity\.projectPath/,
     'send commands must refresh the cached live session after a project attachment migrates the same conversation into project scope',
   )
-  assert.match(bridgeSource, /prepareProviderHistory/)
   assert.doesNotMatch(bridgeSource, /persistSessionSoon/)
   assert.match(bridgeSource, /getPendingSeedForBrowserTab\(activeTab\.tabId\)/)
   assert.match(bridgeSource, /pendingSeedImageAttachmentsByBrowserTabId/)
@@ -443,7 +430,7 @@ test('chat internal-page bridge exposes one snapshot stream and one command lane
   assert.match(chatContractSource, /resubmit\?: \{\s*messageIndex: number\s*messageId: string\s*\}/)
   assert.match(chatContractSource, /type: 'steer'/)
   assert.match(chatContractSource, /type: 'cancel'/)
-  assert.match(chatContractSource, /type: 'continue'/)
+  assert.doesNotMatch(chatContractSource, /type: 'continue'/)
   assert.match(chatContractSource, /type: 'select-runtime'/)
   assert.match(chatContractSource, /type: 'update-runtime'/)
   assert.match(chatContractSource, /type: 'set-draft'/)

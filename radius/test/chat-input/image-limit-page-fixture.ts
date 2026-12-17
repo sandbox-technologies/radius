@@ -73,15 +73,9 @@ export function harness() {
       receipts.push(receipt)
       waiter.settle(receipt)
     },
-    BrowserShellStreamingSessionService: {
-      getMessages: () => { assert.fail('recovery must not read history for pruning') },
-      sendMessage: () => { assert.fail('recovery requires a preflight receipt') },
-      isStreaming: () => false,
-      sendMessageWithPreflight: (_scope: unknown, _session: unknown, input: (typeof sends)[number]['input'], options: Record<string, unknown>) => {
-        sends.push({ input, options })
-        accept = options.onAccepted as () => void
-        return new Promise<void>((_resolve, rejectSend) => { reject = rejectSend })
-      },
+    submitPageMessage: (_context: unknown, input: (typeof sends)[number]['input'], options: Record<string, unknown>) => {
+      sends.push({ input, options })
+      return new Promise<void>((resolve, rejectSend) => { accept = resolve; reject = rejectSend })
     },
     postChatCommand: (command: Extract<ChatPageCommand, { type: 'send' }>) => {
       commands.push(command)

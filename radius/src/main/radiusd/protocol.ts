@@ -1,28 +1,51 @@
-import { createInterface } from 'node:readline'
+import { serialize, deserialize } from 'node:v8'
 import type { Socket } from 'node:net'
 import type { ConversationUpdate } from '@shared/chat/conversation'
+import type { HostEffect } from './host'
+import type { ChatStorage } from '../lib/chat/chat-storage-contracts'
 
-export type ActiveTurns = NonNullable<ConversationUpdate['active']>[]
-
+export type Commands = typeof import('./commands').commands & ChatStorage
 export type Request =
-  | { op: 'attach'; key: string; id: string; limit: number; known?: [string, string][]; active: ActiveTurns }
+  | { op: 'attach'; key: string; id: string; limit: number; known?: [string, string][] }
   | { op: 'detach'; key: string }
-  | { op: 'refresh'; id: string; active: ActiveTurns }
+  | { op: 'command'; id: number; method: keyof Commands; args: unknown[] }
 
-export type Response = { key: string; update: ConversationUpdate }
+export type Response =
+  { key: string; update: ConversationUpdate } | { effect: HostEffect } | { id: number; value?: unknown; error?: string }
 
+// Both ends use the same bundled Node runtime. Avoid decoding and parsing
+// multi-megabyte JSON lines, and preserve shared references inside tool data.
+const MAX_FRAME = 256 * 1024 * 1024
 export function receive<T>(socket: Socket, accept: (msg: T) => void): void {
-  const reader = createInterface({ input: socket, crlfDelay: Infinity })
-  reader.on('error', () => socket.destroy())
-  reader.on('line', line => {
+  let size = 0
+  socket.on('readable', () => {
     try {
-      accept(JSON.parse(line))
-    } catch {
-      socket.destroy()
+      while (!socket.destroyed) {
+        if (!size) {
+          const prefix = socket.read(4) as Buffer | null
+          if (!prefix) return
+          size = prefix.readUInt32BE()
+          if (!size || size > MAX_FRAME) throw Error('Invalid radiusd frame')
+        }
+        const data = socket.read(size) as Buffer | null
+        if (!data) return
+        if (data.length !== size) throw Error('Truncated radiusd frame')
+        size = 0
+        accept(deserialize(data))
+      }
+    } catch (error) {
+      socket.destroy(error as Error)
     }
   })
 }
 
 export function send(socket: Socket, msg: Request | Response) {
-  return socket.write(JSON.stringify(msg) + '\n')
+  const bytes = serialize(msg)
+  const header = Buffer.allocUnsafe(4)
+  header.writeUInt32BE(bytes.length)
+  socket.cork()
+  socket.write(header)
+  const writable = socket.write(bytes)
+  socket.uncork()
+  return writable
 }

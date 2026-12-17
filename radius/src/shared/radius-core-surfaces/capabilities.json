@@ -214,7 +214,6 @@
       ],
       "agent": [
         "agent.start",
-        "agent.send",
         "agent.steer",
         "agent.stop",
         "agent.resumeAdvice",

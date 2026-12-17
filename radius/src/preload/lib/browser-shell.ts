@@ -424,10 +424,6 @@ import {
   CHAT_BLOB_GET_CHANNEL,
   CHAT_TURN_CANCEL_CHANNEL,
   CHAT_CONVERSATION_CANCEL_CHANNEL,
-  CHAT_TURN_CONTINUE_CHANNEL,
-  CHAT_TURN_RESUME_CHANNEL,
-  CHAT_TURN_SUBSCRIBE_CHANNEL,
-  CHAT_TURN_UNSUBSCRIBE_CHANNEL,
   CHAT_TURN_CONTROL_ATTACH_CHANNEL,
   CHAT_TURN_CONTROL_DETACH_CHANNEL,
   CHAT_TURN_ACTIVE_FOR_CONVERSATION_CHANNEL,
@@ -443,12 +439,10 @@ import {
   CHAT_TURN_RESUME_WARNING_DISMISS_CHANNEL,
   CHAT_CONVERSATION_TITLE_UPDATED_EVENT,
   CHAT_TURN_START_CHANNEL,
+  CHAT_QUEUE_CHANNEL,
   CHAT_TURN_STEER_CHANNEL,
-  chatTurnEndChannel,
-  chatTurnEventsChannel,
   type BrowserShellChatAuthFallbackPayload,
   type BrowserShellChatConversationTitleUpdatedPayload,
-  type BrowserShellChatEndPayload,
   type BrowserShellPermissionReplyPayload,
   type BrowserShellPermissionReplyResponse,
   type BrowserShellPlanReplyPayload,
@@ -460,9 +454,6 @@ import {
   type BrowserShellPickProjectDirectoryResponse,
   type BrowserShellChatConversationCancelRequest,
   type BrowserShellChatTurnCancelRequest,
-  type BrowserShellChatTurnContinueRequest,
-  type BrowserShellChatTurnContinueResponse,
-  type BrowserShellChatTurnEventsPayload,
   type BrowserShellChatResumeAdviceRequest,
   type BrowserShellChatResumeAdviceResponse,
   type BrowserShellChatBackgroundTasksGetRequest,
@@ -474,10 +465,6 @@ import {
   type BrowserShellChatResumeWarningDismissResponse,
   type BrowserShellChatBlobGetRequest,
   type BrowserShellChatBlobGetResponse,
-  type BrowserShellChatTurnResumeRequest,
-  type BrowserShellChatTurnResumeResponse,
-  type BrowserShellChatTurnSubscribeRequest,
-  type BrowserShellChatTurnSubscribeResponse,
   type BrowserShellChatTurnControlAttachRequest,
   type BrowserShellChatTurnControlAttachResponse,
   type BrowserShellChatTurnControlDetachRequest,
@@ -496,7 +483,6 @@ import {
   CHAT_CONVERSATIONS_UPSERT_CHANNEL,
   CHAT_CONVERSATION_LOOKUP_CHANNEL,
   CHAT_HISTORY_LOAD_CHANNEL,
-  CHAT_HISTORY_SAVE_CHANNEL,
   type BrowserShellPersistedChatSession,
   type BrowserShellChatConversationIndexEntry,
   type ChatConversationLookupRequest,
@@ -504,7 +490,6 @@ import {
   type ChatConversationsUpsertRequest,
   type ChatConversationsUpsertResponse,
   type ChatHistoryLoadRequest,
-  type ChatHistorySaveRequest,
 } from '@shared/chat/history-contracts'
 import {
   CHAT_TITLE_GENERATE_CHANNEL,
@@ -2698,9 +2683,6 @@ export const browserShell = {
   loadChatHistory: (request: ChatHistoryLoadRequest) => {
     return ipcRenderer.invoke(CHAT_HISTORY_LOAD_CHANNEL, request) as Promise<BrowserShellPersistedChatSession>
   },
-  saveChatHistory: (request: ChatHistorySaveRequest) => {
-    return ipcRenderer.invoke(CHAT_HISTORY_SAVE_CHANNEL, request) as Promise<void>
-  },
   upsertChatConversations: (request: ChatConversationsUpsertRequest) => {
     return ipcRenderer.invoke(CHAT_CONVERSATIONS_UPSERT_CHANNEL, request) as Promise<ChatConversationsUpsertResponse>
   },
@@ -2736,18 +2718,7 @@ export const browserShell = {
   chatTurnStart: (request: BrowserShellChatTurnStartRequest) => {
     return ipcRenderer.invoke(CHAT_TURN_START_CHANNEL, request) as Promise<BrowserShellChatTurnStartResponse>
   },
-  chatTurnContinue: (request: BrowserShellChatTurnContinueRequest) => {
-    return ipcRenderer.invoke(CHAT_TURN_CONTINUE_CHANNEL, request) as Promise<BrowserShellChatTurnContinueResponse>
-  },
-  chatTurnResume: (request: BrowserShellChatTurnResumeRequest) => {
-    return ipcRenderer.invoke(CHAT_TURN_RESUME_CHANNEL, request) as Promise<BrowserShellChatTurnResumeResponse>
-  },
-  chatTurnSubscribe: (request: BrowserShellChatTurnSubscribeRequest) => {
-    return ipcRenderer.invoke(CHAT_TURN_SUBSCRIBE_CHANNEL, request) as Promise<BrowserShellChatTurnSubscribeResponse>
-  },
-  chatTurnUnsubscribe: (request: BrowserShellChatTurnSubscribeRequest) => {
-    ipcRenderer.send(CHAT_TURN_UNSUBSCRIBE_CHANNEL, request)
-  },
+  chatQueue: (command: import('@shared/chat/contracts').QueueCommand) => ipcRenderer.invoke(CHAT_QUEUE_CHANNEL, command),
   chatTurnControlAttach: (request: BrowserShellChatTurnControlAttachRequest) => {
     return ipcRenderer.invoke(
       CHAT_TURN_CONTROL_ATTACH_CHANNEL,
@@ -2759,6 +2730,11 @@ export const browserShell = {
   },
   chatTurnActiveForConversation: (request: BrowserShellChatTurnActiveForConversationRequest) => {
     return ipcRenderer.invoke(CHAT_TURN_ACTIVE_FOR_CONVERSATION_CHANNEL, request) as Promise<BrowserShellChatTurnActiveForConversationResponse>
+  },
+  onChatDiffReady(listener: (update: import('@shared/internal-pages/contracts/diffs').ProjectGitDiffLiveTurnMessage) => void) {
+    const receive = (_: IpcRendererEvent, update: Parameters<typeof listener>[0]) => listener(update)
+    ipcRenderer.on('chat:diff-ready', receive)
+    return () => ipcRenderer.removeListener('chat:diff-ready', receive)
   },
   onConversation(id: string, limit: number, known: [string, string][], listener: (update: ConversationUpdate) => void) {
     const token = crypto.randomUUID()
@@ -3096,26 +3072,6 @@ export const browserShell = {
       ipcRenderer.removeListener(SKILLS_CHANGED_CHANNEL, handler)
       }
     },
-  },
-  onChatTurnEvents: (turnId: string, callback: (payload: BrowserShellChatTurnEventsPayload) => void) => {
-    const channel = chatTurnEventsChannel(turnId)
-    const handler = (_event: IpcRendererEvent, payload: BrowserShellChatTurnEventsPayload) => {
-      callback(payload)
-    }
-    ipcRenderer.on(channel, handler)
-    return () => {
-      ipcRenderer.removeListener(channel, handler)
-    }
-  },
-  onChatTurnEnd: (turnId: string, callback: (payload: BrowserShellChatEndPayload) => void) => {
-    const channel = chatTurnEndChannel(turnId)
-    const handler = (_event: IpcRendererEvent, payload: BrowserShellChatEndPayload) => {
-      callback(payload)
-    }
-    ipcRenderer.on(channel, handler)
-    return () => {
-      ipcRenderer.removeListener(channel, handler)
-    }
   },
   onChatConversationTitleUpdated: (
     callback: (payload: BrowserShellChatConversationTitleUpdatedPayload) => void,

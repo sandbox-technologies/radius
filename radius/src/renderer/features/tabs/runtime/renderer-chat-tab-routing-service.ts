@@ -257,7 +257,7 @@ export class RendererChatTabRoutingService {
     private readonly effects: RendererChatTabRoutingEffects = {
       enqueueMessage: async (context, message) => {
         const { enqueuePageChatMessage } = await import(
-          '@renderer/features/chat/host/browser-shell-queued-messages-store'
+          '@renderer/features/chat/transport/submit-page-message'
         )
         return enqueuePageChatMessage(context, message)
       },

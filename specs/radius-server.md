@@ -34,32 +34,36 @@ Use these words exactly. Do not call the Radius server an "app server".
 
 The desktop starts the headless Node entry in
 `radius/src/main/radiusd/radiusd.ts` on demand. It accepts local connections
-over a private socket or named pipe. It exits after a minute without clients.
+over a private socket or named pipe. It exits after a minute without clients or pending work.
 
-1. Provider adapters normalize events. Electron writes them to the turn
+1. Provider adapters normalize events. The server writes them to the turn
    journal. New turns carry the user's message in `turn.started`. An accepted
    steer carries its message in the ordered steering notice.
-2. Electron notifies the server after commit. The server reads one consistent
+2. After commit the server reads one consistent
    SQLite snapshot and reduces each observed turn once across subscribers.
    It retains the incremental processor while a turn runs and releases it
    when the turn ends. A retraction rebuilds only its affected turn.
 3. Each page subscribes to its bound conversation. The initial window contains
    the latest eight turns. Scrolling expands the window. Updates identify the
-   ordered turn IDs and include the changed turns. A queue can subscribe to
-   the active command target alone after its page closes.
+   ordered turn IDs and include the changed turns. The daemon keeps queued
+   commands and provider sessions alive across client disconnects.
 4. A turn ID identifies an attempt. A retry can replace a turn at the same
    display index. The sequence number and status identify a revision of that
    attempt. An unchanged revision keeps the same row on the page through
    visibility changes, redelivery and reconnect.
 
-Electron still owns running providers, journal writes, commands and browser
-control leases. The host loads saved provider context when sending a command.
-Opening a page never triggers that load. No migration is included for older
-journals whose events omit user messages.
+The desktop resolves tab attachments and supplies browser control, project
+settings and credentials at admission. The server dispatches to the provider,
+routes steering and cancellation, and derives context from the same committed
+journal at send time. Browser RPC may be unavailable while Electron is away.
+Clients reconnect with their known revisions. Lost command acknowledgements
+are never replayed automatically. Restarting the server itself interrupts
+live work and discards unsent in-memory requests. No migration is included
+for older journals whose events omit user messages.
 
 ## Problem
 
-Today agent sessions are owned by the Electron main process
+Before the desktop conversation service, agent sessions were owned by the Electron main process
 (`radius/src/main/lib/{chat,claude-code,codex,pi,terminal}/`). Quitting or
 updating the app ends harness processes and terminal sessions; chats come
 back only through provider-level resume. Nightly releases ship many times a

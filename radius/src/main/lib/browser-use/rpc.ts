@@ -117,7 +117,11 @@ function callBrowserHarnessRpc(
     request.on('timeout', () => {
       request.destroy(new Error('Browser harness RPC request timed out.'))
     })
-    request.on('error', reject)
+    request.on('error', (error: NodeJS.ErrnoException) => {
+      reject(error.code === 'ECONNREFUSED' || error.code === 'ECONNRESET' || error.code === 'EPIPE'
+        ? new Error('Browser unavailable. Reopen Radius to use browser tools.', { cause: error })
+        : error)
+    })
     request.end(body)
   })
 }

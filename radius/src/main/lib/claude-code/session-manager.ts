@@ -701,6 +701,13 @@ export class ClaudeCodeSessionManager {
     })
   }
 
+  hasBackgroundWork(): boolean {
+    for (const session of this.sessions.values()) {
+      if (!session.closed && [...session.backgroundTasks.values()].some(entry => taskIsLive(session, entry))) return true
+    }
+    return false
+  }
+
   getBackgroundTasks(conversationId: string): BrowserShellChatBackgroundTask[] {
     const session = this.sessions.get(conversationId)
     if (!session || session.closed) return []
@@ -1612,7 +1619,7 @@ export class ClaudeCodeSessionManager {
         if (this.cancelledMoves.has(conversationId)) return
         if (to === null && toLocalCwd) {
           this.localCwdOverrides.set(conversationId, nextLocalCwd)
-          if (process.versions.electron) {
+          if (process.versions.electron || process.env.RADIUSD_DATABASE) {
             try {
               const {
                 lookupMovedLocalCwdForChat,
@@ -1810,8 +1817,7 @@ export class ClaudeCodeSessionManager {
           reason: 'auto-continuation',
         })
       } else {
-        const { getChatTurnService } = await import('@main/lib/chat/chat-turn-runtime.ts')
-        const chatTurnService = await getChatTurnService()
+        const { chatTurnService } = await import('@main/lib/chat/chat-turn-service.ts')
         handle = chatTurnService.startAgentInitiatedTurn({
           conversationId,
           source: 'claude-code',
@@ -1888,7 +1894,7 @@ export class ClaudeCodeSessionManager {
       if (localCwdChanged) {
         if (prevLocalOverride !== undefined) this.localCwdOverrides.set(conversationId, prevLocalOverride)
         else this.localCwdOverrides.delete(conversationId)
-        if (process.versions.electron) {
+        if (process.versions.electron || process.env.RADIUSD_DATABASE) {
           try {
             const { setCwdForChat, setMovedLocalCwdForChat } = await import('@main/lib/chat/chat-cwd.ts')
             const chatKey = extras?.chatId ?? base.sessionId
@@ -2751,8 +2757,7 @@ export class ClaudeCodeSessionManager {
       } else {
         // Dynamic import: chat-turn-service statically loads the extension layer,
         // which dynamically loads this module — a static import would cycle.
-        const { getChatTurnService } = await import('@main/lib/chat/chat-turn-runtime.ts')
-        const chatTurnService = await getChatTurnService()
+        const { chatTurnService } = await import('@main/lib/chat/chat-turn-service.ts')
         handle = chatTurnService.startAgentInitiatedTurn({
           conversationId: session.conversationId,
           source: 'claude-code',

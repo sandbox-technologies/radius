@@ -1,8 +1,4 @@
 import type { ProjectGitDiffLiveTurnMessage } from '@shared/internal-pages/contracts/diffs'
-import {
-  browserShellRadiusTurnStore,
-  type BrowserShellRadiusTurnCompletion,
-} from './browser-shell-radius-turn-store'
 
 const latestUpdateByConversationProject = new Map<string, ProjectGitDiffLiveTurnMessage>()
 
@@ -17,27 +13,11 @@ function rememberLatestUpdate(update: ProjectGitDiffLiveTurnMessage): void {
   latestUpdateByConversationProject.set(key, update)
 }
 
-export function projectGitDiffLiveTurnUpdateFromCompletion(
-  completion: BrowserShellRadiusTurnCompletion,
-): ProjectGitDiffLiveTurnMessage | null {
-  const projectPath = completion.projectPath?.trim()
-  if (!completion.hasFileChanges || !projectPath) return null
-
-  return {
-    conversationId: completion.conversationId,
-    projectPath,
-    turnId: completion.turnId,
-    turnIndex: completion.turnIndex,
-  }
-}
-
 export function subscribeProjectGitDiffLiveTurnUpdates(
   listener: (update: ProjectGitDiffLiveTurnMessage) => void,
 ): () => void {
   for (const update of latestUpdateByConversationProject.values()) listener(update)
-  return browserShellRadiusTurnStore.subscribeTurnCompleted((completion) => {
-    const update = projectGitDiffLiveTurnUpdateFromCompletion(completion)
-    if (!update) return
+  return window.browserShell.onChatDiffReady(update => {
     rememberLatestUpdate(update)
     listener(update)
   })

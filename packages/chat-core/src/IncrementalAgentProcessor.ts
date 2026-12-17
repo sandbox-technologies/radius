@@ -293,7 +293,7 @@ export class IncrementalAgentProcessor {
 
     // Finalize if not streaming
     if (!options?.isStreaming) {
-      this.finalizeActiveItems()
+      this.finalizeActiveItems(events.at(-1)?.timestampMs)
     }
 
     // Patch cached outputs in-place when only existing items/batches mutated;
@@ -1399,13 +1399,13 @@ export class IncrementalAgentProcessor {
   // Private: Cache Rebuilding
   // ============================================================================
 
-  private finalizeActiveItems(): void {
+  private finalizeActiveItems(timestampMs?: number): void {
     // Complete any remaining active thinking items
     for (const [_runId, thinkingItem] of this.thinkingByRunId.entries()) {
       if (!thinkingItem.isComplete) {
         thinkingItem.isComplete = true
         if (!thinkingItem.completedAtMs) {
-          thinkingItem.completedAtMs = Date.now()
+          thinkingItem.completedAtMs = timestampMs ?? thinkingItem.startedAtMs
         }
       }
     }
@@ -1418,7 +1418,7 @@ export class IncrementalAgentProcessor {
         if (!batch.isComplete && batch.items.length > 0) {
           batch.isComplete = true
           if (!batch.completedAtMs) {
-            batch.completedAtMs = batch.lastActivityAtMs ?? Date.now()
+            batch.completedAtMs = batch.lastActivityAtMs ?? timestampMs ?? batch.startedAtMs
           }
         }
       }

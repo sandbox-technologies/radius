@@ -119,7 +119,7 @@ request_max_retries = 0
     const receipt = journal.fileBackEventImages(createCanonicalRadiusAgentEvent({ conversationId: thread.id, turnId: 'audit-turn',
       runId: 'upgrade-audit', source: 'codex-bridge', ...event, seq: ++seq }))
     journal.appendEvents([receipt])
-    reducer.apply([receipt])
+    reducer.apply([receipt], { isStreaming: true })
     return receipt
   }
   const receipts = [canonical({ kind: 'turn.started', payload: {} })]
@@ -168,7 +168,7 @@ test('bundled app-server keeps partial answers nonterminal through tool executio
   assert.ok(history.items.some((item) => item.type === 'agentMessage' && item.phase === 'partial_answer' && item.text === partialText))
   assert.ok(history.items.some((item) => item.type === 'agentMessage' && item.phase === 'final_answer' && item.text === finalText))
   const replay = new f.RadiusAgentEventReducer()
-  replay.apply(f.receipts)
+  replay.apply(f.receipts, { isStreaming: true })
   assert.deepEqual(replay.getState().agentItems.filter((item) => item.kind === 'assistant'),
     f.reducer.getState().agentItems.filter((item) => item.kind === 'assistant'))
   assert.deepEqual(replay.getState().agentItems, f.reducer.getState().agentItems)

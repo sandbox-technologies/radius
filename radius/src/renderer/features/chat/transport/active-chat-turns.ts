@@ -1,31 +1,46 @@
 import type { ConversationUpdate } from '@shared/chat/conversation'
 
-type Target = NonNullable<ConversationUpdate['active']>
-const targets = new Map<string, { refs: number; active: Target | null }>()
+type Target = Pick<ConversationUpdate, 'active' | 'queued'> & { count: number }
+const targets = new Map<string, Target>()
+const listeners = new Map<string, Set<() => void>>()
 
 export function activeChatTarget(id: string) {
-  const active = targets.get(id)?.active
-  return active && { isStreaming: true, activeTurnId: active.turnId, activeRequestId: active.requestId }
+  return targets.get(id)
 }
 
-/** Share the command address from the transcript subscription. No transcript
- * or browser-control authority lives here. A queue may observe zero rows. */
-export function observeConversation(id: string, limit: number, known: [string, string][],
-  receive: (update: ConversationUpdate) => void) {
-  const target = targets.get(id) ?? { refs: 0, active: null }
-  targets.set(id, target)
-  target.refs++
-  let disposed = false
-  const off = window.browserShell.onConversation(id, limit, known, update => {
-    if (disposed || update.conversationId !== id) return
-    target.active = update.active ?? null
-    receive(update)
-  })
+export function watchConversation(id: string, listener: () => void) {
+  const set = listeners.get(id) ?? new Set()
+  listeners.set(id, set)
+  set.add(listener)
   return () => {
-    if (disposed) return
-    disposed = true
-    off()
-    target.refs--
-    if (target.refs === 0) targets.delete(id)
+    set.delete(listener)
+    if (!set.size) {
+      listeners.delete(id)
+      targets.delete(id)
+    }
   }
+}
+
+/** The host only consumes routing metadata from the page's subscription. */
+export function observeConversation(
+  id: string,
+  limit: number,
+  known: [string, string][],
+  receive: (update: ConversationUpdate) => void,
+) {
+  return window.browserShell.onConversation(id, limit, known, (update) => {
+    if (update.conversationId !== id) return
+    receive(update)
+    const before = targets.get(id)
+    const { active, queued, order } = update
+    if (
+      before &&
+      before.active?.turnId === active?.turnId &&
+      before.count === order.length &&
+      JSON.stringify(before.queued) === JSON.stringify(queued)
+    )
+      return
+    targets.set(id, { active, count: order.length, queued })
+    listeners.get(id)?.forEach((listener) => listener())
+  })
 }

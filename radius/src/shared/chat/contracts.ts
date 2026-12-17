@@ -31,14 +31,10 @@ export const BROWSER_SHELL_CLIPBOARD_WRITE_TEXT_CHANNEL = 'browser-shell:clipboa
 export const BROWSER_SHELL_SAVE_TEXT_FILE_CHANNEL = 'browser-shell:file:save-text'
 
 export const CHAT_TURN_START_CHANNEL = 'browser-shell:chat.turn.start'
-export const CHAT_TURN_CONTINUE_CHANNEL = 'browser-shell:chat.turn.continue'
-export const CHAT_TURN_RESUME_CHANNEL = 'browser-shell:chat.turn.resume'
 export const CHAT_BLOB_GET_CHANNEL = 'browser-shell:chat.blob.get'
 export const CHAT_TURN_CANCEL_CHANNEL = 'browser-shell:chat.turn.cancel'
 export const CHAT_CONVERSATION_CANCEL_CHANNEL = 'browser-shell:chat.conversation.cancel'
 export const CHAT_TURN_STEER_CHANNEL = 'browser-shell:chat.turn.steer'
-export const CHAT_TURN_SUBSCRIBE_CHANNEL = 'browser-shell:chat.turn.subscribe'
-export const CHAT_TURN_UNSUBSCRIBE_CHANNEL = 'browser-shell:chat.turn.unsubscribe'
 export const CHAT_TURN_CONTROL_ATTACH_CHANNEL = 'browser-shell:chat.turn.control-attach'
 export const CHAT_TURN_CONTROL_DETACH_CHANNEL = 'browser-shell:chat.turn.control-detach'
 export const CHAT_TURN_ACTIVE_FOR_CONVERSATION_CHANNEL = 'browser-shell:chat.turn.active-for-conversation'
@@ -56,10 +52,11 @@ export const CHAT_BACKGROUND_TASKS_GET_CHANNEL = 'browser-shell:chat.background-
 export const CHAT_BACKGROUND_TASKS_CHANGED_EVENT = 'browser-shell:chat.background-tasks.changed'
 export const CHAT_BACKGROUND_TASK_STOP_CHANNEL = 'browser-shell:chat.background-task.stop'
 
-export const chatTurnEventsChannel = (turnId: string): string =>
-  `browser-shell:chat.turn.events:${turnId}`
-export const chatTurnEndChannel = (turnId: string): string =>
-  `browser-shell:chat.turn.end:${turnId}`
+export const CHAT_QUEUE_CHANNEL = 'browser-shell:chat.queue'
+export type QueueCommand = { conversationId: string } & (
+  | { action: 'clear' }
+  | { action: 'remove' | 'steer'; id: string }
+)
 
 export type BrowserShellChatConversationTitleSource =
   | 'harness-native'
@@ -284,7 +281,9 @@ export interface BrowserShellChatStartRequest {
   request: ChatRequest<ChatMessage>
 }
 
-export type BrowserShellChatTurnStartRequest = BrowserShellChatStartRequest
+export type BrowserShellChatTurnStartRequest = BrowserShellChatStartRequest & {
+  queue?: import('../internal-pages/contracts/chat').ChatPageQueuedMessageSnapshot
+}
 
 export interface BrowserShellChatTurnStartResponse {
   ok: boolean
@@ -293,51 +292,6 @@ export interface BrowserShellChatTurnStartResponse {
   /** Index main assigned to the turn; may exceed the renderer's proposal. */
   activeTurnIndex?: number
   events?: CanonicalRadiusAgentEvent[]
-  error?: string
-}
-
-export interface BrowserShellChatTurnEventsPayload {
-  turnId: string
-  events: CanonicalRadiusAgentEvent[]
-}
-
-export interface BrowserShellChatTurnResumeRequest {
-  turnId: string
-  afterSeq: number
-  /**
-   * The conversation the requesting surface is bound to. Stamped by the host
-   * bridge from the surface's own URL (never trusted from the surface itself).
-   * When present, main refuses to return events for a turn that belongs to a
-   * different conversation, so one surface cannot read another's raw stream.
-   */
-  conversationId?: string
-}
-
-export interface BrowserShellChatTurnResumeResponse {
-  ok: boolean
-  events: CanonicalRadiusAgentEvent[]
-  end?: BrowserShellChatEndPayload
-  error?: string
-}
-
-export interface BrowserShellChatTurnSubscribeRequest {
-  turnId: string
-  /**
-   * The conversation the requesting surface is bound to (host-stamped, see
-   * {@link BrowserShellChatTurnResumeRequest}). When present, main only attaches
-   * the subscriber if the turn belongs to that conversation.
-   */
-  conversationId?: string
-  /** Exact attachment granted by main; required when releasing that attachment. */
-  subscriptionId?: string
-}
-
-export interface BrowserShellChatTurnSubscribeResponse {
-  ok: boolean
-  /** True when the turn is still live in main; false when it already ended (resume from journal to backfill). */
-  active: boolean
-  /** Opaque attachment id returned for an active subscription. */
-  subscriptionId?: string
   error?: string
 }
 
@@ -463,15 +417,6 @@ export interface BrowserShellChatBlobGetResponse {
   mimeType?: string
   /** Base64-encoded image bytes when `ok`. */
   base64?: string
-  error?: string
-}
-
-export interface BrowserShellChatTurnContinueRequest {
-  turnId: string
-}
-
-export interface BrowserShellChatTurnContinueResponse {
-  ok: boolean
   error?: string
 }
 

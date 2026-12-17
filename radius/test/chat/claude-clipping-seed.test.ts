@@ -17,7 +17,7 @@ test('the synthetic clipping fixture hydrates through production persistence wit
     const journal = openChatTurnJournal({ db, blobDir: join(home, 'state', 'chat-blobs') })
     const [turn] = journal.listConversationTurns(CLAUDE_CLIPPING_CHAT_ID).map(row => journal.getTurnForRequest(row.conversationId, row.requestId)!)
     assert.equal(turn.status, 'completed')
-    assert.equal(turn.events.length, 5)
+    assert.equal(turn.events.length, 6)
     assert.equal(turn.events.filter(event => event.payload.toolName === 'WebFetch').length, 2)
     const projection = new ConversationService(db).read({ conversationId: CLAUDE_CLIPPING_CHAT_ID, limit: 8, revisions: new Map() }, new Set())!
     const projected = JSON.stringify(projection.changed[0].runs)
@@ -29,7 +29,7 @@ test('the synthetic clipping fixture hydrates through production persistence wit
     assert.equal(children.agents[0].provider, 'claude-code')
     assert.equal(children.agents[0].status, 'completed')
     await assert.rejects(seedClaudeClippingChat(home), /Refusing to overwrite/)
-    assert.equal(journal.listConversationTurns(CLAUDE_CLIPPING_CHAT_ID).map(row => journal.getTurnForRequest(row.conversationId, row.requestId)!)[0].events.length, 5)
+    assert.equal(journal.listConversationTurns(CLAUDE_CLIPPING_CHAT_ID).map(row => journal.getTurnForRequest(row.conversationId, row.requestId)!)[0].events.length, 6)
   } finally {
     await rm(home, { recursive: true, force: true })
   }

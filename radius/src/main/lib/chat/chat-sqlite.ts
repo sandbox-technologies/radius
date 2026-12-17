@@ -194,20 +194,6 @@ export function ensureAgentChatSchema(db: AgentChatDatabase): void {
     );
     CREATE INDEX IF NOT EXISTS idx_agent_chat_sessions_updated_at ON chat_sessions(updated_at);
 
-    CREATE TABLE IF NOT EXISTS chat_messages (
-      scope_hash TEXT NOT NULL,
-      session_hash TEXT NOT NULL,
-      ordinal INTEGER NOT NULL,
-      message_id TEXT,
-      role TEXT,
-      message_json TEXT NOT NULL,
-      PRIMARY KEY (scope_hash, session_hash, ordinal),
-      FOREIGN KEY (scope_hash, session_hash)
-        REFERENCES chat_sessions(scope_hash, session_hash)
-        ON DELETE CASCADE
-    );
-    CREATE INDEX IF NOT EXISTS idx_agent_chat_messages_session ON chat_messages(scope_hash, session_hash, ordinal);
-
     CREATE TABLE IF NOT EXISTS chat_conversations (
       conversation_id TEXT PRIMARY KEY,
       session_id TEXT NOT NULL,

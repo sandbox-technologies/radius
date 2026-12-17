@@ -24,20 +24,17 @@ test('readiness does not read or write provider history', () => {
 
 test('chat history IPC delegates to asynchronous storage without opening SQLite on main', () => {
   assert.match(CHAT_HISTORY_SOURCE, /storage\.loadHistory\(request\)/)
-  assert.match(CHAT_HISTORY_SOURCE, /await storage\.saveHistory\(request\)/)
+  assert.doesNotMatch(CHAT_HISTORY_SOURCE, /await storage\.saveHistory\(request\)/)
   assert.doesNotMatch(CHAT_HISTORY_SOURCE, /openAgentChatDatabase|new SqliteChat/)
   const worker = readFileSync(join(process.cwd(), 'src/main/lib/chat/chat-storage-service.ts'), 'utf8')
   assert.match(worker, /new SqliteChatConversationIndexStore\(db\)/)
   assert.match(worker, /new SqliteChatHistoryStore\(db, index\)/)
 })
 
-test('chat history saves through a serialized SQLite transaction', () => {
-  assert.match(CHAT_HISTORY_STORE_SOURCE, /const historySaveQueues = new Map/)
-  assert.match(CHAT_HISTORY_STORE_SOURCE, /this\.db\.transaction/)
+test('history reads the journal and writes only session metadata', () => {
+  assert.match(CHAT_HISTORY_STORE_SOURCE, /providerHistory\(this\.db, request\.sessionId\)/)
   assert.match(CHAT_HISTORY_STORE_SOURCE, /this\.upsertSession\.run/)
-  assert.match(CHAT_HISTORY_STORE_SOURCE, /this\.deleteMessages\.run/)
-  assert.match(CHAT_HISTORY_STORE_SOURCE, /this\.insertMessage\.run/)
-  assert.match(CHAT_HISTORY_STORE_SOURCE, /stringifyHistoryMessage\(message\)/)
+  assert.doesNotMatch(CHAT_HISTORY_STORE_SOURCE, /chat_messages|insertMessage|deleteMessages/)
 })
 
 test('chat history keys prefer durable persistence roots over volatile scope ids', () => {

@@ -283,7 +283,6 @@ export function toChatPageCommand(payload: unknown): ChatPageCommand | null {
   if (
     (
       type === 'cancel' ||
-      type === 'continue' ||
       type === 'set-draft' ||
       type === 'select-runtime' ||
       type === 'update-runtime' ||

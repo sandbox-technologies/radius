@@ -310,7 +310,6 @@ export type ChatPageCommand =
   | { type: 'queue-remove'; chatId: string; queuedMessageId: string }
   | { type: 'queue-clear'; chatId: string }
   | { type: 'cancel'; chatId: string }
-  | { type: 'continue'; chatId: string }
   | { type: 'preview-tab'; tabId: number | null }
   | { type: 'open-link'; target: ChatLinkNavigationTarget }
   | {

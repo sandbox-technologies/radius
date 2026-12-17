@@ -782,7 +782,6 @@ export function installRadiusCoreSurfaceBrowserShellShim(): void {
       return bridge.onMessage('chat:snapshot', callback)
     },
     start: (request: unknown) => requestOne(client, 'agent.start', request),
-    send: (request: unknown) => requestOne(client, 'agent.send', request),
     steer: (request: unknown) => requestOne(client, 'agent.steer', request),
     stop: (request: unknown) => requestOne(client, 'agent.stop', request),
     resumeAdvice: (request: unknown) => requestOne(client, 'agent.resumeAdvice', request),

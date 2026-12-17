@@ -19,11 +19,11 @@ export type WorkspaceActivityOwners = {
     stopProject(projectPath: string): Promise<WorkspaceActivityStopResult>
   }
   chat: {
-    hasActiveProject(projectPath: string): boolean
+    hasActiveProject(projectPath: string): boolean | Promise<boolean>
     stopProject(projectPath: string): Promise<WorkspaceActivityStopResult>
   }
   claude: {
-    hasActiveProject(projectPath: string): boolean
+    hasActiveProject(projectPath: string): boolean | Promise<boolean>
     stopProject(projectPath: string, reason: string): Promise<WorkspaceActivityStopResult>
   }
   projectGit: {

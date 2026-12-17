@@ -6,31 +6,27 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { conversationSocketPath, registerConversations } from '../../src/main/radiusd/desktop.ts'
-import { conversationCommitted } from '../../src/main/lib/chat/conversation-changes.ts'
-import { defaultAgentChatDbPath } from '../../src/main/lib/chat/chat-sqlite.ts'
+import { providerHistory } from '../../src/main/lib/chat/provider-history.ts'
+import { defaultAgentChatDbPath, openAgentChatDatabase, ensureAgentChatSchema } from '../../src/main/lib/chat/chat-sqlite.ts'
 import { CONVERSATION_ATTACH, CONVERSATION_DETACH, conversationChannel } from '../../src/shared/chat/conversation.ts'
-import { DatabaseSync } from 'node:sqlite'
 import { ConversationService } from '../../src/main/radiusd/conversation-service.ts'
 import { ConversationStore } from '../../src/renderer/internal-pages/chat/conversation-store.ts'
 import type { ConversationUpdate } from '../../src/shared/chat/conversation.ts'
 
 function fixture(path = ':memory:') {
-  const db = new DatabaseSync(path)
-  db.exec(`
-    CREATE TABLE turns(id TEXT PRIMARY KEY, conversation_id TEXT, status TEXT, active_turn_index INT, created_at INT);
-    CREATE TABLE events(turn_id TEXT, seq INT, payload_json TEXT, PRIMARY KEY(turn_id, seq));
-  `)
+  const db = openAgentChatDatabase({ dbPath: path })
+  ensureAgentChatSchema(db)
   const service = new ConversationService(db)
   const active = new Set<string>()
   const sub = (limit = 8) => ({ limit, conversationId: 'chat', revisions: new Map<string, string>() })
   const event = (turnId: string, seq: number, kind: string, payload: Record<string, unknown> = {}) => {
-    db.prepare('INSERT INTO events VALUES (?, ?, ?)').run(turnId, seq, JSON.stringify({
+    db.prepare('INSERT INTO events VALUES (?, ?, ?, ?, ?, ?)').run(turnId, seq, turnId + seq, kind, seq, JSON.stringify({
       protocol: 'radius.agent.event', version: 1, eventId: turnId + seq, conversationId: 'chat',
       runId: turnId, turnId, seq, createdAt: seq, kind, source: 'pi', payload,
     }))
   }
   const begin = (id: string, index: number, parent?: number) => {
-    db.prepare("INSERT INTO turns VALUES (?, 'chat', 'running', ?, ?)").run(id, index, index)
+    db.prepare("INSERT INTO turns (id, conversation_id, request_id, model, status, active_turn_index, created_at) VALUES (?, 'chat', ?, 'model', 'running', ?, ?)").run(id, id, index, index)
     active.add(id)
     event(id, 1, 'turn.started', parent == null ? {
       userMessage: { role: 'user', id: 'user-' + id, parts: [{ type: 'text', text: 'hello' }] },
@@ -80,7 +76,6 @@ test('one revision renders identically on live delivery, mid-stream attach and c
   off()
   receive(fresh)
   assert.equal(store.getSnapshot(), final)
-  db.close()
 })
 
 test('steers, agent follow-ups, resubmit and late replies preserve turn identity', () => {
@@ -105,7 +100,6 @@ test('steers, agent follow-ups, resubmit and late replies preserve turn identity
   assert.deepEqual(retry.order, ['retry'])
   assert.equal(retry.changed[0].status, 'running')
   assert.equal(service.read(watch, new Set())!.changed[0].status, 'interrupted')
-  db.close()
 })
 
 test('page extension preserves ready rows and ignores callbacks from a detached subscription', () => {
@@ -130,7 +124,6 @@ test('page extension preserves ready rows and ignores callbacks from a detached 
   subscriptions[1]({ conversationId: 'another', order: [], changed: [], hasEarlier: false })
   assert.equal(next, store.getSnapshot())
   release()
-  db.close()
 })
 
 test('retraction during streaming replays only that turn and cannot revive a withdrawn item', () => {
@@ -150,7 +143,6 @@ test('retraction during streaming replays only that turn and cannot revive a wit
   assert.doesNotMatch(JSON.stringify(next), /tombstoned/)
   assert.match(JSON.stringify(next), /replacement/)
   assert.deepEqual(new ConversationService(db).read(sub(), active)!.changed[1], next)
-  db.close()
 })
 
 test('the desktop bridge delivers committed turns through the server to multiple surfaces', { timeout: 12000 }, async t => {
@@ -159,7 +151,10 @@ test('the desktop bridge delivers committed turns through the server to multiple
   process.env.RADIUS_HOME = home
   const path = defaultAgentChatDbPath()
   const socket = conversationSocketPath()
-  const { db, begin, active, finish } = fixture(path)
+  const { db, begin, finish } = fixture(path)
+  begin('done', 0)
+  finish('done')
+  begin('orphan', 1)
   const daemon = fork(new URL('../../src/main/radiusd/radiusd.ts', import.meta.url), [socket, path], {
     execArgv: ['--import', 'tsx'], env: { ...process.env, TSX_TSCONFIG_PATH: 'tsconfig.test.json' },
   })
@@ -175,38 +170,44 @@ test('the desktop bridge delivers committed turns through the server to multiple
       daemon.kill()
       await exited
     }
-    db.close()
     if (previous === undefined) delete process.env.RADIUS_HOME
     else process.env.RADIUS_HOME = previous
     rmSync(home, { recursive: true, force: true })
   })
   const [ready] = await once(daemon, 'message')
   assert.deepEqual(ready, { ready: true })
-  registerConversations(ipc as never, () => [...active].map(turnId => ({ turnId, requestId: 'request' })))
+  registerConversations(ipc as never)
   const next = async (key: string) => (await once(sender, conversationChannel(key)))[0] as ConversationUpdate
   const attach = (key: string, limit = 8) => {
     const result = next(key)
     ipc.emit(CONVERSATION_ATTACH, { sender }, key, 'chat', limit)
     return result
   }
-  assert.deepEqual((await attach('page')).order, [])
-  begin('live', 0)
-  const first = next('page')
-  conversationCommitted('chat')
-  const streaming = await first
-  assert.equal(streaming.changed[0].status, 'running')
-  assert.deepEqual(await attach('dock'), streaming)
-  const queue = await attach('queue', 0)
-  assert.deepEqual(queue.active, { turnId: 'live', requestId: 'request' })
-  assert.deepEqual(queue.changed, [])
+  const snapshot = await attach('page')
+  assert.deepEqual(snapshot.order, ['done', 'orphan'])
+  assert.deepEqual(snapshot.changed.map(row => row.status), ['completed', 'interrupted'])
+  assert.deepEqual(await attach('dock'), snapshot)
+  const control = await attach('control', 0)
+  assert.equal(control.active, null)
+  assert.deepEqual(control.changed, [])
   ipc.emit(CONVERSATION_DETACH, { sender }, 'page')
-  finish('live')
-  const end = next('dock')
-  const settled = next('queue')
-  conversationCommitted('chat')
-  const completed = await end
-  assert.equal((await settled).active, null)
-  assert.equal(completed.changed[0].status, 'completed')
   ipc.emit(CONVERSATION_DETACH, { sender }, 'dock')
-  assert.deepEqual(await attach('restored'), completed)
+  assert.deepEqual(await attach('restored'), snapshot)
+})
+
+test('provider history follows edits, steering, retractions and the final visible segment from the journal', () => {
+  const { db, begin, event, finish } = fixture()
+  begin('a', 0)
+  event('a', 3, 'system.notice', { userMessage: { role: 'user', id: 'steer', parts: [{ type: 'text', text: 'change' }] } })
+  event('a', 4, 'message.completed', { itemId: 'a', text: 'hidden' })
+  event('a', 5, 'transcript.retracted', { targets: [{ kind: 'message', id: 'a' }] })
+  event('a', 6, 'message.delta', { itemId: 'answer', text: 'yes' })
+  event('a', 7, 'message.delta', { itemId: 'answer', text: 'yes' })
+  begin('b', 1)
+  finish('b')
+  const beforeEdit = providerHistory(db, 'chat', 1)
+  assert.deepEqual(beforeEdit.map(m => m.id), ['user-a', 'steer', 'assistant-a'])
+  assert.deepEqual(beforeEdit[2].parts, [{ type: 'text', text: 'yesyes' }])
+  assert.deepEqual(providerHistory(db, 'chat').at(-1)?.parts, [{ type: 'text', text: 'AB' }])
+  assert.equal(db.prepare("SELECT name FROM sqlite_schema WHERE name = 'chat_messages'").get(), undefined)
 })

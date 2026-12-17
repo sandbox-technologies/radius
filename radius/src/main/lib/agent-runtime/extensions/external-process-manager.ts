@@ -387,7 +387,10 @@ export class ExternalAgentHarnessProcessManager {
     const rawCommand = platform.command ?? activation.command
     let runtime: NodeRuntimeCommand | undefined
     let hostEnv: RadiusHarnessHostEnv = {}
-    if (rawCommand === 'radius-agent-harness-worker') {
+    if (rawCommand === 'radius-agent-harness-worker' && process.env.RADIUSD_DATABASE) {
+      runtime = { command: process.execPath, env: { ELECTRON_RUN_AS_NODE: '1' } }
+      hostEnv = { userDataPath: process.env.RADIUS_USER_DATA_PATH }
+    } else if (rawCommand === 'radius-agent-harness-worker') {
       const [{ getPiNodeRuntimeCommand }, { radiusCliEnvironment }] = await Promise.all([
         import('@main/lib/pi/pi-cli'),
         import('@main/features/cli/radius-cli-paths'),
