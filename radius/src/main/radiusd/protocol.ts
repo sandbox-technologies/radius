@@ -7,11 +7,14 @@ import type { ChatStorage } from '../lib/chat/chat-storage-contracts'
 export type Commands = typeof import('./commands').commands & ChatStorage
 export type Request =
   | { op: 'attach'; opening?: boolean; key: string; id: string; limit: number; known?: [string, string][] }
+  | { op: 'desktop' }
+  | { op: 'browserReply'; id: number; value?: unknown; error?: string }
   | { op: 'detach'; key: string }
   | { op: 'command'; id: number; method: keyof Commands; args: unknown[] }
 
 export type Response =
-  { key: string; known: [string, string][]; update: ConversationFrame } | { effect: HostEffect } | { id: number; value?: unknown; error?: string }
+  | { browser: import('../features/browser-harness/rpc/browser-harness-rpc-core').BrowserHarnessRpcPayload; id: number }
+  | { key: string; known: [string, string][]; update: ConversationFrame } | { effect: HostEffect } | { id: number; value?: unknown; error?: string }
 
 // Both ends use the same bundled Node runtime. Frame commands and opaque
 // transcript strings without encoding them again as JSON lines.

@@ -1,5 +1,7 @@
 import type { RadiusAgentHostBrowserHarnessContext } from '@shared/agent-runtime/agent-host-contracts'
-import type { BrowserHarnessRpcEndpoint } from '../lib/browser-use/rpc'
+import { BrowserHarnessRpcServer, type BrowserHarnessRpcPayload } from '../features/browser-harness/rpc/browser-harness-rpc-core'
+import type { Socket } from 'node:net'
+import { send, type Request } from './protocol'
 import type { RadiusProductSkillRuntimeContext } from '../lib/skills/skills-service'
 
 /** Desktop capabilities captured at admission. Never persisted with the turn. */
@@ -7,7 +9,6 @@ export interface TurnContext {
   cwd: string
   environment: Record<string, string>
   secretValues: Record<string, string>
-  browserHarnessRpc: BrowserHarnessRpcEndpoint
   radiusProductSkills?: RadiusProductSkillRuntimeContext
   privateBrowsing: boolean
 }
@@ -16,17 +17,55 @@ export type HostEffect =
   | { type: 'started'; conversationId: string; provider: string; context: RadiusAgentHostBrowserHarnessContext }
   | { type: 'ended'; requestId: string; ok: boolean }
   | { type: 'stall'; report: import('../lib/observability/agent-turn-stall-monitor').TurnStallReport }
+  | { type: 'cursor'; turnId: string; label: string }
   | { type: 'compacted'; requestId: string }
   | { type: 'notify'; channel: string; payload: unknown }
 
-const hosts = new Set<(effect: HostEffect) => void>()
-export function observeHostEffects(send: (effect: HostEffect) => void) {
-  hosts.add(send)
-  return () => hosts.delete(send)
+// Provider workers keep their HTTP endpoint across Electron restarts. Only
+// the current desktop may execute calls. Never retry a browser side effect.
+let desktop: Socket | undefined
+let serial = 0
+const pending = new Map<number, (response: BrowserReply) => void>()
+type BrowserReply = Extract<Request, { op: 'browserReply' }>
+const unavailable = 'Browser unavailable. Reopen Radius to use browser tools.'
+
+export function bindDesktop(socket: Socket | undefined) {
+  if (desktop === socket) return
+  desktop = socket
+  for (const id of pending.keys()) acceptBrowserReply(socket, { op: 'browserReply', id, error: unavailable })
 }
+
+export function detachDesktop(socket: Socket) {
+  if (desktop === socket) bindDesktop(undefined)
+}
+
+export function acceptBrowserReply(socket: Socket | undefined, reply: BrowserReply) {
+  if (socket !== desktop) return
+  pending.get(reply.id)?.(reply)
+  pending.delete(reply.id)
+}
+
 export function emitHostEffect(effect: HostEffect) {
-  for (const host of hosts) host(effect)
+  if (desktop && !desktop.destroyed) send(desktop, { effect })
 }
+
 export function hasDesktop() {
-  return hosts.size > 0
+  return !!desktop && !desktop.destroyed
 }
+
+export const browserRpc = new BrowserHarnessRpcServer((payload: BrowserHarnessRpcPayload) =>
+  new Promise((resolve, reject) => {
+    const socket = desktop
+    if (!socket || socket.destroyed) return reject(new Error(unavailable))
+    const id = ++serial
+    send(socket, { browser: payload, id })
+    const timer = setTimeout(() => {
+      pending.delete(id)
+      reject(new Error('Browser request timed out'))
+    }, 600_000)
+    pending.set(id, ({ error, value }) => {
+      clearTimeout(timer)
+      if (error) reject(new Error(error))
+      else resolve(value)
+    })
+  }))

@@ -4,7 +4,7 @@ import { ConversationService, type Subscription } from './conversation-service'
 import { observeConversationCommits } from '../lib/chat/conversation-changes'
 import { CHAT_STORAGE_METHODS, type ChatStorage } from '../lib/chat/chat-storage-contracts'
 import { openAgentChatDatabase, ensureAgentChatSchema } from '../lib/chat/chat-sqlite'
-import { observeHostEffects } from './host'
+import { bindDesktop, detachDesktop, acceptBrowserReply } from './host'
 import { receive, send, type Request } from './protocol'
 
 process.title = 'radiusd'
@@ -103,9 +103,6 @@ const server = createServer((socket) => {
       socket.destroy(error as Error)
     }
   })
-  const detachHost = observeHostEffects((effect) => {
-    if (!socket.destroyed) send(socket, { effect })
-  })
   socket.on('drain', () => {
     try {
       for (const key of pending) {
@@ -120,12 +117,19 @@ const server = createServer((socket) => {
   socket.on('error', () => socket.destroy())
   socket.on('close', () => {
     unsubscribe()
-    detachHost()
+    detachDesktop(socket)
     for (const key of subscriptions.keys()) detach(key)
     idle()
   })
   receive<Request>(socket, (message) => {
     switch (message.op) {
+      case 'desktop':
+        bindDesktop(socket)
+        execution?.turns.announceActiveTurns()
+        break
+      case 'browserReply':
+        acceptBrowserReply(socket, message)
+        break
       case 'attach': {
         const { id, limit, key } = message
         if (!id || !Number.isSafeInteger(limit) || limit < 0) throw new Error('Invalid conversation window')

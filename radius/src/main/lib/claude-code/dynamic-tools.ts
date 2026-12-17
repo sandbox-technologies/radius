@@ -46,7 +46,7 @@ function executeBrowserHarnessToolWithContext(
   return async (method, params) => {
     const context = getContext()
     const { chatTurnService } = await import('../chat/chat-turn-service')
-    const endpoint = chatTurnService.browserEndpoint(context.controlLease?.requestId ?? '')
+    const endpoint = await chatTurnService.browserEndpoint(context.controlLease?.requestId ?? '')
     if (!endpoint) throw Error('Browser unavailable')
     return browserHarnessToolResult(await browserHarnessRpcRequest(endpoint, method, params ?? {}, { ...context }))
   }

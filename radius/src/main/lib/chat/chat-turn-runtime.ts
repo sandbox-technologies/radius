@@ -19,12 +19,12 @@ import {
 import { resolveSourceProjectPathForWorkspace } from '@main/features/worktrees/worktree-service'
 import { radiusAutomationEnvironment } from '@main/features/automation/automation-server'
 import { isPrivateBrowsingProfileId } from '@main/features/private-browsing/private-browsing'
-import { ensureBrowserHarnessRpcStarted } from '@main/features/browser-harness/rpc/browser-harness-runtime'
 import { getRuntimeManagedAgentSecretValuesForTurn } from '../agent-runtime/extensions/service'
 import { attachTabContextForTurn, type TurnTabContext } from '../content-fetch/resolve-tab-attachments'
 import { loadRadiusProductSkillRuntimeContext, resolveSkillMentionPaths } from '../skills/skills-service'
 import {
   registerBrowserHarnessCursorTurn,
+  setBrowserHarnessCursorLabel,
   unregisterBrowserHarnessCursorTurn,
 } from '@main/features/browser-harness/cursor/browser-harness-cursor'
 import {
@@ -83,11 +83,14 @@ export function onEffect(effect: HostEffect) {
     return
   }
   if (effect.type === 'stall') return reportTurnStallToSentry(effect.report)
+  if (effect.type === 'cursor') {
+    setBrowserHarnessCursorLabel(controls.get(effect.turnId)?.context.controlLease, effect.label)
+    return
+  }
   if (effect.type === 'started') {
     const lease = effect.context.controlLease
     if (!lease || controls.has(lease.turnId)) return
     const origin = origins.get(lease.requestId)
-    if (!origin && !lease.requestId.startsWith('agent-init-')) return
     adoptBrowserHarnessControlLease(lease, effect.provider)
     if (origin && !origin.sender.isDestroyed()) registerBrowserHarnessCursorTurn(lease, origin.sender)
     const attachments = new Map<string, WebContents>()
@@ -128,8 +131,7 @@ export const chatTurnService = {
     const provider = harnessProviderForRuntimeModel(request.context.runtime.model) ?? request.context.runtime.provider
     try {
       if (blockedWorkspaceActivity(cwd)) throw Error('Workspace is being deleted.')
-      const [browserHarnessRpc, secretValues, radiusProductSkills, mentions, tabs] = await Promise.all([
-        ensureBrowserHarnessRpcStarted(),
+      const [secretValues, radiusProductSkills, mentions, tabs] = await Promise.all([
         getRuntimeManagedAgentSecretValuesForTurn(provider, request.context.runtime.credentialSource),
         loadRadiusProductSkillRuntimeContext().catch(() => undefined),
         resolveSkillMentionPaths(request.request.mentionContexts),
@@ -140,7 +142,6 @@ export const chatTurnService = {
       origins.set(request.requestId, { sender, tabs })
       const host = {
         cwd,
-        browserHarnessRpc,
         secretValues,
         radiusProductSkills,
         environment: environment(request, sender, cwd),

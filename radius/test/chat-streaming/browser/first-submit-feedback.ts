@@ -33,7 +33,7 @@ function snapshot() {
     ...(chatId ? { context: { identity: { conversationId: chatId, sessionId: 'feedback-session', scopeId: projectPath, cwdPath: projectPath, projectPath }, runtime } } : {}),
     session: { isStreaming: live, messageCount: accepted ? 1 : 0,
       activeTurnId: live ? 'feedback-turn' : null, activeTurnIndex: live ? 0 : null,
-      lastTurnEnd: finished ? { ok: true } : null, errorMessage: null },
+    },
   }
 }
 function publish() {
@@ -43,7 +43,7 @@ function publish() {
     messages: [{ role: 'user', id: 'user-first', metadata: { clientMessageId: request?.clientMessageId, activeTurnIndex: 0 },
       parts: [{ type: 'text', text: request?.displayText ?? request?.prompt }] }],
   }] : []
-  conversationListener?.({ conversationId: 'feedback-chat', order: changed.map(t => t.id), changed, hasEarlier: false })
+  conversationListener?.({ conversationId: 'feedback-chat', order: changed.map(t => t.id), changed: changed.map(row => JSON.stringify(row)), hasEarlier: false })
 }
 function capture() {
   const editor = document.querySelector<HTMLElement>('[contenteditable="true"]')

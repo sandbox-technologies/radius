@@ -1,7 +1,7 @@
 # Radius server
 
-The desktop conversation service is implemented. Moving running agent and
-terminal sessions into the Radius server remains a design goal.
+The desktop uses radiusd for agent execution and conversation storage.
+Terminal sessions and direct remote attachment remain design goals.
 
 Last updated 2026-12-17
 
@@ -55,7 +55,10 @@ over a private socket or named pipe. It exits after a minute without clients or 
 The desktop resolves tab attachments and supplies browser control, project
 settings and credentials at admission. The server dispatches to the provider,
 routes steering and cancellation, and derives context from the same committed
-journal at send time. Browser RPC may be unavailable while Electron is away.
+journal at send time. The browser-use RPC endpoint lives as long as radiusd.
+It dispatches browser operations to the connected desktop. Disconnecting
+rejects pending browser operations and leaves the turn running. The desktop
+reclaims the current leases on reconnect. Browser actions are never retried.
 Clients reconnect with their known revisions. Lost command acknowledgements
 are never replayed automatically. Restarting the server itself interrupts
 live work and discards unsent in-memory requests. No migration is included

@@ -97,6 +97,18 @@ function connect() {
       connecting = false
       attempt = 0
       receive<Response>(client, (message) => {
+        if ('browser' in message) {
+          const id = message.id
+          void import('../features/browser-harness/rpc/browser-harness-rpc-server')
+            .then(({ handleBrowserHarnessRpc }) => handleBrowserHarnessRpc(message.browser))
+            .then(value => {
+              if (!client.destroyed) send(client, { op: 'browserReply', id, value })
+            })
+            .catch(error => {
+              if (!client.destroyed) send(client, { op: 'browserReply', id, error: error instanceof Error ? error.message : String(error) })
+            })
+          return
+        }
         if ('effect' in message) return desktop?.(message.effect)
         if ('id' in message) {
           const entry = pending.get(message.id)
@@ -112,6 +124,7 @@ function connect() {
           observer.sender.send(conversationChannel(observer.token), update)
         }
       })
+      if (desktop) send(client, { op: 'desktop' })
       for (const [key, observer] of observers) attach(key, observer)
       for (const entry of pending.values()) transmit(entry)
     })
@@ -181,6 +194,7 @@ export function registerConversations(
   },
 ) {
   desktop = options?.onEffect
+  if (desktop && socket) send(socket, { op: 'desktop' })
   userDataPath = options?.userDataPath
   appPath = options?.appPath
   packaged = options?.packaged ?? false

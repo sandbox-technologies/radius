@@ -1,6 +1,8 @@
+import { recordBrowserTraceEvents, finishBrowserTraceForTurn } from '@main/features/browser-harness/consolidation'
+import { discardBrowserTraceForTurn } from '@main/features/browser-harness/consolidation/trace-recorder'
 import { TurnQueue } from '../../radiusd/turn-queue'
 import { SqliteChatHistoryStore } from './chat-history-store'
-import { emitHostEffect, hasDesktop, type TurnContext } from '../../radiusd/host'
+import { browserRpc, emitHostEffect, hasDesktop, type TurnContext } from '../../radiusd/host'
 import { conversationCommitted } from './conversation-changes'
 import type { TurnStallReport } from '../observability/agent-turn-stall-monitor'
 import { providerHistory } from './provider-history'
@@ -860,7 +862,7 @@ export class ChatTurnService {
   }
 
   browserEndpoint(requestId: string) {
-    return hasDesktop() ? this.activeByRequestId.get(requestId)?.host.browserHarnessRpc : undefined
+    return hasDesktop() && this.activeByRequestId.has(requestId) ? browserRpc.ensureStarted() : undefined
   }
 
   get busy() { return this.activeByTurnId.size > 0 || this.queue.busy || claudeSessionRuntime.peek()?.hasBackgroundWork() }
@@ -875,6 +877,10 @@ export class ChatTurnService {
   )
 
   private readonly sessionContexts = new WeakMap<BrowserShellChatTurnStartRequest['context']['identity'], TurnContext>()
+  announceActiveTurns() {
+    for (const active of this.activeByTurnId.values()) this.announce(active)
+  }
+
   private announce(active: ActiveTurn) {
     this.sessionContexts.set(active.request.context.identity, active.host)
     emitHostEffect({ type: 'started', conversationId: active.conversationId, provider: active.source,
@@ -1408,7 +1414,7 @@ export class ChatTurnService {
     const { ensureAgentRuntimeReadyForProvider } = await import('../agent-runtime/runtime-provisioner')
     await ensureAgentRuntimeReadyForProvider(extension.provider)
     if (active.phase !== 'running') return
-    const { browserHarnessRpc, radiusProductSkills, secretValues } = active.host
+    const { radiusProductSkills, secretValues } = active.host
     mark('dispatching-turn-start', { skillPaths: radiusProductSkills?.skillPaths.length ?? 0 })
     await extension.turn.start({
       requestId: request.requestId,
@@ -1420,7 +1426,7 @@ export class ChatTurnService {
       runId: active.runId,
       sink,
       browserHarnessControlLease: active.controlLease,
-      browserHarnessRpc,
+      browserHarnessRpc: await browserRpc.ensureStarted(),
       ...(radiusProductSkills?.skillPaths.length
         ? { radiusProductSkillPaths: radiusProductSkills.skillPaths }
         : {}),
@@ -1499,6 +1505,7 @@ export class ChatTurnService {
       exitCode: 130,
       reason: 'aborted',
     }, 'cancelled')
+    discardBrowserTraceForTurn(active.turnId)
     this.journal.completeTurn(active.turnId, 'cancelled', undefined, completedAt)
     emitHostEffect({ type: 'ended', requestId: active.requestId, ok: false })
     this.disposeActiveTurn(active)
@@ -1874,6 +1881,11 @@ export class ChatTurnService {
       reason: endPayload.reason,
     }, status === 'completed' ? 'completed' : status === 'cancelled' ? 'cancelled' : 'failed')
     this.journal.completeTurn(active.turnId, status, endPayload.message, completedAt, endPayload.reportedRunId)
+    if (!active.host.privateBrowsing && process.env.RADIUS_USER_DATA_PATH) {
+      finishBrowserTraceForTurn(active.turnId, {
+        turnId: active.turnId, conversationId: active.conversationId, profileId: active.request.context.identity.profileId,
+      }, { userDataPath: process.env.RADIUS_USER_DATA_PATH, status, goal: latestUserTextFromRequest(active.request) })
+    }
     try {
       if (this.journal.getFileChangeSummariesForTurn(active.turnId, active.cwd).length) {
       emitHostEffect({ type: 'notify', channel: 'chat:diff-ready', payload: {
@@ -1962,7 +1974,18 @@ export class ChatTurnService {
     if (events.some(event => (event.payload.tool as { kind?: string })?.kind === 'compaction')) {
       emitHostEffect({ type: 'compacted', requestId: active.requestId })
     }
+    if (!active.host.privateBrowsing) {
+      recordBrowserTraceEvents({
+        turnId: active.turnId, conversationId: active.conversationId, profileId: active.request.context.identity.profileId,
+      }, events)
+    }
     for (const event of events) {
+      if (event.turnId === active.turnId && event.kind === 'tool.started' && event.payload.toolName !== 'tab.checkpoint') {
+        const args = event.payload.args as Record<string, unknown> | undefined
+        const label = [args?.title, event.payload.label, event.payload.toolName]
+          .find((value): value is string => typeof value === 'string' && Boolean(value.trim()))
+        emitHostEffect({ type: 'cursor', turnId: active.turnId, label: label ?? 'Running tool' })
+      }
       noteTurnActivity(active.stall, event as { kind: string; seq?: number; status?: string; payload?: Record<string, unknown> }, turnStallContext(active), reportTurnStall)
     }
     this.journal.appendEvents(events)
