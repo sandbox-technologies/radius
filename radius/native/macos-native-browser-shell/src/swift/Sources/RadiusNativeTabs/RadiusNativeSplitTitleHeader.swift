@@ -108,6 +108,8 @@ final class RadiusNativeHeaderSearchButton: RadiusNativeSidebarActionButton {
   }
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+  var siteName: String { prompt.stringValue }
+
   func setSiteName(_ name: String) {
     guard prompt.stringValue != name else { return }
     prompt.stringValue = name
@@ -446,7 +448,15 @@ final class RadiusNativeSplitTitleHeader: NSView {
 
   func makeDragActions() -> RadiusNativePaneDragActions {
     let buttons = (showsInspectorToggle ? [inspectorToggleButton] : []) + [sidewaysButton, downButton, closeButton]
-    return RadiusNativePaneDragActions(buttons: buttons, appearance: appearance, webPane: !siteControl.isHidden)
+    let actions = RadiusNativePaneDragActions(buttons: buttons, appearance: appearance, webPane: !siteControl.isHidden)
+    if let search = actions.search {
+      let dark = pageAppearance?.dark ?? fallbackDark
+      search.setSiteName(searchButton.siteName)
+      search.headerSearchPageColor = searchButton.headerSearchPageColor
+      search.apply(dark: dark, foreground: pageAppearance?.foreground ?? NSColor(white: dark ? 0.82 : 0.24, alpha: 1))
+      actions.site?.setDark(dark)
+    }
+    return actions
   }
 
   override func resetCursorRects() {
@@ -615,11 +625,15 @@ final class RadiusNativeSplitTitleHeader: NSView {
 final class RadiusNativePaneDragActions: NSView {
   let icons: [NSImageView]
   let webPane: Bool
+  let search: RadiusNativeHeaderSearchButton?
+  let site: RadiusNativeSiteControlView?
   override var isFlipped: Bool { true }
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
   init(buttons: [RadiusNativeSidebarActionButton], appearance: NSAppearance?, webPane: Bool) {
     self.webPane = webPane
+    search = webPane ? RadiusNativeHeaderSearchButton(frame: .zero) : nil
+    site = webPane ? RadiusNativeSiteControlView(frame: .zero) : nil
     icons = buttons.map { button in
       let icon = NSImageView()
       icon.image = button.image
@@ -634,6 +648,10 @@ final class RadiusNativePaneDragActions: NSView {
     layer?.masksToBounds = true
     layer?.zPosition = 9999
     setAccessibilityHidden(true)
+    if let search, let site {
+      addSubview(search)
+      addSubview(site)
+    }
     for (index, icon) in icons.enumerated() {
       icon.identifier = .init("radius.pane-drag-action.\(index)")
       addSubview(icon)
@@ -648,6 +666,10 @@ final class RadiusNativePaneDragActions: NSView {
     if superview !== root { root.addSubview(self, positioned: .above, relativeTo: nil) }
     let showsInspectorToggle = icons.count == 4
     let grid = RadiusNativeSplitTitleHeaderGeometry.layout(in: bounds, showsInspectorToggle: showsInspectorToggle, showsSite: webPane)
+    search?.frame = grid.search
+    search?.isHidden = grid.search.isEmpty
+    site?.frame = grid.site
+    site?.isHidden = grid.site.isEmpty
     let frames = (showsInspectorToggle ? [grid.inspectorToggle] : []) + [grid.sideways, grid.down, grid.close]
     for (icon, frame) in zip(icons, frames) { icon.frame = frame }
     CATransaction.commit()

@@ -386,6 +386,16 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
       header.setTitleHovered(false, animated: false)
       XCTAssertEqual(header.moveIcon.layer?.opacity, 0)
       XCTAssertEqual(header.favicon.layer?.opacity, 0)
+      let preview = header.makeDragActions()
+      let root = NSView(frame: CGRect(x: 0, y: 0, width: 900, height: 500))
+      for width in [CGFloat(900), 360, 720] {
+        preview.present(pane: CGRect(x: 0, y: 0, width: width, height: 500), in: root)
+        let field = try XCTUnwrap(preview.search)
+        XCTAssertEqual(field.siteName, "example.test")
+        XCTAssertFalse(field.isHidden)
+        XCTAssertEqual(field.frame.midX, preview.bounds.midX, accuracy: 1)
+        XCTAssertTrue(field.frame.contains(try XCTUnwrap(preview.site).frame))
+      }
       let restingFrame = header.searchButton.frame
       header.updateTrackingAreas()
       XCTAssertTrue(header.trackingAreas.contains { $0.rect.contains(CGPoint(x: restingFrame.midX, y: restingFrame.midY)) })
