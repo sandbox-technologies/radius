@@ -1173,6 +1173,31 @@ test('chat turn journal synthesizes a patch for content-only file.patch.updated 
   })
 })
 
+test('journal binds the checked serialization once and preserves fallback notice metadata', async t => {
+  await withJournal((journal, db) => {
+    const delta = event(1, 'message.delta', { text: 'hello 👋', raw: 'not persisted' })
+    const large = event(2, 'tool.output.delta', { parts: Array(6).fill('x'.repeat(180_000)) })
+    const stringify = t.mock.method(JSON, 'stringify')
+    try {
+      journal.appendEvents([delta, large])
+      journal.flushAll()
+    } finally {
+      stringify.mock.restore()
+    }
+    const rows = db.prepare('SELECT seq, kind, payload_json FROM events WHERE turn_id = ? ORDER BY seq')
+      .all(delta.turnId) as Array<{ seq: number; kind: string; payload_json: string }>
+    assert.equal(rows.length, 2)
+    assert.deepEqual(JSON.parse(rows[0].payload_json), event(1, 'message.delta', { text: 'hello 👋' }))
+    assert.equal(rows[1].kind, 'system.notice')
+    const fallback = JSON.parse(rows[1].payload_json)
+    assert.equal(fallback.seq, rows[1].seq)
+    assert.equal(fallback.kind, rows[1].kind)
+    assert.equal(fallback.payload.originalKind, large.kind)
+    assert.equal(fallback.payload.reason, 'serialized event length exceeded 1000000 chars')
+    assert.equal(stringify.mock.calls.filter(call => call.result === rows[0].payload_json).length, 1)
+  })
+})
+
 test('chat turn journal serializes circular and non-json payload values before sqlite binding', async () => {
   await withJournal((journal) => {
     journal.createTurn({

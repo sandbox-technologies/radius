@@ -559,7 +559,7 @@ function minimalJournalEvent(event: CanonicalRadiusAgentEvent, reason: string): 
 function eventForJournal(event: CanonicalRadiusAgentEvent): CanonicalRadiusAgentEvent {
   const turnId = sqliteText(event.turnId, 'unknown-turn')
   const seq = sqliteNumber(event.seq, 0)
-  const journalEvent: CanonicalRadiusAgentEvent = {
+  return {
     protocol: 'radius.agent.event',
     version: 1,
     eventId: sqliteText(event.eventId, `${turnId}:${seq}`),
@@ -574,15 +574,25 @@ function eventForJournal(event: CanonicalRadiusAgentEvent): CanonicalRadiusAgent
     runId: sqliteText(event.runId, 'unknown-run'),
     payload: journalPayload(event.payload),
   }
-
-  const payloadJson = JSON.stringify(journalEvent)
-  if (typeof payloadJson === 'string' && payloadJson.length <= JOURNAL_MAX_EVENT_JSON_CHARS) {
-    return journalEvent
-  }
-  return minimalJournalEvent(event, `serialized event length exceeded ${JOURNAL_MAX_EVENT_JSON_CHARS} chars`)
 }
 
-function stringifyEventForJournal(event: CanonicalRadiusAgentEvent, sourceEvent = event): string {
+function encodeJournalEvent(storedEvent: CanonicalRadiusAgentEvent, sourceEvent: CanonicalRadiusAgentEvent) {
+  let journalEvent: CanonicalRadiusAgentEvent
+  try {
+    journalEvent = eventForJournal(storedEvent)
+    // Bind the exact sanitized JSON that passed the size check.
+    const payloadJson = JSON.stringify(journalEvent)
+    if (typeof payloadJson === 'string' && payloadJson.length <= JOURNAL_MAX_EVENT_JSON_CHARS) {
+      return { journalEvent, payloadJson }
+    }
+    journalEvent = minimalJournalEvent(storedEvent, `serialized event length exceeded ${JOURNAL_MAX_EVENT_JSON_CHARS} chars`)
+  } catch (error) {
+    journalEvent = minimalJournalEvent(sourceEvent, error instanceof Error ? error.message : String(error))
+  }
+  return { journalEvent, payloadJson: stringifyJournalNotice(journalEvent, sourceEvent) }
+}
+
+function stringifyJournalNotice(event: CanonicalRadiusAgentEvent, sourceEvent: CanonicalRadiusAgentEvent): string {
   try {
     const payload = JSON.stringify(event)
     if (typeof payload === 'string' && payload.length <= JOURNAL_MAX_EVENT_JSON_CHARS) return payload
@@ -1574,14 +1584,7 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
     // instead of being corrupted by the 200KB string truncation, and (c) come
     // back as small refs on hydrate so they never sit resident in the renderer.
     // Idempotent — at the live path this already ran in persistAndBroadcast.
-    const storedEvent = this.fileBackEventImages(event)
-    let journalEvent: CanonicalRadiusAgentEvent
-    try {
-      journalEvent = eventForJournal(storedEvent)
-    } catch (error) {
-      journalEvent = minimalJournalEvent(event, error instanceof Error ? error.message : String(error))
-    }
-    const payloadJson = stringifyEventForJournal(journalEvent, event)
+    const { journalEvent, payloadJson } = encodeJournalEvent(this.fileBackEventImages(event), event)
     // A canonical write failure must roll the transaction back. The
     // derived file-change index can be rebuilt from a committed event.
     const inserted = this.insertEvent.run(
