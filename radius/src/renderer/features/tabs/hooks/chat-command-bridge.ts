@@ -449,6 +449,7 @@ export function installChatCommandBridge(
     supportsMessageReferences?: boolean
     supportsMessagePartReferences?: boolean
     supportsDraftReferences?: boolean
+    supportsOpenTabReferences?: boolean
     draftBase?: { text: string; tabId?: number; surfaceTabId?: number; viewId?: string }
     partBase?: ChatMessagePartsBase
   } = {}
@@ -458,6 +459,7 @@ export function installChatCommandBridge(
     deliveredSnapshot.supportsMessageReferences = false
     deliveredSnapshot.supportsMessagePartReferences = false
     deliveredSnapshot.supportsDraftReferences = false
+    deliveredSnapshot.supportsOpenTabReferences = false
     deliveredSnapshot.draftBase = undefined
     deliveredSnapshot.partBase = undefined
     pageReadyForDocument = false
@@ -714,10 +716,15 @@ export function installChatCommandBridge(
         && draftBase.viewId === previousDraft.viewId
       // A missed draft-only change must invalidate the next reference, even
       // when the transcript itself did not change.
-      const reuseRevision = sameMessages && (sameDraft || (!draftBase && !previousDraft))
+      const sameOpenTabs = snapshotSignature.openTabs === deliveredSnapshot.signature?.openTabs
+      const reuseRevision = sameMessages && sameOpenTabs && (sameDraft || (!draftBase && !previousDraft))
       baseSession.messageRevision = reuseRevision && baseRevision ? baseRevision : crypto.randomUUID()
       if (baseRevision && start > 0) {
         baseSession.messagePatch = { baseRevision, start, messages: messages.slice(start) }
+        if (sameOpenTabs && deliveredSnapshot.supportsOpenTabReferences && basePayload.context?.openBrowserTabs?.length) {
+          baseSession.messagePatch.reuseOpenTabs = basePayload.context.openBrowserTabs.length
+          basePayload.context = { ...basePayload.context, openBrowserTabs: [] }
+        }
         if (sameDraft && basePayload.composer) {
           baseSession.messagePatch.reuseDraft = true
           delete basePayload.composer.draft
@@ -1875,6 +1882,8 @@ export function installChatCommandBridge(
         && command.capabilities?.messagePartReferences === true
       deliveredSnapshot.supportsDraftReferences = deliveredSnapshot.supportsMessageReferences
         && command.capabilities?.draftReferences === true
+      deliveredSnapshot.supportsOpenTabReferences = deliveredSnapshot.supportsMessageReferences
+        && command.capabilities?.openTabReferences === true
       if (command.requireMessages) deliveredSnapshot.signature = undefined
       handleReady(command.chatId, true, 'page')
       return { handled: true }

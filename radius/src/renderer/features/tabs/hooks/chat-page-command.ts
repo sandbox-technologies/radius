@@ -207,6 +207,7 @@ export function toChatPageCommand(payload: unknown): ChatPageCommand | null {
             messageReferences: rawCapabilities?.messageReferences === true,
             messagePartReferences: rawCapabilities?.messagePartReferences === true,
             draftReferences: rawCapabilities?.draftReferences === true,
+            openTabReferences: rawCapabilities?.openTabReferences === true,
           }
         : undefined
     return {

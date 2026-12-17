@@ -30,6 +30,8 @@ export function createChatBootstrapSnapshot({
   },
 }: BootstrapSnapshotOptions = {}) {
   let snapshot: ChatPageSnapshot | null = null
+  // Listener-owned arrays must not become the base for later wire references.
+  let openTabs: NonNullable<ChatPageSnapshot['context']>['openBrowserTabs'] | undefined
   let unsubscribe: (() => void) | undefined
   let requestedChatId: string | null | undefined
   let requestedGeneration: string | null = null
@@ -52,7 +54,7 @@ export function createChatBootstrapSnapshot({
       requestedChatId = chatId
       const capabilities = {
         surfaceOwnedTurnHydration: CHAT_PAGE_SURFACE_OWNED_TURN_HYDRATION_VERSION,
-        messageReferences: true, messagePartReferences: true, draftReferences: true,
+        messageReferences: true, messagePartReferences: true, draftReferences: true, openTabReferences: true,
       }
       unsubscribe = bridge.onMessage('chat:snapshot', (payload) => {
         let next = payload as ChatPageSnapshot
@@ -82,6 +84,24 @@ export function createChatBootstrapSnapshot({
             // another conversation's messages. Ask for the latest full state.
             requestFullSnapshot()
             return
+          }
+          const count = session.messagePatch.reuseOpenTabs
+          if (count !== undefined) {
+            const old = snapshot.context, current = next.context
+            if (!old || !current || !openTabs || count <= 0 || count !== openTabs.length
+              || !Array.isArray(current.openBrowserTabs) || current.openBrowserTabs.length !== 0
+              || old.identity.browserTabId !== current.identity.browserTabId
+              || old.identity.conversationId !== current.identity.conversationId
+              || old.identity.profileId !== current.identity.profileId
+              || old.identity.browsingSessionId !== current.identity.browsingSessionId
+              || old.browserViewContext?.id !== current.browserViewContext?.id
+              || snapshot.conversation?.browserTabId !== next.conversation?.browserTabId
+              || snapshot.presentation?.browserTabId !== next.presentation?.browserTabId
+              || snapshot.presentation?.browserViewId !== next.presentation?.browserViewId) {
+              requestFullSnapshot()
+              return
+            }
+            next = { ...next, context: { ...current, openBrowserTabs: openTabs.map(tab => ({ ...tab })) } }
           }
           if (session.messagePatch.reuseDraft) {
             const draft = snapshot.composer?.draft
@@ -117,6 +137,9 @@ export function createChatBootstrapSnapshot({
           cancelRetry = undefined
         }
         if (next.session?.messages && !prefixes.has(next.session.messages)) prefixes.set(next.session.messages, {})
+        if (session?.messagePatch?.reuseOpenTabs === undefined) {
+          openTabs = next.context?.openBrowserTabs?.map(tab => ({ ...tab }))
+        }
         snapshot = next
         for (const listener of listeners) listener(next)
       })

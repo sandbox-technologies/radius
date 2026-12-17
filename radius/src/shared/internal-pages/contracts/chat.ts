@@ -138,7 +138,7 @@ export interface ChatPageSessionSnapshot {
   lastTurnEnd?: BrowserShellChatEndPayload | null
   messageCount?: number
   messages?: ChatMessage[]
-  /** Identifies the complete message list and any reusable draft after this delivery. */
+  /** Identifies the complete messages and any reusable draft and open tabs after this delivery. */
   messageRevision?: string
   /** Wire only. Keep the first `start` messages from this base and replace the remainder. */
   messagePatch?: {
@@ -148,6 +148,8 @@ export interface ChatPageSessionSnapshot {
     firstMessageParts?: ChatPageMessagePartsPatch
     /** Reuse only the draft string; queue and seed state always travel in full. */
     reuseDraft?: true
+    /** Restore this many unchanged open tabs from the base. Wire list must be empty. */
+    reuseOpenTabs?: number
   }
   /**
    * The active turn id, if any. The surface owns its own reducer and subscribes
@@ -287,6 +289,7 @@ export interface ChatPageReadyCapabilities {
   messagePartReferences?: boolean
   /** Can restore the unchanged composer draft from the same document revision. */
   draftReferences?: boolean
+  openTabReferences?: boolean
   /** The mounted editor has installed the hidden reset/commit handlers. */
   warmNewtabReset?: number
 }

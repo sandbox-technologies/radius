@@ -253,6 +253,83 @@ test('a draft reference cannot borrow a different tab’s draft or replace the q
   assert.equal(f.snapshots.at(-1)?.composer?.draft, 'private to tab one')
 })
 
+function openTabFixture() {
+  const f = fixture(), page = createChatBootstrapSnapshot()
+  const tabs = [
+    { tabId: 'a', title: 'A', url: 'radius://chat', favicon: 'first' },
+    { tabId: 'b', title: 'B', url: 'https://example.test/', favicon: 'next' },
+  ]
+  Object.assign(f.context, { openBrowserTabs: tabs })
+  let receive!: (value: unknown) => void
+  const requests: unknown[] = []
+  page.connect({
+    onMessage(_channel, callback) { receive = callback; return () => {} },
+    postMessage(_channel, command) { requests.push(command); f.ready(command) },
+  }, 'chat', null)
+  receive(f.snapshots.at(-1))
+  return { f, tabs, page, receive, requests }
+}
+
+test('open tabs reuse only the ordered private base, not listener edits or a missed tab change', () => {
+  const { f, tabs, page, receive, requests } = openTabFixture()
+  page.read('chat')!.context!.openBrowserTabs[0].title = 'listener edit'
+  assert.equal(f.push().messagePatch?.reuseOpenTabs, 2)
+  const patch = f.snapshots.at(-1)!
+  assert.deepEqual(patch.context?.openBrowserTabs, [])
+  receive(patch)
+  assert.deepEqual(page.read('chat')?.context?.openBrowserTabs, tabs)
+  assert.equal(tabs.length, 2)
+  tabs.reverse()
+  f.refresh()
+  const dropped = f.snapshots.at(-1)!
+  assert.deepEqual(dropped.context?.openBrowserTabs, tabs)
+  assert.notEqual(dropped.session?.messageRevision, patch.session?.messageRevision)
+  assert.equal(f.push().messagePatch?.reuseOpenTabs, 2)
+  receive(f.snapshots.at(-1))
+  assert.equal(requests.length, 2)
+  assert.equal(f.snapshots.at(-1)?.session?.messagePatch, undefined)
+  receive(f.snapshots.at(-1))
+  assert.deepEqual(page.read('chat')?.context?.openBrowserTabs, tabs)
+  tabs[0].favicon = 'new'
+  f.refresh()
+  assert.equal(f.snapshots.at(-1)?.context?.openBrowserTabs[0].favicon, 'new')
+  receive(f.snapshots.at(-1))
+  tabs.length = 0
+  f.refresh()
+  receive(f.snapshots.at(-1))
+  assert.deepEqual(page.read('chat')?.context?.openBrowserTabs, [])
+  assert.equal(f.push().messagePatch?.reuseOpenTabs, undefined)
+})
+
+test('foreign or malformed tab references request a full snapshot before publication', () => {
+  for (const mode of ['profile', 'view', 'count', 'conflict', 'session']) {
+    const { f, tabs, page, receive, requests } = openTabFixture()
+    const before = page.read('chat')
+    f.push()
+    const patch = f.snapshots.at(-1)!
+    assert.equal(patch.session?.messagePatch?.reuseOpenTabs, 2)
+    if (mode === 'profile') patch.context!.identity.profileId = 'other'
+    if (mode === 'view') Object.assign(patch.context!, { browserViewContext: { id: 'other' } })
+    if (mode === 'session') patch.context!.identity.sessionId = 'other'
+    if (mode === 'count') patch.session!.messagePatch!.reuseOpenTabs = 1
+    if (mode === 'conflict') patch.context!.openBrowserTabs = tabs
+    receive(patch)
+    assert.equal(page.read('chat'), before)
+    assert.equal(requests.length, 2)
+    assert.deepEqual(f.snapshots.at(-1)?.context?.openBrowserTabs, tabs)
+  }
+})
+
+test('legacy peers receive full tab lists and profile changes invalidate tab references', () => {
+  const { f, tabs } = openTabFixture()
+  Object.assign(f.context.identity, { profileId: 'other' })
+  assert.equal(f.push().messagePatch?.reuseOpenTabs, undefined)
+  assert.deepEqual(f.snapshots.at(-1)?.context?.openBrowserTabs, tabs)
+  f.ready({ type: 'ready', chatId: 'chat', capabilities: { surfaceOwnedTurnHydration: 1, messageReferences: true } })
+  assert.equal(f.push().messagePatch?.reuseOpenTabs, undefined)
+  assert.deepEqual(f.snapshots.at(-1)?.context?.openBrowserTabs, tabs)
+})
+
 test('legacy message references still include draft text and session changes never reuse drafts', () => {
   const f = fixture()
   f.setDraft('surface local')

@@ -13,6 +13,7 @@ interface MessageSource {
 export interface ChatSnapshotSignature {
   source?: MessageSource
   fields: readonly Field[]
+  openTabs: readonly Field[]
   messages: readonly Field[]
   unchangedMessageCount: number
 }
@@ -23,7 +24,8 @@ function sameFields(left: readonly Field[], right: readonly Field[]): boolean {
 
 export function sameChatSnapshot(previous: ChatSnapshotSignature | undefined, next: ChatSnapshotSignature): boolean {
   return !!previous && previous.source?.projection === next.source?.projection
-    && sameFields(previous.fields, next.fields) && sameFields(previous.messages, next.messages)
+    && sameFields(previous.fields, next.fields) && sameFields(previous.openTabs, next.openTabs)
+    && sameFields(previous.messages, next.messages)
 }
 
 const OBJECT = Symbol('object')
@@ -138,8 +140,16 @@ export function computeChatSnapshotSignature(payload: ChatPageSnapshot, previous
     payload.conversation?.lastMessageAt,
     payload.context?.openBrowserTabs?.length ?? 0,
   ]
+  // Preserve a detached ordered vector, not a list the host may mutate in place.
+  // Only an exact match within the same tab, view and profile retains identity.
+  const identity = payload.context?.identity
+  const openTabs: Field[] = [
+    payload.conversation?.browserTabId, payload.presentation?.browserTabId, payload.presentation?.browserViewId,
+    identity?.browserTabId, identity?.profileId, identity?.browsingSessionId, identity?.conversationId,
+    payload.context?.browserViewContext?.id,
+  ]
   for (const tab of payload.context?.openBrowserTabs ?? []) {
-    fields.push(tab.tabId, tab.browserTabId, tab.title, tab.url, tab.favicon)
+    openTabs.push(tab.tabId, tab.browserTabId, tab.title, tab.url, tab.favicon)
   }
   fields.push(payload.composer?.queuedMessages?.length)
   for (const entry of payload.composer?.queuedMessages ?? []) {
@@ -147,5 +157,9 @@ export function computeChatSnapshotSignature(payload: ChatPageSnapshot, previous
       entry.steerBlockedReason, entry.imageAttachments?.length, entry.quoteAttachments?.length,
       entry.mentionContexts?.length, entry.runtime?.provider, entry.runtime?.model)
   }
-  return { fields, ...messageSignature(payload, previous, source) }
+  return {
+    fields,
+    openTabs: previous && sameFields(previous.openTabs, openTabs) ? previous.openTabs : openTabs,
+    ...messageSignature(payload, previous, source),
+  }
 }

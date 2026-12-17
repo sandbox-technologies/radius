@@ -25,6 +25,7 @@ export const CHAT_PAGE_READY_CAPABILITIES = {
   messageReferences: true,
   messagePartReferences: true,
   draftReferences: true,
+  openTabReferences: true,
   surfaceOwnedTurnHydration: CHAT_PAGE_SURFACE_OWNED_TURN_HYDRATION_VERSION,
 } as const
 
