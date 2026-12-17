@@ -275,6 +275,15 @@ for (const sparse of [false, true]) test(`serialized runtime seeds distinct hist
       assert.equal(await fixture.seed(id), count)
       if (sparse && id === 'two') {
         assert.throws(() => ipc._invokeHandlers.get('browser-shell:chat.turn.start')!({}, { conversationId: id }), /active stream/)
+        const last = count - 1
+        const events = journal.getEventsAfter(`${id}-history-${last}`, 0)
+        assert.deepEqual(events.map(event => event.kind), ['turn.started', 'message.completed', 'turn.completed'])
+        const history = projectChatTurnForViewport(last, events)
+        assert.ok(
+          history.agentRuns.some(run => run.turnIndex === last && run.items.some(item =>
+            item.kind === 'assistant' && item.text.startsWith(`History ${last}: `))),
+          'The last inactive response must survive the journal and real viewport projection',
+        )
         continue
       }
       const response = ipc._invokeHandlers.get('browser-shell:chat.turn.start')!({ sender: {

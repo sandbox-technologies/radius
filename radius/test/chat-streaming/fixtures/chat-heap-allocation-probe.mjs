@@ -22,7 +22,7 @@ export async function installChatHeapProbe(contents, directory, fs, createHash, 
   }
   let attached = false, sampling = false, disposed = false
   const assertOpen = () => {
-    if (disposed || !sampling || !client.isAttached()) throw Error('Heap probe is not active')
+    if (disposed || !attached || !client.isAttached()) throw Error('Heap probe is not active')
     if (fs.existsSync(directory + '/abort.json')) throw Error('Host storage reserve abort')
   }
   const path = (label, suffix) => {
@@ -43,8 +43,12 @@ export async function installChatHeapProbe(contents, directory, fs, createHash, 
   try {
     client.attach('1.3'); attached = true
     await command('HeapProfiler.enable')
-    await command('HeapProfiler.startSampling', { samplingInterval: 32768 })
-    sampling = true
+    // A point-in-time page snapshot has no interval profile to retrieve.
+    // Do not collect an unused profile while streaming the heap to disk.
+    if (!limits.snapshotOnly) {
+      await command('HeapProfiler.startSampling', { samplingInterval: 32768 })
+      sampling = true
+    }
   } catch (error) {
     await dispose()
     throw error
@@ -54,6 +58,7 @@ export async function installChatHeapProbe(contents, directory, fs, createHash, 
     async heapUsage() { assertOpen(); return command('Runtime.getHeapUsage') },
     async sample(label) {
       assertOpen()
+      if (!sampling) throw Error('Interval sampling is disabled for this snapshot')
       const heap = await command('Runtime.getHeapUsage')
       const { profile } = await command('HeapProfiler.getSamplingProfile')
       if (!profile?.head || !Array.isArray(profile.samples)) throw Error('Missing allocation profile')
@@ -114,12 +119,14 @@ export async function installChatHeapProbe(contents, directory, fs, createHash, 
 /** Attach only between interaction cycles: the wheel probe owns the page
  * debugger during each gesture. This is a point-in-time snapshot, not a live
  * allocation profile, and never interferes with another debugger owner. */
-export function createChatPageHeapSnapshotProbe({ evaluate, report, save, directory }) {
+export function createChatPageHeapSnapshotProbe({ evaluate, report, save, directory, snapshotAfterMs = 60000 }) {
   assert.equal(report.manifest.longChatOnly, true)
   assert.equal(report.manifest.combinedChatProbe, false)
+  assert([60000, 300000].includes(snapshotAfterMs), 'Only the bounded one/five-minute page capture windows are supported')
+  const seconds = snapshotAfterMs / 1000
   const record = report.chatHeapAllocation = { status: 'created', targetRole: 'chat-page', completed: false,
-    snapshotAfterMs: 60000, maximumSnapshotBytes: 512 * 1024 ** 2,
-    scope: 'Intrusive point-in-time snapshot of the currently selected synthetic chat page after 60 seconds of the unchanged long replay. Does not wake a hidden page or change selection. No interval allocation profile, latency, memory-settlement or workload acceptance.' }
+    snapshotAfterMs, maximumSnapshotBytes: 512 * 1024 ** 2,
+    scope: `Intrusive point-in-time snapshot of the currently selected synthetic chat page after ${seconds} seconds of the unchanged long replay. Does not wake a hidden page or change selection. No interval allocation profile, latency, memory-settlement or workload acceptance.` }
   const main = (body, timeout) => evaluate(`(async()=>{const e=process.mainModule.require('electron');${body}})()`, timeout)
   const ownedPages = new Map()
   return {
@@ -149,12 +156,12 @@ export function createChatPageHeapSnapshotProbe({ evaluate, report, save, direct
           return {pid:c.getOSProcessId(),url:c.getURL(),focused:c.isFocused(),resource:c.getBrowserResourceState()};`)
         Object.assign(record, identity, { stage: 'debugger-initialization' }); save()
         await main(`const c=e.webContents.fromId(${targetId});
-          globalThis.__chatHeapProbe=await (${installChatHeapProbe.toString()})(c,${JSON.stringify(directory)},process.mainModule.require('node:fs'),process.mainModule.require('node:crypto').createHash,{filePrefix:'chat-page'});
+          globalThis.__chatHeapProbe=await (${installChatHeapProbe.toString()})(c,${JSON.stringify(directory)},process.mainModule.require('node:fs'),process.mainModule.require('node:crypto').createHash,{filePrefix:'chat-page',snapshotOnly:true});
           return true;`)
         record.stage = 'heap-usage'; save()
         record.heapBeforeSnapshot = await main('return __chatHeapProbe.heapUsage();')
         record.stage = 'heap-snapshot'; save()
-        record.snapshot = await main("return __chatHeapProbe.snapshot('at-60s');", 150000)
+        record.snapshot = await main(`return __chatHeapProbe.snapshot('at-${seconds}s');`, 150000)
         record.completed = true; record.status = 'captured'; save()
         return true
       } catch (error) {

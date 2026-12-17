@@ -288,6 +288,41 @@ export function packagedHistoryTurns(config, id) {
   return count
 }
 
+// Serialized into the selected fixture page on a failed verification only.
+// Do not copy transcript text, drafts or page markup into the diagnostic.
+export function inspectVerificationTranscript() {
+  const s = document.querySelector('[data-streaming-style-part="chat-scroll-container"]')
+  if (!s) return { visibility: document.visibilityState, scroll: null }
+  const text = s.textContent ?? ''
+  const indexes = pattern => Array.from(text.matchAll(pattern), m => Number(m[1])).slice(-12)
+  return {
+    visibility: document.visibilityState,
+    scroll: { top: s.scrollTop, height: s.scrollHeight, client: s.clientHeight,
+      bottomGap: s.scrollHeight - s.scrollTop - s.clientHeight },
+    mountedRows: s.querySelectorAll('[data-message-key]').length,
+    pendingReplies: text.split('Loading earlier response…').length - 1,
+    chars: text.length, questions: indexes(/Question (\d+)/g), responses: indexes(/History (\d+):/g),
+  }
+}
+
+export async function verifyChatTab({ tab, expected, host, page, until, result }) {
+  const pending = result.pendingVerification = {
+    tabId: tab.tabId, pageId: tab.pageId, conversationId: tab.conversationId, expected, phase: 'focus',
+  }
+  await host(`window.__browserShellBenchmark.focusTab(${tab.tabId},{settleMs:0})`)
+  pending.phase = 'draft'
+  const text = await page(tab.pageId, `document.querySelector('[contenteditable="true"]')?.textContent`)
+  assert.equal(text, tab.draft)
+  // An unmounted offscreen row is not evidence of lost output.
+  pending.phase = 'scroll-to-tail'
+  await page(tab.pageId, `(()=>{const s=document.querySelector('[data-streaming-style-part="chat-scroll-container"]');s.scrollTop=s.scrollHeight;return true})()`)
+  pending.phase = 'output'
+  await until(expected.startsWith('History ') ? 'inactive conversation retains its historical response' : 'final assistant output reaches chat UI',
+    () => page(tab.pageId, `document.body.textContent.includes(${JSON.stringify(expected)})`))
+  result.restoredDrafts.push({ conversationId: tab.conversationId, chars: text.length })
+  delete result.pendingVerification
+}
+
 /** Passive main-process getters: no renderer execution, focus, leases or policy changes. */
 export function readHeavyChatHost(electron, window) {
   return { windowId: window.id, pid: window.webContents.getOSProcessId(),
@@ -324,6 +359,16 @@ export function isHeavyChatAcceptance(report) {
     report.manifest?.nativeMemoryDiagnostic !== true && report.manifest?.nativeHeapProfile !== true &&
     report.manifest?.chatTransportVolume !== true && !report.manifest?.chatAxisProfile &&
     report.comparisonOnly !== true && !report.heavyChat?.config?.axisProfile
+}
+
+export async function firstAxisActivity(config, read, until) {
+  const active = await until('first axis stream update', async () => {
+    const state = await read()
+    return state.tick > 0 || state.finishedAt != null || state.active !== config.concurrentStreams ? state : null
+  }, 5000)
+  assert(active.active === config.concurrentStreams && active.tick > 0 && active.finishedAt == null,
+    'Axis profile must start interactions during every configured stream')
+  return active
 }
 
 export async function exercisePackagedHeavyChat({ evaluate, until, pause, report, save, sample, browserLoad, combinedLifecycle = false, longChatOnly = false, allocationProbe, axisProfile, closeCycle }) {
@@ -399,6 +444,10 @@ export async function exercisePackagedHeavyChat({ evaluate, until, pause, report
     await main('__heavyRuntime.start();return true;')
     replayStarted = performance.now()
     step(streamCount === 8 ? 'eight-streams-running' : `${streamCount}-streams-running`)
+    // A 5 Hz replay schedules its first delta at +200 ms. Start the axis
+    // actions only after a real update, within the original producer clock.
+    if (axisProfile) result.firstAxisActivity = await firstAxisActivity(config,
+      () => main('return __heavyRuntime.state();'), until)
     for (let iteration = 0; iteration < config.interactionCount; iteration++) {
       if (allocationProbe && await allocationProbe.observe(performance.now() - replayStarted, { chatPageId: selectedTab?.pageId })) {
         result.diagnosticOnly = true
@@ -474,22 +523,13 @@ export async function exercisePackagedHeavyChat({ evaluate, until, pause, report
     step('all-real-streaming-sessions-ended')
     result.restoredDrafts = []
     for (const tab of tabs) {
-      await host(`window.__browserShellBenchmark.focusTab(${tab.tabId},{settleMs:0})`)
-      const text = await page(tab.pageId, `document.querySelector('[contenteditable="true"]')?.textContent`)
-      assert.equal(text, tab.draft)
-      // The user scrolled away from the tail. Explicitly return before testing
-      // virtualized live output; an unmounted offscreen row is not output loss.
-      await page(tab.pageId, `(()=>{const s=document.querySelector('[data-streaming-style-part="chat-scroll-container"]');s.scrollTop=s.scrollHeight;return true})()`)
+      selectedTab = tab
       const finalTick = config.hz * config.durationSeconds
       const lastAssistantTick = finalTick % 4 === 0 ? finalTick - 1 : finalTick
-      if (activeConversationIds.includes(tab.conversationId)) {
-        await until('final assistant output reaches chat UI', () => page(tab.pageId,
-          `document.body.textContent.includes('H${tabs.indexOf(tab)}Tick${lastAssistantTick}End')`))
-      } else {
-        await until('inactive conversation retains its historical response', () => page(tab.pageId,
-          `document.body.textContent.includes(${JSON.stringify('History ' + (packagedHistoryTurns(config, tab.conversationId) - 1) + ':')})`))
-      }
-      result.restoredDrafts.push({ conversationId: tab.conversationId, chars: text.length })
+      const expected = activeConversationIds.includes(tab.conversationId)
+        ? `H${tabs.indexOf(tab)}Tick${lastAssistantTick}End`
+        : `History ${packagedHistoryTurns(config, tab.conversationId) - 1}:`
+      await verifyChatTab({ tab, expected, host, page, until, result })
     }
     result.metrics = { typingAutomationRoundTripP95Ms: percentile(result.typing.map(x=>x.automationRoundTripToDomAckMs),0.95),
       switchingAutomationRoundTripP95Ms: percentile(result.switching.map(x=>x.automationRoundTripMs),0.95) }
@@ -530,6 +570,27 @@ export async function exercisePackagedHeavyChat({ evaluate, until, pause, report
       .catch(failure => ({ error: String(failure) }))
     save()
     await browserLoad?.diagnose()
+    if (result.pendingVerification) {
+      const target = result.pendingVerification
+      if (target.expected.startsWith('History ')) {
+        const last = packagedHistoryTurns(config, target.conversationId) - 1
+        target.journal = await main(`const journal=__heavyRuntime.journal;
+          const rows=journal.getEventsAfter(${JSON.stringify(target.conversationId + '-history-' + last)},0);
+          return {count:rows.length,hasResponse:rows.some(e=>e.kind==='message.completed'&&
+            e.payload?.text?.startsWith(${JSON.stringify(target.expected)}))};`).catch(() => null)
+        target.host = await host(`(()=>{const rows=window.__heavyHost.service.getSession(
+          ${JSON.stringify(selectedTab.scope)},${JSON.stringify(target.conversationId)})?.state.messages;
+          return {count:rows?.length??null,hasResponse:rows?.some(m=>m.role==='assistant'&&
+            m.parts.some(p=>p.type==='text'&&p.text.startsWith(${JSON.stringify(target.expected)})))??null}})()`).catch(() => null)
+      }
+      result.failureDiagnostic = await main(`const c=e.webContents.fromId(${target.pageId});
+        if(!c||c.isDestroyed()||w.getActiveBrowserTabId()!==${target.tabId}||
+           c.getURL()!==${JSON.stringify('radius://chat/?id=' + target.conversationId)})
+          return {unavailable:'verification target no longer selected or bound'};
+        return {page:{id:c.id,focused:c.isFocused(),dom:await c.executeJavaScript(${JSON.stringify('(' + inspectVerificationTranscript.toString() + ')()')})}};`)
+        .catch(failure => ({ error: String(failure) }))
+      throw error
+    }
     result.failureDiagnostic = await main(`const c=e.webContents.fromId(${selectedTab?.pageId ?? 0});return {runtime:globalThis.__heavyRuntime?.state?.(),
       page:c?{id:c.id,url:c.getURL(),focused:c.isFocused(),resource:c.getBrowserResourceState?.()??null,dom:await c.executeJavaScript(${JSON.stringify(`(()=>{const s=document.querySelector('[data-streaming-style-part="chat-scroll-container"]');return {visibility:document.visibilityState,width:innerWidth,height:innerHeight,wheel:window.__heavyWheel,scrollEvents:window.__heavyScrollEvents,scroll:s?{top:s.scrollTop,height:s.scrollHeight,client:s.clientHeight,rect:s.getBoundingClientRect().toJSON()}:null,tail:document.body.innerText.slice(-800)}})()`)} )}:null};`)
       .catch(failure => ({ error: String(failure) }))

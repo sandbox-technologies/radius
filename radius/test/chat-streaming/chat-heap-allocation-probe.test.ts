@@ -146,7 +146,7 @@ test('capture abort marker and invalid file labels cannot produce completed evid
   } finally { fs.rmSync(directory, { recursive: true }) }
 })
 
-test('chat-page snapshot attaches only at the capture boundary and records the actual guest PID', async () => {
+for (const seconds of [60, 300]) test(`chat-page snapshot attaches only at ${seconds}s and records the actual guest PID`, async () => {
   const directory = fs.mkdtempSync(join(tmpdir(), 'chat-page-heap-probe-')), client = new Client()
   const page = { debugger: client, getOSProcessId: () => 99, isDestroyed: () => false,
     getURL: () => 'radius://chat/?id=heavy-fixture-0', isFocused: () => false, getBrowserResourceState: () => ({ lifecycleState: 'running' }) }
@@ -160,22 +160,24 @@ test('chat-page snapshot attaches only at the capture boundary and records the a
   const report: { manifest: { longChatOnly: boolean; combinedChatProbe: boolean }; chatHeapAllocation?: {
     targetRole: string; pid: number; completed: boolean; cleanupSucceeded?: boolean; snapshot: { file: string }; heapBeforeSnapshot: { usedSize: number }
   } } = { manifest: { longChatOnly: true, combinedChatProbe: false } }
-  const probe = createChatPageHeapSnapshotProbe({ report, directory, save() {}, evaluate: (code: string) => runInContext(code, context) })
+  const options = { report, directory, save() {}, evaluate: (code: string) => runInContext(code, context) }
+  const boundary = seconds * 1000
+  const probe = createChatPageHeapSnapshotProbe(seconds === 60 ? options : { ...options, snapshotAfterMs: boundary })
   try {
+    assert.throws(() => createChatPageHeapSnapshotProbe({ ...options, snapshotAfterMs: 180000 }), /bounded/)
     await assert.rejects(probe.start({ chatPageId: -1 }), /owned chat page/)
     await probe.start({ chatPages: [{ pageId: 42, tabId: 43, conversationId: 'heavy-fixture-0' }] })
     assert.equal(client.isAttached(), false, 'Wheel interactions retain exclusive debugger ownership')
-    assert.equal(await probe.observe(59999), false)
+    assert.equal(await probe.observe(boundary - 1), false)
     assert.equal(client.calls.length, 0)
-    await assert.rejects(probe.observe(60000, { chatPageId: 999 }), /selected owned chat page/)
-    assert.equal(await probe.observe(60000, { chatPageId: 42 }), true)
+    await assert.rejects(probe.observe(boundary, { chatPageId: 999 }), /selected owned chat page/)
+    assert.equal(await probe.observe(boundary, { chatPageId: 42 }), true)
     assert.equal(report.chatHeapAllocation!.targetRole, 'chat-page')
     assert.equal(report.chatHeapAllocation!.pid, 99)
     assert.equal(report.chatHeapAllocation!.heapBeforeSnapshot.usedSize, 42)
-    assert.equal(report.chatHeapAllocation!.snapshot.file, join(directory, 'chat-page-at-60s.heapsnapshot'))
-    assert(!client.calls.includes('HeapProfiler.getSamplingProfile'), 'No interval allocation profile is claimed')
-    assert(!client.calls.includes('HeapProfiler.collectGarbage'))
+    assert.equal(report.chatHeapAllocation!.snapshot.file, join(directory, `chat-page-at-${seconds}s.heapsnapshot`))
     await probe.cleanup()
+    assert.deepEqual(client.calls, ['HeapProfiler.enable', 'Runtime.getHeapUsage', 'HeapProfiler.takeHeapSnapshot'])
     assert.equal(report.chatHeapAllocation!.cleanupSucceeded, true)
     assert.equal(client.isAttached(), false)
   } finally { await probe.cleanup(); fs.rmSync(directory, { recursive: true }) }
