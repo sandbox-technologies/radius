@@ -168,13 +168,25 @@ export function createOperationReview(
     if (guardedPromises.has(promise)) return
     guardedPromises.add(promise)
     void Promise.prototype.then.call(promise, undefined, (error: unknown) => {
-      if (isExpectedCancellation(error)) return
-      if (promise.hasExternalRejectionHandler) return
-      if (onUnexpectedLateRejection) {
-        onUnexpectedLateRejection(error, method)
-        return
-      }
-      throw error
+      // Defer the unhandled-rejection check until after the current microtask
+      // turn drains so callers that attach `.catch()` later in the same turn
+      // (matching native Promise unhandledRejection semantics) do not trigger
+      // a spurious main-process rejection.
+      setImmediate(() => {
+        if (promise.hasExternalRejectionHandler) return
+        let expected = false
+        try {
+          expected = isExpectedCancellation(error)
+        } catch {
+          expected = false
+        }
+        if (expected) return
+        if (onUnexpectedLateRejection) {
+          onUnexpectedLateRejection(error, method)
+          return
+        }
+        void Promise.reject(error)
+      })
     })
   }
 
@@ -261,7 +273,13 @@ export function createOperationReview(
     inFlight.delete(entry)
     entry.completedAtMs = Date.now()
     entry.status = failed ? 'threw' : 'returned'
-    if (failed) entry.error = value instanceof Error ? value.message : String(value)
+    if (failed) {
+      try {
+        entry.error = value instanceof Error && typeof value.message === 'string' ? value.message : String(value)
+      } catch {
+        entry.error = '[unstringifiable error]'
+      }
+    }
     else entry.result = capture(value)
     if (isActionReceipt(entry.method) || (entry.inputDispatch?.count ?? 0) > 0) {
       progress.lastActionId = Math.max(progress.lastActionId, entry.id)
@@ -359,9 +377,10 @@ export function createOperationReview(
                       finishMetric(true)
                       noteApiError(error)
                       current.finish(entry, error, true)
-                    } finally {
-                      reject(error)
+                    } catch {
+                      // Bookkeeping must never reject the discarded inner `.then()` promise.
                     }
+                    reject(error)
                   },
                 )
               })

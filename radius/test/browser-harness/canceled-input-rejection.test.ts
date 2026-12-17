@@ -481,3 +481,61 @@ test('chained browser operations read a returned thenable only once', async () =
   assert.equal(reads, 1)
   review.close()
 })
+
+test('same-turn .catch() attached after microtask hops does not emit unhandledRejection after teardown', async () => {
+  const deferred = createDeferred<void>()
+  const caught: unknown[] = []
+  const unhandled = await captureUnhandledRejections(async () => {
+    const review = createOperationReview(() => 'https://example.test/')
+    const api = review.wrap({ tab: { buggy: () => deferred.promise } })
+    const promise = review.run(() => api.tab.buggy())
+    review.close()
+    deferred.reject(new Error('handled later in same turn'))
+    await Promise.resolve()
+    await Promise.resolve()
+    promise.catch((error: unknown) => { caught.push(error) })
+  }, true)
+  assert.equal(caught.length, 1)
+  assert.match(String(caught[0]), /handled later in same turn/)
+  assert.deepEqual(unhandled, [])
+})
+
+test('unstringifiable rejection values do not leak unhandledRejection from receipt bookkeeping', async () => {
+  const unstringifiable = Object.create(null) as Record<string, unknown>
+  unstringifiable.detail = 'null-proto'
+  const unhandled = await captureUnhandledRejections(async () => {
+    const review = createOperationReview(() => 'https://example.test/')
+    const api = review.wrap({
+      tab: {
+        fail: async () => { throw unstringifiable },
+      },
+    })
+    await assert.rejects(
+      review.run(() => api.tab.fail()),
+      (error) => error === unstringifiable,
+    )
+    review.close()
+  }, true)
+  assert.deepEqual(unhandled, [])
+})
+
+test('rejected object with throwing code/message getters does not leak unhandledRejection', async () => {
+  const hostileError = {
+    get code(): never { throw new Error('code getter threw') },
+    get message(): never { throw new Error('message getter threw') },
+  }
+  const deferred = createDeferred<void>()
+  const caught: unknown[] = []
+  const unhandled = await captureUnhandledRejections(async () => {
+    const review = createOperationReview(() => 'https://example.test/')
+    const api = review.wrap({ tab: { step: () => deferred.promise } })
+    const chain = review.run(() => api.tab.step().then(() => { throw hostileError }))
+    chain.catch((error: unknown) => { caught.push(error) })
+    review.close()
+    deferred.resolve()
+    await delay(10)
+  }, true)
+  assert.equal(caught.length, 1)
+  assert.equal(caught[0], hostileError)
+  assert.deepEqual(unhandled, [])
+})

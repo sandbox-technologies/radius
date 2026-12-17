@@ -8,10 +8,14 @@ export class BrowserOperationCanceledError extends Error {
 export function isBrowserOperationCanceledError(error: unknown): boolean {
   if (error instanceof BrowserOperationCanceledError) return true
   if (!error || typeof error !== 'object') return false
-  const record = error as { code?: unknown; message?: unknown }
-  if (record.code === 'BROWSER_OPERATION_CANCELED') return true
-  const message = typeof record.message === 'string' ? record.message : ''
-  return /browser_run cell ended\b|browser_run timed out after \d+ms\.|Browser input scope ended|^.+ (?:timed out after \d+ms\. Pending input was canceled before dispatch\.|ended; further input is canceled\.)$/.test(message)
+  try {
+    const record = error as { code?: unknown; message?: unknown }
+    if (record.code === 'BROWSER_OPERATION_CANCELED') return true
+    const message = typeof record.message === 'string' ? record.message : ''
+    return /browser_run cell ended\b|browser_run timed out after \d+ms\.|Browser input scope ended|^.+ (?:timed out after \d+ms\. Pending input was canceled before dispatch\.|ended; further input is canceled\.)$/.test(message)
+  } catch {
+    return false
+  }
 }
 
 /** Authority follows async continuations, including locators saved between cells. */
