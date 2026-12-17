@@ -716,6 +716,7 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
   private readonly selectUserTurnIndexCountByConversation: StatementLike
   private readonly selectFileChangeEventsForTurn: StatementLike
   private readonly selectSubagentIdsForTurn: StatementLike
+  private readonly selectTurnEventCount: StatementLike
   private readonly selectTurnPayloadSize: StatementLike
   private readonly selectTurnPayloads: StatementLike
   private readonly selectEventHydrationMetadataForTurn: StatementLike
@@ -888,8 +889,9 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
     // aggregate event and byte budgets, so excluded history never enters a JS
     // string or JSON.parse in main. octet_length() is answered from the record
     // header; length(CAST(... AS BLOB)) would read every payload page.
+    this.selectTurnEventCount = this.db.prepare('SELECT COUNT(*) AS event_count FROM events WHERE turn_id = ?')
     this.selectTurnPayloadSize = this.db.prepare(`
-      SELECT COUNT(*) AS event_count, COALESCE(SUM(octet_length(payload_json)), 0) AS payload_bytes
+      SELECT COALESCE(SUM(octet_length(payload_json)), 0) AS payload_bytes
       FROM events WHERE turn_id = ?
     `)
     this.selectTurnPayloads = this.db.prepare(`
@@ -1284,12 +1286,19 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
         break
       }
       const record = this.withPendingEnd(rows[rowIndex])
-      const { event_count: turnEventCount, payload_bytes: turnPayloadBytes } =
-        this.selectTurnPayloadSize.get(record.id) as { event_count: number; payload_bytes: number }
+      // Count on the covering index: even reading just the payload headers
+      // would visit the event table for every row of an oversized turn.
+      const { event_count: turnEventCount } = this.selectTurnEventCount.get(record.id) as { event_count: number }
       // A terminal status can reach SQLite before its last event batch. The
       // page treats every returned turn as complete, even an empty one.
-      const exceedsWholePageBudget = turnEventCount > maxEventCount || turnPayloadBytes > maxPayloadBytes
-      if (pendingTurnIds?.has(record.id) || exceedsWholePageBudget) {
+      if (pendingTurnIds?.has(record.id) || turnEventCount > maxEventCount) {
+        omittedEventCount += turnEventCount
+        continue
+      }
+      // Even if the remaining count is too small, distinguish a permanent
+      // byte-budget omission from a turn that fits on the next page.
+      const { payload_bytes: turnPayloadBytes } = this.selectTurnPayloadSize.get(record.id) as { payload_bytes: number }
+      if (turnPayloadBytes > maxPayloadBytes) {
         omittedEventCount += turnEventCount
         continue
       }

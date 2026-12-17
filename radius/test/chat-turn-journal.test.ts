@@ -1624,6 +1624,41 @@ test('batched hydration preserves sparse sequence order and charges UTF-8 bytes 
   })
 })
 
+test('history skips payload sizing for count-rejected turns but counts all omitted events', async () => {
+  await withJournal((writer, _db, dir) => {
+    for (const index of [0, 1]) {
+      const turnId = 'turn-' + index
+      writer.createTurn({
+        id: turnId, conversationId: 'conversation-1', requestId: 'request-' + index,
+        status: 'completed', model: 'pi', activeTurnIndex: index, createdAt: index + 1,
+      })
+      writer.appendEvents((index ? [1, 3, 8] : [1]).map(seq => ({
+        ...event(seq, 'message.delta', { text: 'å' }), turnId, eventId: turnId + ':' + seq,
+      })))
+    }
+    writer.flushAll()
+    const reader = openAgentChatDatabase({ dbPath: join(dir, 'agent-chat.sqlite') })
+    const prepare = reader.prepare.bind(reader)
+    const sized: unknown[] = []
+    reader.prepare = (sql, options) => {
+      const statement = prepare(sql, options)
+      if (/SUM\(octet_length\(payload_json\)\)/i.test(sql)) {
+        const get = statement.get.bind(statement)
+        statement.get = (...args) => {
+          sized.push(args[0])
+          return get(...args)
+        }
+      }
+      return statement
+    }
+    const journal = openChatTurnJournal({ db: reader, blobDir: join(dir, 'chat-blobs') })
+    const page = journal.getConversationTurnsPage('conversation-1', { maxEventCount: 2 })
+    assert.equal(page.omittedEventCount, 3)
+    assert.deepEqual(page.turns.map(t => t.id), ['turn-0'])
+    assert.deepEqual(sized, ['turn-0'])
+  })
+})
+
 test('an append from another connection cannot change an admitted hydration page', async () => {
   await withJournal((writer, db, dir) => {
     writer.createTurn({
