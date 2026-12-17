@@ -59,6 +59,8 @@ export interface AgentThinkingEvent extends AgentEventBase {
 export interface AgentAssistantEvent extends AgentEventBase {
   type: 'assistant'
   text: string
+  /** A canonical delta must append even when consecutive tokens repeat. */
+  delta?: boolean
   /** Unique identifier for this model call/segment */
   modelCallId?: string
   /** Whether this is the final output for this segment */

@@ -853,7 +853,7 @@ export class IncrementalAgentProcessor {
       item.isFinal = true
       this.activeAssistantByRunId.delete(runId)
     } else {
-      item.text = reconcileText(item.text, text)
+      item.text = evt.delta ? item.text + text : reconcileText(item.text, text)
       item.isFinal = false
     }
     this.batchDirtyItems.set(item.key, item)

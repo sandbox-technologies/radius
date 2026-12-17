@@ -171,7 +171,7 @@ test('bundled app-server keeps partial answers nonterminal through tool executio
   replay.apply(f.receipts)
   assert.deepEqual(replay.getState().agentItems.filter((item) => item.kind === 'assistant'),
     f.reducer.getState().agentItems.filter((item) => item.kind === 'assistant'))
-  assert.deepEqual(replay.getState().tools, f.reducer.getState().tools)
+  assert.deepEqual(replay.getState().agentItems, f.reducer.getState().agentItems)
 })
 
 test('bundled app-server can exceed the provider image limit within one native tool loop', {
@@ -405,12 +405,12 @@ test('bundled app-server delivers parallel dynamic calls before either response 
   assert.equal((completed.params as { turn: { status: string } }).turn.status, 'completed')
   assert.deepEqual(pending.map((call) => call.callId).sort(), ids)
   assert.equal(f.requests.length, 2)
-  const tools = f.reducer.getState().tools
+  const tools = f.reducer.getState().agentItems.flatMap(item => item.kind === 'interleaved-explore' ? item.items : [item]).filter(item => item.kind === 'tool')
   assert.equal(tools.length, 2)
   for (const id of ids) {
-    const tool = tools.find((entry) => entry.toolId === id)
+    const tool = tools.find((entry) => entry.callId === id)
     assert.ok(tool)
     assert.equal(tool.status, 'completed')
-    assert.ok(JSON.stringify(tool.result).includes(`Result for ${id}`))
+    assert.ok(JSON.stringify(tool.payload).includes(`Result for ${id}`))
   }
 })

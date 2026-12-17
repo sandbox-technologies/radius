@@ -20,10 +20,10 @@ interface Entry {
   parent?: number
 }
 
-function reduce(row: Row, events: CanonicalRadiusAgentEvent[], before?: Entry): Entry {
-  const reducer = before?.reducer ?? new RadiusAgentEventReducer('transcript')
+function reduce(row: Row, events: CanonicalRadiusAgentEvent[], readJournal: () => CanonicalRadiusAgentEvent[], before?: Entry): Entry {
+  const reducer = before?.reducer ?? new RadiusAgentEventReducer()
   const streaming = row.status === 'running'
-  const state = reducer.applyRetained(events, { isStreaming: streaming })
+  const state = reducer.apply(events, { isStreaming: streaming, readJournal })
   const messages = before?.turn.messages.slice() ?? []
   let parent = before?.parent
   for (const { kind, payload } of events) {
@@ -92,9 +92,7 @@ export class ConversationService {
           const readAfter = (seq: number) => this.after.all(row.id, seq).map(raw =>
             JSON.parse((raw as { payload_json: string }).payload_json) as CanonicalRadiusAgentEvent)
           const events = readAfter(previous?.turn.seq ?? -1)
-          entry = previous && events.some(event => event.kind === 'transcript.retracted')
-            ? reduce(row, readAfter(-1))
-            : reduce(row, events, previous)
+          entry = reduce(row, events, () => readAfter(-1), previous)
         }
         if (entry) {
           this.turns.delete(row.id)

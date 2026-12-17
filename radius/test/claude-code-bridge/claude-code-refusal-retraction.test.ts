@@ -33,12 +33,14 @@ test('retraction evicts exact streamed blocks and tool rows, survives replay, an
   }
   const fallback = { type: 'system', subtype: 'model_refusal_fallback', content: 'Retrying with fallback.', retracted_message_uuids: ['withdraw-uuid', 'result-tool-withdraw', 'unknown'] }
   let state = send(fallback)
-  assert.equal(state.assistantText, 'Keep this.')
-  assert.deepEqual(state.tools.map((tool) => tool.toolId), ['tool-keep'])
+  assert.match(JSON.stringify(state.agentItems), /Keep this\./)
+  assert.doesNotMatch(JSON.stringify(state.agentItems), /Withdraw this|tool-withdraw/)
+  assert.match(JSON.stringify(state.agentItems), /tool-keep/)
   state = send(fallback)
-  assert.equal(state.assistantText, 'Keep this.')
+  assert.match(JSON.stringify(state.agentItems), /Keep this\./)
+  assert.doesNotMatch(JSON.stringify(state.agentItems), /Withdraw this|tool-withdraw/)
   state = send({ type: 'assistant', uuid: 'fallback-answer', message: { id: 'fallback-api-message', content: [{ type: 'text', text: 'Replacement.' }] } })
-  assert.ok(state.assistantText.includes('Replacement.'))
+  assert.match(JSON.stringify(state.agentItems), /Replacement\./)
   assert.ok(!JSON.stringify(state.agentItems).includes('Withdraw this.'))
   const replay = new RadiusAgentEventReducer().apply(JSON.parse(JSON.stringify(journal)))
   assert.deepEqual(replay.agentItems, reducer.getState().agentItems)
