@@ -189,7 +189,14 @@ final class RadiusNativeFloatingSidebarTests: XCTestCase {
       for next in [left, right, left, right, left] {
         controller.update(state: next)
         canvas.layoutSubtreeIfNeeded()
-        XCTAssertTrue(buttons.allSatisfy { $0.isHidden == next.sidebarOnRight })
+        XCTAssertTrue(buttons.allSatisfy { !$0.isHiddenOrHasHiddenAncestor })
+        if next.sidebarOnRight {
+          let rightEdge = buttons.map { $0.convert($0.bounds, to: canvas).maxX }.max()!
+          for header in descendants(canvas).compactMap({ $0 as? RadiusNativeSplitTitleHeader })
+            where header.convert(header.bounds, to: canvas).minX < rightEdge {
+            XCTAssertGreaterThanOrEqual(header.convert(header.bounds, to: canvas).minX + header.leadingInset, rightEdge)
+          }
+        }
         if !next.sidebarOnRight {
           let nav = back.convert(back.bounds, to: canvas)
           for button in buttons {

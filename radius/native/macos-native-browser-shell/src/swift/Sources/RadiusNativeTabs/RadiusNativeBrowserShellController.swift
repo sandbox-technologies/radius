@@ -5383,10 +5383,12 @@ final class RadiusNativeBrowserShellController: NSObject {
       }
       return
     }
-    let floating = floatingSidebarPresented || dockingFloatingSidebar
-    trafficLights?.present(in: rootView, horizontalOffset: floating && !state.sidebarOnRight ? sidebarView.frame.minX : 0,
-      verticalOffset: floating ? sidebarView.frame.minY : 0,
-      visible: closedSidebarToggleFrame != nil || (!state.sidebarOnRight && sidebarVisuallyPresented))
+    // The drawer starts a full sidebar width offscreen. Window buttons only
+    // follow its final inset, including when a hover reveal reverses or docks.
+    let followsDrawer = !state.sidebarOnRight && (floatingSidebarPresented || dockingFloatingSidebar)
+    let inset = followsDrawer ? min(RadiusNativeFloatingSidebarBackdrop.windowInset, max(0, sidebarView.frame.minX)) : 0
+    trafficLights?.present(in: rootView, horizontalOffset: inset,
+      verticalOffset: min(inset, max(0, sidebarView.frame.minY)), visible: true)
   }
 
   private func scheduleCollapsedSidebarOverlayHide() {
@@ -6552,6 +6554,12 @@ final class RadiusNativeBrowserShellController: NSObject {
       header.frame = RadiusNativeSplitTitleHeaderGeometry.frame(in: context.pane.frame)
       if let toggle = closedSidebarToggleFrame, header.frame.intersects(toggle) {
         header.leadingInset = toggle.maxX - header.frame.minX
+      } else if state.sidebarOnRight, !originalTrafficLightVisibility.isEmpty,
+        !state.pagePopup, !state.contentFullscreen,
+        header.frame.intersects(CGRect(x: 0, y: windowToggleFrame.minY,
+          width: windowToggleFrame.minX, height: windowToggleFrame.height)) {
+        // With the drawer on the right, the top-left pane shares the titlebar.
+        header.leadingInset = windowToggleFrame.minX - header.frame.minX
       } else {
         header.leadingInset = 0
       }

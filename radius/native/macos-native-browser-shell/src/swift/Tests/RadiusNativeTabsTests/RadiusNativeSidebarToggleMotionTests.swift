@@ -399,6 +399,28 @@ final class RadiusNativeSidebarToggleMotionTests: XCTestCase {
     }
   }
 
+  func testWindowButtonsStayOnscreenAsFloatingSidebarReveals() throws {
+    let f = try Fixture(collapsed: true, windowControls: true)
+    defer { f.close() }
+    let buttons = try RadiusNativeWindowChromePolicy.trafficLightButtonTypes.map {
+      try XCTUnwrap(f.window.standardWindowButton($0))
+    }
+    // Drive the presentation callback directly, including a reversal before
+    // the first reveal finishes. Motion needs an onscreen window to run.
+    f.controller.debugSetReducedMotion(true)
+    XCTAssertTrue(f.controller.revealCollapsedSidebarOverlay())
+    let sidebar = try f.view("radius.native-shell.sidebar")
+    let inset = sidebar.frame.minX
+    for x in [-sidebar.frame.width, -120, -220, -24, 0, inset, -24, -180, inset] {
+      sidebar.setFrameOrigin(.init(x: x, y: sidebar.frame.minY))
+      for (index, button) in buttons.enumerated() {
+        XCTAssertFalse(button.isHiddenOrHasHiddenAncestor)
+        let frame = button.convert(button.bounds, to: f.window.contentView)
+        XCTAssertEqual(frame.minX, 16 + CGFloat(index) * 23 + max(0, x), accuracy: 0.01)
+      }
+    }
+  }
+
   func testTrafficLightsKeepSystemTitlebarAncestryThroughFullscreenAndDetach() throws {
     let f = try Fixture(windowControls: true)
     let close = try XCTUnwrap(f.window.standardWindowButton(.closeButton))
