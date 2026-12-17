@@ -202,6 +202,35 @@ export async function probeDocumentWithBackgroundLease(contents, expected, timeo
   return result
 }
 
+/** Diagnostic only, after the failed selection and passive stack sample.
+ * Observe the existing reload; never retry it or run script in its renderer. */
+export async function observeStalledHostReload(contents, expectedPid, timeoutMs = 5000) {
+  const read = () => {
+    if (!contents || contents.isDestroyed()) return { unavailable: 'destroyed' }
+    const pid = contents.getOSProcessId()
+    if (!Number.isSafeInteger(expectedPid) || expectedPid <= 0 || pid !== expectedPid) return { unavailable: 'process-changed' }
+    return { pid, loading: contents.isLoading(), state: contents.getRestorableHostState() }
+  }
+  const before = read()
+  if (!before.loading || before.state?.phase !== 'restoring') return { before, skipped: true }
+  const started = Date.now()
+  const observations = []
+  const lease = contents._acquireBackgroundRendering()
+  let released = false
+  try {
+    for (;;) {
+      const state = read()
+      const elapsedMs = Date.now() - started
+      observations.push({ elapsedMs, ...state })
+      if (state.unavailable || state.state?.phase !== 'restoring' || elapsedMs >= timeoutMs || observations.length >= 51) break
+      await new Promise(resolve => globalThis.setTimeout(resolve, Math.min(100, timeoutMs - elapsedMs)))
+    }
+  } finally {
+    if (!contents.isDestroyed()) released = contents._releaseBackgroundRendering(lease)
+  }
+  return { before, observations, released, after: read() }
+}
+
 /** Failure-only host probe. It never selects a Space or enables retirement. */
 export async function probeHostWithBackgroundLease(contents, code, timeoutMs = 2000) {
   if (!contents || contents.isDestroyed()) return { unavailable: 'destroyed' }
@@ -559,6 +588,11 @@ export function createCombinedBrowserLoad({ evaluate, until, pause, url, report,
           failed.beforeSample = currentHost
           if (currentHost?.pid === host.pid) {
             failed.sample = await collectNativeSample(host.pid, 'host').catch(error => ({ error: String(error) }))
+            save()
+            if (failed.sample?.pid === host.pid && currentHost.loading && currentHost.state?.phase === 'restoring') {
+              failed.reloadObservation = await main(`return (${observeStalledHostReload.toString()})(
+                e.BrowserWindow.fromId(${failed.to})?.webContents,${host.pid});`).catch(error => ({ error: String(error) }))
+            }
           }
         }
         save()

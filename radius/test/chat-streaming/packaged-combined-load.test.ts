@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
 import { createSocket } from 'node:dgram'
-import { combinedPageHtml, readLoopbackMedia, stopLoopbackMedia, stunBindingResponse, startLocalStunFixture, collectDownloadEvidence, installNativePreparationObserver, createCombinedBrowserLoad, inspectDocumentExecution, probeDocumentWithBackgroundLease, probeHostWithBackgroundLease, combinedSpaceIndex, summarizeCombinedLifecycle, readCombinedLifecycleHosts } from './fixtures/packaged-combined-load-probe.mjs'
+import { combinedPageHtml, readLoopbackMedia, stopLoopbackMedia, stunBindingResponse, startLocalStunFixture, collectDownloadEvidence, installNativePreparationObserver, createCombinedBrowserLoad, inspectDocumentExecution, probeDocumentWithBackgroundLease, probeHostWithBackgroundLease, observeStalledHostReload, combinedSpaceIndex, summarizeCombinedLifecycle, readCombinedLifecycleHosts } from './fixtures/packaged-combined-load-probe.mjs'
 
 test('stable baseline lifecycle observation retains missing APIs as null, never fake checkpoints', () => {
   const contents = { getOSProcessId: () => 101 }
@@ -97,7 +97,7 @@ test('cold return failure samples only the matching native host without retrying
     documents: unknown[]
   } }
   const failure = Error('switch timeout')
-  let switches = 0, persisted = false
+  let switches = 0, persisted = false, observed = false
   const samples: number[] = []
   const fixture = createCombinedBrowserLoad({ report, combinedLifecycle: true, stun: { url: 'isolated-test' },
     save() { if (report.combinedBrowser.lifecycle.failureObservation) persisted = true },
@@ -113,7 +113,13 @@ test('cold return failure samples only the matching native host without retrying
       if (code.includes('spaces:create')) return { windowId: 2, spaceId: 'second' }
       if (code.includes('spaces:switch')) { switches++; throw failure }
       if (code.includes('readCombinedLifecycleHosts')) return { hosts: [{ windowId: 2, pid: 44 }, { windowId: 1, pid: 55 }] }
-      if (code.includes('BrowserWindow.fromId(1)?.webContents')) return { pid: 55 }
+      if (code.includes('observeStalledHostReload')) {
+        assert.deepEqual(samples, [55])
+        assert.equal(report.combinedBrowser.failedReturn.sample?.pid, 55)
+        observed = true
+        return { released: true }
+      }
+      if (code.includes('BrowserWindow.fromId(1)?.webContents')) return { pid: 55, loading: true, state: { phase: 'restoring' } }
       if (code.includes('executeJavaScript')) return { connection: 'connected', audioContext: 'running', pip: true,
         paused: false, errors: [], presentedFrames: 2, currentTime: 2,
         inbound: [{ kind: 'audio', bytesReceived: 2 }, { kind: 'video', bytesReceived: 2 }] }
@@ -129,6 +135,7 @@ test('cold return failure samples only the matching native host without retrying
   await assert.rejects(fixture.verify(), error => error === failure)
   await fixture.diagnose()
   assert.deepEqual(samples, [55])
+  assert(observed)
   assert.equal(switches, 1)
   assert.equal(b.failedReturn.from, 2)
   assert.equal(b.failedReturn.to, 1)
@@ -238,6 +245,41 @@ test('lifecycle evidence requires real discarded tabs, stable checkpoint bytes a
   assert.equal(summarizeCombinedLifecycle([observation(700000, 'checkpointed', 0)]).checkpointedWindowIds.length, 0)
   assert.equal(summarizeCombinedLifecycle([observation(700000, 'checkpointed', 100), observation(700001, 'checkpointed', 100)]).stableCheckpoint, false)
   assert.equal(summarizeCombinedLifecycle([observation(700000, 'checkpointed', 100), observation(730000, 'ready', 0)]).unexpectedColdHostObservations.length, 1)
+})
+
+test('a failed cold return probes only the existing loading renderer and releases its lease', async () => {
+  let held = false, acquisitions = 0, phase = 'restoring', loading = true, fail = false
+  const contents = {
+    isDestroyed: () => false, getOSProcessId: () => 18, isLoading: () => loading,
+    getRestorableHostState() {
+      if (held && fail) throw Error('native state failed')
+      return { phase }
+    },
+    _acquireBackgroundRendering() { acquisitions++; held = true; return 42 },
+    _releaseBackgroundRendering(id: number) { assert.equal(id, 42); held = false; return true },
+  }
+  const probe = runInNewContext('(' + observeStalledHostReload.toString() + ')', { setTimeout })
+  assert.equal((await probe(contents, 17)).skipped, true)
+  phase = 'ready'
+  assert.equal((await probe(contents, 18)).skipped, true)
+  loading = false; phase = 'restoring'
+  assert.equal((await probe(contents, 18)).skipped, true)
+  assert.equal(acquisitions, 0)
+  loading = true
+  const stalled = await probe(contents, 18, 1)
+  assert.equal(stalled.after.state.phase, 'restoring')
+  assert.equal(stalled.released, true)
+  assert(!held)
+  fail = true
+  await assert.rejects(probe(contents, 18), /native state failed/)
+  assert(!held)
+  fail = false
+  const transition = probe(contents, 18, 5)
+  phase = 'ready'
+  const result = await transition
+  assert.equal(result.observations.at(-1).state.phase, 'ready')
+  assert.equal(result.released, true)
+  assert(!held)
 })
 
 test('failure-only host lease probe preserves the exact read and releases on every completion path', async () => {
