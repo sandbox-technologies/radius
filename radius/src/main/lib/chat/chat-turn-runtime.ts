@@ -1,4 +1,8 @@
-import { BrowserWindow, type WebContents } from 'electron'
+import { getNativeSettingsPreferences } from '@main/features/settings/settings-preferences-store'
+import { shouldRecordChatTelemetry } from '../observability/chat-telemetry/config'
+import { chatTurnTelemetryRecorder } from '../observability/chat-telemetry/chat-turn-recorder'
+import { chatTurnSentryRecorder } from '../observability/chat-turn-sentry'
+import { app, BrowserWindow, type WebContents } from 'electron'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { decodeTabId, encodeTabId, encodeWindowId } from '@sandbox-technologies/radius-cli/protocol'
@@ -76,6 +80,17 @@ type Started = Extract<HostEffect, { type: 'started' }>
 const controls = new Map<string, Started & { heartbeat: NodeJS.Timeout; attachments: Map<string, WebContents> }>()
 
 export function onEffect(effect: HostEffect) {
+  if (effect.type === 'measure') {
+    const { start, requestId, trace } = effect
+    chatTurnSentryRecorder.start({ ...start, requestId, trace, model: start.modelId })
+    if (effect.share) chatTurnTelemetryRecorder.beginTurn(start)
+    return
+  }
+  if (effect.type === 'finish') {
+    chatTurnSentryRecorder.finish(effect.turnId, effect.end.status, effect.end.completedAt)
+    if (effect.metrics) void chatTurnTelemetryRecorder.finishTurn(effect.turnId, effect.end, effect.metrics)
+    return
+  }
   if (effect.type === 'notify') {
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.webContents.isDestroyed()) window.webContents.send(effect.channel, effect.payload)
@@ -145,6 +160,7 @@ export const chatTurnService = {
         secretValues,
         radiusProductSkills,
         environment: environment(request, sender, cwd),
+        shareTelemetry: shouldRecordChatTelemetry(getNativeSettingsPreferences().shareChatTelemetry, process.env, { isPackaged: app.isPackaged }),
         privateBrowsing: isPrivateBrowsingProfileId(request.context.identity.profileId),
       }
       if (request.queue) {

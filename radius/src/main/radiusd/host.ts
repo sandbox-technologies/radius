@@ -1,3 +1,4 @@
+import type { ChatTurnTelemetryStart, ChatTurnTelemetryEnd, TurnMetrics } from '../lib/observability/chat-telemetry/chat-turn-recorder'
 import type { RadiusAgentHostBrowserHarnessContext } from '@shared/agent-runtime/agent-host-contracts'
 import { BrowserHarnessRpcServer, type BrowserHarnessRpcPayload } from '../features/browser-harness/rpc/browser-harness-rpc-core'
 import type { Socket } from 'node:net'
@@ -11,10 +12,13 @@ export interface TurnContext {
   secretValues: Record<string, string>
   radiusProductSkills?: RadiusProductSkillRuntimeContext
   privateBrowsing: boolean
+  shareTelemetry?: boolean
 }
 
 export type HostEffect =
   | { type: 'started'; conversationId: string; provider: string; context: RadiusAgentHostBrowserHarnessContext }
+  | { type: 'measure'; start: ChatTurnTelemetryStart; requestId: string; trace?: import('@inspector/observability').TraceCarrier; share: boolean }
+  | { type: 'finish'; turnId: string; end: ChatTurnTelemetryEnd; metrics?: TurnMetrics }
   | { type: 'ended'; requestId: string; ok: boolean }
   | { type: 'stall'; report: import('../lib/observability/agent-turn-stall-monitor').TurnStallReport }
   | { type: 'cursor'; turnId: string; label: string }

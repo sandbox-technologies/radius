@@ -79,11 +79,14 @@ type ChatTurnTelemetryRecorderOptions = {
   resolveIsPackaged?: () => Promise<boolean | undefined>
 }
 
-type TurnRecord = {
+type TurnRecord = TurnMetrics & {
   context: ChatTurnTelemetryStart
   gate: Promise<boolean>
   /** The account signed in when the turn started; undefined when signed out. */
   startedBy: Promise<string | undefined>
+}
+
+export type TurnMetrics = {
   assistantSegmentOrder: string[]
   assistantFinalBySegment: Map<string, string>
   assistantDeltasBySegment: Map<string, string[]>
@@ -112,7 +115,7 @@ function stringPayload(value: unknown): string {
 }
 
 function optionalToolPayload(
-  record: TurnRecord,
+  record: TurnMetrics,
   key: 'input' | 'output',
   value: unknown,
 ): Partial<ChatTurnTelemetryTool> {
@@ -289,6 +292,102 @@ async function resolveElectronIsPackaged(): Promise<boolean | undefined> {
   }
 }
 
+// Only the bounded measurements cross the process boundary at completion.
+// Account checks, preferences, credentials and delivery stay on the desktop.
+export function createTurnMetrics(): TurnMetrics {
+  return {
+    assistantSegmentOrder: [],
+    assistantFinalBySegment: new Map(),
+    assistantDeltasBySegment: new Map(),
+    assistantChars: 0,
+    responseTruncated: false,
+    toolStartsById: new Map(),
+    toolCalls: [],
+    toolCallsTruncated: false,
+    toolPayloadsTruncated: false,
+    usage: {},
+  }
+}
+
+export function collectTurnMetrics(record: TurnMetrics, provider: string, events: readonly CanonicalRadiusAgentEvent[]) {
+  for (const event of events) {
+    switch (event.kind) {
+      case 'message.delta':
+      case 'message.completed': {
+        const text = stringPayload(event.payload.text)
+        if (!text) break
+        record.firstOutputAt ??= event.createdAt
+        if (record.assistantChars >= LIMITS.responseChars) {
+          record.responseTruncated = true
+          break
+        }
+        const segmentId = stringPayload(event.payload.itemId) || event.parentId || event.eventId
+        if (!record.assistantFinalBySegment.has(segmentId) && !record.assistantDeltasBySegment.has(segmentId)) {
+          record.assistantSegmentOrder.push(segmentId)
+        }
+        // Mirrors the reducer: a completed segment's text is authoritative
+        // and replaces that segment's accumulated deltas.
+        if (event.kind === 'message.completed') {
+          const previous = record.assistantDeltasBySegment.get(segmentId)?.join('').length
+            ?? record.assistantFinalBySegment.get(segmentId)?.length
+            ?? 0
+          record.assistantDeltasBySegment.delete(segmentId)
+          record.assistantFinalBySegment.set(segmentId, text)
+          record.assistantChars += text.length - previous
+        } else {
+          const deltas = record.assistantDeltasBySegment.get(segmentId) ?? []
+          deltas.push(text)
+          record.assistantDeltasBySegment.set(segmentId, deltas)
+          record.assistantChars += text.length
+        }
+        break
+      }
+      case 'tool.started': {
+        const toolId = stringPayload(event.payload.toolId) || event.eventId
+        record.toolStartsById.set(toolId, event.createdAt)
+        break
+      }
+      case 'tool.completed': {
+        // Always clear the start-time entry, even past the cap, so
+        // toolStartsById cannot grow for the rest of a long turn.
+        const toolId = stringPayload(event.payload.toolId) || event.parentId || event.eventId
+        const startedAt = record.toolStartsById.get(toolId)
+        record.toolStartsById.delete(toolId)
+        if (record.toolCalls.length >= LIMITS.toolCalls) {
+          record.toolCallsTruncated = true
+          break
+        }
+        record.toolCalls.push({
+          toolCallId: toolId,
+          name: stringPayload(event.payload.toolName) || 'tool',
+          startedAt: startedAt ?? event.createdAt,
+          completedAt: event.createdAt,
+          status: toolCallStatus(provider, event.status, event.payload.result),
+          ...optionalToolPayload(record, 'input', event.payload.args),
+          ...optionalToolPayload(record, 'output', event.payload.result),
+        })
+        break
+      }
+      case 'context.updated': {
+        const inputTokens = tokenCount(event.payload.inputTokens)
+        const outputTokens = tokenCount(event.payload.outputTokens)
+        const cachedTokens = tokenCount(event.payload.cachedTokens)
+        if (inputTokens !== undefined) record.usage.inputTokens = inputTokens
+        if (outputTokens !== undefined) record.usage.outputTokens = outputTokens
+        if (cachedTokens !== undefined) record.usage.cachedTokens = cachedTokens
+        break
+      }
+      case 'turn.error': {
+        const message = stringPayload(event.payload.message)
+        if (message) record.errorMessage = message
+        break
+      }
+      default:
+        break
+    }
+  }
+}
+
 export class ChatTurnTelemetryRecorder {
   private readonly env: ChatTelemetryEnv
   private readonly fetch?: ChatTelemetryFetch
@@ -329,16 +428,7 @@ export class ChatTurnTelemetryRecorder {
         .then((enabled) => (enabled ? this.resolveSender() : undefined))
         .then((sender) => (sender?.accessToken ? sender.userId : undefined))
         .catch(() => undefined),
-      assistantSegmentOrder: [],
-      assistantFinalBySegment: new Map(),
-      assistantDeltasBySegment: new Map(),
-      assistantChars: 0,
-      responseTruncated: false,
-      toolStartsById: new Map(),
-      toolCalls: [],
-      toolCallsTruncated: false,
-      toolPayloadsTruncated: false,
-      usage: {},
+      ...createTurnMetrics(),
     }
     this.records.set(context.turnId, record)
     // Stop accumulating as soon as we know telemetry is off for this turn.
@@ -352,91 +442,17 @@ export class ChatTurnTelemetryRecorder {
   recordEvents(turnId: string, events: readonly CanonicalRadiusAgentEvent[]): void {
     const record = this.records.get(turnId)
     if (!record) return
-    for (const event of events) {
-      switch (event.kind) {
-        case 'message.delta':
-        case 'message.completed': {
-          const text = stringPayload(event.payload.text)
-          if (!text) break
-          record.firstOutputAt ??= event.createdAt
-          if (record.assistantChars >= LIMITS.responseChars) {
-            record.responseTruncated = true
-            break
-          }
-          const segmentId = stringPayload(event.payload.itemId) || event.parentId || event.eventId
-          if (!record.assistantFinalBySegment.has(segmentId) && !record.assistantDeltasBySegment.has(segmentId)) {
-            record.assistantSegmentOrder.push(segmentId)
-          }
-          // Mirrors the reducer: a completed segment's text is authoritative
-          // and replaces that segment's accumulated deltas.
-          if (event.kind === 'message.completed') {
-            const previous = record.assistantDeltasBySegment.get(segmentId)?.join('').length
-              ?? record.assistantFinalBySegment.get(segmentId)?.length
-              ?? 0
-            record.assistantDeltasBySegment.delete(segmentId)
-            record.assistantFinalBySegment.set(segmentId, text)
-            record.assistantChars += text.length - previous
-          } else {
-            const deltas = record.assistantDeltasBySegment.get(segmentId) ?? []
-            deltas.push(text)
-            record.assistantDeltasBySegment.set(segmentId, deltas)
-            record.assistantChars += text.length
-          }
-          break
-        }
-        case 'tool.started': {
-          const toolId = stringPayload(event.payload.toolId) || event.eventId
-          record.toolStartsById.set(toolId, event.createdAt)
-          break
-        }
-        case 'tool.completed': {
-          // Always clear the start-time entry, even past the cap, so
-          // toolStartsById cannot grow for the rest of a long turn.
-          const toolId = stringPayload(event.payload.toolId) || event.parentId || event.eventId
-          const startedAt = record.toolStartsById.get(toolId)
-          record.toolStartsById.delete(toolId)
-          if (record.toolCalls.length >= LIMITS.toolCalls) {
-            record.toolCallsTruncated = true
-            break
-          }
-          record.toolCalls.push({
-            toolCallId: toolId,
-            name: stringPayload(event.payload.toolName) || 'tool',
-            startedAt: startedAt ?? event.createdAt,
-            completedAt: event.createdAt,
-            status: toolCallStatus(record.context.provider, event.status, event.payload.result),
-            ...optionalToolPayload(record, 'input', event.payload.args),
-            ...optionalToolPayload(record, 'output', event.payload.result),
-          })
-          break
-        }
-        case 'context.updated': {
-          const inputTokens = tokenCount(event.payload.inputTokens)
-          const outputTokens = tokenCount(event.payload.outputTokens)
-          const cachedTokens = tokenCount(event.payload.cachedTokens)
-          if (inputTokens !== undefined) record.usage.inputTokens = inputTokens
-          if (outputTokens !== undefined) record.usage.outputTokens = outputTokens
-          if (cachedTokens !== undefined) record.usage.cachedTokens = cachedTokens
-          break
-        }
-        case 'turn.error': {
-          const message = stringPayload(event.payload.message)
-          if (message) record.errorMessage = message
-          break
-        }
-        default:
-          break
-      }
-    }
+    collectTurnMetrics(record, record.context.provider, events)
   }
 
   /**
    * Report the finished turn to the backend. Pops the record synchronously so
    * a subsequent abandonTurn (dispose) cannot race the async send.
    */
-  finishTurn(turnId: string, end: ChatTurnTelemetryEnd): Promise<void> {
+  finishTurn(turnId: string, end: ChatTurnTelemetryEnd, metrics?: TurnMetrics): Promise<void> {
     const record = this.records.get(turnId)
     if (!record) return Promise.resolve()
+    if (metrics) Object.assign(record, metrics)
     this.records.delete(turnId)
     const send = (async () => {
       const enabledAtStart = await record.gate

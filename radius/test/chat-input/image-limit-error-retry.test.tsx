@@ -51,7 +51,7 @@ test('Try again and its shortcut preserve failed work and append one Codex recov
     assert.equal(h.sends.length, 1, 'duplicate clicks and shortcuts cannot start competing recoveries')
     assert.equal(h.resubmits.length, 0, 'does not replace the turn or invoke the revert/resubmit path')
     assert.equal(JSON.stringify(h.history), original)
-    assert.equal(h.sends[0]!.input.metadata.codexContextRecovery, 'image-limit')
+    assert.equal(h.sends[0]!.options.codexContextRecovery, 'image-limit')
     assert.equal(h.commands[0]?.preserveDraft, true)
     assert.match(h.sends[0]!.input.text, /do not repeat actions that already succeeded/)
     await act(async () => { h.accept() })

@@ -10,6 +10,8 @@ import {
 
 import {
   ChatTurnTelemetryRecorder,
+  createTurnMetrics,
+  collectTurnMetrics,
   type ChatTurnTelemetryStart,
 } from '../../src/main/lib/observability/chat-telemetry/chat-turn-recorder.ts'
 import {
@@ -492,4 +494,18 @@ test('an abandoned turn is dropped without a send', async () => {
   await finishCompleted(recorder)
 
   assert.equal(requests.length, 0)
+})
+
+test('measurements collected in radiusd obey the desktop consent check at delivery', async () => {
+  const metrics = createTurnMetrics()
+  collectTurnMetrics(metrics, baseStart.provider, [
+    turnEvent({ seq: 1, kind: 'message.completed', payload: { itemId: 'm', text: 'Complete.' } }),
+  ])
+  for (const preference of [false, true]) {
+    const { recorder, requests } = createRecorder({ preference })
+    recorder.beginTurn(baseStart)
+    await recorder.finishTurn(TURN_ID, { status: 'completed', completedAt: baseStart.startedAt + 1000 }, structuredClone(metrics))
+    assert.equal(requests.length, Number(preference))
+    if (preference) assert.match(JSON.stringify(requests[0].turn), /Complete\./)
+  }
 })

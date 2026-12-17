@@ -39,7 +39,7 @@ export function steerServiceFixture(options: {
   }; createSteerReadiness: () => { promise: Promise<void>; resolve: () => void } }
   vm.runInNewContext(compiled, {
     randomUUID: () => "steer-id",
-    exports, Error, queueMicrotask, conversationCommitted() {}, emitHostEffect() {}, reportTurnStall() {}, parseAsyncQuestionReplies, clearInterval, clearTimeout,
+    exports, Error, queueMicrotask, conversationCommitted() {}, emitHostEffect() {}, discardBrowserTraceForTurn() {}, reportTurnStall() {}, parseAsyncQuestionReplies, clearInterval, clearTimeout,
     logChatSendDebug() {}, warnChatSendDebug() {},
     blockedWorkspaceActivity: () => false,
     hideBrowserHarnessCursorForLease() {}, cancelPermissionsForRequest() {}, abortActiveRuntimeRun() {}, reportHarnessFailureToSentry() {},

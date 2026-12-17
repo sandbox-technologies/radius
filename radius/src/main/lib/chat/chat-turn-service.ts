@@ -1,3 +1,4 @@
+import { createTurnMetrics, collectTurnMetrics, type TurnMetrics } from '../observability/chat-telemetry/chat-turn-recorder'
 import { recordBrowserTraceEvents, finishBrowserTraceForTurn } from '@main/features/browser-harness/consolidation'
 import { discardBrowserTraceForTurn } from '@main/features/browser-harness/consolidation/trace-recorder'
 import { TurnQueue } from '../../radiusd/turn-queue'
@@ -271,6 +272,7 @@ interface ActiveTurn {
   source: BrowserShellRuntimeProvider
   startedAt: number
   host: TurnContext
+  metrics?: TurnMetrics
   nextSeq: number
   emittedTerminalEventKinds: Set<ActiveTurnTerminalEventKind>
   cwd: string
@@ -607,7 +609,7 @@ export class ChatTurnService {
     const runId = `${runIdPrefixForSource(source)}-${randomUUID()}`
     const now = Date.now()
     const controlLease = { requestId: request.requestId, turnId, token: randomUUID() }
-    // Main is the authority for the turn index. The renderer proposes the next
+    // radiusd assigns the turn index. The renderer proposes the next
     // ordinal from its own user-message count, which cannot see agent-initiated
     // turns (background follow-ups) that took indexes in this conversation.
     const replaceActive = request.request.restartPolicy === 'replace-active'
@@ -690,7 +692,7 @@ export class ChatTurnService {
     })
     this.activeByRequestId.set(request.requestId, active)
     this.activeByTurnId.set(turnId, active)
-    this.announce(active)
+    this.begin(active, 'user')
     logChatSendDebug('chat-turn-service:start-turn-created', {
       requestId: request.requestId,
       turnId,
@@ -727,7 +729,7 @@ export class ChatTurnService {
    * task (backgrounded command, subagent, monitor) finishes after its spawning
    * turn ended and the follow-up needs a visible home in the conversation. The
    * caller drives the returned sink (events + end); the turn persists,
-   * broadcasts, steers, and cancels like any runtime-extension turn. Returns
+   * steers and cancels like any runtime-extension turn. Returns
    * null when the base request is unusable.
    */
   startAgentInitiatedTurn(args: {
@@ -805,7 +807,7 @@ export class ChatTurnService {
     })
     this.activeByRequestId.set(requestId, active)
     this.activeByTurnId.set(turnId, active)
-    this.announce(active)
+    this.begin(active, 'agent')
     logChatSendDebug('chat-turn-service:agent-initiated-turn-created', {
       requestId,
       turnId,
@@ -877,6 +879,21 @@ export class ChatTurnService {
   )
 
   private readonly sessionContexts = new WeakMap<BrowserShellChatTurnStartRequest['context']['identity'], TurnContext>()
+  private begin(active: ActiveTurn, origin: 'user' | 'agent') {
+    this.announce(active)
+    const { turnId, conversationId, requestId, request, source: provider, modelId, runId, startedAt } = active
+    const share = !!active.host.shareTelemetry && !active.host.privateBrowsing && hasDesktop()
+    if (share) active.metrics = createTurnMetrics()
+    const runtime = request.context.runtime
+    emitHostEffect({ type: 'measure', requestId, trace: request.trace, share, start: {
+      turnId, conversationId, chatSessionId: request.sessionId, provider, modelId, runId, startedAt, origin,
+      userText: share ? latestUserTextFromRequest(request) : '',
+      harnessLabel: getRuntimeManagedAgentExtensionForProvider(provider)?.metadata?.label,
+      chatMode: runtime.chatMode === 'plan' ? 'plan' : 'agent',
+      reasoningEffort: runtime.intelligenceLevel, speed: runtime.speed,
+    } })
+  }
+
   announceActiveTurns() {
     for (const active of this.activeByTurnId.values()) this.announce(active)
   }
@@ -1412,7 +1429,7 @@ export class ChatTurnService {
       provider: extension.provider,
     })
     const { ensureAgentRuntimeReadyForProvider } = await import('../agent-runtime/runtime-provisioner')
-    await ensureAgentRuntimeReadyForProvider(extension.provider)
+    const [, browserHarnessRpc] = await Promise.all([ensureAgentRuntimeReadyForProvider(extension.provider), browserRpc.ensureStarted()])
     if (active.phase !== 'running') return
     const { radiusProductSkills, secretValues } = active.host
     mark('dispatching-turn-start', { skillPaths: radiusProductSkills?.skillPaths.length ?? 0 })
@@ -1426,7 +1443,7 @@ export class ChatTurnService {
       runId: active.runId,
       sink,
       browserHarnessControlLease: active.controlLease,
-      browserHarnessRpc: await browserRpc.ensureStarted(),
+      browserHarnessRpc,
       ...(radiusProductSkills?.skillPaths.length
         ? { radiusProductSkillPaths: radiusProductSkills.skillPaths }
         : {}),
@@ -1505,6 +1522,7 @@ export class ChatTurnService {
       exitCode: 130,
       reason: 'aborted',
     }, 'cancelled')
+    emitHostEffect({ type: 'finish', turnId: active.turnId, end: { status: 'cancelled', completedAt }, metrics: active.metrics })
     discardBrowserTraceForTurn(active.turnId)
     this.journal.completeTurn(active.turnId, 'cancelled', undefined, completedAt)
     emitHostEffect({ type: 'ended', requestId: active.requestId, ok: false })
@@ -1881,6 +1899,8 @@ export class ChatTurnService {
       reason: endPayload.reason,
     }, status === 'completed' ? 'completed' : status === 'cancelled' ? 'cancelled' : 'failed')
     this.journal.completeTurn(active.turnId, status, endPayload.message, completedAt, endPayload.reportedRunId)
+    emitHostEffect({ type: 'finish', turnId: active.turnId, metrics: active.metrics,
+      end: { status, completedAt, message: endPayload.message, usedModelId: active.modelId } })
     if (!active.host.privateBrowsing && process.env.RADIUS_USER_DATA_PATH) {
       finishBrowserTraceForTurn(active.turnId, {
         turnId: active.turnId, conversationId: active.conversationId, profileId: active.request.context.identity.profileId,
@@ -1989,6 +2009,7 @@ export class ChatTurnService {
       noteTurnActivity(active.stall, event as { kind: string; seq?: number; status?: string; payload?: Record<string, unknown> }, turnStallContext(active), reportTurnStall)
     }
     this.journal.appendEvents(events)
+    if (active.metrics) collectTurnMetrics(active.metrics, active.source, events)
   }
 
   private sendAuthFallback(active: ActiveTurn, message: string): void {

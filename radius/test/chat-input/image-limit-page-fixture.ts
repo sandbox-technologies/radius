@@ -35,7 +35,7 @@ const errorText = 'Exceeded maximum number of images (50) allowed in the request
 export function harness() {
   const waiter = new ChatCommandResultWaiter()
   const commands: Extract<ChatPageCommand, { type: 'send' }>[] = []
-  const sends: Array<{ input: { text: string; metadata: { codexContextRecovery?: string } }; options: Record<string, unknown> }> = []
+  const sends: Array<{ input: { text: string }; options: Record<string, unknown> }> = []
   const receipts: ChatPageCommandResult[] = []
   const resubmits: unknown[] = []
   const history = [{ role: 'user', parts: [{ text: 'Finish the task' }] },
