@@ -167,6 +167,57 @@ final class RadiusNativeOmniboxPaletteOrganizationTests: XCTestCase {
     XCTAssertEqual(session.selectedSuggestion?.id, web.id)
   }
 
+  func testHeaderSelectsTheFullDocumentAddress() throws {
+    let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 800, height: 640),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    let editor = RadiusNativeOmniboxEditorView(frame: .zero)
+    editor.commandPalette = true
+    window.contentView?.addSubview(editor)
+    defer { editor.dismissActiveSession(); window.close() }
+    let address = "https://example.test/full?q=hello%20world#part"
+    XCTAssertTrue(editor.show(request: .init(promptId: "address", headerSearch: true,
+      anchorRect: .init(x: 0, y: 0, width: 400, height: 500), initialValue: address, selectInitialText: true),
+      onInput: { _ in }, onResolve: { _ in }))
+    let field = try XCTUnwrap(descendants(editor).first { $0.accessibilityIdentifier() == "radius.omnibar.input" } as? NSTextField)
+    XCTAssertEqual(field.stringValue, address)
+    XCTAssertEqual(field.currentEditor()?.selectedRange, NSRange(location: 0, length: address.utf16.count))
+  }
+
+  func testKeybindingFooterOpensASeparateConfirmationWithoutRunningTheCommand() throws {
+    let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 800, height: 640),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    let editor = RadiusNativeOmniboxEditorView(frame: .zero)
+    editor.commandPalette = true
+    window.contentView?.addSubview(editor)
+    defer { editor.dismissActiveSession(); window.close() }
+    var inputs: [RadiusNativeOmniboxInputEvent] = []
+    var responses: [RadiusNativeOmniboxResponse] = []
+    let action = RadiusNativeOmniboxSuggestion(id: "chat", title: "New Chat", type: "radius-command",
+      affordance: "⌘T", actionId: "tabs.new", canChangeKeybinding: true)
+    XCTAssertTrue(editor.show(request: .init(promptId: "binding", anchorRect: .init(x: 0, y: 0, width: 720, height: 500),
+      initialValue: "", actions: [action], windowCommandPalette: true, initialActionsMode: true),
+      onInput: { inputs.append($0) }, onResolve: { responses.append($0) }))
+    editor.layoutSubtreeIfNeeded()
+    let change = try XCTUnwrap(descendants(editor).first { $0.accessibilityIdentifier() == "radius.omnibar.footer.actions" } as? NSButton)
+    XCTAssertFalse(change.isHiddenOrHasHiddenAncestor)
+    XCTAssertEqual(change.title, "Change Keybinding")
+    if let path = ProcessInfo.processInfo.environment["RADIUS_KEYBINDING_PREVIEW"] {
+      let bitmap = try XCTUnwrap(editor.bitmapImageRepForCachingDisplay(in: editor.bounds))
+      editor.cacheDisplay(in: editor.bounds, to: bitmap)
+      try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: path))
+    }
+    editor.debugSubmit(commandHeld: true)
+    XCTAssertEqual(inputs.last?.subaction?.path, ["keybinding:tabs.new"])
+    XCTAssertTrue(responses.isEmpty)
+    XCTAssertTrue(change.isHiddenOrHasHiddenAncestor)
+    XCTAssertTrue(editor.debugPerformCommand(#selector(NSResponder.cancelOperation(_:))))
+    change.performClick(nil)
+    XCTAssertEqual(inputs.last?.subaction?.path, ["keybinding:tabs.new"])
+    XCTAssertTrue(responses.isEmpty)
+  }
+
   func testWebSearchStaysInTheWindowPalette() throws {
     let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 800, height: 640),
       styleMask: [.borderless], backing: .buffered, defer: false)

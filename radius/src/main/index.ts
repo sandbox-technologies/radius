@@ -5218,6 +5218,7 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
               const snapshot = await listRecentlyClosedTabs(profile.id, { maxEntries: 14 })
               return authorized() ? recentlyClosedSearchEntries(snapshot) : []
             },
+            changeKeybinding: setKeybindingOverride,
             copyPageLink: url => electronClipboard.writeText(url),
             mainCommands: ['chat.focus-composer', 'app.open-settings', 'help.shortcuts', 'app.open-config', 'sidebar.toggle'],
             runMainCommand: (id, targetTabId) => runBrowserShortcut(id, { targetWindow: createdWindow, targetTabId, source: 'menu' }),

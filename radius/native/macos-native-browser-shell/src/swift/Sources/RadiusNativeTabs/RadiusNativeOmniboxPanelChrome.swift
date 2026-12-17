@@ -117,6 +117,7 @@ struct RadiusNativeOmniboxPanelLayout: Equatable, Sendable {
   static let compactInputHeight = compactFieldHeight + 2 * compactInset
   static let compactInputInset: CGFloat = 9
   static let paletteListTop: CGFloat = 58
+  static let commandFooterHeight: CGFloat = 34
   static let paletteFooterHeight: CGFloat = 44
   static let maximumRows = 8
   let cardInParent: CGRect
@@ -124,7 +125,7 @@ struct RadiusNativeOmniboxPanelLayout: Equatable, Sendable {
   let cardInPaint: CGRect
 
   init?(anchor: CGRect, suggestionCount: Int, headerSearch: Bool = false, emptyInput: Bool = false, parentIsFlipped: Bool = true, commandPalette: Bool = false,
-    compactCommands: Bool = false, webResultRows: Bool = false, groupedListHeight: CGFloat? = nil) {
+    compactCommands: Bool = false, webResultRows: Bool = false, commandFooter: Bool = false, groupedListHeight: CGFloat? = nil) {
     guard Self.valid(anchor) else { return nil }
     let maxHeight = anchor.height > 0 ? max(96, anchor.height) : 456
     let height: CGFloat
@@ -149,7 +150,7 @@ struct RadiusNativeOmniboxPanelLayout: Equatable, Sendable {
     } else {
       height = commandPalette ? Self.paletteHeight(suggestionCount: suggestionCount) : Self.height(suggestionCount: suggestionCount)
     }
-    let card = CGRect(x: anchor.minX, y: anchor.minY, width: headerSearch || compactCommands ? anchor.width : max(320, anchor.width), height: min(maxHeight, height))
+    let card = CGRect(x: anchor.minX, y: anchor.minY, width: headerSearch || compactCommands ? anchor.width : max(320, anchor.width), height: min(maxHeight, height + (commandFooter ? Self.commandFooterHeight : 0)))
     // This view is flipped, but an independent AppKit host need not be. Keep
     // the interactive card in the supplied parent coordinates in either case.
     let paint = CGRect(x: card.minX-Self.sideInset, y: card.minY-(parentIsFlipped ? 0 : Self.bottomInset),

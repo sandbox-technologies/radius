@@ -109,6 +109,7 @@ export function buildActionCatalog(
       return {
         id: `${promptId}:command:${command.id}`,
         actionId: command.id,
+        canChangeKeybinding: command.remappable === true,
         subaction: command.id === 'tabs.search' ? TAB_SEARCH_SUBACTION : undefined,
         type: 'radius-command',
         title: override?.label ?? (focus ? context.isWeb ? 'Site Settings' : 'Focus Composer' : command.label),

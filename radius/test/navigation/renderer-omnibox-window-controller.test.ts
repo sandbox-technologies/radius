@@ -313,7 +313,7 @@ function createHarness(options: {
   }
 }
 
-test('Cmd+Shift+A dispatch opens the child without a sidebar mount, and Cmd+L opens the empty picker', async () => {
+test('Cmd+Shift+A dispatch opens the child without a sidebar mount, and Cmd+L selects the web address', async () => {
   const h = createHarness()
   const owner = {}
   h.controller.update(owner, h.binding())
@@ -345,7 +345,8 @@ test('Cmd+Shift+A dispatch opens the child without a sidebar mount, and Cmd+L op
     assert.equal(picker.opensNewTab, false)
     picker.navigate('https://destination.test')
     assert(h.surfaceCalls.some(call => call.includes('https://destination.test')))
-    assert.equal(h.overlayRequests.at(-1)?.initialValue, '')
+    assert.equal(h.overlayRequests.at(-1)?.initialValue, 'https://example.test/path')
+    assert.equal(h.overlayRequests.at(-1)?.selectInitialText, true)
     assert.equal(h.overlayRequests.at(-1)?.initialActionsMode, false)
     assert.equal(h.overlayRequests.at(-1)?.headerSearch, true)
     assert.equal(h.overlayRequests.at(-1)?.initialSubaction, undefined)

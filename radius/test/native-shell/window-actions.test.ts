@@ -28,7 +28,7 @@ function fixture(loadPageFavicon: (url: string) => Promise<string | null> = asyn
   const execute = async (command: BrowserWindowCommand) => { commands.push(command); return { tabId: 99 } }
   const presented: ReturnType<WindowActionsEnvironment['presentedTabs']>[number][] = []
   const environment: WindowActionsEnvironment = {
-    settings: () => ({ configuration, bindings: { platform: 'darwin', commands: [...BROWSER_SHORTCUTS, {
+    settings: () => ({ configuration, bindings: { platform: 'darwin', commands: [...BROWSER_SHORTCUTS.map(c => c.id === 'tabs.new' ? { ...c, remappable: true } : c), {
       id: 'custom.docs', label: 'Docs', category: 'radius', target: 'renderer',
     }] } as BrowserKeybindingsSnapshot }),
     observe: changed => { settingsChanged = changed; return () => { calls.push('unobserve-settings') } },
@@ -36,6 +36,7 @@ function fixture(loadPageFavicon: (url: string) => Promise<string | null> = asyn
       files: [{ path: 'src/main.ts', absolutePath: '/owned/project/src/main.ts' }], source: 'git', truncated: false } },
     presentedTabs: () => presented,
     recentlyClosed: () => { ledgerReads++; return closed() },
+    changeKeybinding: (id, accelerator) => { calls.push(['bind', id, accelerator]) },
     copyPageLink: url => { calls.push(['copy', url]) },
     mainCommands: ['app.open-settings', 'chat.focus-composer'], runMainCommand: (id, tabId) => { calls.push([id, tabId]) },
     profileCount: () => 2, spaceCount: () => 3,
@@ -281,4 +282,23 @@ test('palette switches page, chat and terminal controls with the active surface'
   for (const id of ['palette.mute', 'palette.copy-link', 'nav.stop', 'tabs.reload']) assert(!get(id))
   f.model.states[0].url = 'radius://terminal/'
   assert(!get('chat.focus-composer'))
+})
+
+test('palette keybinding changes require an eligible command, no conflicts and explicit confirmation', async () => {
+  const f = fixture(undefined, true)
+  const path = ['keybinding:tabs.new']
+  const edit = (query: string, revision: number) => f.actions.subactions.read({ path, query, revision })
+  assert(f.actions.read().find(r => r.actionId === 'tabs.new')?.canChangeKeybinding)
+  assert((await edit('', 1))[0].actionDisabledReason)
+  assert((await edit('K', 2))[0].actionDisabledReason)
+  assert.match((await edit('Command+W', 3))[0].title, /Close Tab/)
+  assert((await f.actions.subactions.read({ path: ['keybinding:palette.rename-space'], query: 'Command+K', revision: 4 }))[0].actionDisabledReason)
+  const [candidate] = await edit('Command+Control+Shift+9', 5)
+  assert.equal(candidate.actionDisabledReason, undefined)
+  assert.deepEqual(f.calls, [])
+  await f.actions.subactions.perform(candidate)
+  assert.equal(f.calls.length, 1)
+  assert.deepEqual((f.calls[0] as string[]).slice(0, 2), ['bind', 'tabs.new'])
+  assert.deepEqual(f.commands, [])
+  await assert.rejects(f.actions.subactions.perform(candidate), /expired/)
 })

@@ -131,7 +131,8 @@ export class MainOmniboxService {
     const launch = buildOmniboxLaunchPlan({
       promptId: prompt.id, addressBarDisplayValue: '', displayTitle: target.displayTitle,
       displaySubtitle: target.displaySubtitle, searchDescription: `${ports.searchProvider.name} Search`,
-      streamingAvailable: true, url: target.headerSearch || command === 'change-tab' || ports.opensNewTab ? '' : ports.currentUrl,
+      streamingAvailable: true, url: command === 'change-tab' && target.headerSearch ? ports.currentUrl
+        : target.headerSearch || command === 'change-tab' || ports.opensNewTab ? '' : ports.currentUrl,
       defaultActions: ports.defaultActions,
     })
     if (ports.initialActionsMode) {

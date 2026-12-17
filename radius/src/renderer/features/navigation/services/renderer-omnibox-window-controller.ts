@@ -1,7 +1,8 @@
 import { paletteChatActions } from '@shared/actions/catalog'
 import { ensureSavedPageFaviconDataUri } from '@renderer/shared/lib/favicon-cache'
 import type { BrowserTab } from '@renderer/features/tabs/runtime/browser-tab-model'
-import { readActionsConfiguration, readOpenFilePickerWorkspaces, readRendererActionCatalog, performRendererAction, startRendererActions, subscribeRendererActionCatalog } from './renderer-actions-service'
+import { withKeybindingEditor } from '@shared/navigation/omnibox/keybinding-subaction'
+import { readPaletteBindings, readActionsConfiguration, readOpenFilePickerWorkspaces, readRendererActionCatalog, performRendererAction, startRendererActions, subscribeRendererActionCatalog } from './renderer-actions-service'
 import { getMainWindowClient, isMainOwnedWindow } from '@renderer/browser-runtime/window-session'
 import { ACTIONS_SCOPE } from '@shared/actions/contracts'
 import {
@@ -461,9 +462,9 @@ export class RendererOmniboxWindowController {
         addressBarDisplayValue: '',
         promptId,
         searchDescription,
-        selectInitialText: false,
+        selectInitialText: headerSearch,
         streamingAvailable: this.session.isStreamingAvailable(suggestionSource),
-        url: '',
+        url: headerSearch ? binding.currentUrl : '',
       })
       const readActions = () => [...paletteChatActions(readRendererActionCatalog(promptId), destinationPicker), {
         id: promptId + ':palette.search-web', actionId: 'palette.search-web', title: 'Search the Web…',
@@ -483,7 +484,7 @@ export class RendererOmniboxWindowController {
         windowCommandPalette: !headerSearch,
         useNativeSearchDescriptions: true,
         readActions: headerSearch ? undefined : readActions,
-        subactions: combineOmniboxSubactions(createFilePickerSubactions(promptId, {
+        subactions: withKeybindingEditor(combineOmniboxSubactions(createFilePickerSubactions(promptId, {
           profileKey: () => rendererProfilesStore.getSnapshot().currentProfile?.id ?? '',
           readWorkspaces: readOpenFilePickerWorkspaces,
           listFiles: request => window.browserShell.listWorkspaceFiles(request),
@@ -503,7 +504,7 @@ export class RendererOmniboxWindowController {
             if (!state) throw new Error('The browser window is no longer available.')
             return state
           },
-        })),
+        })), readActions, readPaletteBindings, (id, accelerator) => window.browserShell.setKeybinding(id, accelerator)),
         performAction: id => id === 'chat.new' || id === 'terminal.new'
           ? this.host.performDefaultAction(id === 'chat.new' ? 'new-chat' : 'new-terminal', actionContext, false, binding.createTabInGroup)
           : performRendererAction(id, binding.activeTabId),

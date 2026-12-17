@@ -45,6 +45,7 @@ export interface OmnibarOverlaySuggestion {
   /** Enter another action list without closing the native palette. */
   subaction?: { id: string; label: string; placeholder?: string }
   actionId?: string
+  canChangeKeybinding?: boolean
   actionKeywords?: string[]
   actionDisabledReason?: string
   paletteAction?: OmnibarDefaultAction

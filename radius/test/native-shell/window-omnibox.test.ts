@@ -327,7 +327,7 @@ test('Cmd+Shift+P opens the window command hierarchy and applies New Terminal to
   f.service.dispose()
 })
 
-for (const [url, header] of [['https://example.test/', true], ['radius://chat/', false], ['radius://terminal/', false]] as const) {
+for (const [url, header] of [['https://example.test/full?q=yes#part', true], ['radius://chat/', false], ['radius://terminal/', false]] as const) {
   test(`Cmd+L starts web search in the ${header ? 'pane header' : 'centered palette'} on ${url}`, async () => {
     const f = splitFixture()
     f.change({ states: [{ id: 11, url }, { id: 22, url: 'https://other.test/' }] })
@@ -336,7 +336,8 @@ for (const [url, header] of [['https://example.test/', true], ['radius://chat/',
     assert.equal(request.headerSearch, header)
     assert.equal(request.windowCommandPalette, !header)
     assert.equal(request.initialActionsMode, false)
-    assert.equal(request.initialValue, '')
+    assert.equal(request.initialValue, header ? url : '')
+    assert.equal(request.selectInitialText, header)
     respond({ action: 'submit', value: 'https://destination.test/' })
     await flush()
     assert.deepEqual(f.commands, [{ type: 'navigate', tabId: 11, url: 'https://destination.test/' }])

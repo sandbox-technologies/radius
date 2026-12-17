@@ -22,6 +22,7 @@ public struct RadiusNativeOmniboxSuggestion: Codable, Equatable, Sendable {
   public let sectionTitle: String?
   public let subaction: RadiusNativeOmniboxSubaction?
   public let actionId: String?
+  public let canChangeKeybinding: Bool?
   public let actionKeywords: [String]?
   public let actionDisabledReason: String?
   public let paletteAction: String?
@@ -103,6 +104,7 @@ public struct RadiusNativeOmniboxSuggestion: Codable, Equatable, Sendable {
     nativeLineIndex: Int? = nil,
     deletable: Bool? = nil,
     actionId: String? = nil,
+    canChangeKeybinding: Bool? = nil,
     actionKeywords: [String]? = nil,
     actionDisabledReason: String? = nil,
     subaction: RadiusNativeOmniboxSubaction? = nil,
@@ -147,6 +149,7 @@ public struct RadiusNativeOmniboxSuggestion: Codable, Equatable, Sendable {
     self.nativeLineIndex = nativeLineIndex
     self.deletable = deletable
     self.actionId = actionId
+    self.canChangeKeybinding = canChangeKeybinding
     self.actionKeywords = actionKeywords
     self.actionDisabledReason = actionDisabledReason
     self.subaction = subaction
@@ -1163,6 +1166,14 @@ public struct RadiusNativeOmniboxSession: Equatable, Sendable {
     RadiusNativeOmniboxInputEvent(promptId: promptId, value: userTypedRawValue, type: "input",
       scopeActive: true, scope: scope, scopeChanged: scopeChanged, preventInlineAutocomplete: true,
       subaction: subactionRequest)
+  }
+
+  var recordingKeybinding: Bool { subactionPath.first?.hasPrefix("keybinding:") == true }
+
+  mutating func enterKeybindingEditor() -> RadiusNativeOmniboxInputEvent? {
+    guard windowCommandPalette, isActionsMode, subactionPath.isEmpty, let row = selectedSuggestion,
+      row.canChangeKeybinding == true, row.actionDisabledReason == nil, let id = row.actionId else { return nil }
+    return enterSubaction(.init(id: "keybinding:" + id, label: row.title, placeholder: "Press a shortcut"))
   }
 
   public mutating func enterSelectedSubaction() -> RadiusNativeOmniboxInputEvent? {

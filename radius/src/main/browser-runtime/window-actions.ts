@@ -1,3 +1,4 @@
+import { withKeybindingEditor } from '@shared/navigation/omnibox/keybinding-subaction'
 import { basicTabCommand } from './basic-tab-menu'
 import { windowCommandPalette, type PaletteSpaces } from './window-command-palette'
 import { activeSlotPanes } from '@shared/tabs/adjacent-split-pane'
@@ -31,6 +32,7 @@ export interface WindowActionsEnvironment {
   mainCommands: readonly BrowserShortcutId[]
   runMainCommand(id: BrowserShortcutId, tabId: number | null): void
   profileCount(): number
+  changeKeybinding?(id: BrowserShortcutId, accelerator: string): unknown
   copyPageLink?(url: string): Promise<void> | void
   newWindow?(): void
   spaces?: PaletteSpaces
@@ -148,7 +150,10 @@ export function createWindowActions(promptId: string, environment: WindowActions
     read: () => palette ? palette.read(read()) : read(),
     initialSubaction: (command: string) => command === 'search-tabs' ? TAB_SEARCH_SUBACTION
       : command === 'files' ? filePickerAction(promptId, workspaces()).subaction : undefined,
-    subactions: palette ? palette.subactions : children,
+    subactions: palette && environment.changeKeybinding
+      ? withKeybindingEditor(palette.subactions, () => read(), () => environment.settings().bindings,
+        (id, accelerator) => { requireCurrent(); palette.validate(id); return environment.changeKeybinding!(id, accelerator) })
+      : palette ? palette.subactions : children,
     observe(changed: () => void) {
       notify = changed
       const releases = [environment.observe(changed), port.observe(changed)]
