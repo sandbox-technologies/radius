@@ -1,9 +1,11 @@
 import { traceClose, traceCloseWait } from '../../../windows/close-diagnostic-events'
 import { BrowserSurfaceRegistry, type BrowserSurface } from './browser-surface-registry'
+import { prepareSpaceWithReloadProtection, type ReloadTarget } from './cold-space-reload'
 import type { SpacePresentationPreparation } from './profile-spaces-controller'
 /** Presentation identity only. Tab/session ownership stays in Electron. */
 export interface StableSpaceWindow {
   id: number
+  readonly webContents?: ReloadTarget
   isDestroyed(): boolean
   setBrowserWindowPresentationHost(host: StableSpaceWindow | null): boolean
   presentBrowserViewportSource(source: StableSpaceWindow): boolean
@@ -219,10 +221,10 @@ export class StableProfileSpacePresentation<W extends StableSpaceWindow> {
     if (this.isClosing(source)) throw new Error('The browser surface is closing.')
     const surface = this.surfaces.get(source.id)
     if (surface?.active === source && !source.isDestroyed()) this.cancelRecovery(surface)
-    return this.preparePresentation(source, target)
+    return this.preparePresentation(source, target, true)
   }
 
-  private preparePresentation(source: W, target: W): SpacePresentationPreparation {
+  private preparePresentation(source: W, target: W, explicitReturn = false): SpacePresentationPreparation {
     const surface = this.surfaces.get(source.id)
     if (!surface || this.surfaces.get(target.id) !== surface || surface.active !== source
       || surface.host.isDestroyed() || source.isDestroyed() || target.isDestroyed()) {
@@ -233,10 +235,13 @@ export class StableProfileSpacePresentation<W extends StableSpaceWindow> {
       || typeof host.cancelBrowserWindowPresentationPreparation !== 'function') {
       throw new Error('Same-window Spaces require the Electron window preparation API.')
     }
-    return {
+    const prepare = () => ({
       ready: host.prepareBrowserWindowPresentation(target),
       cancel: () => { if (!host.isDestroyed()) host.cancelBrowserWindowPresentationPreparation() },
-    }
+    })
+    return explicitReturn && target.webContents
+      ? prepareSpaceWithReloadProtection(target.webContents, prepare)
+      : prepare()
   }
 
   private async prepareAndCommit(source: W, target: W): Promise<void> {
