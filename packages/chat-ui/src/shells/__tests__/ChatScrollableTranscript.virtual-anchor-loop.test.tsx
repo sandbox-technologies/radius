@@ -591,6 +591,66 @@ describe('ChatScrollableTranscript virtual scroll-anchor correction loop', () =>
     expect(scrollTopWrites).toBeLessThanOrEqual(3)
   })
 
+  async function mountDetachedTranscript(intents: ChatVirtualTurnRangeIntent[]) {
+    const { users, runs } = makeTurns(100)
+    await act(async () => {
+      root.render(
+        <ChatScrollableTranscript
+          userMessageEntries={users}
+          agentRunEntries={runs}
+          renderUserMessage={renderUser}
+          renderAgentItem={renderAgent}
+          virtualizeTurnGroups={{ onVisibleTurnIndexesChange: (intent) => intents.push(intent) }}
+          containOffscreenTurnGroups={false}
+          suppressEmptyState
+        />,
+      )
+    })
+    const scroll = container.querySelector<HTMLElement>('[data-streaming-style-part="chat-scroll-container"]')
+    if (!scroll) throw new Error('Transcript did not mount')
+    await detachAndSettle(scroll, 5010)
+    const visible = intents.at(-1)?.visibleTurnIndexes
+    if (!visible?.length) throw new Error('Expected visible turns after settling')
+    return { scroll, visible }
+  }
+
+  it('publishes a deferred scrolling intent even when only scrollTop changes on sync', async () => {
+    const intents: ChatVirtualTurnRangeIntent[] = []
+    const { scroll, visible } = await mountDetachedTranscript(intents)
+    intents.length = 0
+    await act(async () => {
+      scroll.dispatchEvent(new WheelEvent('wheel', { deltaY: 2 }))
+      scroll.scrollTop += 2
+      scroll.dispatchEvent(new Event('scroll'))
+    })
+    expect(intents).toHaveLength(0)
+    await pumpFrames(3)
+    expect(intents).toMatchObject([{ isScrolling: true, visibleTurnIndexes: visible }])
+    await act(async () => { vi.advanceTimersByTime(150) })
+    expect(intents.map(intent => intent.isScrolling)).toEqual([true, false])
+  })
+
+  it('keeps the corrected viewport mounted before the next frame when growth exceeds overscan', async () => {
+    const intents: ChatVirtualTurnRangeIntent[] = []
+    const { scroll, visible } = await mountDetachedTranscript(intents)
+    const first = scroll.querySelector<HTMLElement>('[data-chat-virtual-row="true"]')
+    const key = first?.dataset.chatVirtualRowKey
+    if (!first || !key) throw new Error('Missing first mounted turn')
+    const initialTop = scroll.scrollTop
+    resetTracking()
+    await act(async () => {
+      reportRowResize(key, Number.parseFloat(first.style.height) + 2900)
+    })
+    expect(scroll.scrollTop).toBe(initialTop + 2900)
+    expect(viewportUpdateTracker.calls).toBe(0)
+    for (const turn of visible) {
+      expect(scroll.querySelector(`[data-chat-virtual-row-key="user-${turn}"]`)).not.toBeNull()
+    }
+    await pumpFrames(5)
+    expect(scroll.scrollTop).toBe(initialTop + 2900)
+    expect(intents.at(-1)?.visibleTurnIndexes).toEqual(visible)
+  })
+
   it('preserves synchronous scrollTop correction, defers viewport sync to rAF, and re-arms after settling or user scroll', async () => {
     const { users, runs } = makeTurns(30, false)
     await act(async () => {

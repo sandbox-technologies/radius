@@ -942,13 +942,25 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
   const virtualRangeScrollTop = shouldRenderVirtualTail
     ? Math.max(0, virtualTotalHeight - Math.max(1, virtualViewport.height))
     : Math.max(0, virtualViewport.scrollTop)
+  // A measurement can move the anchor past the entire overscan before the
+  // next viewport sync. Mount around its new position in the same commit.
+  // Subsequent measurements in this frame use the last applied scrollTop.
+  const previousLayout = previousVirtualLayoutRef.current
+  const anchorTop = virtualizeTurnGroupsEnabled && previousLayout
+    && !shouldAutoScrollRef.current && !disclosureAnchorRef.current
+    && !virtualAnchorCorrectionGuardRef.current?.isTripped
+    ? resolveChatVirtualAnchorScrollTop(
+        { ...previousLayout, scrollTop: prevScrollTopRef.current },
+        virtualRowOffsets,
+        virtualRowKeys,
+      )
+    : null
+  const overscan = virtualizeTurnGroups?.overscanPx ?? DEFAULT_CHAT_TURN_OVERSCAN_PX
+  const mountedTop = anchorTop !== null && Math.abs(anchorTop - virtualRangeScrollTop) > overscan
+    ? Math.min(anchorTop, Math.max(0, virtualTotalHeight - virtualViewport.height))
+    : virtualRangeScrollTop
   const virtualVisibleRange = virtualizeTurnGroupsEnabled
-    ? findChatVirtualVisibleRange(
-      virtualRowOffsets,
-      virtualRangeScrollTop,
-      virtualViewport.height,
-      virtualizeTurnGroups?.overscanPx ?? DEFAULT_CHAT_TURN_OVERSCAN_PX,
-    )
+    ? findChatVirtualVisibleRange(virtualRowOffsets, mountedTop, virtualViewport.height, overscan)
     : {
         startIndex: 0,
         endIndex: renderedTurnGroups.length - 1,
@@ -1074,15 +1086,15 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
     }
     deferredVisibleTurnIntentRef.current = null
     emit()
-    // The signatures are the stable semantic dependencies; both arrays are
-    // rebuilt from prefix-sum ranges on every render.
+    // Revisit deferred work after every viewport sync, even when the turn
+    // ranges are unchanged. The intent signature deduplicates notifications.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     virtualExactVisibleTurnIndexesSignature,
     virtualPrefetchTurnIndexesSignature,
     virtualScrollActivity.direction,
     virtualScrollActivity.isScrolling,
-    virtualViewport.width,
+    virtualViewport,
     suppressAgentRunCopyButton,
     virtualizeTurnGroups?.onVisibleTurnIndexesChange,
     virtualizeTurnGroupsEnabled,
