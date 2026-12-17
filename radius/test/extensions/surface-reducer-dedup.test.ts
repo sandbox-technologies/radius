@@ -68,6 +68,26 @@ for (const [first, second] of [
     item.kind === 'assistant' ? [item.text] : [])), [['Alpha'], ['Beta']])
 })
 
+test('matching completions finalize each segment and later corrections preserve its neighbors', () => {
+  const reducer = new RadiusAgentEventReducer()
+  const batch = [
+    event(1, 'message.delta', { itemId: 'one', text: 'One' }),
+    event(2, 'message.delta', { itemId: 'two', text: 'Two' }),
+    event(3, 'message.completed', { itemId: 'one', text: 'One' }),
+    event(4, 'message.completed', { itemId: 'two', text: 'Two' }),
+  ]
+  const original = reducer.apply(batch, { isStreaming: false })
+  assert.equal(original.assistantText, 'OneTwo')
+  assert.deepEqual(original.agentRuns[0].items.map(item => item.kind === 'assistant' && item.isFinal), [true, true])
+  assert.equal(reducer.apply([
+    event(5, 'message.delta', { itemId: 'two', text: 'late' }),
+  ]).assistantText, 'OneTwo')
+  assert.equal(reducer.apply([
+    event(6, 'message.completed', { itemId: 'one', text: 'Corrected' }),
+  ]).assistantText, 'CorrectedTwo')
+  assert.equal(original.assistantText, 'OneTwo')
+})
+
 test('the same event delivered live and again via resume does not duplicate output', () => {
   const reducer = new RadiusAgentEventReducer()
   // Live: subscribe caught events 1-2.

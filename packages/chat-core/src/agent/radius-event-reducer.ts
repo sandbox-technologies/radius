@@ -725,6 +725,9 @@ export class RadiusAgentEventReducer {
     nextText: string,
   ): void {
     const previousText = this.assistantTextBySegment.get(segmentId) ?? ''
+    // Completion already finalized the segment. A verbatim replay need not
+    // flatten the whole transcript to replace an identical suffix.
+    if (previousText === nextText) return
     this.assistantTextBySegment.set(segmentId, nextText)
     const isLastSegment = this.assistantSegmentOrder[this.assistantSegmentOrder.length - 1] === segmentId
     if (isLastSegment && this.assistantText.endsWith(previousText)) {
