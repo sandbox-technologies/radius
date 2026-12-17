@@ -1,0 +1,28 @@
+{
+  "status": "production-adapters-real-native-registration-and-sandboxed-context-transport-pass-product-retirement-open",
+  "latestRuntime": {
+    "run": "candidate-tart-LBRxO8",
+    "radiusSource": "8c49f5c003b18f846772e67357a3f700cb7ec739",
+    "nativeSource": "b1afcdb272abe02fabaee689a255c2970d20f8ec",
+    "passed": true,
+    "realNativeRegistration": true,
+    "cpus": 2,
+    "memoryMiB": 4096,
+    "resultSha256": "2fef1707fa8b1490601d705959a1014ace2cf75469dbe0ede0de902f1c5a5a8a",
+    "finishedAt": "2026-12-15T05:37:31.494Z",
+    "cleanupAt": "2026-12-15T05:37:36.129Z",
+    "scope": "The production preload adapter now must successfully call the actual native sandbox setter. Requests still use a controlled driver to test contextBridge bytes, early restore, cancellation, acknowledgement timing and errors. The full paired short run passes112selected native cases and all consumers/AppKit. Does not prove full Radius pause/drain or native-driven product retirement. Earlier runtime receipts below used a controlled registration endpoint and could not catch the missing sandbox setter."
+  },
+  "releaseReady": false,
+  "ownership": "The fork owns admission, operation identity, native activity, sequencing, checkpoint storage and wake-up. Radius supplies product preparation, abort/resume and restore callbacks. Installing the bridge does not register a host for retirement.",
+  "implementation": "Expose callback-based cancellation through the isolated preload; construct an AbortSignal in the renderer's own world. Forward byte payloads and actual product promise settlement. Remove cancellation listeners after settlement or rejection. Native protocol sequencing remains in Electron.",
+  "controlledTests": {"passed": 7, "failed": 0, "skipped": 0, "scope": "Direct adapter calls, not actual contextBridge or native retirement."},
+  "broaderTests": {"passed": 1756, "failed": 0, "skipped": 1, "scope": "Native-shell suite at source539e880e, bounded concurrency4. Not native Chromium unit execution."},
+  "build": "Production main/preload/renderer electron-vite build passes; not a packaged runtime test.",
+  "types": {"compiler": "6.0.3", "nodeBaseline": 137, "nodeCandidate": 137, "rendererBaseline": 98, "rendererCandidate": 98, "introduced": 0, "removed": 0, "scope": "Equivalent installed compiler, dependencies, declarations and configuration; restore baseline source and omit newly added files for baseline compilation. Existing diagnostics remain; not a clean typecheck."},
+  "lint": "All changed production, unit and runtime fixture files pass ESLint with zero warnings; whitespace check passes.",
+  "runtimeFixture": "Sandboxed, context-isolated BrowserWindow exercises production preload/renderer adapters across real contextBridge, using a controlled native endpoint. Typed bytes, late/already-aborted cancellation, callback cleanup, promise acknowledgements and rejection propagation all pass on the exact5655ebf binary.",
+  "runtime": {"run":"candidate-tart-2XxAxg","nativeSource":"5655ebf02ebd3f078d4a10a3dd8c4beb4003579b","radiusSource":"49ff9c61765e173aa640748856ca771f767c9fef","cpus":2,"memoryMiB":4096,"passed":true,"resultSha256":"c89beb65cbc5753608b17ad9153b6dfa83ee800f35a2e60eb7d21bcaadeb443c","finishedAt":"2026-12-15T02:58:29.227Z","cleanupAt":"2026-12-15T02:58:33.872Z","scope":"Transport correctness, not actual product quiescence or full native retirement. Entire short run passes110selected native cases plus all consumers and AppKit; guest absence/sync and stopped VM verified."},
+  "fullColdNativeRerun": {"run":"candidate-tart-DywUYo","nativeSource":"5655ebf02ebd3f078d4a10a3dd8c4beb4003579b","radiusSource":"49ff9c61765e173aa640748856ca771f767c9fef","passed":true,"selectedPassed":111,"selectedFailed":0,"resultSha256":"c961cb0558e53fc7e5f0eaa6116185eac702f47c795f6c52cca5059935ce8053","finishedAt":"2026-12-15T03:11:01.189Z","cleanupAt":"2026-12-15T03:11:06.024Z","scope":"Same2CPU4GiB inputs; normal600-second grace preserved. All consumers/AppKit pass again; guest absence/sync and stopped VMs verified. Native cold fixture, not complete Radius product retirement."},
+  "remaining": "Complete product-owner quiescence and checkpoint state coverage; durable-metadata reconciliation; native registration/integration; final constrained memory, first-frame and interaction acceptance. Radius host retirement remains disabled."
+}

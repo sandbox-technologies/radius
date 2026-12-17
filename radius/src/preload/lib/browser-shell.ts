@@ -1,7 +1,8 @@
 import { createRampartPreviewBridge } from './rampart-preview'
+import { createHostProductLifecyclePort, type RestorableHostFrame } from './host-product-lifecycle'
 import { WINDOW_SESSION_COMMAND, WINDOW_SESSION_CONNECT, WINDOW_SESSION_DISCONNECT, WINDOW_SESSION_EVENT,
   type WindowSessionTransport } from '@shared/browser-runtime/window-session'
-import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
+import { contextBridge, ipcRenderer, webFrame, webUtils, type IpcRendererEvent } from 'electron'
 import { CHAT_VISUALIZATION_LOAD, CHAT_VISUALIZATION_SAVE_STATE, CHAT_VISUALIZATION_PREPARE_FRAME, CHAT_VISUALIZATION_RELEASE_FRAME, type ChatVisualizationApi } from '@shared/chat/visualization-contracts'
 import { CHAT_INSPECTOR_CHANNEL, type ChatInspectorRequest, type ChatInspectorSnapshot } from '@shared/chat/inspector'
 import {
@@ -499,11 +500,13 @@ import {
   CHAT_CONVERSATION_OPEN_FROM_HISTORY_EVENT,
   CHAT_CONVERSATIONS_UPSERT_CHANNEL,
   CHAT_CONVERSATION_LOOKUP_CHANNEL,
+  CHAT_CONVERSATIONS_LOOKUP_CHANNEL,
   CHAT_HISTORY_LOAD_CHANNEL,
   CHAT_HISTORY_SAVE_CHANNEL,
   type BrowserShellPersistedChatSession,
   type BrowserShellChatConversationIndexEntry,
   type ChatConversationLookupRequest,
+  type ChatConversationsLookupRequest,
   type ChatConversationOpenFromHistoryRequest,
   type ChatConversationsUpsertRequest,
   type ChatConversationsUpsertResponse,
@@ -928,7 +931,10 @@ import { parseMacOSMajorVersion } from '@shared/platform/macos-version'
 function decodeBase64UrlPayload(encoded: string): string {
   const normalized = encoded.replace(/-/g, '+').replace(/_/g, '/')
   const paddingLength = (4 - (normalized.length % 4)) % 4
-  return Buffer.from(`${normalized}${'='.repeat(paddingLength)}`, 'base64').toString('utf8')
+  // This bridge also executes without Node globals in packaged renderer
+  // contexts. Preserve UTF-8 titles without depending on a global Buffer.
+  const binary = atob(`${normalized}${'='.repeat(paddingLength)}`)
+  return new TextDecoder().decode(Uint8Array.from(binary, character => character.charCodeAt(0)))
 }
 
 function readInitialTabSessionArgument(): BrowserShellTabSessionSnapshot | null {
@@ -1248,6 +1254,7 @@ const visualizationsApi: ChatVisualizationApi = {
 }
 
 export const browserShell = {
+  hostProductLifecycle: createHostProductLifecyclePort(webFrame as typeof webFrame & RestorableHostFrame),
   windowSession: windowSessionApi,
   rampartPreview: createRampartPreviewBridge(),
   visualizations: visualizationsApi,
@@ -2710,6 +2717,9 @@ export const browserShell = {
   },
   lookupChatConversation: (request: ChatConversationLookupRequest) => {
     return ipcRenderer.invoke(CHAT_CONVERSATION_LOOKUP_CHANNEL, request) as Promise<BrowserShellChatConversationIndexEntry | null>
+  },
+  lookupChatConversations: (request: ChatConversationsLookupRequest) => {
+    return ipcRenderer.invoke(CHAT_CONVERSATIONS_LOOKUP_CHANNEL, request) as Promise<BrowserShellChatConversationIndexEntry[] | null>
   },
   onOpenChatFromHistory,
   generateChatTitle: (request: GenerateChatTitleRequest) => {

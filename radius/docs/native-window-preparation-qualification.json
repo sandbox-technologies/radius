@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "status": "unit-and-hidden-warm-consumer-qualified-cold-and-product-restoration-incomplete",
+  "releaseReady": false,
+  "latestPairedNativeQualification": {
+    "electronSource": "175aed266321b9107e91fe7a06aa368b230f509b",
+    "radiusSource": "6c6dc12d1852e111902bdd7620eae3982b1f85bd",
+    "run": "candidate-tart-ih11rC",
+    "cpus": 2,
+    "memoryMiB": 4096,
+    "selectedNativeCases": "97passed/0failed, including actual whole-window cold restore after unchanged ten-minute protection",
+    "radiusConsumer": "36warm switches/3retained documents and drafts, chrome-refusal rollback, active-member unload veto and replacement passed using production controller/presentation classes and test chrome/focus callbacks",
+    "resultSha256": "882bef97215634f29bdae91cdcb6202c461d2976ed8398d59579310d9f48dc41",
+    "finishedAt": "2026-12-15T00:01:51.316Z",
+    "guestCleanup": {"verifiedAbsent": true, "synchronized": true, "completedAt": "2026-12-15T00:01:55.216Z"},
+    "limits": "Native cold fixture is not Radius product checkpoint integration. Hidden warm consumer is not full-AppKit, typing or physical-frame evidence. Never-painted initial sources remain separate qualification work."
+  },
+  "requiredElectronImplementation": "c752f48064f512daa2e6363c6f9d2c871f70b1c0",
+  "requiredElectronQualification": "Not ready:175aed passes actual cold recovery and the warm consumer, but a separate never-painted-source regression reproduces premature preparation success. Native c752f480 adds document/frame/size-scoped warm readiness and is building; it must be runtime-qualified before shipping this integration.",
+  "ownership": {
+    "fork": ["restoration and bounded wake mailbox", "one native preparation per physical host", "document, geometry and frame validation", "temporary rendering and activity protection", "native cancellation and destruction cleanup"],
+    "radius": ["Space selection intent and cancellation", "product chrome and focus after native commit", "opaque product state and restored-service readiness"]
+  },
+  "implementation": [
+    "Prepare the native source before acquiring the short serialized presentation commit. A held product restore must not serialize later user input behind it.",
+    "A newer selection, explicit activation, cancellation, abort or teardown releases the current native preparation. An obsolete finally handler cannot cancel a newer request.",
+    "Keep engine selection, product chrome and focus in the existing synchronous transaction. Preparation resolving does not select the Space.",
+    "Preparing a replacement on active-member deletion must succeed before closing the old member. Unload veto prepares the old member again before restoring it.",
+    "Stable presentation requires the paired native APIs and fails clearly when absent. The temporary declaration matches their generated fork contract; remove it when the published dependency includes the declarations. No application frame polling or eviction implementation is added."
+  ],
+  "checks": {
+    "focusedUnitTests": {"passed":104,"failed":0,"skipped":0,"files":["radius/test/profiles/profile-spaces-controller.test.ts","radius/test/profiles/stable-profile-space-presentation.test.ts"]},
+    "changedFileEslint": "passed including main/index.ts and native API declaration",
+    "whitespace": "passed",
+    "fullMainTypecheck": "not a clean pass:137 diagnostics remain. Equivalent compiler/config/dependency comparison against d31a7ebef940b42228b4aad0a04a53990d6058e8 reports137 baseline and137 current diagnostics, zero introduced or removed, comparing file/code/message multisets. A new missing-API declaration diagnostic was found and fixed before this comparison.",
+    "nativeRuntime": "hidden real-Electron production-controller/presentation consumer passed36warm switches,3retained documents/drafts, chrome-refusal rollback, active-member unload veto and replacement; this is not cold/full-AppKit/typing/physical-frame evidence"
+  },
+  "warmConsumer": {
+    "radiusSource":"9e43ab528f9ec6ba22525e633cd062cd254ebf0b",
+    "electronSource":"25a5760b9b8632ea0d01198f731665095b39d0a8",
+    "run":"candidate-tart-zaxSFn",
+    "cpus":2,"memoryMiB":4096,
+    "bundleSha256":"dd9353c1ab90899127d262c454f9097986e7b072477bac036d4f35bc1f5bcdd0",
+    "resultSha256":"2791d2a9b8da5d41b4b48653e25bdb4a814236eb999f45a5aada7e0482fa9613",
+    "finishedAt":"2026-12-14T23:39:26.679Z",
+    "guestCleanup":{"verifiedAbsent":true,"synchronized":true,"completedAt":"2026-12-14T23:39:30.926Z"},
+    "accompanyingNativeSelectedTests":{"passed":96,"failed":0},
+    "coldLimit":"The same25a native source failed the separate cold whole-window preparation assertion. Correction175aed is still building; the warm pass cannot qualify it or claim cold recovery works."
+  },
+  "remaining": [
+    "Exact-source native warm/cold runtime qualification and packaged Radius switching, including input, resize and failure behavior",
+    "Complete versioned product checkpoint/quiescence and restored-capability readiness, including drafts, attachments, pending seeds and background work",
+    "Cold replacement after unexpected active-runtime destruction: the existing synchronous survivor path is not extended by this change",
+    "Published fork dependency containing the required APIs before this app branch can ship",
+    "Constrained-memory measurements, full interaction matrix, first-correct-frame p95/p99 and visual evidence"
+  ],
+  "notClaimed": ["visited-host eviction enabled in Radius", "all five workstreams complete", "physical-display acknowledgement from preparation readiness", "measured application speedup or memory savings"]
+}

@@ -305,6 +305,7 @@ import type {
   BrowserShellPersistedChatSession,
   BrowserShellChatConversationIndexEntry,
   ChatConversationLookupRequest,
+  ChatConversationsLookupRequest,
   ChatConversationOpenFromHistoryRequest,
   ChatConversationsUpsertRequest,
   ChatConversationsUpsertResponse,
@@ -2142,6 +2143,7 @@ declare global {
     webContents?: ElectronWebContentsNamespace
     __browserShellExtensionActionIconUrls?: Map<string, string>
     browserShell: {
+      hostProductLifecycle: import('@shared/browser-runtime/host-product-lifecycle').HostProductLifecyclePort
       rampartPreview?: {
         getState(): { enabled: boolean; generation: number }
         onChanged(callback: (state: { enabled: boolean; generation: number }) => void): () => void
@@ -2790,6 +2792,7 @@ declare global {
       listWorkspaceFiles: (request: BrowserShellListWorkspaceFilesRequest) => Promise<BrowserShellListWorkspaceFilesResponse>
       loadChatHistory: (request: ChatHistoryLoadRequest) => Promise<BrowserShellPersistedChatSession>
       lookupChatConversation: (request: ChatConversationLookupRequest) => Promise<BrowserShellChatConversationIndexEntry | null>
+      lookupChatConversations: (request: ChatConversationsLookupRequest) => Promise<BrowserShellChatConversationIndexEntry[] | null>
       saveChatHistory: (request: ChatHistorySaveRequest) => Promise<void>
       upsertChatConversations: (
         request: ChatConversationsUpsertRequest,

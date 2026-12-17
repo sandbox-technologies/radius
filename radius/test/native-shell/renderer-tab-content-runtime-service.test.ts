@@ -3,6 +3,7 @@ import test from 'node:test'
 import { startWindowSession } from '../../src/renderer/browser-runtime/window-session'
 import type { BrowserWindowCommand } from '@inspector/browser-runtime'
 import type { BrowserFocusIntent } from '../../src/shared/tabs/browser-focus-intent.ts'
+import { FOCUSED_NEWTAB_URL } from '../../src/shared/internal-pages/urls'
 
 import {
   NativeBrowserShellTabsBridgeStore,
@@ -338,6 +339,117 @@ function tabManager(
   }
 }
 
+function lifecycleBinding(id: number): RendererTabContentRuntimeBinding {
+  const snapshot = sourceSnapshot({ addTab: async () => id })
+  return {
+    canCreateTabs: true, source: new NativeBrowserShellTabsSource(snapshot), sourceSnapshot: snapshot,
+    closeLifecycle: closeLifecycle(), recentlyClosed: recentlyClosed(), sidebarDragLifecycle: sidebarDragLifecycle(),
+    tearOutLifecycle: tearOutLifecycle(), tearOutAdoptionLifecycle: tearOutAdoptionLifecycle(),
+    tabSessionRestore: tabSessionRestore(), splitLifecycle: splitLifecycle(), tabManager: tabManager(), workspaceModel: workspaceModel(),
+    shortcuts: { closeActiveTab: async () => true, reorderTab: () => {}, switchToAdjacentTabSlot: () => {}, switchToTabSlot: () => {} },
+  }
+}
+
+test('runtime shutdown disables commands first and releases later owners after cleanup fails', async () => {
+  const project = new RendererProjectCommandService(), product = new RendererTabProductService()
+  const service = new RendererTabContentRuntimeService(new NativeBrowserShellTabsBridgeStore(), project, product)
+  const binding = lifecycleBinding(1), owner = {}, failure = new Error('source cleanup failed')
+  const sourceRelease = binding.source.release.bind(binding.source)
+  let during: Promise<boolean> | undefined, projectCleared = 0, productReleased = 0
+  const clear = project.clear.bind(project), release = product.releaseRuntime.bind(product)
+  project.clear = candidate => { projectCleared++; return clear(candidate) }
+  product.releaseRuntime = candidate => { productReleased++; return release(candidate) }
+  service.update(owner, binding)
+  binding.source.release = candidate => {
+    sourceRelease(candidate)
+    during = service.closeActiveTabFromShortcut()
+    throw failure
+  }
+  assert.throws(() => service.release(owner), error => error === failure)
+  assert.equal(await during, false)
+  assert.equal(projectCleared, 1)
+  assert.equal(productReleased, 1)
+  assert.equal(service.release(owner), false)
+  assert.equal(await service.closeActiveTabFromShortcut(), false)
+})
+
+for (const reuseOwner of [false, true]) test(`runtime cleanup finishes before installing a replacement (same owner: ${reuseOwner})`, async () => {
+  const project = new RendererProjectCommandService(), product = new RendererTabProductService()
+  const service = new RendererTabContentRuntimeService(new NativeBrowserShellTabsBridgeStore(), project, product)
+  const old = {}, next = reuseOwner ? old : {}, before = lifecycleBinding(1), after = lifecycleBinding(2)
+  const sourceRelease = before.source.release.bind(before.source), bind = project.bind.bind(project), clear = project.clear.bind(project)
+  const order: string[] = []
+  project.bind = (...args) => { order.push('bind'); return bind(...args) }
+  project.clear = candidate => { order.push('clear'); return clear(candidate) }
+  service.update(old, before)
+  order.length = 0
+  before.source.release = candidate => { sourceRelease(candidate); service.update(next, after) }
+  assert.equal(service.release(old), true)
+  assert.deepEqual(order, ['clear', 'bind'])
+  assert.equal(await after.source.getSnapshot().addTab(), 2)
+  assert.equal(await service.closeActiveTabFromShortcut(), true)
+  assert.equal(service.release(next), true)
+})
+
+test('a newer reentrant binding wins during an implicit owner handoff', async () => {
+  const service = new RendererTabContentRuntimeService(new NativeBrowserShellTabsBridgeStore(), new RendererProjectCommandService(), new RendererTabProductService())
+  const old = {}, superseded = {}, latest = {}, before = lifecycleBinding(1), middle = lifecycleBinding(2), after = lifecycleBinding(3)
+  const sourceRelease = before.source.release.bind(before.source)
+  service.update(old, before)
+  before.source.release = candidate => { sourceRelease(candidate); service.update(latest, after) }
+  service.update(superseded, middle)
+  assert.equal(service.release(superseded), false)
+  assert.equal(await after.source.getSnapshot().addTab(), 3)
+  assert.equal(service.release(latest), true)
+})
+
+test('a pending binding can be revoked by a later cleanup without resurrection', () => {
+  const project = new RendererProjectCommandService(), product = new RendererTabProductService()
+  const service = new RendererTabContentRuntimeService(new NativeBrowserShellTabsBridgeStore(), project, product)
+  const old = {}, next = {}, before = lifecycleBinding(1), after = lifecycleBinding(2)
+  const sourceRelease = before.source.release.bind(before.source), clear = project.clear.bind(project)
+  service.update(old, before)
+  before.source.release = candidate => { sourceRelease(candidate); service.update(next, after) }
+  let canceled = false
+  project.clear = candidate => { clear(candidate); canceled = service.release(next) }
+  service.release(old)
+  assert.equal(canceled, true)
+  assert.equal(service.release(next), false)
+})
+
+test('runtime shutdown preserves a replacement while reporting the first of multiple cleanup failures', async () => {
+  const project = new RendererProjectCommandService(), product = new RendererTabProductService()
+  const service = new RendererTabContentRuntimeService(new NativeBrowserShellTabsBridgeStore(), project, product)
+  const old = {}, next = {}, before = lifecycleBinding(1), after = lifecycleBinding(2)
+  const sourceRelease = before.source.release.bind(before.source), clear = project.clear.bind(project), release = product.releaseRuntime.bind(product)
+  const first = new Error('first cleanup failed'), second = new Error('second cleanup failed')
+  let productReleased = 0
+  service.update(old, before)
+  before.source.release = candidate => { sourceRelease(candidate); service.update(next, after); throw first }
+  project.clear = candidate => { clear(candidate); if (candidate === old) throw second }
+  product.releaseRuntime = candidate => { productReleased++; return release(candidate) }
+  assert.throws(() => service.release(old), error => error === first)
+  assert.equal(productReleased, 1)
+  assert.equal(await after.source.getSnapshot().addTab(), 2)
+  assert.equal(await service.closeActiveTabFromShortcut(), true)
+  assert.equal(service.release(next), true)
+})
+
+test('ordinary updates of one runtime owner never tear down the product service lifetime', () => {
+  const project = new RendererProjectCommandService(), product = new RendererTabProductService()
+  const service = new RendererTabContentRuntimeService(new NativeBrowserShellTabsBridgeStore(), project, product)
+  const owner = {}, binding = lifecycleBinding(1)
+  const sourceRelease = binding.source.release.bind(binding.source), clear = project.clear.bind(project)
+  let sourceReleases = 0, projectClears = 0
+  binding.source.release = candidate => { sourceReleases++; return sourceRelease(candidate) }
+  project.clear = candidate => { projectClears++; return clear(candidate) }
+  service.update(owner, binding)
+  for (let index = 0; index < 1000; index++) service.update(owner, { ...binding })
+  assert.deepEqual({ sourceReleases, projectClears }, { sourceReleases: 0, projectClears: 0 })
+  service.release(owner)
+  assert.deepEqual({ sourceReleases, projectClears }, { sourceReleases: 1, projectClears: 1 })
+})
+
 test('runtime service keeps the native source installed while disabling a released adapter', async () => {
   const bridge = new NativeBrowserShellTabsBridgeStore()
   const projectCommands = new RendererProjectCommandService()
@@ -415,7 +527,8 @@ test('runtime service keeps the native source installed while disabling a releas
   assert.equal(shortcutCalls.length, 5)
 })
 
-test('runtime service exposes canonical omnibox navigation and focus outside React', async () => {
+test('runtime service exposes canonical omnibox navigation and focus outside React', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const bridge = new NativeBrowserShellTabsBridgeStore()
   const service = new RendererTabContentRuntimeService(
     bridge,
@@ -427,6 +540,7 @@ test('runtime service exposes canonical omnibox navigation and focus outside Rea
   const acceptedNavigationIntents: BrowserFocusIntent[] = []
   const submitIntent: BrowserFocusIntent = { requestId: 1, targetTabId: 7, target: 'address-bar' }
   const internalPageMessages: Array<{ channel: string; payload: unknown }> = []
+  let url = 'radius://newtab/'
   const handle = {
     id: 7,
     internalPages: {
@@ -435,7 +549,7 @@ test('runtime service exposes canonical omnibox navigation and focus outside Rea
       },
     },
     isDestroyed: false,
-    url: 'radius://newtab/',
+    get url() { return url },
   } as unknown as WebContentsHandle
   const contentView = {
     getBoundWebContentsId: () => 7,
@@ -446,7 +560,7 @@ test('runtime service exposes canonical omnibox navigation and focus outside Rea
   const snapshot = sourceSnapshot({ activeTabId: 7 })
   const source = new NativeBrowserShellTabsSource(snapshot)
 
-  service.update(owner, {
+  const binding: RendererTabContentRuntimeBinding = {
     canCreateTabs: true,
     closeLifecycle: closeLifecycle(),
     omnibox: {
@@ -466,7 +580,8 @@ test('runtime service exposes canonical omnibox navigation and focus outside Rea
     splitLifecycle: splitLifecycle(),
     tabManager: tabManager([handle]),
     workspaceModel: workspaceModel(),
-  })
+  }
+  service.update(owner, binding)
 
   assert.equal(service.getOmniboxContentViewElement(7), contentView)
   assert.equal(service.getOmniboxContentViewElement(8), null)
@@ -485,10 +600,21 @@ test('runtime service exposes canonical omnibox navigation and focus outside Rea
     channel: 'newtab:focus-input',
     payload: undefined,
   }])
+  internalPageMessages.length = 0
+  url = 'https://example.test/'
+  service.focusChatFromOmnibox(7)
+  assert.deepEqual(navigationCalls.at(-1), { rawValue: FOCUSED_NEWTAB_URL, tabId: 7 },
+    'the new document owns the initial focus request; no host-side settle timer')
   assert.equal(service.release(owner), true)
   service.focusAcceptedOmniboxNavigation(submitIntent)
   assert.equal(acceptedNavigationIntents.length, 1, 'released adapters cannot receive late submissions')
   assert.equal(rendererContentViewRegistryService.getActive(), null)
+  service.update(owner, binding)
+  // The stable owner object is intentionally reused after checkpoint abort.
+  // A pending command from the previous mount cannot focus the resumed guest.
+  t.mock.timers.tick(1000)
+  assert.deepEqual(internalPageMessages, [])
+  service.release(owner)
 })
 
 test('stale runtime cleanup cannot release the current adapter', async () => {

@@ -44,7 +44,7 @@ import { registerRadiusWebUiSchemeBeforeReady } from '@main/features/radius-webu
 import { startRadiusAutomationServer, stopRadiusAutomationServer } from '@main/features/automation/automation-server'
 import { replyToChatPermission } from '@main/lib/chat/chat-permission-reply'
 import { localElectronDisabledBlinkFeatures } from '@main/lib/local-electron-blink-workarounds'
-import { metadataForNativeTabCreation } from './browser-runtime/tab-creation-policy'
+import { metadataForNativeTabCreation, nativeTabInitialTitle } from './browser-runtime/tab-creation-policy'
 import { focusSelectedSpaceTab } from './features/profiles/window-manager/focus-selected-space-tab'
 
 // Before app readiness or session creation: direct dev launches must not read
@@ -677,7 +677,8 @@ import {
   type BrowserShellExtensionInstallConfirmRequest,
   type BrowserShellExtensionInstallConfirmResponse,
 } from '@shared/browser-extensions/install-contracts'
-import { installApplicationMenu, syncApplicationUpdateMenu, type DevNuxReplaySection } from '@main/lib/application-menu'
+import { installApplicationMenu, syncApplicationProfileSelection, syncApplicationUpdateMenu, type DevNuxReplaySection } from '@main/lib/application-menu'
+import { flushDeferredJsonWrites } from '@main/lib/persistence/deferred-json-file'
 import { ensureRadiusCommandForCurrentApp } from '@main/features/cli/command-line-tool'
 import {
   extractDefaultBrowserUrlsFromArgv,
@@ -1042,7 +1043,7 @@ import { siteSearchStore } from './features/navigation/site-search-store'
 import { watchSearchSite } from './features/navigation/site-search-discovery'
 import { registerNativePictureInPictureRouting } from '@main/browser-runtime/native-picture-in-picture-routing'
 import { onWindowClosed } from '@main/browser-runtime/window-lifetime'
-import { resolvePinnedTabCloseShortcutTarget } from '@shared/tabs/pinned-tab-close-shortcut'
+import { resolveNativeCloseShortcut } from '@main/browser-runtime/close-tab-shortcut'
 import { MAIN_WINDOW_ACTION_IDS, windowSelectionForShortcut } from '@shared/actions/window-command-ids'
 import { registerAgentTabsProjectionIpc } from '@main/features/browser-harness/agent-tabs/agent-tabs-projection-ipc'
 import {
@@ -1067,6 +1068,7 @@ import {
 import { createBrowserShellWindowOpenHandler } from '@main/windows/browser-shell-window-open-policy'
 import { createBrowserWindow, isBrowserWindowHostDocument } from '@main/windows/create-browser-window'
 import { RadiusWindowRuntime } from '@main/browser-runtime/radius-window-runtime'
+import { createNativeUndoServiceLoader } from '@main/features/tabs/native-undo-service-loader'
 import { WindowTransferService, requireNativeTransferWindow, type WindowTransferOwner } from '@main/browser-runtime/window-transfers'
 import { registerWindowSessionIpc } from '@main/browser-runtime/window-session-ipc'
 import { createPresentationWindow } from '@main/windows/create-presentation-window'
@@ -1202,7 +1204,7 @@ import { createProfileSpaces, readLastActiveSpace, waitForSpaceWindow } from '@m
 import { BrowserSurfaceRegistry } from '@main/features/profiles/window-manager/browser-surface-registry'
 import {
   activeProfileSpaceWindow, attachProfileSpacePresentation, configureProfileSpacePresentation,
-  forgetProfileSpacePresentation, presentProfileSpace, profileSpaceHost, stableProfileWindowEnabled,
+  forgetProfileSpacePresentation, presentProfileSpace, prepareProfileSpacePresentation, profileSpaceHost, stableProfileWindowEnabled,
   installProfileSurfaceCloseHandler, profileSpaceIsClosing, closeProfileSpaceMember,
   createProfileSpaceSurface, isProfileSpacePresentationHost, focusActiveProfileSpace, cancelProfileSurfaceClosePasses,
   installBackingWindowExposureGuard,
@@ -1736,7 +1738,7 @@ function createSpaceRuntime(spaceId: string, source: BrowserWindow, prewarmSpace
 const browserSurfaces = new BrowserSurfaceRegistry<BrowserWindow>()
 configureProfileSpacePresentation({
   present: (source, target) => {
-    refreshNativeProfileSpaces()
+    refreshNativeProfileSpaceTransition(source, target)
     const spaces = spaceRegistry.list()
     const from = spaces.findIndex(space => space.id === spaceForWindow(source)?.id)
     const to = spaces.findIndex(space => space.id === spaceForWindow(target)?.id)
@@ -1773,15 +1775,16 @@ const profileSpaces = createProfileSpaces({
   beginOperation: beginSpaceOperation,
   diagnostic: (phase, window, source) => recordStartupReadiness(phase, { windowId: window.id, webContentsId: window.webContents.id, sourceWindowId: source?.id,
     surface: browserSurfaces.snapshot(window) }),
-  ...(stableProfileWindowEnabled ? { present: async (source: BrowserWindow, target: BrowserWindow) => {
-    presentProfileSpace(source, target)
-  } } : {}),
+  ...(stableProfileWindowEnabled ? {
+    preparePresentation: prepareProfileSpacePresentation,
+    present: async (source: BrowserWindow, target: BrowserWindow) => { presentProfileSpace(source, target) },
+  } : {}),
   spaceId: window => spaceForWindow(window)?.id ?? null,
   hasSpace: id => Boolean(spaceRegistry.get(id)),
   ready: window => waitForNativeBrowserSpace(window.webContents),
   documentIndependent: window => Boolean(browserWindowRuntimes.get(window.id)?.adapter),
   prepareTransition: (source, target) => {
-    refreshNativeProfileSpaces()
+    refreshNativeProfileSpaceTransition(source, target)
     const spaces = spaceRegistry.list()
     const from = spaces.findIndex(space => space.id === spaceForWindow(source)?.id)
     const to = spaces.findIndex(space => space.id === spaceForWindow(target)?.id)
@@ -1806,7 +1809,7 @@ const profileSpaces = createProfileSpaces({
   selected: spaceId => {
     const space = spaceRegistry.get(spaceId)
     if (space) profileRegistry.markOpened(space.profileId)
-    refreshApplicationMenu()
+    syncApplicationProfileSelection(space?.profileId ?? null)
   },
 }, browserSurfaces)
 
@@ -2806,6 +2809,15 @@ async function loadIncognitoOptInExtensionsForPrivateProfile(
 }
 
 let publishNativeProfileSpaces = () => {}
+function refreshNativeProfileSpaceTransition(source: BrowserWindow, target: BrowserWindow): void {
+  // Both pages have passed the controller's readiness barrier. Switching does
+  // not invalidate unrelated retained runtimes or require another preparation
+  // pass over every logical surface. Registry changes still use the full path.
+  for (const window of source === target ? [source] : [source, target]) {
+    if (!window.isDestroyed()) browserWindowRuntimes.get(window.id)?.refreshPresentation()
+  }
+  publishNativeProfileSpaces()
+}
 function refreshNativeProfileSpaces(): void {
   for (const runtime of browserWindowRuntimes.values()) runtime.refreshPresentation()
   publishNativeProfileSpaces()
@@ -2815,8 +2827,8 @@ function refreshNativeProfileSpaces(): void {
     .map(window => profileSpaces.activeWindowFor(window)))
   for (const source of surfaces) {
     if (profileSpaceIsClosing(source)) continue
-    void profileSpaces.prepareAllSpaces(source).catch(error => {
-      console.error('[spaces] Could not prepare the Space catalog', error)
+    void profileSpaces.prepareSurface(source).catch(error => {
+      console.error('[spaces] Could not prepare the selected Space', error)
     })
   }
 }
@@ -5038,8 +5050,7 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
     })
     return !createdWindow.isDestroyed() && result.response === 1
   }
-  let undo: Promise<import('./features/tabs/native-recently-closed-service').NativeRecentlyClosedService> | undefined
-  const loadUndo = () => undo ??= import('./features/tabs/native-recently-closed-service').then(({ NativeRecentlyClosedService, requireNativeUndoWindow }) =>
+  const undo = createNativeUndoServiceLoader(() => import('./features/tabs/native-recently-closed-service').then(({ NativeRecentlyClosedService, requireNativeUndoWindow }) =>
     new NativeRecentlyClosedService({
       window: requireNativeUndoWindow(createdWindow),
       policy: () => {
@@ -5057,8 +5068,9 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
         allowChromeWebUI: currentProfile().allowChromeWebUI !== false,
         webPreferences: radiusContentWebPreferencesForNewTab(createdWindow) }),
       confirmBeforeUnload, restoreWindow: entry => Boolean(restoreRecentlyClosedWindowEntry(currentProfile().id, entry)),
+      focusRestoredTab: tabId => requestWindowSelectionFocus(tabId, 'default'),
       changed: refreshApplicationMenu, report: error => console.error('[native-undo]', error),
-    }))
+    })))
   const newTabOptions: import('./browser-runtime/electron-window-driver').WindowSessionPolicy['newTabOptions'] = (requestedUrl, placement, model) => {
       const profile = currentProfile()
       const url = requestedUrl ?? withNewtabPresentationSeed(
@@ -5066,9 +5078,10 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
         newtabPresentationSeedForWindow(createdWindow))
       const baseMetadata = metadataWithRadiusCoreSurfaceInstanceForInternalPageUrl(undefined, url)
       const metadata = placement ? metadataForNativeTabCreation(
-        model ?? (nativeWindow as import('./browser-runtime/electron-window-driver').NativeSessionWindow).getBrowserTabModelSnapshot(),
+        model ?? (() => (nativeWindow as import('./browser-runtime/electron-window-driver').NativeSessionWindow).getBrowserTabModelSnapshot()),
         placement, baseMetadata) : baseMetadata
-      return { active: true, highlighted: true, resultMode: 'details', url,
+      const title = nativeTabInitialTitle(url)
+      return { active: true, highlighted: true, resultMode: 'details', url, ...(title ? { title } : {}),
         partition: profile.partition, preloadPath: getContentViewKeybindingsPreloadPath(),
         allowChromeHistory: profile.allowChromeHistory !== false,
         allowChromeSettings: profile.allowChromeSettings !== false,
@@ -5093,6 +5106,13 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
     const target = () => resolveInternalPageAlias(withProfileNewtabOverride(currentProfile())?.newtabOverride?.url ?? NEWTAB_URL)
     const surface = new WindowWarmSurface({
       window: requireNativeWarmSurfaceWindow(nativeWindow),
+      observePrewarmBudget: changed => {
+        // Native API presence is required above; the installed package's
+        // declarations can precede this fork event during dependency rollout.
+        const events: Pick<NodeJS.EventEmitter, 'on' | 'removeListener'> = app
+        events.on('browser-prewarm-budget-changed', changed)
+        return () => { events.removeListener('browser-prewarm-budget-changed', changed) }
+      },
       enabled: () => !isWarmNewtabSurfaceDisabled() && parseRadiusCoreSurfaceUrl(target())?.surfaceName === 'chat',
       authorized: () => !appQuitRequested && runtime.isAuthorized(), target, seed: policy.seed,
       ...(process.platform === 'darwin' ? {
@@ -5144,9 +5164,9 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
     initializeEmptyWindow: chromeStyle === 'browser' && !hasPendingTabTearOut(createdWindow.id),
     initialUrl: initialUrl ? resolveInternalPageAlias(initialUrl) : undefined,
     lastTabDisposition: chromeStyle === 'page-popup' ? 'close-window' : 'none',
-    readyCapabilities: chromeStyle === 'browser' ? ['omnibox'] : [],
+    readyCapabilities: chromeStyle === 'browser' ? ['omnibox', 'recently-closed'] : [],
     capabilities: [{ descriptor: { id: 'recently-closed', title: 'Recently closed',
-      commands: [{ id: 'restore', title: 'Reopen closed tab or window' }] }, load: loadUndo },
+      commands: [{ id: 'restore', title: 'Reopen closed tab or window' }] }, load: undo.load },
       { descriptor: { id: 'omnibox', title: 'Navigation', commands: [
         { id: 'new-tab', title: 'New tab' }, { id: 'focus-address', title: 'Edit address' },
         { id: 'focus-split', title: 'Choose split destination' },
@@ -5250,9 +5270,11 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
           },
         })
         return { execute: (command: string, argument?: unknown) => {
-          // Native observers may still be queued after a just-committed close
-          // or transfer. Publish that state before AppKit checks the target.
-          runtime.session.synchronize()
+          // A reentrant native callback can read the new model before queued
+          // observers publish it. Commit both boundaries before opening a
+          // revision-fenced input surface; unchanged chrome remains a no-op.
+          if (runtime.adapter) runtime.adapter.synchronize()
+          else runtime.session.synchronize()
           if (command === 'perform-action') return service.performAction(argument)
           return service.execute(command, argument)
         },
@@ -5351,9 +5373,9 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
       { descriptor: { id: 'tab-metadata', title: 'Tab annotations', commands: [
         { id: 'set-title', title: 'Set tab title' }, { id: 'sync-context', title: 'Update tab context' },
       ] }, load: async () => {
-        const { WindowTabMetadataService } = await import('./browser-runtime/window-tab-metadata')
-        const window = nativeWindow as import('./browser-runtime/electron-window-driver').NativeSessionWindow
-        return new WindowTabMetadataService({ read: () => window.getBrowserTabModelSnapshot(),
+        const { WindowTabMetadataService, requireNativeTabMetadataContextWindow } = await import('./browser-runtime/window-tab-metadata')
+        const window = requireNativeTabMetadataContextWindow(nativeWindow)
+        return new WindowTabMetadataService({ read: tabId => window.getBrowserTabContext(tabId),
           authorize: () => runtime.captureAuthorization(), profileId: () => currentProfile().id,
           transaction: plan => window.applyBrowserTabModelTransaction(plan) })
       } },
@@ -5530,8 +5552,8 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
           },
         })
       } }],
-    closeTab: async (tabId, authorized, recordRecentlyClosed) => (await loadUndo()).close(tabId, authorized, recordRecentlyClosed),
-    closeTabs: async (tabIds, authorized, expectedRevision, expectedModelRevision, expectedLayoutRevision, expectedGroupMetadata, closeGroupId) => (await loadUndo()).closeTabs(tabIds, authorized, expectedRevision, expectedModelRevision, expectedLayoutRevision, expectedGroupMetadata, closeGroupId),
+    closeTab: undo.close,
+    closeTabs: undo.closeTabs,
     authorize: async () => {
       const session = await getWorkOSAuthSession({ rejectIfUnavailable: true })
       return session.authenticated === true || session.authDisabled === true
@@ -5574,7 +5596,7 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
     },
   })
   browserWindowRuntimes.set(createdWindow.id, runtime)
-  onWindowClosed(createdWindow, () => { void undo?.then(service => service.dispose(), () => {}) })
+  onWindowClosed(createdWindow, undo.dispose)
   const agents = new NativeAgentTabsService({
     read: () => (nativeWindow as import('./browser-runtime/electron-window-driver').NativeSessionWindow).getBrowserTabModelSnapshot(), execute: command => runtime.session.execute(command),
     transaction: plan => nativeWindow.applyBrowserTabModelTransaction(plan),
@@ -5637,7 +5659,7 @@ function createManagedWindow(options: CreateManagedWindowOptions = {}): BrowserW
     partition: profile?.partition,
     profileId,
     show: options.show,
-    beforeShow: options.prewarmSpace ? undefined : window => profileSpaces.prepareAllSpaces(window),
+    beforeShow: options.prewarmSpace ? undefined : window => profileSpaces.prepareSurface(window),
     presentationWindow: profileSpaceHost,
     tabSessionWindowId: options.tabSessionWindowId,
     beforeLoad: (createdWindow, nativeReady) => {
@@ -5689,7 +5711,7 @@ function createManagedWindow(options: CreateManagedWindowOptions = {}): BrowserW
       spaceCreationRequests.delete(windowId)
       for (const key of createdSpaceDrafts.keys()) if (key.startsWith(`${windowId}:`)) createdSpaceDrafts.delete(key)
       profileSpaces.forget(windowId, { activeWindow: presentation?.active, dissolve: presentation?.hostClosed,
-        persistSelection: !presentation?.closing })
+        persistSelection: !presentation?.closing, preserveSurface: presentation?.preserveSurface })
       refreshApplicationMenu()
     },
   })
@@ -5713,7 +5735,11 @@ function ensureBrowserPresentationSurface(window: BrowserWindow): void {
     () => appQuitRequested || updateRestartWindowCloseGuarded,
     error => console.error('[spaces] Presentation close failed', error))
   externalLinkWindowHistory.observe(host)
-  host.on('focus', () => profileSpaces.schedulePrewarm(activeProfileSpaceWindow(host)))
+  host.on('focus', () => {
+    const active = activeProfileSpaceWindow(host)
+    if (active.isDestroyed()) focusActiveProfileSpace(host)
+    else profileSpaces.schedulePrewarm(active)
+  })
   host.once('closed', () => { forgetProfileSpacePresentation(host.id) })
 }
 
@@ -6050,7 +6076,7 @@ function openRecentChatFromApplicationMenu(entry: ChatConversationOpenFromHistor
   void externalLinkDeliveryQueue.enqueue(profileSpaceHost(window).id, async () => {
     await waitForSpaceWindow(window)
     await waitForNativeBrowserShell(window.webContents)
-    await profileSpaces.prepareAllSpaces(window)
+    await profileSpaces.prepareSurface(window)
     const source = activeProfileSpaceWindow(profileSpaceHost(window))
     if (source !== window) {
       const space = spaceForWindow(window)
@@ -6934,7 +6960,7 @@ function openUrlInProfile(profileId: string, url: string): Promise<void> {
     return externalLinkDeliveryQueue.enqueue(profileSpaceHost(target).id, async () => {
       await waitForSpaceWindow(target)
       await waitForNativeBrowserShell(target.webContents)
-      await profileSpaces.prepareAllSpaces(target)
+      await profileSpaces.prepareSurface(target)
       const source = activeProfileSpaceWindow(profileSpaceHost(target))
       if (source !== target) {
         const space = spaceForWindow(target)
@@ -7356,6 +7382,8 @@ async function flushTabSessionForWindow(window: BrowserWindow, trigger?: 'quit' 
 }
 
 async function prepareUpdateRestartBrowserRestore(targetVersion?: string, signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted()
+  await flushDeferredJsonWrites()
   signal?.throwIfAborted()
   recordUpdateRestartReadiness('prepare', { targetVersion })
   clearUpdateRestartRestoreIntent()
@@ -8572,6 +8600,21 @@ app.whenReady().then(async () => {
       const look = spaceRegistry.effectiveLook(space.id)
       return look ? spaceLookAccent(look) : getProfileColorDefinition(space.color).hex
     },
+    hostCheckpointScopeForWindow: window => {
+      const space = spaceForWindow(window)
+      const profile = space ? profileRegistry.getProfile(space.profileId) : null
+      if (!space || !profile || profile.offTheRecord || window.isDestroyed()
+        || getWindowContext(window).mode !== 'browser'
+        || !browserWindowRuntimes.get(window.id)?.isAuthorized()) return null
+      // Opt the authorized product owner into the fork's adaptive budget, not
+      // an app-side eviction loop. Native lease/document checks, normal grace,
+      // protected activity and the product prepare callback remain mandatory.
+      // Repeated scope reads are idempotent; unsupported/unleased documents
+      // are refused by the native API and stay resident.
+      window.webContents.registerRestorableHost(4 * 1024 * 1024)
+      return { windowId: window.id, spaceId: space.id, profileId: profile.id,
+        partition: profile.partition, private: false }
+    },
     decorateProfile: withProfileNewtabOverride,
     setProfileColor: (profileId, color) => profileRegistry.setProfileColor(profileId, color),
     onProfilesChanged: () => {
@@ -9493,13 +9536,8 @@ app.whenReady().then(async () => {
         if (!window) return
         const runtime = browserWindowRuntimes.get(window.id)
         if (runtime && !isBrowserTabShortcutTerminalFocused(window.id)) {
-          const model = runtime.session.getSnapshot().model, tabId = model.activeTabId
-          if (tabId === null) return
-          const pinned = new Set(model.states.filter(tab => tab.pinned).map(tab => tab.id))
-          const target = resolvePinnedTabCloseShortcutTarget({ tabId, pinned: pinned.has(tabId) },
-            model.ids.map(tabId => ({ tabId, pinned: pinned.has(tabId) })), model.layout)
-          if (target !== null) void runtime.executeWhenReady(target === undefined
-            ? { type: 'close', tabId } : { type: 'activate', tabId: target }).catch(error => console.error('[native-close]', error))
+          const command = resolveNativeCloseShortcut(window, () => runtime.session.synchronize().model)
+          if (command) void runtime.executeWhenReady(command).catch(error => console.error('[native-close]', error))
           return
         }
         if (
@@ -9651,6 +9689,7 @@ app.on('window-all-closed', () => {
 
 async function prepareAppQuit(): Promise<void> {
   quitDiagnostics.setPhase('saving')
+  await quitDiagnostics.step('runtime-metadata', flushDeferredJsonWrites)
   // Drain the existing native-session acknowledgement before any teardown can
   // destroy the renderer or cancel its debounced final tab/layout save.
   await flushBrowserSessionsBeforeQuit(BrowserWindow.getAllWindows(), {

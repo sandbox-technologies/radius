@@ -15,6 +15,7 @@ import {
   type ChatPageSnapshot,
 } from '@shared/internal-pages/contracts/chat'
 import { computeChatSnapshotSignature, sameChatSnapshot, type ChatSnapshotSignature } from '@shared/internal-pages/chat-snapshot-signature'
+import { encodeChatMessagePartsPatch, type ChatMessagePartsBase } from '@shared/internal-pages/chat-message-parts-patch'
 import type { CommandOutcome } from '@shared/internal-pages/chat-command-handling'
 import { isChatPageUrl, parseChatPageUrl } from '@shared/chat/chat-url'
 import {
@@ -446,11 +447,15 @@ export function installChatCommandBridge(
     signature?: ChatSnapshotSignature
     messageRevision?: string
     supportsMessageReferences?: boolean
+    supportsMessagePartReferences?: boolean
+    partBase?: ChatMessagePartsBase
   } = {}
   const resetDocumentReadyState = () => {
     deliveredSnapshot.signature = undefined
     deliveredSnapshot.messageRevision = undefined
     deliveredSnapshot.supportsMessageReferences = false
+    deliveredSnapshot.supportsMessagePartReferences = false
+    deliveredSnapshot.partBase = undefined
     pageReadyForDocument = false
     completedConversationLookups.clear()
     clearHostReadySnapshotFallback()
@@ -531,9 +536,12 @@ export function installChatCommandBridge(
     seed?: ChatPageSeedSnapshot,
     sessionState?: Pick<StreamingSessionState<ChatMessage>, 'messages' | 'messageChange' | 'isStreaming' | 'error' | 'lifecycle'>,
   ) => {
+    // An unavailable route must not retain a former transcript capability,
+    // trigger a queued seed, or keep its workspace/session producers alive.
+    if (!exists) { label = undefined; selected = undefined; context = undefined; seed = undefined; sessionState = undefined }
     const { conversationFaviconStatusById, getBrowserTabExtras, setConversationHoverPreviewText } = getDeps()
     const activeTab = getTab()
-    const storedFaviconStatus = chatId ? conversationFaviconStatusById[chatId] ?? null : null
+    const storedFaviconStatus = exists && chatId ? conversationFaviconStatusById[chatId] ?? null : null
     const state = sessionState ?? (context
       ? BrowserShellStreamingSessionService.getSession(context.identity.scopeId, context.identity.sessionId)?.state
       : undefined)
@@ -554,15 +562,16 @@ export function installChatCommandBridge(
       : false)
     const isStreaming = sessionIsStreaming || radiusTurnSnapshot?.isStreaming === true
     // Preserve tab chrome during a rebind. Only a live session or turn can
-    // tell the composer there is work to stop.
-    const faviconStatus = context || sessionState
+    // tell the composer there is work to stop. Missing routes must not update
+    // the cached status or retain a former conversation's chrome.
+    const faviconStatus = exists && (context || sessionState)
       ? syncConversationFaviconStatus(chatId, isStreaming, storedFaviconStatus)
       : storedFaviconStatus
     const endMessage =
       radiusTurnSnapshot?.end && !radiusTurnSnapshot.end.ok
         ? radiusTurnSnapshot.end.message ?? null
         : null
-    const extras = getBrowserTabExtras(selected?.browserTabId ?? activeTab?.tabId ?? -1)
+    const extras = exists ? getBrowserTabExtras(selected?.browserTabId ?? activeTab?.tabId ?? -1) : undefined
     const project = buildProjectSnapshot(context, extras)
     bindProjectGitLiveStatus(project.projectPath)
     const git = buildGitSnapshot(project.projectPath)
@@ -573,7 +582,7 @@ export function installChatCommandBridge(
       currentBranch: git.currentBranch,
       gitStatus: git.status,
     })
-    if (chatId) {
+    if (exists && chatId) {
       // Chat tab detail cards show stable workspace context. Tool activity is
       // already visible in the conversation, while the checked-out branch is
       // the useful at-a-glance identity when sweeping across chat tabs.
@@ -689,6 +698,13 @@ export function installChatCommandBridge(
       baseSession.messageRevision = sameMessages && baseRevision ? baseRevision : crypto.randomUUID()
       if (baseRevision && start > 0) {
         baseSession.messagePatch = { baseRevision, start, messages: messages.slice(start) }
+        if (deliveredSnapshot.supportsMessagePartReferences && messages === confirmedMessages) {
+          const delta = encodeChatMessagePartsPatch(deliveredSnapshot.partBase, messages[start], state?.messageChange, start)
+          if (delta) {
+            baseSession.messagePatch.messages[0] = delta.message
+            baseSession.messagePatch.firstMessageParts = delta.patch
+          }
+        }
         delete baseSession.messages
       }
     }
@@ -709,10 +725,17 @@ export function installChatCommandBridge(
       runtimeRevision: context?.runtime.revision ?? null,
       runtimeChatMode: context?.runtime.chatMode ?? 'agent',
     })
-    setRadiusCoreSurfaceChatConversationScope(wc, chatId)
+    setRadiusCoreSurfaceChatConversationScope(wc, exists ? chatId : null)
     wc.internalPages?.postMessage?.('chat:snapshot', basePayload)
     deliveredSnapshot.messageRevision = baseSession.messageRevision
     deliveredSnapshot.signature = chatId ? snapshotSignature : undefined
+    // The stream writer publishes detached part arrays. Retain only one exact
+    // revision for sparse edits; a rebind/gap cannot authorize that old base.
+    const partIndex = state?.messageChange?.parts?.index ?? messages.length - 1
+    deliveredSnapshot.partBase = chatId && deliveredSnapshot.supportsMessagePartReferences
+      && state?.messageChange && messages === confirmedMessages && messages[partIndex]
+      ? { revision: state.messageChange.revision, index: partIndex, message: messages[partIndex] }
+      : undefined
     debugProjectGitBranchSync('chat-host:snapshot-sent', {
       browserTabId: activeTab?.tabId ?? null,
       chatId,
@@ -1823,6 +1846,8 @@ export function installChatCommandBridge(
       deliveredSnapshot.supportsMessageReferences =
         (command.capabilities?.surfaceOwnedTurnHydration ?? 0) >= CHAT_PAGE_SURFACE_OWNED_TURN_HYDRATION_VERSION
         && command.capabilities?.messageReferences === true
+      deliveredSnapshot.supportsMessagePartReferences = deliveredSnapshot.supportsMessageReferences
+        && command.capabilities?.messagePartReferences === true
       if (command.requireMessages) deliveredSnapshot.signature = undefined
       handleReady(command.chatId, true, 'page')
       return { handled: true }

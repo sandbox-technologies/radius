@@ -1,0 +1,101 @@
+{
+  "status": "implemented-local-and-packaged-metadata-command-checks-pass",
+  "releaseReady": false,
+  "sourceCommit": "ee360e7f69a77c5d54fa472c794cd85349bb477e",
+  "baselineCommit": "d473a80d",
+  "reproducedFailures": [
+    "A throwing unsubscribe strands later subscriptions and the native adapter",
+    "A throwing native detach prevents subscription cleanup during handoff",
+    "A throwing product-provider cleanup leaves the unload listener installed",
+    "Partial startup failure retains already installed subscriptions",
+    "Unload during provider installation leaves its late cleanup handle active and continues startup",
+    "Reentrant presentation-loss cleanup disposes the same adapter twice"
+  ],
+  "implementation": "Reserve unload ownership before product initialization. Detach owned resources before invoking cleanup, attempt every cleanup and preserve the first failure. Clean partially installed startup resources while preserving the original startup exception. Retire late provider handles after unload, stop further startup after disposal, clear unavailable adapter ownership before reentrant cleanup, and do not flush a superseded adapter.",
+  "ownership": "This is Radius product-bootstrap cleanup, not another generic Electron lifecycle state machine. Shared auth/appearance owners are not stopped by disposing this adapter; complete product quiescence is still required before host retirement.",
+  "tests": {
+    "baselinePassed": 6,
+    "baselineFailed": 6,
+    "focusedPassed": 12,
+    "broaderPassed": 1855,
+    "broaderFailed": 0,
+    "broaderSkipped": 1,
+    "beforeLog": "radius/tmp/window-bootstrap-cleanup-before.log",
+    "focusedLog": "radius/tmp/window-bootstrap-cleanup-focused.log",
+    "broaderLog": "radius/tmp/window-bootstrap-cleanup-broad.log"
+  },
+  "checks": {
+    "productionBuild": "passed main/preload/renderer",
+    "changedEslint": "passed",
+    "whitespace": "passed",
+    "typescriptCompiler": "6.0.3",
+    "nodeBaseline": 137,
+    "nodeCurrent": 137,
+    "rendererBaseline": 98,
+    "rendererCurrent": 98,
+    "introduced": 0,
+    "removed": 0,
+    "typescriptScope": "Equivalent compiler/config/dependency comparison; not a clean whole-project typecheck"
+  },
+  "package": {
+    "sourceCommit": "ee360e7f69a77c5d54fa472c794cd85349bb477e",
+    "electronSourceCommit": "b1afcdb272abe02fabaee689a255c2970d20f8ec",
+    "completeVerifier": "passed including CLI and Sharp execution",
+    "finishedAt": "2026-12-15T05:50:41.460Z",
+    "asarSha256": "a8b54bb38a208ad4025da57a6b5d0da55c4cb385d102d9cfb30c31456dea52e5",
+    "frameworkSha256": "ba49cf47ae221e47a4078c0260ec541e79b24e0262824cbf9d2fc3af4453eef4",
+    "receipt": "tmp/performance-package-window-bootstrap-cleanup-receipt.json",
+    "applicationVm": "metadata and command scenarios passed on 2 CPU / 4 GiB Tart",
+    "published": false
+  },
+  "metadataRuntime": {
+    "run": "packaged-space-vm-GXeniy",
+    "passed": true,
+    "count": 500,
+    "transport": "Actual packaged renderer/preload/main/storage-worker",
+    "coverage": "Profile bounds, ordered complete snapshot, newer metadata preserved, explicit runtime/rename, deleted row not resurrected, batch rollback",
+    "resultSha256": "a00f1da2b220f044a9f8fd852d6bfc6acb4111b59d17e0534744620aeee4299b",
+    "finishedAt": "2026-12-15T05:52:16.633Z",
+    "cleanupCompletedAt": "2026-12-15T05:52:17.732Z",
+    "guestAbsenceAndSyncVerified": true
+  },
+  "commandRuntime": {
+    "run": "packaged-space-vm-Y471Eb",
+    "passed": true,
+    "tabCounts": [1, 30, 40, 70, 200, 500],
+    "createCloseCases": 36,
+    "activeCommands": 180,
+    "allTargetsClosed": true,
+    "fullModelReads": 0,
+    "resultSha256": "ed418494a043f16235cae719ce10622d633d33380995674767b74958c844b16b",
+    "finishedAt": "2026-12-15T05:54:31.692Z",
+    "cleanupCompletedAt": "2026-12-15T05:54:33.343Z",
+    "guestAbsenceAndSyncVerified": true,
+    "scope": "Actual product capability dispatch with lazy background tabs. Correctness/work counts, not physical-input/frame latency or memory-bound qualification."
+  },
+  "restoredCommandRuntime": {
+    "passed": true,
+    "restoredTabCounts": [1, 30, 40, 70],
+    "createCloseCases": 24,
+    "activeCommands": 120,
+    "fullModelReads": 0,
+    "matrixReport": "tmp/window-bootstrap-cleanup-restored-matrix.json",
+    "matrixSha256": "3c9dd82b426a26f92eea2786baf259cb3c16cd9f445bbe17d3717b246d3d1b87",
+    "runs": [
+      { "count": 1, "run": "packaged-space-vm-eeNZmB", "resultSha256": "98e3528a4f96171de44998cab7eceda1a183db404243950d86c9b24a637a07f6" },
+      { "count": 30, "run": "packaged-space-vm-WGsWtT", "resultSha256": "36a246acb03281e5fadf4a0275f337052c54a8261b005ea88eade4725aaab8f2" },
+      { "count": 40, "run": "packaged-space-vm-7We7Be", "resultSha256": "e02d6f10751c9ac4e7bddab708e03afdce856d513fe464157deffd86f233ba09" },
+      { "count": 70, "run": "packaged-space-vm-2iaRmh", "resultSha256": "ccb4fac82b282bd2d48793e8cd36ad00d409a7b09cc8289af62e1a0745202dc9" }
+    ],
+    "finishedAt": "2026-12-15T06:06:42.530Z",
+    "finalCleanupCompletedAt": "2026-12-15T06:06:44.155Z",
+    "eachGuestAbsenceAndSyncVerified": true,
+    "vmStoppedVerifiedBetweenScenariosAndAfterFinal": true,
+    "scope": "Saved-session startup and command correctness/work counts with lazy background tabs; not physical-frame latency or host checkpoint retirement"
+  },
+  "limitations": [
+    "Controlled cleanup regression tests are not application latency or complete product-pause evidence",
+    "No Radius host-retirement admission enabled",
+    "Full product restoration, memory pressure and physical-frame/input gates remain open"
+  ]
+}

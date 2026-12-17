@@ -1,5 +1,5 @@
 import { Menu, app, webContents } from 'electron'
-import type { MenuItemConstructorOptions } from 'electron'
+import type { MenuItem, MenuItemConstructorOptions } from 'electron'
 
 import type { BrowserShellChatConversationIndexEntry } from '@shared/chat/history-contracts'
 import {
@@ -86,6 +86,34 @@ const UPDATE_MENU_ITEM_ID = 'radius-update'
 
 let lastInstalledMenuDeps: ApplicationMenuDeps | null = null
 let menuAcceleratorsSuspended = false
+let selectedMenuProfileId: string | null = null
+const profileMenuItems = new Map<string, MenuItem[]>()
+
+// Index only at structural rebuilds. A Space selection touches the previous
+// and next profile radios, not every shortcut/history item in both menus.
+function indexProfileMenuItems(menu: Menu): void {
+  for (const item of menu.items) {
+    if (item.id?.startsWith('radius-profile:')) {
+      const id = item.id.slice('radius-profile:'.length)
+      const items = profileMenuItems.get(id) ?? []
+      items.push(item)
+      profileMenuItems.set(id, items)
+    }
+    if (item.submenu) indexProfileMenuItems(item.submenu)
+  }
+}
+
+export function syncApplicationProfileSelection(profileId: string | null): void {
+  if (profileId === selectedMenuProfileId) return
+  const previous = selectedMenuProfileId
+  selectedMenuProfileId = profileId
+  if (previous !== null) {
+    for (const item of profileMenuItems.get(previous) ?? []) item.checked = false
+  }
+  if (profileId !== null) {
+    for (const item of profileMenuItems.get(profileId) ?? []) item.checked = true
+  }
+}
 
 function activeDateLocale(): string {
   return getRadiusLocale() === 'zh-CN' ? 'zh-CN' : 'en-US'
@@ -349,6 +377,7 @@ export function buildDockMenuTemplate(deps: ApplicationMenuDeps): MenuItemConstr
   const focusedProfileId = deps.getFocusedProfileId()
   const profiles = deps.listProfiles()
   const profileWindowItems: MenuItemConstructorOptions[] = profiles.map((profile) => ({
+    id: `radius-profile:${profile.id}`,
     label: profile.name,
     type: 'radio',
     checked: profile.id === focusedProfileId,
@@ -363,7 +392,7 @@ export function buildDockMenuTemplate(deps: ApplicationMenuDeps): MenuItemConstr
         : [
             {
               label: t('appMenu.dock.newWindow'),
-              click: () => deps.createWindow(focusedProfileId ?? undefined),
+              click: () => deps.createWindow(selectedMenuProfileId ?? undefined),
             },
           ],
     },
@@ -376,7 +405,9 @@ export function buildDockMenuTemplate(deps: ApplicationMenuDeps): MenuItemConstr
 
 function installDockMenu(deps: ApplicationMenuDeps): void {
   if (process.platform !== 'darwin' || !app.dock) return
-  app.dock.setMenu(Menu.buildFromTemplate(buildDockMenuTemplate(deps)))
+  const menu = Menu.buildFromTemplate(buildDockMenuTemplate(deps))
+  indexProfileMenuItems(menu)
+  app.dock.setMenu(menu)
 }
 
 export function buildApplicationMenuTemplate(
@@ -404,6 +435,7 @@ export function buildApplicationMenuTemplate(
   const showDevMenu = deps.dev?.showDevMenu === true
   const developerMenuItems = shortcutMenuItems('developer', shortcutSnapshot)
   const profilesSubmenu: MenuItemConstructorOptions[] = deps.listProfiles().map((profile) => ({
+    id: `radius-profile:${profile.id}`,
     label: profile.name,
     type: 'radio',
     checked: profile.id === focusedProfileId,
@@ -418,7 +450,7 @@ export function buildApplicationMenuTemplate(
     },
     {
       label: t('appMenu.manageProfiles'),
-      click: () => deps.openSettings({ section: 'profiles', profileId: focusedProfileId ?? undefined }),
+      click: () => deps.openSettings({ section: 'profiles', profileId: selectedMenuProfileId ?? undefined }),
     },
   )
 
@@ -478,7 +510,7 @@ export function buildApplicationMenuTemplate(
       {
         label: t('appMenu.newWindowForCurrentProfile'),
         click: () => {
-          deps.createWindow(focusedProfileId ?? undefined)
+          deps.createWindow(selectedMenuProfileId ?? undefined)
         },
       },
       {
@@ -760,7 +792,11 @@ export function buildApplicationMenuTemplate(
 export function installApplicationMenu(deps: ApplicationMenuDeps): void {
   lastInstalledMenuDeps = deps
   if (menuAcceleratorsSuspended) return
+  selectedMenuProfileId = deps.getFocusedProfileId()
   const template = buildApplicationMenuTemplate(deps)
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+  const menu = Menu.buildFromTemplate(template)
+  profileMenuItems.clear()
+  indexProfileMenuItems(menu)
+  Menu.setApplicationMenu(menu)
   installDockMenu(deps)
 }

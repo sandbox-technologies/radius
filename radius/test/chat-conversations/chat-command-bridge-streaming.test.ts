@@ -7,6 +7,7 @@ import ts from 'typescript'
 import { createChatBootstrapSnapshot } from '../../src/renderer/internal-pages/chat/bootstrap-snapshot'
 import { CHAT_PAGE_SURFACE_OWNED_TURN_HYDRATION_VERSION, type ChatPageSnapshot } from '../../src/shared/internal-pages/contracts/chat'
 import { computeChatSnapshotSignature, sameChatSnapshot } from '../../src/shared/internal-pages/chat-snapshot-signature'
+import { encodeChatMessagePartsPatch } from '../../src/shared/internal-pages/chat-message-parts-patch'
 
 // Run the real snapshot builder and favicon synchronizer, with the surrounding
 // Electron/React services stubbed. This exercises delivery and deduplication,
@@ -41,6 +42,8 @@ function fixture() {
   const session = { isStreaming: false, messages, error: null, lifecycle: { phase: 'submitted', activeTurnIndex: 0 } }
   const favicon: Record<string, string | null> = {}
   const snapshots: ChatPageSnapshot[] = []
+  const scopes: unknown[] = [], projectBindings: unknown[] = []
+  let sessionReads = 0
   const noop = () => {}
   let branch = 0
   const sandbox = {
@@ -51,19 +54,21 @@ function fixture() {
     getDeps: () => ({ conversationFaviconStatusById: favicon, getBrowserTabExtras: () => ({ projectPath: '/test/worktree' }),
       setConversationHoverPreviewText: noop, setConversationFaviconStatus: (id: string, status: string | null) => { favicon[id] = status } }),
     getTab: () => ({ tabId: 1 }),
-    BrowserShellStreamingSessionService: { getSession: () => ({ state: session }), isStreaming: () => session.isStreaming },
+    BrowserShellStreamingSessionService: { getSession: () => { sessionReads++; return { state: session } }, isStreaming: () => session.isStreaming },
     browserShellRadiusTurnStore: { getSnapshot: () => turn },
     pendingHistoryLoads: new Set(), initializingHistorySessions: new Set(), sessionKeyForContext: () => 'worktree:chat',
     lastFaviconStatusByConversationId: new Map(),
-    buildProjectSnapshot: () => ({ projectPath: '/test/worktree' }), bindProjectGitLiveStatus: noop,
+    buildProjectSnapshot: (value: typeof context | undefined, extras: { projectPath?: string } | undefined) =>
+      ({ projectPath: value?.identity.projectPath ?? extras?.projectPath ?? null }),
+    bindProjectGitLiveStatus: (path: unknown) => projectBindings.push(path),
     buildGitSnapshot: () => ({ currentBranch: `branch-${branch}`, status: 'ready' }),
     debugProjectGitBranchSync: noop, resolvePendingReplacementIndex: () => 0, getSurfaceBinding: () => null,
     toConversationSnapshot: (value: unknown) => value,
     browserShellPendingSteersStore: { project: (_scope: string, _session: string, rows: unknown) => rows },
     rendererChatRuntimeService: { getDraftSeededRuntimeForTab: noop },
     browserShellQueuedMessagesStore: { getQueue: () => [] },
-    computeChatSnapshotSignature, sameChatSnapshot, deliveredSnapshot: {},
-    logChatSendDebug: noop, setRadiusCoreSurfaceChatConversationScope: noop,
+    computeChatSnapshotSignature, sameChatSnapshot, encodeChatMessagePartsPatch, deliveredSnapshot: {},
+    logChatSendDebug: noop, setRadiusCoreSurfaceChatConversationScope: (_wc: unknown, id: unknown) => scopes.push(id),
     wc: { id: 1, internalPages: { postMessage: (_channel: string, payload: (typeof snapshots)[number]) => snapshots.push(structuredClone(payload)) } },
     sendSnapshot: undefined as unknown as (...args: unknown[]) => void,
   }
@@ -75,8 +80,33 @@ function fixture() {
     return snapshots.at(-1)!.session!
   }
   const refresh = () => sandbox.sendSnapshot('chat', true, 'Test', selected, context, undefined, session)
-  return { session, messages, snapshots, context, turn, favicon, push, refresh, ready: sandbox.ready }
+  return { session, messages, snapshots, context, turn, favicon, push, refresh, ready: sandbox.ready, scopes, projectBindings,
+    get sessionReads() { return sessionReads },
+    missing() { sandbox.sendSnapshot('chat', false, 'Stale label', selected, context, { prompt: 'must not run' }, session) },
+  }
 }
+
+test('an unavailable chat snapshot revokes its scope and cannot replay a transcript, seed or workspace producer', () => {
+  const f = fixture()
+  f.session.isStreaming = true
+  f.push(f.session)
+  const reads = f.sessionReads
+  f.missing()
+  const missing = f.snapshots.at(-1)!
+  assert.equal(missing.route.exists, false)
+  assert.equal(missing.route.chatId, 'chat', 'Keep the page route and its local draft identity')
+  assert.equal(missing.route.label, undefined)
+  assert.equal(missing.conversation, undefined)
+  assert.equal(missing.context, undefined)
+  assert.equal(missing.composer, undefined)
+  assert.deepEqual(missing.session?.messages, [])
+  assert.equal(missing.session?.isStreaming, false)
+  assert.equal(missing.session?.faviconStatus, null)
+  assert.equal(f.favicon.chat, 'streaming', 'an unavailable route cannot mutate cached conversation status')
+  assert.equal(f.sessionReads, reads)
+  assert.equal(f.scopes.at(-1), null)
+  assert.equal(f.projectBindings.at(-1), null)
+})
 
 for (const ending of ['completed', 'cancelled', 'failed'] as const) {
   test(`worktree refresh preserves submitted and agent turns, then settles after ${ending}`, () => {
@@ -243,4 +273,53 @@ test('tracked publications skip history, replay gaps and reject cross-session pr
   assert.deepEqual(push().messages, messages)
   context.identity.sessionId = 'another'
   assert.deepEqual(push().messages, messages)
+})
+
+test('negotiated sparse part updates round-trip through the actual host builder and page recovery', () => {
+  const f = fixture(), page = createChatBootstrapSnapshot()
+  f.messages.push({ id: 'reply', role: 'assistant', parts: [{ type: 'text', text: 'initial' }] })
+  Object.assign(f.session, { messageChange: { revision: 1, previous: 0, start: 0 } })
+  let receive!: (payload: unknown) => void
+  const requests: unknown[] = []
+  page.connect({ onMessage(_channel, callback) { receive = callback; return () => {} },
+    postMessage(_channel, request) { requests.push(request); f.ready(request) } }, 'chat', null)
+  receive(f.snapshots.at(-1))
+  const original = page.read('chat')!.session!.messages!
+  const publish = (revision: number, text: string) => {
+    const previousPartCount = f.messages[1].parts.length
+    f.messages[1] = { ...f.messages[1], parts: [{ type: 'text', text }, ...f.messages[1].parts.slice(1), { type: 'text', text: 'new part ' + revision }] }
+    Object.assign(f.session, { messageChange: { revision, previous: revision - 1, start: 1,
+      parts: { index: 1, messageId: 'reply', previousPartCount, changed: [0] } } })
+    f.refresh()
+    return f.snapshots.at(-1)!
+  }
+  const delta = publish(2, 'initial appended')
+  assert.equal(delta.session!.messagePatch!.messages[0].parts.length, 1)
+  assert.deepEqual(delta.session!.messagePatch!.firstMessageParts!.updates,
+    [{ index: 0, baseTextLength: 7, textAppend: ' appended' }])
+  receive(delta)
+  assert.deepEqual(page.read('chat')!.session!.messages, f.messages)
+  assert.equal(original[1].parts[0].text, 'initial')
+  publish(3, 'initial appended again') // Drop this delivery.
+  receive(publish(4, 'initial appended again final'))
+  assert.equal(requests.length, 2)
+  const replay = f.snapshots.at(-1)!
+  assert.deepEqual(replay.session!.messages, f.messages)
+  assert.equal(replay.session!.messagePatch, undefined)
+  receive(replay)
+  assert.deepEqual(page.read('chat')!.session!.messages, f.messages)
+  // Invalid sparse content uses the same recovery route, never partial state.
+  const invalid = structuredClone(publish(5, 'initial appended again final end'))
+  invalid.session!.messagePatch!.firstMessageParts!.basePartCount++
+  const before = page.read('chat')
+  receive(invalid)
+  assert.equal(page.read('chat'), before)
+  assert.equal(requests.length, 3)
+  receive(f.snapshots.at(-1))
+  assert.deepEqual(page.read('chat')!.session!.messages, f.messages)
+  // The old message-reference protocol never receives sparse parts.
+  f.ready({ type: 'ready', chatId: 'chat', capabilities: { surfaceOwnedTurnHydration: 1, messageReferences: true } })
+  const legacy = publish(6, 'legacy complete text')
+  assert.equal(legacy.session!.messagePatch!.firstMessageParts, undefined)
+  assert.deepEqual(legacy.session!.messagePatch!.messages[0], f.messages[1])
 })

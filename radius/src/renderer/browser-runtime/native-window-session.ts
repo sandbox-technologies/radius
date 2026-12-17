@@ -42,6 +42,9 @@ export class NativeWindowSession {
    * React components own projections/subscriptions, never this owner. */
   readonly applicationServicesOwner = {}
   private readonly applicationServices = new Map<string, () => void>()
+  private applicationServicesPaused = false
+  private releasingApplicationServices = false
+  private readonly applicationServiceWaiters = new Map<string, Set<{ resolve(): void; reject(error: Error): void }>>()
   private status: 'new' | 'running' | 'disposed' = 'new'
   private snapshot: NativeWindowSessionSnapshot | null = null
   private nativeSnapshot: BrowserShellElectronWebContentsCurrentWindowSnapshot | null = null
@@ -49,7 +52,7 @@ export class NativeWindowSession {
   private readonly listeners = new Set<SnapshotListener>()
   private readonly nativeSnapshotListeners = new Set<NativeSnapshotListener>()
   private readonly nativeChangeListeners = new Set<NativeChangeListener>()
-  private readonly deliveries: Array<() => void> = []
+  private readonly deliveries: Array<(() => void) | undefined> = []
   private delivering = false
 
   constructor(
@@ -70,12 +73,25 @@ export class NativeWindowSession {
         const accept = () => {
           if (this.status !== 'running') return
           const snapshot = source.getSnapshot()
+          if (this.status !== 'running') return
           if (!snapshot.membershipComplete) throw Error('Incomplete native window session snapshot')
-          this.acceptIdentity({ revision: snapshot.revision, layoutRevision: snapshot.layoutRevision,
-            ids: snapshot.ids, activeTabId: snapshot.activeTabId,
-            pinnedTabIds: snapshot.states.filter(state => state.pinned).map(state => state.id) })
-          this.nativeSnapshot = snapshot
-          this.deliver(this.nativeSnapshotListeners, listener => listener(snapshot))
+          const previous = this.nativeSnapshot
+          if (previous && (snapshot.revision < previous.revision || snapshot.layoutRevision < previous.layoutRevision)) return
+          // Publish both caches and queue both observer streams before invoking
+          // application code. Reentry must see one current native projection,
+          // and a newer update must not overtake this full-snapshot delivery.
+          const delivering = this.delivering
+          this.delivering = true
+          try {
+            this.nativeSnapshot = snapshot
+            this.acceptIdentity({ revision: snapshot.revision, layoutRevision: snapshot.layoutRevision,
+              ids: snapshot.ids, activeTabId: snapshot.activeTabId,
+              pinnedTabIds: snapshot.states.filter(state => state.pinned).map(state => state.id) })
+            this.deliver(this.nativeSnapshotListeners, listener => listener(snapshot))
+          } finally {
+            this.delivering = delivering
+            this.flushDeliveries()
+          }
         }
         this.own(source.subscribe(accept))
         accept()
@@ -205,14 +221,84 @@ export class NativeWindowSession {
 
   retainApplicationServices(key: string, dispose: () => void): void {
     this.requireRunning()
+    if (this.applicationServicesPaused) {
+      // A late mount is not permission to restart producers during a product
+      // checkpoint. The native observation stream remains live independently.
+      const releasing = this.releasingApplicationServices
+      this.releasingApplicationServices = true
+      try { dispose() } finally { this.releasingApplicationServices = releasing }
+      return
+    }
     // Remounting refreshes the disposer for the same stable owner; it must not
     // release the live service while a replacement adapter is attaching.
     this.applicationServices.set(key, dispose)
+    const waiters = this.applicationServiceWaiters.get(key)
+    this.applicationServiceWaiters.delete(key)
+    for (const waiter of waiters ?? []) waiter.resolve()
+  }
+
+  /** Startup may wait for its actual product mount without polling or assuming
+   * that scheduling a React render has already installed its consumers. */
+  whenApplicationServicesRetained(key: string, signal?: AbortSignal): Promise<void> {
+    this.requireRunning()
+    signal?.throwIfAborted()
+    if (!this.applicationServicesPaused && this.applicationServices.has(key)) return Promise.resolve()
+    return new Promise((resolve, reject) => {
+      const waiters = this.applicationServiceWaiters.get(key) ?? new Set()
+      const cleanup = () => {
+        signal?.removeEventListener('abort', abort)
+        waiters.delete(waiter)
+        if (!waiters.size && this.applicationServiceWaiters.get(key) === waiters) {
+          this.applicationServiceWaiters.delete(key)
+        }
+      }
+      const waiter = {
+        resolve() { cleanup(); resolve() },
+        reject(error: Error) { cleanup(); reject(error) },
+      }
+      const abort = () => { cleanup(); reject(signal?.reason) }
+      waiters.add(waiter)
+      this.applicationServiceWaiters.set(key, waiters)
+      signal?.addEventListener('abort', abort, { once: true })
+    })
+  }
+
+  /** Product callbacks only; this neither discards a host nor pauses Chromium
+   * observations. The application must stop mounting writers before calling it
+   * and explicitly rebind them after resume. A cleanup failure is not quiescence. */
+  pauseApplicationServices(): boolean {
+    this.requireRunning()
+    if (this.applicationServicesPaused || this.releasingApplicationServices) return false
+    this.applicationServicesPaused = true
+    const cleanup = [...this.applicationServices.values()].reverse()
+    this.applicationServices.clear()
+    this.releasingApplicationServices = true
+    let failed = false, failure: unknown
+    try {
+      for (const dispose of cleanup) {
+        try { dispose() } catch (error) {
+          if (!failed) { failed = true; failure = error }
+        }
+      }
+    } finally { this.releasingApplicationServices = false }
+    if (failed) throw failure
+    return this.status === 'running' && this.applicationServicesPaused
+  }
+
+  resumeApplicationServices(): boolean {
+    if (this.status !== 'running' || !this.applicationServicesPaused || this.releasingApplicationServices) return false
+    this.applicationServicesPaused = false
+    return true
   }
 
   dispose(): void {
     if (this.status === 'disposed') return
     this.status = 'disposed'
+    this.applicationServicesPaused = true
+    for (const waiters of this.applicationServiceWaiters.values()) {
+      for (const waiter of waiters) waiter.reject(new Error('Browser window session is disposed'))
+    }
+    this.applicationServiceWaiters.clear()
     this.listeners.clear()
     this.nativeSnapshotListeners.clear()
     this.nativeChangeListeners.clear()
@@ -290,14 +376,23 @@ export class NativeWindowSession {
 
   private enqueue(delivery: () => void): void {
     this.deliveries.push(delivery)
+    this.flushDeliveries()
+  }
+
+  private flushDeliveries(): void {
     if (this.delivering) return
     this.delivering = true
     try {
-      while (this.status === 'running' && this.deliveries.length > 0) {
-        const next = this.deliveries.shift()
+      // Reentrant notifications append to this drain. A cursor avoids shifting
+      // the remaining queue on every callback during a large native burst.
+      for (let index = 0; this.status === 'running' && index < this.deliveries.length; index++) {
+        const next = this.deliveries[index]
+        // Release consumed snapshot closures before the rest of a burst drains.
+        this.deliveries[index] = undefined
         try { next?.() } catch (error) { this.reportSubscriberError(error) }
       }
     } finally {
+      this.deliveries.length = 0
       this.delivering = false
     }
   }

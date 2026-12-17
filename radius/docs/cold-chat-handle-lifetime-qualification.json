@@ -1,0 +1,122 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-16",
+  "status": "three-completed-runtime-repeats-passed-with-separate-storage-abort-preserved",
+  "releaseReady": false,
+  "radiusMain": "62dc5d07d4fa09e8e7625cdc3fb543815f51a747",
+  "radiusCorrection": "5d323abc398231b4b92c419989ae002bb647b02e",
+  "electronProduction": "1eac710b8142b047f5eea69380c306859e66e468",
+  "beforeRuntime": [
+    {
+      "run": "packaged-space-vm-CzG2VQ",
+      "radiusProduction": "d1e372246bfc3eac45499c1b393d3e0473c2bfaa",
+      "statePassed": false,
+      "coldRestoresPassed": 2,
+      "resultSha256": "ae11dbd23bd3815ab2426432be9514444745d90b1733530f3b68e906170120f3",
+      "cleanupSha256": "3e414b5f430a40d602b06f570b88a2510ed2842e208fda8fc542bec885952338",
+      "finding": "Third cold page has the correct binding, persistence root, all 130 durable messages, exact draft/file card, native/editor focus and saved backward selection, but no rendered message keys. Full cold-state failure."
+    },
+    {
+      "run": "packaged-space-vm-kOBKfJ",
+      "radiusProduction": "d1e372246bfc3eac45499c1b393d3e0473c2bfaa",
+      "statePassed": true,
+      "coldRestoresPassed": 3,
+      "resultSha256": "c473f32c105f134eabcfa72dfed0101f068990e54859860086d3a701659e26eb",
+      "cleanupSha256": "a7372c2ed7b6c90e6df6924d8d7a0abe642e9af03e587baaeec7b482439757dd",
+      "finding": "Unchanged production package passes the repeat. Only failure-time read-only diagnostics were extended. This confirms intermittence; it does not erase the earlier failure."
+    }
+  ],
+  "sourceInvestigation": {
+    "fact": "TabManager explicitly replaces retired non-owning WebContents handles while retaining the native numeric ID. RendererChatInternalPageBridgeService previously compared only numeric IDs and could retain listeners/history/readiness state on the previous handle.",
+    "beforeRegression": "17 existing bridge tests pass; the added reused-ID replacement test fails because the old bridge is never cleaned.",
+    "correction": "Retain and compare the actual installed handle, retire its listeners before binding a replacement, preserve unchanged-handle reuse and existing reentrancy/ownership fences.",
+    "controls": "Active and background replacement, same-handle no-op updates, unrelated live bridge preservation, and a newer replacement published synchronously during old cleanup.",
+    "causalityLimit": "The isolated lifecycle bug is reproduced and corrected. Its causal relationship to the intermittent packaged transcript failure remains subject to runtime qualification."
+  },
+  "localChecks": {
+    "bridgeHistoryStreamingControlsPassed": 46,
+    "chatSurfaceTestsPassed": 903,
+    "focusedEslint": "passed",
+    "diffCheck": "passed",
+    "webTypecheck": "Not clean: 204 diagnostic lines; none names the changed bridge service. Do not represent this as a clean full typecheck."
+  },
+  "package": {
+    "canonicalBuild": "passed",
+    "completeVerifier": "passed",
+    "receipt": "tmp/validation-package-cold-handle-lifetime-receipt.json",
+    "asarSha256": "91bff4bdddcbaf8ce5a76feb281d8e485800b09c6019cd592cc8e912795273a0",
+    "frameworkSha256": "fe6ea7093a492e118a943049f95cd07728b0d06ded6a708878e9dfc58b5e1845",
+    "rendererTreeSha256": "beeefb8d29eb05711f6dbff2de63336513334a6f213b0ea8d4465417bef9488a",
+    "publication": "Unsigned local test package, no production release"
+  },
+  "runtimeRepeatPlan": {
+    "receipt": "tmp/cold-handle-lifetime-cold-repeats.json",
+    "runs": 3,
+    "resources": {"cpus": 2, "memoryGiB": 4},
+    "perRun": "12 warm switches, two exact 1200-tick output replays, three cold restores with distinct 33K drafts/files, backwards selections and historical reading anchors. Native close/Undo and explicit test cache pressure, not direct page destruction or DOM repair.",
+    "failurePolicy": "Stop on first failure; preserve result, cleanup and original error. A passing retry does not replace failed evidence.",
+    "afterResult": "Three completed repetitions pass with identical package, harness, resource and VM-configuration hashes. The original third attempt aborted before VM launch for storage; after space recovered, a separately recorded repetition passed. Nine cold restores, 36 warm switches and six exact 1200-tick stream replays pass. This does not prove the intermittent failure impossible or qualify combined performance.",
+    "aggregateSha256": "47e5da2a0527f8c9a1c07e43240c8d273a2391d587360ce0dd1fa4ee88937338"
+  },
+  "afterRuntime": [
+    {
+      "run": "packaged-space-vm-xwD7bV",
+      "statePassed": true,
+      "coldRestoresPassed": 3,
+      "warmSwitches": 12,
+      "exactStreams": 2,
+      "ticksPerStream": 1200,
+      "resultSha256": "29d6ad41e934f09c7d86dbbafff9e9de084b46a573d2d5cc7493577f9ccc1b60",
+      "cleanupSha256": "47a33aca9213f853c05682113602a028dcb899f3975667c6772b1108810fff3a",
+      "cleanupVerified": true
+    },
+    {
+      "run": "packaged-space-vm-owZn0L",
+      "statePassed": true,
+      "coldRestoresPassed": 3,
+      "warmSwitches": 12,
+      "exactStreams": 2,
+      "ticksPerStream": 1200,
+      "resultSha256": "6d9eb22b4b290dc49f0844d50ebc7a4492dd0bd36ce9b7e27120deca820ae886",
+      "cleanupSha256": "bd9c4182d35a0d388945ee41c4928ce7bc311ea9834f1ef74fe17f5d324a04b8",
+      "cleanupVerified": true
+    },
+    {
+      "run": "packaged-space-vm-CRVKfT",
+      "statePassed": true,
+      "coldRestoresPassed": 3,
+      "warmSwitches": 12,
+      "exactStreams": 2,
+      "ticksPerStream": 1200,
+      "resultSha256": "34b61a5c0f2e58c283cf1cae2232f9155c464f64683de04abbc0b4be1f9627bf",
+      "cleanupSha256": "47deef121e7555baa1e74eb226ee6fbabea9496bc044c7eb75aad8d154242afd",
+      "cleanupVerified": true,
+      "repeatReceipt": "tmp/cold-handle-lifetime-storage-recovery-cold-repeats.json",
+      "repeatReceiptSha256": "5a643daecdbde0e3ff4f5dca3d0823f3a2c665d1475d7abdc0450ce2ed3944d3"
+    }
+  ],
+  "thirdAttempt": {
+    "run": "packaged-space-vm-ehK24M",
+    "phase": "host-staging-before-vm-launch",
+    "classification": "infrastructure-abort-not-product-result",
+    "abortSha256": "50876a70dc1bc9159f6589b840c55ace66e99a85e76eea13b3862c79e0f05fc3",
+    "freeBytesAtAbort": 8475869184,
+    "requiredReserve": "8 GiB plus 128 MiB; unchanged",
+    "applicationAssertionsExecuted": false,
+    "acceptancePassed": false
+  },
+  "originalBugControls": {
+    "scope": "Translation, PDF split-view lifecycle, PiP routing, find, zoom shortcuts and restored favicon component/source controls on this checkout",
+    "discovered": 111,
+    "passed": 92,
+    "skipped": 19,
+    "failed": 0,
+    "logSha256": "35bbe5c98c157af148a3209c3a57c05845d83d3f2f0a2238fe6d14928cae2659",
+    "limit": "Not original live-app reproductions or before/after videos. Skipped native-source checks are not passes."
+  },
+  "limits": [
+    "The fork separately passed 46 distinct native cases; that count is unrelated to the 46 renderer bridge/control tests here.",
+    "State-specific diagnostic passes do not qualify whole-app memory bounds, latency or frames.",
+    "Combined stress, repeated paired comparisons, real media/live-agent continuity, final CI and remaining original bugs are still open."
+  ]
+}

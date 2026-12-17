@@ -117,6 +117,7 @@ test('Antigravity reuses ACP for the next turn, then loads a saved session after
     rmSync(cwd, { recursive: true, force: true })
   })
 
+  const backgroundOutcomes: unknown[] = []
   const peers: ChildProcessWithoutNullStreams[] = []
   const backgroundReplies: unknown[] = []
   const { promise: backgroundEnded, resolve: finishBackground } = Promise.withResolvers<boolean>()
@@ -170,17 +171,25 @@ test('Antigravity reuses ACP for the next turn, then loads a saved session after
       startAgentTurn({ conversationId, reason }) {
         assert.equal(conversationId, 'antigravity')
         assert.equal(reason, 'task-notification')
+        let received = false
+        const updates: RuntimeAgentCanonicalEventInput[] = []
         return {
           requestId: 'background', runId: 'run-background', turnId: 'turn-background',
           controlLease: { requestId: 'background', turnId: 'turn-background', token: 'browser-lease' },
           sink: {
             emitEvent() {}, authFallback() {},
             emitCanonicalEvents(events) {
+              updates.push(...events)
+              received ||= events.some(event => event.kind === 'message.completed'
+                && event.payload?.text === 'Antigravity follow-up')
               for (const event of events) {
                 if (event.kind === 'message.completed') backgroundReplies.push(event.payload?.text)
               }
             },
-            end(result) { finishBackground(result.ok) },
+            end(result) {
+              backgroundOutcomes.push({ originatingRequest: requestId, result, updates })
+              finishBackground(result.ok && received)
+            },
           },
         }
       },
@@ -307,7 +316,7 @@ test('Antigravity reuses ACP for the next turn, then loads a saved session after
   assert.equal(peers.length, 2)
   // Wake the parked session with the reply and its terminating usage update in one write.
   peers[1].stdin.write('{"method":"fixture/follow-up"}\n')
-  assert.equal(await backgroundEnded, true)
+  assert.equal(await backgroundEnded, true, JSON.stringify(backgroundOutcomes))
   assert.deepEqual(backgroundReplies, ['Antigravity follow-up'])
 })
 
