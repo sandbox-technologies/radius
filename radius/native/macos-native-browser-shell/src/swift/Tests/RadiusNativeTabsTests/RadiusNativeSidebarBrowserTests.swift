@@ -614,13 +614,18 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
           let address = controller.debugSidebarAddressFrame
           XCTAssertEqual(address.maxX, width - 2)
           XCTAssertEqual(footer.frame.maxX, address.maxX)
-          XCTAssertEqual(footer.frame.size, CGSize(width: 24, height: 24))
+          XCTAssertEqual(footer.frame.size, CGSize(width: 28, height: 28))
           XCTAssertEqual(footer.accessibilityLabel(), "New Space")
           let host = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == "radius.native-shell.connect-remote-host" } as? NSButton)
           XCTAssertEqual(host.accessibilityLabel(), "Connect Remote Host")
-          XCTAssertEqual(host.frame.maxX + 4, footer.frame.minX)
+          XCTAssertEqual(host.frame.maxX + 6, footer.frame.minX)
           XCTAssertEqual(host.frame.midY, footer.frame.midY)
           for button in [host, footer] {
+            let glass = try XCTUnwrap(button.superview?.subviews.first {
+              $0.identifier?.rawValue == button.accessibilityIdentifier() + "-glass"
+            } as? RadiusNativeGlassEffectView)
+            XCTAssertEqual(glass.frame, button.frame)
+            XCTAssertFalse(glass.isHiddenOrHasHiddenAncestor)
             XCTAssertEqual(button.image?.size, NSSize(width: 18, height: 18))
             XCTAssertTrue(button.image?.isTemplate == true)
           }

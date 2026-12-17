@@ -171,7 +171,7 @@ final class RadiusNativeUpdateControlTests: XCTestCase {
       $0.accessibilityIdentifier() == "radius.native-shell.add-space"
     })
     XCTAssertFalse(plus.isHidden)
-    XCTAssertEqual(plus.frame.size, CGSize(width: 24, height: 24))
+    XCTAssertEqual(plus.frame.size, CGSize(width: 28, height: 28))
     XCTAssertEqual(plus.frame.maxX, 318)
     XCTAssertFalse(sidebar.subviews.contains { $0.accessibilityIdentifier() == "radius.native-shell.tab-search" })
     let circle = control.convert(button.frame, to: sidebar)

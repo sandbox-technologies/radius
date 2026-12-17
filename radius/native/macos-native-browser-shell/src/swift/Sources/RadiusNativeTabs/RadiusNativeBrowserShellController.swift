@@ -2419,6 +2419,8 @@ final class RadiusNativeBrowserShellController: NSObject {
   private let spacesView = RadiusNativeSpacesView(frame: .zero)
   private let addSpaceButton = RadiusNativeAddSpaceButton(frame: .zero)
   private let remoteHostButton = RadiusNativeRemoteHostButton(frame: .zero)
+  private let remoteHostGlass = RadiusNativeGlassEffectView(placement: .overlay)
+  private let addSpaceGlass = RadiusNativeGlassEffectView(placement: .overlay)
   private let spaceCreationView = RadiusNativeSpaceCreationView(frame: .zero)
   private let spaceCreationPage = RadiusNativeSpacePageView(frame: .zero)
   // Presentation state is independent of visibility: a cancelled form stays
@@ -4037,6 +4039,10 @@ final class RadiusNativeBrowserShellController: NSObject {
     remoteHostButton.target = self
     remoteHostButton.action = #selector(connectRemoteHost)
     remoteHostButton.autoresizingMask = [.minYMargin]
+    remoteHostGlass.identifier = .init("radius.native-shell.connect-remote-host-glass")
+    addSpaceGlass.identifier = .init("radius.native-shell.add-space-glass")
+    sidebarView.addSubview(remoteHostGlass)
+    sidebarView.addSubview(addSpaceGlass)
     sidebarView.addSubview(remoteHostButton)
     sidebarView.addSubview(addSpaceButton)
     spaceCreationView.onCreate = { [weak self] draftId, profileId, name, color in
@@ -11706,16 +11712,22 @@ final class RadiusNativeBrowserShellController: NSObject {
     let footer = RadiusNativeSpacesLayout.footer(width: CGFloat(metrics.sidebarWidth), height: sidebarView.bounds.height,
       addSpaceVisible: canCreateSpace, remoteHostVisible: !state.contentFullscreen,
       updateVisible: appUpdatePresentation.visible)
-    var addSpaceFrame = RadiusNativeSpacesLayout.utilityControlFrame(in: footer.addSpace)
+    let buttonSize = RadiusNativeNavigationChromeGeometry.buttonSize
+    var addSpaceFrame = RadiusNativeSpacesLayout.utilityControlFrame(in: footer.addSpace, size: buttonSize)
     // Align the trailing button with the address field and tab rows.
     addSpaceFrame.origin.x = CGFloat(metrics.sidebarWidth - metrics.normalRightInset) - addSpaceFrame.width
     addSpaceButton.frame = addSpaceFrame
     addSpaceButton.isHidden = !canCreateSpace
-    let hostWidth = RadiusNativeSpacesLayout.utilityControlSize
     let trailing = CGFloat(metrics.sidebarWidth - metrics.normalRightInset)
-    remoteHostButton.frame = CGRect(x: (canCreateSpace ? addSpaceFrame.minX - RadiusNativeSpacesLayout.utilityGap : trailing) - hostWidth,
-      y: footer.addSpace.midY - hostWidth / 2, width: hostWidth, height: hostWidth)
+    remoteHostButton.frame = CGRect(x: (canCreateSpace ? addSpaceFrame.minX - RadiusNativeNavigationChromeGeometry.gap : trailing) - buttonSize,
+      y: footer.addSpace.midY - buttonSize / 2, width: buttonSize, height: buttonSize)
     remoteHostButton.isHidden = state.contentFullscreen
+    for (glass, button) in [(remoteHostGlass, remoteHostButton as RadiusNativeFooterButton), (addSpaceGlass, addSpaceButton)] {
+      glass.isHidden = button.isHidden
+      glass.setControlFrame(button.frame)
+      glass.setCornerRadius(RadiusNativeNavigationChromeGeometry.controlCornerRadius)
+      glass.updateControlAppearance(dark: state.dark)
+    }
     remoteHostButton.isEnabled = !creatingSpace && !isCommandPending(.connectRemoteHost)
     remoteHostButton.update(dark: state.dark, surface: .toolbar)
     remoteHostButton.contentTintColor = remoteHostButton.isEnabled

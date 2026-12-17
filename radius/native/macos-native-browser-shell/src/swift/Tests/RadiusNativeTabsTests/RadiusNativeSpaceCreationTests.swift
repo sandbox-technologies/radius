@@ -773,7 +773,7 @@ final class RadiusNativeSpaceCreationTests: XCTestCase {
     XCTAssertTrue(form.isHidden)
     XCTAssertFalse(plus.isHidden)
     XCTAssertEqual(plus.frame.maxX, RadiusNativeSidebarBrowserGeometry.address(sidebarWidth: 320).maxX)
-    XCTAssertEqual(plus.frame.size, CGSize(width: 24, height: 24))
+    XCTAssertEqual(plus.frame.size, CGSize(width: 28, height: 28))
     XCTAssertEqual(plus.title, "")
     XCTAssertEqual(plus.imagePosition, .imageOnly)
     XCTAssertEqual(plus.accessibilityIdentifier(), "radius.native-shell.add-space")

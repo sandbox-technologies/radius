@@ -358,6 +358,7 @@ final class RadiusNativeCenteredSidebarActionButton: RadiusNativeSidebarActionBu
 final class RadiusNativeCenteredSidebarImageCell: NSButtonCell {
   /// Positive values move the artwork upward without moving the hit target.
   var imageVerticalOffset: CGFloat = 0
+  var drawsTemplateMask = false
 
   override func imageRect(forBounds bounds: NSRect) -> NSRect {
     let size = image?.size ?? .zero
@@ -372,6 +373,19 @@ final class RadiusNativeCenteredSidebarImageCell: NSButtonCell {
     }
     let tint = button.isEnabled || !imageDimsWhenDisabled
       ? (button.contentTintColor ?? .controlTextColor) : .disabledControlTextColor
+    if drawsTemplateMask, image.isTemplate, let context = NSGraphicsContext.current?.cgContext {
+      // Custom template artwork needs its alpha mask tinted explicitly when
+      // drawn by the cell. Isolate the mask from the glass underneath it.
+      let rect = imageRect(forBounds: controlView.bounds)
+      context.saveGState()
+      context.beginTransparencyLayer(auxiliaryInfo: nil)
+      image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+      tint.setFill()
+      rect.fill(using: .sourceIn)
+      context.endTransparencyLayer()
+      context.restoreGState()
+      return
+    }
     let symbol = image.withSymbolConfiguration(.init(paletteColors: [tint])) ?? image
     // Draw the complete symbol canvas; NSButtonCell otherwise reapplies its
     // baseline/alignment-rect offsets after calculating the image rectangle.

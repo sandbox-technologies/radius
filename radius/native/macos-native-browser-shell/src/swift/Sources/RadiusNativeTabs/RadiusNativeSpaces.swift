@@ -34,8 +34,8 @@ enum RadiusNativeSpacesLayout {
   static let edgeInset: CGFloat = 8
   static let utilityWidth: CGFloat = height
   static let utilityControlSize: CGFloat = 24
-  static func utilityControlFrame(in slot: CGRect) -> CGRect {
-    let diameter = max(0, min(utilityControlSize, min(slot.width, slot.height)))
+  static func utilityControlFrame(in slot: CGRect, size: CGFloat = utilityControlSize) -> CGRect {
+    let diameter = max(0, min(size, min(slot.width, slot.height)))
     return CGRect(x: slot.midX - diameter / 2, y: slot.midY - diameter / 2,
       width: diameter, height: diameter)
   }
@@ -57,7 +57,7 @@ enum RadiusNativeSpacesLayout {
     let updateWidth: CGFloat = updateVisible ? utilityWidth : 0
     let addSpaceX = width - edgeInset - utilityWidth
     let downloadWidth: CGFloat = downloadsVisible ? utilityWidth : 0
-    let hostSlot = remoteHostVisible && addSpaceVisible ? utilityControlSize + utilityGap : 0
+    let hostSlot = remoteHostVisible && addSpaceVisible ? RadiusNativeNavigationChromeGeometry.buttonSize + RadiusNativeNavigationChromeGeometry.gap : 0
     let downloadX = addSpaceX - hostSlot - (downloadsVisible ? utilityGap + utilityWidth : 0)
     let reserved = max(edgeInset + utilityWidth, updateX + updateWidth, width - downloadX)
     // Keep the dots centered while there is room for at least one Space target.
@@ -105,7 +105,7 @@ class RadiusNativeFooterButton: RadiusNativeSidebarActionButton {
     imagePosition = .imageOnly
     imageScaling = .scaleProportionallyDown
     setButtonType(.momentaryPushIn)
-    layer?.cornerRadius = 12
+    layer?.cornerRadius = RadiusNativeNavigationChromeGeometry.controlCornerRadius
   }
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
@@ -113,6 +113,7 @@ class RadiusNativeFooterButton: RadiusNativeSidebarActionButton {
     image = NSImage(data: Data(svg.utf8))
     image?.size = NSSize(width: 18, height: 18)
     image?.isTemplate = true
+    (cell as? RadiusNativeCenteredSidebarImageCell)?.drawsTemplateMask = true
     setAccessibilityIdentifier(id)
     setAccessibilityLabel(label)
     RadiusNativeTooltip.install(on: self, title: label, above: true)
