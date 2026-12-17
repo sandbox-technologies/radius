@@ -38,7 +38,8 @@ export async function seedRestoredChat(home: string) {
       const event = { protocol: 'radius.agent.event', version: 1, eventId: `${turnId}:${seq}`,
         conversationId: RESTORE_CHAT_ID, turnId, runId: `restore-run-${turn}`, source: 'codex', seq,
         createdAt: now + seq, kind, payload: followUp ? {
-          presentation: 'steering', userMessage: { id: `steer-${seq - 2}`, role: 'user', parts: [{ type: 'text', text: followUp }],
+          level: 'info', message: 'Steered conversation', display: 'status',
+          presentation: 'steering', details: { steeringSource: 'user' }, userMessage: { id: `steer-${seq - 2}`, role: 'user', parts: [{ type: 'text', text: followUp }],
             metadata: { delivery: 'steer', turnId, createdAt: now + 2000 + seq } },
         } : seq === 1 ? { userMessage: user(turn) } : seq === 66
           ? { itemId: `answer-${turn}`, phase: 'final_answer', text: turn === 0 ? FIRST_ANSWER : FINAL_ANSWER }

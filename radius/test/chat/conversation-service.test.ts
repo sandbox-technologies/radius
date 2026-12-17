@@ -156,11 +156,12 @@ test('retraction during streaming replays only that turn and cannot revive a wit
 })
 
 test('the desktop bridge delivers committed turns through the server to multiple surfaces', { timeout: 12000 }, async t => {
-  const home = mkdtempSync(join(tmpdir(), 'rc-'))
+  const home = mkdtempSync(join(tmpdir(), 'radius-' + 'long-profile-'.repeat(8)))
   const previous = process.env.RADIUS_HOME
   process.env.RADIUS_HOME = home
   const path = defaultAgentChatDbPath()
   const socket = conversationSocketPath()
+  if (process.platform !== 'win32') assert.ok(Buffer.byteLength(socket) <= 103)
   const { db, begin, finish } = fixture(path)
   begin('done', 0)
   finish('done')

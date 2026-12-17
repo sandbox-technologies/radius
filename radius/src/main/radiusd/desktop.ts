@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, unlinkSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, unlinkSync } from 'node:fs'
 import { createConnection, type Socket } from 'node:net'
 import { join } from 'node:path'
 import type { App, IpcMain, WebContents } from 'electron'
@@ -20,9 +20,18 @@ interface Observer {
 }
 
 export function conversationSocketPath() {
-  return process.platform === 'win32'
-    ? `\\\\.\\pipe\\radiusd-v2-${createHash('sha256').update(defaultAgentChatDbPath()).digest('hex')}`
-    : radiusBrowserStatePath('radiusd-v2.sock')
+  const hash = createHash('sha256').update(defaultAgentChatDbPath()).digest('hex')
+  if (process.platform === 'win32') return `\\\\.\\pipe\\radiusd-v2-${hash}`
+  const path = radiusBrowserStatePath('radiusd-v2.sock')
+  // Darwin's sockaddr_un allows only 103 pathname bytes. A long profile
+  // directory must never truncate the socket name or alias another profile.
+  if (Buffer.byteLength(path) <= 103) return path
+  const uid = process.getuid!()
+  const dir = join('/tmp', 'radiusd-' + uid)
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const stat = lstatSync(dir)
+  if (!stat.isDirectory() || stat.uid !== uid || (stat.mode & 0o077)) throw Error('Unsafe radiusd socket directory')
+  return join(dir, hash + '.sock')
 }
 
 type Command = Extract<Request, { op: 'command' }>
