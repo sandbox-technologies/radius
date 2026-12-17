@@ -13,18 +13,24 @@ import { getReplayController } from './replay-controller'
 
 const LOG = '[browser-shell:replay-menu]'
 
-export function buildReplayMenuItems(): MenuItemConstructorOptions[] {
-  const controller = getReplayController()
+type ReplayMenuController = ReturnType<typeof getReplayController>
+
+export function buildReplayMenuItems(
+  controller: ReplayMenuController = getReplayController(),
+): MenuItemConstructorOptions[] {
   const status = controller.getStatus()
   const scenarios = controller.listScenarios()
-  const providerSeparator = getRadiusLocale() === 'zh-CN' ? '、' : ', '
+  const providerListFormat = new Intl.ListFormat(getRadiusLocale(), {
+    style: 'narrow',
+    type: 'conjunction',
+  })
 
   const replaySubmenu: MenuItemConstructorOptions[] = scenarios.length
     ? scenarios.map((info) => ({
         label: t('contextMenu.replay.scenarioEntry', {
           name: info.name,
           count: info.fixtureCount,
-          providers: info.providers.join(providerSeparator),
+          providers: providerListFormat.format(info.providers),
         }),
         type: 'radio',
         checked: status.mode === 'replay' && status.scenario === info.name,

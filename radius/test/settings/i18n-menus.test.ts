@@ -38,6 +38,7 @@ const { buildExtensionActionContextMenuItems } = await import(
 )
 const { buildNavigationHistoryMenuItems } = await import('../../src/main/features/navigation/navigation-history-menu.ts')
 const { buildTextContextMenuTemplate } = await import('../../src/main/lib/text-context-menu.ts')
+const { buildReplayMenuItems } = await import('../../src/main/lib/replay/replay-menu.ts')
 
 type MenuTemplate = Array<Record<string, unknown>>
 
@@ -204,6 +205,11 @@ test('application menu leaves Electron role labels unset in English and includes
     assert.equal(roleEntry.label, undefined, `English role ${role} must omit label`)
   }
 
+  const enWindowSubmenu = (enMenu[7].submenu ?? []) as Array<{ role?: string; label?: string }>
+  const enNestedWindowRole = enWindowSubmenu.find((item) => item.role === 'window')
+  assert.ok(enNestedWindowRole, 'expected nested Electron role window in English Window submenu')
+  assert.equal(enNestedWindowRole.label, undefined, 'English nested role window must omit label')
+
   const enDock = harness.getDockMenu()
   assert.deepEqual(
     enDock.map((item) => item.label),
@@ -273,11 +279,12 @@ test('application menu leaves Electron role labels unset in English and includes
   const replaySubmenu = (zhMenu[6].submenu ?? []) as Array<{ label?: string }>
   assert.equal(replaySubmenu[0]?.label, '回放（已关闭）')
 
-  const windowSubmenu = (zhMenu[7].submenu ?? []) as Array<{ label?: string }>
+  const windowSubmenu = (zhMenu[7].submenu ?? []) as Array<{ role?: string; label?: string }>
   assert.deepEqual(
     windowSubmenu.map((item) => item.label).filter(Boolean),
-    ['最小化', '缩放', '上一个窗格或空间', '下一个窗格或空间', '前置全部窗口'],
+    ['最小化', '缩放', '上一个窗格或空间', '下一个窗格或空间', '前置全部窗口', '窗口'],
   )
+  assert.equal(windowSubmenu.find((item) => item.role === 'window')?.label, '窗口')
 
   const zhDock = harness.getDockMenu()
   assert.deepEqual(
@@ -640,6 +647,24 @@ test('bookmark, extension, navigation-history, and text context menus localize c
     textItems.map((item) => (item.type === 'separator' ? '-' : item.label)),
     ['在新标签页中打开链接', '复制链接', '-', '撤销', '重做', '-', '剪切', '复制', '粘贴', '全选'],
   )
+})
+
+test('replay menu formats scenario provider lists for the active locale', (context) => {
+  context.after(() => {
+    syncRadiusLanguage('en')
+  })
+  const controller = {
+    getStatus: () => ({ mode: 'off' as const, scenario: null, rapid: false }),
+    listScenarios: () => [{ name: 'demo', fixtureCount: 2, providers: ['claude', 'codex'] }],
+  } as unknown as Parameters<typeof buildReplayMenuItems>[0]
+
+  syncRadiusLanguage('en')
+  const enItems = buildReplayMenuItems(controller) as Array<{ submenu?: Array<{ label?: string }> }>
+  assert.equal(enItems[2]?.submenu?.[0]?.label, 'demo  (2 fixtures, claude, codex)')
+
+  syncRadiusLanguage('zh-CN')
+  const zhItems = buildReplayMenuItems(controller) as Array<{ submenu?: Array<{ label?: string }> }>
+  assert.equal(zhItems[2]?.submenu?.[0]?.label, 'demo（2 个样本，claude、codex）')
 })
 
 test('every menu-bearing shortcut stays aligned with English catalog and translates in zh-CN', (context) => {
