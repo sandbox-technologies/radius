@@ -424,5 +424,23 @@ describe('chat turn virtualization', () => {
       // Unobserved user scroll delta (!clamped) also resets the tripped guard.
       expect(guard.shouldApply({ currentScrollTop: 1410, target: 1350, rowKeys: prependedKeys, clamped: false })).toBe(true)
     })
+
+    it('wouldApply peeks without mutating guard state and matches shouldApply', () => {
+      const guard = new ChatVirtualAnchorCorrectionGuard()
+
+      expect(guard.wouldApply({ currentScrollTop: 1000, target: 1200, rowKeys, clamped: false })).toBe(true)
+      expect(guard.hasHistory).toBe(false)
+      expect(guard.shouldApply({ currentScrollTop: 1000, target: 1200, rowKeys, clamped: false })).toBe(true)
+      guard.recordApplied({ previousScrollTop: 1000, target: 1200, appliedScrollTop: 1200, rowKeys })
+
+      expect(guard.shouldApply({ currentScrollTop: 1200, target: 1000, rowKeys, clamped: false })).toBe(true)
+      guard.recordApplied({ previousScrollTop: 1200, target: 1000, appliedScrollTop: 1000, rowKeys })
+
+      // Repeating target 1200 must predict false without flipping isTripped early.
+      expect(guard.wouldApply({ currentScrollTop: 1000, target: 1200, rowKeys, clamped: false })).toBe(false)
+      expect(guard.isTripped).toBe(false)
+      expect(guard.shouldApply({ currentScrollTop: 1000, target: 1200, rowKeys, clamped: false })).toBe(false)
+      expect(guard.isTripped).toBe(true)
+    })
   })
 })

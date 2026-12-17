@@ -706,4 +706,60 @@ describe('ChatScrollableTranscript virtual scroll-anchor correction loop', () =>
     })
     expect(scroll.scrollTop).toBeCloseTo(initialScrollTop + 250, 5)
   })
+
+  it('keeps the live viewport mounted when a >overscan oscillation trips the guard and flushes deferred intents on pointerdown', async () => {
+    const intents: ChatVirtualTurnRangeIntent[] = []
+    const { scroll, visible } = await mountDetachedTranscript(intents)
+    const first = scroll.querySelector<HTMLElement>('[data-chat-virtual-row="true"]')
+    const key = first?.dataset.chatVirtualRowKey
+    if (!first || !key) throw new Error('Missing first mounted turn')
+    const baseHeight = Number.parseFloat(first.style.height)
+    const initialTop = scroll.scrollTop
+
+    // 1. Grow by >overscan (+2900px) and flush one rAF so virtualViewport syncs.
+    await act(async () => {
+      reportRowResize(key, baseHeight + 2900)
+    })
+    await act(async () => { flushOneFrame() })
+    expect(scroll.scrollTop).toBe(initialTop + 2900)
+
+    // 2. Shrink back to baseHeight (one-time revert is allowed) and flush one rAF.
+    await act(async () => {
+      reportRowResize(key, baseHeight)
+    })
+    await act(async () => { flushOneFrame() })
+    expect(scroll.scrollTop).toBe(initialTop)
+
+    // 3. Grow by +2900px again BEFORE the 2-frame settle clears the guard:
+    //    guard trips and rejects the jump, leaving scrollTop at initialTop.
+    //    The rows visible at initialTop must stay mounted (not blank inside a spacer).
+    intents.length = 0
+    await act(async () => {
+      reportRowResize(key, baseHeight + 2900)
+    })
+    expect(scroll.scrollTop).toBe(initialTop)
+    const mountedRowsAfterTrip = Array.from(
+      scroll.querySelectorAll<HTMLElement>('[data-chat-virtual-row="true"]'),
+    )
+    expect(mountedRowsAfterTrip.length).toBeGreaterThan(0)
+    // Verify the live viewport [scrollTop, scrollTop + clientHeight] actually overlaps mounted rows.
+    const inner = scroll.firstElementChild as HTMLElement
+    const topSpacer = Number.parseFloat((inner.firstElementChild as HTMLElement)?.style.height || '0')
+    const mountedHeight = mountedRowsAfterTrip.reduce(
+      (sum, row) => sum + (Number.parseFloat(row.style.height) || 0),
+      0,
+    )
+    expect(topSpacer).toBeLessThanOrEqual(scroll.scrollTop)
+    expect(topSpacer + mountedHeight).toBeGreaterThanOrEqual(scroll.scrollTop + scroll.clientHeight)
+
+    // While tripped, a pointerdown resets the guard and flushes any deferred intent
+    // rather than dropping it silently.
+    await act(async () => {
+      scroll.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+      scroll.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    })
+    await pumpFrames(4)
+    expect(intents.length).toBeGreaterThanOrEqual(1)
+    expect(visible.length).toBeGreaterThan(0)
+  })
 })

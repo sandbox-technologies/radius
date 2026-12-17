@@ -566,10 +566,18 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
     }
   }, [])
 
-  const resetVirtualAnchorCorrectionGuard = React.useCallback(() => {
+  const resetVirtualAnchorCorrectionGuard = React.useCallback((flushDeferred = true) => {
     cancelVirtualAnchorSettle()
     virtualAnchorCorrectionGuardRef.current?.reset()
-    deferredVisibleTurnIntentRef.current = null
+    if (!flushDeferred || !virtualizeTurnGroupsEnabledRef.current) {
+      deferredVisibleTurnIntentRef.current = null
+      return
+    }
+    if (virtualViewportSyncRafRef.current === null) {
+      const deferred = deferredVisibleTurnIntentRef.current
+      deferredVisibleTurnIntentRef.current = null
+      deferred?.()
+    }
   }, [cancelVirtualAnchorSettle])
 
   const scheduleVirtualAnchorGuardReset = React.useCallback(() => {
@@ -956,7 +964,18 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
       )
     : null
   const overscan = virtualizeTurnGroups?.overscanPx ?? DEFAULT_CHAT_TURN_OVERSCAN_PX
-  const mountedTop = anchorTop !== null && Math.abs(anchorTop - virtualRangeScrollTop) > overscan
+  const shouldPredictMountedTop = anchorTop !== null
+    && Math.abs(anchorTop - virtualRangeScrollTop) > overscan
+    && (
+      !virtualAnchorCorrectionGuardRef.current
+      || virtualAnchorCorrectionGuardRef.current.wouldApply({
+        currentScrollTop: prevScrollTopRef.current,
+        target: anchorTop,
+        rowKeys: virtualRowKeys,
+        clamped: false,
+      })
+    )
+  const mountedTop = shouldPredictMountedTop
     ? Math.min(anchorTop, Math.max(0, virtualTotalHeight - virtualViewport.height))
     : virtualRangeScrollTop
   const virtualVisibleRange = virtualizeTurnGroupsEnabled
@@ -1185,7 +1204,7 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
   React.useLayoutEffect(() => {
     if (!virtualizeTurnGroupsEnabled) {
       previousVirtualLayoutRef.current = null
-      resetVirtualAnchorCorrectionGuard()
+      resetVirtualAnchorCorrectionGuard(false)
       return
     }
     const container = scrollContainerRef.current
@@ -1234,8 +1253,22 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
           // coalescing viewport-state reconciliation to the next animation
           // frame so layout measurements cannot recurse synchronously.
           scheduleVirtualViewportSync(container)
-        } else if (virtualViewportSyncRafRef.current === null) {
-          scheduleVirtualAnchorGuardReset()
+        } else {
+          if (shouldPredictMountedTop) {
+            // Render shifted the mounted window toward the rejected anchor
+            // (e.g. due to a scroll clamp between render and layout). Force a
+            // fresh viewport snapshot so the live scrollTop is remounted.
+            const nextViewport: ChatVirtualViewport = {
+              scrollTop: container.scrollTop,
+              height: container.clientHeight,
+              width: container.clientWidth,
+            }
+            virtualViewportRef.current = nextViewport
+            setVirtualViewport(nextViewport)
+          }
+          if (virtualViewportSyncRafRef.current === null) {
+            scheduleVirtualAnchorGuardReset()
+          }
         }
       } else if (clamped) {
         guard.noteClampedScrollTop(liveTop)
@@ -1252,6 +1285,7 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
     restoreDisclosureAnchor,
     scheduleVirtualAnchorGuardReset,
     scheduleVirtualViewportSync,
+    shouldPredictMountedTop,
     shouldRenderVirtualTail,
     syncVirtualViewport,
     virtualizeTurnGroupsEnabled,

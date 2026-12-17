@@ -109,45 +109,52 @@ export class ChatVirtualAnchorCorrectionGuard {
     }
   }
 
-  shouldApply(candidate: ChatVirtualAnchorCorrectionCandidate): boolean {
+  private evaluate(candidate: ChatVirtualAnchorCorrectionCandidate): {
+    shouldReset: boolean
+    trackClampedScrollTop: boolean
+    allow: boolean
+    shouldTrip: boolean
+  } {
     const nextRowCount = candidate.rowKeys.length
     const nextFirstKey = candidate.rowKeys[0]
     const nextLastKey = candidate.rowKeys[nextRowCount - 1]
-    if (
-      this.hasHistory
+    const rowStructureChanged = this.hasHistory
       && (
         nextRowCount !== this.rowCount
         || nextFirstKey !== this.firstRowKey
         || nextLastKey !== this.lastRowKey
       )
-    ) {
-      this.reset()
+    if (rowStructureChanged) {
+      return { shouldReset: true, trackClampedScrollTop: false, allow: true, shouldTrip: false }
     }
 
     if (this.hasHistory && candidate.clamped) {
       // Browser scroll-range clamping moved container.scrollTop without user
       // input; track that clamped offset even if this candidate is skipped so
       // the next non-clamped bounce does not mistake it for a user scroll.
-      this.lastAppliedScrollTop = candidate.currentScrollTop
+      if (this.tripped) {
+        return { shouldReset: false, trackClampedScrollTop: true, allow: false, shouldTrip: false }
+      }
     } else if (
       this.hasHistory
       && this.lastAppliedScrollTop !== null
       && Math.abs(candidate.currentScrollTop - this.lastAppliedScrollTop) > CHAT_VIRTUAL_ANCHOR_CORRECTION_TOLERANCE_PX
     ) {
-      this.reset()
+      return { shouldReset: true, trackClampedScrollTop: false, allow: true, shouldTrip: false }
     }
+
+    const trackClampedScrollTop = this.hasHistory && candidate.clamped
 
     // Once an oscillation is detected in an unsettled burst, keep anchor
     // corrections latched off until layout settles or the user interacts:
     // skipping one correction changes which row sits under scrollTop, so
     // subsequent bounces would otherwise produce fresh target numbers.
     if (this.tripped) {
-      return false
+      return { shouldReset: false, trackClampedScrollTop, allow: false, shouldTrip: false }
     }
 
     if (this.entries.length >= this.maxBurstCorrections) {
-      this.tripped = true
-      return false
+      return { shouldReset: false, trackClampedScrollTop, allow: false, shouldTrip: true }
     }
 
     for (const entry of this.entries) {
@@ -155,8 +162,7 @@ export class ChatVirtualAnchorCorrectionGuard {
         Math.abs(entry.target - candidate.target) <= CHAT_VIRTUAL_ANCHOR_CORRECTION_TOLERANCE_PX
         || Math.abs(entry.appliedScrollTop - candidate.target) <= CHAT_VIRTUAL_ANCHOR_CORRECTION_TOLERANCE_PX
       ) {
-        this.tripped = true
-        return false
+        return { shouldReset: false, trackClampedScrollTop, allow: false, shouldTrip: true }
       }
     }
 
@@ -172,11 +178,32 @@ export class ChatVirtualAnchorCorrectionGuard {
       && direction !== this.lastDirection
       && this.directionReversals + 1 >= this.maxDirectionReversals
     ) {
-      this.tripped = true
-      return false
+      return { shouldReset: false, trackClampedScrollTop, allow: false, shouldTrip: true }
     }
 
-    return true
+    return { shouldReset: false, trackClampedScrollTop, allow: true, shouldTrip: false }
+  }
+
+  /**
+   * Side-effect-free peek used during render so mounted-window prediction
+   * stays aligned with what `shouldApply` will allow in `useLayoutEffect`.
+   */
+  wouldApply(candidate: ChatVirtualAnchorCorrectionCandidate): boolean {
+    return this.evaluate(candidate).allow
+  }
+
+  shouldApply(candidate: ChatVirtualAnchorCorrectionCandidate): boolean {
+    const decision = this.evaluate(candidate)
+    if (decision.shouldReset) {
+      this.reset()
+    }
+    if (decision.trackClampedScrollTop) {
+      this.lastAppliedScrollTop = candidate.currentScrollTop
+    }
+    if (decision.shouldTrip) {
+      this.tripped = true
+    }
+    return decision.allow
   }
 
   recordApplied(applied: ChatVirtualAnchorCorrectionApplied): void {
