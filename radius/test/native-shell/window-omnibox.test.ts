@@ -1,3 +1,4 @@
+import { FOCUSED_NEWTAB_URL } from '../../src/shared/internal-pages/urls'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { WindowActionsEnvironment } from '../../src/main/browser-runtime/window-actions'
@@ -342,3 +343,71 @@ for (const [url, header] of [['https://example.test/', true], ['radius://chat/',
     f.service.dispose()
   })
 }
+
+async function chooseCommand(f: ReturnType<typeof fixture>, actionId: string) {
+  const { request, respond } = f.prompts[0]
+  const row = request.actions!.find(r => r.actionId === actionId)
+  assert(row, actionId)
+  respond({ action: 'submit', selectedSuggestion: { id: row.id, type: 'radius-command', index: request.actions!.indexOf(row) }, value: '' })
+  await flush()
+}
+
+test('palette indexes explicit aliases and safe tab hosts, keeping same-title destinations distinct', async () => {
+  const f = fixture()
+  f.change({ ids: [11, 22, 33, 44], states: [{ id: 11, url: 'https://github.com' },
+    { id: 22, title: 'Roadmap', url: 'https://linear.app/docs?q=private' },
+    { id: 33, title: 'Roadmap', url: 'https://www.notion.so/#private' },
+    { id: 44, url: 'https://figma.com/private?hidden' }] })
+  await f.service.execute('actions')
+  const rows = f.prompts[0].request.actions!
+  const get = (id: string) => rows.find(r => r.actionId === id)
+  assert(get('tabs.new')?.actionKeywords?.includes('new tab'))
+  assert(!get('tabs.new')?.actionKeywords?.includes('file'))
+  assert(get('tabs.search')?.actionKeywords?.includes('tab'))
+  assert(get('tabs.split-right')?.actionKeywords?.includes('sr'))
+  assert(get('palette.no-closed')?.actionDisabledReason)
+  assert.equal(get('palette.tab:11'), undefined)
+  assert.deepEqual(rows.filter(r => r.title === 'Roadmap').map(r => r.subtitle), ['linear.app', 'notion.so'])
+  assert.equal(get('palette.tab:44')?.title, 'figma.com')
+  assert(!JSON.stringify(rows).includes('private'))
+  await chooseCommand(f, 'palette.tab:33')
+  assert.deepEqual(f.commands, [{ type: 'activate', tabId: 33 }])
+  f.service.dispose()
+})
+
+test('New Group opens a focused chat even from an existing group', async () => {
+  const f = fixture()
+  await f.service.execute('actions')
+  await chooseCommand(f, 'palette.new-group')
+  assert.deepEqual(f.errors, [])
+  assert.equal(f.commands.length, 1)
+  const cmd = f.commands[0]
+  assert(cmd.type === 'capability' && cmd.capability === 'tab-creation' && cmd.command === 'open')
+  assert.deepEqual(cmd.argument, { url: FOCUSED_NEWTAB_URL, focus: 'chat-composer', newGroup: true })
+  f.service.dispose()
+})
+
+test('split commands target the focused cell and omit browser controls on internal surfaces', async () => {
+  const f = splitFixture()
+  await f.service.execute('actions')
+  const ids = f.prompts[0].request.actions!.map(r => r.actionId)
+  for (const id of ['palette.close-others', 'palette.mute', 'tabs.reload', 'palette.next-pane']) assert(!ids.includes(id))
+  assert(ids.includes('palette.previous-pane'))
+  await chooseCommand(f, 'palette.close-pane')
+  assert.deepEqual(f.commands, [{ type: 'close-cell', tabId: 11, cellId: 'blank' }])
+  f.service.dispose()
+})
+
+test('muted pinned pages expose inverse actions, and stale native state cannot reverse a toggle', async () => {
+  const f = fixture()
+  const tab = { id: 11, url: 'https://example.test', pinned: true, muted: true }
+  f.change({ states: [tab] })
+  await f.service.execute('actions')
+  const ids = f.prompts[0].request.actions!.map(r => r.actionId)
+  for (const id of ['palette.mute', 'palette.pin', 'tabs.close']) assert(!ids.includes(id))
+  for (const id of ['palette.unmute', 'palette.unpin']) assert(ids.includes(id))
+  f.nativeChange({ states: [{ ...tab, muted: false }] })
+  await chooseCommand(f, 'palette.unmute')
+  assert.deepEqual(f.commands, [])
+  f.service.dispose()
+})

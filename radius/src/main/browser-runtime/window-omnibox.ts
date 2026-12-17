@@ -135,7 +135,7 @@ export function createWindowOmnibox(port: WindowOmniboxPort): MainOmniboxService
     const source = port.source(tabId)
     const actions = createWindowActions(promptId, port.actions, { ...port,
       loadPageFavicon: url => port.favicons.ensureSavedPageFavicon(url, source),
-      current: isCurrent, effectAuthorized, tabs, performDefault: action => performDefaultAction(action, false),
+      current: isCurrent, requireCurrent, effectAuthorized, tabs, performDefault: action => performDefaultAction(action, false),
     }, recent, !headerSearch)
     return {
       headerSearch,

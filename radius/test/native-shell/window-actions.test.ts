@@ -36,7 +36,8 @@ function fixture(loadPageFavicon: (url: string) => Promise<string | null> = asyn
       files: [{ path: 'src/main.ts', absolutePath: '/owned/project/src/main.ts' }], source: 'git', truncated: false } },
     presentedTabs: () => presented,
     recentlyClosed: () => { ledgerReads++; return closed() },
-    mainCommands: ['app.open-settings'], runMainCommand: (id, tabId) => { calls.push([id, tabId]) },
+    copyPageLink: url => { calls.push(['copy', url]) },
+    mainCommands: ['app.open-settings', 'chat.focus-composer'], runMainCommand: (id, tabId) => { calls.push([id, tabId]) },
     profileCount: () => 2, spaceCount: () => 3,
     spaces: {
       list: () => [{ id: 'a', name: 'Home', active: true }, { id: 'b', name: 'Work', active: false }],
@@ -242,4 +243,42 @@ test('window palette filters named Spaces, renames the active Space, and rejects
   assert.deepEqual(f.calls, [['select-space', 'b'], ['rename-space', 'a', 'Studio']])
   f.revoke()
   await assert.rejects(f.actions.subactions.perform(spaces[0]), /changed/)
+})
+
+test('group picker offers only live eligible groups and validates membership again on execution', async () => {
+  const f = fixture(undefined, true)
+  const available = () => f.actions.read().some(r => r.actionId === 'palette.move-group')
+  assert(!available())
+  f.model.groups.push({ id: 8, title: 'Café', collapsed: false })
+  f.model.states[1].groupId = 8
+  assert(available())
+  const rows = await f.actions.subactions.read({ path: ['palette.move-group'], query: 'cafe', revision: 1 })
+  assert.deepEqual(rows.map(r => r.title), ['Café'])
+  await f.actions.subactions.perform(rows[0])
+  assert.deepEqual(f.commands, [{ type: 'capability', capability: 'tab-groups', command: 'join',
+    argument: { tabId: 11, groupId: 'native-8', expectedRevision: 1 } }])
+  f.model.groups[1].metadataJson = JSON.stringify({ radius: { group: { managed: true } } })
+  assert(!available())
+  await assert.rejects(f.actions.subactions.perform(rows[0]), /no longer available/)
+  assert.equal(f.commands.length, 1)
+})
+
+test('palette switches page, chat and terminal controls with the active surface', async () => {
+  const f = fixture(undefined, true)
+  const get = (id: string) => f.actions.read().find(r => r.actionId === id)
+  assert.equal(get('chat.focus-composer')?.title, 'Site Settings')
+  assert(get('tabs.reload'))
+  assert(!get('nav.stop'))
+  assert.equal(get('palette.close-others')?.allowedToBeDefaultMatch, false)
+  assert(get('palette.copy-link'))
+  await f.actions.perform('palette.copy-link' as BrowserKeybindingsSnapshot['commands'][number]['id'])
+  assert.deepEqual(f.calls, [['copy', 'https://one.test/']])
+  f.model.states[0].loading = true
+  assert(get('nav.stop'))
+  assert(!get('tabs.reload'))
+  f.model.states[0].url = NEWTAB_URL
+  assert.equal(get('chat.focus-composer')?.title, 'Focus Composer')
+  for (const id of ['palette.mute', 'palette.copy-link', 'nav.stop', 'tabs.reload']) assert(!get(id))
+  f.model.states[0].url = 'radius://terminal/'
+  assert(!get('chat.focus-composer'))
 })

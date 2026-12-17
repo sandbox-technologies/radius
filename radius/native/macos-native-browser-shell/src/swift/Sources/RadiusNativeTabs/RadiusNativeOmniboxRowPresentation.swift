@@ -56,7 +56,7 @@ public struct RadiusNativeOmniboxRowPresentation: Equatable, Sendable {
       : Self.nonempty(suggestion.subtitle)
     subtitle =
       (suggestion.isCommandAction && !suggestion.isActionsEmptyState &&
-        !(suggestion.actionId?.hasPrefix("files.") == true))
+        suggestion.actionId?.hasPrefix("files.") != true && suggestion.actionId?.hasPrefix("palette.") != true)
         || isTailSuggestion || preferredSubtitle == preferredTitle
       ? ""
       : preferredSubtitle ?? ""

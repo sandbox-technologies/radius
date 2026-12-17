@@ -11,6 +11,11 @@ export function nativeProductGroups(model: BrowserWindowModel): TabGroup[] {
   return projectNativeProductGroups(model, { rejectMalformedMetadata: true })
 }
 
+export function newGroupedChatCommand(): BrowserWindowCommand {
+  return { type: 'capability', capability: 'tab-creation', command: 'open',
+    argument: { url: FOCUSED_NEWTAB_URL, focus: 'chat-composer', newGroup: true } }
+}
+
 export function newChatTabCommand(model: BrowserWindowModel): BrowserWindowCommand {
   const active = model.states.find(tab => tab.id === model.activeTabId)
   if (active?.groupId && active.groupId > 0) {

@@ -31,6 +31,7 @@ export interface WindowActionsEnvironment {
   mainCommands: readonly BrowserShortcutId[]
   runMainCommand(id: BrowserShortcutId, tabId: number | null): void
   profileCount(): number
+  copyPageLink?(url: string): Promise<void> | void
   newWindow?(): void
   spaces?: PaletteSpaces
   spaceCount(): number
@@ -41,6 +42,7 @@ export function createWindowActions(promptId: string, environment: WindowActions
   loadPageFavicon(url: string): Promise<string | null>
   profile(): BrowserShellProfileRecord
   observe(changed: () => void): () => void
+  requireCurrent?(): BrowserWindowModel
   current(): boolean
   effectAuthorized(): boolean
   execute(command: BrowserWindowCommand): Promise<unknown>
@@ -120,7 +122,7 @@ export function createWindowActions(promptId: string, environment: WindowActions
     return [filePickerAction(promptId, workspaces()), ...buildActionCatalog(promptId, resolved,
       { ...bindings, commands: bindings.commands.filter(command => available.has(command.id)) }, {
         hasTab: Boolean(tab), hasGroup: Boolean(group), hasProject: group?.kind === 'project-chat' && Boolean(group.projectId),
-        isChat: isChatComposerSurfaceUrl(tab?.url ?? ''), isNewChat: isNewtabUrl(tab?.url ?? ''),
+        isWeb: /^https?:\/\//i.test(tab?.url ?? ''), isChat: isChatComposerSurfaceUrl(tab?.url ?? ''), isNewChat: isNewtabUrl(tab?.url ?? ''),
         profileCount: environment.profileCount(), spaceCount: environment.spaceCount(),
         splitNavigation: { panes: activeSlotPanes(model.layout), activeTabId: model.activeTabId },
         tabCount: model.ids.length, tabSlotCount: model.layout.slots.length, activeTabIndex: model.ids.indexOf(tabId ?? -1),
@@ -131,6 +133,10 @@ export function createWindowActions(promptId: string, environment: WindowActions
   }
   const children = combineOmniboxSubactions(files, tabs)
   const palette = commandPalette && windowCommandPalette(promptId, {
+    execute: port.execute, copyPageLink: environment.copyPageLink,
+    live: port.requireCurrent ?? port.read,
+    canExplainRestore: () => !profile.offTheRecord && !closed.length &&
+      environment.settings().configuration.overrides?.['tabs.reopen-closed']?.visible !== false,
     model: port.read, current: port.current, spaces: profile.offTheRecord ? undefined : environment.spaces,
     newWindow: profile.offTheRecord ? undefined : environment.newWindow,
     tabCommand: (id, command) => port.execute(basicTabCommand(id, command)!),
@@ -152,6 +158,7 @@ export function createWindowActions(promptId: string, environment: WindowActions
     async perform(id: BrowserShortcutId) {
       requireCurrent()
       if (palette && id.startsWith('palette.')) return palette.perform(id)
+      if (palette) palette.validate(id)
       if (id === 'tabs.reopen-closed') await loadRecent()
       requireCurrent()
       if (!read(true).some(row => row.actionId === id)) throw Error('This action is no longer available')

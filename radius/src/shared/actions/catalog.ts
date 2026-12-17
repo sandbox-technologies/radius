@@ -7,6 +7,7 @@ export interface ActionContext {
   hasTab: boolean
   hasGroup: boolean
   hasProject: boolean
+  isWeb?: boolean
   isChat: boolean
   isNewChat: boolean
   profileCount: number
@@ -48,7 +49,7 @@ export function actionDisabledReason(id: string, context: ActionContext): string
   if (id === 'worktrees.new' && (!context.hasTab || !context.hasGroup || !context.hasProject)) return 'Select a tab in a project.'
   if (id === 'tabs.new-in-active-group' && (!context.hasTab || !context.hasGroup)) return 'Select a tab in a group.'
   if (id === 'chat.attach-project' && !context.isNewChat) return 'Open a new chat first.'
-  if (['chat.copy-branch', 'chat.focus-composer'].includes(id) && !context.isChat) return 'Select a chat tab.'
+  if ((id === 'chat.copy-branch' || (id === 'chat.focus-composer' && !context.isWeb)) && !context.isChat) return 'Select a chat tab.'
   if (!context.hasTab && /^(tabs\.(?!new$|reopen-closed$|search$)|page\.|nav\.|bookmark\.|chat\.(?!new$)|terminal\.split|dev-tools\.|address-bar\.)/.test(id)) return 'Select a tab first.'
   if (id === 'nav.back' && !context.canGoBack) return 'There is no previous page.'
   if (id === 'nav.forward' && !context.canGoForward) return 'There is no next page.'
@@ -58,6 +59,21 @@ export function actionDisabledReason(id: string, context: ActionContext): string
   if (id === 'tabs.reopen-closed' && (context.isPrivate || !context.hasRecentlyClosed)) return 'There are no closed tabs to reopen.'
   if (id === 'theme.toggle' && context.isPrivate) return 'The private window appearance is fixed.'
   return undefined
+}
+
+const aliases: Partial<Record<BrowserShortcutId, string[]>> = {
+  'tabs.new': ['new tab', 'new chat', 'nt'],
+  'chat.new': ['new chat', 'new tab', 'nt'],
+  'tabs.split-right': ['split right', 'sr'],
+  'tabs.split-left': ['split left', 'sl'],
+  'tabs.split-down': ['split below', 'below', 'split down', 'sb'],
+  'tabs.reopen-closed': ['restore', 'undo close', 'reopen tab'],
+  'tabs.reload': ['refresh', 'reload'],
+  'tabs.search': ['tab', 'tabs', 'switch tab', 'go to tab', 'find tab'],
+  'terminal.new': ['shell', 'new shell'],
+  'app.open-settings': ['settings', 'preferences', 'prefs', 'options'],
+  'help.shortcuts': ['keybindings', 'hotkeys'],
+  'nav.stop': ['stop loading'],
 }
 
 const definitions = new Map(BROWSER_SHORTCUTS.map(command => [command.id, command]))
@@ -86,6 +102,7 @@ export function buildActionCatalog(
   })
     .map(command => {
       const override = configuration.overrides?.[command.id]
+      const focus = command.id === 'chat.focus-composer'
       const custom = configuration.custom?.find(action => action.id === command.id)
       const reason = actionDisabledReason(command.id, context)
         ?? (custom?.args.target === 'current-tab' && !context.hasTab ? 'Select a tab first.' : undefined)
@@ -94,8 +111,10 @@ export function buildActionCatalog(
         actionId: command.id,
         subaction: command.id === 'tabs.search' ? TAB_SEARCH_SUBACTION : undefined,
         type: 'radius-command',
-        title: override?.label ?? command.label,
-        actionKeywords: override?.keywords ?? custom?.keywords ?? [command.category],
+        title: override?.label ?? (focus ? context.isWeb ? 'Site Settings' : 'Focus Composer' : command.label),
+        actionKeywords: override?.keywords ?? custom?.keywords ?? (focus
+          ? context.isWeb ? ['permissions', 'site controls'] : ['focus input', 'chat input']
+          : aliases[command.id] ?? []),
         actionDisabledReason: reason,
         affordance: command.display ?? undefined,
         allowedToBeDefaultMatch: !reason,
