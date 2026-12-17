@@ -8,7 +8,6 @@ import { runSettleLoop } from './settle-loop.ts'
 
 
 import { CdpTransport } from './cdp-transport.ts'
-import type { NetworkBuffer } from './network-buffer.ts'
 import { readOrNativeDialog } from '../../dialogs/javascript-dialog-registry.ts'
 import {
   boxFromModel,
@@ -191,19 +190,6 @@ export class BrowserPageSession {
 
   async detach(): Promise<void> {
     return this.transport.detach()
-  }
-
-  /**
-   * The tab's buffered data responses; null unless RADIUS_BROWSER_NETWORK_BUFFER=1.
-   * It fills only between acquireNetworkCollection() and its release.
-   */
-  get networkBuffer(): NetworkBuffer | null {
-    return this.transport.networkBuffer
-  }
-
-  /** See CdpTransport.acquireNetworkCollection. */
-  acquireNetworkCollection(): Promise<() => Promise<void>> {
-    return this.transport.acquireNetworkCollection()
   }
 
   async ensureReady(): Promise<void> {

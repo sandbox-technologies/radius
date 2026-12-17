@@ -73,18 +73,3 @@ export const BROWSER_RUN_TAB_CAPABILITIES = {
 } as const
 
 export type BrowserRunTabCapabilities = typeof BROWSER_RUN_TAB_CAPABILITIES
-
-const NETWORK_BUFFER_CAPABILITIES = {
-  note: 'The JSON a page fetches to fill itself in is kept per tab since it came under agent control, including the first load. Read it as data when you need many rows or exact values: one response often holds every result that the page shows a few at a time.',
-  read: ['recent(query?) → newest first: [{ id, method, status, type, contentType, chars, ageMs, url, shape }]', 'json(idOrQuery) → parsed body', 'text(idOrQuery, { maxChars? }) → raw body'],
-  query: '"text" looks in URLs and bodies (adds a snippet), a RegExp matches URLs, or { urlPattern?, contains?, max?, minChars?, allPages?, iframes? }',
-  shape: 'shape outlines the JSON (keys, array lengths), so extract in the same cell instead of returning the body: (await tab.network.json(12)).data.results.map(r => [r.title, r.price])',
-  capture: ['startCapture', 'collect', 'stop', 'captureResponses'],
-} as const
-
-/** What `browser.capabilities` reports; the network buffer adds its entry only when it is on. */
-export function browserRunTabCapabilities(networkBuffer: boolean): Record<string, unknown> {
-  return networkBuffer
-    ? { ...BROWSER_RUN_TAB_CAPABILITIES, network: NETWORK_BUFFER_CAPABILITIES }
-    : BROWSER_RUN_TAB_CAPABILITIES
-}
