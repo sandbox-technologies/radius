@@ -330,6 +330,38 @@ test('discovers the live turn from the session, streams it, then ends cleanly', 
   assert.equal(api.isSubscribed('turn-1'), false)
 })
 
+for (const repeated of [false, true]) test(`inactive conversation retains historical replies with ${repeated ? 'repeated' : 'distinct'} provider item IDs`, async (t) => {
+  const api = new FakeChatTurnApi()
+  const indexes = [122, 123, 124]
+  api.hydrateResponse = {
+    ok: true,
+    turns: indexes.map(index => {
+      const turnId = `history-${index}`
+      return {
+        turnId, requestId: turnId, status: 'completed' as const, model: 'pi',
+        activeTurnIndex: index, createdAt: index,
+        events: [
+          event(turnId, 1, 'turn.started'),
+          event(turnId, 2, 'message.completed', { itemId: repeated ? 'answer' : turnId, text: `History ${index}: historical text` }),
+          event(turnId, 3, 'turn.completed'),
+        ],
+      }
+    }),
+  }
+  const runtime = new SurfaceChatTurnRuntime(() => api)
+  t.after(() => runtime.endConversation())
+  runtime.beginConversation('conversation-1')
+  runtime.setVolatileInputs(null, 'session-1')
+  await flush()
+  await runtime.ensureRichTurns(indexes)
+  const runs = runtime.getSnapshot().agentRuns
+  assert.deepEqual(runs.map(run => run.turnIndex), indexes)
+  for (const index of indexes) {
+    assert.ok(runs.some(run => run.turnIndex === index && run.items.some(item =>
+      item.kind === 'assistant' && item.text.includes(`History ${index}:`))), `Missing reply for turn ${index}`)
+  }
+})
+
 test('hydrates bounded recent history and projects only the missing older turn', async () => {
   const api = new FakeChatTurnApi()
   const hydratedTurn = (turnIndex: number) => ({

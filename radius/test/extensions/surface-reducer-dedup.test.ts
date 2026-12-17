@@ -49,6 +49,25 @@ const turnEvents: CanonicalRadiusAgentEvent[] = [
   event(4, 'turn.completed', { exitCode: 0 }),
 ]
 
+for (const [first, second] of [
+  [['a', 'answer'], ['b', 'answer']],
+  [['a::b', 'answer'], ['a', 'b::answer']],
+] as const) test(`assistant deltas, finalization and replay stay local to ${first.join('/')} and ${second.join('/')}`, () => {
+  const reducer = new RadiusAgentEventReducer()
+  const emit = ([runId, itemId]: readonly [string, string], seq: number, text: string, final = false) =>
+    createCanonicalRadiusAgentEvent({
+      conversationId: 'conversation-1', turnId: `turn-${runId}`, runId, seq,
+      source: 'pi', createdAt: 2 * seq + Number(runId === second[0]),
+      kind: final ? 'message.completed' : 'message.delta', payload: { itemId, text },
+    })
+  const batch = [emit(first, 1, 'A'), emit(second, 1, 'B'), emit(first, 2, 'Alpha', true)]
+  assert.equal(reducer.apply(batch, { isStreaming: true }).assistantText, 'AlphaB')
+  const result = reducer.apply([...batch, emit(second, 2, 'eta')], { isStreaming: true })
+  assert.equal(result.assistantText, 'AlphaBeta')
+  assert.deepEqual(result.agentRuns.map(run => run.items.flatMap(item =>
+    item.kind === 'assistant' ? [item.text] : [])), [['Alpha'], ['Beta']])
+})
+
 test('the same event delivered live and again via resume does not duplicate output', () => {
   const reducer = new RadiusAgentEventReducer()
   // Live: subscribe caught events 1-2.

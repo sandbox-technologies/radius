@@ -9,6 +9,7 @@
  * incremental diffing and state tracking for efficient streaming.
  */
 
+import { assistantSegmentKey } from './agent/assistant-segment-key'
 import type {
   AgentEvent,
   AgentThinkingEvent,
@@ -132,7 +133,7 @@ export class IncrementalAgentProcessor {
   // Item state maps (keyed by unique identifiers)
   private thinkingByRunId = new Map<string, ThinkingItem>()
   private thinkingListByRunId = new Map<string, ThinkingItem[]>()
-  private assistantBySegmentId = new Map<string, AssistantItem>()
+  private assistantBySegmentKey = new Map<string, AssistantItem>()
   private assistantListByRunId = new Map<string, AssistantItem[]>()
   private activeAssistantByRunId = new Map<string, AssistantItem>()
   private assistantBoundaryPrefixBySegmentKey = new Map<string, string>()
@@ -329,7 +330,7 @@ export class IncrementalAgentProcessor {
     this.allEvents = []
     this.thinkingByRunId.clear()
     this.thinkingListByRunId.clear()
-    this.assistantBySegmentId.clear()
+    this.assistantBySegmentKey.clear()
     this.assistantListByRunId.clear()
     this.activeAssistantByRunId.clear()
     this.assistantBoundaryPrefixBySegmentKey.clear()
@@ -542,7 +543,7 @@ export class IncrementalAgentProcessor {
         this.applyThinkingEvent(evt as AgentThinkingEvent, runId)
         break
       case 'question_resolved': {
-        const item = this.assistantBySegmentId.get(evt.itemId)
+        const item = this.assistantBySegmentKey.get(assistantSegmentKey(runId, evt.itemId))
         if (item?.asyncQuestions) {
           item.questionResolution = evt.resolution
           this.batchDirtyItems.set(item.key, item)
@@ -700,10 +701,6 @@ export class IncrementalAgentProcessor {
     return `${runId}-segment-${next}`
   }
 
-  private assistantSegmentKey(runId: string, segmentId: string): string {
-    return `${runId}::${segmentId}`
-  }
-
   private splitActiveAssistantAtCurrentItem(runId: string): void {
     const activeAssistant = this.activeAssistantByRunId.get(runId)
     if (!activeAssistant?.text) return
@@ -711,18 +708,18 @@ export class IncrementalAgentProcessor {
     activeAssistant.isFinal = true
     this.activeAssistantByRunId.delete(runId)
 
-    const segmentKey = this.assistantSegmentKey(runId, activeAssistant.segmentId)
+    const segmentKey = assistantSegmentKey(runId, activeAssistant.segmentId)
     const previousPrefix = this.assistantBoundaryPrefixBySegmentKey.get(segmentKey) ?? ''
     const nextPrefix = activeAssistant.text.startsWith(previousPrefix)
       ? activeAssistant.text
       : `${previousPrefix}${activeAssistant.text}`
     this.assistantBoundaryPrefixBySegmentKey.set(segmentKey, nextPrefix)
-    this.assistantBySegmentId.delete(activeAssistant.segmentId)
+    this.assistantBySegmentKey.delete(segmentKey)
   }
 
   private stripAssistantBoundaryPrefix(runId: string, modelCallId: string | undefined, text: string): string {
     if (!modelCallId) return text
-    const prefix = this.assistantBoundaryPrefixBySegmentKey.get(this.assistantSegmentKey(runId, modelCallId))
+    const prefix = this.assistantBoundaryPrefixBySegmentKey.get(assistantSegmentKey(runId, modelCallId))
     if (!prefix || !text.startsWith(prefix)) return text
     return text.slice(prefix.length)
   }
@@ -736,7 +733,7 @@ export class IncrementalAgentProcessor {
 
   private ensureAssistant(runId: string, modelCallId?: string): AssistantItem {
     if (modelCallId) {
-      const existing = this.assistantBySegmentId.get(modelCallId)
+      const existing = this.assistantBySegmentKey.get(assistantSegmentKey(runId, modelCallId))
       if (existing) return existing
     }
 
@@ -753,7 +750,7 @@ export class IncrementalAgentProcessor {
         isFinal: false,
       }
       this.activeAssistantByRunId.set(runId, activeItem)
-      this.assistantBySegmentId.set(segmentId, activeItem)
+      this.assistantBySegmentKey.set(assistantSegmentKey(runId, segmentId), activeItem)
       const list = this.assistantListByRunId.get(runId) ?? []
       list.push(activeItem)
       this.assistantListByRunId.set(runId, list)
@@ -778,16 +775,16 @@ export class IncrementalAgentProcessor {
           isFinal: false,
         }
         this.activeAssistantByRunId.set(runId, activeItem)
-        this.assistantBySegmentId.set(modelCallId, activeItem)
+        this.assistantBySegmentKey.set(assistantSegmentKey(runId, modelCallId), activeItem)
         const list = this.assistantListByRunId.get(runId) ?? []
         list.push(activeItem)
         this.assistantListByRunId.set(runId, list)
         this.batchStructureChanged = true
       } else {
         // Item was just created with no text — safe to remap its segmentId
-        this.assistantBySegmentId.delete(activeItem.segmentId)
+        this.assistantBySegmentKey.delete(assistantSegmentKey(runId, activeItem.segmentId))
         activeItem.segmentId = modelCallId
-        this.assistantBySegmentId.set(modelCallId, activeItem)
+        this.assistantBySegmentKey.set(assistantSegmentKey(runId, modelCallId), activeItem)
       }
     }
 

@@ -4,6 +4,7 @@ import type { ContextWindowState } from '../context/types'
 import type { InterleavedToolGrouping } from './legacy-harness-compat'
 import { normalizePlanStepStatus, type PlanStepStatus } from './plan-step-status'
 import { IncrementalAgentProcessor } from '../IncrementalAgentProcessor'
+import { assistantSegmentKey } from './assistant-segment-key'
 import {
   projectCanonicalRadiusEventToAgentEvents,
   visibleCanonicalRadiusEvents,
@@ -464,7 +465,7 @@ export class RadiusAgentEventReducer {
         return
       case 'message.delta':
       case 'message.completed': {
-        const segmentId = stringValue(event.payload.itemId, event.parentId ?? event.eventId)
+        const segmentId = assistantSegmentKey(event.runId, stringValue(event.payload.itemId, event.parentId ?? event.eventId))
         if (!this.assistantSeenSegments.has(segmentId)) {
           this.assistantSeenSegments.add(segmentId)
           this.assistantSegmentOrder.push(segmentId)
