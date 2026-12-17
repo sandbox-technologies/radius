@@ -4039,15 +4039,18 @@ final class RadiusNativeBrowserShellController: NSObject {
     addSpaceButton.target = self
     addSpaceButton.action = #selector(openSpaceCreation)
     addSpaceButton.autoresizingMask = [.minYMargin]
+    addSpaceGlass.autoresizingMask = addSpaceButton.autoresizingMask
     paletteButton.target = self
     paletteButton.action = #selector(openCommandPalette)
     paletteButton.autoresizingMask = [.minYMargin]
+    paletteGlass.autoresizingMask = paletteButton.autoresizingMask
     paletteGlass.identifier = .init("radius.native-shell.command-palette-glass")
     sidebarView.addSubview(paletteGlass)
     sidebarView.addSubview(paletteButton)
     remoteHostButton.target = self
     remoteHostButton.action = #selector(connectRemoteHost)
     remoteHostButton.autoresizingMask = [.minYMargin]
+    remoteHostGlass.autoresizingMask = remoteHostButton.autoresizingMask
     remoteHostGlass.identifier = .init("radius.native-shell.connect-remote-host-glass")
     addSpaceGlass.identifier = .init("radius.native-shell.add-space-glass")
     sidebarView.addSubview(remoteHostGlass)

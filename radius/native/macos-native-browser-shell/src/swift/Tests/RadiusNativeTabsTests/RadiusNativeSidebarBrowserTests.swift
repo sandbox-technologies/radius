@@ -663,6 +663,13 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
               $0.identifier?.rawValue == button.accessibilityIdentifier() + "-glass"
             } as? RadiusNativeGlassEffectView)
             XCTAssertEqual(glass.frame, button.frame)
+            XCTAssertEqual(glass.autoresizingMask, button.autoresizingMask)
+            let sidebar = try XCTUnwrap(button.superview)
+            let size = sidebar.frame.size
+            sidebar.setFrameSize(CGSize(width: size.width, height: size.height - 12))
+            XCTAssertEqual(glass.frame, button.frame)
+            sidebar.setFrameSize(size)
+            XCTAssertEqual(glass.frame, button.frame)
             XCTAssertFalse(glass.isHiddenOrHasHiddenAncestor)
             XCTAssertEqual(button.image?.size, NSSize(width: 18, height: 18))
             XCTAssertTrue(button.image?.isTemplate == true)
