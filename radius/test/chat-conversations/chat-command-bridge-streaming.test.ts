@@ -81,6 +81,7 @@ function fixture() {
   }
   const refresh = () => sandbox.sendSnapshot('chat', true, 'Test', selected, context, undefined, session)
   return { session, messages, snapshots, context, turn, favicon, push, refresh, ready: sandbox.ready, scopes, projectBindings,
+    setDraft(inputValue: string) { Object.assign(selected.conversation, { inputState: { inputValue } }) },
     get sessionReads() { return sessionReads },
     missing() { sandbox.sendSnapshot('chat', false, 'Stale label', selected, context, { prompt: 'must not run' }, session) },
   }
@@ -186,6 +187,85 @@ test('metadata updates reuse this document’s messages and recover a dropped fu
   assert.notEqual(switched.messageRevision, replay.session?.messageRevision)
   messages.length = 0
   assert.deepEqual(push().messages, [], 'clearing history is explicit')
+})
+
+test('unchanged drafts use the negotiated message base; a dropped draft-only change requests full replay', () => {
+  const f = fixture(), page = createChatBootstrapSnapshot()
+  const original = 'draft '.repeat(5500)
+  f.setDraft(original)
+  let receive!: (value: unknown) => void
+  const requests: unknown[] = []
+  page.connect({
+    onMessage(_channel, callback) { receive = callback; return () => {} },
+    postMessage(_channel, command) { requests.push(command); f.ready(command) },
+  }, 'chat', null)
+  const first = f.snapshots.at(-1)!
+  receive(first)
+  assert.equal(first.composer?.draft, original)
+  f.push()
+  const patch = f.snapshots.at(-1)!
+  assert.equal(patch.session?.messagePatch?.reuseDraft, true)
+  assert.equal(Object.hasOwn(patch.composer!, 'draft'), false)
+  receive(patch)
+  assert.equal(page.read('chat')?.composer?.draft, original)
+  assert.equal(patch.composer?.draft, undefined)
+  const edited = 'D' + original.slice(1)
+  f.setDraft(edited)
+  f.refresh()
+  const dropped = f.snapshots.at(-1)!
+  assert.equal(dropped.composer?.draft, edited)
+  assert.notEqual(dropped.session?.messageRevision, first.session?.messageRevision)
+  f.push()
+  receive(f.snapshots.at(-1))
+  assert.equal(requests.length, 2)
+  assert.equal(page.read('chat')?.composer?.draft, original)
+  const replay = f.snapshots.at(-1)!
+  assert.equal(replay.session?.messagePatch, undefined)
+  receive(replay)
+  assert.equal(page.read('chat')?.composer?.draft, edited)
+  f.setDraft('')
+  f.refresh()
+  receive(f.snapshots.at(-1))
+  assert.equal(page.read('chat')?.composer?.draft, '')
+})
+
+test('a draft reference cannot borrow a different tab’s draft or replace the queue', () => {
+  const f = fixture(), page = createChatBootstrapSnapshot()
+  f.setDraft('private to tab one')
+  let receive!: (value: unknown) => void
+  const requests: unknown[] = []
+  page.connect({
+    onMessage(_channel, callback) { receive = callback; return () => {} },
+    postMessage(_channel, command) { requests.push(command); f.ready(command) },
+  }, 'chat', null)
+  receive(f.snapshots.at(-1))
+  f.push()
+  const patch = f.snapshots.at(-1)!
+  assert.ok(patch.session?.messagePatch?.reuseDraft)
+  const queue = [{ id: 'current', text: 'new' }]
+  receive({ ...patch, composer: { ...patch.composer, queuedMessages: queue } })
+  const accepted = page.read('chat')
+  assert.equal(accepted?.composer?.queuedMessages, queue)
+  assert.equal(accepted?.composer?.draft, 'private to tab one')
+  receive({ ...patch, conversation: { ...patch.conversation, browserTabId: 2 } })
+  assert.equal(page.read('chat'), accepted)
+  assert.equal(requests.length, 2)
+  assert.equal(f.snapshots.at(-1)?.composer?.draft, 'private to tab one')
+})
+
+test('legacy message references still include draft text and session changes never reuse drafts', () => {
+  const f = fixture()
+  f.setDraft('surface local')
+  const capabilities = { surfaceOwnedTurnHydration: 1, messageReferences: true }
+  f.ready({ type: 'ready', chatId: 'chat', capabilities })
+  assert.equal(f.push().messagePatch?.reuseDraft, undefined)
+  assert.equal(f.snapshots.at(-1)?.composer?.draft, 'surface local')
+  f.ready({ type: 'ready', chatId: 'chat', capabilities: { ...capabilities, draftReferences: true } })
+  f.push()
+  assert.equal(f.push().messagePatch?.reuseDraft, true)
+  f.context.identity.sessionId = 'replacement'
+  assert.equal(f.push().messagePatch, undefined)
+  assert.equal(f.snapshots.at(-1)?.composer?.draft, 'surface local')
 })
 
 test('a ready message without capabilities gets full messages without host reduction', () => {

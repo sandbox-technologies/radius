@@ -50,7 +50,10 @@ export function createChatBootstrapSnapshot({
       }
       if (!bridge) return
       requestedChatId = chatId
-      const capabilities = { surfaceOwnedTurnHydration: CHAT_PAGE_SURFACE_OWNED_TURN_HYDRATION_VERSION, messageReferences: true, messagePartReferences: true }
+      const capabilities = {
+        surfaceOwnedTurnHydration: CHAT_PAGE_SURFACE_OWNED_TURN_HYDRATION_VERSION,
+        messageReferences: true, messagePartReferences: true, draftReferences: true,
+      }
       unsubscribe = bridge.onMessage('chat:snapshot', (payload) => {
         let next = payload as ChatPageSnapshot
         if (!next?.route) return
@@ -79,6 +82,17 @@ export function createChatBootstrapSnapshot({
             // another conversation's messages. Ask for the latest full state.
             requestFullSnapshot()
             return
+          }
+          if (session.messagePatch.reuseDraft) {
+            const draft = snapshot.composer?.draft
+            if (typeof draft !== 'string' || !next.composer || next.composer.draft !== undefined
+              || snapshot.conversation?.browserTabId !== next.conversation?.browserTabId
+              || snapshot.presentation?.browserTabId !== next.presentation?.browserTabId
+              || snapshot.presentation?.browserViewId !== next.presentation?.browserViewId) {
+              requestFullSnapshot()
+              return
+            }
+            next = { ...next, composer: { ...next.composer, draft } }
           }
           const firstMessage = firstMessageParts
             ? applyChatMessagePartsPatch(previous.messages[start], messages[0], firstMessageParts) : undefined

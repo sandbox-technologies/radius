@@ -448,6 +448,8 @@ export function installChatCommandBridge(
     messageRevision?: string
     supportsMessageReferences?: boolean
     supportsMessagePartReferences?: boolean
+    supportsDraftReferences?: boolean
+    draftBase?: { text: string; tabId?: number; surfaceTabId?: number; viewId?: string }
     partBase?: ChatMessagePartsBase
   } = {}
   const resetDocumentReadyState = () => {
@@ -455,6 +457,8 @@ export function installChatCommandBridge(
     deliveredSnapshot.messageRevision = undefined
     deliveredSnapshot.supportsMessageReferences = false
     deliveredSnapshot.supportsMessagePartReferences = false
+    deliveredSnapshot.supportsDraftReferences = false
+    deliveredSnapshot.draftBase = undefined
     deliveredSnapshot.partBase = undefined
     pageReadyForDocument = false
     completedConversationLookups.clear()
@@ -692,12 +696,32 @@ export function installChatCommandBridge(
     }
     // Only an opted-in document can reuse a prefix. The signature includes
     // the binding, so a different session or a forced replay always starts at 0.
+    const draft = basePayload.composer?.draft
+    const draftBase = deliveredSnapshot.supportsDraftReferences && draft && chatId && messages.length
+      ? {
+          text: draft,
+          tabId: basePayload.conversation?.browserTabId,
+          surfaceTabId: basePayload.presentation?.browserTabId,
+          viewId: basePayload.presentation?.browserViewId,
+        }
+      : undefined
     if (chatId && messages.length && deliveredSnapshot.supportsMessageReferences) {
       const baseRevision = deliveredSnapshot.messageRevision
       const start = snapshotSignature.unchangedMessageCount
-      baseSession.messageRevision = sameMessages && baseRevision ? baseRevision : crypto.randomUUID()
+      const previousDraft = deliveredSnapshot.draftBase
+      const sameDraft = draftBase && previousDraft && draftBase.text === previousDraft.text
+        && draftBase.tabId === previousDraft.tabId && draftBase.surfaceTabId === previousDraft.surfaceTabId
+        && draftBase.viewId === previousDraft.viewId
+      // A missed draft-only change must invalidate the next reference, even
+      // when the transcript itself did not change.
+      const reuseRevision = sameMessages && (sameDraft || (!draftBase && !previousDraft))
+      baseSession.messageRevision = reuseRevision && baseRevision ? baseRevision : crypto.randomUUID()
       if (baseRevision && start > 0) {
         baseSession.messagePatch = { baseRevision, start, messages: messages.slice(start) }
+        if (sameDraft && basePayload.composer) {
+          baseSession.messagePatch.reuseDraft = true
+          delete basePayload.composer.draft
+        }
         if (deliveredSnapshot.supportsMessagePartReferences && messages === confirmedMessages) {
           const delta = encodeChatMessagePartsPatch(deliveredSnapshot.partBase, messages[start], state?.messageChange, start)
           if (delta) {
@@ -728,6 +752,7 @@ export function installChatCommandBridge(
     setRadiusCoreSurfaceChatConversationScope(wc, exists ? chatId : null)
     wc.internalPages?.postMessage?.('chat:snapshot', basePayload)
     deliveredSnapshot.messageRevision = baseSession.messageRevision
+    deliveredSnapshot.draftBase = draftBase
     deliveredSnapshot.signature = chatId ? snapshotSignature : undefined
     // The stream writer publishes detached part arrays. Retain only one exact
     // revision for sparse edits; a rebind/gap cannot authorize that old base.
@@ -1848,6 +1873,8 @@ export function installChatCommandBridge(
         && command.capabilities?.messageReferences === true
       deliveredSnapshot.supportsMessagePartReferences = deliveredSnapshot.supportsMessageReferences
         && command.capabilities?.messagePartReferences === true
+      deliveredSnapshot.supportsDraftReferences = deliveredSnapshot.supportsMessageReferences
+        && command.capabilities?.draftReferences === true
       if (command.requireMessages) deliveredSnapshot.signature = undefined
       handleReady(command.chatId, true, 'page')
       return { handled: true }

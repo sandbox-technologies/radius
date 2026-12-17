@@ -138,10 +138,17 @@ export interface ChatPageSessionSnapshot {
   lastTurnEnd?: BrowserShellChatEndPayload | null
   messageCount?: number
   messages?: ChatMessage[]
-  /** Identifies the complete message list after this delivery. */
+  /** Identifies the complete message list and any reusable draft after this delivery. */
   messageRevision?: string
   /** Wire only. Keep the first `start` messages from this base and replace the remainder. */
-  messagePatch?: { baseRevision: string; start: number; messages: ChatMessage[]; firstMessageParts?: ChatPageMessagePartsPatch }
+  messagePatch?: {
+    baseRevision: string
+    start: number
+    messages: ChatMessage[]
+    firstMessageParts?: ChatPageMessagePartsPatch
+    /** Reuse only the draft string; queue and seed state always travel in full. */
+    reuseDraft?: true
+  }
   /**
    * The active turn id, if any. The surface owns its own reducer and subscribes
    * to this turn's raw event stream directly; the host only needs to surface
@@ -190,7 +197,8 @@ export interface ChatPageQueuedMessageSnapshot {
 }
 
 export interface ChatPageComposerSnapshot {
-  draft: string
+  /** Omitted on the wire only for a negotiated messagePatch.reuseDraft. */
+  draft?: string
   pendingSeed?: ChatPageSeedSnapshot
   /**
    * Host-owned queued messages for this conversation. Present (possibly
@@ -277,6 +285,8 @@ export interface ChatPageReadyCapabilities {
   messageReferences?: boolean
   /** Reconstruct sparse part edits/appends within the first replaced message. */
   messagePartReferences?: boolean
+  /** Can restore the unchanged composer draft from the same document revision. */
+  draftReferences?: boolean
   /** The mounted editor has installed the hidden reset/commit handlers. */
   warmNewtabReset?: number
 }
