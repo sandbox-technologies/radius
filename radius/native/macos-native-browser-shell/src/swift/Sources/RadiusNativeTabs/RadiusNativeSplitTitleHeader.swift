@@ -680,7 +680,12 @@ final class RadiusNativePaneDragActions: NSView {
     site?.frame = grid.site
     site?.isHidden = grid.site.isEmpty
     let frames = (showsInspectorToggle ? [grid.inspectorToggle] : []) + [grid.sideways, grid.down, grid.close]
-    for (icon, frame) in zip(icons, frames) { icon.frame = frame }
+    for (icon, frame) in zip(icons, frames) {
+      // A collapsed split action has a zero frame at the pane origin. AppKit
+      // can still draw part of its template image outside that empty frame.
+      icon.isHidden = frame.isEmpty
+      icon.frame = frame
+    }
     CATransaction.commit()
   }
 }

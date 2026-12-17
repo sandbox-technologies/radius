@@ -391,6 +391,9 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
       for width in [CGFloat(900), 360, 720] {
         preview.present(pane: CGRect(x: 0, y: 0, width: width, height: 500), in: root,
           highlight: width == 360 ? .systemBlue : nil)
+        let splitBelow = preview.icons[preview.icons.count - 2]
+        XCTAssertEqual(splitBelow.isHidden, width == 360)
+        XCTAssertTrue(preview.icons.allSatisfy { $0.isHidden || !$0.frame.isEmpty })
         let field = try XCTUnwrap(preview.search)
         XCTAssertEqual(preview.layer?.sublayers?.contains { $0.frame == field.frame && $0.zPosition == 1 && !$0.isHidden }, width == 360)
         XCTAssertEqual(field.siteName, "example.test")
