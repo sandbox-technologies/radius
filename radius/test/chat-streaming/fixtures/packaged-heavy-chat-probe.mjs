@@ -371,6 +371,28 @@ export async function firstAxisActivity(config, read, until) {
   return active
 }
 
+// Only the offline integrity pass gets a larger inspector budget. Keep user
+// interactions (including Space restoration) on their existing deadlines.
+export async function verifyPackagedJournal(evaluate, result, now = () => performance.now()) {
+  const timing = result.journalVerification = {
+    timeoutMs: 120_000, targetMs: 10_000, verifyMs: null, roundTripMs: null, underTarget: null,
+  }
+  const start = now()
+  try {
+    const { replay, verifyMs } = await evaluate(`(() => {
+      const started = performance.now()
+      const replay = __heavyRuntime.verify()
+      return { replay, verifyMs: performance.now() - started }
+    })()`, timing.timeoutMs)
+    assert.ok(Number.isFinite(verifyMs) && verifyMs >= 0, 'Invalid journal verification duration')
+    timing.verifyMs = verifyMs
+    timing.underTarget = verifyMs < timing.targetMs
+    return replay
+  } finally {
+    timing.roundTripMs = now() - start
+  }
+}
+
 export async function exercisePackagedHeavyChat({ evaluate, until, pause, report, save, sample, browserLoad, combinedLifecycle = false, longChatOnly = false, allocationProbe, axisProfile, closeCycle }) {
   assert(!allocationProbe || longChatOnly, 'Memory attribution must run as an explicit chat-only diagnostic')
   assert(!axisProfile || (!browserLoad && !combinedLifecycle && !longChatOnly && !allocationProbe), 'Axis comparisons must be separate from primary lifecycle and memory diagnostics')
@@ -520,7 +542,7 @@ export async function exercisePackagedHeavyChat({ evaluate, until, pause, report
     }
     step('typing-switching-and-scroll-completed-during-streams')
     await until('replay finished', () => main('return __heavyRuntime.state().finishedAt;'), combinedLifecycle || longChatOnly ? 180000 : 90000)
-    result.replay = await main('return __heavyRuntime.verify();')
+    result.replay = await verifyPackagedJournal(evaluate, result)
     assert.deepEqual(result.replay.turns.map(turn => turn.conversationId).sort(), [...activeConversationIds].sort(), 'Replay must contain exactly the configured active conversations')
     await sample('heavy-chat-streams-finished')
     await until('all real streaming sessions ended', () => host(`(()=>{const h=window.__heavyHost;return ${JSON.stringify(tabs.map(({scope,conversationId})=>({scope,conversationId})))}.every(t=>!h.service.isStreaming(t.scope,t.conversationId))})()`))

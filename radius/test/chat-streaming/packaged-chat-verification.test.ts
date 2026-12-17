@@ -1,7 +1,43 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {runInNewContext} from 'node:vm'
-import {verifyChatTab, inspectVerificationTranscript, firstAxisActivity, packagedChatAxisConfig} from './fixtures/packaged-heavy-chat-probe.mjs'
+import {verifyChatTab, inspectVerificationTranscript, firstAxisActivity, packagedChatAxisConfig, verifyPackagedJournal} from './fixtures/packaged-heavy-chat-probe.mjs'
+
+test('a slow complete journal receipt passes integrity independently of the performance target', async () => {
+  for (const duration of [9999, 10000, 36870]) {
+    const result = {}
+    const replay = { turns: [{ conversationId: 'one', events: 54848, sha256: 'actual' }] }
+    let clock = 0, calls = 0
+    const evaluate = async (expression: string, timeoutMs: number) => {
+      assert.equal(timeoutMs, 120000)
+      return runInNewContext(expression, {
+        performance: { now: () => clock },
+        __heavyRuntime: { verify() { calls++; clock += duration; return replay } },
+      })
+    }
+    assert.equal(await verifyPackagedJournal(evaluate, result, () => clock), replay)
+    assert.equal(calls, 1)
+    assert.deepEqual(result, { journalVerification: {
+      timeoutMs: 120000, targetMs: 10000, verifyMs: duration, roundTripMs: duration, underTarget: duration < 10000,
+    } })
+  }
+})
+
+test('journal deadline and integrity errors propagate without retry or a successful measurement', async () => {
+  for (const message of ['Inspector timeout', 'Sequence loss', 'Persisted output differs']) {
+    const result = {}
+    let calls = 0
+    const failure = new Error(message)
+    await assert.rejects(verifyPackagedJournal(async () => {
+      calls++
+      throw failure
+    }, result, () => calls * 120000), (error: unknown) => error === failure)
+    assert.equal(calls, 1)
+    assert.deepEqual(result, { journalVerification: {
+      timeoutMs: 120000, targetMs: 10000, verifyMs: null, roundTripMs: 120000, underTarget: null,
+    } })
+  }
+})
 
 test('5 Hz waits through tick zero without changing producer or interaction limits', async () => {
   const config=packagedChatAxisConfig('rate-5')
