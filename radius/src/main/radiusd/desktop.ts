@@ -26,7 +26,8 @@ export function conversationSocketPath() {
   // Darwin's sockaddr_un allows only 103 pathname bytes. A long profile
   // directory must never truncate the socket name or alias another profile.
   if (Buffer.byteLength(path) <= 103) return path
-  const uid = process.getuid!()
+  const uid = process.getuid?.()
+  if (uid === undefined) throw Error('Cannot determine radiusd socket owner')
   const dir = join('/tmp', 'radiusd-' + uid)
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   const stat = lstatSync(dir)
