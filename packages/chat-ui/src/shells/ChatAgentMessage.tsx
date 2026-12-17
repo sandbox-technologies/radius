@@ -36,7 +36,7 @@ import { type WorkDisclosureSegment, WorkedActivityDisclosure } from './WorkedAc
 
 const AgentRunCopyButton: React.FC<{
   itemKey: string
-  responseText: string
+  responseText: readonly string[]
   dimmedClasses: string
   dimmedStyle?: React.CSSProperties
   visualStyle: 'default' | 'inline-start'
@@ -93,7 +93,7 @@ const AgentRunCopyButton: React.FC<{
 
 const AgentRunContent: React.FC<{
   itemKey: string
-  responseText: string
+  responseText: readonly string[]
   children: React.ReactNode
   dimmedClasses: string
   dimmedStyle?: React.CSSProperties
@@ -629,7 +629,6 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
       }
     }
   }
-  const finalAgentResponseText = finalAgentResponseParts.join('\n\n')
   const hasErrorWorkItem = workEntries.some((entry) => entry.agentItem.kind === 'error')
   const hasCompactionBoundary = finalEntries.some(
     (entry) => isContextCompactionItem(entry.agentItem) || isCompactionToolItem(entry.agentItem),
@@ -970,7 +969,7 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
       <AgentRunCopyButton
         key={`${itemKey}-copy-response`}
         itemKey={itemKey}
-        responseText={finalAgentResponseText}
+        responseText={finalAgentResponseParts}
         dimmedClasses={dimmedClasses}
         dimmedStyle={dimmedStyle}
         visualStyle={visualStyle}
@@ -987,7 +986,7 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
   return (
     <AgentRunContent
       itemKey={itemKey}
-      responseText={finalAgentResponseText}
+      responseText={finalAgentResponseParts}
       dimmedClasses={dimmedClasses}
       dimmedStyle={dimmedStyle}
       visualStyle={visualStyle}

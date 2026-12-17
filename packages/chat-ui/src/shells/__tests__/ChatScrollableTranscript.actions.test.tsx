@@ -18,6 +18,7 @@ import {
 } from '@inspector/chat-core'
 
 import { FileChangesSummaryCard } from '../ChatFileChangesSummary'
+import { CopyAgentResponseButton } from '../CopyAgentResponseButton'
 import { SystemNoticeView } from '../../components/SystemNoticeView'
 import { UserMessage } from '../../UserMessage/UserMessage'
 import { CHAT_TURN_LAYOUT_PLAN_VERSION, getCachedChatTurnLayoutPlanFromSource, getCachedChatUserMessageHeight } from '../chatTurnDeterministicLayout'
@@ -993,6 +994,24 @@ describe('ChatScrollableTranscript assistant actions', () => {
     expect(latestTime?.textContent).toMatch(/\d/)
     expect(latestTime?.className).toContain('max-w-0')
     expect(latestTime?.className).toContain('group-hover:max-w-[5rem]')
+  })
+
+  it('joins only the latest response parts, once at copy time', async () => {
+    const writeClipboardText = vi.fn().mockResolvedValue(true)
+    Object.defineProperty(window, 'browserShell', { configurable: true, value: { writeClipboardText } })
+    const oldParts = ['obsolete', 'text']
+    const parts = ['first paragraph', 'second paragraph']
+    const oldJoin = vi.spyOn(oldParts, 'join')
+    const join = vi.spyOn(parts, 'join')
+    await act(async () => root.render(<CopyAgentResponseButton text={[]} />))
+    expect(container.querySelector('button')).toBeNull()
+    await act(async () => root.render(<CopyAgentResponseButton text={oldParts} />))
+    await act(async () => root.render(<CopyAgentResponseButton text={parts} />))
+    expect(join).not.toHaveBeenCalled()
+    await act(async () => container.querySelector('button')!.click())
+    expect(oldJoin).not.toHaveBeenCalled()
+    expect(join).toHaveBeenCalledOnce()
+    expect(writeClipboardText).toHaveBeenCalledWith('first paragraph\n\nsecond paragraph')
   })
 
   it('copies only the visible final agent response through the native Radius clipboard bridge', async () => {
