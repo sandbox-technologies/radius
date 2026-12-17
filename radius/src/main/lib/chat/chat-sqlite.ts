@@ -177,7 +177,8 @@ export function ensureAgentChatSchema(db: AgentChatDatabase): void {
       PRIMARY KEY (turn_id, seq),
       UNIQUE (turn_id, event_id)
     );
-    CREATE INDEX IF NOT EXISTS idx_agent_chat_events_turn_seq ON events(turn_id, seq);
+    -- The primary key already indexes ordered replay by (turn_id, seq).
+    -- Leave older builds' redundant indexes intact to avoid startup DDL churn.
 
     CREATE TABLE IF NOT EXISTS turn_viewport_projections (
       turn_id TEXT PRIMARY KEY,
