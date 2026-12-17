@@ -152,14 +152,15 @@ export interface ChatTurnJournal {
   getEventsAfter(turnId: string, afterSeq: number): CanonicalRadiusAgentEvent[]
   /**
    * At most `limit` events after a cursor, stopping early once `maxBytes` of
-   * stored payload has been read (the first event is always returned). Only
+   * stored payload has been read. Allow an oversized first event for progress
+   * unless a previous turn already contributed to this conversation page. Only
    * the rows returned are read and parsed, however long the turn is. `more`
    * says whether the turn has events past the page.
    */
   readEventsAfter(
     turnId: string,
     afterSeq: number,
-    bounds: { limit: number; maxBytes: number },
+    bounds: { limit: number; maxBytes: number; allowOversizedFirst?: boolean },
   ): { events: CanonicalRadiusAgentEvent[]; bytes: number; more: boolean }
   /** A conversation's turns, oldest first, without loading their events. */
   listConversationTurns(conversationId: string): ChatTurnRecord[]
@@ -720,6 +721,7 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
   private readonly selectEventsAfter: StatementLike
   private readonly selectEventsAfterBounded: StatementLike
   private readonly selectEventPageHeaders: StatementLike
+  private readonly selectEventConflict: StatementLike
   private readonly selectTurnPage: StatementLike
   private readonly selectEarlierPage: StatementLike
   private readonly selectExactPage: StatementLike
@@ -860,9 +862,14 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
       LIMIT ?
     `, { preferArrayRows: true })
     this.selectEventPageHeaders = this.db.prepare(`
-      SELECT octet_length(payload_json) AS payload_bytes, seq, CASE WHEN ? THEN event_id END AS event_id
+      SELECT octet_length(payload_json) AS payload_bytes, seq
       FROM events WHERE turn_id = ? AND seq > ? ORDER BY seq ASC LIMIT ?
     `, { preferArrayRows: true })
+    this.selectEventConflict = this.db.prepare(`
+      SELECT 1 FROM events WHERE turn_id = ? AND seq = ?
+      UNION ALL SELECT 1 FROM events WHERE turn_id = ? AND event_id = ?
+      LIMIT 1
+    `)
     const turns = `SELECT remote_host, id, conversation_id, request_id, status, model, active_turn_index, created_at, completed_at, error, reported_run_id
       FROM turns WHERE conversation_id = ?`
     const newest = 'ORDER BY created_at DESC, id DESC LIMIT ?'
@@ -1150,7 +1157,7 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
   readEventsAfter(
     turnId: string,
     afterSeq: number,
-    bounds: { limit: number; maxBytes: number },
+    bounds: { limit: number; maxBytes: number; allowOversizedFirst?: boolean },
   ): { events: CanonicalRadiusAgentEvent[]; bytes: number; more: boolean } {
     const limit = Math.max(0, Math.floor(bounds.limit))
     if (limit === 0) return { events: [], bytes: 0, more: false }
@@ -1158,43 +1165,54 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
     // A lookahead row may be a multi-MiB tool result; only read its header.
     this.db.exec('SAVEPOINT chat_event_page')
     try {
-      const pending = this.pendingEvents.filter(event => event.turnId === turnId && event.seq > afterSeq)
-      const args = [pending.length, turnId, afterSeq, limit + 1]
+      const args = [turnId, afterSeq, limit + 1]
       const rows = this.selectEventPageHeaders.iterate?.(...args) ?? this.selectEventPageHeaders.all(...args)
-      const persistedIds = new Set<string>()
-      const candidates: Array<{ seq: number; bytes: number; pending?: CanonicalRadiusAgentEvent }> = []
+      const candidates: Array<{ seq: number; bytes: number } | CanonicalRadiusAgentEvent> = []
       let persistedBytes = 0
       for (const row of rows) {
-        const named = row as { seq: number; event_id: string; payload_bytes: number }
+        const named = row as { seq: number; payload_bytes: number }
         const size: number = Array.isArray(row) ? row[0] : named.payload_bytes
-        if (pending.length) persistedIds.add(Array.isArray(row) ? row[2] : named.event_id)
         candidates.push({ seq: Array.isArray(row) ? row[1] : named.seq, bytes: size })
         persistedBytes += size
-        if (!pending.length && persistedBytes > bounds.maxBytes && candidates.length > 1) break
+        if (persistedBytes > bounds.maxBytes && candidates.length > 1) break
       }
-      if (candidates.length <= limit && pending.length) {
-        for (const event of pending) {
-          if (persistedIds.has(event.eventId)) continue
-          persistedIds.add(event.eventId)
-          candidates.push({ seq: event.seq, bytes: Buffer.byteLength(JSON.stringify(event)), pending: event })
+      // A queued gap fill can precede even a full page. Match INSERT OR
+      // IGNORE in arrival order, then page in sequence order. Both checks
+      // are index seeks; neither reads JSON outside the admitted prefix.
+      const last = candidates.at(-1)?.seq
+      const full = candidates.length > limit || (candidates.length > 1 && persistedBytes > bounds.maxBytes)
+      const inPage = (seq: number) => seq > afterSeq && (!full || last === undefined || seq < last)
+      if (this.pendingEvents.some(event => event.turnId === turnId && inPage(event.seq))) {
+        const ids = new Set<string>()
+        const sequences = new Set<number>()
+        // A prior queued event outside the page can still claim an ID.
+        for (const event of this.pendingEvents) {
+          if (event.turnId !== turnId) continue
+          if (ids.has(event.eventId) || sequences.has(event.seq)) continue
+          if (this.selectEventConflict.get(turnId, event.seq, turnId, event.eventId)) continue
+          ids.add(event.eventId)
+          sequences.add(event.seq)
+          if (inPage(event.seq)) candidates.push(event)
         }
-        candidates.sort((a, b) => a.seq - b.seq)
+        if (ids.size) candidates.sort((a, b) => a.seq - b.seq)
       }
       let bytes = 0
       let count = 0
       let persisted = 0
       for (const item of candidates) {
-        if (count >= limit || (count > 0 && bytes + item.bytes > bounds.maxBytes)) break
-        bytes += item.bytes
+        if (count >= limit || (count > 0 && bytes >= bounds.maxBytes)) break
+        const size = 'eventId' in item ? Buffer.byteLength(JSON.stringify(item)) : item.bytes
+        if ((count > 0 || bounds.allowOversizedFirst === false) && bytes + size > bounds.maxBytes) break
+        bytes += size
         count++
-        if (!item.pending) persisted++
+        if (!('eventId' in item)) persisted++
       }
       const payloads = persisted
         ? this.selectEventsAfterBounded.all(turnId, afterSeq, persisted)
         : []
       let index = 0
       const events = candidates.slice(0, count).map(item => {
-        if (item.pending) return item.pending
+        if ('eventId' in item) return item
         const row = payloads[index++]
         return JSON.parse(Array.isArray(row) ? row[0] : (row as { payload_json: string }).payload_json) as CanonicalRadiusAgentEvent
       })

@@ -1340,6 +1340,64 @@ test('bounded journal reads never parse the count or UTF-8 byte lookahead', asyn
   })
 })
 
+test('a bounded cursor admits pending gap fills before a full persisted page', async () => {
+  await withJournal(journal => {
+    journal.createTurn({ id: 'turn-1', conversationId: 'conversation-1', requestId: 'req',
+      status: 'running', model: 'test', activeTurnIndex: 0, createdAt: 1 })
+    const delta = (seq: number) => event(seq, 'message.delta', { text: '界' })
+    journal.appendEvents([1, 4, 6, 8].map(delta))
+    journal.flushAll()
+    journal.appendEvents([delta(3), delta(2), delta(4), delta(7)])
+    const page = (after: number) => journal.readEventsAfter('turn-1', after, { limit: 2, maxBytes: 4096 })
+    const first = page(0)
+    assert.deepEqual(first.events, [delta(1), delta(2)])
+    assert.equal(first.bytes, first.events.reduce((n, item) => n + Buffer.byteLength(JSON.stringify(item)), 0))
+    assert.equal(first.more, true)
+    assert.deepEqual(page(2).events, [delta(3), delta(4)])
+    assert.deepEqual(page(4).events, [delta(6), delta(7)])
+    assert.deepEqual(page(7).events, [delta(8)])
+    assert.equal(page(7).more, false)
+    journal.flushAll()
+    assert.deepEqual(page(0), first)
+  })
+})
+
+test('bounded cursor matches persisted and queued uniqueness across both page boundaries', async () => {
+  await withJournal(journal => {
+    journal.createTurn({ id: 'turn-1', conversationId: 'conversation-1', requestId: 'req',
+      status: 'running', model: 'test', activeTurnIndex: 0, createdAt: 1 })
+    const delta = (seq: number) => event(seq, 'message.delta')
+    journal.appendEvents([1, 6, 8, 10].map(delta))
+    journal.flushAll()
+    journal.appendEvents([
+      delta(2), { ...delta(3), eventId: delta(2).eventId },
+      delta(12), { ...delta(4), eventId: delta(12).eventId },
+      { ...delta(5), eventId: delta(10).eventId },
+      { ...delta(6), eventId: 'ignored' }, delta(7),
+    ])
+    const page = () => journal.readEventsAfter('turn-1', 2, { limit: 2, maxBytes: 4096 })
+    const before = page()
+    journal.flushAll()
+    assert.deepEqual(page().events, [delta(6), delta(7)])
+    assert.deepEqual(before, page())
+  })
+})
+
+test('a bounded cursor never encodes pending events beyond its count limit', async () => {
+  await withJournal(journal => {
+    journal.createTurn({ id: 'turn-1', conversationId: 'conversation-1', requestId: 'req',
+      status: 'running', model: 'test', activeTurnIndex: 0, createdAt: 1 })
+    let encoded = 0
+    const first = event(1, 'message.delta')
+    journal.appendEvents([first, event(2, 'message.delta', { toJSON() { encoded++; return {} } })])
+    const page = journal.readEventsAfter('turn-1', 0, { limit: 1, maxBytes: 4096 })
+    assert.deepEqual(page.events, [first])
+    assert.equal(page.more, true)
+    assert.equal(encoded, 0)
+    journal.flushAll()
+  })
+})
+
 test('a bounded cursor page keeps its snapshot across a concurrent insert into a sequence gap', async () => {
   await withJournal((writer, db, dir) => {
     writer.createTurn({ id: 'turn-1', conversationId: 'conversation-1', requestId: 'req',
