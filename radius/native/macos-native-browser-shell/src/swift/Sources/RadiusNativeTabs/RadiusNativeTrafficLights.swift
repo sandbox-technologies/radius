@@ -86,6 +86,15 @@ final class RadiusNativeTrafficLights: NSObject {
     // macOS 26 can reset titlebar geometry when visibility changes. Apply it
     // before positioning, then keep enough titlebar height for the sidebar controls.
     for original in originals where original.button.isHidden != !visible { original.button.isHidden = !visible }
+    // A drawer or Electron chrome handoff can leave the titlebar faded
+    // even when each button reports isHidden == false. Only touch dedicated
+    // titlebar ancestors, never the window frame or browser content.
+    if visible {
+      for view in [titlebarContainer, titlebar].compactMap({ $0 }) + originals.map({ $0.button as NSView }) {
+        if view.isHidden { view.isHidden = false }
+        if view.alphaValue != 1 { view.alphaValue = 1 }
+      }
+    }
     // Preserve any extra space AppKit needs for a sharing/accessory indicator.
     // Only enforce our minimum, including after AppKit removes that accessory.
     // Electron can also put the buttons directly in its window frame, without
