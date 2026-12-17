@@ -27,7 +27,15 @@ public struct RadiusNativeTab: Codable, Equatable, Identifiable, Sendable {
   public var id: Int { tabId }
 
   public let tabId: Int
-  public let title: String
+  private let navigationTitle: String
+  var hasTemporaryChatTitle: Bool {
+    let value = navigationTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+    // The title and URL can arrive in separate navigation updates.
+    if value.hasPrefix("radius://chat/?radiusPresentationSeed=") { return true }
+    return (isChatPane == true || url.hasPrefix("radius://chat/"))
+      && (value.isEmpty || value.hasPrefix("radius://chat/"))
+  }
+  public var title: String { hasTemporaryChatTitle ? "New Chat" : navigationTitle }
   public let url: String
   public let active: Bool
   public let pinned: Bool
@@ -75,7 +83,7 @@ public struct RadiusNativeTab: Codable, Equatable, Identifiable, Sendable {
     chatIndicators: RadiusNativeChatIndicators? = nil
   ) {
     self.tabId = tabId
-    self.title = title
+    self.navigationTitle = title
     self.url = url
     self.active = active
     self.pinned = pinned
@@ -96,7 +104,7 @@ public struct RadiusNativeTab: Codable, Equatable, Identifiable, Sendable {
 
   private enum CodingKeys: String, CodingKey {
     case tabId
-    case title
+    case navigationTitle = "title"
     case url
     case active
     case pinned
@@ -117,7 +125,7 @@ public struct RadiusNativeTab: Codable, Equatable, Identifiable, Sendable {
   public init(from decoder: Decoder) throws {
     let values = try decoder.container(keyedBy: CodingKeys.self)
     tabId = try values.decode(Int.self, forKey: .tabId)
-    title = try values.decodeIfPresent(String.self, forKey: .title) ?? "New Tab"
+    navigationTitle = try values.decodeIfPresent(String.self, forKey: .navigationTitle) ?? "New Tab"
     url = try values.decodeIfPresent(String.self, forKey: .url) ?? ""
     active = try values.decodeIfPresent(Bool.self, forKey: .active) ?? false
     pinned = try values.decodeIfPresent(Bool.self, forKey: .pinned) ?? false

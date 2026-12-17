@@ -299,9 +299,8 @@ final class RadiusNativeSplitTitleHeader: NSView {
     // Chromium can publish the internal navigation URL before the chat title.
     // Keep the previous label only for the same chat tab and destination.
     let rawTitle = tab?.title.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-    let isChat = tab?.url.hasPrefix("radius://chat/") == true
     let displayTitle: String
-    if isChat && (rawTitle.isEmpty || rawTitle.hasPrefix("radius://chat/")) {
+    if tab?.hasTemporaryChatTitle == true {
       if let previous = lastPresentation, previous.tabID == tab?.tabId, previous.url == tab?.url {
         displayTitle = previous.title
       } else {
