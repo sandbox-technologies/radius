@@ -133,7 +133,7 @@ final class RadiusNativeAddSpaceButton: RadiusNativeFooterButton {
   override init(frame: NSRect) {
     super.init(frame: frame)
     configure(svg: Self.artwork, id: "radius.native-shell.add-space", label: "New Space")
-    setAccessibilityHelp("Open a temporary Space. Nothing is saved until you choose Create Space.")
+    setAccessibilityHelp("Create a Space with a new chat.")
   }
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 

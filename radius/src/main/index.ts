@@ -1603,6 +1603,7 @@ const pendingNewTabShortcutBurstsByWindowId = new Map<
 >()
 
 type CreateManagedWindowOptions = {
+  initialChat?: boolean
   bounds?: Rectangle
   browserTabSessionWindow?: BrowserShellTabSessionSnapshot
   chromeStyle?: BrowserWindowChromeStyle
@@ -1707,6 +1708,7 @@ function createSpaceRuntime(spaceId: string, source: BrowserWindow, prewarmSpace
     const { reference, saved } = getSpaceSessionRouter().select(sourceSession, space)
     const window = createAndRegisterManagedWindow({
       profileId, spaceId, prewarmSpace, tabSessionWindowId: reference.sessionId,
+      initialChat: !saved && [...createdSpaceDrafts.values()].some(draft => draft.space.id === spaceId && !draft.completed),
       // Retained and transfer-target runtimes are not foreground content until
       // native presentation selects them, even when they have a local active tab.
       restoreContentPolicy: 'inactive-space',
@@ -5653,7 +5655,7 @@ function createManagedWindow(options: CreateManagedWindowOptions = {}): BrowserW
         reportBackingOrderRefused({ windowId: createdWindow.id, hostWindowId }, refusal)
       })
       options.beforeLoad?.(createdWindow)
-      startBrowserWindowRuntime(createdWindow, profileId, options.chromeStyle ?? 'browser', nativeReady)
+      startBrowserWindowRuntime(createdWindow, profileId, options.chromeStyle ?? 'browser', nativeReady, options.initialChat ? FOCUSED_NEWTAB_URL : undefined)
     },
     onClosed: (windowId, details) => {
       const presentation = forgetProfileSpacePresentation(windowId)

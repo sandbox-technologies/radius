@@ -254,7 +254,7 @@ final class RadiusNativeSpaceCreationTests: XCTestCase {
     XCTAssertFalse(view.createButton.isEnabled)
   }
 
-  func testPendingCancellationRetiresLateResultsWithoutAffectingTheNextDraft() throws {
+  func testPlusAndMenuCreateImmediatelyOncePerRequest() throws {
     _ = NSApplication.shared
     let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 900, height: 800),
       styleMask: [.borderless], backing: .buffered, defer: false)
@@ -283,15 +283,6 @@ final class RadiusNativeSpaceCreationTests: XCTestCase {
     }
     let form = try XCTUnwrap(find(RadiusNativeSpaceCreationView.self, in: content))
     let plus = try XCTUnwrap(find(RadiusNativeAddSpaceButton.self, in: content))
-    func submit(_ name: String) throws -> [String: Any] {
-      plus.sendAction(plus.action!, to: plus.target)
-      XCTAssertFalse(form.isHidden)
-      form.nameField.stringValue = name
-      form.controlTextDidChange(.init(name: NSControl.textDidChangeNotification))
-      form.createButton.performClick(nil)
-      XCTAssertTrue(form.pending)
-      return try XCTUnwrap(intents.last)
-    }
     func acknowledge(_ command: [String: Any], status: String) throws -> Bool {
       let result: [String: Any] = ["protocolVersion": command["protocolVersion"]!, "shellId": state.shellId,
         "commandId": command["commandId"]!, "sourceRevision": command["sourceRevision"]!,
@@ -300,28 +291,23 @@ final class RadiusNativeSpaceCreationTests: XCTestCase {
       return controller.acknowledge(commandResult: try JSONDecoder().decode(RadiusNativeShellCommandResult.self,
         from: JSONSerialization.data(withJSONObject: result)))
     }
-    let old = try submit("Cancelled")
-    XCTAssertTrue(form.cancelButton.isEnabled)
-    form.cancelButton.performClick(nil)
+    plus.sendAction(plus.action!, to: plus.target)
+    let first = try XCTUnwrap(intents.last)
+    XCTAssertEqual(first["action"] as? String, "create-space")
+    XCTAssertEqual(first["name"] as? String, "New Space")
+    XCTAssertEqual(first["profileId"] as? String, "work")
     XCTAssertTrue(form.isHidden)
-    XCTAssertEqual(intents.last?["action"] as? String, "cancel-space-creation")
-    XCTAssertEqual(intents.last?["draftId"] as? String, old["draftId"] as? String)
-    let current = try submit("Keep this draft")
-    XCTAssertNotEqual(current["draftId"] as? String, old["draftId"] as? String)
-    for status in ["accepted", "failed"] {
-      XCTAssertFalse(try acknowledge(old, status: status))
-      XCTAssertTrue(form.pending)
-      XCTAssertFalse(form.isHidden)
-      XCTAssertEqual(form.nameField.stringValue, "Keep this draft")
-    }
-    XCTAssertTrue(try acknowledge(current, status: "accepted"))
+    plus.sendAction(plus.action!, to: plus.target)
+    XCTAssertEqual(intents.count, 1)
+    XCTAssertTrue(try acknowledge(first, status: "accepted"))
+    let next = RadiusNativeBrowserShellState(revision: 2, shellId: state.shellId,
+      spaces: [.init(id: "work", name: "New Space", color: "#7DAFEF", active: true)],
+      spaceCreation: .init(profileId: "work", requestId: 1, profiles: options.profiles), sidebarWidth: 320)
+    controller.update(state: next, animated: false)
+    controller.update(state: next, animated: false)
+    XCTAssertEqual(intents.count, 2)
+    XCTAssertEqual(intents.last?["name"] as? String, "New Space 2")
     XCTAssertTrue(form.isHidden)
-    XCTAssertEqual(intents.filter { $0["action"] as? String == "cancel-space-creation" }.count, 1)
-    let escaped = try submit("Escape me")
-    form.cancelOperation(nil)
-    XCTAssertTrue(form.isHidden)
-    XCTAssertEqual(intents.last?["draftId"] as? String, escaped["draftId"] as? String)
-    XCTAssertEqual(intents.last?["action"] as? String, "cancel-space-creation")
   }
 
   func testCreateButtonUsesCustomThemeAndKeepsItAcrossValidationAndProfileUpdates() throws {
@@ -561,14 +547,13 @@ final class RadiusNativeSpaceCreationTests: XCTestCase {
     XCTAssertTrue(view.profilePicker.selectedItem === item, "Unrelated shell updates do not rebuild an open picker")
   }
 
-  func testOverdragOpensDraftOnlyAfterHeldReleaseAndConsumesItsMomentum() throws {
+  func testOverdragCreatesSpaceOnlyAfterHeldReleaseAndConsumesItsMomentum() throws {
     guard let displayID = ProcessInfo.processInfo.environment["CODEX_VIRTUAL_DISPLAY_ID"].flatMap(UInt32.init) else {
       throw XCTSkip("Run under macos-virtual-display-lab for native overdrag routing")
     }
     let screen = try XCTUnwrap(NSScreen.screens.first {
       ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == displayID
     })
-    let foreground = NSWorkspace.shared.frontmostApplication?.processIdentifier
     let window = NSPanel(contentRect: .init(x: screen.frame.minX + 40, y: screen.frame.minY + 40,
       width: 900, height: 700), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
@@ -683,7 +668,6 @@ final class RadiusNativeSpaceCreationTests: XCTestCase {
     canvas.layoutSubtreeIfNeeded()
 
     XCTAssertNil(send(-180, time: 6))
-    let releasePosition = pager.position
     XCTAssertTrue(form.isHidden)
     let edgeFrame = pager.creationEdge.convert(pager.creationEdge.bounds, to: canvas)
     let cardFrame = try XCTUnwrap(geometries.last?.browserCardFrame?.cgRect)
@@ -691,377 +675,11 @@ final class RadiusNativeSpaceCreationTests: XCTestCase {
       "The glow reaches the page boundary, including the sidebar's trailing gutter")
     try captureSidebar("armed-edge")
     XCTAssertNil(send(phase: .ended, time: 6.2))
-    XCTAssertFalse(form.isHidden, "Release includes stationary hold time without changed samples")
-    XCTAssertEqual(geometries.last?.spaceCreationActive, false, "The outgoing page stays mounted until its header leaves")
-    XCTAssertEqual(pager.position, releasePosition, "Opening continues from the finger's release position")
-    let draftID = form.draftId
+    XCTAssertTrue(form.isHidden)
+    XCTAssertEqual(intents.last?["action"] as? String, "create-space")
     for (phase, time) in [(NSEvent.Phase.began, 6.21), (.changed, 6.3), (.ended, 6.4)] {
       XCTAssertNil(send(-200, phase: [], momentum: phase, time: time))
-      XCTAssertEqual(form.draftId, draftID)
     }
-    pager.settle()
-    XCTAssertEqual(pager.position, 1)
-    XCTAssertEqual(geometries.last?.spaceCreationActive, true)
-    XCTAssertTrue(pageActions.allSatisfy { $0.isHidden && $0.isAccessibilityHidden() })
-    try captureSidebar("created-draft")
-    assertSavedSpaceUnchanged()
-    form.cancelButton.sendAction(form.cancelButton.action!, to: form.cancelButton.target)
-    pager.settle()
-    XCTAssertTrue(form.isHidden)
-    XCTAssertEqual(geometries.last?.spaceCreationActive, false)
-    XCTAssertTrue(pageActions.allSatisfy { !$0.isHidden && CATransform3DIsIdentity($0.layer!.transform) })
-
-    controller.debugSetReducedMotion(true)
-    XCTAssertNil(send(-180, time: 7))
-    XCTAssertEqual(pager.position, 0, "Reduced Motion preserves the cue without moving the sidebar")
-    XCTAssertFalse(pager.creationEdge.isHidden)
-    XCTAssertNil(send(phase: .ended, time: 7.2))
-    XCTAssertFalse(form.isHidden)
-    XCTAssertFalse(pager.isAnimating)
-    XCTAssertTrue(pageActions.allSatisfy(\.isHidden))
-    assertSavedSpaceUnchanged()
-    XCTAssertEqual(NSWorkspace.shared.frontmostApplication?.processIdentifier, foreground)
-  }
-
-  func testLeadingPlusOpensOneDraftWithoutAppendingDotsAndPreservesCancelSubmitAndMenuEntry() throws {
-    guard let displayID = ProcessInfo.processInfo.environment["CODEX_VIRTUAL_DISPLAY_ID"].flatMap(UInt32.init) else {
-      throw XCTSkip("Run under macos-virtual-display-lab for native sidebar verification")
-    }
-    let screen = try XCTUnwrap(NSScreen.screens.first {
-      ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == displayID
-    })
-    let foreground = NSWorkspace.shared.frontmostApplication?.processIdentifier
-    let window = NSPanel(contentRect: .init(x: screen.frame.minX + 40, y: screen.frame.minY + 40,
-      width: 900, height: 1000), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-    window.isReleasedWhenClosed = false
-    defer { window.close() }
-    XCTAssertTrue(screen.frame.contains(window.frame))
-    let source = NSView(frame: window.contentView!.bounds)
-    window.contentView!.addSubview(source)
-    func makeState(requestId: Int = 0, dark: Bool = false) -> RadiusNativeBrowserShellState {
-      .init(revision: 1, shellId: "create-space-ui",
-        spaces: [.init(id: "work", name: "Default", color: "#7DAFEF", active: true)],
-        spaceCreation: .init(profileId: "work", requestId: requestId, profiles: options.profiles),
-        dark: dark, activeTabId: 7, sidebarWidth: 320,
-        singlePaneLayout: .init(enabled: true, targetWebContentsId: 7),
-        tabs: [.init(tabId: 7, title: "Retained page", url: "https://example.test", active: true, canGoBack: true)])
-    }
-    var state = makeState()
-    var intents: [[String: Any]] = []
-    var geometries: [RadiusNativeBrowserGeometry] = []
-    let suite = "RadiusNativeSpaceCreationTests.\(UUID().uuidString)"
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
-    let controller = RadiusNativeBrowserShellController(sourceView: source, state: state,
-      intentHandler: { intents.append($0) }, geometryHandler: { geometries.append($0) },
-      sidebarPreferenceStore: .init(defaults: defaults))
-    XCTAssertTrue(controller.attach())
-    controller.debugSetReducedMotion(false)
-    defer { controller.detach() }
-    window.orderFront(nil)
-    func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
-      if let result = view as? T { return result }
-      return view.subviews.lazy.compactMap { find(type, in: $0) }.first
-    }
-    let form = try XCTUnwrap(find(RadiusNativeSpaceCreationView.self, in: window.contentView!))
-    let plus = try XCTUnwrap(find(RadiusNativeAddSpaceButton.self, in: window.contentView!))
-    let dots = try XCTUnwrap(find(RadiusNativeSpacesView.self, in: window.contentView!))
-    let canvas = try XCTUnwrap(find(RadiusNativeSpaceCreationCanvasView.self, in: window.contentView!))
-    let navigation = try XCTUnwrap(find(RadiusNativeNavigationControlsView.self, in: window.contentView!))
-    XCTAssertEqual(geometries.last?.visibleViewportTargetWebContentsIds, [7])
-    XCTAssertTrue(canvas.isHidden)
-    XCTAssertTrue(form.isHidden)
-    XCTAssertFalse(plus.isHidden)
-    XCTAssertEqual(plus.frame.maxX, RadiusNativeSidebarBrowserGeometry.address(sidebarWidth: 320).maxX)
-    XCTAssertEqual(plus.frame.size, CGSize(width: 28, height: 28))
-    XCTAssertEqual(plus.title, "")
-    XCTAssertEqual(plus.imagePosition, .imageOnly)
-    XCTAssertEqual(plus.accessibilityIdentifier(), "radius.native-shell.add-space")
-    dots.layoutSubtreeIfNeeded()
-    let originalDots = (dots.accessibilityChildren() ?? []).compactMap { $0 as? RadiusNativeSpaceButton }
-    originalDots.first?.performClick(nil)
-    XCTAssertTrue(form.isHidden, "The selected Space dot is no longer a creation button")
-    let plusFrame = plus.frame
-    controller.updateAppUpdate(.init(visible: true, enabled: true))
-    let update = try XCTUnwrap(find(RadiusNativeAppUpdateControl.self, in: window.contentView!))
-    XCTAssertEqual(plus.frame, plusFrame, "Updates never displace the New Space entry point")
-    XCTAssertFalse(update.frame.intersects(plus.frame))
-    XCTAssertEqual(update.frame.minX, RadiusNativeSpacesLayout.edgeInset)
-    XCTAssertEqual(plus.frame.maxX, RadiusNativeSidebarBrowserGeometry.address(sidebarWidth: 320).maxX)
-    controller.updateAppUpdate(.init())
-    plus.sendAction(plus.action!, to: plus.target)
-    let pager = RadiusNativeSpacePageHost.forWindow(window)
-    let draftPage = try XCTUnwrap(form.superview as? RadiusNativeSpacePageView)
-    let sourcePage = try XCTUnwrap(pager.surface.track.subviews.first { $0 !== draftPage })
-    XCTAssertTrue(pager.isAnimating, "The + must use the native Space pager, not reveal the form instantly")
-    XCTAssertFalse(sourcePage.isHidden)
-    XCTAssertFalse(draftPage.isHidden)
-    XCTAssertEqual(pager.position, 0)
-    XCTAssertEqual(form.color, "blue", "Inherit the active Space, not a hard-coded purple")
-    navigation.debugPerformNavigateBack(); navigation.debugPerformReload()
-    XCTAssertTrue(intents.isEmpty, "Creation gates page actions before the first display tick")
-    let dockFrame = dots.frame
-    controller.update(state: state, animated: false)
-    XCTAssertTrue(pager.isAnimating, "Unrelated state echoes must not snap the slide")
-    XCTAssertEqual(dots.frame, dockFrame)
-    pager.settle()
-    dots.layoutSubtreeIfNeeded()
-    XCTAssertFalse(form.isHidden)
-    if let editor = form.nameField.currentEditor() as? NSTextView {
-      XCTAssertEqual(editor.textContainer?.lineFragmentPadding, RadiusNativeSpaceFormGeometry.textInset(for: form.nameField),
-        "The measured cell inset must match the live field editor, not just the placeholder")
-    }
-    XCTAssertFalse(canvas.isHidden)
-    XCTAssertEqual(canvas.frame, geometries.last?.browserCardFrame?.cgRect)
-    XCTAssertEqual(canvas.layer?.backgroundColor?.alpha, 1)
-    XCTAssertEqual(geometries.last?.managedViewportTargetWebContentsIds, [7])
-    XCTAssertEqual(geometries.last?.visibleViewportTargetWebContentsIds, [])
-    XCTAssertEqual(geometries.last?.spaceCreationActive, true)
-    XCTAssertFalse(navigation.debugBackEnabled)
-    navigation.debugPerformNavigateBack(); navigation.debugPerformReload()
-    XCTAssertTrue(intents.isEmpty, "Page controls must not act on the retained page")
-    XCTAssertTrue(intents.isEmpty, "Opening the form must not persist or create anything")
-    let draftDots = (dots.accessibilityChildren() ?? []).compactMap { $0 as? RadiusNativeSpaceButton }
-    XCTAssertEqual(draftDots.count, originalDots.count, "The draft never appears after the saved Spaces")
-    XCTAssertTrue(zip(originalDots, draftDots).allSatisfy { $0 === $1 })
-    XCTAssertFalse(draftDots.contains { $0.isAccessibilitySelected() })
-    XCTAssertEqual(plus.accessibilityValue() as? String, "Creating a Space")
-    let draftID = form.draftId
-    form.nameField.stringValue = "Keep this draft"
-    plus.performClick(nil)
-    XCTAssertEqual(form.draftId, draftID)
-    XCTAssertEqual(form.nameField.stringValue, "Keep this draft")
-    draftDots.first?.performClick(nil)
-    XCTAssertEqual(geometries.last?.spaceCreationActive, false, "Cancel responds before its exit animation completes")
-    pager.settle()
-    XCTAssertTrue(form.isHidden, "Clicking a saved Space leaves the temporary creation surface")
-    plus.sendAction(plus.action!, to: plus.target)
-    pager.settle()
-    XCTAssertEqual(pager.position, 1, "Creation advances to the draft on the right")
-    form.layoutSubtreeIfNeeded()
-    let formInRoot = form.convert(form.bounds, to: canvas.superview)
-    let createInRoot = form.createButton.convert(form.createButton.bounds, to: canvas.superview)
-    XCTAssertEqual(formInRoot.minX, 0, accuracy: 0.5)
-    XCTAssertEqual(createInRoot.minX, canvas.frame.minX - createInRoot.maxX, accuracy: 0.5,
-      "Center the form between the window edge and browser card, including its gutter")
-    for picker in [form.profilePicker, form.themePicker] {
-      let point = picker.convert(CGPoint(x: picker.bounds.midX, y: picker.bounds.midY), to: window.contentView)
-      let receiver = window.contentView!.hitTest(point)
-      XCTAssertTrue(receiver === picker,
-        "Window hit test must reach \(picker.accessibilityIdentifier() ?? "picker"), not \(String(describing: receiver))")
-    }
-    func chooseFromVisibleMenu(_ picker: NSPopUpButton, index: Int) throws {
-      let menu = try XCTUnwrap(picker.menu)
-      let expectedItems = menu.items.map(\.title)
-      let observation = MenuObservation()
-      let observer = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification,
-        object: menu, queue: .main) { _ in
-        MainActor.assumeIsolated {
-          observation.items = menu.items.map(\.title)
-          let timer = Timer(timeInterval: 0.03, repeats: false) { _ in
-            MainActor.assumeIsolated {
-              menu.performActionForItem(at: index)
-              menu.cancelTrackingWithoutAnimation()
-            }
-          }
-          observation.timer = timer
-          RunLoop.main.add(timer, forMode: .eventTracking)
-          RunLoop.main.add(timer, forMode: .default)
-        }
-      }
-      let watchdog = Timer(timeInterval: 1, repeats: false) { _ in
-        MainActor.assumeIsolated { menu.cancelTrackingWithoutAnimation() }
-      }
-      RunLoop.main.add(watchdog, forMode: .eventTracking)
-      RunLoop.main.add(watchdog, forMode: .default)
-      defer { NotificationCenter.default.removeObserver(observer); observation.timer?.invalidate(); watchdog.invalidate() }
-      let location = picker.convert(.init(x: picker.bounds.midX, y: picker.bounds.midY), to: nil)
-      let receiver = try XCTUnwrap(window.contentView!.hitTest(window.contentView!.convert(location, from: nil)))
-      // Route through the window's hit test and real native mouseDown/menu
-      // tracking, never sendAction or selectItem on the closed picker.
-      let event = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: location,
-        modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-        windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
-      receiver.mouseDown(with: event)
-      XCTAssertEqual(observation.items, expectedItems, "The native menu actually opened")
-      XCTAssertEqual(picker.indexOfSelectedItem, index, "The visible menu item must update the selected value")
-    }
-    form.nameField.stringValue = "Keep my draft"
-    try chooseFromVisibleMenu(form.profilePicker, index: 1)
-    XCTAssertEqual(form.profilePicker.selectedItem?.representedObject as? String, "personal")
-    XCTAssertEqual(form.profilePicker.text.stringValue, "Personal")
-    try chooseFromVisibleMenu(form.themePicker, index: 2)
-    XCTAssertEqual(form.color, "green")
-    XCTAssertEqual(form.themePicker.text.stringValue, "Theme: Green")
-    XCTAssertEqual(form.nameField.stringValue, "Keep my draft")
-    XCTAssertTrue(intents.isEmpty, "Picker changes remain local until Create Space is confirmed")
-    let info = form.profileInfoButton
-    func clickInfo() throws {
-      let location = info.convert(.init(x: info.bounds.midX, y: info.bounds.midY), to: nil)
-      let hit = try XCTUnwrap(window.contentView!.hitTest(window.contentView!.convert(location, from: nil)))
-      XCTAssertTrue(hit === info, "The enlarged info target must receive real pointer input")
-      func event(_ type: NSEvent.EventType) throws -> NSEvent {
-        try XCTUnwrap(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [],
-          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-          context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0))
-      }
-      NSApplication.shared.postEvent(try event(.leftMouseUp), atStart: true)
-      hit.mouseDown(with: try event(.leftMouseDown))
-    }
-    try clickInfo()
-    let help = try XCTUnwrap(form.profileInfoPopover)
-    XCTAssertTrue(help.isShown)
-    XCTAssertEqual(help.behavior, .transient)
-    let helpContent = try XCTUnwrap(help.contentViewController?.view)
-    let helpText = helpContent.subviews.compactMap { $0 as? NSTextField }.map(\.stringValue)
-    XCTAssertEqual(helpText, ["Profiles and Spaces", RadiusNativeSpaceCreationView.profileInfoText])
-    XCTAssertTrue(helpContent.subviews.allSatisfy { helpContent.bounds.contains($0.frame) })
-    if let directory = ProcessInfo.processInfo.environment["RADIUS_SPACES_EVIDENCE_DIR"] {
-      try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
-      // Render the native content directly; NSPopover's material is composed
-      // by WindowServer and is not included by cacheDisplay on its frame view.
-      let preview = try XCTUnwrap(NSImage(data: helpContent.dataWithPDF(inside: helpContent.bounds)))
-      let opaque = NSImage(size: preview.size, flipped: false) { rect in
-        NSColor.windowBackgroundColor.setFill(); NSBezierPath(rect: rect).fill()
-        preview.draw(in: rect); return true
-      }
-      let bitmap = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(opaque.tiffRepresentation)))
-      try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to:
-        URL(fileURLWithPath: directory).appendingPathComponent("profile-info.png"))
-    }
-    let escape = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
-      timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-      context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
-    NSApplication.shared.sendEvent(escape)
-    XCTAssertNil(form.profileInfoPopover)
-    XCTAssertFalse(help.isShown)
-    XCTAssertFalse(form.isHidden, "Escape closes only the help, not the draft")
-    XCTAssertEqual(form.nameField.stringValue, "Keep my draft")
-    XCTAssertEqual(form.color, "green")
-    XCTAssertEqual(form.profilePicker.selectedItem?.representedObject as? String, "personal")
-    try clickInfo()
-    XCTAssertTrue(form.profileInfoPopover?.isShown == true)
-    try clickInfo()
-    XCTAssertNil(form.profileInfoPopover, "Repeated clicks toggle one help popover")
-    try clickInfo()
-    let outside = canvas.convert(.init(x: canvas.bounds.midX, y: canvas.bounds.midY), to: nil)
-    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-      NSApplication.shared.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(with: type, location: outside,
-        modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-        context: nil, eventNumber: 2, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)))
-    }
-    XCTAssertNil(form.profileInfoPopover, "Clicking outside dismisses help")
-    XCTAssertFalse(form.isHidden)
-    XCTAssertTrue(intents.isEmpty)
-    try clickInfo()
-    form.cancelButton.sendAction(form.cancelButton.action!, to: form.cancelButton.target)
-    XCTAssertNil(form.profileInfoPopover, "Leaving the draft closes help before the exit animation")
-    XCTAssertTrue(pager.isAnimating)
-    XCTAssertEqual((sourcePage.layer?.sublayerTransform.m41 ?? 0)
-      + (pager.surface.track.layer?.sublayerTransform.m41 ?? 0), -pager.surface.bounds.width,
-      "Cancel returns toward the original Space on the left")
-    XCTAssertFalse(form.isHidden, "The outgoing form remains mounted while sliding away")
-    let cancelledDraft = form.draftId
-    plus.sendAction(plus.action!, to: plus.target)
-    XCTAssertNotEqual(form.draftId, cancelledDraft)
-    pager.settle()
-    XCTAssertFalse(form.isHidden, "An interrupted exit must not hide the reopened draft")
-    XCTAssertTrue(form.superview === draftPage)
-    XCTAssertTrue(draftPage.isDescendant(of: pager.surface.track))
-    form.cancelButton.sendAction(form.cancelButton.action!, to: form.cancelButton.target)
-    controller.debugSetReducedMotion(true)
-    XCTAssertFalse(pager.isAnimating, "Reduced Motion settles in-flight creation without delayed cleanup")
-    dots.layoutSubtreeIfNeeded()
-    XCTAssertTrue(form.isHidden)
-    XCTAssertTrue(canvas.isHidden)
-    XCTAssertEqual(geometries.last?.visibleViewportTargetWebContentsIds, [7])
-    XCTAssertEqual(geometries.last?.spaceCreationActive, false)
-    XCTAssertTrue(navigation.debugBackEnabled)
-    XCTAssertTrue(intents.isEmpty)
-    XCTAssertEqual((dots.accessibilityChildren() ?? []).count, 1)
-    state = makeState(requestId: 1)
-    controller.update(state: state, animated: false)
-    XCTAssertFalse(form.isHidden, "Add Space in the application menu uses the same draft")
-    let initialCanvasColor = canvas.layer?.backgroundColor
-    form.themePicker.selectItem(at: 2) // Green, distinct from the inherited Blue.
-    form.themePicker.sendAction(form.themePicker.action!, to: form.themePicker.target)
-    XCTAssertEqual(form.color, "green")
-    XCTAssertNotEqual(canvas.layer?.backgroundColor, initialCanvasColor)
-    XCTAssertTrue(intents.isEmpty, "Theme preview must not persist or mutate the previous Space")
-    if let directory = ProcessInfo.processInfo.environment["RADIUS_SPACES_EVIDENCE_DIR"] {
-      try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
-      form.themePicker.selectItem(at: 3) // Capture the inherited Blue theme from the design reference.
-      form.themePicker.sendAction(form.themePicker.action!, to: form.themePicker.target)
-      for dark in [false, true] {
-        state = makeState(requestId: 1, dark: dark); controller.update(state: state, animated: false)
-        let sidebar = try XCTUnwrap(form.superview)
-        sidebar.layoutSubtreeIfNeeded(); sidebar.displayIfNeeded()
-        let bitmap = try XCTUnwrap(sidebar.bitmapImageRepForCachingDisplay(in: sidebar.bounds))
-        sidebar.cacheDisplay(in: sidebar.bounds, to: bitmap)
-        try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to:
-          URL(fileURLWithPath: directory).appendingPathComponent(dark ? "space-creation-dark.png" : "space-creation-light.png"))
-        let whole = window.contentView!
-        whole.layoutSubtreeIfNeeded(); whole.displayIfNeeded()
-        let full = try XCTUnwrap(whole.bitmapImageRepForCachingDisplay(in: whole.bounds))
-        whole.cacheDisplay(in: whole.bounds, to: full)
-        try XCTUnwrap(full.representation(using: .png, properties: [:])).write(to:
-          URL(fileURLWithPath: directory).appendingPathComponent(dark ? "space-canvas-dark.png" : "space-canvas-light.png"))
-        let body = try XCTUnwrap(form.bodyScroll.documentView)
-        let formTop = try XCTUnwrap(form.nameField.superview).frame.minY - RadiusNativeSpaceFormGeometry.gap
-        let crop = CGRect(x: 0, y: formTop, width: body.bounds.width,
-          height: form.themePicker.frame.maxY - formTop + RadiusNativeSpaceFormGeometry.gap)
-        // Crop the composed window, not a transparent layer-backed subtree.
-        let local = body.convert(crop, to: whole)
-        let scale = CGFloat(full.pixelsWide) / whole.bounds.width
-        let pixels = CGRect(x: local.minX * scale,
-          y: (whole.isFlipped ? local.minY : whole.bounds.height - local.maxY) * scale,
-          width: local.width * scale, height: local.height * scale)
-        let rows = NSBitmapImageRep(cgImage: try XCTUnwrap(full.cgImage?.cropping(to: pixels)))
-        try XCTUnwrap(rows.representation(using: .png, properties: [:])).write(to:
-          URL(fileURLWithPath: directory).appendingPathComponent(dark ? "form-rows-dark.png" : "form-rows-light.png"))
-      }
-      window.setContentSize(.init(width: 900, height: 420))
-      window.contentView!.layoutSubtreeIfNeeded()
-      XCTAssertGreaterThan(form.bodyScroll.documentView!.frame.height, form.bodyScroll.bounds.height)
-      XCTAssertTrue(form.bounds.contains(form.createButton.frame))
-      XCTAssertTrue(form.bounds.contains(form.cancelButton.frame))
-      let sidebar = try XCTUnwrap(form.superview)
-      let compact = try XCTUnwrap(sidebar.bitmapImageRepForCachingDisplay(in: sidebar.bounds))
-      sidebar.cacheDisplay(in: sidebar.bounds, to: compact)
-      try XCTUnwrap(compact.representation(using: .png, properties: [:])).write(to:
-        URL(fileURLWithPath: directory).appendingPathComponent("space-creation-overflow.png"))
-    }
-    form.nameField.stringValue = "Research"
-    form.controlTextDidChange(.init(name: NSControl.textDidChangeNotification))
-    form.createButton.performClick(nil)
-    XCTAssertFalse(plus.isEnabled, "Cannot restart a draft during confirmed creation")
-    let command = try XCTUnwrap(intents.last)
-    XCTAssertEqual(command["action"] as? String, "create-space")
-    XCTAssertEqual(command["profileId"] as? String, "work")
-    XCTAssertEqual(command["name"] as? String, "Research")
-    let result: [String: Any] = ["protocolVersion": command["protocolVersion"]!, "shellId": state.shellId,
-      "commandId": command["commandId"]!, "sourceRevision": command["sourceRevision"]!,
-      "sourceNativeRevision": command["sourceNativeRevision"]!,
-      "sourceNativeLayoutRevision": command["sourceNativeLayoutRevision"]!, "status": "accepted"]
-    XCTAssertTrue(controller.acknowledge(commandResult: try JSONDecoder().decode(RadiusNativeShellCommandResult.self,
-      from: JSONSerialization.data(withJSONObject: result))))
-    XCTAssertTrue(form.isHidden)
-    XCTAssertTrue(plus.isEnabled)
-    controller.update(state: state, animated: false)
-    XCTAssertTrue(form.isHidden, "An acknowledged draft must not reopen from an old request counter")
-    state = makeState(requestId: 2, dark: true)
-    controller.update(state: state, animated: false)
-    pager.settle()
-    // Restore a tall viewport after the overflow evidence case.
-    window.setContentSize(.init(width: 900, height: 1000))
-    window.contentView!.layoutSubtreeIfNeeded()
-    XCTAssertTrue(info.accessibilityPerformPress(), "Help supports the native accessibility press action")
-    let darkHelp = try XCTUnwrap(form.profileInfoPopover)
-    XCTAssertTrue(darkHelp.isShown)
-    XCTAssertEqual(darkHelp.appearance?.name, .darkAqua)
-    controller.detach()
-    XCTAssertFalse(darkHelp.isShown, "Detaching the shell must close help and remove its event monitor")
-    XCTAssertNil(form.profileInfoPopover)
-    XCTAssertEqual(NSWorkspace.shared.frontmostApplication?.processIdentifier, foreground)
+    XCTAssertEqual(intents.filter { $0["action"] as? String == "create-space" }.count, 1)
   }
 }

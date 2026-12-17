@@ -4564,10 +4564,10 @@ final class RadiusNativeBrowserShellController: NSObject {
     updatePendingCommandPresentation(for: action, animated: true)
     if action == .reorderSpaces { spacesView.completeReorder(accepted: commandResult.status == .accepted) }
     if action == .createSpace {
-      if commandResult.status == .accepted { dismissSpaceCreation(animated: false, cancelPending: false) }
-      else {
-        spaceCreationView.complete(error: commandResult.message ?? "This Space could not be created. Please try again.")
-        layoutSidebarFooter()
+      if commandResult.status != .accepted {
+        NSAccessibility.post(element: addSpaceButton, notification: .announcementRequested,
+          userInfo: [.announcement: commandResult.message ?? "Could not create Space", .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        NSSound.beep()
       }
       return true
     }
@@ -11637,41 +11637,29 @@ final class RadiusNativeBrowserShellController: NSObject {
   private var pendingSpaceTargets: [String: String] = [:]
 
   private func beginSpaceCreation(fromOverdrag: Bool = false) {
-    guard !spaceCreationActive, !state.spaceCreation.profiles.isEmpty,
-      isSpacePresented, !state.contentFullscreen else { return }
+    if fromOverdrag {
+      spaceCreationOverdrag.reset()
+      spacePageHost?.cancelSwipe(from: sidebarPageView, animated: !reducedMotion)
+    }
+    let options = state.spaceCreation
+    guard isSpacePresented, !state.contentFullscreen, !isCommandPending(.createSpace),
+      let profile = options.profiles.first(where: { $0.id == options.profileId }) ?? options.profiles.first else { return }
     omniboxEditorView.dismissActiveSession()
     sidebarPageActions.dismiss()
-    prepareSpacePageHost()
-    spaceCreationActive = true
-    spaceCreationEntering = true
-    presentCreationHeader(translation: creationHeaderTranslation)
-    spaceCreationView.begin(options: state.spaceCreation, dark: state.dark,
-      sourceColor: state.spaces.first(where: { $0.active })?.color ?? state.accentColor,
-      sourceLook: state.spaceLook,
-      focusNameField: false)
-    // Keep the outgoing URL controls mounted through the slide. Committing
-    // creation chrome early removes their surface before it can move away.
-    // Creation advances to a temporary page on the right, regardless of the
-    // fixed + button's position in the footer.
-    let focusDraft: () -> Void = { [weak self] in
-      guard let self, self.spaceCreationActive, self.isSpacePresented else { return }
-      self.spaceCreationEntering = false
-      self.layoutChrome(animated: false)
-      self.sourceView?.window?.makeFirstResponder(self.spaceCreationView.nameField)
+    let names = Set(state.spaces.map { $0.name.lowercased() })
+    var name = "New Space"
+    var number = 2
+    while names.contains(name.lowercased()) {
+      name = "New Space \(number)"
+      number += 1
     }
-    let selected = spacePageHost?.select(spaceCreationPage, direction: 1,
-      animated: !reducedMotion && sidebarPresented, targetSlot: fromOverdrag ? 1 : nil,
-      motion: .creation, onFinish: focusDraft) ?? false
-    if !selected { focusDraft() }
+    let source = (state.spaces.first(where: { $0.active })?.color ?? state.accentColor).lowercased()
+    let color = RadiusNativeSpaceCreationView.themes.first { $0.id == source || $0.hex.lowercased() == source }?.id ?? "blue"
+    emit(.createSpace(draftId: UUID().uuidString, profileId: profile.id, name: name, color: color))
   }
 
   @objc private func openSpaceCreation() {
-    guard addSpaceButton.isEnabled, !addSpaceButton.isHidden, !spaceCreationView.pending else { return }
-    if spaceCreationActive {
-      // Repeated clicks return focus to the existing draft, never discard it.
-      sourceView?.window?.makeFirstResponder(spaceCreationView.nameField)
-      return
-    }
+    guard addSpaceButton.isEnabled, !addSpaceButton.isHidden else { return }
     beginSpaceCreation()
   }
 
