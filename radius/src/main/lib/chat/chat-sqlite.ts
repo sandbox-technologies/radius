@@ -185,8 +185,11 @@ export function ensureAgentChatSchema(db: AgentChatDatabase): void {
       schema_version INTEGER NOT NULL,
       event_count INTEGER NOT NULL DEFAULT 0,
       last_event_seq INTEGER NOT NULL DEFAULT 0,
-      projection_json TEXT NOT NULL,
       created_at INTEGER NOT NULL,
+      -- A compact restoration must not traverse the rich projection's
+      -- overflow pages. Existing tables keep their original column order.
+      restoration_source_json TEXT,
+      projection_json TEXT NOT NULL,
       FOREIGN KEY (turn_id) REFERENCES turns(id) ON DELETE CASCADE
     );
 

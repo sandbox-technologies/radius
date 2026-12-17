@@ -16,30 +16,35 @@ async function rebuildLegacyLayouts(db: AgentChatDatabase, conversationId: strin
       AND NOT EXISTS (SELECT 1 FROM turns newer WHERE newer.conversation_id = t.conversation_id
         AND newer.active_turn_index = t.active_turn_index
         AND (newer.created_at > t.created_at OR (newer.created_at = t.created_at AND newer.id > t.id)))
-    ORDER BY t.active_turn_index DESC LIMIT 24),
-    candidates AS (SELECT t.* FROM recent t LEFT JOIN turn_viewport_projections p ON p.turn_id = t.id
-      WHERE p.turn_id IS NULL OR p.schema_version != ?)
-    SELECT t.id, t.active_turn_index, COUNT(e.seq) AS event_count, COALESCE(MAX(e.seq), 0) AS last_seq,
-      COALESCE(SUM(octet_length(e.payload_json)), 0) AS payload_bytes
-    FROM candidates t LEFT JOIN events e ON e.turn_id = t.id
-    GROUP BY t.id ORDER BY t.active_turn_index DESC
+    ORDER BY t.active_turn_index DESC LIMIT 24)
+    SELECT t.* FROM recent t LEFT JOIN turn_viewport_projections p ON p.turn_id = t.id
+    WHERE p.turn_id IS NULL OR p.schema_version != ?
+    ORDER BY t.active_turn_index DESC
   `).all(conversationId, CHAT_TURN_VIEWPORT_PROJECTION_SCHEMA_VERSION) as Array<{
-    id: string; active_turn_index: number; event_count: number; last_seq: number; payload_bytes: number
+    id: string; active_turn_index: number
   }>
   if (!candidates.length) return
   const journal = openChatTurnJournal({ db })
   let remainingEvents = 20_000
   let remainingBytes = 64 * 1024 * 1024
+  // Walk only the covering (turn_id, seq) index up to one past the budget.
+  // The visitor already computes exact UTF-8 sizes before loading payloads.
+  const identity = db.prepare(`
+    SELECT COUNT(*) AS event_count, COALESCE(MAX(seq), 0) AS last_seq
+    FROM (SELECT seq FROM events WHERE turn_id = ? LIMIT ?)
+  `)
   for (const candidate of candidates) {
-    if (candidate.event_count > remainingEvents || candidate.payload_bytes > remainingBytes) continue
-    remainingEvents -= candidate.event_count
-    remainingBytes -= candidate.payload_bytes
+    const revision = identity.get(candidate.id, remainingEvents + 1) as { event_count: number; last_seq: number }
+    if (revision.event_count > remainingEvents) continue
     const projector = new ChatTurnViewportProjector(candidate.active_turn_index)
     const visit = await journal.visitConversationTurnEventBatches(conversationId, candidate.active_turn_index, {
-      maxEventCount: candidate.event_count, maxPayloadBytes: candidate.payload_bytes,
+      maxEventCount: revision.event_count, maxPayloadBytes: remainingBytes,
     }, batch => projector.applyBatch(batch))
-    if (!visit?.admitted || visit.parseFailed || visit.turn.id !== candidate.id || visit.turn.status === 'running') continue
-    if (visit.eventCount !== candidate.event_count || visit.lastEventSeq !== candidate.last_seq) continue
+    if (!visit?.admitted) continue
+    remainingEvents -= visit.eventCount
+    remainingBytes -= visit.payloadBytes
+    if (visit.parseFailed || visit.turn.id !== candidate.id || visit.turn.status === 'running') continue
+    if (visit.eventCount !== revision.event_count || visit.lastEventSeq !== revision.last_seq) continue
     journal.storeViewportProjection(
       candidate.id, CHAT_TURN_VIEWPORT_PROJECTION_SCHEMA_VERSION, JSON.stringify(projector.finish()), visit,
     )

@@ -212,6 +212,66 @@ test('initial restored history carries collapsed work, four reconnects and six e
   }
 })
 
+test('fresh viewport records place compact restore data before the large projection', () => {
+  const db = openAgentChatDatabase({ dbPath: ':memory:' })
+  openChatTurnJournal({ db })
+  const columns = db.prepare('PRAGMA table_info(turn_viewport_projections)').all() as Array<{ name: string }>
+  assert.ok(columns.some(column => column.name === 'restoration_source_json'))
+  assert.equal(columns.at(-1)?.name, 'projection_json')
+})
+
+test('old projection-first records remain readable and writable without rebuilding the table', () => {
+  const db = openAgentChatDatabase({ dbPath: ':memory:' })
+  db.exec(`CREATE TABLE turn_viewport_projections (
+    turn_id TEXT PRIMARY KEY, schema_version INTEGER NOT NULL, event_count INTEGER NOT NULL,
+    last_event_seq INTEGER NOT NULL, projection_json TEXT NOT NULL, created_at INTEGER NOT NULL,
+    restoration_source_json TEXT
+  );
+  INSERT INTO turn_viewport_projections VALUES ('old', 1, 0, 0, '{"old":true}', 1, NULL)`)
+  const journal = openChatTurnJournal({ db })
+  journal.createTurn({ id: 'old', conversationId: 'chat', requestId: 'request', status: 'completed',
+    model: 'fixture', activeTurnIndex: 0, createdAt: 1 })
+  assert.equal(journal.getStoredViewportProjection('chat', 0, 1)?.projectionJson, '{"old":true}')
+  journal.storeViewportProjection('old', 2, '{"new":true}')
+  assert.equal(journal.getStoredViewportProjection('chat', 0, 2)?.projectionJson, '{"new":true}')
+  const columns = db.prepare('PRAGMA table_info(turn_viewport_projections)').all() as Array<{ name: string }>
+  assert.equal(columns.at(-1)?.name, 'restoration_source_json')
+})
+
+test('cold restore skips an oversized turn from the sequence index and admits the older turn', async () => {
+  const db = openAgentChatDatabase({ dbPath: ':memory:' })
+  const reads: string[] = []
+  const prepare = db.prepare.bind(db)
+  db.prepare = (sql, options) => {
+    const statement = prepare(sql, options)
+    if (/\bpayload_json\b/i.test(sql) && /\b(?:FROM|JOIN) events\b/i.test(sql)) {
+      const all = statement.all.bind(statement)
+      statement.all = (...args) => {
+        reads.push(String(args[0]))
+        return all(...args)
+      }
+    }
+    return statement
+  }
+  const journal = openChatTurnJournal({ db })
+  for (const [index, id] of ['small', 'large'].entries()) {
+    journal.createTurn({ id, conversationId: 'chat', requestId: id, status: 'completed',
+      model: 'fixture', activeTurnIndex: index, createdAt: index })
+  }
+  db.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20001)
+    INSERT INTO events(turn_id,seq,event_id,kind,created_at,payload_json)
+    SELECT 'large',i,CAST(i AS TEXT),'message.delta',i,'{}' FROM n`)
+  journal.appendEvents([{ protocol: 'radius.agent.event', version: 1, eventId: 'answer',
+    turnId: 'small', conversationId: 'chat', runId: 'run', source: 'pi', createdAt: 1, seq: 3,
+    kind: 'message.completed', payload: { itemId: 'answer', text: 'Saved reply' } }])
+  journal.flushAll()
+  reads.length = 0
+  const layouts = await prepareChatTurnRestorationLayouts(db, 'chat')
+  assert.deepEqual([...layouts.keys()], [0])
+  assert.deepEqual(layouts.get(0)?.source.finalAssistantBlocks, ['Saved reply'])
+  assert.deepEqual(reads, ['small', 'small'])
+})
+
 test('legacy restoration rejects a partial replay when a late event arrives during a yield', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'radius-restoration-race-'))
   try {

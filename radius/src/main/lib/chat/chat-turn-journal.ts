@@ -704,6 +704,7 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
   private readonly deleteNonTurnFileChangesForCompleteSnapshot: StatementLike
   private readonly selectEventsAfter: StatementLike
   private readonly selectEventsAfterBounded: StatementLike
+  private readonly selectEventPageHeaders: StatementLike
   private readonly selectTurnPage: StatementLike
   private readonly selectEarlierPage: StatementLike
   private readonly selectExactPage: StatementLike
@@ -841,7 +842,11 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
       WHERE turn_id = ? AND seq > ?
       ORDER BY seq ASC
       LIMIT ?
-    `)
+    `, { preferArrayRows: true })
+    this.selectEventPageHeaders = this.db.prepare(`
+      SELECT octet_length(payload_json) AS payload_bytes, seq, CASE WHEN ? THEN event_id END AS event_id
+      FROM events WHERE turn_id = ? AND seq > ? ORDER BY seq ASC LIMIT ?
+    `, { preferArrayRows: true })
     const turns = `SELECT remote_host, id, conversation_id, request_id, status, model, active_turn_index, created_at, completed_at, error, reported_run_id
       FROM turns WHERE conversation_id = ?`
     const newest = 'ORDER BY created_at DESC, id DESC LIMIT ?'
@@ -1127,33 +1132,54 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
   ): { events: CanonicalRadiusAgentEvent[]; bytes: number; more: boolean } {
     const limit = Math.max(0, Math.floor(bounds.limit))
     if (limit === 0) return { events: [], bytes: 0, more: false }
-    // One row past the page answers "is there more" without reading the rest of the turn.
-    const rows = this.selectEventsAfterBounded.all(turnId, afterSeq, limit + 1) as Array<{ payload_json: string }>
-    const candidates: Array<{ event: CanonicalRadiusAgentEvent; bytes: number }> = []
-    const persistedIds = new Set<string>()
-    for (const row of rows) {
-      const payload = String(row.payload_json)
-      const event = JSON.parse(payload) as CanonicalRadiusAgentEvent
-      persistedIds.add(event.eventId)
-      candidates.push({ event, bytes: Buffer.byteLength(payload) })
-    }
-    if (rows.length <= limit && this.pendingEvents.length) {
-      for (const event of this.pendingEvents) {
-        if (event.turnId !== turnId || event.seq <= afterSeq || persistedIds.has(event.eventId)) continue
-        persistedIds.add(event.eventId)
-        candidates.push({ event, bytes: Buffer.byteLength(JSON.stringify(event)) })
+    // Size the page and read the admitted prefix from the same snapshot.
+    // A lookahead row may be a multi-MiB tool result; only read its header.
+    this.db.exec('SAVEPOINT chat_event_page')
+    try {
+      const pending = this.pendingEvents.filter(event => event.turnId === turnId && event.seq > afterSeq)
+      const args = [pending.length, turnId, afterSeq, limit + 1]
+      const rows = this.selectEventPageHeaders.iterate?.(...args) ?? this.selectEventPageHeaders.all(...args)
+      const persistedIds = new Set<string>()
+      const candidates: Array<{ seq: number; bytes: number; pending?: CanonicalRadiusAgentEvent }> = []
+      let persistedBytes = 0
+      for (const row of rows) {
+        const named = row as { seq: number; event_id: string; payload_bytes: number }
+        const size: number = Array.isArray(row) ? row[0] : named.payload_bytes
+        if (pending.length) persistedIds.add(Array.isArray(row) ? row[2] : named.event_id)
+        candidates.push({ seq: Array.isArray(row) ? row[1] : named.seq, bytes: size })
+        persistedBytes += size
+        if (!pending.length && persistedBytes > bounds.maxBytes && candidates.length > 1) break
       }
-      candidates.sort((a, b) => a.event.seq - b.event.seq)
+      if (candidates.length <= limit && pending.length) {
+        for (const event of pending) {
+          if (persistedIds.has(event.eventId)) continue
+          persistedIds.add(event.eventId)
+          candidates.push({ seq: event.seq, bytes: Buffer.byteLength(JSON.stringify(event)), pending: event })
+        }
+        candidates.sort((a, b) => a.seq - b.seq)
+      }
+      let bytes = 0
+      let count = 0
+      let persisted = 0
+      for (const item of candidates) {
+        if (count >= limit || (count > 0 && bytes + item.bytes > bounds.maxBytes)) break
+        bytes += item.bytes
+        count++
+        if (!item.pending) persisted++
+      }
+      const payloads = persisted
+        ? this.selectEventsAfterBounded.all(turnId, afterSeq, persisted)
+        : []
+      let index = 0
+      const events = candidates.slice(0, count).map(item => {
+        if (item.pending) return item.pending
+        const row = payloads[index++]
+        return JSON.parse(Array.isArray(row) ? row[0] : (row as { payload_json: string }).payload_json) as CanonicalRadiusAgentEvent
+      })
+      return { events, bytes, more: count < candidates.length }
+    } finally {
+      this.db.exec('RELEASE chat_event_page')
     }
-    const events: CanonicalRadiusAgentEvent[] = []
-    let bytes = 0
-    for (const candidate of candidates) {
-      if (events.length >= limit) break
-      if (events.length > 0 && bytes + candidate.bytes > bounds.maxBytes) break
-      events.push(candidate.event)
-      bytes += candidate.bytes
-    }
-    return { events, bytes, more: events.length < candidates.length }
   }
 
   /** Highest active_turn_index issued in a conversation (user or agent turns), or null. */
@@ -1389,14 +1415,13 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
       last_event_seq?: number
       projection_json?: string
     } | undefined
+    if (projection?.schema_version !== schemaVersion || typeof projection.projection_json !== 'string') return null
     const eventIdentity = this.selectEventIdentityForTurn.get(row.id) as {
       event_count?: number
       last_event_seq?: number
     } | undefined
     if (
-      projection?.schema_version !== schemaVersion
-      || typeof projection.projection_json !== 'string'
-      || projection.event_count !== eventIdentity?.event_count
+      projection.event_count !== eventIdentity?.event_count
       || projection.last_event_seq !== eventIdentity?.last_event_seq
     ) return null
     return {

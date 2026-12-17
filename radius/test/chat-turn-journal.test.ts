@@ -1297,6 +1297,60 @@ test('chat turn journal bounds hydration to the most-recent turns', async () => 
   })
 })
 
+test('bounded journal reads never parse the count or UTF-8 byte lookahead', async () => {
+  await withJournal((journal, db) => {
+    journal.createTurn({ id: 'turn-1', conversationId: 'conversation-1', requestId: 'req',
+      status: 'running', model: 'test', activeTurnIndex: 0, createdAt: 1 })
+    const first = event(1, 'message.delta', { text: '界'.repeat(1000) })
+    journal.appendEvents([first, event(5, 'tool.output.delta')])
+    journal.flushAll()
+    db.prepare('UPDATE events SET payload_json = ? WHERE turn_id = ? AND seq = 5')
+      .run('{' + 'x'.repeat(1000), 'turn-1')
+    const bytes = Buffer.byteLength(JSON.stringify(first))
+    for (const bounds of [{ limit: 1, maxBytes: 100_000 }, { limit: 100, maxBytes: bytes + 1000 }]) {
+      assert.deepEqual(journal.readEventsAfter('turn-1', 0, bounds), { events: [first], bytes, more: true })
+    }
+    assert.throws(() => journal.readEventsAfter('turn-1', 1, { limit: 10, maxBytes: 1 }), SyntaxError)
+    assert.equal(journal.readEventsAfter('turn-1', 0, { limit: 1, maxBytes: 1 }).bytes, bytes)
+  })
+})
+
+test('a bounded cursor page keeps its snapshot across a concurrent insert into a sequence gap', async () => {
+  await withJournal((writer, db, dir) => {
+    writer.createTurn({ id: 'turn-1', conversationId: 'conversation-1', requestId: 'req',
+      status: 'running', model: 'test', activeTurnIndex: 0, createdAt: 1 })
+    writer.appendEvents([event(1, 'turn.started'), event(5, 'message.delta')])
+    writer.flushAll()
+    const reader = openAgentChatDatabase({ dbPath: join(dir, 'agent-chat.sqlite') })
+    const prepare = reader.prepare.bind(reader)
+    let inserted = false
+    reader.prepare = (sql, options) => {
+      const statement = prepare(sql, options)
+      if (/SELECT payload_json FROM events/.test(sql) && sql.includes('LIMIT ?')) {
+        const all = statement.all.bind(statement)
+        statement.all = (...args) => {
+          if (!inserted) {
+            inserted = true
+            writer.appendEvents([event(3, 'message.delta')])
+            writer.flushAll()
+          }
+          return all(...args)
+        }
+      }
+      return statement
+    }
+    const journal = openChatTurnJournal({ db: reader, blobDir: join(dir, 'chat-blobs') })
+    const page = (target: ChatTurnJournal) => target.readEventsAfter('turn-1', 0, { limit: 10, maxBytes: 4096 })
+    assert.deepEqual(page(journal).events.map(x => x.seq), [1, 5])
+    assert.ok(inserted)
+    assert.deepEqual(page(journal).events.map(x => x.seq), [1, 3, 5])
+    writer.appendEvents([event(7, 'message.delta'), event(8, 'message.delta')])
+    db.transaction(() => {
+      assert.deepEqual(page(writer).events.map(x => x.seq), [1, 3, 5, 7, 8])
+    })()
+  })
+})
+
 test('chat turn journal enforces event and byte budgets before selecting payload JSON', async () => {
   await withJournal((journal, db) => {
     journal.createTurn({
