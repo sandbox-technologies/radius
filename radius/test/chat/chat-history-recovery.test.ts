@@ -106,6 +106,72 @@ test('damaged and over-budget semantic history cannot break an otherwise readabl
   }
 })
 
+test('reply recovery skips preparation for settled messages and reads sparse replies in one snapshot', async t => {
+  const f = await fixture(t)
+  f.turn()
+  f.event(1, 'message.completed', { itemId: 'old', text: 'Original' })
+  f.event(13, 'tool.output.delta', { text: 'unrelated' })
+  f.event(24, 'message.completed', { itemId: 'new', text: 'Withdrawn' })
+  f.event(35, 'transcript.retracted', { targets: [{ kind: 'message', id: 'new' }] })
+  const prepare = f.db.prepare.bind(f.db)
+  const queries: string[] = []
+  f.db.prepare = (sql, options) => {
+    queries.push(sql)
+    return prepare(sql, options)
+  }
+  const recovered = recoverChatHistoryReplies(f.db, conversationId, [user()])
+  assert.deepEqual(recovered[1].parts, [{ type: 'text', text: 'Original' }])
+  assert.equal(queries.filter(sql => /FROM events/i.test(sql)).length, 1)
+  queries.length = 0
+  assert.equal(recoverChatHistoryReplies(f.db, conversationId, recovered), recovered)
+  assert.equal(queries.length, 0)
+})
+
+test('reply recovery sizes UTF-8 before reading JSON and never repairs part of a turn', async t => {
+  const f = await fixture(t)
+  f.turn()
+  f.event(1, 'message.completed', { itemId: 'a', text: 'First' })
+  f.event(2, 'message.completed', { itemId: 'b', text: '雪'.repeat(1_400_000) })
+  const messages = [user()]
+  const prepare = f.db.prepare.bind(f.db)
+  let transfers = 0
+  f.db.prepare = (sql, options) => {
+    const statement = prepare(sql, options)
+    if (/FROM events/i.test(sql)) {
+      const all = statement.all.bind(statement)
+      statement.all = (...args) => {
+        const rows = all(...args)
+        transfers += rows.length
+        return rows
+      }
+    }
+    return statement
+  }
+  assert.equal(recoverChatHistoryReplies(f.db, conversationId, messages), messages)
+  assert.equal(transfers, 0)
+  f.db.exec('DELETE FROM events WHERE seq = 2')
+  assert.deepEqual(recoverChatHistoryReplies(f.db, conversationId, messages)[1].parts, [{ type: 'text', text: 'First' }])
+  assert.equal(transfers, 1)
+})
+
+test('reply recovery rejects a whole over-count turn and keeps the budget for older messages', async t => {
+  const f = await fixture(t)
+  f.turn('older', 0)
+  f.turn('newer', 1)
+  f.event(1, 'message.completed', { itemId: 'a', text: 'Older' }, 'older')
+  f.db.transaction(() => {
+    for (let i = 1; i <= 4097; i++) {
+      f.event(i, 'message.completed', { itemId: String(i), text: 'Newer' }, 'newer')
+    }
+  })()
+  const messages = [user(), user(1)]
+  const over = recoverChatHistoryReplies(f.db, conversationId, messages)
+  assert.deepEqual(over.map(m => m.id), ['user-0', 'assistant-request-older', 'user-1'])
+  f.db.exec("DELETE FROM events WHERE turn_id = 'newer' AND seq = 4097")
+  const exact = recoverChatHistoryReplies(f.db, conversationId, messages)
+  assert.deepEqual(exact.map(m => m.id), ['user-0', 'user-1', 'assistant-request-newer'])
+})
+
 test('recovery fills an empty assistant placeholder once and puts the reply after steering', async t => {
   const f = await fixture(t)
   f.turn()
