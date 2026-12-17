@@ -140,6 +140,74 @@ test('chat turn journal appends, dedupes, and replays after seq', async () => {
   })
 })
 
+test('full replay streams a single read snapshot and supports all-only stores', async () => {
+  await withJournal((writer, _db, dir) => {
+    writer.createTurn({ id: 'turn-1', conversationId: 'conversation-1', requestId: 'request-1',
+      status: 'running', model: 'test', activeTurnIndex: 0, createdAt: 1 })
+    writer.appendEvents([event(1, 'turn.started'), event(2, 'message.delta', { text: 'first' })])
+    writer.flushAll()
+    let appended = false
+    for (const streaming of [true, false]) {
+      const reader = openAgentChatDatabase({ dbPath: join(dir, 'agent-chat.sqlite') })
+      const prepare = reader.prepare.bind(reader)
+      let reads = 0
+      reader.prepare = (sql, options) => {
+        const statement = prepare(sql, streaming ? options : undefined)
+        if (!/SELECT payload_json FROM events\s+WHERE turn_id = \? AND seq > \?\s+ORDER BY seq ASC\s*$/i.test(sql)) return statement
+        const all = statement.all.bind(statement)
+        statement.all = (...args) => {
+          assert.equal(streaming, false, 'should not buffer the entire serialized turn')
+          reads++
+          return all(...args)
+        }
+        if (streaming) {
+          const iterate = statement.iterate!.bind(statement)
+          statement.iterate = function* (...args) {
+            reads++
+            for (const row of iterate(...args)) {
+              assert.ok(Array.isArray(row))
+              yield row
+              if (!appended) {
+                appended = true
+                writer.appendEvents([event(3, 'message.delta', { text: 'concurrent' })])
+                writer.flushAll()
+              }
+            }
+          }
+        } else statement.iterate = undefined
+        return statement
+      }
+      const journal = openChatTurnJournal({ db: reader, blobDir: join(dir, 'chat-blobs') })
+      assert.deepEqual(journal.getEventsAfter('turn-1', 0).map(e => e.seq), streaming ? [1, 2] : [1, 2, 3])
+      assert.equal(reads, 1)
+      assert.ok(appended)
+      assert.deepEqual(journal.getEventsAfter('turn-1', 2).map(e => e.seq), [3])
+    }
+  })
+})
+
+test('full replay releases a failed read and merges sparse persisted and pending events after repair', async () => {
+  await withJournal((journal, db) => {
+    journal.createTurn({ id: 'turn-1', conversationId: 'conversation-1', requestId: 'request-1',
+      status: 'running', model: 'test', activeTurnIndex: 0, createdAt: 1 })
+    const first = event(1, 'turn.started')
+    const middle = event(5, 'message.delta', { text: 'こんにちは 🌿' })
+    const last = event(12, 'message.delta', { text: 'end' })
+    journal.appendEvents([first, middle, last])
+    journal.flushAll()
+    const update = db.prepare("UPDATE events SET payload_json = ? WHERE turn_id = 'turn-1' AND seq = 5")
+    update.run('{')
+    assert.throws(() => journal.getEventsAfter('turn-1', 0), SyntaxError)
+    db.exec('PRAGMA wal_checkpoint(PASSIVE)')
+    update.run(JSON.stringify(middle))
+    const pending = event(9, 'message.delta', { text: 'later write' })
+    journal.appendEvents([pending, last])
+    assert.deepEqual(journal.getEventsAfter('turn-1', 1), [middle, pending, last])
+    journal.flushAll()
+    assert.deepEqual(journal.getEventsAfter('turn-1', 0), [first, middle, pending, last])
+  })
+})
+
 test('a post-turn question resolution invalidates its cached projection and survives replay', async () => {
   await withJournal((journal) => {
     journal.createTurn({

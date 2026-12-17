@@ -835,7 +835,7 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
       SELECT payload_json FROM events
       WHERE turn_id = ? AND seq > ?
       ORDER BY seq ASC
-    `)
+    `, { preferArrayRows: true })
     this.selectEventsAfterBounded = this.db.prepare(`
       SELECT payload_json FROM events
       WHERE turn_id = ? AND seq > ?
@@ -1096,9 +1096,16 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
   }
 
   getEventsAfter(turnId: string, afterSeq: number): CanonicalRadiusAgentEvent[] {
-    const persisted = this.selectEventsAfter
-      .all(turnId, afterSeq)
-      .map((row) => JSON.parse(String((row as { payload_json: string }).payload_json)) as CanonicalRadiusAgentEvent)
+    // A full replay can be tens of thousands of rows. Decode each row in
+    // the same SQLite read snapshot without retaining a second, serialized
+    // copy of the turn alongside the decoded events. Injected stores may
+    // only implement all(). A parse error still aborts the entire replay.
+    const rows = this.selectEventsAfter.iterate?.(turnId, afterSeq) ?? this.selectEventsAfter.all(turnId, afterSeq)
+    const persisted: CanonicalRadiusAgentEvent[] = []
+    for (const row of rows) {
+      const payload = Array.isArray(row) ? row[0] : (row as { payload_json: string }).payload_json
+      persisted.push(JSON.parse(String(payload)) as CanonicalRadiusAgentEvent)
+    }
     // SQLite guarantees unique ids and sequences in order. Most reads
     // follow completion, with no in-memory tail to merge.
     if (!this.pendingEvents.length) return persisted
