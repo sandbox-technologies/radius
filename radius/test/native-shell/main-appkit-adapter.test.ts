@@ -284,7 +284,7 @@ function setup(result: unknown = { closed: false }, clearCapability = false) {
     structure: () => nativeTabMoveStructure(model),
     dispatch: (intent: NativeBrowserShellIntent) => onIntent(intent),
     change(patch: Partial<BrowserWindowModel>) { model = { ...model, ...patch }; changed() },
-    intent(action: 'reorder-group' | 'reorder-tab' | 'activate-tab' | 'focus-split-cell' | 'tab-tear-out' | 'new-tab' | 'new-group-tab' | 'open-tab-search' | 'open-split-menu' | 'split-menu-command' | 'clear-tabs' | 'close-tab' | 'close-split-cell' | 'reload-active-tab' | 'focus-address' | 'open-extensions' | 'tab-command' | 'open-tab-context-menu' | 'open-group-context-menu' | 'group-command',
+    intent(action: 'reorder-group' | 'reorder-tab' | 'activate-tab' | 'focus-split-cell' | 'tab-tear-out' | 'new-tab' | 'new-ungrouped-tab' | 'open-tab-search' | 'open-split-menu' | 'split-menu-command' | 'clear-tabs' | 'close-tab' | 'close-split-cell' | 'reload-active-tab' | 'focus-address' | 'open-extensions' | 'tab-command' | 'open-tab-context-menu' | 'open-group-context-menu' | 'group-command',
       commandId: string = action, tabCommand = 'duplicate', groupId = 'native-7') {
       const state = states.at(-1)!
       const intent = { protocolVersion: state.protocolVersion, shellId: state.shellId, commandId,
@@ -301,12 +301,13 @@ function setup(result: unknown = { closed: false }, clearCapability = false) {
   }
 }
 
-test('New Group requests a fresh grouped chat without targeting the selected tab', async () => {
+test('Toolbar plus opens a fresh chat outside the selected group', async () => {
   const f = setup()
-  f.intent('new-group-tab')
+  f.change({ states: [{ id: 11, groupId: 7 }, { id: 22 }], groups: [{ id: 7, title: 'Work', collapsed: false }] })
+  f.intent('new-ungrouped-tab')
   await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(f.commands, [{ type: 'capability', capability: 'tab-creation', command: 'open',
-    argument: { url: FOCUSED_NEWTAB_URL, focus: 'chat-composer', newGroup: true } }])
+    argument: { url: FOCUSED_NEWTAB_URL, focus: 'chat-composer' } }])
 })
 
 test('main AppKit selection preserves the native tab/cell identity instead of reconstructing split focus', async () => {

@@ -501,8 +501,8 @@ test('sidebar chat creation, extensions, and bookmark library retain identity an
   assert.equal((await dispatch('bookmark-bar-command', { tabId: 2, cellId: null, bookmarkId: null, command: 'manage-bookmarks' })).status, 'accepted')
   assert.equal((await dispatch('bookmark-bar-command', { tabId: 2, cellId: null, bookmarkId: null, command: 'delete' })).status, 'rejected')
   assert.deepEqual(calls, ['chat', 'chrome://extensions', 'bookmarks'])
-  assert.equal((await dispatch('new-group-tab')).status, 'accepted')
-  assert.deepEqual(calls.slice(-2), [FOCUSED_NEWTAB_URL, 'group:9'])
+  assert.equal((await dispatch('new-ungrouped-tab')).status, 'accepted')
+  assert.deepEqual(calls.slice(3), [FOCUSED_NEWTAB_URL])
 })
 
 test('native sanitizer preserves inactive split-pane site, permission, PWA, terminal, Diff, and Chat semantics', () => {

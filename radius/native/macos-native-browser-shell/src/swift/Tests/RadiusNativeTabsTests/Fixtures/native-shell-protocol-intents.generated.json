@@ -675,6 +675,6 @@
     "sourceNativeRevision": 13,
     "sourceNativeLayoutRevision": 5,
     "shellId": "shell-contract-fixture",
-    "action": "new-group-tab"
+    "action": "new-ungrouped-tab"
   }
 ]

@@ -524,21 +524,21 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
     }
   }
 
-  func testNewGroupSitsBesideBellAndCreatesFreshTab() throws {
+  func testNewTabSitsBesideBellAndCreatesUngroupedTab() throws {
     var intents: [[String: Any]] = []
     try withController(chat: true, onIntent: { intents.append($0) }) { _, canvas, _, _ in
       @MainActor func button(_ id: String) throws -> NSButton {
         try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == "radius.toolbar." + id } as? NSButton)
       }
-      let group = try button("new-group")
+      let group = try button("new-tab")
       let bell = try button("notifications")
       XCTAssertFalse(group.isHiddenOrHasHiddenAncestor)
       XCTAssertNotNil(group.image)
       XCTAssertEqual(group.frame.size, bell.frame.size)
       XCTAssertEqual(group.frame.maxX + RadiusNativeNavigationChromeGeometry.gap, bell.frame.minX)
-      try image(canvas, name: "new-group")
+      try image(canvas, name: "new-tab")
       group.performClick(nil)
-      XCTAssertEqual(intents.last?["action"] as? String, "new-group-tab")
+      XCTAssertEqual(intents.last?["action"] as? String, "new-ungrouped-tab")
       XCTAssertNil(intents.last?["tabId"])
     }
   }

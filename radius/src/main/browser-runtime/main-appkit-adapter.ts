@@ -5,7 +5,7 @@ import type { BrowserWindowCommand, BrowserWindowCloseBatchResult } from '@share
 import type { NativeBrowserShellCommandResult, NativeBrowserShellIntent, NativeBrowserShellState } from '@shared/native-shell/contracts'
 import type { BrowserWindowSession } from './window-session'
 import { basicGroupMenu, basicSectionMenu, basicTabCommand, basicTabMenu } from './basic-tab-menu'
-import { newChatTabCommand, newGroupedChatCommand, nativeProductGroups } from './tab-creation-policy'
+import { newChatTabCommand, nativeProductGroups } from './tab-creation-policy'
 import type { NativeBrowserShellContextMenuRequest } from '../features/native-shell/native-browser-shell-bridge'
 import type { TabContextMenuShowResponse } from '@shared/tabs/tab-context-menu'
 import { NativeSplitResizeSessionService, nativeSplitResizeLayoutAvailable } from '@shared/native-shell/split-resize-session'
@@ -187,7 +187,10 @@ export class MainAppKitAdapter {
         })
         return
       }
-      case 'new-group-tab': command = newGroupedChatCommand(); break
+      case 'new-ungrouped-tab':
+        command = { type: 'capability', capability: 'tab-creation', command: 'open',
+          argument: { url: FOCUSED_NEWTAB_URL, focus: 'chat-composer' } }
+        break
       case 'new-tab': command = newChatTabCommand(model); break
       case 'tab-tear-out': command = { type: 'capability', capability: 'tear-out', command: 'intent', argument: intent }; break
       case 'reorder-tab': command = { type: 'capability', capability: 'tab-moves', command: 'move', argument: {

@@ -376,10 +376,8 @@ export async function dispatchNativeBrowserShellIntent({
         ? accepted()
         : rejected('The tab could not be closed.')
     }
-    case 'new-group-tab': {
-      const id = await actions.addTab(FOCUSED_NEWTAB_URL)
-      if (id === null) return rejected('The chat tab could not be created.')
-      return await actions.createGroupWithTab(id) ? accepted() : rejected('The new tab could not be grouped.')
+    case 'new-ungrouped-tab': {
+      return (await actions.addTab(FOCUSED_NEWTAB_URL)) !== null ? accepted() : rejected('The chat tab could not be created.')
     }
     case 'new-tab': {
       return (await effects.createChatTab()) !== null ? accepted() : rejected('The chat tab could not be created.')

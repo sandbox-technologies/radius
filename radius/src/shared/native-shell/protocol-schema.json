@@ -1418,7 +1418,7 @@
       }
     },
     {
-      "action": "new-group-tab",
+      "action": "new-ungrouped-tab",
       "fields": [],
       "example": {}
     }

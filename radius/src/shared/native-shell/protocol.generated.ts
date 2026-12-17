@@ -118,7 +118,7 @@ export const NATIVE_BROWSER_SHELL_INTENT_ACTIONS = [
   'reorder-tab',
   'page-site-control',
   'reorder-group',
-  'new-group-tab'
+  'new-ungrouped-tab'
 ] as const
 export const NATIVE_BROWSER_SHELL_MODEL_FIELDS = {
   state: [
@@ -614,7 +614,7 @@ export const NATIVE_BROWSER_SHELL_INTENT_FIELDS = {
     'targetPinned',
     'targetSectionIndex'
   ],
-  'new-group-tab': []
+  'new-ungrouped-tab': []
 } as const
 export const NATIVE_BROWSER_SHELL_OPTIONAL_INTENT_FIELDS = {
   'toggle-terminal': [
