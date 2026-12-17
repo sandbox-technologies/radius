@@ -294,19 +294,21 @@ final class RadiusNativeSpaceCreationTests: XCTestCase {
     plus.sendAction(plus.action!, to: plus.target)
     let first = try XCTUnwrap(intents.last)
     XCTAssertEqual(first["action"] as? String, "create-space")
-    XCTAssertEqual(first["name"] as? String, "New Space")
+    let name = try XCTUnwrap(first["name"] as? String)
+    XCTAssertEqual(name.split(separator: " ").count, 2)
+    XCTAssertNotEqual(name, "New Space")
     XCTAssertEqual(first["profileId"] as? String, "work")
     XCTAssertTrue(form.isHidden)
     plus.sendAction(plus.action!, to: plus.target)
     XCTAssertEqual(intents.count, 1)
     XCTAssertTrue(try acknowledge(first, status: "accepted"))
     let next = RadiusNativeBrowserShellState(revision: 2, shellId: state.shellId,
-      spaces: [.init(id: "work", name: "New Space", color: "#7DAFEF", active: true)],
+      spaces: [.init(id: "work", name: name.uppercased(), color: "#7DAFEF", active: true)],
       spaceCreation: .init(profileId: "work", requestId: 1, profiles: options.profiles), sidebarWidth: 320)
     controller.update(state: next, animated: false)
     controller.update(state: next, animated: false)
     XCTAssertEqual(intents.count, 2)
-    XCTAssertEqual(intents.last?["name"] as? String, "New Space 2")
+    XCTAssertNotEqual(try XCTUnwrap(intents.last?["name"] as? String).lowercased(), name.lowercased())
     XCTAssertTrue(form.isHidden)
   }
 

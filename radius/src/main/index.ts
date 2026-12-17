@@ -1848,8 +1848,7 @@ async function createBrowserSpace(source: BrowserWindow, input: CreateSpaceInput
     const wait = <T>(operation: Promise<T>): Promise<T> => cancelled ? Promise.race([operation, cancelled]) : operation
     try {
       signal?.throwIfAborted()
-      await wait(profileSpaces.prepareSurface(source))
-      signal?.throwIfAborted()
+      // switchTo prepares the destination directly and schedules prewarming after the handoff.
       await wait(selectBrowserSpace(source, draft.space.id, signal))
       draft.completed = true
       operation.finish('succeeded', { reusedDraft })

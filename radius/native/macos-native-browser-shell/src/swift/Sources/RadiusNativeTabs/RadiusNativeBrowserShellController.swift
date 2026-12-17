@@ -11646,13 +11646,7 @@ final class RadiusNativeBrowserShellController: NSObject {
       let profile = options.profiles.first(where: { $0.id == options.profileId }) ?? options.profiles.first else { return }
     omniboxEditorView.dismissActiveSession()
     sidebarPageActions.dismiss()
-    let names = Set(state.spaces.map { $0.name.lowercased() })
-    var name = "New Space"
-    var number = 2
-    while names.contains(name.lowercased()) {
-      name = "New Space \(number)"
-      number += 1
-    }
+    let name = RadiusNativeSpaceName.random(excluding: state.spaces.map(\.name))
     let source = (state.spaces.first(where: { $0.active })?.color ?? state.accentColor).lowercased()
     let color = RadiusNativeSpaceCreationView.themes.first { $0.id == source || $0.hex.lowercased() == source }?.id ?? "blue"
     emit(.createSpace(draftId: UUID().uuidString, profileId: profile.id, name: name, color: color))

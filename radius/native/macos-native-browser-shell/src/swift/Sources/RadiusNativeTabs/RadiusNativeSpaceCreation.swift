@@ -1,6 +1,23 @@
 import AppKit
 import QuartzCore
 
+enum RadiusNativeSpaceName {
+  static func random(excluding names: [String]) -> String {
+    let taken = Set(names.map { $0.lowercased() })
+    let adjectives = ["Cozy", "Sleepy", "Tiny", "Misty", "Sunny", "Peachy", "Fluffy", "Lucky", "Merry", "Drowsy", "Fuzzy", "Bouncy"]
+    let nouns = ["Otter", "Bunny", "Puffin", "Clover", "Pebble", "Mochi", "Duckling", "Sprout", "Panda", "Acorn", "Cloud", "Bumblebee"]
+    let pairs = adjectives.flatMap { adjective in nouns.map { adjective + " " + $0 } }
+    var suffix = 1
+    while true {
+      let ending = suffix == 1 ? "" : " \(suffix)"
+      if let name = pairs.filter({ !taken.contains(($0 + ending).lowercased()) }).randomElement() {
+        return name + ending
+      }
+      suffix += 1
+    }
+  }
+}
+
 private final class RadiusNativeSpaceCreationBody: NSView {
   var onBackgroundMouseDown: RadiusNativeSidebarWindowDrag.Handler?
   override var isFlipped: Bool { true }

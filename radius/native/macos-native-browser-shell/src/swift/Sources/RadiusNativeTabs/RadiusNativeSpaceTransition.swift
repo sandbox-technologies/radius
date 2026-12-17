@@ -304,7 +304,8 @@ final class RadiusNativeSpaceTransition {
     guard motionReady else { return }
     elapsed += delta
     let t = min(1, elapsed / Self.duration)
-    let progress = CGFloat(1 - pow(1 - t, 3))
+    // Start and finish at rest so the first frame does not jump across the sidebar.
+    let progress = CGFloat(t * t * (3 - 2 * t))
     setPosition(from + (target - from) * progress)
     didProgress?(progress)
     if t >= 1 - 0.000000001 { cancel() }
