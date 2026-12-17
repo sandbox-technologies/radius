@@ -60,8 +60,7 @@ export class ConversationStore {
     this.loading = true
     const generation = ++this.generation
     const old = this.off
-    const known = this.value.turns.filter(t => t.status !== 'running')
-      .map((t): [string, string] => [t.id, t.seq + '/' + t.status])
+    const known = this.value.turns.map((t): [string, string] => [t.id, t.seq + '/' + t.status])
     this.off = this.watch(this.limit, update => {
       if (generation !== this.generation || update.conversationId !== this.id) return
       const rows = new Map(this.value.turns.map(turn => [turn.id, turn]))

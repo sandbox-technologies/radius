@@ -114,7 +114,8 @@ test('steers, agent follow-ups, resubmit and late replies preserve turn identity
 
 test('page extension preserves ready rows and ignores callbacks from a detached subscription', () => {
   const { service, sub, active, begin, finish, db } = fixture()
-  for (let i = 0; i < 10; i++) { begin(String(i), i); finish(String(i)) }
+  for (let i = 0; i < 9; i++) { begin(String(i), i); finish(String(i)) }
+  begin('9', 9)
   const subscriptions: Array<(update: ConversationUpdate) => void> = []
   const store = new ConversationStore('chat', (limit, receive, known) => {
     subscriptions.push(receive)
@@ -130,6 +131,8 @@ test('page extension preserves ready rows and ignores callbacks from a detached 
   const next = store.getSnapshot()
   assert.equal(next.turns.length, 10)
   assert.equal(next.turns[2], initial.turns[0])
+  assert.equal(next.turns[9].status, 'running')
+  assert.equal(next.turns[9], initial.turns[7])
   subscriptions[0]({ conversationId: 'chat', order: [], changed: [], hasEarlier: false })
   subscriptions[1]({ conversationId: 'another', order: [], changed: [], hasEarlier: false })
   assert.equal(next, store.getSnapshot())
