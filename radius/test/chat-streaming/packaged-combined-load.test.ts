@@ -89,6 +89,77 @@ test('long-run failure saves passive lifecycle state before other diagnostic pro
   assert.equal(report.combinedBrowser.lifecycle.failureSnapshotError, undefined)
 })
 
+test('cold return failure samples only the matching native host without retrying selection', async () => {
+  const report = {} as { combinedBrowser: {
+    failedReturn: { from: number; to: number; pageId: number; host?: { pid: number }; sample?: { pid: number } }
+    lifecycle: { failureObservation?: unknown }
+    mediaSamples: unknown[]
+    documents: unknown[]
+  } }
+  const failure = Error('switch timeout')
+  let switches = 0, persisted = false
+  const samples: number[] = []
+  const fixture = createCombinedBrowserLoad({ report, combinedLifecycle: true, stun: { url: 'isolated-test' },
+    save() { if (report.combinedBrowser.lifecycle.failureObservation) persisted = true },
+    async until() { throw Error('end synthetic setup') },
+    async collectNativeSample(pid: number, label: string) {
+      assert(persisted)
+      assert.equal(label, 'host')
+      samples.push(pid)
+      return { pid }
+    },
+    async evaluate(code: string) {
+      if (code.includes('profiles.listSpaces')) return { windowId: 1, spaceId: 'first' }
+      if (code.includes('spaces:create')) return { windowId: 2, spaceId: 'second' }
+      if (code.includes('spaces:switch')) { switches++; throw failure }
+      if (code.includes('readCombinedLifecycleHosts')) return { hosts: [{ windowId: 2, pid: 44 }, { windowId: 1, pid: 55 }] }
+      if (code.includes('BrowserWindow.fromId(1)?.webContents')) return { pid: 55 }
+      if (code.includes('executeJavaScript')) return { connection: 'connected', audioContext: 'running', pip: true,
+        paused: false, errors: [], presentedFrames: 2, currentTime: 2,
+        inbound: [{ kind: 'audio', bytesReceived: 2 }, { kind: 'video', bytesReceived: 2 }] }
+      if (code.includes('getBrowserResourceState')) return { resource: {
+        cannotDiscardReasons: ['Tab is displaying content in picture-in-picture'] } }
+    },
+  })
+  await assert.rejects(fixture.prepare(), /end synthetic setup/)
+  const b = report.combinedBrowser
+  b.documents.push({ windowId: 1, pageId: 3, tabId: 4 })
+  b.mediaSamples.push({ presentedFrames: 1, currentTime: 1,
+    inbound: [{ kind: 'audio', bytesReceived: 1 }, { kind: 'video', bytesReceived: 1 }] })
+  await assert.rejects(fixture.verify(), error => error === failure)
+  await fixture.diagnose()
+  assert.deepEqual(samples, [55])
+  assert.equal(switches, 1)
+  assert.equal(b.failedReturn.from, 2)
+  assert.equal(b.failedReturn.to, 1)
+  assert.equal(b.failedReturn.pageId, 3)
+  assert.equal(b.failedReturn.host?.pid, 55)
+  assert.equal(b.failedReturn.sample?.pid, 55)
+})
+
+test('cold return diagnostics skip missing, retired and replacement host processes', async () => {
+  for (const pid of [undefined, 0, 55]) {
+    const report = {} as { combinedBrowser: { failedReturn: { from: number; to: number }; lifecycle: unknown } }
+    const sampled: number[] = []
+    let identityChecks = 0
+    const fixture = createCombinedBrowserLoad({ report, save() {}, combinedLifecycle: true, stun: { url: 'isolated-test' },
+      async collectNativeSample(target: number) { sampled.push(target) },
+      async evaluate(code: string) {
+        if (code.includes('readCombinedLifecycleHosts')) return { hosts: pid === undefined ? [] : [{ windowId: 1, pid }] }
+        if (code.includes('BrowserWindow.fromId(1)?.webContents')) {
+          identityChecks++
+          assert(!/executeJavaScript|\.attach\(|wakeRestorableHost/.test(code))
+          return { pid: 56 }
+        }
+      },
+    })
+    report.combinedBrowser.failedReturn = { from: 2, to: 1 }
+    await fixture.diagnose()
+    assert.deepEqual(sampled, [])
+    assert.equal(identityChecks, pid ? 1 : 0)
+  }
+})
+
 test('failed passive snapshot is explicit and does not prevent the remaining diagnostics', async () => {
   const report = {} as { combinedBrowser: { lifecycle: { failureSnapshotError?: string } } }
   const calls: string[] = []
@@ -323,6 +394,16 @@ test('preparation observer retains native promise identity and does not turn can
     assert.equal(observer.records.length, 1)
     assert.equal(observer.records[0].value, false)
     assert.equal(observer.records[0].before.target.id, 2)
+    // A full run exceeds 850 preparations before returning to cold Spaces.
+    const source = new Window(1)
+    for (let id = 3; id <= 860; id++) {
+      assert.equal(source.prepareBrowserWindowPresentation(new Window(id)), promise)
+    }
+    await promise
+    assert.equal(observer.records.length, 512)
+    assert.equal(observer.records[511].before.target.id, 860)
+    assert.equal(observer.records[511].value, false)
+    assert.equal(observer.records[0].before.target.id, 349)
   } finally { observer.dispose() }
   assert.equal(Window.prototype.prepareBrowserWindowPresentation, original)
 })

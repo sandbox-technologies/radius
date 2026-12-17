@@ -106,6 +106,7 @@ export function collectDownloadEvidence(snapshot, expectedPath, readFile, hashBy
 export function installNativePreparationObserver(electron) {
   const prototype = electron.BrowserWindow.prototype, original = prototype.prepareBrowserWindowPresentation
   const records = []
+  let next = 0
   const describe = window => window.isDestroyed() ? { id: window.id, destroyed: true } : {
     id: window.id, loading: window.webContents.isLoading(), url: window.webContents.getURL(),
     activeTabId: window.getActiveBrowserTabId(), bounds: window.getMainWebContentsViewBounds(),
@@ -113,7 +114,9 @@ export function installNativePreparationObserver(electron) {
   }
   const wrapped = function (target, ...args) {
     const record = { at: Date.now(), before: { source: describe(this), target: describe(target) } }
-    if (records.length < 512) records.push(record)
+    // Keep the final cold return, not just the first half of a long replay.
+    records[next] = record
+    next = (next + 1) % 512
     const result = original.call(this, target, ...args)
     result.then(value => {
       record.value = value
@@ -123,7 +126,10 @@ export function installNativePreparationObserver(electron) {
     return result
   }
   prototype.prepareBrowserWindowPresentation = wrapped
-  return { records, dispose() { if (prototype.prepareBrowserWindowPresentation === wrapped) prototype.prepareBrowserWindowPresentation = original } }
+  return {
+    get records() { return records.slice(next).concat(records.slice(0, next)) },
+    dispose() { if (prototype.prepareBrowserWindowPresentation === wrapped) prototype.prepareBrowserWindowPresentation = original },
+  }
 }
 
 export async function readLoopbackMedia() {
@@ -490,7 +496,17 @@ export function createCombinedBrowserLoad({ evaluate, until, pause, url, report,
         // This is an explicit user return after passive cold observations.
         // Restore a retired host through normal Space activation before reading
         // its renderer-owned diagnostics and retained document draft.
-        if (combinedLifecycle) await select(result.spaces.find(s => s.windowId === document.windowId))
+        if (combinedLifecycle) {
+          try {
+            await select(result.spaces.find(s => s.windowId === document.windowId))
+          } catch (error) {
+            // The document read has not started. Preserve the original failure
+            // and let diagnose() collect passive state before any probes.
+            result.failedReturn = { from: current.windowId, to: document.windowId, pageId: document.pageId,
+              tabId: document.tabId, at: new Date().toISOString() }
+            throw error
+          }
+        }
         result.pendingDocumentRead = { pageId: document.pageId, tabId: document.tabId, windowId: document.windowId }
         operation('verify:document-' + document.windowId + ':native-state')
         result.pendingDocumentRead.native = await documentNative(document)
@@ -527,6 +543,24 @@ export function createCombinedBrowserLoad({ evaluate, until, pause, url, report,
           result.lifecycle.failureObservation = { at: new Date().toISOString(),
             elapsedMs: startedAt === undefined ? null : performance.now() - startedAt, ...snapshot }
         } catch (error) { result.lifecycle.failureSnapshotError = String(error) }
+        save()
+      }
+      if (result.failedReturn) {
+        const failed = result.failedReturn
+        const host = result.lifecycle.failureObservation?.hosts?.find(h => h.windowId === failed.to)
+        if (host) failed.host = { pid: host.pid, state: host.state }
+        if (host?.pid > 0 && collectNativeSample) {
+          // A reload can replace the target process between observations.
+          // Never inspect an unrelated guest, a new PID or a missing host.
+          const currentHost = await main(`const c=e.BrowserWindow.fromId(${failed.to})?.webContents;
+            return !c || c.isDestroyed() ? null : {pid:c.getOSProcessId(),loading:c.isLoading(),
+              loadingMainFrame:c.isLoadingMainFrame(),state:c.getRestorableHostState?.()??null};`)
+            .catch(error => ({ error: String(error) }))
+          failed.beforeSample = currentHost
+          if (currentHost?.pid === host.pid) {
+            failed.sample = await collectNativeSample(host.pid, 'host').catch(error => ({ error: String(error) }))
+          }
+        }
         save()
       }
       if (result.pendingDocumentRead) {
