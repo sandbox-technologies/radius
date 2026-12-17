@@ -1144,7 +1144,7 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
       scopeLabel.isHidden = true
       scopeSeparator.isHidden = true
     }
-    textField.frame = RadiusNativeOmniboxPanelLayout.textField(cardWidth: cardView.bounds.width,
+    var fieldFrame = RadiusNativeOmniboxPanelLayout.textField(cardWidth: cardView.bounds.width,
       scopeWidth: scopeWidth, actionsMode: showsScopePill)
     textField.font = .systemFont(ofSize: commandPalette && !isHeaderSearch && !usesWindowPaletteLayout ? 16 : 13)
     searchHeader?.searchButton.alphaValue = scopedHeaderSearch ? 0 : 1
@@ -1161,19 +1161,19 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
       }
       let textX = scopeWidth > 0 ? (showsScopePill ? actionsBadge.frame.maxX : scopeSeparator.frame.maxX) + 5 : scopeX
       let height = ceil(textField.intrinsicContentSize.height)
-      textField.frame = CGRect(x: textX, y: floor(centerY - height / 2),
+      fieldFrame = CGRect(x: textX, y: floor(centerY - height / 2),
         width: max(0, cardView.bounds.width - textX - scopeX), height: height)
     } else if usesHeaderFieldLayout {
       let height = RadiusNativeOmniboxPanelLayout.headerFieldHeight
       let textHeight = ceil(textField.intrinsicContentSize.height)
-      let x = scopeWidth == 0 ? RadiusNativeOmniboxPanelLayout.headerHorizontalOutset + RadiusNativeOmniboxRowMetrics.headerTextX : textField.frame.minX
+      let x = scopeWidth == 0 ? RadiusNativeOmniboxPanelLayout.headerHorizontalOutset + RadiusNativeOmniboxRowMetrics.headerTextX : fieldFrame.minX
       var trailing = cardView.bounds.width - 12
       if let site = searchHeader?.siteControl {
         site.frame = CGRect(x: cardView.bounds.width - RadiusNativeOmniboxPanelLayout.headerHorizontalOutset - height,
           y: RadiusNativeOmniboxPanelLayout.headerTopOutset, width: height, height: height)
         trailing = site.frame.minX - 4
       }
-      textField.frame = CGRect(x: x, y: RadiusNativeOmniboxPanelLayout.headerTopOutset + (height - textHeight) / 2,
+      fieldFrame = CGRect(x: x, y: RadiusNativeOmniboxPanelLayout.headerTopOutset + (height - textHeight) / 2,
         width: max(0, trailing - x), height: textHeight)
       if scopeWidth > 0 {
         for view in [scopeLabel, scopeSeparator, actionsBadge] {
@@ -1181,6 +1181,8 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
         }
       }
     }
+    // Intermediate widths make AppKit scroll long selections during layout.
+    if textField.frame != fieldFrame { textField.frame = fieldFrame }
     if let site = session?.matchingSite {
       let field = textField.frame
       let gap: CGFloat = 8
@@ -1874,6 +1876,9 @@ final class RadiusNativeOmniboxEditorView: NSView, NSTextFieldDelegate {
     let valueLength = (textField.stringValue as NSString).length
     if request?.selectInitialText != false {
       editor.selectedRange = NSRange(location: 0, length: valueLength)
+      if isHeaderSearch, let view = editor as? NSTextView {
+        view.scrollRangeToVisible(NSRange(location: 0, length: 0))
+      }
     } else {
       let location = min(request?.initialSelectionStart ?? valueLength, valueLength)
       editor.selectedRange = NSRange(location: location, length: 0)
