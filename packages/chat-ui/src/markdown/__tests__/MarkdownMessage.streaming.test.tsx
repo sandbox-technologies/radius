@@ -5,9 +5,39 @@ import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
 import { MarkdownMessage } from '../MarkdownMessage'
 import { MemoizedMarkdownMessage } from '../MemoizedMarkdownMessage'
+import { AssistantParagraph } from '../AssistantParagraph'
 
 vi.mock('@inspector/ui', () => ({ cn: (...values: unknown[]) => values.filter(Boolean).join(' ') }))
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+
+it('matches the full Markdown renderer for settled paragraphs and transitions to rich content', async () => {
+  // A custom paragraph must always go through the parser, including its AST.
+  const reference = {
+    p(props: React.ComponentProps<typeof AssistantParagraph>) {
+      expect(props.node?.type).toBe('element')
+      return <AssistantParagraph {...props} />
+    },
+  }
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  try {
+    for (const text of [
+      '   A plain sentence.  ', 'Second version', 'Second edition',
+      'École, e\u0301 and 漢字! مرحبا', '123', '   ', '    indented code',
+      '1. ordered list', '   2. list', 'WWW.example.com', 'https://example.com',
+      'someone@example.com', 'a &amp; b', '**bold**', 'two\n\nparagraphs',
+      'inline `code`', 'a\tb', 'a\r\nb', 'a\u00a0b', 'Plain again.',
+    ]) {
+      await act(async () => root.render(<>
+        <section><MemoizedMarkdownMessage id="candidate" text={text} /></section>
+        <section><MemoizedMarkdownMessage id="reference" text={text} components={reference} /></section>
+      </>))
+      expect(container.children[0].innerHTML, text).toBe(container.children[1].innerHTML)
+    }
+  } finally {
+    await act(async () => root.unmount())
+  }
+})
 
 it('leaves completed thinking paragraphs alone when the last block grows', async () => {
   const container = document.createElement('div')
