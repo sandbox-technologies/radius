@@ -106,8 +106,12 @@ import XCTest
     let split = try XCTUnwrap(placement.resolve(.init(x: 500, y: 300))?.newTabSplit)
     let root = Canvas(frame: .init(x: 0, y: 0, width: 1300, height: 800))
     let preview = RadiusNativeSingletonSplitPreview(frame: .zero)
+    preview.show(split, in: root, dark: false, accent: .systemPurple)
+    XCTAssertTrue(preview.sourceHeader.isHidden)
+    XCTAssertFalse(preview.companionHeader.isHidden)
     preview.show(split, in: root, dark: false, accent: .systemPurple,
       sourceTab: .init(tabId: 1, title: "Original page"))
+    XCTAssertFalse(preview.sourceHeader.isHidden)
     XCTAssertNil(preview.hitTest(.init(x: 20, y: 20)))
     XCTAssertEqual(preview.frame, bounds)
     let blank = try XCTUnwrap(preview.subviews.flatMap(\.subviews).first as? RadiusNativeBlankPageView)

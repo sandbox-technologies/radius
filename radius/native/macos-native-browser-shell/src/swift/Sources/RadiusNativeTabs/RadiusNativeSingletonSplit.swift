@@ -108,9 +108,14 @@ struct RadiusNativeSingletonSplit: Equatable {
     // The pane-title miniature is owned by the drag chrome at 10000.
     // This page projection must stay underneath that sole pointer artifact.
     layer?.zPosition = 9999
+    // Title drags already carry their source header on the retained pane.
+    // Only sidebar drags supply a tab for this overlay to render.
+    sourceHeader.isHidden = sourceTab == nil
+    if let sourceTab {
+      sourceHeader.update(tab: sourceTab, cellId: "preview-source", dark: dark,
+        splitEnabled: true, closeEnabled: true)
+    }
     guard changed else { return }
-    sourceHeader.update(tab: sourceTab ?? .init(tabId: next.source, title: "Pane"),
-      cellId: "preview-source", dark: dark, splitEnabled: true, closeEnabled: true)
     companionHeader.update(tab: .init(tabId: 0, title: "New Chat"),
       cellId: "preview-companion", dark: dark, splitEnabled: true, closeEnabled: true)
     companionCard.layer?.backgroundColor = (dark
