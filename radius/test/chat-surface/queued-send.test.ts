@@ -17,7 +17,7 @@ it('routes commands from the same subscription that supplies the transcript', ()
   const detach = observeConversation('a', 8, [], render)
   try {
     const active = { turnId: 'turn', requestId: 'request' }
-    const revision = { conversationId: 'a', active, order: ['turn'], changed: '[]', hasEarlier: false }
+    const revision = { conversationId: 'a', active, order: ['turn'], changed: [], hasEarlier: false }
     update(revision)
     update({ ...revision, conversationId: 'other' })
     expect(activeChatTarget('a')?.active).toEqual(active)

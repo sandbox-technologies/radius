@@ -19,8 +19,6 @@ export function computeChatSnapshotSignature(payload: ChatPageSnapshot): ChatSna
     payload.presentation?.browserTabId, payload.presentation?.browserViewId,
     s?.messageCount, s?.isStreaming ? 1 : 0,
     s?.faviconStatus ?? '',
-    s?.errorMessage ?? '',
-    s?.lastTurnEnd?.ok, s?.lastTurnEnd?.message,
     payload.composer?.draft, seed?.prompt, seed?.htmlContent,
     seed?.mentionContexts?.length, seed?.imageAttachments?.length,
     payload.surface?.project?.projectPath, g?.currentBranch, g?.status, g?.branches?.length,

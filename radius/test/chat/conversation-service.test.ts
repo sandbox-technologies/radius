@@ -8,15 +8,25 @@ import { tmpdir } from 'node:os'
 import { conversationSocketPath, registerConversations } from '../../src/main/radiusd/desktop.ts'
 import { providerHistory } from '../../src/main/lib/chat/provider-history.ts'
 import { defaultAgentChatDbPath, openAgentChatDatabase, ensureAgentChatSchema } from '../../src/main/lib/chat/chat-sqlite.ts'
-import { CONVERSATION_ATTACH, CONVERSATION_DETACH, conversationChannel } from '../../src/shared/chat/conversation.ts'
+import { decodeConversation, CONVERSATION_ATTACH, CONVERSATION_DETACH, conversationChannel } from '../../src/shared/chat/conversation.ts'
 import { ConversationService } from '../../src/main/radiusd/conversation-service.ts'
 import { ConversationStore } from '../../src/renderer/internal-pages/chat/conversation-store.ts'
 import type { ConversationUpdate } from '../../src/shared/chat/conversation.ts'
 
+function reader(db: ReturnType<typeof openAgentChatDatabase>) {
+  const service = new ConversationService(db)
+  return {
+    read(...args: Parameters<ConversationService['read']>) {
+      const frame = service.read(...args)
+      return frame && decodeConversation(frame)
+    },
+  }
+}
+
 function fixture(path = ':memory:') {
   const db = openAgentChatDatabase({ dbPath: path })
   ensureAgentChatSchema(db)
-  const service = new ConversationService(db)
+  const service = reader(db)
   const active = new Set<string>()
   const sub = (limit = 8) => ({ limit, conversationId: 'chat', revisions: new Map<string, string>() })
   const event = (turnId: string, seq: number, kind: string, payload: Record<string, unknown> = {}) => {
@@ -69,7 +79,7 @@ test('one revision renders identically on live delivery, mid-stream attach and c
   update()
   assert.equal(store.getSnapshot().isStreaming, false)
   const final = store.getSnapshot()
-  const cold = new ConversationService(db).read(sub(), active)!
+  const cold = reader(db).read(sub(), active)!
   assert.deepEqual(cold.changed, final.turns)
   receive(cold)
   assert.equal(store.getSnapshot(), final)
@@ -142,7 +152,7 @@ test('retraction during streaming replays only that turn and cannot revive a wit
   const next = service.read(watch, active)!.changed[0]
   assert.doesNotMatch(JSON.stringify(next), /tombstoned/)
   assert.match(JSON.stringify(next), /replacement/)
-  assert.deepEqual(new ConversationService(db).read(sub(), active)!.changed[1], next)
+  assert.deepEqual(reader(db).read(sub(), active)!.changed[1], next)
 })
 
 test('the desktop bridge delivers committed turns through the server to multiple surfaces', { timeout: 12000 }, async t => {
@@ -161,7 +171,7 @@ test('the desktop bridge delivers committed turns through the server to multiple
   const ipc = new EventEmitter()
   const sender = Object.assign(new EventEmitter(), {
     id: 42, isDestroyed: () => false,
-    send(channel: string, update: import('../../src/shared/chat/conversation').ConversationFrame) { this.emit(channel, { ...update, changed: JSON.parse(update.changed) }) },
+    send(channel: string, update: import('../../src/shared/chat/conversation').ConversationFrame) { this.emit(channel, decodeConversation(update)) },
   })
   t.after(async () => {
     sender.emit('destroyed')
@@ -210,4 +220,26 @@ test('provider history follows edits, steering, retractions and the final visibl
   assert.deepEqual(beforeEdit[2].parts, [{ type: 'text', text: 'yesyes' }])
   assert.deepEqual(providerHistory(db, 'chat').at(-1)?.parts, [{ type: 'text', text: 'AB' }])
   assert.equal(db.prepare("SELECT name FROM sqlite_schema WHERE name = 'chat_messages'").get(), undefined)
+})
+
+test('a failed turn has the same recovery message on live and restored surfaces', () => {
+  const { db, service, sub, active, begin } = fixture()
+  begin('fail', 0)
+  const cursor = sub()
+  const attachments: ConversationStore[] = []
+  for (const live of [true, false]) {
+    const store = new ConversationStore('chat', (_, receive) => {
+      if (live) {
+        receive(service.read(cursor, active)!)
+        db.prepare("UPDATE turns SET status = 'failed', error = 'Too many images' WHERE id = 'fail'").run()
+        active.clear()
+      }
+      receive(service.read(live ? cursor : sub(), active)!)
+      return () => {}
+    })
+    store.subscribe(() => {})
+    assert.deepEqual(store.getSnapshot().lastTurnEnd, { ok: false, message: 'Too many images' })
+    attachments.push(store)
+  }
+  assert.deepEqual(attachments[0].getSnapshot(), attachments[1].getSnapshot())
 })

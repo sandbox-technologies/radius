@@ -1,4 +1,4 @@
-import type { ConversationFrame } from '@shared/chat/conversation'
+import { decodeConversation, type ConversationFrame } from '@shared/chat/conversation'
 import type { ChatApplicationIconRequest } from '@shared/chat/application-icons'
 import { parseTerminalPopoutPageUrl } from '@shared/internal-pages/urls'
 import { nativeTerminalChannel } from '@shared/terminal/native-terminal-bridge'
@@ -803,7 +803,7 @@ export function installRadiusCoreSurfaceBrowserShellShim(): void {
     onConversation: (limit: number, callback: (payload: unknown) => void, known: [string, string][]) =>
       client.subscribe('agent.conversation', [limit, known], value => {
         const frame = value as ConversationFrame
-        if (typeof frame.changed === 'string') callback({ ...frame, changed: JSON.parse(frame.changed) })
+        if (Array.isArray(frame.changed)) callback(decodeConversation(frame))
       }),
     onBackgroundTasksChanged: (callback: (payload: unknown) => void) =>
       client.subscribe('agent.backgroundTasksChanged', [], callback),

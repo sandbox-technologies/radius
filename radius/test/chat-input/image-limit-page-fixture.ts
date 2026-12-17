@@ -48,6 +48,7 @@ export function harness() {
   const runtime = { provider: 'codex-bridge', model: 'test' }
   const identity = { scopeId: 'worktree', sessionId: 'chat', conversation: { id: 'chat' } }
   const session = { identity, context: { identity, runtime } }
+  const surfaceTurns = { lastTurnEnd: { message: `[provider:codex-bridge] ${errorText}` } }
   const sandbox = {
     toChatPageCommand,
     React: { useCallback: (callback: unknown) => callback, useMemo: (callback: () => unknown) => callback() },
@@ -57,7 +58,7 @@ export function harness() {
     setRecoveryRetryError: (error: { chatId: string; message: string } | null) => { sandbox.recoveryRetryError = error },
     setDismissedErrorMessage: noop, setStartSubmitError: noop, setIsStartSubmitPending: noop,
     dismissedErrorMessage: null, firstChatSubmit: { retry: async () => { firstRetries++ } }, post: noop,
-    snapshot: { session: { errorMessage: `[provider:codex-bridge] ${errorText}` } },
+    surfaceTurns, bridge: { surfaceTurns },
     runtime, resolvedChatId: 'chat', isStreaming: false, runtimeSelectionAuthoritative: true,
     createClientMessageId: () => `recovery-${commands.length}`, runtimeCommandSnapshot: (value: unknown) => value,
     chatCommandResultWaiter: waiter, confirmedMessages: history, userMessageEntries: [],

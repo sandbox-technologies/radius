@@ -3,9 +3,13 @@ import { CONVERSATION_PAGE_SIZE, type ConversationTurn, type ConversationUpdate 
 export type WatchConversation = (limit: number, receive: (update: ConversationUpdate) => void, known: [string, string][]) => () => void
 
 function snapshot(turns: ConversationTurn[], hasEarlier: boolean, attached = true) {
+  const latest = turns.findLast(turn => turn.messages.length > 0)
   const active = turns.findLast(turn => turn.status === 'running')
   return {
     turns, attached,
+    lastTurnEnd: !latest || latest.status === 'running' ? null : {
+      ok: latest.status === 'completed', message: latest.error,
+    },
     hasEarlier,
     activeTurnId: active?.id,
     activeTurnIndex: active?.index,

@@ -11,8 +11,6 @@ function base() {
     session: {
       isStreaming: false,
       faviconStatus: 'done',
-      errorMessage: null as string | null,
-      lastTurnEnd: null,
       messageCount: 2,
       messages: [
         { id: 'm0', role: 'user', parts: [{ type: 'text', text: 'hi' }] },
@@ -110,14 +108,10 @@ test('pendingSeed content (not just presence) changes the signature', () => {
   }
 })
 
-test('composer draft and error changes change the signature', () => {
+test('composer draft changes change the signature', () => {
   const draft = base()
   draft.composer.draft = 'typing...'
   assert.notDeepEqual(sig(base()), sig(draft))
-
-  const errored = base()
-  errored.session.errorMessage = 'boom'
-  assert.notDeepEqual(sig(base()), sig(errored))
 })
 
 test('label and exists changes change the signature', () => {

@@ -1,3 +1,4 @@
+import { decodeConversation } from '../../src/shared/chat/conversation.ts'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -20,7 +21,7 @@ test('the synthetic clipping fixture hydrates through production persistence wit
     assert.equal(turn.events.length, 6)
     assert.equal(turn.events.filter(event => event.payload.toolName === 'WebFetch').length, 2)
     const projection = new ConversationService(db).read({ conversationId: CLAUDE_CLIPPING_CHAT_ID, limit: 8, revisions: new Map() }, new Set())!
-    const projected = JSON.stringify(projection.changed[0].runs)
+    const projected = JSON.stringify(decodeConversation(projection).changed[0].runs)
     assert.match(projected, /ClaudeSubagentActivity/)
     assert.match(projected, /WebFetch/)
     assert.match(projected, /SYNTHETIC UI FIXTURE COMPLETE/)

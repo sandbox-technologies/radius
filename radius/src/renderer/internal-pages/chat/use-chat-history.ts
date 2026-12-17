@@ -62,21 +62,8 @@ export function useChatHistory({ bridge, composerState }: {
   }, [confirmedClientMessageIds, setPendingUserMessages])
 
   React.useEffect(() => {
-    if (!isStreaming) return
-    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault()
-      event.returnValue = ''
-    }
-    window.addEventListener('beforeunload', handleBeforeUnload)
-    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
-  }, [isStreaming])
-  React.useEffect(() => {
-    // An accepted first message can precede the surface's live subscription.
-    // Idle snapshots in that interval must not turn off the busy indicator.
-    if (surfaceTurns.isStreaming || snapshot?.session?.lastTurnEnd
-      || snapshot?.session?.errorMessage) firstChatSubmit.finishStarting()
-  }, [firstChatSubmit, surfaceTurns.isStreaming,
-    snapshot?.session?.lastTurnEnd, snapshot?.session?.errorMessage])
+    if (surfaceTurns.isStreaming || surfaceTurns.lastTurnEnd) firstChatSubmit.finishStarting()
+  }, [firstChatSubmit, surfaceTurns.isStreaming, surfaceTurns.lastTurnEnd])
   const previousUsers = React.useRef<readonly UserMessageEntryRecord[]>([])
   const userMessageEntryRecords = React.useMemo(() =>
     buildUserMessageEntryRecords(confirmedMessages, previousUsers.current, surfaceAgentRuns),
@@ -199,14 +186,14 @@ export function useChatHistory({ bridge, composerState }: {
 
   React.useEffect(() => {
     setRecoveryRetryError(null)
-  }, [resolvedChatId, setRecoveryRetryError, snapshot?.session?.errorMessage])
+  }, [resolvedChatId, setRecoveryRetryError, surfaceTurns.lastTurnEnd?.message])
   const visibleError = React.useMemo(() => {
     const errorMessage = startSubmitError
       ?? (recoveryRetryError?.chatId === resolvedChatId ? recoveryRetryError.message : null)
-      ?? snapshot?.session?.errorMessage?.trim()
+      ?? surfaceTurns.lastTurnEnd?.message?.trim()
     if (!errorMessage || dismissedErrorMessage === errorMessage) return null
     return new Error(errorMessage)
-  }, [dismissedErrorMessage, recoveryRetryError, resolvedChatId, snapshot?.session?.errorMessage, startSubmitError])
+  }, [dismissedErrorMessage, recoveryRetryError, resolvedChatId, surfaceTurns.lastTurnEnd?.message, startSubmitError])
 
   // While an existing conversation is still resolving — we have a chat id (from
   // the URL) but the host snapshot hasn't arrived yet — don't flash the new-chat

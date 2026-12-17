@@ -549,8 +549,6 @@ export function installChatCommandBridge(
       session: {
         isStreaming,
         faviconStatus,
-        errorMessage: null,
-        lastTurnEnd: null,
         messageCount,
       },
       ...(selected || seed?.prompt
@@ -571,8 +569,6 @@ export function installChatCommandBridge(
         git,
       },
     }
-    const baseSession = basePayload.session
-    if (!baseSession) return
     const snapshotSignature = computeChatSnapshotSignature(basePayload)
     if (chatId && sameChatSnapshot(deliveredSignature, snapshotSignature)) {
       debugProjectGitBranchSync('chat-host:snapshot-skipped-unchanged', {
@@ -596,7 +592,6 @@ export function installChatCommandBridge(
       exists,
       isStreaming,
       messageCount,
-      hasError: Boolean(baseSession.errorMessage),
       hasSeed: Boolean(seed?.prompt),
       projectPath: project.projectPath,
       currentBranch: git.currentBranch,

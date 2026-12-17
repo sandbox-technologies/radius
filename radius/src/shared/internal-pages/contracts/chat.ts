@@ -7,7 +7,6 @@ import type {
 } from '@inspector/contracts'
 import type {
   BrowserShellChatContextPayload,
-  BrowserShellChatEndPayload,
   BrowserShellChatQuoteAttachment,
   BrowserShellPermissionMode,
   BrowserShellPermissionReplyPayload,
@@ -125,8 +124,6 @@ export interface ChatPageConversationSnapshot {
 export interface ChatPageSessionSnapshot {
   isStreaming: boolean
   faviconStatus?: 'streaming' | 'done' | null
-  errorMessage?: string | null
-  lastTurnEnd?: BrowserShellChatEndPayload | null
   messageCount?: number
 }
 

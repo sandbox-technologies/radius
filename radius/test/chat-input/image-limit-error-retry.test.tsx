@@ -33,7 +33,7 @@ test('Try again and its shortcut preserve failed work and append one Codex recov
   const element = dom.window.document.getElementById('root')!
   const root = createRoot(element)
   const h = harness()
-  h.sandbox.snapshot.session.errorMessage = JSON.stringify({ error: { message: failure, type: 'invalid_request_error' } })
+  h.sandbox.surfaceTurns.lastTurnEnd.message = JSON.stringify({ error: { message: failure, type: 'invalid_request_error' } })
   const original = JSON.stringify(h.history)
   function Surface() {
     return <BrowserShellChatErrorBanner error={h.visibleError()!} onRetry={h.sandbox.retry} onDismiss={() => {}} />
@@ -63,7 +63,7 @@ test('Try again and its shortcut preserve failed work and append one Codex recov
     await act(async () => { h.accept() })
     for (const [provider, error] of [['claude-code', failure], ['codex-bridge', 'An unrelated failure']]) {
       h.sandbox.runtime.provider = provider!
-      h.sandbox.snapshot.session.errorMessage = error!
+      h.sandbox.surfaceTurns.lastTurnEnd.message = error!
       await act(async () => { root.render(<Surface />) })
       await act(async () => { button.click() })
     }

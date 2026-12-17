@@ -1,3 +1,4 @@
+import { decodeConversation } from '../src/shared/chat/conversation.ts'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -111,7 +112,7 @@ test('a post-turn question resolution updates a settled conversation and survive
   await withJournal((journal, db) => {
     const service = new ConversationService(db)
     const sub = { conversationId: 'conversation-1', limit: 8, revisions: new Map<string, string>() }
-    const read = () => service.read(sub, new Set())!.changed[0].runs
+    const read = () => decodeConversation(service.read(sub, new Set())!).changed[0].runs
     journal.createTurn({
       id: 'turn-1', conversationId: 'conversation-1', requestId: 'request-1',
       status: 'running', model: 'codex-bridge/gpt-6-astra', activeTurnIndex: 0, createdAt: 1,
@@ -1230,12 +1231,12 @@ test('a pending write hides only the incomplete turn and leaves its rich history
     db.exec("CREATE TEMP TRIGGER reject_tail BEFORE INSERT ON events WHEN NEW.seq = 2 BEGIN SELECT RAISE(ABORT, 'write failed'); END")
     journal.appendEvents([event(2, 'message.delta', { itemId: 'a', text: 'Recovered' })])
     journal.completeTurn('turn-1', 'completed')
-    const before = reader.read(sub, new Set())!
+    const before = decodeConversation(reader.read(sub, new Set())!)
     assert.deepEqual(before.order, ['older', 'turn-1'])
     assert.equal(before.changed[1].seq, 1)
     db.exec('DROP TRIGGER reject_tail')
     journal.flushAll()
-    const recovered = reader.read(sub, new Set())!
+    const recovered = decodeConversation(reader.read(sub, new Set())!)
     assert.equal(recovered.changed.length, 1)
     assert.equal(recovered.changed[0].seq, 2)
   })

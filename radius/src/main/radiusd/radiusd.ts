@@ -91,7 +91,7 @@ const server = createServer((socket) => {
       send(socket, {
         key,
         known: [...sub.revisions],
-        update: { ...update, changed: JSON.stringify(update.changed), active: target, queued },
+        update: { ...update, active: target, queued },
       })
     }
   }

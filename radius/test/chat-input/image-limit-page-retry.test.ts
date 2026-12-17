@@ -52,7 +52,7 @@ test('full-page retry respects runtime readiness, active turns, and the other re
   h.sandbox.retry()
   assert.equal(h.resubmits.length, 1)
   h.sandbox.runtime.provider = 'codex-bridge'
-  h.sandbox.snapshot.session.errorMessage = 'An unrelated failure'
+  h.sandbox.surfaceTurns.lastTurnEnd.message = 'An unrelated failure'
   h.sandbox.retry()
   assert.equal(h.resubmits.length, 2)
   h.sandbox.startSubmitError = 'First-message delivery failed'

@@ -7,6 +7,7 @@ export interface ConversationTurn {
   index: number
   seq: number
   status: 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted'
+  error?: string
   messages: ChatMessage[]
   runs: AgentRunEntry[]
   plans: RadiusReducedPlanProgress[]
@@ -31,4 +32,8 @@ export const CONVERSATION_PAGE_SIZE = 8
 
 // Keep the transcript opaque through Electron, preload and the surface bridge.
 // Only the receiving document consumes the rows. The host uses routing fields.
-export type ConversationFrame = Omit<ConversationUpdate, 'changed'> & { changed: string }
+export type ConversationFrame = Omit<ConversationUpdate, 'changed'> & { changed: string[] }
+
+export function decodeConversation(frame: ConversationFrame): ConversationUpdate {
+  return { ...frame, changed: frame.changed.map(row => JSON.parse(row) as ConversationTurn) }
+}
