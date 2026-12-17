@@ -95,7 +95,9 @@ export function createSshHostTransport(host: RemoteHost): RemoteHostTransport {
       child.on('close', (code) => handle.emit('exit', code))
       child.on('error', (error) => handle.emit('error', error))
       handle.writeStdin = (data: string) => { child.stdin?.write(data) }
-      handle.kill = () => { child.kill('SIGTERM') }
+      handle.kill = () => {
+        try { child.kill('SIGTERM') } catch { /* ignore */ }
+      }
       return handle
     },
 
@@ -484,7 +486,7 @@ export function createCloudRelayHostTransport(options: CloudRelayTransportOption
 
       return {
         async sendOffer(sdp: string, timeoutMs = 25_000) {
-          if (closed || sessionClosedError || !socket) {
+          if (closed || sessionClosedError || socket !== ws) {
             throw (sessionClosedError ?? new Error('Cloud Relay disconnected'))
           }
           const answerPromise = new Promise<string>((resolve, reject) => {
