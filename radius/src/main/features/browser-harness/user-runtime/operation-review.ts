@@ -74,19 +74,19 @@ class TrackedOperationPromise<T> extends Promise<T> {
   ): Promise<TResult1 | TResult2> {
     if (typeof onRejected === 'function') {
       this.hasExternalRejectionHandler = true
-      return Promise.prototype.then.call(this, onFulfilled, onRejected) as Promise<TResult1 | TResult2>
     }
     const tracker = this.tracker
     if (!tracker) {
       return Promise.prototype.then.call(this, onFulfilled, onRejected) as Promise<TResult1 | TResult2>
     }
-    // Caller chained `.then(onFulfilled)` without `onRejected`: rejections flow
-    // to `derived`, so delegate teardown handling to `derived`.
+    // Rejections (including pass-throughs from `.then(onFulfilled)`, `.finally()`,
+    // or rethrowing `.catch()` callbacks) flow to `derived`, so delegate teardown
+    // tracking to `derived` while marking `this` as handled.
     this.hasExternalRejectionHandler = true
     const method = this.trackedMethod
     // Let native Promise resolution handle both callback errors and thenable
     // accessors. Probing .then first can throw or invoke a getter twice.
-    const result = Promise.prototype.then.call(this, onFulfilled)
+    const result = Promise.prototype.then.call(this, onFulfilled, onRejected)
     const derived = new TrackedOperationPromise<unknown>((resolve, reject) => {
       void result.then(
         (value) => { tracker.settlePromise(derived); resolve(value) },

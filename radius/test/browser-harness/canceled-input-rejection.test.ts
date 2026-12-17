@@ -539,3 +539,40 @@ test('rejected object with throwing code/message getters does not leak unhandled
   assert.equal(caught[0], hostileError)
   assert.deepEqual(unhandled, [])
 })
+
+test('.finally() cleanup chains consume expected cancellations, preserve caller-caught errors, and surface unexpected errors', async () => {
+  const canceledDeferred = createDeferred<void>()
+  const callerCaughtDeferred = createDeferred<void>()
+  const unexpectedDeferred = createDeferred<void>()
+  const cleanups: string[] = []
+  const caughtByCaller: unknown[] = []
+
+  const unhandled = await captureUnhandledRejections(async () => {
+    const review = createOperationReview(() => 'https://example.test/')
+    const api = review.wrap({
+      tab: {
+        clickCanceled: () => canceledDeferred.promise,
+        clickCaught: () => callerCaughtDeferred.promise,
+        clickUnexpected: () => unexpectedDeferred.promise,
+      },
+    })
+    review.run(() => {
+      void api.tab.clickCanceled().finally(() => { cleanups.push('canceled') })
+      api.tab.clickCaught()
+        .finally(() => { cleanups.push('caught') })
+        .catch((error: unknown) => { caughtByCaller.push(error) })
+      void api.tab.clickUnexpected().finally(() => { cleanups.push('unexpected') })
+    })
+    review.close()
+
+    canceledDeferred.reject(new Error('browser_run cell ended; pending input was canceled. Previously dispatched input may still complete; observe before retrying.'))
+    callerCaughtDeferred.reject(new Error('caller-handled failure after finally'))
+    unexpectedDeferred.reject(new Error('unhandled failure after finally'))
+  }, true)
+
+  assert.deepEqual(cleanups.sort(), ['canceled', 'caught', 'unexpected'])
+  assert.equal(caughtByCaller.length, 1)
+  assert.match(String(caughtByCaller[0]), /caller-handled failure after finally/)
+  assert.equal(unhandled.length, 1, `expected only the unhandled unexpected rejection, got: ${unhandled.map(String).join('; ')}`)
+  assert.match(String(unhandled[0]), /unhandled failure after finally/)
+})
