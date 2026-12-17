@@ -454,7 +454,7 @@ final class RadiusNativeSplitTitleHeader: NSView {
   override func updateTrackingAreas() {
     if let titleTracking { removeTrackingArea(titleTracking) }
     titleTracking = nil
-    let rect = titleDragRect.intersection(visibleRect)
+    let rect = (siteControl.isHidden ? titleDragRect : bounds).intersection(visibleRect)
     if onPaneDragPress != nil, !rect.isEmpty {
       let tracking = NSTrackingArea(rect: rect,
         options: [.mouseEnteredAndExited, .activeAlways, .enabledDuringMouseDrag], owner: self, userInfo: nil)
@@ -471,8 +471,8 @@ final class RadiusNativeSplitTitleHeader: NSView {
   }
   func setTitleHovered(_ hovered: Bool, animated: Bool = true) {
     titleHovered = hovered && onPaneDragPress != nil && !isHiddenOrHasHiddenAncestor
-    let showsMove = titleHovered || (!siteControl.isHidden && onPaneDragPress != nil)
-    for (candidate, target) in [(favicon.layer, showsMove ? Float(0) : 1),
+    let showsMove = titleHovered
+    for (candidate, target) in [(favicon.layer, showsMove || !siteControl.isHidden ? Float(0) : 1),
                                 (moveIcon.layer, showsMove ? Float(1) : 0),
                                 (Optional(titleHoverBackground), titleHovered ? Float(1) : 0)] {
       guard let layer = candidate else { continue }

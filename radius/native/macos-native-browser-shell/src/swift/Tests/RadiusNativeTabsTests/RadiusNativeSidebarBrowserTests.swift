@@ -384,7 +384,16 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
       header.onPaneDragPress = { _ in true }
       header.layoutSubtreeIfNeeded()
       header.setTitleHovered(false, animated: false)
+      XCTAssertEqual(header.moveIcon.layer?.opacity, 0)
+      XCTAssertEqual(header.favicon.layer?.opacity, 0)
+      let restingFrame = header.searchButton.frame
+      header.updateTrackingAreas()
+      XCTAssertTrue(header.trackingAreas.contains { $0.rect.contains(CGPoint(x: restingFrame.midX, y: restingFrame.midY)) })
+      header.setTitleHovered(true, animated: false)
       XCTAssertEqual(header.moveIcon.layer?.opacity, 1)
+      XCTAssertEqual(header.searchButton.frame, restingFrame)
+      header.setTitleHovered(false, animated: false)
+      XCTAssertEqual(header.moveIcon.layer?.opacity, 0)
       XCTAssertTrue(header.titleLabel.isHidden)
       XCTAssertLessThanOrEqual(header.titleDragRect.width, header.favicon.frame.width + 2 * RadiusNativeSplitTitleHeaderGeometry.titleHorizontalPadding)
       let button = header.searchButton
