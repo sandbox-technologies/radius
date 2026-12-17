@@ -58,6 +58,21 @@ final class RadiusNativeAddProjectDialogTests: XCTestCase {
     return (window, root, session, { box.events })
   }
 
+  @MainActor func testConnectRemoteHostOpensDirectlyOnHostsAndClosesWithDone() throws {
+    let model = try request(#"{"source":"connect-host","machines":[]}"#)
+    let (_, _, session, events) = host(model)
+    XCTAssertTrue(session.present())
+    let overlay = try XCTUnwrap(session.overlay)
+    XCTAssertEqual(overlay.face, .addMac)
+    XCTAssertEqual(overlay.debugTitle, "Connect Remote Host")
+    XCTAssertEqual(overlay.debugCancelTitle, "Done")
+    overlay.debugTypeTarget("build-host")
+    overlay.debugPressTargetAdd()
+    XCTAssertEqual(events().last, .addTarget(target: "build-host"))
+    overlay.debugPressCancel()
+    XCTAssertEqual(events().last, .cancel)
+  }
+
   func testRequestDecodingIsBoundedAndForgiving() throws {
     let decoded = try otherMac()
     XCTAssertEqual(decoded.source, .otherMac)

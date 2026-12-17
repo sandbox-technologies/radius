@@ -601,8 +601,9 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
 
   func testFooterSpaceCreationStaysRightAlignedAcrossSidebarWidthsAndEmptyWindows() throws {
     for dark in [false, true] {
-      for width in [220.0, 290, 360] {
-        try withController(dark: dark, sidebarWidth: width) { controller, canvas, _, _ in
+      for width in [180.0, 220, 290, 360] {
+        var intents: [[String: Any]] = []
+        try withController(dark: dark, sidebarWidth: width, onIntent: { intents.append($0) }) { controller, canvas, _, _ in
           controller.update(state: .init(revision: 2, shellId: "sidebar-browser-test", dark: dark,
             sidebarWidth: width, tabs: []), animated: false)
           let footer = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == "radius.native-shell.add-space" } as? NSButton)
@@ -614,7 +615,21 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
           XCTAssertEqual(address.maxX, width - 2)
           XCTAssertEqual(footer.frame.maxX, address.maxX)
           XCTAssertEqual(footer.frame.size, CGSize(width: 24, height: 24))
-          XCTAssertEqual(footer.accessibilityLabel(), "Create a Space")
+          XCTAssertEqual(footer.accessibilityLabel(), "New Space")
+          let host = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == "radius.native-shell.connect-remote-host" } as? NSButton)
+          XCTAssertEqual(host.accessibilityLabel(), "Connect Remote Host")
+          XCTAssertEqual(host.frame.maxX + 4, footer.frame.minX)
+          XCTAssertEqual(host.frame.midY, footer.frame.midY)
+          for button in [host, footer] {
+            XCTAssertEqual(button.image?.size, NSSize(width: 18, height: 18))
+            XCTAssertTrue(button.image?.isTemplate == true)
+          }
+          if width == 290 {
+            canvas.layoutSubtreeIfNeeded()
+            try image(canvas, name: dark ? "footer-actions-dark" : "footer-actions-light")
+          }
+          host.performClick(nil)
+          XCTAssertEqual(intents.last?["action"] as? String, "connect-remote-host")
           XCTAssertTrue(footer.isEnabled)
           XCTAssertFalse(footer.isHiddenOrHasHiddenAncestor)
         }

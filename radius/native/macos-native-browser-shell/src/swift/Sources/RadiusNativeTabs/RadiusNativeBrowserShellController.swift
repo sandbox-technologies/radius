@@ -2418,7 +2418,7 @@ final class RadiusNativeBrowserShellController: NSObject {
   private var emptyCanvasBackdropPath: CGPath?
   private let spacesView = RadiusNativeSpacesView(frame: .zero)
   private let addSpaceButton = RadiusNativeAddSpaceButton(frame: .zero)
-  private let addSpaceGlass = RadiusNativeGlassEffectView(placement: .overlay)
+  private let remoteHostButton = RadiusNativeRemoteHostButton(frame: .zero)
   private let spaceCreationView = RadiusNativeSpaceCreationView(frame: .zero)
   private let spaceCreationPage = RadiusNativeSpacePageView(frame: .zero)
   // Presentation state is independent of visibility: a cancelled form stays
@@ -3653,6 +3653,7 @@ final class RadiusNativeBrowserShellController: NSObject {
       }
     }
     if action == .runAppUpdate { layoutSidebarFooter() }
+    if action == .connectRemoteHost { layoutSidebarFooter() }
     if action == .addProject {
       chromeViews["projects-empty"]?.addingProject = isCommandPending(.addProject)
     }
@@ -4033,9 +4034,10 @@ final class RadiusNativeBrowserShellController: NSObject {
     addSpaceButton.target = self
     addSpaceButton.action = #selector(openSpaceCreation)
     addSpaceButton.autoresizingMask = [.minYMargin]
-    addSpaceGlass.identifier = .init("radius.native-shell.add-space-glass")
-    addSpaceGlass.autoresizingMask = [.minYMargin]
-    sidebarView.addSubview(addSpaceGlass)
+    remoteHostButton.target = self
+    remoteHostButton.action = #selector(connectRemoteHost)
+    remoteHostButton.autoresizingMask = [.minYMargin]
+    sidebarView.addSubview(remoteHostButton)
     sidebarView.addSubview(addSpaceButton)
     spaceCreationView.onCreate = { [weak self] draftId, profileId, name, color in
       self?.emit(.createSpace(draftId: draftId, profileId: profileId, name: name, color: color))
@@ -11702,16 +11704,22 @@ final class RadiusNativeBrowserShellController: NSObject {
     // Use the same stable width as the rows so the plus and dot centerline do
     // not jump when the presentation frame animates or a state echo relayouts.
     let footer = RadiusNativeSpacesLayout.footer(width: CGFloat(metrics.sidebarWidth), height: sidebarView.bounds.height,
-      addSpaceVisible: canCreateSpace,
+      addSpaceVisible: canCreateSpace, remoteHostVisible: !state.contentFullscreen,
       updateVisible: appUpdatePresentation.visible)
     var addSpaceFrame = RadiusNativeSpacesLayout.utilityControlFrame(in: footer.addSpace)
-    // Align the bubble with the address field and ordinary tab rows.
+    // Align the trailing button with the address field and tab rows.
     addSpaceFrame.origin.x = CGFloat(metrics.sidebarWidth - metrics.normalRightInset) - addSpaceFrame.width
     addSpaceButton.frame = addSpaceFrame
     addSpaceButton.isHidden = !canCreateSpace
-    addSpaceGlass.isHidden = !canCreateSpace
-    addSpaceGlass.setControlFrame(addSpaceButton.frame)
-    addSpaceGlass.updateControlAppearance(dark: state.dark)
+    let hostWidth = RadiusNativeSpacesLayout.utilityControlSize
+    let trailing = CGFloat(metrics.sidebarWidth - metrics.normalRightInset)
+    remoteHostButton.frame = CGRect(x: (canCreateSpace ? addSpaceFrame.minX - RadiusNativeSpacesLayout.utilityGap : trailing) - hostWidth,
+      y: footer.addSpace.midY - hostWidth / 2, width: hostWidth, height: hostWidth)
+    remoteHostButton.isHidden = state.contentFullscreen
+    remoteHostButton.isEnabled = !creatingSpace && !isCommandPending(.connectRemoteHost)
+    remoteHostButton.update(dark: state.dark, surface: .toolbar)
+    remoteHostButton.contentTintColor = remoteHostButton.isEnabled
+      ? (state.dark ? NSColor.white : NSColor.black).withAlphaComponent(0.55) : .disabledControlTextColor
     addSpaceButton.update(dark: state.dark, creatingSpace: creatingSpace,
       accent: NSColor.radiusHex(spaceCreationView.colorHex, fallback: .controlAccentColor),
       enabled: canCreateSpace && !spaceCreationView.pending)
@@ -11727,6 +11735,11 @@ final class RadiusNativeBrowserShellController: NSObject {
       : state.spaces
     spacesView.update(spaces: displayedSpaces, dark: state.dark)
     RadiusNativeSidebarTooltips.update(in: [navigationControlsView, sidebarView, sidebarPageView])
+  }
+
+  @objc private func connectRemoteHost() {
+    guard remoteHostButton.isEnabled, !remoteHostButton.isHidden, !isCommandPending(.connectRemoteHost) else { return }
+    emit(.connectRemoteHost)
   }
 
   @objc private func openDownloads() {

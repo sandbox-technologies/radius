@@ -893,6 +893,8 @@ export async function dispatchNativeBrowserShellIntent({
         ? accepted(result.acceptedRevision, result.acceptedLayoutRevision)
         : rejected('The tab move was not committed.')
     }
+    case 'connect-remote-host':
+      return rejected('Remote host connections are handled by the main process.')
     case 'run-app-update':
       return rejected('App updates are handled by the main process.')
     case 'reorder-group':

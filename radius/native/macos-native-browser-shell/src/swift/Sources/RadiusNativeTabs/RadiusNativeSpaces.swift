@@ -30,13 +30,12 @@ enum RadiusNativeSpacesLayout {
   static let dotDiameter: CGFloat = 6
   static let minimumDotDiameter: CGFloat = 4
   static let selectedDotDiameter: CGFloat = 8
-  // Square utility slots and one shared outer inset mirror their centers.
-  // Updates stay on the left; New Space owns the former Search slot on the
-  // right. Both keep the same 32pt target and footer baseline.
+  // The update and creation controls share a baseline with the Space switcher.
   static let edgeInset: CGFloat = 8
   static let utilityWidth: CGFloat = height
+  static let utilityControlSize: CGFloat = 24
   static func utilityControlFrame(in slot: CGRect) -> CGRect {
-    let diameter = max(0, min(24, min(slot.width, slot.height)))
+    let diameter = max(0, min(utilityControlSize, min(slot.width, slot.height)))
     return CGRect(x: slot.midX - diameter / 2, y: slot.midY - diameter / 2,
       width: diameter, height: diameter)
   }
@@ -51,22 +50,23 @@ enum RadiusNativeSpacesLayout {
   }
 
   static func footer(width: CGFloat, height footerHeight: CGFloat,
-    addSpaceVisible: Bool = false, updateVisible: Bool = false, downloadsVisible: Bool = false) -> Footer {
+    addSpaceVisible: Bool = false, remoteHostVisible: Bool = false, updateVisible: Bool = false, downloadsVisible: Bool = false) -> Footer {
     let y = max(88, footerHeight - height - bottomInset)
     let addSpaceWidth: CGFloat = addSpaceVisible ? utilityWidth : 0
     let updateX = edgeInset
     let updateWidth: CGFloat = updateVisible ? utilityWidth : 0
-    // Downloads uses the inner trailing slot so all three utilities still
-    // leave a full Space-dot target at the minimum 180pt sidebar width.
     let addSpaceX = width - edgeInset - utilityWidth
     let downloadWidth: CGFloat = downloadsVisible ? utilityWidth : 0
-    let downloadX = addSpaceX - (downloadsVisible ? utilityGap + utilityWidth : 0)
+    let hostSlot = remoteHostVisible && addSpaceVisible ? utilityControlSize + utilityGap : 0
+    let downloadX = addSpaceX - hostSlot - (downloadsVisible ? utilityGap + utilityWidth : 0)
     let reserved = max(edgeInset + utilityWidth, updateX + updateWidth, width - downloadX)
+    // Keep the dots centered while there is room for at least one Space target.
+    let leading = min(reserved, max(updateX + updateWidth, width - reserved - targetWidth))
     return Footer(
       addSpace: CGRect(x: addSpaceX, y: y, width: addSpaceWidth, height: height),
       update: CGRect(x: updateX, y: y, width: updateWidth, height: height),
       downloads: CGRect(x: downloadX, y: y, width: downloadWidth, height: height),
-      spaces: CGRect(x: reserved, y: y, width: max(0, width - 2 * reserved), height: height))
+      spaces: CGRect(x: leading, y: y, width: max(0, width - reserved - leading), height: height))
   }
 
   struct Density {
@@ -90,7 +90,7 @@ enum RadiusNativeSpacesLayout {
 }
 
 @MainActor
-final class RadiusNativeAddSpaceButton: RadiusNativeSidebarActionButton {
+class RadiusNativeFooterButton: RadiusNativeSidebarActionButton {
   // The system button cell nudges the symbol by half a point and reapplies
   // baseline offsets when pressed. Share the section controls' centered paint.
   override class var cellClass: AnyClass? {
@@ -102,16 +102,37 @@ final class RadiusNativeAddSpaceButton: RadiusNativeSidebarActionButton {
   override init(frame: NSRect) {
     super.init(frame: frame)
     title = ""
-    image = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)?
-      .withSymbolConfiguration(.init(pointSize: 11, weight: .medium))
     imagePosition = .imageOnly
     imageScaling = .scaleProportionallyDown
     setButtonType(.momentaryPushIn)
     layer?.cornerRadius = 12
-    setAccessibilityIdentifier("radius.native-shell.add-space")
-    setAccessibilityLabel("Create a Space")
+  }
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  func configure(svg: String, id: String, label: String) {
+    image = NSImage(data: Data(svg.utf8))
+    image?.size = NSSize(width: 18, height: 18)
+    image?.isTemplate = true
+    setAccessibilityIdentifier(id)
+    setAccessibilityLabel(label)
+    RadiusNativeTooltip.install(on: self, title: label, above: true)
+  }
+}
+
+@MainActor
+final class RadiusNativeAddSpaceButton: RadiusNativeFooterButton {
+  private static let artwork = """
+    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M7 6V5a2 2 0 0 1 2-2h9.5a2 2 0 0 1 2 2v6"/>
+      <path d="M12.5 20.5H5a2.5 2.5 0 0 1-2.5-2.5v-7A2.5 2.5 0 0 1 5 8.5h10a2.5 2.5 0 0 1 2.5 2.5v2"/>
+      <path d="M18 15v7m-3.5-3.5h7"/>
+    </svg>
+    """
+
+  override init(frame: NSRect) {
+    super.init(frame: frame)
+    configure(svg: Self.artwork, id: "radius.native-shell.add-space", label: "New Space")
     setAccessibilityHelp("Open a temporary Space. Nothing is saved until you choose Create Space.")
-    RadiusNativeTooltip.install(on: self, title: "Create a Space", above: true)
   }
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
@@ -122,6 +143,22 @@ final class RadiusNativeAddSpaceButton: RadiusNativeSidebarActionButton {
       : creatingSpace ? accent : (dark ? NSColor.white : NSColor.black).withAlphaComponent(0.55)
     setAccessibilityValue(creatingSpace ? "Creating a Space" : nil)
   }
+}
+
+@MainActor
+final class RadiusNativeRemoteHostButton: RadiusNativeFooterButton {
+  private static let artwork = """
+    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5.25 7V6a2.5 2.5 0 0 1 2.5-2.5H19A2.5 2.5 0 0 1 21.5 6v8.5A2.5 2.5 0 0 1 19 17H7.75a2.5 2.5 0 0 1-2.5-2.5V14"/>
+      <path d="M2 10.5h10m-3.25-3.25L12 10.5l-3.25 3.25M13.5 17v3.5m-3.5 0h7"/>
+    </svg>
+    """
+
+  override init(frame: NSRect) {
+    super.init(frame: frame)
+    configure(svg: Self.artwork, id: "radius.native-shell.connect-remote-host", label: "Connect Remote Host")
+  }
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 }
 
 @MainActor

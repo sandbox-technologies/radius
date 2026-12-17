@@ -94,7 +94,7 @@ xcrun swiftc -swift-version 5 -parse-as-library -emit-library -module-name Radiu
   "$browser_sources/RadiusNativeFaviconLoadingMotion.swift" \
   "$browser_sources/RadiusNativeSplitTitleHeader.swift" "$browser_sources/RadiusNativeSplitTitleLabel.swift" \
   "$browser_sources/RadiusRowAnimationClock.swift" \
-  "$browser_sources/RadiusNativeOmniboxEditor.swift" "$browser_sources/RadiusNativeOmniboxSession.swift" \
+  "$browser_sources/RadiusNativeOmniboxEditor.swift" "$browser_sources/RadiusPaletteSearch.swift" "$browser_sources/RadiusNativeOmniboxSession.swift" \
   "$browser_sources/RadiusNativeOmniboxBehavior.swift" "$browser_sources/RadiusNativeOmniboxRowPresentation.swift" \
   "$browser_sources/RadiusNativeOmniboxPanelChrome.swift" "$browser_sources/RadiusNativeOmniboxPanelPaintView.swift" \
   "$browser_sources/RadiusNativeOmniboxGlowView.swift" "$browser_sources/RadiusNativeOmniboxSelectionHighlight.swift" \

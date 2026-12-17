@@ -96,6 +96,7 @@ export const NATIVE_BROWSER_SHELL_INTENT_ACTIONS = [
   'open-extension-action-context-menu',
   'open-split-menu',
   'split-menu-command',
+  'connect-remote-host',
   'add-project',
   'clear-tabs',
   'open-space-context-menu',
@@ -520,6 +521,7 @@ export const NATIVE_BROWSER_SHELL_INTENT_FIELDS = {
     'targetTabId',
     'chatCompanion'
   ],
+  'connect-remote-host': [],
   'add-project': [],
   'clear-tabs': [],
   'open-space-context-menu': [

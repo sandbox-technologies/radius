@@ -1167,6 +1167,11 @@
       }
     },
     {
+      "action": "connect-remote-host",
+      "fields": [],
+      "example": {}
+    },
+    {
       "action": "add-project",
       "fields": [],
       "example": {}

@@ -351,6 +351,7 @@ export function parseNativeBrowserShellIntent(raw: string): NativeBrowserShellIn
     }
     if (
       value.action === 'new-tab' ||
+      value.action === 'connect-remote-host' ||
       value.action === 'add-project' ||
       value.action === 'clear-tabs' ||
       value.action === 'run-update'
