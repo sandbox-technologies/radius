@@ -100,7 +100,7 @@ for (const stop of [false, true]) {
     const snapshots: Array<ReturnType<typeof store.getSnapshot>> = []
     const off = store.subscribe(scopeId, sessionId, () => snapshots.push(store.getSnapshot(scopeId, sessionId)))
     const events: string[] = []
-    const done = store.subscribeTurnCompleted(turn => events.push(...turn.events.map(event => event.eventId)))
+    const done = store.subscribeTurnCompleted(turn => events.push(turn.turnId))
     try {
       store.beginTurn({ ...ref, requestId: 'req', conversationId: 'chat', projectPath: null, activeTurnIndex: 2 })
       const event = createCanonicalRadiusAgentEvent({
@@ -114,7 +114,7 @@ for (const stop of [false, true]) {
       if (stop) store.markActiveTurnStopped(scopeId, sessionId)
       else store.endTurn({ ...ref, end: { ok: true } })
       store.applyEvents({ ...ref, events: [event] })
-      assert.deepEqual(events, stop ? [event.eventId, getStoppedChatStatusEventId('active')] : [event.eventId])
+      assert.deepEqual(events, ['active'])
       assert.equal(snapshots.length, 2)
       assert.equal(snapshots[1].activeTurnId, null)
       assert.equal(snapshots[1].activeRequestId, null)
@@ -126,19 +126,19 @@ for (const stop of [false, true]) {
   })
 }
 
-test('detached turns retain only their own events across replacement and reentrant completion', () => {
+test('detached turns retain only their own file-change flag across replacement and reentrant completion', () => {
   const ref = { scopeId: 'scope', sessionId: 'replace' }
   const begin = (turnId: string) => store.beginTurn({
     ...ref, turnId, requestId: turnId, conversationId: 'chat', projectPath: null, activeTurnIndex: 3,
   })
   const apply = (turnId: string, seq: number) => store.applyEvents({
     ...ref, turnId, events: [createCanonicalRadiusAgentEvent({
-      conversationId: 'chat', turnId, seq, kind: 'turn.started', runId: turnId,
+      conversationId: 'chat', turnId, seq, kind: seq > 2 ? 'file.patch.updated' : 'turn.started', runId: turnId,
     })],
   })
   const complete = (turnId: string) => store.endTurn({ ...ref, turnId, end: { ok: true } })
-  const received: number[][] = []
-  const done = store.subscribeTurnCompleted(turn => received.push(turn.events.map(event => event.seq)))
+  const received: boolean[] = []
+  const done = store.subscribeTurnCompleted(turn => received.push(turn.hasFileChanges))
   const detach = store.subscribe(ref.scopeId, ref.sessionId, () => {})
   begin('superseded')
   detach()
@@ -156,7 +156,7 @@ test('detached turns retain only their own events across replacement and reentra
     off()
     apply('next', 7)
     complete('next')
-    assert.deepEqual(received, [[1, 2], [7]])
+    assert.deepEqual(received, [false, true])
     assert.equal(store.getSnapshot(ref.scopeId, ref.sessionId).version, 0)
   } finally { off(); done(); store.resetSession(ref.scopeId, ref.sessionId) }
 })

@@ -38,6 +38,7 @@ export function steerServiceFixture(options: {
     endTurn(active: unknown, payload: { ok: boolean; reason: string }): void
   }; createSteerReadiness: () => { promise: Promise<void>; resolve: () => void } }
   vm.runInNewContext(compiled, {
+    randomUUID: () => "steer-id",
     exports, Error, parseAsyncQuestionReplies, clearInterval, clearTimeout,
     logChatSendDebug() {}, warnChatSendDebug() {},
     blockedWorkspaceActivity: () => false,

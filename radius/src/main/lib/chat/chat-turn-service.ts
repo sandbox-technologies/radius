@@ -12,21 +12,17 @@ import {
 import {
   CHAT_AUTH_FALLBACK_EVENT,
   CHAT_CONVERSATION_TITLE_UPDATED_EVENT,
-  chatConversationTurnStartedChannel,
   chatTurnEndChannel,
   chatTurnEventsChannel,
   type BrowserShellChatAuthFallbackPayload,
   type BrowserShellChatConversationTitleReplacePolicy,
   type BrowserShellChatConversationTitleSource,
   type BrowserShellChatConversationTitleUpdatedPayload,
-  type BrowserShellChatTurnStartedPayload,
   type BrowserShellChatEndPayload,
   type BrowserShellChatTurnContinueRequest,
   type BrowserShellChatTurnContinueResponse,
   type BrowserShellChatTurnCancelRequest,
   type BrowserShellChatTurnEventsPayload,
-  type BrowserShellChatTurnHydrateRequest,
-  type BrowserShellChatTurnHydrateResponse,
   type BrowserShellChatTurnResumeRequest,
   type BrowserShellChatTurnResumeResponse,
   type BrowserShellChatTurnSubscribeRequest,
@@ -184,7 +180,6 @@ import {
   harnessProviderForRuntimeModel,
   PlanContinuationRuntimeGate,
 } from './plan-continuation-runtime'
-import { ChatTurnHydration } from './chat-turn-hydration'
 
 const CHAT_SEND_DEBUG_ENABLED =
   process.env.RADIUS_CHAT_DEBUG === '1' ||
@@ -625,12 +620,16 @@ export class ChatTurnService {
    */
   private readonly agentTurnIndexByConversation = new Map<string, number>()
   private readonly journal: ChatTurnJournal
-  private readonly hydration: ChatTurnHydration
 
   constructor(journal: ChatTurnJournal = openChatTurnJournal()) {
     this.journal = journal
-    this.hydration = new ChatTurnHydration(journal, id => this.activeByTurnId.has(id))
     initializeTurnStallHostHealth()
+  }
+
+  runningTurns(conversationId: string) {
+    return [...this.activeByTurnId.values()]
+      .filter(turn => turn.conversationId === conversationId)
+      .map(({ turnId, requestId }) => ({ turnId, requestId }))
   }
 
   async startTurn(
@@ -846,6 +845,7 @@ export class ChatTurnService {
     const initial = this.appendServiceEvent(active, 'turn.started', {
       requestId: request.requestId,
       model: modelId,
+      userMessage: (request.request.historyMessages ?? request.request.messages ?? []).findLast(m => m.role === 'user' && m.metadata?.delivery !== 'steer'),
       provider: source,
       ...(transcript ? { transcript } : {}),
     })
@@ -978,32 +978,8 @@ export class ChatTurnService {
       parentTurnIndex: baseIndex,
       ...(transcript ? { transcript } : {}),
     })
-    this.broadcastConversationTurnStarted(active, args.reason, activeTurnIndex)
 
     return { requestId, turnId, runId, controlLease, sink: this.buildRuntimeExtensionSink(active, args.source) }
-  }
-
-  /** Tell every window a turn it didn't start now exists in this conversation. */
-  private broadcastConversationTurnStarted(
-    active: ActiveTurn,
-    reason: 'task-notification' | 'auto-continuation',
-    activeTurnIndex: number,
-  ): void {
-    const payload: BrowserShellChatTurnStartedPayload = {
-      conversationId: active.conversationId,
-      sessionId: active.request.sessionId,
-      turnId: active.turnId,
-      requestId: active.requestId,
-      activeTurnIndex,
-      source: active.source,
-      reason,
-    }
-    const channel = chatConversationTurnStartedChannel(active.conversationId)
-    for (const window of BrowserWindow.getAllWindows()) {
-      if (!window.webContents.isDestroyed()) {
-        window.webContents.send(channel, payload)
-      }
-    }
   }
 
   private broadcastConversationTitleUpdated(
@@ -1161,10 +1137,6 @@ export class ChatTurnService {
       })
     }
     return response
-  }
-
-  hydrateConversation(request: BrowserShellChatTurnHydrateRequest): Promise<BrowserShellChatTurnHydrateResponse> {
-    return this.hydration.hydrateConversation(request)
   }
 
   listConversationTurns(conversationId: string) {
@@ -1374,6 +1346,11 @@ export class ChatTurnService {
     this.appendServiceEvent(active, 'system.notice', {
       level: 'info',
       message: 'Steered conversation',
+      userMessage: {
+        id: request.clientMessageId ?? randomUUID(), role: 'user',
+        parts: [{ type: 'text', text: message }],
+        metadata: { ...request.metadata, delivery: 'steer', clientMessageId: request.clientMessageId, turnId: active.turnId },
+      },
       display: 'status',
       presentation: 'steering',
       details: {
@@ -1802,6 +1779,7 @@ export class ChatTurnService {
     request: BrowserShellChatTurnStartRequest,
   ): Promise<BrowserShellChatTurnStartResponse> {
     const message = latestUserTextFromRequest(request)
+    const user = (request.request.historyMessages ?? request.request.messages ?? []).findLast(m => m.role === 'user')
     const images = steerImagesFromRequest(request)
     const attachments = chatSteerFileAttachments(request.request)
     logChatSendDebug('chat-turn-service:steer-existing-active-from-start', {
@@ -1816,7 +1794,8 @@ export class ChatTurnService {
         turnId: active.turnId,
         requestId: active.requestId,
         message,
-        clientMessageId: request.requestId,
+        clientMessageId: user?.metadata?.clientMessageId ?? request.requestId,
+        metadata: user?.metadata,
         ...(images?.length ? { images } : {}),
         ...(attachments.length ? { attachments } : {}),
       })
@@ -1865,11 +1844,6 @@ export class ChatTurnService {
       reason: 'aborted',
     }, 'cancelled')
     this.journal.completeTurn(active.turnId, 'cancelled', undefined, completedAt)
-    void this.hydration.precomputeViewportProjection(
-      active.conversationId,
-      active.turnId,
-      activeTurnIndexForRequest(active.request) ?? 0,
-    )
     this.finishTurnTelemetry(active, 'cancelled', undefined, completedAt)
     this.sendEnd(active, endPayload)
     this.disposeActiveTurn(active)
@@ -2269,12 +2243,6 @@ export class ChatTurnService {
     } catch (error) {
       console.warn('[chat-turn-service] failed to read completed chat history:', error instanceof Error ? error.message : String(error))
     }
-    const completedTurnIndex = activeTurnIndexForRequest(active.request) ?? 0
-    void this.hydration.precomputeViewportProjection(
-      active.conversationId,
-      active.turnId,
-      completedTurnIndex,
-    )
     this.finishTurnTelemetry(active, status, endPayload.message, completedAt)
     const traceMeta = browserTraceMetaForTurn(active)
     if (traceMeta) {

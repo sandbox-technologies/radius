@@ -539,8 +539,8 @@ function filePatchResult(file: NormalizedFilePatch): Record<string, unknown> {
   return {
     path: file.path,
     kind: file.kind,
-    ...(file.patch ? { patch: file.patch, diffString: file.patch } : {}),
-    ...(file.displayDiff ? { diff: file.displayDiff } : file.patch ? { diff: file.patch } : {}),
+    ...(file.patch ? { patch: file.patch } : {}),
+    ...(file.displayDiff ? { diff: file.displayDiff } : {}),
     ...(file.firstChangedLine !== undefined ? { firstChangedLine: file.firstChangedLine } : {}),
     ...(file.linesAdded !== undefined ? { linesAdded: file.linesAdded } : {}),
     ...(file.linesRemoved !== undefined ? { linesRemoved: file.linesRemoved } : {}),

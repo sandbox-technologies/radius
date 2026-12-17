@@ -1,3 +1,4 @@
+import { CONVERSATION_ATTACH, CONVERSATION_DETACH, conversationChannel, type ConversationUpdate } from '@shared/chat/conversation'
 import { createRampartPreviewBridge } from './rampart-preview'
 import { WINDOW_SESSION_COMMAND, WINDOW_SESSION_CONNECT, WINDOW_SESSION_DISCONNECT, WINDOW_SESSION_EVENT,
   type WindowSessionTransport } from '@shared/browser-runtime/window-session'
@@ -424,7 +425,6 @@ import {
   CHAT_TURN_CANCEL_CHANNEL,
   CHAT_CONVERSATION_CANCEL_CHANNEL,
   CHAT_TURN_CONTINUE_CHANNEL,
-  CHAT_TURN_HYDRATE_CHANNEL,
   CHAT_TURN_RESUME_CHANNEL,
   CHAT_TURN_SUBSCRIBE_CHANNEL,
   CHAT_TURN_UNSUBSCRIBE_CHANNEL,
@@ -444,13 +444,11 @@ import {
   CHAT_CONVERSATION_TITLE_UPDATED_EVENT,
   CHAT_TURN_START_CHANNEL,
   CHAT_TURN_STEER_CHANNEL,
-  chatConversationTurnStartedChannel,
   chatTurnEndChannel,
   chatTurnEventsChannel,
   type BrowserShellChatAuthFallbackPayload,
   type BrowserShellChatConversationTitleUpdatedPayload,
   type BrowserShellChatEndPayload,
-  type BrowserShellChatTurnStartedPayload,
   type BrowserShellPermissionReplyPayload,
   type BrowserShellPermissionReplyResponse,
   type BrowserShellPlanReplyPayload,
@@ -465,8 +463,6 @@ import {
   type BrowserShellChatTurnContinueRequest,
   type BrowserShellChatTurnContinueResponse,
   type BrowserShellChatTurnEventsPayload,
-  type BrowserShellChatTurnHydrateRequest,
-  type BrowserShellChatTurnHydrateResponse,
   type BrowserShellChatResumeAdviceRequest,
   type BrowserShellChatResumeAdviceResponse,
   type BrowserShellChatBackgroundTasksGetRequest,
@@ -2764,8 +2760,16 @@ export const browserShell = {
   chatTurnActiveForConversation: (request: BrowserShellChatTurnActiveForConversationRequest) => {
     return ipcRenderer.invoke(CHAT_TURN_ACTIVE_FOR_CONVERSATION_CHANNEL, request) as Promise<BrowserShellChatTurnActiveForConversationResponse>
   },
-  chatTurnHydrate: (request: BrowserShellChatTurnHydrateRequest) => {
-    return ipcRenderer.invoke(CHAT_TURN_HYDRATE_CHANNEL, request) as Promise<BrowserShellChatTurnHydrateResponse>
+  onConversation(id: string, limit: number, known: [string, string][], listener: (update: ConversationUpdate) => void) {
+    const token = crypto.randomUUID()
+    const channel = conversationChannel(token)
+    const receive = (_: unknown, update: ConversationUpdate) => listener(update)
+    ipcRenderer.on(channel, receive)
+    ipcRenderer.send(CONVERSATION_ATTACH, token, id, limit, known)
+    return () => {
+      ipcRenderer.removeListener(channel, receive)
+      ipcRenderer.send(CONVERSATION_DETACH, token)
+    }
   },
   chatTurnResumeAdvice: (request: BrowserShellChatResumeAdviceRequest) => {
     return ipcRenderer.invoke(CHAT_TURN_RESUME_ADVICE_CHANNEL, request) as Promise<BrowserShellChatResumeAdviceResponse>
@@ -3106,19 +3110,6 @@ export const browserShell = {
   onChatTurnEnd: (turnId: string, callback: (payload: BrowserShellChatEndPayload) => void) => {
     const channel = chatTurnEndChannel(turnId)
     const handler = (_event: IpcRendererEvent, payload: BrowserShellChatEndPayload) => {
-      callback(payload)
-    }
-    ipcRenderer.on(channel, handler)
-    return () => {
-      ipcRenderer.removeListener(channel, handler)
-    }
-  },
-  onChatConversationTurnStarted: (
-    conversationId: string,
-    callback: (payload: BrowserShellChatTurnStartedPayload) => void,
-  ) => {
-    const channel = chatConversationTurnStartedChannel(conversationId)
-    const handler = (_event: IpcRendererEvent, payload: BrowserShellChatTurnStartedPayload) => {
       callback(payload)
     }
     ipcRenderer.on(channel, handler)

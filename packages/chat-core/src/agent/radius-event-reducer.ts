@@ -114,7 +114,11 @@ export function createRadiusAgentEventReducerState(): RadiusAgentEventReducerSta
 }
 
 export class RadiusAgentEventReducer {
-  private readonly eventsById = new Map<string, CanonicalRadiusAgentEvent>()
+  // Transcript consumers already have the items. Avoid also building the
+  // inspector's tool output buffers, file patches and assistant-text index.
+  constructor(private readonly mode: 'full' | 'transcript' = 'full') {}
+
+  private readonly eventsById = new Set<string>()
   private orderedEvents: CanonicalRadiusAgentEvent[] = []
   private indexedEvents = 0
   private readonly runMetadata = new Map<string, {
@@ -257,81 +261,37 @@ export class RadiusAgentEventReducer {
     events: CanonicalRadiusAgentEvent[],
     options: { isStreaming?: boolean },
   ): void {
-    const uniqueNewEvents: CanonicalRadiusAgentEvent[] = []
-    for (const event of events) {
-      if (this.eventsById.has(event.eventId)) continue
-      this.eventsById.set(event.eventId, event)
-      uniqueNewEvents.push(event)
+    const journal = this.mode === 'transcript'
+    // SQLite provides unique, ordered rows for one turn. The service restarts
+    // at seq 0 on a retraction, so retaining a second event log is unnecessary.
+    const orderedNewEvents = journal ? events : events.filter(event => {
+      if (this.eventsById.has(event.eventId)) return false
+      this.eventsById.add(event.eventId)
+      return true
+    }).sort(compareCanonicalEvents)
+    if (!orderedNewEvents.length) return
+    const last = this.orderedEvents.at(-1)
+    const retractions = orderedNewEvents.filter(event => event.kind === 'transcript.retracted')
+    const replay = !journal && (retractions.length || (last && compareCanonicalEvents(last, orderedNewEvents[0]) > 0))
+    if (!journal) {
+      for (const event of orderedNewEvents) this.orderedEvents.push(event)
     }
-    if (uniqueNewEvents.length === 0) return
-
-    const orderedNewEvents = uniqueNewEvents.length > 1
-      ? uniqueNewEvents.slice().sort(compareCanonicalEvents)
-      : uniqueNewEvents
-    const lastOrderedEvent = this.orderedEvents[this.orderedEvents.length - 1]
-    let canAppend = true
-    if (lastOrderedEvent && compareCanonicalEvents(lastOrderedEvent, orderedNewEvents[0]) > 0) {
-      canAppend = false
-    } else if (orderedNewEvents.length > 1) {
-      for (let i = 1; i < orderedNewEvents.length; i++) {
-        if (compareCanonicalEvents(orderedNewEvents[i - 1], orderedNewEvents[i]) > 0) {
-          canAppend = false
-          break
-        }
-      }
-    }
-
-    let hasNewRetractions = false
-    for (let i = 0; i < orderedNewEvents.length; i++) {
-      const event = orderedNewEvents[i]
-      if (event.kind === 'transcript.retracted') {
-        hasNewRetractions = true
-        this.retractionEvents.push(event)
-      }
-    }
-    if (canAppend && !hasNewRetractions) {
-      for (let i = 0; i < orderedNewEvents.length; i++) {
-        this.orderedEvents.push(orderedNewEvents[i])
-      }
-      if (this.retractionEvents.length === 0) {
-        for (let i = 0; i < orderedNewEvents.length; i++) {
-          const event = orderedNewEvents[i]
-          const projected = projectCanonicalRadiusEventToAgentEvents(event)
-          for (let j = 0; j < projected.length; j++) {
-            this.agentEvents.push(projected[j])
-          }
-          this.applyReducedEvent(event)
-        }
-      } else {
-        const visible = visibleCanonicalRadiusEvents([...this.retractionEvents, ...orderedNewEvents])
-        for (let i = 0; i < visible.length; i++) {
-          const event = visible[i]
-          if (event.kind === 'transcript.retracted') continue
-          const projected = projectCanonicalRadiusEventToAgentEvents(event)
-          for (let j = 0; j < projected.length; j++) {
-            this.agentEvents.push(projected[j])
-          }
-          this.applyReducedEvent(event)
-        }
-      }
-    } else {
-      // Out-of-order arrival (e.g. a fast turn ends before the surface
-      // subscribes: the live push lands turn.completed first and the resume
-      // backfill delivers the earlier events after it). Rebuild from scratch —
-      // processor.reset() must leave no residue or re-fed events duplicate.
-      this.orderedEvents = Array.from(this.eventsById.values()).sort(compareCanonicalEvents)
-      const visible = visibleCanonicalRadiusEvents(this.orderedEvents)
+    if (replay) {
+      this.orderedEvents.sort(compareCanonicalEvents)
       this.agentEvents = []
       this.processor.reset()
       this.resetReducedState()
-      for (let i = 0; i < visible.length; i++) {
-        const event = visible[i]
-        const projected = projectCanonicalRadiusEventToAgentEvents(event)
-        for (let j = 0; j < projected.length; j++) {
-          this.agentEvents.push(projected[j])
-        }
-        this.applyReducedEvent(event)
-      }
+    }
+    const batch = replay ? this.orderedEvents : orderedNewEvents
+    const visible = this.retractionEvents.length && !replay
+      ? visibleCanonicalRadiusEvents([...this.retractionEvents, ...batch])
+      : retractions.length || replay ? visibleCanonicalRadiusEvents(batch) : batch
+    for (const event of retractions) this.retractionEvents.push(event)
+    const projected = journal ? [] : this.agentEvents
+    for (const event of visible) {
+      if (event.kind === 'transcript.retracted') continue
+      for (const item of projectCanonicalRadiusEventToAgentEvents(event)) projected.push(item)
+      this.applyReducedEvent(event)
     }
 
     // Tombstoned events still advance the durable stream cursor.
@@ -348,12 +308,15 @@ export class RadiusAgentEventReducer {
     }
 
     const ordered = this.orderedEvents
-    const processed = this.processor.processEvents(this.agentEvents, {
+    const processing = {
       isStreaming: options.isStreaming ?? false,
       ...(this.cachedInterleavedToolGroupingRecord
         ? { interleavedToolGroupingByRunId: this.cachedInterleavedToolGroupingRecord }
         : {}),
-    })
+    }
+    const processed = journal
+      ? this.processor.appendEvents(projected, processing)
+      : this.processor.processEvents(projected, processing)
     if (this.toolsDirty) {
       this.cachedTools = Array.from(this.toolsById.values()).sort((a, b) => a.lastSeq - b.lastSeq)
       this.toolsDirty = false
@@ -390,7 +353,7 @@ export class RadiusAgentEventReducer {
       lastSeq: latestTurnId ? this.lastSeqByTurnId.get(latestTurnId) ?? 0 : 0,
       events: ordered,
       agentEvents: this.agentEvents,
-      agentItems: processed.items,
+      agentItems: journal ? [] : processed.items,
       agentRuns: processed.runs,
       assistantText: this.assistantText,
       tools: this.cachedTools,
@@ -400,7 +363,7 @@ export class RadiusAgentEventReducer {
       fileChangeSummary: this.cachedFileChangeSummary,
       contextState: this.latestContextState,
       pendingPermissionIds: this.cachedPendingPermissionIds,
-      terminalStatus: ordered.length > 0 ? this.terminalStatus : 'idle',
+      terminalStatus: this.terminalStatus,
     }
 
   }
@@ -464,6 +427,7 @@ export class RadiusAgentEventReducer {
         return
       case 'message.delta':
       case 'message.completed': {
+        if (this.mode === 'transcript') return
         const segmentId = stringValue(event.payload.itemId, event.parentId ?? event.eventId)
         if (!this.assistantSeenSegments.has(segmentId)) {
           this.assistantSeenSegments.add(segmentId)
@@ -487,15 +451,16 @@ export class RadiusAgentEventReducer {
       case 'permission.resolved':
       case 'permission.expired':
       case 'permission.cancelled':
-        this.applyPermissionEvent(event)
+        if (this.mode === 'full') this.applyPermissionEvent(event)
         return
       case 'tool.started':
       case 'tool.output.delta':
       case 'tool.completed':
-        this.applyToolEvent(event)
+        if (this.mode === 'full') this.applyToolEvent(event)
         this.applyPlanProgressEvent(event)
         return
       case 'file.patch.updated': {
+        if (this.mode === 'transcript') return
         const snapshotScope = event.payload.snapshotScope === 'turn' ? 'turn' : 'item'
         if (snapshotScope === 'turn') this.turnsWithTurnSnapshots.add(event.turnId)
         const toolId = stringValue(event.payload.toolId, event.parentId)

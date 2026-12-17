@@ -394,7 +394,8 @@ function SharedToolItemView({
       (args as { file_path?: unknown }).file_path ??
       (success as { path?: unknown }).path ??
       '')
-    const diffString = toolContentToString((success as { diffString?: unknown }).diffString) ||
+    const diffString = toolContentToString((success as { patch?: unknown }).patch) ||
+      toolContentToString((success as { diffString?: unknown }).diffString) ||
       toolContentToString((success as { diff?: unknown }).diff) ||
       undefined
     const streamingOutput = fileContentFromToolContent(payload.streamingOutput)

@@ -41,7 +41,7 @@ export const WriteTool: React.FC<{
       ? successView.bytes_written
       : bytesWrittenFromToolContent(successView?.content)
   const isNewFile = successView?.newFile ?? true
-  const diffContent = toolContentToString(successView?.diffString) || toolContentToString(successView?.diff)
+  const diffContent = toolContentToString(successView?.patch) || toolContentToString(successView?.diffString) || toolContentToString(successView?.diff)
   const beforeContent = toolContentToString(successView?.beforeFullFileContent)
   const afterContent =
     toolContentToString(successView?.afterFullFileContent) ||

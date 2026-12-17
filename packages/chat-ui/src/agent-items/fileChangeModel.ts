@@ -122,6 +122,7 @@ export function describeFileChange({
     fileContentFromToolContent(file.content) ||
     toolContentToString(args.content)
   const diff =
+    toolContentToString(file.patch) ||
     toolContentToString(file.diffString) ||
     toolContentToString(file.diff) ||
     fileContentFromToolContent(streamingOutput)

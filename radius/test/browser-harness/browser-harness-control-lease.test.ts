@@ -151,7 +151,7 @@ test('background transport observes turns while mounted surfaces own control', a
     'utf8',
   )
   const hydration = await readFile(
-    new URL('../../src/renderer/internal-pages/chat/surface-chat-turn-runtime.ts', import.meta.url),
+    new URL('../../src/renderer/internal-pages/chat/conversation-store.ts', import.meta.url),
     'utf8',
   )
   const dispatch = await readFile(
@@ -165,8 +165,8 @@ test('background transport observes turns while mounted surfaces own control', a
 
   assert.match(transport, /turnSubscription = observeBrowserShellChatTurn\(/)
   assert.doesNotMatch(transport, /attachBrowserShellChatTurnControl\(/)
-  assert.match(hydration, /api\.onTurnEvents\(turnId,/)
-  assert.match(dispatch, /subscribeChatTurnStream\('events', turnId, conversationId, emit, scope\?\.surfaceId\)/)
+  assert.match(hydration, /agent\?\.onConversation/)
+  assert.match(dispatch, /retainChatTurnControlAttachment\(active, id, scope\?\.surfaceId\)/)
   assert.match(dispatch, /attachBrowserShellChatTurnControl\(/)
   assert.match(hostApiBridge, /surfaceId: typeof wc\.id === 'number'.*`radius-core:\$\{wc\.id\}`/)
 })

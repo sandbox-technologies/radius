@@ -48,8 +48,8 @@ export const EditTool: React.FC<{
     ''
 
   const diffContent = React.useMemo(
-    () => toolContentToString(successView?.diffString) || toolContentToString(successView?.diff),
-    [successView?.diffString, successView?.diff],
+    () => toolContentToString(successView?.patch) || toolContentToString(successView?.diffString) || toolContentToString(successView?.diff),
+    [successView?.patch, successView?.diffString, successView?.diff],
   )
   const beforeContent = toolContentToString(successView?.beforeFullFileContent)
   const afterContent =

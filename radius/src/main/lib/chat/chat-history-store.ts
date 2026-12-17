@@ -7,8 +7,6 @@ import {
   type StatementLike,
 } from './chat-sqlite.ts'
 import { SqliteChatConversationIndexStore } from './chat-conversation-index.ts'
-import { restorationAssistantTextHash } from './chat-turn-restoration-layout.ts'
-import { prepareChatTurnRestorationLayouts } from './chat-turn-restoration-preload.ts'
 import { recoverChatHistoryReplies } from './chat-history-recovery.ts'
 
 export interface SqliteChatHistoryState {
@@ -127,20 +125,13 @@ function fallbackHistoryMessage(message: SqliteChatHistoryMessage, reason: strin
 
 function stringifyHistoryMessage(message: SqliteChatHistoryMessage): string {
   try {
-    const sanitized = sanitizeHistoryJsonValue(withoutRestorationLayout(message), new WeakSet<object>())
+    const sanitized = sanitizeHistoryJsonValue(message, new WeakSet<object>())
     const json = JSON.stringify(isRecord(sanitized) ? sanitized : fallbackHistoryMessage(message, 'The message was not an object.'))
     if (typeof json === 'string' && json.length <= CHAT_HISTORY_MAX_MESSAGE_JSON_CHARS) return json
     return JSON.stringify(fallbackHistoryMessage(message, `Serialized length exceeded ${CHAT_HISTORY_MAX_MESSAGE_JSON_CHARS} chars.`))
   } catch (error) {
     return JSON.stringify(fallbackHistoryMessage(message, error instanceof Error ? error.message : String(error)))
   }
-}
-
-function withoutRestorationLayout(message: SqliteChatHistoryMessage): SqliteChatHistoryMessage {
-  if (!isRecord(message.metadata) || !('restoredTurnLayout' in message.metadata)) return message
-  const metadata = { ...message.metadata }
-  delete metadata.restoredTurnLayout
-  return { ...message, metadata }
 }
 
 function emptyChatHistory(): SqlitePersistedChatSession {
@@ -300,39 +291,9 @@ export class SqliteChatHistoryStore {
       .all(key.scopeHash, key.sessionHash)
       .map((row, index) => {
         const messageJson = String((row as { message_json: string }).message_json)
-        return withoutRestorationLayout(parsePersistedMessage(messageJson, `SQLite chat_messages row ${index}`))
+        return parsePersistedMessage(messageJson, `SQLite chat_messages row ${index}`)
       })
     const messages = recoverChatHistoryReplies(this.db, request.sessionId, savedMessages)
-    const layouts = await prepareChatTurnRestorationLayouts(this.db, request.sessionId)
-    let turnIndex = -1
-    let nextTurnIndex = 0
-    const finalAssistantByTurn = new Map<number, SqliteChatHistoryMessage>()
-    for (const message of messages) {
-      const metadata = isRecord(message.metadata) ? message.metadata : {}
-      if (message.role === 'user' && metadata.delivery !== 'steer') {
-        const stampedIndex = metadata.activeTurnIndex
-        turnIndex = typeof stampedIndex === 'number' && Number.isInteger(stampedIndex) && stampedIndex >= 0
-          ? stampedIndex : nextTurnIndex
-        nextTurnIndex = Math.max(nextTurnIndex, turnIndex + 1)
-      }
-      if (message.role === 'assistant' && turnIndex >= 0) finalAssistantByTurn.set(turnIndex, message)
-    }
-    for (const [index, message] of finalAssistantByTurn) {
-      const layout = layouts.get(index)
-      if (!layout) continue
-      const parts = Array.isArray(message.parts) ? message.parts : []
-      const finalText = [...parts].reverse().find((part) => isRecord(part)
-        && part.type === 'text' && typeof part.text === 'string' && part.text.trim())?.text
-      // A replaced/retried turn must never lend geometry to an older durable reply.
-      if (typeof finalText !== 'string') continue
-      const matchesAssistant = layout.assistantTextHash
-        ? restorationAssistantTextHash(finalText) === layout.assistantTextHash
-        : finalText.trim() === layout.source.finalAssistantBlocks.at(-1)?.trim()
-      if (!matchesAssistant) continue
-      message.metadata = {
-        ...(isRecord(message.metadata) ? message.metadata : {}), restoredTurnLayout: layout,
-      }
-    }
     return {
       messages,
       persistence: { updatedAt: session.updated_at },

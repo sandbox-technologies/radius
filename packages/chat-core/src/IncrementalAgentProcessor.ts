@@ -212,6 +212,15 @@ export class IncrementalAgentProcessor {
    * Returns the full list of items (can be used with diff-based rendering).
    */
   processEvents(events: AgentEvent[], options?: IncrementalProcessorOptions): ProcessedAgentData {
+    return this.process(events, options, false)
+  }
+
+  /** For a durable cursor, the caller supplies only the unseen suffix. */
+  appendEvents(events: AgentEvent[], options?: IncrementalProcessorOptions): ProcessedAgentData {
+    return this.process(events, options, true)
+  }
+
+  private process(events: AgentEvent[], options: IncrementalProcessorOptions | undefined, append: boolean): ProcessedAgentData {
     let optionsChanged = false
     // Store adapterId for use in nesting logic
     if (options?.adapterId !== undefined && options.adapterId !== this.adapterId) {
@@ -251,7 +260,7 @@ export class IncrementalAgentProcessor {
     }
 
     // Fast path: no new events
-    if (events.length === this.processedEventCount && !this.isDirty) {
+    if (!append && events.length === this.processedEventCount && !this.isDirty) {
       return {
         events: this.allEvents,
         items: this.cachedItems ?? [],
@@ -272,12 +281,14 @@ export class IncrementalAgentProcessor {
     this.batchDirtyBatches.clear()
 
     // Process only new events without allocating a sliced copy
-    for (let i = this.processedEventCount; i < events.length; i++) {
+    for (let i = append ? 0 : this.processedEventCount; i < events.length; i++) {
       this.applyEvent(events[i])
     }
 
-    this.allEvents = events
-    this.processedEventCount = events.length
+    if (!append) {
+      this.allEvents = events
+      this.processedEventCount = events.length
+    }
     this.isDirty = true
 
     // Finalize if not streaming

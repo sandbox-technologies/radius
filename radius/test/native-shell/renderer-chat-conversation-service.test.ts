@@ -364,10 +364,6 @@ test('conversation presentation and draft mutations are owned outside React', ()
   assert.equal(state.getSnapshot().conversationsByScopeId.scope?.[0]?.label, 'Native title')
   assert.equal(state.getSnapshot().conversationsByScopeId.scope?.[0]?.labelSource, 'harness')
 
-  assert.equal(service.markConversationMessageActivity('scope', conversation.id), true)
-  assert.equal(state.getSnapshot().conversationsByScopeId.scope?.[0]?.lastMessageAt, 500)
-  assert.equal(state.getSnapshot().conversationsByScopeId.scope?.[0]?.lastUsedAt, 500)
-
   assert.equal(service.updateConversationInputState('scope', conversation.id, {
     inputValue: 'after',
     inputHtmlValue: undefined,

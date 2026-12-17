@@ -343,7 +343,7 @@ test('bundled app-server command output is archived before native and Radius per
   assert.equal(await readFile(success.outputArchive.path, 'utf8'), output)
   assert.ok(success.stdout.length < 34_000)
   f.journal.completeTurn('audit-turn', 'completed')
-  const saved = f.journal.getConversationTurns(f.threadId)[0].events.find((event) => event.eventId === command.eventId)
+  const saved = f.journal.getEventsAfter(command.turnId, -1).find((event) => event.eventId === command.eventId)
   assert.deepEqual(saved?.payload.result, command.payload.result)
   const history = await readCodexRecoveryHistory(f.client, f.threadId, {
     conversationId: f.threadId, store: new CodexCommandOutputStore(join(f.root, 'codex-command-output')),

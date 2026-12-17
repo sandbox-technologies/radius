@@ -8,12 +8,9 @@ import type {
   ChatRequest,
 } from '@inspector/contracts'
 import type {
-  AgentRunEntry,
   AgentPermissionDecisionId,
   AgentPlanProposalState,
   CanonicalRadiusAgentEvent,
-  ChatTurnRenderManifest,
-  RadiusReducedPlanProgress,
 } from '@inspector/chat-core'
 import type {
   PiCodexIntelligenceLevel,
@@ -36,7 +33,6 @@ export const BROWSER_SHELL_SAVE_TEXT_FILE_CHANNEL = 'browser-shell:file:save-tex
 export const CHAT_TURN_START_CHANNEL = 'browser-shell:chat.turn.start'
 export const CHAT_TURN_CONTINUE_CHANNEL = 'browser-shell:chat.turn.continue'
 export const CHAT_TURN_RESUME_CHANNEL = 'browser-shell:chat.turn.resume'
-export const CHAT_TURN_HYDRATE_CHANNEL = 'browser-shell:chat.turn.hydrate'
 export const CHAT_BLOB_GET_CHANNEL = 'browser-shell:chat.blob.get'
 export const CHAT_TURN_CANCEL_CHANNEL = 'browser-shell:chat.turn.cancel'
 export const CHAT_CONVERSATION_CANCEL_CHANNEL = 'browser-shell:chat.conversation.cancel'
@@ -64,25 +60,6 @@ export const chatTurnEventsChannel = (turnId: string): string =>
   `browser-shell:chat.turn.events:${turnId}`
 export const chatTurnEndChannel = (turnId: string): string =>
   `browser-shell:chat.turn.end:${turnId}`
-/**
- * Push channel for turns the renderer did not start — today only agent-initiated
- * turns (a Claude Code background task finished and its follow-up is streaming).
- * Broadcast to every window; surfaces filter by conversation id and attach via
- * the normal subscribe path.
- */
-export const chatConversationTurnStartedChannel = (conversationId: string): string =>
-  `browser-shell:chat.conversation.turn-started:${conversationId}`
-
-export interface BrowserShellChatTurnStartedPayload {
-  conversationId: string
-  sessionId: string
-  turnId: string
-  requestId: string
-  activeTurnIndex: number
-  source: string
-  /** Why the turn exists without a user message. */
-  reason: 'task-notification' | 'auto-continuation'
-}
 
 export type BrowserShellChatConversationTitleSource =
   | 'harness-native'
@@ -398,83 +375,6 @@ export interface BrowserShellChatTurnActiveForConversationResponse {
   error?: string
 }
 
-export interface BrowserShellChatTurnHydrateRequest {
-  conversationId: string
-  /**
-   * Requested recent-turn page size. Main clamps this to its hard maximum;
-   * omitting it uses the default bounded page rather than loading everything.
-   */
-  recentTurnLimit?: number
-  /** Only hydrate turns whose transcript index is lower than this cursor. */
-  beforeTurnIndex?: number
-  /** Select one exact turn instead of walking an older-page cursor. */
-  turnIndex?: number
-  /** Return a reduced rich transcript projection instead of its raw events. */
-  projectionOnly?: boolean
-  /** Hard ceiling on event rows admitted to this hydration page. */
-  maxEventCount?: number
-  /** Hard ceiling on UTF-8 bytes admitted from persisted event JSON. */
-  maxPayloadBytes?: number
-}
-
-/**
- * Every renderer hydration path uses these bounds. Main clamps requests to
- * them as well, so a stale or compromised surface cannot accidentally request
- * an unbounded historical object graph.
- */
-export const CHAT_TURN_HYDRATE_MAX_RECENT_TURNS = 20
-export const CHAT_TURN_HYDRATE_MAX_EVENT_COUNT = 10_000
-export const CHAT_TURN_HYDRATE_MAX_PAYLOAD_BYTES = 8 * 1024 * 1024
-/** Larger one-turn ceiling used only for random-access viewport projection. */
-export const CHAT_TURN_VIEWPORT_MAX_EVENT_COUNT = 20_000
-// This is an I/O/CPU admission budget, not a retained-memory budget: viewport
-// projection parses one SQLite row at a time in main and never builds a raw
-// event array. It intentionally covers the largest observed pathological turn
-// (~47 MB) while keeping a hard ceiling on corrupted/runaway journals.
-export const CHAT_TURN_VIEWPORT_MAX_PAYLOAD_BYTES = 64 * 1024 * 1024
-export const CHAT_TURN_VIEWPORT_PROJECTION_MAX_RUNS = 32
-export const CHAT_TURN_VIEWPORT_PROJECTION_MAX_ITEMS = 2_000
-export const CHAT_TURN_VIEWPORT_PROJECTION_MAX_STRING_CHARS = 4_000_000
-
-export interface BrowserShellChatTurnHydratedTurn {
-  turnId: string
-  requestId: string
-  status: 'running' | 'completed' | 'failed' | 'cancelled'
-  model: string
-  activeTurnIndex: number
-  createdAt: number
-  completedAt?: number
-  error?: string
-  events: CanonicalRadiusAgentEvent[]
-  /** Present for projection-only viewport requests. */
-  agentRuns?: AgentRunEntry[]
-  /** Present for projection-only viewport requests. */
-  planProgress?: RadiusReducedPlanProgress[]
-  /** String-free structural geometry for a pending historical render. */
-  renderManifest?: ChatTurnRenderManifest
-  /** Approximate renderer-retained bytes for byte-budgeted projection caching. */
-  projectionRetainedBytesEstimate?: number
-  end?: BrowserShellChatEndPayload
-}
-
-export interface BrowserShellChatTurnHydrateResponse {
-  ok: boolean
-  turns: BrowserShellChatTurnHydratedTurn[]
-  /** Total turns that exist on disk (>= turns.length when hydration was capped). */
-  totalTurns?: number
-  /** Number of event JSON rows admitted and parsed for this page. */
-  hydratedEventCount?: number
-  /** UTF-8 bytes admitted and parsed for this page. */
-  hydratedPayloadBytes?: number
-  /** True when an older turn page remains on disk. */
-  hasEarlierTurns?: boolean
-  /** Cursor for the next older page. */
-  oldestHydratedTurnIndex?: number
-  /** Rows observed but excluded by event/byte limits or invalid JSON. */
-  omittedEventCount?: number
-  error?: string
-}
-
 export interface BrowserShellChatResumeAdviceRequest {
   conversationId: string
   /** Runtime provider the send would use (e.g. 'claude-code'). */
@@ -590,6 +490,8 @@ export interface BrowserShellChatConversationCancelRequest {
 }
 
 export interface BrowserShellChatTurnSteerRequest {
+  /** Display metadata with transient image bytes stripped by the composer. */
+  metadata?: ChatMessage['metadata']
   turnId: string
   requestId: string
   message: string

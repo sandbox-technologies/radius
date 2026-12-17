@@ -17,13 +17,8 @@ const canonicalRadiusEvents = (
 const { RadiusAgentEventReducer } = radiusEventReducer
 const { createCanonicalRadiusAgentEvent } = canonicalRadiusEvents
 
-// The surface-owned streaming runtime relies on RadiusAgentEventReducer being
-// idempotent (dedup by eventId) and order-independent: a surface receives the
-// same logical event both live and again via resume backfill, and the two
-// sources interleave arbitrarily. chat-core has its own coverage, but that
-// suite has no runner wired up here, so we pin the load-bearing invariant in
-// the suite that actually runs for the streaming surface.
-
+// Full consumers can receive out-of-order events. The transcript subscriber
+// reads a unique sequence from the journal and only retains renderable state.
 function event(
   seq: number,
   kind: CanonicalRadiusAgentEvent['kind'],
@@ -151,3 +146,28 @@ test('run metadata follows appends, duplicate delivery, backfill, late hints and
   reducer.applyRetained([turnEvents[0]])
   assert.equal(reducer.getRunMetadata('run-1', hints)?.parentTurnIndex, undefined)
 })
+
+for (const interleavedTools of ['all', 'explore-and-edits']) {
+  test(`ordered transcript retains the same runs without a second event log (${interleavedTools})`, () => {
+    const full = new RadiusAgentEventReducer()
+    const transcript = new RadiusAgentEventReducer('transcript')
+    const stream = [
+      event(1, 'turn.started', { transcript: { interleavedTools } }),
+      event(2, 'tool.started', { toolId: 'tool', name: 'Bash', args: { command: 'npm run build' } }),
+      event(3, 'tool.completed', { toolId: 'tool', name: 'Bash', result: 'built' }),
+      event(4, 'message.completed', { itemId: 'answer', text: 'Done' }),
+      event(5, 'turn.completed'),
+    ]
+    for (const item of stream) {
+      const options = { isStreaming: item.seq < stream.length }
+      const expected = full.apply([item], options)
+      const actual = transcript.applyRetained([item], options)
+      assert.deepEqual(actual.agentRuns, expected.agentRuns)
+      assert.deepEqual(actual.events, [])
+      assert.deepEqual(actual.agentEvents, [])
+      assert.deepEqual(actual.agentItems, [])
+      assert.deepEqual(actual.tools, [])
+    }
+    assert.ok(full.getState().tools.length)
+  })
+}

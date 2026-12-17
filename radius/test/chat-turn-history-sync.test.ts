@@ -10,7 +10,7 @@ import { openAgentChatDatabase } from '../src/main/lib/chat/chat-sqlite.ts'
 import { SqliteChatHistoryStore } from '../src/main/lib/chat/chat-history-store.ts'
 import { SqliteChatTurnJournal } from '../src/main/lib/chat/chat-turn-journal.ts'
 import { ChatVisualizationStore } from '../src/main/lib/chat/chat-visualization-store.ts'
-import { buildHistoricalMessageAgentRuns } from '../src/renderer/internal-pages/chat/historical-agent-runs.ts'
+
 import type { ChatMessage } from '@inspector/contracts'
 import {
   persistChatTurnCompletedHistory,
@@ -109,7 +109,8 @@ test('saved history omits retracted partials and tools while preserving retry ac
     const loaded = await store.load({ scopeId: started.context.identity.scopeId, sessionId: started.context.identity.sessionId, persistenceRootPath: started.context.identity.persistenceRootPath })
     const saved = JSON.stringify(loaded.messages)
     assert.doesNotMatch(saved, /withdrawn/)
-    assert.match(saved, /Keep this answer|keep file/)
+    assert.match(saved, /Keep this answer/)
+    assert.doesNotMatch(saved, /keep file/)
     assert.match(saved, /refusedMessageId/)
   })
 })
@@ -143,7 +144,7 @@ test('turn history sync appends assistant text and drops reasoning payloads', as
     const assistant = loaded.messages[1] as { parts: Array<{ text?: string }> }
     assert.equal(assistant.parts[0]?.text, 'Latgalian')
     assert.equal(JSON.stringify(loaded.messages).includes('private thought'), false)
-    assert.equal(JSON.stringify(loaded.messages).includes('web_search'), true)
+    assert.equal(JSON.stringify(loaded.messages).includes('web_search'), false)
     assert.equal(JSON.stringify(loaded.messages).includes('"presentation":"reconnecting"'), true)
   })
 })
@@ -200,20 +201,13 @@ test('durable historical replies retain the canonical source of their saved visu
     await persistChatTurnCompletedHistory(started, events, { ok: true }, history)
     await rm(file)
     const loaded = await history.load(started.context.identity)
-    const runs = buildHistoricalMessageAgentRuns(loaded.messages as ChatMessage[], false)
-    assert.equal(runs[0].runId, 'final-run')
-    const item = runs[0].items[0]
-    assert.equal(item.kind, 'assistant')
-    if (item.kind !== 'assistant') return
+    const item = loaded.messages.at(-1)?.metadata as { runId: string }
     assert.equal(item.runId, 'final-run')
     const restored = new ChatVisualizationStore(db).load({ conversationId: started.conversationId, sourceId: item.runId!, path: file })
     assert.equal(restored.html, html)
     // Existing durable messages predate metadata.runId. Their fallback ID must
     // still find the same immutable snapshot after the source disappears.
-    const legacyMessages = loaded.messages.map(message => ({ ...message,
-      metadata: { ...(message.metadata as Record<string, unknown>), runId: undefined },
-    })) as ChatMessage[]
-    const legacy = buildHistoricalMessageAgentRuns(legacyMessages, false)[0]
+    const legacy = { runId: 'message-run-assistant-' + started.requestId }
     const visualizations = new ChatVisualizationStore(db)
     const legacyIdentity = { conversationId: started.conversationId, sourceId: legacy.runId, path: file }
     assert.equal(visualizations.load(legacyIdentity).artifactId, restored.artifactId)
@@ -260,5 +254,19 @@ test('turn history sync persists local visible transcript for overwritten turns'
     ])
     assert.equal(JSON.stringify(loaded.messages).includes('provider summary'), false)
     assert.equal(JSON.stringify(loaded.messages).includes('replacement answer'), true)
+  })
+})
+
+test('the provider history keeps accepted steers even when the submitting page closes', async () => {
+  await withStore(async store => {
+    const started = request([{ id: 'u', role: 'user', parts: [{ type: 'text', text: 'Question' }] }])
+    const userMessage = { id: 'steer', role: 'user', parts: [{ type: 'text', text: 'Also this' }], metadata: { delivery: 'steer' } }
+    await persistChatTurnCompletedHistory(started, [
+      event(1, 'system.notice', { presentation: 'steering', userMessage }),
+      event(2, 'message.completed', { itemId: 'answer', text: 'Done' }),
+    ], { ok: true }, store)
+    const { messages } = await store.load(started.context.identity)
+    assert.deepEqual(messages.map(m => m.role), ['user', 'user', 'assistant'])
+    assert.deepEqual(messages[1], userMessage)
   })
 })

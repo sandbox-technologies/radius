@@ -118,15 +118,11 @@ test('chat pages queue through the bridge and render chips from the snapshot pro
   assert.match(bridgeSource, /queuedMessages: browserShellQueuedMessagesStore\s*\.getQueue\(context\.identity\.scopeId, selected\.conversation\.id\)/)
   assert.match(bridgeSource, /browserShellQueuedMessagesStore\.subscribe\(\(\) => \{\s*scheduleActiveTabSnapshotRefresh\(\)/)
 
-  // Page: host-owned mode posts commands and renders projection chips. The
-  // legacy local queue remains only as a defensive fallback for a missing
-  // projection (page and host ship together, so no migration path exists).
-  assert.match(pageSource, /const hostOwnsQueue = Array\.isArray\(hostQueuedMessages\)/)
+  assert.doesNotMatch(pageSource, /setQueuedMessages|drainingQueuedMessageRef/)
   assert.match(pageSource, /type: 'queue',\s*\n\s*chatId: resolvedChatId/)
   assert.match(pageSource, /type: 'queue-steer',\s*\n\s*chatId: resolvedChatId/)
   assert.match(pageSource, /type: 'queue-remove', chatId: resolvedChatId, queuedMessageId: id/)
   assert.match(pageSource, /type: 'queue-clear', chatId: resolvedChatId/)
-  assert.match(pageSource, /if \(hostOwnsQueue\) return/)
   assert.match(pageSource, /createHostQueueFeature\(\{[\s\S]*?restoreQueuedMessage,/)
   assert.match(pageSource, /type: 'queue-remove'.*\n\s+restoreQueuedMessage\(queued\)/)
   assert.match(pageSource, /attachments\.restoreAttachments\(queued\.imageAttachments\)/)
@@ -153,7 +149,7 @@ test('chat pages queue through the bridge and render chips from the snapshot pro
   )
   assert.match(
     pageSource,
-    /type: 'steer',\s*\n\s*chatId: resolvedChatId,[\s\S]*?quoteAttachments: queued\.quoteAttachments,/,
+    /type: 'queue-steer',\s*\n\s*chatId: resolvedChatId,[\s\S]*?queuedMessageId: id,/,
   )
   assert.match(bridgeSource, /const settleQueueSteerReservation = \(\): void => \{[\s\S]*?\.endSteerReservation\([\s\S]*?\.requestDrain\(/)
   assert.match(bridgeSource, /restoreFallbackQueuedMessage\(\)[\s\S]*?return \{ handled: true \}/)
@@ -168,7 +164,7 @@ test('chat pages queue through the bridge and render chips from the snapshot pro
   assert.match(bridgeSource, /\.\.\.\(command\.runtime \? \{ runtime: session\.context\.runtime \} : \{\}\)/)
   assert.match(bridgeSource, /\.\.\.\(entry\.prepared\.runtime \? \{ runtime: entry\.prepared\.runtime \} : \{\}\)/)
   assert.match(pageSource, /\.\.\.\(queued\.modelSelection\s*\n\s*\? \{ runtime: runtimeCommandSnapshot\(runtimeForModelSelection\(queued\.modelSelection\)\) \}/)
-  assert.match(pageSource, /if \('runtime' in queued && queued\.runtime\) \{[\s\S]*?handleModelChange\(queued\.runtime\.model/)
+  assert.match(pageSource, /if \(queued\.runtime\) \{[\s\S]*?handleModelChange\(queued\.runtime\.model/)
   assert.match(bridgeSource, /\.\.\.\(queued\.prepared\.runtime \? \{ runtime: queued\.prepared\.runtime \} : \{\}\)/)
 })
 
@@ -181,7 +177,7 @@ test('the bridge keeps send, steer and queue payloads distinct while normalizing
     let reads = 0
     const command = sandbox.parse({
       type, chatId: 'chat', text: 'send', inputText: 'raw', expectedTurnId: 'turn',
-      preserveDraft: true, resubmit: { messageIndex: 2 }, codexContextRecovery: 'image-limit',
+      preserveDraft: true, resubmit: { messageId: 'user-2', messageIndex: 2 }, codexContextRecovery: 'image-limit',
       get imageAttachments() { reads++; return [file, null] },
       quoteAttachments: [{ id: 'q', text: ' selection ' }, {}], tabAttachments: [tab, null],
     })
@@ -192,7 +188,7 @@ test('the bridge keeps send, steer and queue payloads distinct while normalizing
       quoteAttachments: [{ id: 'q', text: 'selection' }], tabAttachments: [tab],
       ...(type === 'queue' ? { inputText: 'raw' } : { preserveDraft: true }),
       ...(type === 'steer' ? { expectedTurnId: 'turn' } : {}),
-      ...(type === 'send' ? { resubmit: { messageIndex: 2 }, codexContextRecovery: 'image-limit' } : {}),
+      ...(type === 'send' ? { resubmit: { messageId: 'user-2', messageIndex: 2 }, codexContextRecovery: 'image-limit' } : {}),
     })
     assert.equal(sandbox.parse({ type, chatId: 'chat', text: ' ' }), null)
   }

@@ -1,0 +1,212 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { fork } from 'node:child_process'
+import { EventEmitter, once } from 'node:events'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { conversationSocketPath, registerConversations } from '../../src/main/radiusd/desktop.ts'
+import { conversationCommitted } from '../../src/main/lib/chat/conversation-changes.ts'
+import { defaultAgentChatDbPath } from '../../src/main/lib/chat/chat-sqlite.ts'
+import { CONVERSATION_ATTACH, CONVERSATION_DETACH, conversationChannel } from '../../src/shared/chat/conversation.ts'
+import { DatabaseSync } from 'node:sqlite'
+import { ConversationService } from '../../src/main/radiusd/conversation-service.ts'
+import { ConversationStore } from '../../src/renderer/internal-pages/chat/conversation-store.ts'
+import type { ConversationUpdate } from '../../src/shared/chat/conversation.ts'
+
+function fixture(path = ':memory:') {
+  const db = new DatabaseSync(path)
+  db.exec(`
+    CREATE TABLE turns(id TEXT PRIMARY KEY, conversation_id TEXT, status TEXT, active_turn_index INT, created_at INT);
+    CREATE TABLE events(turn_id TEXT, seq INT, payload_json TEXT, PRIMARY KEY(turn_id, seq));
+  `)
+  const service = new ConversationService(db)
+  const active = new Set<string>()
+  const sub = (limit = 8) => ({ limit, conversationId: 'chat', revisions: new Map<string, string>() })
+  const event = (turnId: string, seq: number, kind: string, payload: Record<string, unknown> = {}) => {
+    db.prepare('INSERT INTO events VALUES (?, ?, ?)').run(turnId, seq, JSON.stringify({
+      protocol: 'radius.agent.event', version: 1, eventId: turnId + seq, conversationId: 'chat',
+      runId: turnId, turnId, seq, createdAt: seq, kind, source: 'pi', payload,
+    }))
+  }
+  const begin = (id: string, index: number, parent?: number) => {
+    db.prepare("INSERT INTO turns VALUES (?, 'chat', 'running', ?, ?)").run(id, index, index)
+    active.add(id)
+    event(id, 1, 'turn.started', parent == null ? {
+      userMessage: { role: 'user', id: 'user-' + id, parts: [{ type: 'text', text: 'hello' }] },
+    } : { origin: 'agent', parentTurnIndex: parent })
+    event(id, 2, 'message.delta', { itemId: id, text: 'A' })
+  }
+  const finish = (id: string, seq = 3) => {
+    event(id, seq, 'message.completed', { itemId: id, text: 'AB' })
+    event(id, seq + 1, 'turn.completed')
+    db.prepare("UPDATE turns SET status = 'completed' WHERE id = ?").run(id)
+    active.delete(id)
+  }
+  return { db, sub, service, active, begin, finish, event }
+}
+
+test('one revision renders identically on live delivery, mid-stream attach and cold restore', () => {
+  const { db, service, sub, begin, event, active, finish } = fixture()
+  const live = sub()
+  let receive!: (value: ConversationUpdate) => void
+  const store = new ConversationStore('chat', (_, fn) => { receive = fn; return () => {} })
+  const off = store.subscribe(() => {})
+  const update = () => receive(structuredClone(service.read(live, active)!))
+  update()
+  assert.equal(store.getSnapshot().attached, true)
+  begin('a', 0)
+  finish('a')
+  begin('b', 1)
+  update()
+  const before = store.getSnapshot()
+  assert.equal(before.activeTurnId, 'b')
+  assert.equal(before.messages.length, 2)
+  assert.equal(before.agentRuns.length, 2)
+  event('b', 3, 'message.delta', { itemId: 'b', text: 'B' })
+  update()
+  assert.equal(store.getSnapshot().agentRuns[0], before.agentRuns[0])
+  const fresh = service.read(sub(), active)!
+  assert.deepEqual(fresh.changed, store.getSnapshot().turns)
+  assert.equal(service.read(live, active), undefined)
+  finish('b', 4)
+  update()
+  assert.equal(store.getSnapshot().isStreaming, false)
+  const final = store.getSnapshot()
+  const cold = new ConversationService(db).read(sub(), active)!
+  assert.deepEqual(cold.changed, final.turns)
+  receive(cold)
+  assert.equal(store.getSnapshot(), final)
+  off()
+  receive(fresh)
+  assert.equal(store.getSnapshot(), final)
+  db.close()
+})
+
+test('steers, agent follow-ups, resubmit and late replies preserve turn identity', () => {
+  const { service, sub, active, begin, finish, event, db } = fixture()
+  begin('parent', 0)
+  event('parent', 3, 'system.notice', { presentation: 'steering', userMessage: {
+    role: 'user', id: 'steer', parts: [{ type: 'text', text: 'also' }], metadata: { delivery: 'steer' },
+  } })
+  finish('parent', 4)
+  begin('child', 1, 0)
+  finish('child')
+  const watch = sub()
+  const first = service.read(watch, active)!
+  assert.equal(first.changed[0].messages[1].metadata?.turnId, 'parent')
+  assert.equal(first.changed[1].runs[0].parentTurnIndex, 0)
+  assert.equal(first.changed[1].messages.length, 0)
+  event('child', 5, 'system.notice', { message: 'late' })
+  assert.deepEqual(service.read(watch, active)?.changed.map(t => t.id), ['child'])
+  db.exec("DELETE FROM turns WHERE active_turn_index >= 0")
+  begin('retry', 0)
+  const retry = service.read(watch, active)!
+  assert.deepEqual(retry.order, ['retry'])
+  assert.equal(retry.changed[0].status, 'running')
+  assert.equal(service.read(watch, new Set())!.changed[0].status, 'interrupted')
+  db.close()
+})
+
+test('page extension preserves ready rows and ignores callbacks from a detached subscription', () => {
+  const { service, sub, active, begin, finish, db } = fixture()
+  for (let i = 0; i < 10; i++) { begin(String(i), i); finish(String(i)) }
+  const subscriptions: Array<(update: ConversationUpdate) => void> = []
+  const store = new ConversationStore('chat', (limit, receive, known) => {
+    subscriptions.push(receive)
+    const update = service.read({ ...sub(limit), revisions: new Map(known), initial: true }, active)!
+    assert.equal(update.changed.length, subscriptions.length === 1 ? 8 : 2)
+    receive(update)
+    return () => {}
+  })
+  const release = store.subscribe(() => {})
+  const initial = store.getSnapshot()
+  assert.equal(initial.turns.length, 8)
+  store.loadEarlier({ prefetchTurnIndexes: [2] })
+  const next = store.getSnapshot()
+  assert.equal(next.turns.length, 10)
+  assert.equal(next.turns[2], initial.turns[0])
+  subscriptions[0]({ conversationId: 'chat', order: [], changed: [], hasEarlier: false })
+  subscriptions[1]({ conversationId: 'another', order: [], changed: [], hasEarlier: false })
+  assert.equal(next, store.getSnapshot())
+  release()
+  db.close()
+})
+
+test('retraction during streaming replays only that turn and cannot revive a withdrawn item', () => {
+  const { service, sub, active, begin, finish, event, db } = fixture()
+  begin('old', 0)
+  finish('old')
+  begin('a', 1)
+  const watch = sub()
+  service.read(watch, active)
+  event('a', 3, 'transcript.retracted', { targets: [{ kind: 'message', id: 'a' }] })
+  const changed = service.read(watch, active)!.changed
+  assert.equal(changed.length, 1)
+  assert.equal(changed[0].runs.length, 0)
+  event('a', 4, 'message.delta', { itemId: 'a', text: 'tombstoned' })
+  event('a', 5, 'message.completed', { itemId: 'next', text: 'replacement' })
+  const next = service.read(watch, active)!.changed[0]
+  assert.doesNotMatch(JSON.stringify(next), /tombstoned/)
+  assert.match(JSON.stringify(next), /replacement/)
+  assert.deepEqual(new ConversationService(db).read(sub(), active)!.changed[1], next)
+  db.close()
+})
+
+test('the desktop bridge delivers committed turns through the server to multiple surfaces', { timeout: 12000 }, async t => {
+  const home = mkdtempSync(join(tmpdir(), 'rc-'))
+  const previous = process.env.RADIUS_HOME
+  process.env.RADIUS_HOME = home
+  const path = defaultAgentChatDbPath()
+  const socket = conversationSocketPath()
+  const { db, begin, active, finish } = fixture(path)
+  const daemon = fork(new URL('../../src/main/radiusd/radiusd.ts', import.meta.url), [socket, path], {
+    execArgv: ['--import', 'tsx'], env: { ...process.env, TSX_TSCONFIG_PATH: 'tsconfig.test.json' },
+  })
+  const ipc = new EventEmitter()
+  const sender = Object.assign(new EventEmitter(), {
+    id: 42, isDestroyed: () => false,
+    send(channel: string, update: ConversationUpdate) { this.emit(channel, update) },
+  })
+  t.after(async () => {
+    sender.emit('destroyed')
+    if (daemon.exitCode === null && daemon.signalCode === null) {
+      const exited = once(daemon, 'exit')
+      daemon.kill()
+      await exited
+    }
+    db.close()
+    if (previous === undefined) delete process.env.RADIUS_HOME
+    else process.env.RADIUS_HOME = previous
+    rmSync(home, { recursive: true, force: true })
+  })
+  const [ready] = await once(daemon, 'message')
+  assert.deepEqual(ready, { ready: true })
+  registerConversations(ipc as never, () => [...active].map(turnId => ({ turnId, requestId: 'request' })))
+  const next = async (key: string) => (await once(sender, conversationChannel(key)))[0] as ConversationUpdate
+  const attach = (key: string, limit = 8) => {
+    const result = next(key)
+    ipc.emit(CONVERSATION_ATTACH, { sender }, key, 'chat', limit)
+    return result
+  }
+  assert.deepEqual((await attach('page')).order, [])
+  begin('live', 0)
+  const first = next('page')
+  conversationCommitted('chat')
+  const streaming = await first
+  assert.equal(streaming.changed[0].status, 'running')
+  assert.deepEqual(await attach('dock'), streaming)
+  const queue = await attach('queue', 0)
+  assert.deepEqual(queue.active, { turnId: 'live', requestId: 'request' })
+  assert.deepEqual(queue.changed, [])
+  ipc.emit(CONVERSATION_DETACH, { sender }, 'page')
+  finish('live')
+  const end = next('dock')
+  const settled = next('queue')
+  conversationCommitted('chat')
+  const completed = await end
+  assert.equal((await settled).active, null)
+  assert.equal(completed.changed[0].status, 'completed')
+  ipc.emit(CONVERSATION_DETACH, { sender }, 'dock')
+  assert.deepEqual(await attach('restored'), completed)
+})

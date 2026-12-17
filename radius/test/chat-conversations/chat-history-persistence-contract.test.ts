@@ -16,10 +16,10 @@ const CHAT_HISTORY_STORE_SOURCE = readFileSync(
   'utf8',
 )
 
-test('repeated readiness for a bound session reuses pending or loaded history', () => {
-  assert.match(CHAT_SESSION_SOURCE, /if \(pending\?\.generation === generation\) return pending\.promise/)
-  assert.match(CHAT_SESSION_SOURCE, /if \(loadedHistorySessions\.has\(sessionKey\)\) return Promise\.resolve\(\)/)
-  assert.match(CHAT_SESSION_SOURCE, /browserShellChatPersistence\.load\(context\.identity\.scopeId, context\.identity\.sessionId,\s*\{ persistenceRootPath: context\.identity\.persistenceRootPath \}/)
+test('readiness does not read or write provider history', () => {
+  const activation = CHAT_SESSION_SOURCE.slice(CHAT_SESSION_SOURCE.indexOf('const bindLiveSession'), CHAT_SESSION_SOURCE.indexOf('const ensureCommandSession'))
+  assert.match(activation, /const handleReady/)
+  assert.doesNotMatch(activation, /prepareProviderHistory|loadChatHistory|saveChatHistory|persistSessionSoon/)
 })
 
 test('chat history IPC delegates to asynchronous storage without opening SQLite on main', () => {

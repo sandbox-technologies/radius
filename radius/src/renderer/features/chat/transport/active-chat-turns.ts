@@ -1,60 +1,31 @@
-/**
- * Host-renderer view of which conversations currently have a live turn with a
- * mounted surface. Fed by the turn observer / control-attachment lifecycles in
- * `browser-shell-chat-turn-subscription.ts`, so it needs no extra IPC: a
- * conversation counts as active from the moment a surface asks to observe or
- * control one of its turns until that surface releases.
- *
- * Consumers use it for UI policy only (for example: a page-forwarded Escape
- * must not close the side chat while its agent is mid-turn). Authority still
- * lives in main's control lease.
- */
-const activeTurnRefsByConversation = new Map<string, Map<string, number>>()
-const listeners = new Set<() => void>()
+import type { ConversationUpdate } from '@shared/chat/conversation'
 
-function emit(): void {
-  for (const listener of listeners) listener()
+type Target = NonNullable<ConversationUpdate['active']>
+const targets = new Map<string, { refs: number; active: Target | null }>()
+
+export function activeChatTarget(id: string) {
+  const active = targets.get(id)?.active
+  return active && { isStreaming: true, activeTurnId: active.turnId, activeRequestId: active.requestId }
 }
 
-export function retainActiveChatTurn(conversationId: string, turnId: string): () => void {
-  if (!conversationId || !turnId) return () => {}
-  let turns = activeTurnRefsByConversation.get(conversationId)
-  if (!turns) {
-    turns = new Map()
-    activeTurnRefsByConversation.set(conversationId, turns)
-  }
-  const wasActive = turns.size > 0
-  turns.set(turnId, (turns.get(turnId) ?? 0) + 1)
-  if (!wasActive) emit()
-  let released = false
+/** Share the command address from the transcript subscription. No transcript
+ * or browser-control authority lives here. A queue may observe zero rows. */
+export function observeConversation(id: string, limit: number, known: [string, string][],
+  receive: (update: ConversationUpdate) => void) {
+  const target = targets.get(id) ?? { refs: 0, active: null }
+  targets.set(id, target)
+  target.refs++
+  let disposed = false
+  const off = window.browserShell.onConversation(id, limit, known, update => {
+    if (disposed || update.conversationId !== id) return
+    target.active = update.active ?? null
+    receive(update)
+  })
   return () => {
-    if (released) return
-    released = true
-    const current = activeTurnRefsByConversation.get(conversationId)
-    if (!current) return
-    const count = current.get(turnId) ?? 0
-    if (count <= 1) current.delete(turnId)
-    else current.set(turnId, count - 1)
-    if (current.size === 0) {
-      activeTurnRefsByConversation.delete(conversationId)
-      emit()
-    }
+    if (disposed) return
+    disposed = true
+    off()
+    target.refs--
+    if (target.refs === 0) targets.delete(id)
   }
-}
-
-export function hasActiveChatTurn(conversationId: string | null | undefined): boolean {
-  if (!conversationId) return false
-  const turns = activeTurnRefsByConversation.get(conversationId)
-  return Boolean(turns && turns.size > 0)
-}
-
-export function subscribeActiveChatTurns(listener: () => void): () => void {
-  listeners.add(listener)
-  return () => {
-    listeners.delete(listener)
-  }
-}
-
-export function resetActiveChatTurnsForTest(): void {
-  activeTurnRefsByConversation.clear()
 }

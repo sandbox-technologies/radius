@@ -20,9 +20,8 @@ function rememberLatestUpdate(update: ProjectGitDiffLiveTurnMessage): void {
 export function projectGitDiffLiveTurnUpdateFromCompletion(
   completion: BrowserShellRadiusTurnCompletion,
 ): ProjectGitDiffLiveTurnMessage | null {
-  const hasFileChanges = completion.events.some((event) => event.kind === 'file.patch.updated')
   const projectPath = completion.projectPath?.trim()
-  if (!hasFileChanges || !projectPath) return null
+  if (!completion.hasFileChanges || !projectPath) return null
 
   return {
     conversationId: completion.conversationId,

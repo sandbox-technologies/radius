@@ -163,7 +163,6 @@ export interface ChatHostActions {
     label: string,
     options?: BrowserShellChatConversationLabelUpdateOptions,
   ) => void
-  markConversationMessageActivity: (scopeId: string, conversationId: string, timestamp?: number) => void
   updateConversationInputState: (
     scopeId: string,
     conversationId: string,
@@ -747,7 +746,6 @@ export function BrowserShellChatHostProvider({ children }: { children: React.Rea
     return window.browserShell.onChatConversationTitleUpdated(applyConversationTitleUpdated)
   }, [applyConversationTitleUpdated])
 
-  const markConversationMessageActivity = rendererChatConversationService.markConversationMessageActivity
   const updateConversationInputState = rendererChatConversationService.updateConversationInputState
 
   const reorderConversationsForScope = React.useCallback((scopeId: string, conversations: BrowserShellChatConversation[]) => {
@@ -1067,7 +1065,6 @@ export function BrowserShellChatHostProvider({ children }: { children: React.Rea
       openConversationFromHistory,
       removeConversationFromHistory,
       updateConversationLabel,
-      markConversationMessageActivity,
       updateConversationInputState,
       getConversationInputState: (scopeId, conversationId) =>
         stateRef.current.conversationsByScopeId[scopeId]?.find((conversation) => conversation.id === conversationId)?.inputState,
@@ -1118,7 +1115,6 @@ export function BrowserShellChatHostProvider({ children }: { children: React.Rea
       ensureConversationForTab,
       findConversationForTab,
       getSelectedConversationForTab,
-      markConversationMessageActivity,
       getBrowserTabChatTransfer,
       getRuntimeSelection,
       migrateActiveConversationToScope,

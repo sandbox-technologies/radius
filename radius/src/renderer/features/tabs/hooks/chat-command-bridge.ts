@@ -5,7 +5,6 @@ import type {
 } from '@inspector/contracts'
 import type { StreamingSessionState } from '@inspector/chat-core'
 import {
-  CHAT_PAGE_SURFACE_OWNED_TURN_HYDRATION_VERSION,
   type ChatPageCommand,
   type ChatPageCommandResult,
   type ChatPageConversationSnapshot,
@@ -42,7 +41,6 @@ import type {
   useBrowserShellChatHost,
 } from '@renderer/features/chat/host/browser-shell-chat-host'
 import type { ActiveConversationIdentity } from '@renderer/features/chat/context/chat-conversations-state'
-import { resolvePendingReplacementIndex } from '@renderer/features/chat/components/chat-surface.helpers'
 import { setBrowserShellChatContext } from '@renderer/features/chat/host/browser-shell-chat-context-registry'
 import { rendererChatConversationService } from '@renderer/features/chat/host/renderer-chat-conversation-service'
 import { BrowserShellStreamingSessionService } from '@renderer/features/chat/host/browser-shell-streaming-session'
@@ -54,11 +52,10 @@ import {
 import { chatSteerBlockReason } from '@renderer/features/chat/host/chat-steer-policy'
 import { chatSteerAttachments, chatSteerFileAttachments } from '@shared/chat/steer-attachments'
 import { browserShellRadiusTurnStore } from '@renderer/features/chat/host/browser-shell-radius-turn-store'
+import { activeChatTarget } from '@renderer/features/chat/transport/active-chat-turns'
 import { waitForBrowserShellSteerTarget } from '@renderer/features/chat/host/browser-shell-steer-target'
-import { browserShellPendingSteersStore } from '@renderer/features/chat/host/browser-shell-pending-steers-store'
-import { webMessageBuilder } from '@renderer/features/chat/transport/web-message-builder'
-import { browserShellChatPersistence } from '@renderer/features/chat/transport/browser-shell-chat-persistence'
-import { mergeRestoredChatHistory } from '@renderer/features/chat/transport/merge-restored-chat-history'
+import { prepareProviderHistory } from '@renderer/features/chat/transport/browser-shell-chat-persistence'
+
 import { maybeGenerateConversationTitle } from '@renderer/features/chat/services/chat-title-service'
 import { debugChatSend as logChatSendDebug, warnChatSend as warnChatSendDebug } from '@renderer/features/chat/debug/chat-send-debug-log'
 import { debugHarnessSelection } from '@renderer/features/chat/debug/harness-selection-debug-log'
@@ -355,7 +352,6 @@ export interface ChatCommandBridgeDeps {
   beginConversationTurn: ChatHost['beginConversationTurn']
   setConversationFaviconStatus: ChatHost['setConversationFaviconStatus']
   setConversationHoverPreviewText: ChatHost['setConversationHoverPreviewText']
-  markConversationMessageActivity: ChatHost['markConversationMessageActivity']
   updateConversationLabel: ChatHost['updateConversationLabel']
   updateConversationInputState: ChatHost['updateConversationInputState']
   setPopoverPreviewTabId: (tabId: number | null) => void
@@ -417,7 +413,6 @@ export function installChatCommandBridge(
   let unsubscribeRadiusTurn: (() => void) | null = null
   let unsubscribeProjectGitLiveStatus: (() => void) | null = null
   let liveProjectGitPath: string | null = null
-  let saveTimer: ReturnType<typeof setTimeout> | null = null
   let selectedSession: { identity: ActiveConversationIdentity; context: ResolvedChatContext } | null = null
   // SESSION sub-lifetime: the conversation currently subscribed. Re-binding the
   // SAME key is a no-op so a conversation switch never tears down subscriptions
@@ -426,8 +421,6 @@ export function installChatCommandBridge(
   let historyBindingGeneration = 0
   const pendingConversationLookups = new Map<string, Promise<void>>()
   const completedConversationLookups = new Set<string>()
-  const pendingHistoryLoads = new Map<string, { generation: number; promise: Promise<void> }>()
-  const loadedHistorySessions = new Set<string>()
   // The page confirms it can receive messages by posting its first `ready`
   // for the current document. Host readiness signals fire before that
   // listener exists, and the boot script retries `ready` until a snapshot
@@ -440,22 +433,13 @@ export function installChatCommandBridge(
     clearTimeout(hostReadySnapshotFallbackTimer)
     hostReadySnapshotFallbackTimer = null
   }
-  // One delivery per document. Keeping only the latest signature releases
-  // old transcript strings when this view navigates to another conversation.
-  const deliveredSnapshot: {
-    signature?: ChatSnapshotSignature
-    messageRevision?: string
-    supportsMessageReferences?: boolean
-  } = {}
+  let deliveredSignature: ChatSnapshotSignature | undefined
   const resetDocumentReadyState = () => {
-    deliveredSnapshot.signature = undefined
-    deliveredSnapshot.messageRevision = undefined
-    deliveredSnapshot.supportsMessageReferences = false
+    deliveredSignature = undefined
     pageReadyForDocument = false
     completedConversationLookups.clear()
     clearHostReadySnapshotFallback()
   }
-  const initializingHistorySessions = new Set<string>()
   let pendingChatActionFocusRequestId = 0
   const pendingChatActionFocusTimerIds = new Set<number>()
   const handledClientMessageIds = new Set<string>()
@@ -537,13 +521,7 @@ export function installChatCommandBridge(
     const state = sessionState ?? (context
       ? BrowserShellStreamingSessionService.getSession(context.identity.scopeId, context.identity.sessionId)?.state
       : undefined)
-    const confirmedMessages = state?.messages ?? []
-    const messages = context
-      ? browserShellPendingSteersStore.project(context.identity.scopeId, context.identity.sessionId, confirmedMessages, state?.messageChange)
-      : confirmedMessages
-    if (context && messages.length === 0 && (
-      pendingHistoryLoads.has(sessionKeyForContext(context)) || initializingHistorySessions.has(sessionKeyForContext(context))
-    )) return
+    const messageCount = state?.messages.length ?? 0
     const radiusTurnSnapshot = context
       ? browserShellRadiusTurnStore.getSnapshot(context.identity.scopeId, context.identity.sessionId)
       : null
@@ -579,7 +557,6 @@ export function installChatCommandBridge(
       // the useful at-a-glance identity when sweeping across chat tabs.
       setConversationHoverPreviewText(chatId, git.currentBranch)
     }
-    const pendingActiveTurnIndex = resolvePendingReplacementIndex(sessionState?.lifecycle)
     const surfaceBinding = getSurfaceBinding()
     const snapshotTabId = selected?.browserTabId ?? activeTab?.tabId
     // A draft seeded from a remembered pick reports it, so its page never
@@ -615,21 +592,13 @@ export function installChatCommandBridge(
         faviconStatus,
         errorMessage: sessionState?.error?.message ?? endMessage,
         lastTurnEnd: radiusTurnSnapshot?.end ?? null,
-        messageCount: messages.length,
-        messages,
-        // The active turn id lets the surface attach its local reducer to the
-        // raw event stream.
-        activeTurnId: radiusTurnSnapshot?.activeTurnId ?? null,
-        activeTurnIndex: radiusTurnSnapshot?.activeTurnIndex ?? pendingActiveTurnIndex,
+        messageCount,
       },
       ...(selected || seed?.prompt
         ? {
             composer: {
               draft: selected?.conversation.inputState?.inputValue ?? '',
               ...(seed?.prompt ? { pendingSeed: seed } : {}),
-              // Host-owned queue projection: present (possibly empty) tells
-              // the page to render chips from here and post queue commands
-              // instead of keeping its legacy page-local queue.
               ...(selected && context
                 ? {
                     queuedMessages: browserShellQueuedMessagesStore
@@ -659,14 +628,8 @@ export function installChatCommandBridge(
     }
     const baseSession = basePayload.session
     if (!baseSession) return
-    const snapshotSignature = computeChatSnapshotSignature(basePayload, deliveredSnapshot.signature,
-      state?.messageChange && {
-        ...state.messageChange,
-        confirmed: confirmedMessages.length,
-        projection: messages === confirmedMessages ? undefined : messages,
-      })
-    const sameMessages = deliveredSnapshot.signature?.messages === snapshotSignature.messages
-    if (chatId && sameMessages && sameChatSnapshot(deliveredSnapshot.signature, snapshotSignature)) {
+    const snapshotSignature = computeChatSnapshotSignature(basePayload)
+    if (chatId && sameChatSnapshot(deliveredSignature, snapshotSignature)) {
       debugProjectGitBranchSync('chat-host:snapshot-skipped-unchanged', {
         browserTabId: activeTab?.tabId ?? null,
         chatId,
@@ -677,20 +640,9 @@ export function installChatCommandBridge(
         browserTabId: activeTab?.tabId ?? -1,
         webContentsId: wc.id,
         chatId,
-        messageCount: messages.length,
+        messageCount,
       })
       return
-    }
-    // Only an opted-in document can reuse a prefix. The signature includes
-    // the binding, so a different session or a forced replay always starts at 0.
-    if (chatId && messages.length && deliveredSnapshot.supportsMessageReferences) {
-      const baseRevision = deliveredSnapshot.messageRevision
-      const start = snapshotSignature.unchangedMessageCount
-      baseSession.messageRevision = sameMessages && baseRevision ? baseRevision : crypto.randomUUID()
-      if (baseRevision && start > 0) {
-        baseSession.messagePatch = { baseRevision, start, messages: messages.slice(start) }
-        delete baseSession.messages
-      }
     }
     logChatSendDebug('chat-bridge:send-snapshot', {
       browserTabId: activeTab?.tabId ?? -1,
@@ -698,7 +650,7 @@ export function installChatCommandBridge(
       chatId,
       exists,
       isStreaming,
-      messageCount: messages.length,
+      messageCount,
       hasError: Boolean(baseSession.errorMessage),
       hasSeed: Boolean(seed?.prompt),
       projectPath: project.projectPath,
@@ -711,32 +663,13 @@ export function installChatCommandBridge(
     })
     setRadiusCoreSurfaceChatConversationScope(wc, chatId)
     wc.internalPages?.postMessage?.('chat:snapshot', basePayload)
-    deliveredSnapshot.messageRevision = baseSession.messageRevision
-    deliveredSnapshot.signature = chatId ? snapshotSignature : undefined
+    deliveredSignature = chatId ? snapshotSignature : undefined
     debugProjectGitBranchSync('chat-host:snapshot-sent', {
       browserTabId: activeTab?.tabId ?? null,
       chatId,
       projectPath: project.projectPath,
       currentBranch: git.currentBranch,
     })
-  }
-
-  const persistSessionSoon = (
-    context: ResolvedChatContext,
-    messages: ChatMessage[],
-  ) => {
-    if (saveTimer) clearTimeout(saveTimer)
-    saveTimer = setTimeout(() => {
-      void browserShellChatPersistence.save(
-        context.identity.scopeId,
-        context.identity.sessionId,
-        {
-          messages,
-          persistence: { updatedAt: Date.now() },
-        },
-        { persistenceRootPath: context.identity.persistenceRootPath },
-      )
-    }, 250)
   }
 
   const sessionKeyForContext = (context: ResolvedChatContext): string =>
@@ -860,56 +793,10 @@ export function installChatCommandBridge(
     return { identity: selected, context }
   }
 
-  const refreshSessionHistory = (
-    selected: ActiveConversationIdentity,
-    context: ResolvedChatContext,
-    seed?: ChatPageSeedSnapshot,
-  ): Promise<void> => {
-    const sessionKey = sessionKeyForContext(context)
-    const pending = pendingHistoryLoads.get(sessionKey)
-    const generation = historyBindingGeneration
-    if (pending?.generation === generation) return pending.promise
-    // Native readiness, bootstrap retries and React's ready command all refer
-    // to the same document. Once hydrated, replay the live snapshot without
-    // loading and preparing the durable transcript again.
-    if (loadedHistorySessions.has(sessionKey)) return Promise.resolve()
-    const beforeLoad = BrowserShellStreamingSessionService.getMessages(context.identity.scopeId, context.identity.sessionId)
-    const load = browserShellChatPersistence.load(context.identity.scopeId, context.identity.sessionId,
-      { persistenceRootPath: context.identity.persistenceRootPath })
-      .then((persisted) => {
-        if (disposed || boundSessionKey !== sessionKey || historyBindingGeneration !== generation) return
-        loadedHistorySessions.add(sessionKey)
-        const current = BrowserShellStreamingSessionService.getMessages(context.identity.scopeId, context.identity.sessionId)
-        const streaming = browserShellRadiusTurnStore.getSnapshot(context.identity.scopeId, context.identity.sessionId).isStreaming
-        const messages = mergeRestoredChatHistory(current, persisted.messages ?? [], current === beforeLoad && !streaming)
-        if (messages === current) return
-        if (messages.length) getDeps().markConversationMessageActivity(context.identity.scopeId, selected.conversation.id)
-        BrowserShellStreamingSessionService.setMessages(context.identity.scopeId, context.identity.sessionId, messages)
-      })
-      .catch((error) => {
-        warnChatSendDebug('chat-bridge:hydrate-persisted-session-failed', {
-          chatId: selected.conversation.id, message: error instanceof Error ? error.message : String(error),
-        })
-      })
-      .finally(() => {
-        if (pendingHistoryLoads.get(sessionKey)?.promise === load) {
-          initializingHistorySessions.delete(sessionKey)
-          pendingHistoryLoads.delete(sessionKey)
-        }
-        if (disposed || boundSessionKey !== sessionKey || historyBindingGeneration !== generation) return
-        const latest = latestSessionForSnapshot(selected, context)
-        sendChatSnapshot(latest.identity.conversation.id, true, latest.identity.conversation.label,
-          latest.identity, latest.context, seed)
-      })
-    pendingHistoryLoads.set(sessionKey, { generation, promise: load })
-    return load
-  }
-
-  const bindLiveSession = async (
+  const bindLiveSession = (
     selected: ActiveConversationIdentity,
     rawContext: ResolvedChatContext,
     seed?: ChatPageSeedSnapshot,
-    refreshHistory = false,
   ) => {
     const context = contextWithFreshSelectedRuntime(rawContext)
     const sessionKey = sessionKeyForContext(context)
@@ -932,23 +819,12 @@ export function installChatCommandBridge(
     // Re-binding the SAME conversation must not tear down + recreate the live
     // subscriptions: that re-pushes/flickers the surface and can drop an
     // in-flight send. selectedSession/context were already refreshed above.
-    if (sameSessionLive) {
-      if (refreshHistory) await refreshSessionHistory(selected, context, seed)
-      return
-    }
+    if (sameSessionLive) return
 
-    // Switching to a different conversation: tear down the previous session
-    // (incl. its pending persistence timer) before subscribing to the new one.
-    if (saveTimer) {
-      clearTimeout(saveTimer)
-      saveTimer = null
-    }
     unsubscribeSession?.()
     unsubscribeRadiusTurn?.()
     boundSessionKey = sessionKey
     historyBindingGeneration += 1
-    loadedHistorySessions.clear()
-    initializingHistorySessions.add(sessionKey)
     // The shared live-status subscription performs one initial request per
     // project and owns subsequent refreshes. Ready retries must not fan out
     // another Git request and transcript snapshot to every background chat.
@@ -980,13 +856,10 @@ export function installChatCommandBridge(
           seed,
           state,
         )
-        if (!state.isStreaming) {
-          persistSessionSoon(latestSession.context, state.messages)
-        }
       },
       context.identity.cwdPath,
     )
-    // Only turn lifecycle changes publish here. Pages consume event batches directly.
+    // The page observes the journal independently of command lifecycle updates.
     unsubscribeRadiusTurn = browserShellRadiusTurnStore.subscribe(
       context.identity.scopeId,
       context.identity.sessionId,
@@ -1003,7 +876,6 @@ export function installChatCommandBridge(
       },
     )
 
-    await refreshSessionHistory(selected, context, seed)
   }
 
   const getRequest = (activeTab: BrowserTab) => ({
@@ -1035,7 +907,6 @@ export function installChatCommandBridge(
 
   const handleReady = (
     chatId: string | null,
-    refreshHistory = true,
     source: 'page' | 'host' | 'host-fallback' = 'host',
   ) => {
     const activeTab = getTab()
@@ -1068,7 +939,7 @@ export function installChatCommandBridge(
     // React's own ready for the same document keep the entry: the byte-identical
     // multi-hundred-KB transcript would otherwise be serialized into the page
     // once per retry while the page is still parsing its first copy.
-    if (replayDocumentState) deliveredSnapshot.signature = undefined
+    if (replayDocumentState) deliveredSignature = undefined
     logChatSendDebug('chat-bridge:ready', {
       browserTabId: activeTab.tabId,
       webContentsId: wc.id,
@@ -1090,7 +961,7 @@ export function installChatCommandBridge(
       hostReadySnapshotFallbackTimer = setTimeout(() => {
         hostReadySnapshotFallbackTimer = null
         if (disposed || pageReadyForDocument) return
-        handleReady(chatId, false, 'host-fallback')
+        handleReady(chatId, 'host-fallback')
       }, HOST_READY_SNAPSHOT_FALLBACK_MS)
     }
     if (!effectiveChatId) {
@@ -1122,7 +993,7 @@ export function installChatCommandBridge(
           .then(() => {
             if (!isCurrent()) return
             completedConversationLookups.add(lookupKey)
-            handleReady(effectiveChatId, refreshHistory, source)
+            handleReady(effectiveChatId, source)
           })
           .catch(error => {
             warnChatSendDebug('chat-bridge:conversation-recovery-failed', {
@@ -1130,7 +1001,7 @@ export function installChatCommandBridge(
             })
             if (selected && isCurrent()) {
               completedConversationLookups.add(lookupKey)
-              handleReady(effectiveChatId, refreshHistory, source)
+              handleReady(effectiveChatId, source)
             }
           })
           .finally(() => pendingConversationLookups.delete(lookupKey))
@@ -1148,7 +1019,7 @@ export function installChatCommandBridge(
       hasSeed: Boolean(seed?.prompt),
     })
     if (selected && context) {
-      void bindLiveSession(selected, context, seed, refreshHistory)
+      bindLiveSession(selected, context, seed)
     }
     if (deferSnapshot) return
     sendChatSnapshot(effectiveChatId, Boolean(selected), selected?.conversation.label, selected, context, seed)
@@ -1218,7 +1089,7 @@ export function installChatCommandBridge(
       sendChatSnapshot(chatId, false)
       return null
     }
-    void bindLiveSession(selected, context)
+    bindLiveSession(selected, context)
     return { identity: selected, context }
   }
 
@@ -1272,9 +1143,6 @@ export function installChatCommandBridge(
     // settles. Sending it immediately would route through startTurn's
     // send-while-active shortcut and attempt the same rejected steer again.
     const fallBackToQueue = (reason: string): CommandOutcome => {
-      if (command.clientMessageId) {
-        browserShellPendingSteersStore.remove(session.context.identity.scopeId, session.context.identity.sessionId, command.clientMessageId)
-      }
       if (command.preserveDraft || command.expectedTurnId !== undefined) {
         settleQuestionReply(false, 'This question is no longer accepting answers.')
         return { handled: true }
@@ -1315,27 +1183,10 @@ export function installChatCommandBridge(
     })
     if (blockReason) return fallBackToQueue(blockReason)
     const { scopeId, sessionId } = session.context.identity
-    const initialTarget = browserShellRadiusTurnStore.getSnapshot(scopeId, sessionId)
-    const pendingMessage = webMessageBuilder.createUserMessage({
-      text: trimmed,
-      metadata: {
-        clientMessageId: command.clientMessageId,
-        delivery: 'steer',
-        ...(initialTarget.isStreaming && initialTarget.activeTurnId ? { turnId: initialTarget.activeTurnId } : {}),
-        provider: session.context.runtime.provider,
-        model: session.context.runtime.model,
-        ...(command.htmlContent ? { htmlContent: command.htmlContent } : {}),
-        imageAttachments: stripTransientAttachmentData(command.imageAttachments ?? []),
-        quoteAttachments: command.quoteAttachments,
-      },
-    })
-    if (!command.preserveDraft && command.clientMessageId) {
-      browserShellPendingSteersStore.put(scopeId, sessionId, pendingMessage)
-    }
     const dispatch = async (): Promise<void> => {
-      const target = command.expectedTurnId !== undefined
+      const target = activeChatTarget(command.chatId) ?? (command.expectedTurnId !== undefined
         ? browserShellRadiusTurnStore.getSnapshot(scopeId, sessionId)
-        : await waitForBrowserShellSteerTarget(scopeId, sessionId)
+        : await waitForBrowserShellSteerTarget(scopeId, sessionId))
       const { activeTurnId, activeRequestId, isStreaming } = target ?? {}
       if (command.expectedTurnId !== undefined && command.expectedTurnId !== activeTurnId) {
         fallBackToQueue('the originating question turn is no longer active')
@@ -1345,20 +1196,25 @@ export function installChatCommandBridge(
         fallBackToQueue('no active turn to steer')
         return
       }
-      if (!command.preserveDraft && command.clientMessageId) {
-        browserShellPendingSteersStore.put(scopeId, sessionId, {
-          ...pendingMessage, metadata: { ...pendingMessage.metadata, turnId: activeTurnId },
-        })
-      }
       const images = (command.imageAttachments ?? [])
         .map(toSteerImage)
         .filter((image): image is { type: 'image'; data: string; mimeType: string } => Boolean(image))
-      const imageAttachmentMetadata = stripTransientAttachmentData(command.imageAttachments ?? [])
+      const metadata = {
+        clientMessageId: command.clientMessageId,
+        delivery: 'steer' as const,
+        turnId: activeTurnId,
+        provider: session.context.runtime.provider,
+        model: session.context.runtime.model,
+        ...(command.htmlContent ? { htmlContent: command.htmlContent } : {}),
+        imageAttachments: stripTransientAttachmentData(command.imageAttachments ?? []),
+        quoteAttachments: command.quoteAttachments,
+      }
       const attachments = chatSteerFileAttachments({ imageAttachments: command.imageAttachments })
       await window.browserShell.chatTurnSteer({
         turnId: activeTurnId,
         requestId: activeRequestId,
         message: trimmed,
+        metadata,
         clientMessageId: command.clientMessageId,
         ...(images.length ? { images } : {}),
         ...(attachments.length ? { attachments } : {}),
@@ -1376,30 +1232,8 @@ export function installChatCommandBridge(
           fallBackToQueue(response?.error ?? 'steer rejected')
           return
         }
-        // Durable, service-owned steer message: injectUserMessage adds it to the
-        // conversation in a way the streaming rebuild preserves and that persists
-        // on stream end — unlike a bridge-level setMessages append, which the
-        // service clobbered (the message flashed then vanished).
-        BrowserShellStreamingSessionService.injectUserMessage(scopeId, sessionId, {
-          text: trimmed,
-          metadata: {
-            provider: session.context.runtime.provider,
-            model: session.context.runtime.model,
-            ...(command.clientMessageId ? { clientMessageId: command.clientMessageId } : {}),
-            // Mark as a steer so the transcript treats
-            // it as an intra-turn user entry: rendered INLINE within the active
-            // turn's agent content at the right position.
-            delivery: 'steer',
-            // Stamp the active turn so the transcript can anchor this steer bubble
-            // to its run deterministically (by turnId) instead of re-deriving turn
-            // membership from a fragile non-steer message counter, which desynced
-            // and produced stacked "Steered conversation" / "Worked" blocks.
-            turnId: activeTurnId,
-            ...(command.htmlContent ? { htmlContent: command.htmlContent } : {}),
-            ...(imageAttachmentMetadata.length ? { imageAttachments: imageAttachmentMetadata } : {}),
-            ...(command.quoteAttachments?.length ? { quoteAttachments: command.quoteAttachments } : {}),
-          },
-        })
+        // Provider context and the accepted journal event share the same metadata.
+        BrowserShellStreamingSessionService.injectUserMessage(scopeId, sessionId, { text: trimmed, metadata })
         settleQueueSteerReservation()
         settleQuestionReply(true)
       })
@@ -1514,13 +1348,17 @@ export function installChatCommandBridge(
         ...(command.tabAttachments?.length ? { tabAttachments: command.tabAttachments } : {}),
       },
     }
-    const sendPromise = command.resubmit
+    const send = () => command.resubmit
       ? (() => {
           const snapshot = BrowserShellStreamingSessionService.getMessages(
             session.context.identity.scopeId,
             session.context.identity.sessionId,
           )
-          const messageIndex = command.resubmit.messageIndex
+          // The page holds a window of user turns. Its array positions never
+          // address the provider history, which also contains assistant messages.
+          const targetId = command.resubmit.messageId
+          const messageIndex = targetId ? snapshot.findIndex(message => message.role === 'user' &&
+            (message.id === targetId || message.metadata?.clientMessageId === targetId)) : -1
           const target = snapshot[messageIndex]
           if (messageIndex < 0 || messageIndex >= snapshot.length || target?.role !== 'user') {
             const error = 'The edited message no longer exists in this conversation.'
@@ -1565,12 +1403,14 @@ export function installChatCommandBridge(
           session.context.identity.cwdPath,
         )
         : BrowserShellStreamingSessionService.sendMessage(
-      session.context.identity.scopeId,
-      session.context.identity.sessionId,
-      input,
-      options,
-      session.context.identity.cwdPath,
-    )
+          session.context.identity.scopeId,
+          session.context.identity.sessionId,
+          input,
+          options,
+          session.context.identity.cwdPath,
+        )
+    const history = prepareProviderHistory(session.context.identity)
+    const sendPromise = history ? history.then(send) : send()
     void sendPromise.then(() => {
       settleResubmitResult({
         ok: false,
@@ -1765,7 +1605,7 @@ export function installChatCommandBridge(
       return { handled: true }
     }
     const blockReason = chatSteerBlockReason(queued.prepared.body)
-    const active = browserShellRadiusTurnStore.getSnapshot(scopeId, sessionId)
+    const active = activeChatTarget(command.chatId) ?? browserShellRadiusTurnStore.getSnapshot(scopeId, sessionId)
     if (
       blockReason
       || (!active.isStreaming && !BrowserShellStreamingSessionService.isStreaming(scopeId, sessionId))
@@ -1820,11 +1660,7 @@ export function installChatCommandBridge(
     [K in ChatPageCommand['type']]: (command: Extract<ChatPageCommand, { type: K }>) => CommandOutcome
   } = {
     ready: (command) => {
-      deliveredSnapshot.supportsMessageReferences =
-        (command.capabilities?.surfaceOwnedTurnHydration ?? 0) >= CHAT_PAGE_SURFACE_OWNED_TURN_HYDRATION_VERSION
-        && command.capabilities?.messageReferences === true
-      if (command.requireMessages) deliveredSnapshot.signature = undefined
-      handleReady(command.chatId, true, 'page')
+      handleReady(command.chatId, 'page')
       return { handled: true }
     },
     send: (command) => {
@@ -1916,7 +1752,7 @@ export function installChatCommandBridge(
       const session = ensureCommandSession(command.chatId)
       if (!session) return { handled: false, reason: 'continue: no session for chat' }
       const { scopeId, sessionId } = session.context.identity
-      const { activeTurnId } = browserShellRadiusTurnStore.getSnapshot(scopeId, sessionId)
+      const { activeTurnId } = activeChatTarget(command.chatId) ?? browserShellRadiusTurnStore.getSnapshot(scopeId, sessionId)
       if (!activeTurnId) return { handled: false, reason: 'continue: no active turn' }
       void window.browserShell.chatTurnContinue({ turnId: activeTurnId })
       return { handled: true }
@@ -2213,14 +2049,14 @@ export function installChatCommandBridge(
     commandCleanups.push(() => rawWebContents.removeEventListener?.('ipc-message', onRawIpcMessage))
   }
 
-  const runChatReadyForUrl = (url: string | undefined, refreshHistory = true) => {
+  const runChatReadyForUrl = (url: string | undefined) => {
     if (disposed) return
     const activeTab = getTab()
     if (!activeTab) return
     const resolvedUrl = url ?? activeTab.url
     if (!isChatPageUrl(resolvedUrl)) return
     const urlChatId = parseChatPageUrl(resolvedUrl)
-    handleReady(urlChatId, refreshHistory)
+    handleReady(urlChatId)
   }
 
   // A deferred resend of the active tab's chat snapshot. Both the runtime
@@ -2236,7 +2072,7 @@ export function installChatCommandBridge(
       activeTabSnapshotRefreshTimer = null
       // Settings, Git and queue changes only need a fresh snapshot. Reading
       // durable history is reserved for a page ready/reload or a new binding.
-      runChatReadyForUrl(getTab()?.url, false)
+      runChatReadyForUrl(getTab()?.url)
     }, 0)
   }
   chatSnapshotRefreshByWebContentsId.set(wc.id, scheduleActiveTabSnapshotRefresh)
@@ -2273,7 +2109,6 @@ export function installChatCommandBridge(
     readyHandledForCurrentLoad = false
     lastObservedReady = false
     historyBindingGeneration += 1
-    loadedHistorySessions.clear()
     resetDocumentReadyState()
   }
   const handleChatDocumentReady = () => {
@@ -2295,7 +2130,6 @@ export function installChatCommandBridge(
       if (lastObservedReady) {
         hasReadyChatDocument = false
         historyBindingGeneration += 1
-        loadedHistorySessions.clear()
         resetDocumentReadyState()
       }
     }
@@ -2323,9 +2157,6 @@ export function installChatCommandBridge(
   // (enqueue, drain, remove). The one-tick defer coalesces bursts and the
   // snapshot signature drops no-op resends for unrelated conversations.
   commandCleanups.push(browserShellQueuedMessagesStore.subscribe(() => {
-    scheduleActiveTabSnapshotRefresh()
-  }))
-  commandCleanups.push(browserShellPendingSteersStore.subscribe(() => {
     scheduleActiveTabSnapshotRefresh()
   }))
 
@@ -2364,7 +2195,6 @@ export function installChatCommandBridge(
     unsubscribeSession?.()
     unsubscribeRadiusTurn?.()
     unsubscribeProjectGitLiveStatus?.()
-    if (saveTimer) clearTimeout(saveTimer)
     if (activeTabSnapshotRefreshTimer) clearTimeout(activeTabSnapshotRefreshTimer)
     for (const cleanup of commandCleanups) cleanup()
   }

@@ -10,7 +10,6 @@ import type { ChatPageSnapshot } from '../../src/shared/internal-pages/contracts
 import type { BrowserShellChatTurnSteerRequest, BrowserShellChatTurnSteerResponse } from '../../src/shared/chat/contracts'
 import type { ChatMessage } from '@inspector/contracts'
 import { webMessageBuilder } from '../../src/renderer/features/chat/transport/web-message-builder'
-import type { BrowserShellPendingSteersStore } from '../../src/renderer/features/chat/host/browser-shell-pending-steers-store'
 import type { BrowserShellQueuedMessagesStore } from '../../src/renderer/features/chat/host/browser-shell-queued-messages-store'
 
 function parse(relative: string) {
@@ -23,7 +22,7 @@ const handlers = install.body!.statements.filter(node => ts.isVariableStatement(
   && node.declarationList.declarations.some(declaration => ['isDuplicateMessage', 'handleSteerCommand', 'handleQueueSteerCommand'].includes(declaration.name.getText(bridge))))
 const snapshotFlow = install.body!.statements.filter(node => ts.isVariableStatement(node)
   && node.declarationList.declarations.some(declaration => [
-    'deliveredSnapshot', 'sendChatSnapshot', 'handleReady',
+    'deliveredSignature', 'sendChatSnapshot', 'handleReady',
     'runChatReadyForUrl', 'activeTabSnapshotRefreshTimer', 'scheduleActiveTabSnapshotRefresh',
     'pageReadyForDocument', 'hostReadySnapshotFallbackTimer', 'clearHostReadySnapshotFallback',
     'resetDocumentReadyState',
@@ -32,10 +31,6 @@ const readyConstants = bridge.statements.filter(node => ts.isVariableStatement(n
   && node.declarationList.declarations.some(declaration => ['HOST_READY_SNAPSHOT_FALLBACK_MS'].includes(declaration.name.getText(bridge))))
 const queueSubscription = install.body!.statements.find(node => ts.isExpressionStatement(node)
   && node.getText(bridge).startsWith('commandCleanups.push(browserShellQueuedMessagesStore.subscribe('))!
-const pendingSubscription = install.body!.statements.find(node => ts.isExpressionStatement(node)
-  && node.getText(bridge).startsWith('commandCleanups.push(browserShellPendingSteersStore.subscribe('))!
-const pendingSource = parse('../../src/renderer/features/chat/host/browser-shell-pending-steers-store.ts')
-const pendingDeclarations = pendingSource.statements.filter(node => !ts.isImportDeclaration(node))
 const toImage = bridge.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'toSteerImage')!
 const store = parse('../../src/renderer/features/chat/host/browser-shell-queued-messages-store.ts')
 const targetSource = parse('../../src/renderer/features/chat/host/browser-shell-steer-target.ts')
@@ -47,7 +42,6 @@ const storeDeclarations = store.statements.filter(node =>
 // Execute the production bridge handlers and queue, with only IPC/provider boundaries replaced.
 const compiled = ts.transpileModule([
   ...storeDeclarations.map(node => node.getText(store)),
-  ...pendingDeclarations.map(node => node.getText(pendingSource)),
   'const browserShellQueuedMessagesStore = new BrowserShellQueuedMessagesStore(probe)',
   'const handledClientMessageIds = new Set()',
   toImage.getText(bridge),
@@ -55,8 +49,8 @@ const compiled = ts.transpileModule([
   ...handlers.map(node => node.getText(bridge)),
   ...readyConstants.map(node => node.getText(bridge)),
   ...snapshotFlow.map(node => node.getText(bridge)),
-  `if (enableSnapshots) { const commandCleanups = []; ${queueSubscription.getText(bridge)} ${pendingSubscription.getText(bridge)} }`,
-  'exports.store = browserShellQueuedMessagesStore; exports.steer = handleQueueSteerCommand; exports.direct = handleSteerCommand; exports.pending = browserShellPendingSteersStore',
+  `if (enableSnapshots) { const commandCleanups = []; ${queueSubscription.getText(bridge)} }`,
+  'exports.store = browserShellQueuedMessagesStore; exports.steer = handleQueueSteerCommand; exports.direct = handleSteerCommand',
   // Queue refreshes target a document whose page already confirmed `ready`;
   // before that the bridge defers snapshots until the page can receive them.
   'exports.markPageReady = () => { pageReadyForDocument = true }',
@@ -69,7 +63,7 @@ export function fixture(enableSnapshots = false, starting = false) {
   const results: { queued?: boolean; error?: string }[] = []
   const snapshots: ChatPageSnapshot[] = []
   let reply!: (response: BrowserShellChatTurnSteerResponse) => void
-  const exports = {} as { store: BrowserShellQueuedMessagesStore; pending: BrowserShellPendingSteersStore; direct: (command: unknown) => unknown; steer: (command: unknown) => unknown; markPageReady: () => void }
+  const exports = {} as { store: BrowserShellQueuedMessagesStore; direct: (command: unknown) => unknown; steer: (command: unknown) => unknown; markPageReady: () => void }
   const context = { identity: { scopeId: 'scope', sessionId: 'session', conversationId: 'chat' }, runtime: { provider: 'codex-bridge', model: 'test' }, openBrowserTabs: [] }
   const selected = { scopeId: 'scope', browserTabId: 1, conversation: { id: 'chat', label: 'Test', inputState: { inputValue: '' } } }
   const messages: ChatMessage[] = [{ id: 'initial', role: 'user', parts: [{ type: 'text', text: 'Initial message' }] }]
@@ -83,7 +77,7 @@ export function fixture(enableSnapshots = false, starting = false) {
   const turnListeners = new Set<() => void>()
   const sessionListeners = new Set<(state: { messages: ChatMessage[] }) => void>()
   vm.runInNewContext(compiled, {
-    exports, Error, webMessageBuilder, chatSteerAttachments, chatSteerFileAttachments, chatSteerBlockReason,
+    activeChatTarget: () => null, exports, Error, webMessageBuilder, chatSteerAttachments, chatSteerFileAttachments, chatSteerBlockReason,
     enableSnapshots, setTimeout, clearTimeout, computeChatSnapshotSignature, sameChatSnapshot, isChatPageUrl, parseChatPageUrl,
     disposed: false, pendingHistoryLoads: new Set(), initializingHistorySessions: new Set(),
     historyBindingGeneration: 0, getRequest: () => ({ profileId: 'profile' }),
@@ -115,7 +109,7 @@ export function fixture(enableSnapshots = false, starting = false) {
     syncConversationFaviconStatus: () => 'streaming',
     buildProjectSnapshot: () => ({ projectPath: null }), bindProjectGitLiveStatus() {},
     buildGitSnapshot: () => ({ currentBranch: null, status: 'ready', branches: [] }),
-    resolvePendingReplacementIndex: () => undefined, toConversationSnapshot: () => selected.conversation,
+    toConversationSnapshot: () => selected.conversation,
     queuedEditImageAttachments: () => [], setRadiusCoreSurfaceChatConversationScope() {},
     browserShellRadiusTurnStore: {
       getSnapshot: () => turnSnapshot,
@@ -154,7 +148,7 @@ export function fixture(enableSnapshots = false, starting = false) {
     prepared: { text: 'Inspect the files', body: { attachments: [file, image] }, metadata: {} },
     chatContext: context,
   })
-  return { ...exports, probe, queued, file, requests, injected, results, snapshots, fallback,
+  return { ...exports, probe, queued, file, requests, injected, results, snapshots, messages, fallback,
     replace: () => { turnSnapshot = { ...turnSnapshot, activeTurnId: 'replacement', activeRequestId: 'other' } },
     start: () => {
       turnSnapshot = { ...turnSnapshot, activeTurnId: 'turn', activeRequestId: 'request', isStreaming: true }

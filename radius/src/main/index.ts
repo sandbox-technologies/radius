@@ -856,7 +856,6 @@ import {
   CHAT_TURN_CANCEL_CHANNEL,
   CHAT_CONVERSATION_CANCEL_CHANNEL,
   CHAT_TURN_CONTINUE_CHANNEL,
-  CHAT_TURN_HYDRATE_CHANNEL,
   CHAT_TURN_RESUME_CHANNEL,
   CHAT_TURN_SUBSCRIBE_CHANNEL,
   CHAT_TURN_UNSUBSCRIBE_CHANNEL,
@@ -901,8 +900,6 @@ import {
   type BrowserShellChatTurnCancelRequest,
   type BrowserShellChatTurnContinueRequest,
   type BrowserShellChatTurnContinueResponse,
-  type BrowserShellChatTurnHydrateRequest,
-  type BrowserShellChatTurnHydrateResponse,
   type BrowserShellChatBlobGetRequest,
   type BrowserShellChatBlobGetResponse,
   type BrowserShellChatTurnResumeRequest,
@@ -933,6 +930,7 @@ import {
   CHAT_CONVERSATION_OPEN_FROM_HISTORY_EVENT,
   type ChatConversationOpenFromHistoryRequest,
 } from '@shared/chat/history-contracts'
+import { registerConversations } from './radiusd/desktop'
 import { chatTurnService } from '@main/lib/chat/chat-turn-runtime'
 import { registerChatVisualizationHandlers } from '@main/lib/chat/chat-visualization-ipc'
 import { registerChatInspectorHandlers } from '@main/lib/chat/chat-inspector-ipc'
@@ -9080,6 +9078,7 @@ app.whenReady().then(async () => {
       }
     },
   )
+  registerConversations(ipcMain, chatTurnService.runningTurns)
   ipcMain.handle(
     CHAT_TURN_SUBSCRIBE_CHANNEL,
     async (event, request: BrowserShellChatTurnSubscribeRequest) => {
@@ -9119,20 +9118,6 @@ app.whenReady().then(async () => {
         return await chatTurnService.activeTurnForConversation(request)
       } catch (err) {
         return { ok: false, turnId: null, error: err instanceof Error ? err.message : String(err) }
-      }
-    },
-  )
-  ipcMain.handle(
-    CHAT_TURN_HYDRATE_CHANNEL,
-    async (_event, request: BrowserShellChatTurnHydrateRequest): Promise<BrowserShellChatTurnHydrateResponse> => {
-      try {
-        return await chatTurnService.hydrateConversation(request)
-      } catch (err) {
-        return {
-          ok: false,
-          turns: [],
-          error: err instanceof Error ? err.message : String(err),
-        }
       }
     },
   )

@@ -42,7 +42,7 @@ function completion(overrides: Partial<BrowserShellRadiusTurnCompletion> = {}): 
     projectPath: '/repo/a',
     turnId: 'turn-2',
     turnIndex: 2,
-    events: [fileChangingEvent('turn-2')],
+    hasFileChanges: true,
     ...overrides,
   }
 }
@@ -55,7 +55,7 @@ test('host completion publisher emits only turns with file changes', () => {
     turnIndex: 2,
   })
   assert.equal(
-    projectGitDiffLiveTurnUpdateFromCompletion(completion({ turnId: 'turn-3', turnIndex: 3, events: [] })),
+    projectGitDiffLiveTurnUpdateFromCompletion(completion({ turnId: 'turn-3', turnIndex: 3, hasFileChanges: false })),
     null,
   )
 })
@@ -98,7 +98,7 @@ test('turn store emits host completion metadata once when a turn ends', () => {
     projectPath: '/repo/completion-test',
     turnId: 'completion-test-turn',
     turnIndex: 4,
-    events: [],
+    hasFileChanges: false,
   })
 })
 

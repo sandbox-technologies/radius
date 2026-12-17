@@ -785,10 +785,6 @@ export function installRadiusCoreSurfaceBrowserShellShim(): void {
     send: (request: unknown) => requestOne(client, 'agent.send', request),
     steer: (request: unknown) => requestOne(client, 'agent.steer', request),
     stop: (request: unknown) => requestOne(client, 'agent.stop', request),
-    resumeTurn: (request: unknown) => requestOne(client, 'agent.resumeTurn', request),
-    activeTurnForConversation: (request: unknown) =>
-      requestOne(client, 'agent.activeTurnForConversation', request),
-    hydrateConversation: (request: unknown) => requestOne(client, 'agent.hydrateConversation', request),
     resumeAdvice: (request: unknown) => requestOne(client, 'agent.resumeAdvice', request),
     dismissResumeWarning: (request: unknown) => requestOne(client, 'agent.dismissResumeWarning', request),
     connectAuth: (request: unknown) => requestOne(client, 'agent.connectAuth', request),
@@ -802,12 +798,8 @@ export function installRadiusCoreSurfaceBrowserShellShim(): void {
     resolveQuestion: (request: unknown) => requestOne(client, 'agent.resolveQuestion', request),
     resolveApplicationIcon: (request: ChatApplicationIconRequest) =>
       requestOne<string | null>(client, 'agent.resolveApplicationIcon', request),
-    onTurnEvents: (turnId: string, callback: (payload: unknown) => void) =>
-      client.subscribe('agent.turnEvents', [turnId], callback),
-    onTurnEnd: (turnId: string, callback: (payload: unknown) => void) =>
-      client.subscribe('agent.turnEnd', [turnId], callback),
-    onConversationTurnStarted: (callback: (payload: unknown) => void) =>
-      client.subscribe('agent.turnStarted', [], callback),
+    onConversation: (limit: number, callback: (payload: unknown) => void, known: [string, string][]) =>
+      client.subscribe('agent.conversation', [limit, known], callback),
     onBackgroundTasksChanged: (callback: (payload: unknown) => void) =>
       client.subscribe('agent.backgroundTasksChanged', [], callback),
     onInspectorOpen: (callback: (payload: unknown) => void) => client.subscribe('agent.inspectorOpen', [], callback),

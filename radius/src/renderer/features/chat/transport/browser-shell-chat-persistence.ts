@@ -1,35 +1,20 @@
-import type {
-  ChatMessage,
-  ChatPersistence,
-  ChatPersistenceContext,
-  PersistedChatSession,
-} from '@inspector/contracts'
-import type { BrowserShellChatPersistenceState } from '@shared/chat/history-contracts'
+import type { BrowserShellChatContextPayload } from '@shared/chat/contracts'
+import { BrowserShellStreamingSessionService as sessions } from '../host/browser-shell-streaming-session'
 
-function rootFromContext(scopeId: string, context?: ChatPersistenceContext): string {
-  return context?.persistenceRootPath?.trim() || scopeId
-}
+const pending = new Map<string, Promise<void>>()
 
-export const browserShellChatPersistence: ChatPersistence<
-  ChatMessage,
-  BrowserShellChatPersistenceState
-> = {
-  async load(
-    scopeId,
-    sessionId,
-    context,
-  ): Promise<PersistedChatSession<ChatMessage, BrowserShellChatPersistenceState>> {
-    const persistenceRootPath = rootFromContext(scopeId, context)
-    return window.browserShell.loadChatHistory({ scopeId, sessionId, persistenceRootPath })
-  },
-
-  async save(scopeId, sessionId, state, context): Promise<void> {
-    const persistenceRootPath = rootFromContext(scopeId, context)
-    const nextState = {
-      messages: state.messages,
-      persistence: state.persistence ?? { updatedAt: Date.now() },
-    }
-
-    await window.browserShell.saveChatHistory({ scopeId, sessionId, persistenceRootPath, state: nextState })
-  },
+/** Only a command needs provider context. Views never load or save it. */
+export function prepareProviderHistory({ scopeId, sessionId, persistenceRootPath }: BrowserShellChatContextPayload['identity']) {
+  const busy = () => sessions.getMessages(scopeId, sessionId).length > 0 || sessions.isStreaming(scopeId, sessionId)
+  if (busy()) return
+  const key = JSON.stringify([scopeId, sessionId])
+  const existing = pending.get(key)
+  if (existing) return existing
+  const load = window.browserShell.loadChatHistory({ scopeId, sessionId, persistenceRootPath })
+    .then(({ messages }) => {
+      if (messages?.length && !busy()) sessions.setMessages(scopeId, sessionId, messages)
+    })
+    .finally(() => pending.delete(key))
+  pending.set(key, load)
+  return load
 }

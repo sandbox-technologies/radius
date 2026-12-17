@@ -20,8 +20,8 @@ import { debugChatSend, warnChatSend } from '@renderer/features/chat/debug/chat-
 import { stripTransientAttachmentData } from '@renderer/features/chat/input/browser-shell-image-attachments'
 import { pageReferencesFromTabAttachments } from '@renderer/features/chat/input/browser-shell-page-references'
 
-import { webMessageBuilder } from '../transport/web-message-builder'
-import { browserShellPendingSteersStore } from './browser-shell-pending-steers-store'
+import { activeChatTarget, observeConversation } from '../transport/active-chat-turns'
+import { prepareProviderHistory } from '../transport/browser-shell-chat-persistence'
 import { BrowserShellStreamingSessionService } from './browser-shell-streaming-session'
 
 // Derive the send option/body types from the service's own method signature.
@@ -105,17 +105,20 @@ function bodyWithChatContext(
 }
 
 type StreamingProbe = {
-  isStreaming(scopeId: string, sessionId: string): boolean
-  subscribe(scopeId: string, sessionId: string, listener: () => void): () => void
+  isStreaming(scopeId: string, sessionId: string, conversationId: string): boolean
+  subscribe(scopeId: string, sessionId: string, listener: () => void, conversationId: string): () => void
   send(entry: QueuedConversationMessage): Promise<void>
 }
 
 function defaultStreamingProbe(): StreamingProbe {
   return {
-    isStreaming: (scopeId, sessionId) =>
-      BrowserShellStreamingSessionService.isStreaming(scopeId, sessionId),
-    subscribe: (scopeId, sessionId, listener) =>
-      BrowserShellStreamingSessionService.subscribe(scopeId, sessionId, () => listener()),
+    isStreaming: (scopeId, sessionId, id) =>
+      !!activeChatTarget(id) || BrowserShellStreamingSessionService.isStreaming(scopeId, sessionId),
+    subscribe: (scopeId, sessionId, listener, id) => {
+      const follow = activeChatTarget(id) ? observeConversation(id, 0, [], listener) : undefined
+      const off = BrowserShellStreamingSessionService.subscribe(scopeId, sessionId, listener)
+      return () => { off(); follow?.() }
+    },
     send: async (entry) => {
       const stampedRuntime = entry.prepared.runtime ?? entry.chatContext.runtime
       const clientMessageId = entry.prepared.metadata.clientMessageId ?? entry.id
@@ -128,23 +131,15 @@ function defaultStreamingProbe(): StreamingProbe {
           model: stampedRuntime.model,
         },
       }
-      // The chip is gone, but sendMessage can await session startup before
-      // publishing the user message. Share the steer projection until the
-      // session echoes this ID, without marking a normal send as a steer.
-      const { scopeId, sessionId } = entry
-      browserShellPendingSteersStore.put(scopeId, sessionId, webMessageBuilder.createUserMessage(input))
-      try {
-        await BrowserShellStreamingSessionService.sendMessage(
-          scopeId,
-          sessionId,
-          input,
-          { body: bodyWithChatContext(entry.prepared.body, entry.chatContext) },
-          entry.chatContext.identity.cwdPath,
-        )
-      } finally {
-        // A failed start may never have produced a session message.
-        browserShellPendingSteersStore.remove(scopeId, sessionId, clientMessageId)
-      }
+      const history = prepareProviderHistory(entry.chatContext.identity)
+      if (history) await history
+      await BrowserShellStreamingSessionService.sendMessage(
+        entry.scopeId,
+        entry.sessionId,
+        input,
+        { body: bodyWithChatContext(entry.prepared.body, entry.chatContext) },
+        entry.chatContext.identity.cwdPath,
+      )
     },
   }
 }
@@ -263,8 +258,9 @@ export class BrowserShellQueuedMessagesStore {
     if (this.sessionWatchers.has(key)) return
     const unsubscribe = this.probe.subscribe(entry.scopeId, entry.sessionId, () => {
       this.maybeDrain(key)
-    })
-    this.sessionWatchers.set(key, unsubscribe)
+    }, entry.conversationId)
+    if (!this.queues.has(key)) unsubscribe()
+    else this.sessionWatchers.set(key, unsubscribe)
   }
 
   /**
@@ -278,7 +274,7 @@ export class BrowserShellQueuedMessagesStore {
     const next = queue?.find((entry) => !entry.suspended)
     if (!next) return
     if (this.steerReservations.has(key)) return
-    if (this.probe.isStreaming(next.scopeId, next.sessionId)) return
+    if (this.probe.isStreaming(next.scopeId, next.sessionId, next.conversationId)) return
     if (!this.beginDrain(next.scopeId, next.conversationId)) return
 
     this.remove(next.scopeId, next.conversationId, next.id)

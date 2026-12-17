@@ -216,6 +216,7 @@ function getFileChangeDiff(
 function getFileChangeDisplayDiff(success: Record<string, unknown>): string | undefined {
   return toolContentToString(success.diff) ||
     toolContentToString(success.diffString) ||
+    toolContentToString(success.patch) ||
     undefined
 }
 

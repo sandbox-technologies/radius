@@ -9,7 +9,7 @@ import { openAgentChatDatabase } from '../../src/main/lib/chat/chat-sqlite.ts'
 import { SqliteChatHistoryStore } from '../../src/main/lib/chat/chat-history-store.ts'
 import { recoverChatHistoryReplies } from '../../src/main/lib/chat/chat-history-recovery.ts'
 import { openChatTurnJournal } from '../../src/main/lib/chat/chat-turn-journal.ts'
-import { buildHistoricalMessageAgentRuns } from '../../src/renderer/internal-pages/chat/historical-agent-runs.ts'
+
 
 const conversationId = 'restored-chat'
 const user = (index = 0): ChatMessage => ({ id: `user-${index}`, role: 'user',
@@ -50,10 +50,6 @@ test('cold SQLite load recovers a missing final reply from a turn exceeding the 
   assert.deepEqual(loaded.messages.map(message => message.role), ['user', 'assistant'])
   assert.equal((loaded.messages[1].parts as Array<{ text: string }>)[0].text, 'The complete recovered reply.')
   assert.deepEqual(f.db.prepare('SELECT COUNT(*) AS count FROM chat_messages').get(), before, 'read-time recovery does not rewrite storage')
-  assert.equal(f.journal.getStoredViewportProjection(conversationId, 0, 14), null)
-  const runs = buildHistoricalMessageAgentRuns(loaded.messages as ChatMessage[], false)
-  assert.equal(runs[0].turnId, 'turn')
-  assert.equal(runs[0].items[0].kind === 'assistant' && runs[0].items[0].text, 'The complete recovered reply.')
   assert.deepEqual((await f.store.load(f.request)).messages, loaded.messages, 'reload is stable and does not duplicate answers')
 })
 
@@ -66,14 +62,7 @@ test('recovered answer follows steering in its own turn and respects main-assign
     user(8), { id: 'existing', role: 'assistant', parts: [{ type: 'text', text: 'Keep existing answer' }] }]
   const loaded = recoverChatHistoryReplies(f.db, conversationId, messages)
   assert.deepEqual(loaded.map(message => message.id), ['user-5', 'steer', 'assistant-request-turn', 'user-8', 'existing'])
-  const runs = buildHistoricalMessageAgentRuns(loaded as ChatMessage[], false)
-  assert.deepEqual(runs.map(run => run.turnIndex), [5, 8])
-  assert.deepEqual(runs[0].items.map(item => item.kind), ['system', 'assistant'])
-  await f.store.save({ ...f.request, state: { messages } })
-  const restored = await f.store.load(f.request)
-  const recovered = restored.messages.find(message => message.id === 'assistant-request-turn') as ChatMessage | undefined
-  assert.equal((recovered?.metadata?.restoredTurnLayout as { turnId?: string } | undefined)?.turnId, 'turn',
-    'the recovered reply must receive the layout for its main-assigned index, not its position in compacted history')
+  assert.equal((loaded[2].parts as Array<{ text: string }>)[0].text, 'Recovered first answer')
 })
 
 test('recovery excludes retracted messages and never resurrects an older replacement', async t => {

@@ -101,7 +101,7 @@ test('presentation seed cannot authorize a chat turn before Radius runtime state
   )
   assert.match(
     chatPageSource,
-    /if \(!info \|\| !runtimeSelectionAuthoritative\) return[\s\S]*setPrelaunchSubmit\(null\)/,
+    /if \(!info \|\| !runtimeSelectionAuthoritative\) return[\s\S]*setInitialSubmit\(null\)/,
   )
 })
 
@@ -141,7 +141,7 @@ test('Radius Core chat page owns the newtab UI and conversation chats', () => {
   const chatPageSource = readChatPageSource(
     'main.tsx', 'use-chat-composer.tsx', 'use-chat-page-bridge.ts',
     'use-chat-history.ts', 'use-chat-session.ts', 'use-chat-transcript.tsx',
-    'use-chat-project.tsx', 'use-chat-focus.ts', 'use-chat-queue.ts',
+    'use-chat-project.tsx', 'use-chat-focus.ts', 'use-chat-queue.ts', 'host-queue-feature.ts',
     'use-chat-submission.ts', 'use-chat-attachments.tsx',
   )
   const mainSource = readRadiusSource('src/main/index.ts')
@@ -200,10 +200,10 @@ test('Radius Core chat page owns the newtab UI and conversation chats', () => {
   assert.match(chatPageSource, /draftHydratedRef/)
   assert.match(chatPageSource, /clearEditorContent\(editorRef\.current\)/)
   assert.match(chatPageSource, /const queueContent = React\.useCallback/)
-  assert.match(chatPageSource, /materializeImageAttachmentsForSend\(attachments\.attachments\)[\s\S]*setQueuedMessages/)
+  assert.match(chatPageSource, /materializeImageAttachmentsForSend\(attachments\.attachments\)[\s\S]*enqueueContent\(/)
   assert.match(chatPageSource, /attachments\.restoreAttachments\(queued\.imageAttachments\)/)
   assert.match(chatPageSource, /onSteer: \(id: string\) =>/)
-  assert.match(chatPageSource, /type: 'steer'[\s\S]*imageAttachments: queued\.imageAttachments/)
+  assert.match(chatPageSource, /type: 'queue-steer'[\s\S]*queuedMessageId: id/)
   assert.match(chatPageSource, /useChatTitleRequest/)
   assert.match(chatTitleRequestSource, /type: 'generate-title'/)
   // 57693d8c4f replaced the one-shot didAutoFocusComposerRef with the shared
@@ -284,7 +284,7 @@ test('Radius Core chat page owns the newtab UI and conversation chats', () => {
   assert.match(chatPageSource, /sessionLifecycle=\{isStartTransitioning \? \{/)
   assert.match(
     chatPageSource,
-    /const surfaceMessagesContent = \([\s\S]*\{isResolvingExistingChat \? <InternalPageLoading kind="chat" \/> : messagesContent\}\s*\{startScreenContent\}/,
+    /const surfaceMessagesContent = \([\s\S]*\{messagesContent\}\s*\{startScreenContent\}/,
     'the transcript should stay mounted behind the start overlay instead of being inserted after send',
   )
   assert.doesNotMatch(chatPageSource, /surfaceMessagesContent = isStartSurface/)
@@ -369,13 +369,13 @@ test('rich chat composer is promoted to a reusable core implementation', () => {
 test('chat internal-page bridge exposes one snapshot stream and one command lane', () => {
   const bridgeSource = readRadiusSource('src/renderer/features/tabs/hooks/chat-command-bridge.ts')
   const hostBridgeSource = readRadiusSource('src/renderer/features/tabs/runtime/renderer-chat-internal-page-runtime-service.ts')
-  const turnHydrationSource = readRadiusSource('src/renderer/internal-pages/chat/surface-chat-turn-runtime.ts')
+  const turnHydrationSource = readRadiusSource('src/renderer/internal-pages/chat/conversation-store.ts')
   const turnStoreSource = readRadiusSource('src/renderer/features/chat/host/browser-shell-radius-turn-store.ts')
   const chatContractSource = readRadiusSource('src/shared/internal-pages/contracts/chat.ts')
   const chatPageSource = readChatPageSource(
     'use-chat-page-bridge.ts', 'use-chat-session.ts', 'use-chat-history.ts',
     'use-chat-submission.ts', 'use-chat-transcript.tsx', 'use-chat-attachments.tsx',
-    'use-chat-queue.ts', 'chat-send-payload.ts', 'main.tsx', 'chat-host-api.ts',
+    'use-chat-queue.ts', 'chat-send-payload.ts', 'main.tsx', 'boot.ts', 'chat-host-api.ts',
   )
   const hostSyncSource = readRadiusSource(
     'src/renderer/features/tabs/runtime/renderer-chat-browser-state-service.ts',
@@ -394,9 +394,7 @@ test('chat internal-page bridge exposes one snapshot stream and one command lane
   assert.doesNotMatch(bridgeSource, /hydrateBrowserShellChatTurnJournal|subscribeHydratedBrowserShellActiveTurn/)
   assert.doesNotMatch(turnStoreSource, /hydrateSession|RadiusAgentEventReducer/)
   assert.match(turnStoreSource, /activeTurnIndex: input\.activeTurnIndex/)
-  assert.match(turnHydrationSource, /api\.hydrateConversation\(/)
-  assert.match(turnHydrationSource, /api\.resumeTurn\(/)
-  assert.match(turnHydrationSource, /api\.onTurnEvents\(/)
+  assert.match(turnHydrationSource, /agent\?\.onConversation/)
   assert.match(bridgeSource, /BrowserShellStreamingSessionService\.subscribe/)
   assert.match(bridgeSource, /BrowserShellStreamingSessionService\.sendMessage/)
   assert.match(bridgeSource, /BrowserShellStreamingSessionService\.sendMessageWithPreflight/)
@@ -419,8 +417,8 @@ test('chat internal-page bridge exposes one snapshot stream and one command lane
     /selectedSessionStillCurrent[\s\S]*currentSelectedSession\.context\.identity\.scopeId === context\.identity\.scopeId[\s\S]*currentSelectedSession\.context\.identity\.projectPath === context\.identity\.projectPath/,
     'send commands must refresh the cached live session after a project attachment migrates the same conversation into project scope',
   )
-  assert.match(bridgeSource, /browserShellChatPersistence\.load/)
-  assert.match(bridgeSource, /browserShellChatPersistence\.save/)
+  assert.match(bridgeSource, /prepareProviderHistory/)
+  assert.doesNotMatch(bridgeSource, /persistSessionSoon/)
   assert.match(bridgeSource, /getPendingSeedForBrowserTab\(activeTab\.tabId\)/)
   assert.match(bridgeSource, /pendingSeedImageAttachmentsByBrowserTabId/)
   assert.match(bridgeSource, /imageAttachments\.length \? \{ imageAttachments \}/)
@@ -435,14 +433,14 @@ test('chat internal-page bridge exposes one snapshot stream and one command lane
   assert.match(chatContractSource, /export interface ChatPageSnapshot/)
   assert.match(chatContractSource, /export interface ChatPageConversationSnapshot/)
   assert.match(chatContractSource, /export interface ChatPageSessionSnapshot/)
-  assert.match(chatContractSource, /messages\?: ChatMessage\[\]/)
+  assert.doesNotMatch(chatContractSource, /messages\?: ChatMessage\[\]/)
   assert.doesNotMatch(chatContractSource, /agentRuns\?: AgentRunEntry\[\]/)
   assert.match(chatContractSource, /export interface ChatPageComposerSnapshot/)
   assert.match(chatContractSource, /imageAttachments\?: ChatAttachment\[\]/)
   assert.match(chatContractSource, /export type ChatPageCommand/)
   assert.match(chatContractSource, /clientMessageId\?: string/)
   assert.match(chatContractSource, /type: 'send'/)
-  assert.match(chatContractSource, /resubmit\?: \{\s*messageIndex: number\s*\}/)
+  assert.match(chatContractSource, /resubmit\?: \{\s*messageIndex: number\s*messageId: string\s*\}/)
   assert.match(chatContractSource, /type: 'steer'/)
   assert.match(chatContractSource, /type: 'cancel'/)
   assert.match(chatContractSource, /type: 'continue'/)

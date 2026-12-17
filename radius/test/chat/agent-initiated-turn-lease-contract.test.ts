@@ -12,7 +12,7 @@ const servicePath = new URL('../../src/main/lib/chat/chat-turn-service.ts', impo
 test('agent-initiated turns hold the browser-control lease instead of scheduling expiry', async () => {
   const source = await readFile(servicePath, 'utf8')
   const start = source.indexOf('startAgentInitiatedTurn(args: {')
-  const end = source.indexOf('private broadcastConversationTurnStarted(')
+  const end = source.indexOf('private broadcastConversationTitleUpdated(')
   const block = source.slice(start, end)
   assert.ok(block.length > 0, 'located startAgentInitiatedTurn')
   assert.match(block, /this\.holdBrowserControlWhileDetached\(active, 'agent-initiated'\)/,
@@ -34,7 +34,7 @@ test('a turn without an originating renderer counts as hosted while any window e
 test('the agent-turn handle carries its lease and the Claude Code session hands it to the browser tools', async () => {
   const source = await readFile(servicePath, 'utf8')
   const start = source.indexOf('startAgentInitiatedTurn(args: {')
-  const end = source.indexOf('private broadcastConversationTurnStarted(')
+  const end = source.indexOf('private broadcastConversationTitleUpdated(')
   assert.match(source.slice(start, end), /return \{ requestId, turnId, runId, controlLease, sink:/,
     'startAgentInitiatedTurn must return the lease the tools have to present')
   const sessionManager = await readFile(new URL('../../src/main/lib/claude-code/session-manager.ts', import.meta.url), 'utf8')

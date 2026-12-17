@@ -1,7 +1,7 @@
 import type { ChatMessage, ChatMessagePart } from '@inspector/contracts'
 import type { AgentEvent, CanonicalRadiusAgentEvent } from '@inspector/chat-core'
 import * as canonicalEventsModule from '@inspector/chat-core/agent/canonical-radius-events'
-const { visibleCanonicalRadiusEvents } = (Reflect.get(canonicalEventsModule, 'default') ?? canonicalEventsModule) as typeof canonicalEventsModule
+const { visibleCanonicalRadiusEvents, projectCanonicalRadiusEventToAgentEvents } = (Reflect.get(canonicalEventsModule, 'default') ?? canonicalEventsModule) as typeof canonicalEventsModule
 import type {
   BrowserShellChatEndPayload,
   BrowserShellChatTurnStartRequest,
@@ -72,11 +72,9 @@ function finalAssistantSegmentFromEvents(events: CanonicalRadiusAgentEvent[]): {
 }
 
 function sanitizeAgentEventForHistory(event: AgentEvent): AgentEvent | null {
-  if (event.type === 'thinking' || event.type === 'context' || event.type === 'assistant') return null
-  const copy = cloneJson(event)
-  delete copy.raw
-  delete copy.__adapter
-  return copy
+  if (event.type !== 'system' && event.type !== 'error') return null
+  const { raw: _raw, __adapter: _adapter, ...copy } = event
+  return cloneJson(copy)
 }
 
 function sanitizeDataPartForHistory(part: Extract<ChatMessagePart, { type: `data-${string}` }>): ChatMessagePart | null {
@@ -84,7 +82,7 @@ function sanitizeDataPartForHistory(part: Extract<ChatMessagePart, { type: `data
   const data = part.data as AgentEvent | undefined
   if (!data || typeof data !== 'object') return null
   const sanitized = sanitizeAgentEventForHistory(data)
-  return sanitized ? { ...cloneJson(part), data: sanitized } : null
+  return sanitized ? { type: part.type, data: sanitized } : null
 }
 
 function sanitizePartForHistory(part: ChatMessagePart): ChatMessagePart | null {
@@ -103,7 +101,7 @@ function sanitizeMessageForHistory(message: ChatMessage): ChatMessage | null {
     .filter((part): part is ChatMessagePart => part !== null)
   if (parts.length === 0) return null
   return {
-    ...cloneJson(message),
+    ...cloneJson({ ...message, parts: [] }),
     parts,
   }
 }
@@ -130,91 +128,14 @@ function sqliteMessagesFromChatMessages(messages: ChatMessage[]): SqliteChatHist
 
 function eventPartsFromCanonicalEvents(events: CanonicalRadiusAgentEvent[]): ChatMessagePart[] {
   return visibleCanonicalRadiusEvents(events)
-    .flatMap((event) => agentEventsFromCanonicalEvent(event))
+    .filter(event => event.kind === 'system.notice' || event.kind === 'turn.error')
+    .flatMap(projectCanonicalRadiusEventToAgentEvents)
     .map(sanitizeAgentEventForHistory)
     .filter((event): event is AgentEvent => event !== null)
     .map((event) => ({
       type: 'data-normalizedAgentEvent',
       data: event,
     }))
-}
-
-function stringPayload(value: unknown, fallback = ''): string {
-  return typeof value === 'string' ? value : fallback
-}
-
-function agentEventsFromCanonicalEvent(event: CanonicalRadiusAgentEvent): AgentEvent[] {
-  const base = {
-    runId: event.runId,
-    timestampMs: event.createdAt,
-  }
-  if (event.kind === 'turn.error') {
-    return [{
-      ...base,
-      type: 'error',
-      message: stringPayload(event.payload.message, 'Agent turn failed.'),
-      ...(event.payload.details && typeof event.payload.details === 'object' && !Array.isArray(event.payload.details)
-        ? { details: event.payload.details as Record<string, unknown> }
-        : {}),
-    }]
-  }
-  if (event.kind === 'system.notice') {
-    return [{
-      ...base,
-      type: 'system',
-      level: event.payload.level === 'warning' || event.payload.level === 'error'
-        ? event.payload.level
-        : 'info',
-      message: stringPayload(event.payload.message),
-      display: event.payload.display === 'status' ? 'status' : 'notice',
-      ...(event.payload.presentation === 'stopped'
-        || event.payload.presentation === 'provider-backoff'
-        || event.payload.presentation === 'reconnecting'
-        ? { presentation: event.payload.presentation }
-        : {}),
-      ...(event.payload.details && typeof event.payload.details === 'object' && !Array.isArray(event.payload.details)
-        ? { details: event.payload.details as Record<string, unknown> }
-        : {}),
-    }]
-  }
-  if (event.kind === 'tool.started' || event.kind === 'tool.output.delta' || event.kind === 'tool.completed') {
-    return [{
-      ...base,
-      type: 'tool_call',
-      subtype: event.kind === 'tool.started'
-        ? 'started'
-        : event.kind === 'tool.completed'
-          ? event.status === 'cancelled'
-            ? 'cancelled'
-            : 'completed'
-          : 'streaming',
-      callId: stringPayload(event.payload.toolId, event.parentId ?? event.eventId),
-      toolName: stringPayload(event.payload.toolName, 'tool'),
-      toolLabel: stringPayload(event.payload.label, stringPayload(event.payload.toolName, 'Running tool')),
-      args: event.payload.args as Record<string, unknown> | undefined,
-      ...(event.kind === 'tool.output.delta'
-        ? { streamingOutput: stringPayload(event.payload.text) }
-        : {}),
-      ...(event.kind === 'tool.completed'
-        ? { result: event.payload.result }
-        : {}),
-    }]
-  }
-  if (event.kind === 'permission.requested') {
-    return [{
-      ...base,
-      type: 'tool_call',
-      subtype: 'pending',
-      callId: stringPayload(event.payload.toolId, stringPayload(event.payload.permissionId, event.eventId)),
-      toolName: stringPayload(event.payload.toolName, 'permission'),
-      toolLabel: 'Permission requested',
-      args: {
-        permissionRequest: event.payload.request,
-      },
-      requiresApproval: true,
-    }]
-  }
-  return []
 }
 
 function completedAssistantMessage(
@@ -278,6 +199,13 @@ export async function persistChatTurnCompletedHistory(
   store: SqliteChatHistoryStore = getDefaultStore(),
 ): Promise<void> {
   const messages = historyMessagesFromRequest(request)
+  // Steers arrive after the original request. The journal records each
+  // accepted user message once, before the final assistant reply.
+  for (const event of events) {
+    if (event.kind !== 'system.notice' || event.payload.presentation !== 'steering') continue
+    const message = event.payload.userMessage as ChatMessage | undefined
+    if (message?.role === 'user') messages.push(message)
+  }
   const assistantMessage = completedAssistantMessage(request, events, end)
   if (assistantMessage) messages.push(assistantMessage)
   if (messages.length === 0) return

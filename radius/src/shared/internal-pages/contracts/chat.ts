@@ -3,7 +3,6 @@ import type { AppearanceSnapshot } from '@shared/appearance/contracts'
 import type {
   BrowserTabAttachmentDescriptor,
   ChatAttachment,
-  ChatMessage,
   MentionContextDescriptor,
 } from '@inspector/contracts'
 import type {
@@ -129,24 +128,6 @@ export interface ChatPageSessionSnapshot {
   errorMessage?: string | null
   lastTurnEnd?: BrowserShellChatEndPayload | null
   messageCount?: number
-  messages?: ChatMessage[]
-  /** Identifies the complete message list after this delivery. */
-  messageRevision?: string
-  /** Wire only. Keep the first `start` messages from this base and replace the remainder. */
-  messagePatch?: { baseRevision: string; start: number; messages: ChatMessage[] }
-  /**
-   * The active turn id, if any. The surface owns its own reducer and subscribes
-   * to this turn's raw event stream directly; the host only needs to surface
-   * the id so a freshly-mounted surface can attach without polling.
-   */
-  activeTurnId?: string | null
-  /**
-   * Transcript turn index for `activeTurnId`, or the pending submitted turn
-   * before main has allocated a concrete turn id. The internal chat surface
-   * reduces raw events locally, so it needs this replacement boundary
-   * immediately when a resubmit restarts from an earlier user message.
-   */
-  activeTurnIndex?: number | null
 }
 
 export interface ChatPageSeedSnapshot {
@@ -263,15 +244,10 @@ export interface ChatPageCommandResult {
 }
 
 export interface ChatPageReadyCapabilities {
-  /** Advertise local event reduction to older hosts before requesting message patches. */
-  surfaceOwnedTurnHydration?: number
-  /** Can reconstruct updates against the previous full transcript. */
-  messageReferences?: boolean
   /** The mounted editor has installed the hidden reset/commit handlers. */
   warmNewtabReset?: number
 }
 
-export const CHAT_PAGE_SURFACE_OWNED_TURN_HYDRATION_VERSION = 1
 
 export type ChatPageCommand =
   | {
@@ -279,8 +255,6 @@ export type ChatPageCommand =
       chatId: string | null
       presentationGeneration?: string | null
       capabilities?: ChatPageReadyCapabilities
-      /** The page missed the referenced transcript and needs a complete replay. */
-      requireMessages?: boolean
     }
   | {
       type: 'send'
@@ -298,6 +272,7 @@ export type ChatPageCommand =
       tabAttachments?: BrowserTabAttachmentDescriptor[]
       resubmit?: {
         messageIndex: number
+        messageId: string
       }
     }
   | {

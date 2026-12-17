@@ -77,13 +77,13 @@ test('an immediate queued steer waits for the sent message to acquire turn IDs',
   await setImmediate()
   assert.equal(f.requests.length, 0)
   assert.equal(f.store.getQueue('scope', 'chat').length, 0)
-  assert.equal(f.listenerCount(), 3)
+  assert.equal(f.listenerCount(), 2)
   f.start()
   await setImmediate()
   assert.equal(f.requests.length, 1)
   assert.equal(f.requests[0].turnId, 'turn')
   assert.equal(f.requests[0].requestId, 'request')
-  assert.equal(f.listenerCount(), 1)
+  assert.equal(f.listenerCount(), 0)
   f.reply({ ok: true })
   await setImmediate()
   assert.equal(f.injected.length, 1)
@@ -105,33 +105,32 @@ test('failed startup restores an immediate queued steer and does not steer a lat
 })
 
 
-test('a queued steer stays visible across startup and acknowledgement with one stable identity', async t => {
+test('a queued steer keeps its metadata across startup and acknowledgement with one stable identity', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const f = fixture(true, true)
   t.mock.timers.tick(1)
   f.click()
   await setImmediate()
   t.mock.timers.tick(1)
-  const pending = f.snapshots.at(-1)!.session!.messages.at(-1)!
   assert.equal(f.snapshots.at(-1)!.composer!.queuedMessages!.length, 0)
-  assert.equal(pending.metadata?.delivery, 'steer')
-  assert.equal(pending.metadata?.clientMessageId, `queue-steer-${f.queued.id}`)
-  assert.equal(pending.metadata?.imageAttachments?.length, 2)
   assert.equal(f.requests.length, 0)
   assert.equal(f.injected.length, 0)
   f.start()
   await setImmediate()
   t.mock.timers.tick(1)
-  assert.equal(f.snapshots.at(-1)!.session!.messages.length, 2)
-  assert.equal(f.snapshots.at(-1)!.session!.messages.at(-1)!.metadata?.turnId, 'turn')
+  assert.equal('messages' in f.snapshots.at(-1)!.session!, false)
+  const pending = f.requests[0]
+  assert.equal(pending.metadata?.delivery, 'steer')
+  assert.equal(pending.metadata?.turnId, 'turn')
+  assert.equal(pending.metadata?.clientMessageId, `queue-steer-${f.queued.id}`)
+  assert.equal(pending.metadata?.imageAttachments?.length, 2)
   assert.equal(f.injected.length, 0)
   f.reply({ ok: true })
   await setImmediate()
   t.mock.timers.tick(1)
-  const confirmed = f.snapshots.at(-1)!.session!.messages
+  const confirmed = f.messages
   assert.equal(confirmed.length, 2)
   assert.equal(confirmed.at(-1)!.metadata?.clientMessageId, pending.metadata?.clientMessageId)
-  assert.equal(f.pending.getSnapshot('scope', 'session').length, 0)
   assert.equal(f.listenerCount(), 0)
 })
 
@@ -154,19 +153,4 @@ test('a failed background drain stops after three attempts and preserves the edi
   assert.equal(queue[0]!.suspended, true)
   assert.equal(queue[0]!.prepared, queued.prepared)
   assert.equal(queue[0]!.html, queued.html)
-})
-
-test('a pending steer reuses its projection and reconciles only newly confirmed messages', () => {
-  const { pending } = fixture()
-  const message = { id: 'queued', role: 'user' as const, parts: [], metadata: { clientMessageId: 'pending' } }
-  pending.put('scope', 'session', message)
-  const old = { ...message, id: 'old', metadata: { clientMessageId: 'old' } }
-  const change = { revision: 1, start: 0 }
-  const first = pending.project('scope', 'session', [old], change)
-  assert.deepEqual(first, [old, message])
-  const guarded = new Proxy(old, { get() { throw Error('revisited unchanged message') } })
-  assert.equal(pending.project('scope', 'session', [guarded], change), first)
-  const confirmed = [guarded, message]
-  assert.equal(pending.project('scope', 'session', confirmed, { revision: 2, previous: 1, start: 1 }), confirmed)
-  assert.deepEqual(pending.project('scope', 'session', [message], { revision: 4, previous: 3, start: 1 }), [message])
 })

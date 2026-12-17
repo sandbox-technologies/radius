@@ -3,26 +3,30 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import vm from 'node:vm'
 import { PageFocusController } from '@renderer/internal-pages/shared/page-focus'
-import type { PrelaunchComposerSnapshot } from '@renderer/internal-pages/chat/prelaunch-composer'
+type InitialInput = { text: string; selectionStart: number; selectionEnd: number; focused: boolean; submitRequested: boolean }
 
 const chatSource = readFileSync(new URL('../../src/renderer/internal-pages/chat/use-chat-composer.tsx', import.meta.url), 'utf8')
-const start = chatSource.indexOf('  const completePrelaunchComposerHandoff = React.useCallback(')
+const start = chatSource.indexOf('  const adoptInitialInput = React.useCallback(')
 const end = chatSource.indexOf('\n  }, [', start)
 assert.ok(start >= 0 && end > start)
 const handoffSource = chatSource.slice(start, chatSource.indexOf('])', end) + 2)
   .replaceAll(' as BrowserShellRichEditorHandle | null', '')
 
-function prepareHandoff(snapshot: PrelaunchComposerSnapshot | null, controller: PageFocusController, composing = false, leaseActive = false) {
+function prepareHandoff(snapshot: InitialInput | null, controller: PageFocusController, composing = false, leaseActive = false) {
   let focusCalls = 0
   let nativeFocusCalls = 0
   let contents = ''
   let dismissed = false
   let settleComposition: (() => void) | null = null
   const microtasks: Array<() => void> = []
-  vm.runInNewContext(handoffSource + '\ncompletePrelaunchComposerHandoff()', {
+  vm.runInNewContext(handoffSource + '\nadoptInitialInput()', {
     React: { useCallback: (callback: () => void) => callback },
-    prelaunchHandoffStartedRef: { current: false },
-    readPrelaunchComposerSnapshot: () => snapshot,
+    initialInputRead: { current: false },
+    takeInitialInput: (accept: (value: InitialInput | null) => void) => {
+      const done = () => { dismissed = true; accept(snapshot) }
+      if (composing) settleComposition = done
+      else microtasks.push(done)
+    },
     editorRef: { current: { commands: {
       setContent(value: string) { contents = value },
       setTextSelection() {},
@@ -32,10 +36,7 @@ function prepareHandoff(snapshot: PrelaunchComposerSnapshot | null, controller: 
     focusPageEditor: () => { nativeFocusCalls += 1 },
     pageFocus: controller,
     editorHtmlFromText: (text: string) => text,
-    dismissPrelaunchBootShell: () => { dismissed = true },
-    isPrelaunchComposerComposing: () => composing,
-    oncePrelaunchCompositionSettled: (callback: () => void) => { settleComposition = callback },
-    setPrelaunchSubmit() {},
+    setInitialSubmit() {},
     window: { queueMicrotask: (callback: () => void) => { microtasks.push(callback) } },
   })
   return {

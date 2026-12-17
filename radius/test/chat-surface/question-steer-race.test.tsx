@@ -12,14 +12,12 @@ it.each(['ready', 'cancelled'])('holds an immediate composer steer until the sta
   const f = fixture(false, true)
   f.direct({ type: 'steer', chatId: 'chat', clientMessageId: 'early', text: 'New approach' })
   expect(f.requests).toHaveLength(0)
-  // Two turn-start listeners plus one watcher for optimistic message reconciliation.
-  expect(f.listenerCount()).toBe(3)
-  expect(f.pending.getSnapshot('scope', 'session')).toHaveLength(1)
+  expect(f.listenerCount()).toBe(2)
   if (state === 'ready') f.start()
   else f.stop()
   await setImmediate()
   if (state === 'ready') {
-    expect(f.requests).toEqual([{ turnId: 'turn', requestId: 'request', message: 'New approach', clientMessageId: 'early' }])
+    expect(f.requests).toMatchObject([{ turnId: 'turn', requestId: 'request', message: 'New approach', clientMessageId: 'early' }])
     f.reply({ ok: true })
     await setImmediate()
     expect(f.injected).toHaveLength(1)
@@ -30,7 +28,6 @@ it.each(['ready', 'cancelled'])('holds an immediate composer steer until the sta
     expect(f.requests).toHaveLength(0)
   }
   expect(f.listenerCount()).toBe(0)
-  expect(f.pending.getSnapshot('scope', 'session')).toHaveLength(0)
 })
 
 it('rejects stale answers without steering or queueing them', () => {
@@ -60,7 +57,7 @@ it('delivers duplicate answer events once and persists only after acceptance', a
   const f = fixture()
   f.direct(answer)
   f.direct(answer)
-  expect(f.requests).toEqual([{ turnId: 'turn', requestId: 'request', message: 'Yes', clientMessageId: 'answer' }])
+  expect(f.requests).toMatchObject([{ turnId: 'turn', requestId: 'request', message: 'Yes', clientMessageId: 'answer' }])
   expect(f.injected).toHaveLength(0)
   expect(f.results).toHaveLength(0)
   f.reply({ ok: true })

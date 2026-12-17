@@ -1,5 +1,4 @@
 import { debugChatSend, warnChatSend } from '../debug/chat-send-debug-log'
-import { retainActiveChatTurn } from './active-chat-turns'
 
 export type BrowserShellChatTurnSubscription = {
   release(): void
@@ -7,11 +6,7 @@ export type BrowserShellChatTurnSubscription = {
 
 export type BrowserShellChatTurnSubscriptionSource =
   | 'transport'
-  | 'visible-surface'
-  | 'hydrated-surface'
   | 'host-api-surface'
-  | 'host-api-events'
-  | 'host-api-end'
   | 'unknown'
 
 /** Observe a live turn without granting or refreshing browser-control authority. */
@@ -22,7 +17,6 @@ export function observeBrowserShellChatTurn(
 ): BrowserShellChatTurnSubscription {
   let subscriptionId: string | null = null
   let disposed = false
-  const releaseActiveTurn = retainActiveChatTurn(conversationId, turnId)
 
   debugChatSend('chat-turn-observer:request', {
     turnId,
@@ -42,7 +36,6 @@ export function observeBrowserShellChatTurn(
         disposed,
       })
       if (!response?.ok || response.active === false || !response.subscriptionId) {
-        releaseActiveTurn()
         return
       }
       subscriptionId = response.subscriptionId
@@ -58,7 +51,6 @@ export function observeBrowserShellChatTurn(
       }
     })
     .catch((error) => {
-      releaseActiveTurn()
       warnChatSend('chat-turn-observer:subscribe-failed', {
         turnId,
         conversationId,
@@ -70,7 +62,6 @@ export function observeBrowserShellChatTurn(
   return {
     release() {
       disposed = true
-      releaseActiveTurn()
       debugChatSend('chat-turn-observer:release', {
         turnId,
         conversationId,
@@ -99,7 +90,6 @@ export function attachBrowserShellChatTurnControl(
 ): BrowserShellChatTurnSubscription {
   let attachmentId: string | null = null
   let disposed = false
-  const releaseActiveTurn = retainActiveChatTurn(conversationId, turnId)
 
   debugChatSend('chat-turn-control:attach-request', {
     turnId,
@@ -121,7 +111,6 @@ export function attachBrowserShellChatTurnControl(
         disposed,
       })
       if (!response?.ok || response.active === false || !response.attachmentId) {
-        releaseActiveTurn()
         return
       }
       attachmentId = response.attachmentId
@@ -143,7 +132,6 @@ export function attachBrowserShellChatTurnControl(
       }
     })
     .catch((error) => {
-      releaseActiveTurn()
       warnChatSend('chat-turn-control:attach-failed', {
         turnId,
         conversationId,
@@ -156,7 +144,6 @@ export function attachBrowserShellChatTurnControl(
   return {
     release() {
       disposed = true
-      releaseActiveTurn()
       debugChatSend('chat-turn-control:release', {
         turnId,
         conversationId,

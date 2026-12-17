@@ -65,7 +65,7 @@ export function harness() {
     getChatMessageText: () => 'Finish the task', submitText: async (...args: unknown[]) => { resubmits.push(args); return true },
     getDeps: () => ({ beginConversationTurn: noop, updateConversationInputState: () => { draftClears++ }, clearPendingSeedForBrowserTab: noop }),
     getTab: () => ({ tabId: 1 }), handledClientMessageIds: new Set(),
-    ensureCommandSession: () => session, stripTransientAttachmentData: (value: unknown) => value,
+    prepareProviderHistory: noop, ensureCommandSession: () => session, stripTransientAttachmentData: (value: unknown) => value,
     logChatSendDebug: noop, warnChatSendDebug: noop, summarizeChatPageCommand: noop,
     syncConversationFaviconStatus: noop, sendChatSnapshot: noop, wc: {},
     pageReferencesFromTabAttachments: () => [],

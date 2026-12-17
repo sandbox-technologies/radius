@@ -271,8 +271,6 @@ import type {
   BrowserShellChatTurnContinueRequest,
   BrowserShellChatTurnContinueResponse,
   BrowserShellChatTurnEventsPayload,
-  BrowserShellChatTurnHydrateRequest,
-  BrowserShellChatTurnHydrateResponse,
   BrowserShellChatResumeAdviceRequest,
   BrowserShellChatResumeAdviceResponse,
   BrowserShellChatSubagentsGetRequest,
@@ -2812,7 +2810,7 @@ declare global {
       ) => Promise<BrowserShellChatTurnControlAttachResponse>
       chatTurnControlDetach: (request: BrowserShellChatTurnControlDetachRequest) => void
       chatTurnActiveForConversation: (request: BrowserShellChatTurnActiveForConversationRequest) => Promise<BrowserShellChatTurnActiveForConversationResponse>
-      chatTurnHydrate: (request: BrowserShellChatTurnHydrateRequest) => Promise<BrowserShellChatTurnHydrateResponse>
+      onConversation: (id: string, limit: number, known: [string, string][], listener: (update: import('@shared/chat/conversation').ConversationUpdate) => void) => () => void
       chatTurnResumeAdvice: (request: BrowserShellChatResumeAdviceRequest) => Promise<BrowserShellChatResumeAdviceResponse>
       chatResumeWarningDismiss: (request: BrowserShellChatResumeWarningDismissRequest) => Promise<BrowserShellChatResumeWarningDismissResponse>
       chatSubagentsGet: (request: BrowserShellChatSubagentsGetRequest) => Promise<SubagentsResponse>
@@ -2920,10 +2918,6 @@ declare global {
       onChatTurnEnd: (
         turnId: string,
         callback: (payload: BrowserShellChatEndPayload) => void,
-      ) => () => void
-      onChatConversationTurnStarted: (
-        conversationId: string,
-        callback: (payload: import('@shared/chat/contracts').BrowserShellChatTurnStartedPayload) => void,
       ) => () => void
       onChatConversationTitleUpdated: (
         callback: (payload: BrowserShellChatConversationTitleUpdatedPayload) => void,

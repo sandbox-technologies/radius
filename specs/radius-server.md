@@ -1,8 +1,9 @@
 # Radius server
 
-Status: Draft (naming and scope only; no implementation yet)
+The desktop conversation service is implemented. Moving running agent and
+terminal sessions into the Radius server remains a design goal.
 
-Last updated: 2026-12-14
+Last updated 2026-12-17
 
 ## Definition
 
@@ -28,6 +29,33 @@ Use these words exactly. Do not call the Radius server an "app server".
 | **Codex app-server** | The JSON-RPC process Radius launches to talk to Codex (`radius/src/main/extensions/agent-harnesses/codex/`, `packages/chat-agents/src/codex.ts`). | The Radius server. |
 | **App server / dev server** | A project's own run script, for example `next dev`. | The Radius server. |
 | **Agent runtime** | Existing per-harness code in `radius/src/main/lib/agent-runtime/`. | The Radius server. "Runtime" is already overloaded here (tab runtime, browser runtime). |
+
+## Desktop conversation service
+
+The desktop starts the headless Node entry in
+`radius/src/main/radiusd/radiusd.ts` on demand. It accepts local connections
+over a private socket or named pipe. It exits after a minute without clients.
+
+1. Provider adapters normalize events. Electron writes them to the turn
+   journal. New turns carry the user's message in `turn.started`. An accepted
+   steer carries its message in the ordered steering notice.
+2. Electron notifies the server after commit. The server reads one consistent
+   SQLite snapshot and reduces each observed turn once across subscribers.
+   It retains the incremental processor while a turn runs and releases it
+   when the turn ends. A retraction rebuilds only its affected turn.
+3. Each page subscribes to its bound conversation. The initial window contains
+   the latest eight turns. Scrolling expands the window. Updates identify the
+   ordered turn IDs and include the changed turns. A queue can subscribe to
+   the active command target alone after its page closes.
+4. A turn ID identifies an attempt. A retry can replace a turn at the same
+   display index. The sequence number and status identify a revision of that
+   attempt. An unchanged revision keeps the same row on the page through
+   visibility changes, redelivery and reconnect.
+
+Electron still owns running providers, journal writes, commands and browser
+control leases. The host loads saved provider context when sending a command.
+Opening a page never triggers that load. No migration is included for older
+journals whose events omit user messages.
 
 ## Problem
 

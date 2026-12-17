@@ -179,16 +179,6 @@ export function ensureAgentChatSchema(db: AgentChatDatabase): void {
     );
     CREATE INDEX IF NOT EXISTS idx_agent_chat_events_turn_seq ON events(turn_id, seq);
 
-    CREATE TABLE IF NOT EXISTS turn_viewport_projections (
-      turn_id TEXT PRIMARY KEY,
-      schema_version INTEGER NOT NULL,
-      event_count INTEGER NOT NULL DEFAULT 0,
-      last_event_seq INTEGER NOT NULL DEFAULT 0,
-      projection_json TEXT NOT NULL,
-      created_at INTEGER NOT NULL,
-      FOREIGN KEY (turn_id) REFERENCES turns(id) ON DELETE CASCADE
-    );
-
     ${turnFileChangesTableDdl('turn_file_changes')}
 
     CREATE TABLE IF NOT EXISTS chat_sessions (
@@ -357,15 +347,6 @@ export function ensureAgentChatSchema(db: AgentChatDatabase): void {
   }
   db.exec(`CREATE INDEX IF NOT EXISTS idx_agent_chat_turns_conversation_index
     ON turns(conversation_id, active_turn_index DESC, created_at DESC, id DESC)`)
-  if (!hasColumn(db, 'turn_viewport_projections', 'event_count')) {
-    db.exec('ALTER TABLE turn_viewport_projections ADD COLUMN event_count INTEGER NOT NULL DEFAULT 0')
-  }
-  if (!hasColumn(db, 'turn_viewport_projections', 'last_event_seq')) {
-    db.exec('ALTER TABLE turn_viewport_projections ADD COLUMN last_event_seq INTEGER NOT NULL DEFAULT 0')
-  }
-  if (!hasColumn(db, 'turn_viewport_projections', 'restoration_source_json')) {
-    db.exec('ALTER TABLE turn_viewport_projections ADD COLUMN restoration_source_json TEXT')
-  }
   // Databases created before memory_mode joined the base DDL got the column
   // from the (since-removed) memory pipeline's migration.
   if (!hasColumn(db, 'chat_sessions', 'memory_mode')) {
