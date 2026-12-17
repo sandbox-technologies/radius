@@ -912,15 +912,20 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
       SELECT seq, payload_json FROM events
       WHERE turn_id = ? AND seq BETWEEN ? AND ? ORDER BY seq ASC LIMIT ?
     `)
+    // Check the tail first, then count to catch gap fills. Keep validation
+    // and the JSON read in one snapshot; stale blobs never enter JS.
     this.selectViewportProjectionByTurn = this.db.prepare(`
-      SELECT schema_version, event_count, last_event_seq, projection_json
-      FROM turn_viewport_projections
-      WHERE turn_id = ? AND schema_version = ?
+      SELECT p.projection_json FROM turn_viewport_projections p
+      WHERE p.turn_id = ? AND p.schema_version = ?
+        AND p.last_event_seq = (SELECT COALESCE(MAX(seq), 0) FROM events WHERE turn_id = p.turn_id)
+        AND p.event_count = (SELECT COUNT(*) FROM events WHERE turn_id = p.turn_id)
     `)
+    // Separate aggregates let SQLite seek directly to the last sequence
+    // instead of evaluating MAX for each entry in the count scan.
     this.selectEventIdentityForTurn = this.db.prepare(`
-      SELECT COUNT(*) AS event_count, COALESCE(MAX(seq), 0) AS last_event_seq
-      FROM events
-      WHERE turn_id = ?
+      SELECT COUNT(*) AS event_count,
+        (SELECT COALESCE(MAX(seq), 0) FROM events WHERE turn_id = ?) AS last_event_seq
+      FROM events WHERE turn_id = ?
     `)
     this.upsertViewportProjection = this.db.prepare(`
       INSERT INTO turn_viewport_projections (
@@ -1378,7 +1383,7 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
     this.db.exec('SAVEPOINT chat_viewport_headers')
     try {
       if (Number.isFinite(maxEventCount)) {
-        const identity = this.selectEventIdentityForTurn.get(row.id) as { event_count: number; last_event_seq: number }
+        const identity = this.eventIdentity(row.id)
         if (identity.event_count > maxEventCount) {
           const payloadBytes = options.skipRejectedPayloadSize ? 0
             : (this.selectTurnPayloadSize.get(row.id) as { payload_bytes: number }).payload_bytes
@@ -1432,6 +1437,10 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
     return typeof conversationId === 'string' && conversationId.length > 0 ? conversationId : null
   }
 
+  private eventIdentity(turnId: string) {
+    return this.selectEventIdentityForTurn.get(turnId, turnId) as { event_count: number; last_event_seq: number }
+  }
+
   getStoredViewportProjection(
     conversationId: string,
     turnIndex: number,
@@ -1441,20 +1450,9 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
     if (!row || row.status === 'running') return null
     if (!this.tryFlush(row.id)) return null
     const projection = this.selectViewportProjectionByTurn.get(row.id, schemaVersion) as {
-      schema_version?: number
-      event_count?: number
-      last_event_seq?: number
       projection_json?: string
     } | undefined
-    if (projection?.schema_version !== schemaVersion || typeof projection.projection_json !== 'string') return null
-    const eventIdentity = this.selectEventIdentityForTurn.get(row.id) as {
-      event_count?: number
-      last_event_seq?: number
-    } | undefined
-    if (
-      projection.event_count !== eventIdentity?.event_count
-      || projection.last_event_seq !== eventIdentity?.last_event_seq
-    ) return null
+    if (typeof projection?.projection_json !== 'string') return null
     return {
       turn: hydratedTurn(row),
       schemaVersion,
@@ -1470,19 +1468,16 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
   ): void {
     if (!turnId || !Number.isFinite(schemaVersion) || !projectionJson) return
     if (!this.tryFlush(turnId)) return
-    const eventIdentity = this.selectEventIdentityForTurn.get(turnId) as {
-      event_count?: number
-      last_event_seq?: number
-    } | undefined
+    const eventIdentity = this.eventIdentity(turnId)
     // A late event can arrive during a batch yield or before deferred
     // persistence. Never label the old projection with that newer revision.
-    if (expected && (expected.eventCount !== eventIdentity?.event_count ||
+    if (expected && (expected.eventCount !== eventIdentity.event_count ||
       expected.lastEventSeq !== eventIdentity.last_event_seq)) return
     this.upsertViewportProjection.run(
       turnId,
       Math.max(1, Math.floor(schemaVersion)),
-      Math.max(0, eventIdentity?.event_count ?? 0),
-      Math.max(0, eventIdentity?.last_event_seq ?? 0),
+      Math.max(0, eventIdentity.event_count),
+      Math.max(0, eventIdentity.last_event_seq),
       projectionJson,
       Date.now(),
       restorationSourceJsonFromProjection(projectionJson) ?? 'null',

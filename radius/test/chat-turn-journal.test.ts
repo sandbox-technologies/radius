@@ -1817,6 +1817,43 @@ test('upgrading an existing journal keeps legacy failures eligible for fallback 
   })
 })
 
+test('SQLite rejects stale viewport JSON before transferring it to the journal', async () => {
+  await withJournal((writer, db, dir) => {
+    writer.createTurn({ id: 'turn-1', conversationId: 'conversation-1', requestId: 'request',
+      createdAt: 1, model: 'test', status: 'completed', activeTurnIndex: 0 })
+    const prepare = db.prepare.bind(db)
+    let transferred = 0
+    db.prepare = (sql, options) => {
+      const stmt = prepare(sql, options)
+      if (/SELECT[\s\S]*projection_json[\s\S]*FROM turn_viewport_projections/i.test(sql)) {
+        const get = stmt.get.bind(stmt)
+        stmt.get = (...args) => {
+          const row = get(...args)
+          if (row) transferred++
+          return row
+        }
+      }
+      return stmt
+    }
+    const reader = openChatTurnJournal({ db, blobDir: join(dir, 'chat-blobs') })
+    const read = () => reader.getStoredViewportProjection('conversation-1', 0, 14)
+    writer.storeViewportProjection('turn-1', 14, '{}')
+    assert.equal(read()?.projectionJson, '{}')
+    writer.appendEvents([event(2, 'turn.started'), event(9, 'message.delta', { text: 'nine' })])
+    writer.flushAll()
+    writer.storeViewportProjection('turn-1', 14, '{"revision":2}')
+    assert.equal(read()?.projectionJson, '{"revision":2}')
+    assert.equal(transferred, 2)
+    db.exec("UPDATE events SET seq = 10 WHERE turn_id = 'turn-1' AND seq = 9")
+    assert.equal(read(), null, 'same count, different last sequence')
+    db.exec("UPDATE events SET seq = 9 WHERE turn_id = 'turn-1' AND seq = 10")
+    writer.appendEvents([event(5, 'message.delta', { text: 'late' })])
+    writer.flushAll()
+    assert.equal(read(), null, 'same last sequence, different count')
+    assert.equal(transferred, 2)
+  })
+})
+
 test('viewport count and headers share a snapshot but release it before the visitor', async () => {
   await withJournal(async (writer, _db, dir) => {
     writer.createTurn({ id: 'turn-1', conversationId: 'conversation-1', requestId: 'request',
