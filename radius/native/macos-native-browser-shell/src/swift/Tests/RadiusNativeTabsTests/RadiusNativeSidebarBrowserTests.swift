@@ -620,7 +620,14 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
           XCTAssertEqual(host.accessibilityLabel(), "Connect Remote Host")
           XCTAssertEqual(host.frame.maxX + 6, footer.frame.minX)
           XCTAssertEqual(host.frame.midY, footer.frame.midY)
-          for button in [host, footer] {
+          let palette = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == "radius.native-shell.command-palette" } as? NSButton)
+          XCTAssertEqual(palette.accessibilityLabel(), "Command Palette")
+          XCTAssertEqual(palette.frame.minX, address.minX)
+          XCTAssertEqual(palette.frame.midY, host.frame.midY)
+          XCTAssertLessThan(palette.frame.maxX, host.frame.minX)
+          palette.performClick(nil)
+          XCTAssertEqual(intents.last?["action"] as? String, "open-command-palette")
+          for button in [palette, host, footer] {
             let glass = try XCTUnwrap(button.superview?.subviews.first {
               $0.identifier?.rawValue == button.accessibilityIdentifier() + "-glass"
             } as? RadiusNativeGlassEffectView)

@@ -147,6 +147,16 @@ final class RadiusNativeAddSpaceButton: RadiusNativeFooterButton {
 }
 
 @MainActor
+final class RadiusNativeCommandPaletteButton: RadiusNativeFooterButton {
+  override init(frame: NSRect) {
+    super.init(frame: frame)
+    configure(svg: ##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 8.5H6a2.5 2.5 0 1 1 2.5-2.5v12a2.5 2.5 0 1 1-2.5-2.5h12a2.5 2.5 0 1 1-2.5 2.5V6A2.5 2.5 0 1 1 18 8.5Z"/></svg>"##,
+      id: "radius.native-shell.command-palette", label: "Command Palette")
+  }
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+}
+
+@MainActor
 final class RadiusNativeRemoteHostButton: RadiusNativeFooterButton {
   private static let artwork = """
     <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">

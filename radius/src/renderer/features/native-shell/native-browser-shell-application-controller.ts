@@ -711,6 +711,7 @@ export class NativeBrowserShellApplicationController {
           )
         },
         openTabContextMenu: (menuIntent) => this.services.contextMenu.openTab(menuIntent),
+        openCommandPalette: () => getWindowRendererOmniboxWindowController().activateActions(),
         openTabSearch: (searchIntent) => this.services.tabSearch.open(searchIntent),
         previewSplitResize: (resizeIntent) => (
           nativeSplitResizeSessionService.apply(resizeIntent)

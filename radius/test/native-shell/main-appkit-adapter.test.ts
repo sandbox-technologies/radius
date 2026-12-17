@@ -230,7 +230,7 @@ function setup(result: unknown = { closed: false }, clearCapability = false) {
   const menus: unknown[] = []
   let menuResult: TabContextMenuShowResponse = { action: 'reload-tab' }
   const session = new BrowserWindowSession({ read: () => model,
-    capabilities: [{ descriptor: { id: 'omnibox', title: 'Navigation', commands: [{ id: 'new-tab', title: 'New tab' }, { id: 'focus-address', title: 'Address' }, { id: 'search-tabs', title: 'Search tabs' }] },
+    capabilities: [{ descriptor: { id: 'omnibox', title: 'Navigation', commands: [{ id: 'new-tab', title: 'New tab' }, { id: 'focus-address', title: 'Address' }, { id: 'actions', title: 'Commands' }, { id: 'search-tabs', title: 'Search tabs' }] },
       load: async () => ({ execute: async (command, argument) => {
         commands.push({ type: 'capability', capability: 'omnibox', command, ...(argument === undefined ? {} : { argument }) }); return result
       }, dispose() {} }) }, { descriptor: { id: 'splits', title: 'Split panes', commands: ['show', 'split', 'open', 'open-url', 'open-picker', 'move', 'separate'].map(id => ({ id, title: id })) },
@@ -284,7 +284,7 @@ function setup(result: unknown = { closed: false }, clearCapability = false) {
     structure: () => nativeTabMoveStructure(model),
     dispatch: (intent: NativeBrowserShellIntent) => onIntent(intent),
     change(patch: Partial<BrowserWindowModel>) { model = { ...model, ...patch }; changed() },
-    intent(action: 'reorder-group' | 'reorder-tab' | 'activate-tab' | 'focus-split-cell' | 'tab-tear-out' | 'new-tab' | 'open-tab-search' | 'open-split-menu' | 'split-menu-command' | 'clear-tabs' | 'close-tab' | 'close-split-cell' | 'reload-active-tab' | 'focus-address' | 'open-extensions' | 'tab-command' | 'open-tab-context-menu' | 'open-group-context-menu' | 'group-command',
+    intent(action: 'reorder-group' | 'reorder-tab' | 'activate-tab' | 'focus-split-cell' | 'tab-tear-out' | 'new-tab' | 'open-command-palette' | 'open-tab-search' | 'open-split-menu' | 'split-menu-command' | 'clear-tabs' | 'close-tab' | 'close-split-cell' | 'reload-active-tab' | 'focus-address' | 'open-extensions' | 'tab-command' | 'open-tab-context-menu' | 'open-group-context-menu' | 'group-command',
       commandId: string = action, tabCommand = 'duplicate', groupId = 'native-7') {
       const state = states.at(-1)!
       const intent = { protocolVersion: state.protocolVersion, shellId: state.shellId, commandId,
@@ -438,6 +438,16 @@ test('headless project group menu enables naming without enabling managed topolo
   const menu = f.menus[0] as { items: Array<{ action: string; enabled: boolean }> }
   assert.equal(menu.items.find(item => item.action === 'rename-group')?.enabled, true)
   for (const action of ['pin-group', 'ungroup-group', 'delete-group']) assert.equal(menu.items.find(item => item.action === action)?.enabled, false)
+  f.adapter.dispose(); f.session.dispose()
+})
+
+test('sidebar command button opens the root palette', async () => {
+  const f = setup()
+  f.intent('open-command-palette')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(f.commands, [{ type: 'capability', capability: 'omnibox', command: 'actions' }])
+  assert.deepEqual(f.forwarded, [])
+  assert.equal(f.replies.at(-1)?.status, 'accepted')
   f.adapter.dispose(); f.session.dispose()
 })
 

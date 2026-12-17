@@ -530,7 +530,7 @@ export type NativeBrowserShellIntent = NativeBrowserShellIntentEnvelope & (
         | 'open-extensions'
       tabId: number
     }
-  | { action: 'new-tab' | 'connect-remote-host' | 'add-project' | 'clear-tabs' | 'run-update' }
+  | { action: 'new-tab' | 'open-command-palette' | 'connect-remote-host' | 'add-project' | 'clear-tabs' | 'run-update' }
   | { action: 'set-sidebar-collapsed'; collapsed: boolean }
   | { action: 'run-app-update'; updateAction: 'download-update' | 'install-update' }
   | { action: 'open-space-context-menu'; spaceId: string; anchorRect: NativeBrowserShellAnchorRect }

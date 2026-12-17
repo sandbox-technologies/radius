@@ -1167,6 +1167,11 @@
       }
     },
     {
+      "action": "open-command-palette",
+      "fields": [],
+      "example": {}
+    },
+    {
       "action": "connect-remote-host",
       "fields": [],
       "example": {}

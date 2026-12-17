@@ -96,6 +96,7 @@ export interface NativeBrowserShellIntentEffects {
   openSplitMenu: (intent: IntentFor<'open-split-menu'>) => Promise<void> | void
   applySplitMenuCommand: (intent: IntentFor<'split-menu-command'>) => Promise<boolean>
   openTabContextMenu: (intent: IntentFor<'open-tab-context-menu'>) => void
+  openCommandPalette?: () => Promise<boolean>
   openTabSearch: (intent: IntentFor<'open-tab-search'>) => void
   previewSplitResize: (intent: IntentFor<'resize-split'>) => boolean
   rejectSplitResize: (sessionId: string) => void
@@ -688,6 +689,8 @@ export async function dispatchNativeBrowserShellIntent({
       return await effects.runUpdate?.() === true
         ? accepted()
         : rejected('The update action is no longer available.')
+    case 'open-command-palette':
+      return await effects.openCommandPalette?.() ? accepted() : rejected('The command palette is unavailable.')
     case 'open-tab-search':
       effects.openTabSearch(intent)
       return accepted()

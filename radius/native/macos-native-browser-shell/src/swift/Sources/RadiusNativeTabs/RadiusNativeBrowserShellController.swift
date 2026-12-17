@@ -2418,6 +2418,8 @@ final class RadiusNativeBrowserShellController: NSObject {
   private var emptyCanvasBackdropPath: CGPath?
   private let spacesView = RadiusNativeSpacesView(frame: .zero)
   private let addSpaceButton = RadiusNativeAddSpaceButton(frame: .zero)
+  private let paletteButton = RadiusNativeCommandPaletteButton(frame: .zero)
+  private let paletteGlass = RadiusNativeGlassEffectView(placement: .overlay)
   private let remoteHostButton = RadiusNativeRemoteHostButton(frame: .zero)
   private let remoteHostGlass = RadiusNativeGlassEffectView(placement: .overlay)
   private let addSpaceGlass = RadiusNativeGlassEffectView(placement: .overlay)
@@ -4036,6 +4038,12 @@ final class RadiusNativeBrowserShellController: NSObject {
     addSpaceButton.target = self
     addSpaceButton.action = #selector(openSpaceCreation)
     addSpaceButton.autoresizingMask = [.minYMargin]
+    paletteButton.target = self
+    paletteButton.action = #selector(openCommandPalette)
+    paletteButton.autoresizingMask = [.minYMargin]
+    paletteGlass.identifier = .init("radius.native-shell.command-palette-glass")
+    sidebarView.addSubview(paletteGlass)
+    sidebarView.addSubview(paletteButton)
     remoteHostButton.target = self
     remoteHostButton.action = #selector(connectRemoteHost)
     remoteHostButton.autoresizingMask = [.minYMargin]
@@ -11730,7 +11738,15 @@ final class RadiusNativeBrowserShellController: NSObject {
     remoteHostButton.frame = CGRect(x: (canCreateSpace ? addSpaceFrame.minX - RadiusNativeNavigationChromeGeometry.gap : trailing) - buttonSize,
       y: footer.addSpace.midY - buttonSize / 2, width: buttonSize, height: buttonSize)
     remoteHostButton.isHidden = state.contentFullscreen
-    for (glass, button) in [(remoteHostGlass, remoteHostButton as RadiusNativeFooterButton), (addSpaceGlass, addSpaceButton)] {
+    paletteButton.frame = CGRect(x: CGFloat(metrics.normalLeftInset), y: remoteHostButton.frame.minY,
+      width: buttonSize, height: buttonSize)
+    paletteButton.isHidden = state.contentFullscreen
+    paletteButton.isEnabled = !creatingSpace
+    paletteButton.update(dark: state.dark, surface: .toolbar)
+    paletteButton.contentTintColor = paletteButton.isEnabled
+      ? (state.dark ? NSColor.white : NSColor.black).withAlphaComponent(0.55) : .disabledControlTextColor
+    for (glass, button) in [(paletteGlass, paletteButton as RadiusNativeFooterButton),
+      (remoteHostGlass, remoteHostButton), (addSpaceGlass, addSpaceButton)] {
       glass.isHidden = button.isHidden
       glass.setControlFrame(button.frame)
       glass.setCornerRadius(RadiusNativeNavigationChromeGeometry.controlCornerRadius)
@@ -11745,16 +11761,24 @@ final class RadiusNativeBrowserShellController: NSObject {
       enabled: canCreateSpace && !spaceCreationView.pending)
     var updateFrame = footer.update
     let updateButtonFrame = RadiusNativeSpacesLayout.utilityControlFrame(in: updateFrame)
-    updateFrame.origin.x += CGFloat(metrics.normalLeftInset) - updateButtonFrame.minX
+    updateFrame.origin.x += paletteButton.frame.maxX + RadiusNativeNavigationChromeGeometry.gap - updateButtonFrame.minX
     appUpdateControl.frame = updateFrame
     // Updates are window-level chrome, including while a temporary Space is open.
     appUpdateControl.update(appUpdatePresentation, dark: state.dark, pending: isCommandPending(.runAppUpdate))
-    spacesView.frame = footer.spaces
+    let leadingEdge = appUpdatePresentation.visible ? updateFrame.maxX : paletteButton.frame.maxX
+    let inset = max(footer.spaces.minX, leadingEdge)
+    spacesView.frame = CGRect(x: inset, y: footer.spaces.minY,
+      width: max(0, min(footer.spaces.maxX, CGFloat(metrics.sidebarWidth) - inset) - inset), height: footer.spaces.height)
     let displayedSpaces = creatingSpace
       ? state.spaces.map { RadiusNativeSpace(id: $0.id, name: $0.name, color: $0.color, active: false, icon: $0.icon, shortcut: $0.shortcut) }
       : state.spaces
     spacesView.update(spaces: displayedSpaces, dark: state.dark)
     RadiusNativeSidebarTooltips.update(in: [navigationControlsView, sidebarView, sidebarPageView])
+  }
+
+  @objc private func openCommandPalette() {
+    guard paletteButton.isEnabled, !paletteButton.isHiddenOrHasHiddenAncestor else { return }
+    emit(.openCommandPalette)
   }
 
   @objc private func connectRemoteHost() {

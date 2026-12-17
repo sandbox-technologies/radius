@@ -203,6 +203,7 @@ export class MainAppKitAdapter {
         options: { pinned: intent.targetPinned, ...(intent.targetSectionIndex === null ? {}
           : intent.targetPinned ? { pinnedGroupIndex: intent.targetSectionIndex } : { normalGroupOrderIndex: intent.targetSectionIndex }) },
       } }; break
+      case 'open-command-palette': command = { type: 'capability', capability: 'omnibox', command: 'actions' }; break
       case 'open-tab-search': command = { type: 'capability', capability: 'omnibox', command: 'search-tabs' }; break
       case 'focus-address': {
         const tab = model.states.find(tab => tab.id === intent.tabId)

@@ -408,6 +408,7 @@ public enum RadiusNativeShellProtocol {
       "targetTabId",
       "chatCompanion",
     ],
+    "open-command-palette": [],
     "connect-remote-host": [],
     "add-project": [],
     "clear-tabs": [],
@@ -534,6 +535,7 @@ public enum RadiusNativeIntentAction: String, Codable, CaseIterable, Sendable {
   case openExtensionActionContextMenu = "open-extension-action-context-menu"
   case openSplitMenu = "open-split-menu"
   case splitMenuCommand = "split-menu-command"
+  case openCommandPalette = "open-command-palette"
   case connectRemoteHost = "connect-remote-host"
   case addProject = "add-project"
   case clearTabs = "clear-tabs"

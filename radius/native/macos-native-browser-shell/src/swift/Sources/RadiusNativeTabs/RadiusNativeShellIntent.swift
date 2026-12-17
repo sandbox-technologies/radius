@@ -104,6 +104,7 @@ public enum RadiusNativeShellIntent: Sendable {
     chatCompanion: Bool = false
   )
   case addProject
+  case openCommandPalette
   case connectRemoteHost
   case clearTabs
   case openProfileMenu(anchorRect: CGRect)
@@ -186,6 +187,7 @@ public enum RadiusNativeShellIntent: Sendable {
     case .openExtensionActionContextMenu: .openExtensionActionContextMenu
     case .openSplitMenu: .openSplitMenu
     case .splitMenuCommand: .splitMenuCommand
+    case .openCommandPalette: .openCommandPalette
     case .connectRemoteHost: .connectRemoteHost
     case .addProject: .addProject
     case .clearTabs: .clearTabs
@@ -248,6 +250,7 @@ public enum RadiusNativeShellIntent: Sendable {
       .setSidebarCollapsed,
       .openGroupContextMenu,
       .openSectionContextMenu,
+      .openCommandPalette,
       .connectRemoteHost,
       .addProject,
       .clearTabs,
@@ -309,6 +312,7 @@ public enum RadiusNativeShellIntent: Sendable {
     case .setSidebarCollapsed(let collapsed):
       payload["collapsed"] = collapsed
     case .newTab,
+      .openCommandPalette,
       .connectRemoteHost,
       .addProject,
       .runUpdate,
