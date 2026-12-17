@@ -189,6 +189,64 @@ it('reuses settled rows on a final reply patch and invalidates them on viewport 
   }
 })
 
+it('keeps a replaced reply out of history merges but exposes the latest patch when its live root leaves', async () => {
+  const inbox = createChatBootstrapSnapshot()
+  let receive!: (message: unknown) => void
+  inbox.connect({
+    onMessage(_channel, callback) { receive = callback; return () => {} },
+    postMessage() {},
+  }, 'chat', null)
+  const route = { chatId: 'chat', exists: true }
+  const reply = (text: string) => ({
+    id: 'answer', role: 'assistant', metadata: { turnId: 'live' }, parts: [{ type: 'text', text }],
+  })
+  const session = { activeTurnIndex: 0, activeTurnId: 'live', messageCount: 2 }
+  const question = { id: 'q', role: 'user', parts: [{ type: 'text', text: 'Question' }] }
+  receive({ route, session: { ...session, messageRevision: 'a', messages: [question, reply('Initial')] } })
+  const saved = { ...turns }
+  turns.isStreaming = true
+  turns.agentRuns = [run(0, 'Live output', 'live')]
+  turns.viewportProjectionUnavailableTurnIndexes = []
+  const root = createRoot(document.createElement('div'))
+  let result: ChatHistory
+  const pendingUserMessages: never[] = []
+  function Probe() {
+    const snapshot = inbox.read('chat')!
+    result = useChatHistory({
+      bridge: {
+        snapshot, confirmedMessages: snapshot.session!.messages, resolvedChatId: 'chat',
+        firstChatSubmit: { finishStarting: vi.fn() }, chatCommandResultWaiter: { reconcile: vi.fn() },
+        setPendingUserMessages: vi.fn(), pendingUserMessages, isInternalChatPageVisible: true,
+        pageContextBootstrap: {},
+      },
+      composerState: { firstMessageSourceTopRef: { current: null }, setRecoveryRetryError: vi.fn() },
+    } as unknown as Parameters<typeof useChatHistory>[0])
+    return null
+  }
+  async function render() {
+    await act(async () => root.render(<Probe />))
+    return result
+  }
+  try {
+    const first = await render()
+    for (const [baseRevision, messageRevision, text] of [['a', 'b', 'New'], ['b', 'c', 'Newest']]) {
+      receive({ route, session: { ...session, messageRevision,
+        messagePatch: { baseRevision, start: 1, messages: [reply(text)] } } })
+      const next = await render()
+      expect(next.surfaceAgentRuns).toBe(first.surfaceAgentRuns)
+      expect(next.surfaceAgentRuns[0].items[0]).toMatchObject({ text: 'Live output' })
+    }
+    turns.agentRuns = []
+    turns.isStreaming = false
+    turns.viewportProjectionUnavailableTurnIndexes = [0]
+    const restored = await render()
+    expect(restored.surfaceAgentRuns[0].items[0]).toMatchObject({ text: 'Newest', isFinal: true })
+  } finally {
+    await act(async () => root.unmount())
+    Object.assign(turns, saved)
+  }
+})
+
 it('releases the composer when the journal ends the turn named by a stale host snapshot', async () => {
   const root = createRoot(document.createElement('div'))
   const saved = { ...turns }

@@ -118,7 +118,9 @@ export function useChatHistory({ bridge, composerState }: {
   } | null>(null)
   const { runs: masked, mapping } = React.useMemo(() => {
     if (previous.current?.projection === projection) {
-      const updated = updateHistoricalReply(previous.current.runs, previous.current.last, confirmedMessages.at(-1))
+      const updated = updateHistoricalReply(
+        previous.current.runs, previous.current.last, confirmedMessages.at(-1), projection.rootIndexes,
+      )
       if (updated) return { runs: updated, mapping: previous.current.mapping }
     }
     // Hydrated roots and turns with no rich version are already displayable.

@@ -47,8 +47,8 @@ for(const expected of ['History 124:', 'H4Tick1199End']) {
 test('diagnostic reports bounded numeric markers without copying the transcript',()=>{
   const s={scrollTop:52,scrollHeight:100,clientHeight:40,querySelectorAll:()=>[{},{}],
     textContent:'private text Question 42 Loading earlier response…'+Array.from({length:23},(_,i)=>'History '+i+':').join(' ')}
-  const read=(node: unknown)=>JSON.parse(JSON.stringify(runInNewContext('('+inspectVerificationTranscript.toString()+')()',{
-    document:{visibilityState:'visible',querySelector:()=>node}})))
+  const read=(node: unknown)=>structuredClone(runInNewContext('('+inspectVerificationTranscript.toString()+')()',{
+    document:{visibilityState:'visible',querySelector:()=>node}}))
   assert.deepEqual(read(null),{visibility:'visible',scroll:null})
   const result=read(s)
   assert.equal(result.scroll.bottomGap,8)
