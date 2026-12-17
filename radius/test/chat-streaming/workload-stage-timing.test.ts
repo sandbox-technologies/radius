@@ -1,7 +1,47 @@
 // Included by the ordinary test:chat-streaming command.
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {classifyWorkloadEvaluation,createWorkloadStageTiming,workloadTimingPhase} from './fixtures/workload-stage-timing.mjs'
+import {runInNewContext} from 'node:vm'
+import {classifyWorkloadEvaluation,createWorkloadStageTiming,workloadTimingPhase,readPostSwitchDraft} from './fixtures/workload-stage-timing.mjs'
+
+test('post-switch timing reads the exact draft once and retains no text or script', async () => {
+  let reads = 0, calls = 0
+  const samples: Array<Record<string, unknown>> = []
+  const document = {
+    visibilityState: 'visible',
+    querySelector(selector: string) {
+      assert.equal(selector, '[contenteditable="true"]')
+      reads++
+      return {textContent: 'private fixture draft'}
+    },
+  }
+  const e = {webContents: {fromId(id: number) {
+    assert.equal(id, 23)
+    return {executeJavaScript: (script: string) => runInNewContext(script, {document,performance})}
+  }}}
+  const main = (body: string) => {
+    calls++
+    assert.equal(classifyWorkloadEvaluation(body), 'post-switch-draft-read')
+    return runInNewContext(`(async()=>{${body}})()`, {e,performance})
+  }
+  assert.equal(await readPostSwitchDraft(main,23,0,samples), 'private fixture draft')
+  assert.equal(reads,1)
+  assert.equal(calls,1)
+  assert.equal(samples[0].visible,true)
+  assert.doesNotMatch(JSON.stringify(samples),/private|contenteditable/)
+  await assert.rejects(readPostSwitchDraft(main,23,421,samples))
+  assert.equal(calls,1)
+})
+
+test('unordered wall clocks are not latency and failed reads never emit zero samples', async () => {
+  const samples: Array<Record<string, unknown>> = []
+  const main = () => ({reading:{domMs:0,entered:1,leaving:2,visibility:'hidden'},mainMs:2,sent:4,received:6})
+  assert.equal(await readPostSwitchDraft(main,42,3,samples), undefined)
+  assert.equal(samples[0].wallToEntryMs,null)
+  assert.equal(samples[0].wallAfterReadMs,null)
+  await assert.rejects(readPostSwitchDraft(async()=>{throw Error('page failed')},42,4,samples),/page failed/)
+  assert.equal(samples.length,1)
+})
 
 test('uses stable labels without retaining expressions or payloads',()=>{
   assert.equal(classifyWorkloadEvaluation('window.__browserShellBenchmark.focusTab(123)'), 'tab-focus-command')

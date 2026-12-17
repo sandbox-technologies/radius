@@ -3,6 +3,7 @@ import {performance} from 'node:perf_hooks'
 
 /** Bounded diagnostic-only timing. Never retain evaluated source or payloads. */
 export function classifyWorkloadEvaluation(expression) {
+  if (expression.includes('postSwitchDraftRead')) return 'post-switch-draft-read'
   if (expression.includes('__browserShellBenchmark.focusTab(')) return 'tab-focus-command'
   if (expression.includes('tabStripStore.getSnapshot().activeTabId===')) return 'tab-selection-confirmation'
   if (expression.includes("browser-shell:spaces:switch")) return 'space-switch-command'
@@ -20,6 +21,35 @@ export function classifyWorkloadEvaluation(expression) {
   if (expression.includes('readLoopbackMedia')) return 'media-observation'
   if (expression.includes('document.querySelector') && expression.includes('#document')) return 'document-read'
   return 'other-evaluation'
+}
+
+// A single inspector request and the same DOM check as the uninstrumented
+// path. Local monotonic intervals are nested, never additive. Wall stamps
+// from the two guest processes are hints, not one-way latency measurements.
+export async function readPostSwitchDraft(main, pageId, iteration, samples) {
+  assert(Number.isSafeInteger(pageId) && pageId > 0)
+  assert(Number.isSafeInteger(iteration) && iteration >= 0 && iteration < 421)
+  const script = `(function postSwitchDraftRead(){
+    const entered=Date.now(),start=performance.now()
+    const text=document.querySelector('[contenteditable="true"]')?.textContent
+    return {text,domMs:performance.now()-start,entered,leaving:Date.now(),visibility:document.visibilityState}
+  })()`
+  const start = performance.now()
+  const response = await main(`const target=e.webContents.fromId(${pageId});
+    const sent=Date.now(),start=performance.now();
+    const reading=await target.executeJavaScript(${JSON.stringify(script)});
+    return {reading,mainMs:performance.now()-start,sent,received:Date.now()};`)
+  const totalMs = performance.now() - start
+  const { reading, mainMs, sent, received } = response
+  const { text, domMs, entered, leaving, visibility } = reading
+  assert([mainMs,domMs].every(n => Number.isFinite(n) && n >= 0))
+  assert([sent,entered,leaving,received].every(Number.isSafeInteger))
+  const ordered = sent <= entered && entered <= leaving && leaving <= received
+  samples.push({iteration, totalMs, mainMs, domMs, ordered,
+    visible: visibility === 'visible',
+    wallToEntryMs: ordered ? entered - sent : null,
+    wallAfterReadMs: ordered ? received - leaving : null})
+  return text
 }
 
 export function workloadTimingPhase(steps = []) {

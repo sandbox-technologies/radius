@@ -388,6 +388,10 @@ export async function exercisePackagedHeavyChat({ evaluate, until, pause, report
   }
   const step = name => { result.steps.push({ name, at: new Date().toISOString() }); save(); log('heavy-chat:', name) }
   const main = body => evaluate(`(async()=>{const {e,w}=globalThis.__memoryFixture;${body}})()`)
+  const draftProbe = report.manifest?.stageTimingDiagnostic
+    ? (await import('./workload-stage-timing.mjs')).readPostSwitchDraft : undefined
+  const draftSamples = []
+  if (draftProbe) assert.equal(report.diagnosticOnly, true)
   const host = script => main(`return w.webContents.executeJavaScript(${JSON.stringify(script)});`)
   const page = (id, script) => main(`return e.webContents.fromId(${id}).executeJavaScript(${JSON.stringify(script)});`)
   const tabs = []
@@ -476,8 +480,10 @@ export async function exercisePackagedHeavyChat({ evaluate, until, pause, report
       await until('native chat selected', () => host(`window.webContents.tabStripStore.getSnapshot().activeTabId===${tab.tabId}`))
       delete result.pendingInteraction
       result.switching.push({ iteration, automationRoundTripMs: performance.now() - before })
-      assert.equal(await page(tab.pageId, `document.querySelector('[contenteditable="true"]')?.textContent`), tab.draft,
-        'Surface-local draft must survive native tab switching')
+      const actualDraft = draftProbe
+        ? await draftProbe(main, tab.pageId, iteration, draftSamples)
+        : await page(tab.pageId, `document.querySelector('[contenteditable="true"]')?.textContent`)
+      assert.equal(actualDraft, tab.draft, 'Surface-local draft must survive native tab switching')
       await page(tab.pageId, `(()=>{const input=document.querySelector('[contenteditable="true"]');input.focus();const range=document.createRange();range.selectNodeContents(input);range.collapse(false);const selection=getSelection();selection.removeAllRanges();selection.addRange(range);return true})()`)
       const activity = await main('return __heavyRuntime.state();')
       assert(activity.active === streamCount && activity.tick > 0 && !activity.finishedAt, 'Typing must overlap every configured stream')
@@ -596,6 +602,10 @@ export async function exercisePackagedHeavyChat({ evaluate, until, pause, report
       .catch(failure => ({ error: String(failure) }))
     throw error
   } finally {
+    if (draftProbe) result.postSwitchDraftTiming = {
+      samples: draftSamples,
+      scope: 'Diagnostic only. Nested per-process monotonic durations. Wall deltas are coarse cross-process hints, unavailable if unordered. Not physical input or presented-frame timing.',
+    }
     await allocationProbe?.cleanup()
     await browserLoad?.cleanup()
     for (const id of attachedDebuggers) await main(`const d=e.webContents.fromId(${id})?.debugger;if(d?.isAttached())d.detach();return true;`).catch(() => {})
