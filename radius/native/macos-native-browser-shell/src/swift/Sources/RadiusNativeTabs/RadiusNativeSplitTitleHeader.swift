@@ -181,6 +181,7 @@ final class RadiusNativeSplitTitleHeader: NSView {
   private(set) var pageAppearance: RadiusNativePaneHeaderAppearance?
   private(set) var fallbackDark = false
   private struct Presentation: Equatable {
+    let tabID: Int?
     let title: String
     let url: String
     let favicon: String?
@@ -295,7 +296,21 @@ final class RadiusNativeSplitTitleHeader: NSView {
 
   func update(tab: RadiusNativeTab?, cellId: String, dark: Bool, splitEnabled: Bool, closeEnabled: Bool,
               showsInspectorToggle: Bool = false) {
-    let next = Presentation(title: tab?.title ?? "", url: tab?.url ?? "", favicon: tab?.favicons.first,
+    // Chromium can publish the internal navigation URL before the chat title.
+    // Keep the previous label only for the same chat tab and destination.
+    let rawTitle = tab?.title.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    let isChat = tab?.url.hasPrefix("radius://chat/") == true
+    let displayTitle: String
+    if isChat && (rawTitle.isEmpty || rawTitle.hasPrefix("radius://chat/")) {
+      if let previous = lastPresentation, previous.tabID == tab?.tabId, previous.url == tab?.url {
+        displayTitle = previous.title
+      } else {
+        displayTitle = "New Chat"
+      }
+    } else {
+      displayTitle = rawTitle.isEmpty ? "Untitled" : rawTitle
+    }
+    let next = Presentation(tabID: tab?.tabId, title: displayTitle, url: tab?.url ?? "", favicon: tab?.favicons.first,
       loading: tab?.loading == true, streaming: tab?.faviconStatus == .streaming,
       cellID: cellId, dark: dark, splitEnabled: splitEnabled, closeEnabled: closeEnabled,
       showsInspectorToggle: showsInspectorToggle)
@@ -318,8 +333,6 @@ final class RadiusNativeSplitTitleHeader: NSView {
     CATransaction.begin(); CATransaction.setDisableActions(true)
     titleHoverBackground.backgroundColor = NSColor(white: dark ? 1 : 0, alpha: dark ? 0.12 : 0.08).cgColor
     CATransaction.commit()
-    let title = tab?.title.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-    let displayTitle = title.isEmpty ? "Untitled" : title
     if titleLabel.stringValue != displayTitle || titleTextWidth == 0 {
       titleLabel.stringValue = displayTitle
       titleTextWidth = ceil((displayTitle as NSString).size(withAttributes: [
