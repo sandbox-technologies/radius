@@ -84,48 +84,17 @@ class TrackedOperationPromise<T> extends Promise<T> {
     // to `derived`, so delegate teardown handling to `derived`.
     this.hasExternalRejectionHandler = true
     const method = this.trackedMethod
-    let settled = false
-    let derived: TrackedOperationPromise<unknown> | undefined
-    const settleDerived = () => {
-      if (settled) return
-      settled = true
-      if (derived) tracker.settlePromise(derived)
-    }
-    derived = new TrackedOperationPromise<unknown>((resolve, reject) => {
-      Promise.prototype.then.call(
-        this,
-        (value: T) => {
-          if (!onFulfilled) {
-            settleDerived()
-            resolve(value)
-            return
-          }
-          let next: TResult1 | PromiseLike<TResult1>
-          try {
-            next = onFulfilled(value)
-          } catch (error) {
-            settleDerived()
-            reject(error)
-            return
-          }
-          if (isThenable(next)) {
-            Promise.resolve(next).then(
-              (resolved) => { settleDerived(); resolve(resolved) },
-              (error: unknown) => { settleDerived(); reject(error) },
-            )
-            return
-          }
-          settleDerived()
-          resolve(next)
-        },
-        (error: unknown) => {
-          settleDerived()
-          reject(error)
-        },
+    // Let native Promise resolution handle both callback errors and thenable
+    // accessors. Probing .then first can throw or invoke a getter twice.
+    const result = Promise.prototype.then.call(this, onFulfilled)
+    const derived = new TrackedOperationPromise<unknown>((resolve, reject) => {
+      void result.then(
+        (value) => { tracker.settlePromise(derived); resolve(value) },
+        (error: unknown) => { tracker.settlePromise(derived); reject(error) },
       )
     })
     derived.attachTracker(tracker, method)
-    if (!settled) tracker.trackPromise(derived, method)
+    tracker.trackPromise(derived, method)
     return derived as Promise<TResult1 | TResult2>
   }
 }

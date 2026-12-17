@@ -451,3 +451,33 @@ test('operationReview handles chained .then(), caller-caught late failures, and 
   assert.equal(unhandled.length, 1, `expected only the unawaited unexpected rejection, got: ${unhandled.map(String).join('; ')}`)
   assert.match(String(unhandled[0]), /unexpected failure on unawaited then chain/)
 })
+
+test('a throwing then getter rejects the tracked chain without leaking a rejection', { timeout: 2000 }, async () => {
+  const failure = new Error('cannot inspect then')
+  const unhandled = await captureUnhandledRejections(async () => {
+    const review = createOperationReview(() => 'https://example.test/')
+    const api = review.wrap({ tab: { click: async () => 'ok' } })
+    const chain = review.run(() => api.tab.click().then(() => ({
+      get then(): never { throw failure },
+    })))
+    await assert.rejects(chain, (error) => error === failure)
+    review.close()
+  })
+  assert.deepEqual(unhandled, [])
+})
+
+test('chained browser operations read a returned thenable only once', async () => {
+  const review = createOperationReview(() => 'https://example.test/')
+  const api = review.wrap({ tab: { click: async () => 'ok' } })
+  let reads = 0
+  const source = Promise.resolve('done')
+  const result = await review.run(() => api.tab.click().then(() => ({
+    get then() {
+      reads++
+      return source.then.bind(source)
+    },
+  })))
+  assert.equal(result, 'done')
+  assert.equal(reads, 1)
+  review.close()
+})
