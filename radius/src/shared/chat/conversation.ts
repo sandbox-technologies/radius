@@ -28,3 +28,7 @@ export const CONVERSATION_ATTACH = 'radius:conversation:attach'
 export const CONVERSATION_DETACH = 'radius:conversation:detach'
 export const conversationChannel = (id: string) => 'radius:conversation:' + id
 export const CONVERSATION_PAGE_SIZE = 8
+
+// Keep the transcript opaque through Electron, preload and the surface bridge.
+// Only the receiving document consumes the rows. The host uses routing fields.
+export type ConversationFrame = Omit<ConversationUpdate, 'changed'> & { changed: string }

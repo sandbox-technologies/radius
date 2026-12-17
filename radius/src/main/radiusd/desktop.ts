@@ -3,8 +3,9 @@ import { createHash } from 'node:crypto'
 import { existsSync, unlinkSync } from 'node:fs'
 import { createConnection, type Socket } from 'node:net'
 import { join } from 'node:path'
-import type { IpcMain, WebContents } from 'electron'
-import { CONVERSATION_ATTACH, CONVERSATION_DETACH, conversationChannel } from '@shared/chat/conversation'
+import type { App, IpcMain, WebContents } from 'electron'
+import { parseChatPageUrl, parseSubagentPageUrl } from '@shared/chat/chat-url'
+import { CONVERSATION_PAGE_SIZE, CONVERSATION_ATTACH, CONVERSATION_DETACH, conversationChannel } from '@shared/chat/conversation'
 import type { HostEffect } from './host'
 import { defaultAgentChatDbPath } from '../lib/chat/chat-sqlite'
 import { radiusBrowserStatePath } from '../lib/persistence/radius-browser-state'
@@ -82,7 +83,7 @@ let connecting = false
 let attempt = 0
 
 function attach(key: string, { id, limit, known }: Observer) {
-  if (socket) send(socket, { op: 'attach', key, id, limit, known })
+  if (socket) send(socket, { op: 'attach', key, id, limit, known, opening: key.startsWith('opening/') })
 }
 
 function connect() {
@@ -107,9 +108,7 @@ function connect() {
         const { key, update } = message
         const observer = observers.get(key)
         if (observer?.id === update.conversationId && !observer.sender.isDestroyed()) {
-          const revisions = new Map(observer.known)
-          for (const turn of update.changed) revisions.set(turn.id, turn.seq + '/' + turn.status)
-          observer.known = update.order.map((id) => [id, revisions.get(id)!])
+          observer.known = message.known
           observer.sender.send(conversationChannel(observer.token), update)
         }
       })
@@ -174,6 +173,7 @@ function reconnect(path: string) {
 export function registerConversations(
   ipc: IpcMain,
   options?: {
+    app: App
     onEffect(effect: HostEffect): void
     userDataPath: string
     appPath: string
@@ -187,6 +187,22 @@ export function registerConversations(
   function detach(key: string) {
     if (observers.delete(key) && socket) send(socket, { op: 'detach', key })
   }
+  // Navigation starts before the chat document, its JavaScript and the
+  // surface bridge exist. A pending document owns only a server cursor. It
+  // cannot receive data and relinquishes the cursor on attach or navigation.
+  options?.app?.on('web-contents-created', (_, contents) => {
+    const key = 'opening/' + contents.id
+    contents.once('destroyed', () => detach(key))
+    contents.on('did-start-navigation', (_event, url, inPlace, mainFrame) => {
+      if (!mainFrame || inPlace) return
+      const id = parseChatPageUrl(url)
+      if (!id || parseSubagentPageUrl(url)) return detach(key)
+      const observer = { sender: contents, token: '', id, limit: CONVERSATION_PAGE_SIZE, known: [] }
+      observers.set(key, observer)
+      if (socket) attach(key, observer)
+      else connect()
+    })
+  })
   const senders = new WeakSet<WebContents>()
   ipc.on(
     CONVERSATION_ATTACH,
@@ -210,6 +226,9 @@ export function registerConversations(
       observers.set(key, observer)
       if (socket) attach(key, observer)
       else connect()
+      for (const [opening, pending] of observers) {
+        if (opening.startsWith('opening/') && pending.id === id) detach(opening)
+      }
     },
   )
   ipc.on(CONVERSATION_DETACH, ({ sender }, token: string) => detach(sender.id + '/' + token))

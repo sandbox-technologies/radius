@@ -23,7 +23,19 @@ async function dispatch({ method, args }: Extract<Request, { op: 'command' }>) {
     const store = await storage
     return Reflect.apply(store[method as keyof ChatStorage], store, args)
   }
-  execution ??= await import('./commands')
+  // Reads during document startup must not start every provider extension.
+  if (!execution) {
+    if (method === 'backgroundTasks') return []
+    if (method === 'activeTurnForConversation') return { ok: true, turnId: null }
+    if (method === 'subagents') {
+      const request = args[0] as import('@shared/chat/contracts').BrowserShellChatSubagentsGetRequest
+      if (request?.conversationId?.trim() && request.threadId === undefined) {
+        const { SubagentStore } = await import('../lib/chat/subagent-store')
+        return new SubagentStore().read(request.conversationId)
+      }
+    }
+    execution = await import('./commands')
+  }
   if (!Object.hasOwn(execution.commands, method)) throw Error('Unknown radiusd method')
   return Reflect.apply(execution.commands[method as keyof typeof execution.commands], execution.commands, args)
 }
@@ -75,13 +87,17 @@ const server = createServer((socket) => {
         }
     if (update) {
       sub.initial = false
-      const queued = queue?.map((entry) => entry.request.queue!) ?? []
-      send(socket, { key, update: { ...update, active: target, queued } })
+      const queued = queue?.flatMap(({ request }) => request.queue ?? []) ?? []
+      send(socket, {
+        key,
+        known: [...sub.revisions],
+        update: { ...update, changed: JSON.stringify(update.changed), active: target, queued },
+      })
     }
   }
   const unsubscribe = observeConversationCommits((id) => {
     try {
-      for (const [key, sub] of subscriptions) if (sub.conversationId === id) publish(key)
+      for (const [key, sub] of subscriptions) if (sub.conversationId === id && !key.startsWith('opening/')) publish(key)
       service.retain(observers)
     } catch (error) {
       socket.destroy(error as Error)
@@ -123,7 +139,12 @@ const server = createServer((socket) => {
         }
         subscriptions.set(key, sub)
         observers.add(sub)
-        publish(key)
+        if (message.opening) {
+          // Begin the very same read at navigation. No payload crosses the
+          // socket until the authorized page registers its revision cursor.
+          const active = execution?.turns.runningTurns(id) ?? []
+          service.read(sub, new Set(active.map(turn => turn.turnId)))
+        } else publish(key)
         service.retain(observers)
         break
       }

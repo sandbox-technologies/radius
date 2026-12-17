@@ -161,7 +161,7 @@ test('the desktop bridge delivers committed turns through the server to multiple
   const ipc = new EventEmitter()
   const sender = Object.assign(new EventEmitter(), {
     id: 42, isDestroyed: () => false,
-    send(channel: string, update: ConversationUpdate) { this.emit(channel, update) },
+    send(channel: string, update: import('../../src/shared/chat/conversation').ConversationFrame) { this.emit(channel, { ...update, changed: JSON.parse(update.changed) }) },
   })
   t.after(async () => {
     sender.emit('destroyed')

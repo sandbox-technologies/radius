@@ -1,3 +1,6 @@
+import { getClaudeCodeSessionStore } from '../lib/claude-code/session-map'
+import { getCodexBridgeThreadStore } from '../lib/codex/thread-map'
+import { CodexInspectorAttachments } from '../lib/codex/inspector-attachments'
 import { setInitialCodexLocation } from '../lib/codex/thread-map'
 import { chatTurnService as turns } from '../lib/chat/chat-turn-service'
 import { replyToChatPermission } from '../lib/chat/chat-permission-reply'
@@ -25,13 +28,11 @@ async function subagents(request: BrowserShellChatSubagentsGetRequest) {
     const store = new SubagentStore()
     const response = await store.readWithFallback(request.conversationId, request.threadId, async (threadId) => {
       if (threadId.startsWith('claude:')) {
-        const { getClaudeCodeSessionStore } = await import('../lib/claude-code/session-map.ts')
         const parentId = getClaudeCodeSessionStore().getClaudeSessionId(request.conversationId)
         if (!parentId) return undefined
         const { readExistingClaudeSubagent } = await import('../lib/claude-code/subagent-history.ts')
         return readExistingClaudeSubagent(parentId, threadId)
       }
-      const { getCodexBridgeThreadStore } = await import('../lib/codex/thread-map.ts')
       const parentId = getCodexBridgeThreadStore().getCodexThreadId(request.conversationId)
       if (!parentId) return undefined
       const { CodexAppServerClient } = await import('../lib/codex/app-server-client.ts')
@@ -59,7 +60,6 @@ async function subagents(request: BrowserShellChatSubagentsGetRequest) {
           value.subagentMessagingCapability(request.conversationId, threadId),
         )
       } else {
-        const { getCodexBridgeThreadStore } = await import('../lib/codex/thread-map.ts')
         const { codexSubagentMessagingCapability } = await import('../lib/codex/subagent-messaging.ts')
         response.detail.messaging = codexSubagentMessagingCapability(
           store,
@@ -99,7 +99,6 @@ async function sendSubagent(request: BrowserShellSubagentMessageRequest) {
       return { ok: false, error: 'Wait for the parent turn to finish before sending.' }
     if (request.threadId.startsWith('claude:'))
       return await claudeSessionRuntime.run((value) => value.sendSubagentMessage(request))
-    const { getCodexBridgeThreadStore } = await import('../lib/codex/thread-map.ts')
     const { sendCodexSubagentMessage } = await import('../lib/codex/subagent-messaging.ts')
     return await sendCodexSubagentMessage(
       request,
@@ -116,7 +115,17 @@ claudeSessionRuntime.subscribeBackgroundTasks((payload) => {
 })
 
 export { turns }
+const attachments = new CodexInspectorAttachments()
 export const commands = {
+  claudeLocation: (id: string) => getClaudeCodeSessionStore().getLocation(id),
+  codexThread(id: string) {
+    const threads = getCodexBridgeThreadStore()
+    const threadId = threads.getCodexThreadId(id)
+    return { threadId, remote: threads.getLocation(id) !== null, available: !!threadId && !!threads.getCodexHome(threadId) }
+  },
+  listAttachments: attachments.list.bind(attachments),
+  addAttachment: attachments.add.bind(attachments),
+  removeAttachment: attachments.remove.bind(attachments),
   setInitialLocation(id: string, host: string | null, cwd?: string) {
     return claudeSessionRuntime.run((value) => {
       const claude = value.setInitialRemoteLocation(id, host && cwd ? { host, cwd } : null)

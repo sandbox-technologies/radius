@@ -495,22 +495,14 @@ function eventForJournal(event: CanonicalRadiusAgentEvent): CanonicalRadiusAgent
     payload: journalPayload(event.payload),
   }
 
-  const payloadJson = JSON.stringify(journalEvent)
-  if (typeof payloadJson === 'string' && payloadJson.length <= JOURNAL_MAX_EVENT_JSON_CHARS) {
-    return journalEvent
+  // Provider display adapters sometimes put the same patch in three fields.
+  // Keep distinct display data, and never mutate the provider-owned object.
+  const file = journalEvent.payload.file
+  if (journalEvent.kind === 'file.patch.updated' && isRecord(file) && typeof file.patch === 'string') {
+    if (file.diffString === file.patch) delete file.diffString
+    if (file.diff === file.patch) delete file.diff
   }
-  return minimalJournalEvent(event, `serialized event length exceeded ${JOURNAL_MAX_EVENT_JSON_CHARS} chars`)
-}
-
-function stringifyEventForJournal(event: CanonicalRadiusAgentEvent, sourceEvent = event): string {
-  try {
-    const payload = JSON.stringify(event)
-    if (typeof payload === 'string' && payload.length <= JOURNAL_MAX_EVENT_JSON_CHARS) return payload
-  } catch (error) {
-    const fallback = minimalJournalEvent(sourceEvent, error instanceof Error ? error.message : String(error))
-    return JSON.stringify(fallback)
-  }
-  return JSON.stringify(minimalJournalEvent(sourceEvent, 'JSON.stringify returned a non-string result'))
+  return journalEvent
 }
 
 type FileChangeRow = {
@@ -1147,12 +1139,17 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
     // Idempotent — at the live path this already ran in persistAndBroadcast.
     const storedEvent = this.fileBackEventImages(event)
     let journalEvent: CanonicalRadiusAgentEvent
+    let payloadJson: string
     try {
       journalEvent = eventForJournal(storedEvent)
+      payloadJson = JSON.stringify(journalEvent)
+      if (payloadJson.length > JOURNAL_MAX_EVENT_JSON_CHARS) {
+        throw Error(`serialized event length exceeded ${JOURNAL_MAX_EVENT_JSON_CHARS} chars`)
+      }
     } catch (error) {
       journalEvent = minimalJournalEvent(event, error instanceof Error ? error.message : String(error))
+      payloadJson = JSON.stringify(journalEvent)
     }
-    const payloadJson = stringifyEventForJournal(journalEvent, event)
     // A canonical write failure must roll the transaction back. The
     // derived file-change index can be rebuilt from a committed event.
     const inserted = this.insertEvent.run(

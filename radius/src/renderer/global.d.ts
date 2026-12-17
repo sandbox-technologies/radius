@@ -2798,7 +2798,7 @@ declare global {
       chatTurnControlDetach: (request: BrowserShellChatTurnControlDetachRequest) => void
       chatTurnActiveForConversation: (request: BrowserShellChatTurnActiveForConversationRequest) => Promise<BrowserShellChatTurnActiveForConversationResponse>
       onChatDiffReady: (listener: (update: import('@shared/internal-pages/contracts/diffs').ProjectGitDiffLiveTurnMessage) => void) => () => void
-      onConversation: (id: string, limit: number, known: [string, string][], listener: (update: import('@shared/chat/conversation').ConversationUpdate) => void) => () => void
+      onConversation: (id: string, limit: number, known: [string, string][], listener: (update: import('@shared/chat/conversation').ConversationFrame) => void) => () => void
       chatTurnResumeAdvice: (request: BrowserShellChatResumeAdviceRequest) => Promise<BrowserShellChatResumeAdviceResponse>
       chatResumeWarningDismiss: (request: BrowserShellChatResumeWarningDismissRequest) => Promise<BrowserShellChatResumeWarningDismissResponse>
       chatSubagentsGet: (request: BrowserShellChatSubagentsGetRequest) => Promise<SubagentsResponse>

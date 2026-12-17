@@ -8995,7 +8995,6 @@ app.whenReady().then(async () => {
           requestId: request.requestId,
           ok: response.ok,
           turnId: response.turnId ?? null,
-          eventCount: response.events?.length ?? 0,
           error: response.error ?? null,
           elapsedMs: Date.now() - startedAt,
         })
@@ -9011,7 +9010,7 @@ app.whenReady().then(async () => {
     },
   )
   ipcMain.handle(CHAT_QUEUE_CHANNEL, (_event, command: import('@shared/chat/contracts').QueueCommand) => call('updateQueue', command))
-  registerConversations(ipcMain, { onEffect, userDataPath: app.getPath('userData'), appPath: app.getAppPath(), packaged: app.isPackaged })
+  registerConversations(ipcMain, { app, onEffect, userDataPath: app.getPath('userData'), appPath: app.getAppPath(), packaged: app.isPackaged })
   ipcMain.handle(CHAT_TURN_CONTROL_ATTACH_CHANNEL, (event, request: BrowserShellChatTurnControlAttachRequest) =>
     chatTurnService.attachBrowserControl(request, event.sender))
   ipcMain.on(CHAT_TURN_CONTROL_DETACH_CHANNEL, (event, request: BrowserShellChatTurnControlDetachRequest) =>

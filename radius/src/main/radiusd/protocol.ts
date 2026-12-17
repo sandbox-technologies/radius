@@ -1,20 +1,20 @@
 import { serialize, deserialize } from 'node:v8'
 import type { Socket } from 'node:net'
-import type { ConversationUpdate } from '@shared/chat/conversation'
+import type { ConversationFrame } from '@shared/chat/conversation'
 import type { HostEffect } from './host'
 import type { ChatStorage } from '../lib/chat/chat-storage-contracts'
 
 export type Commands = typeof import('./commands').commands & ChatStorage
 export type Request =
-  | { op: 'attach'; key: string; id: string; limit: number; known?: [string, string][] }
+  | { op: 'attach'; opening?: boolean; key: string; id: string; limit: number; known?: [string, string][] }
   | { op: 'detach'; key: string }
   | { op: 'command'; id: number; method: keyof Commands; args: unknown[] }
 
 export type Response =
-  { key: string; update: ConversationUpdate } | { effect: HostEffect } | { id: number; value?: unknown; error?: string }
+  { key: string; known: [string, string][]; update: ConversationFrame } | { effect: HostEffect } | { id: number; value?: unknown; error?: string }
 
-// Both ends use the same bundled Node runtime. Avoid decoding and parsing
-// multi-megabyte JSON lines, and preserve shared references inside tool data.
+// Both ends use the same bundled Node runtime. Frame commands and opaque
+// transcript strings without encoding them again as JSON lines.
 const MAX_FRAME = 256 * 1024 * 1024
 export function receive<T>(socket: Socket, accept: (msg: T) => void): void {
   let size = 0

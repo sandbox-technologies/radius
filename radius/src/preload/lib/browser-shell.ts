@@ -1,4 +1,4 @@
-import { CONVERSATION_ATTACH, CONVERSATION_DETACH, conversationChannel, type ConversationUpdate } from '@shared/chat/conversation'
+import { CONVERSATION_ATTACH, CONVERSATION_DETACH, conversationChannel, type ConversationFrame } from '@shared/chat/conversation'
 import { createRampartPreviewBridge } from './rampart-preview'
 import { WINDOW_SESSION_COMMAND, WINDOW_SESSION_CONNECT, WINDOW_SESSION_DISCONNECT, WINDOW_SESSION_EVENT,
   type WindowSessionTransport } from '@shared/browser-runtime/window-session'
@@ -2736,10 +2736,10 @@ export const browserShell = {
     ipcRenderer.on('chat:diff-ready', receive)
     return () => ipcRenderer.removeListener('chat:diff-ready', receive)
   },
-  onConversation(id: string, limit: number, known: [string, string][], listener: (update: ConversationUpdate) => void) {
+  onConversation(id: string, limit: number, known: [string, string][], listener: (update: ConversationFrame) => void) {
     const token = crypto.randomUUID()
     const channel = conversationChannel(token)
-    const receive = (_: unknown, update: ConversationUpdate) => listener(update)
+    const receive = (_: unknown, update: ConversationFrame) => listener(update)
     ipcRenderer.on(channel, receive)
     ipcRenderer.send(CONVERSATION_ATTACH, token, id, limit, known)
     return () => {

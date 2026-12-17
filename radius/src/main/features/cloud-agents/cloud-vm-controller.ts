@@ -12,7 +12,6 @@ import { setApplicationMenuAcceleratorsSuspended } from '@main/lib/application-m
 import { getRadiusBrowserBuildMetadata } from '@main/lib/build-metadata'
 import { setCloudVmKeyboardCapture } from '@main/lib/browser-shortcuts'
 import { call } from '@main/radiusd/desktop'
-import { getClaudeCodeSessionStore } from '@main/lib/claude-code/session-map'
 import { lookupMovedLocalCwdForChat } from '@main/lib/chat/chat-cwd'
 import type { CloudEnvironmentMaterializedBundle } from '@inspector/contracts/cloud-agents'
 import { createCloudAgentsClient, cloudAgentsBaseUrl, type CloudAgentsClient } from '@main/lib/cloud-agents/client'
@@ -1099,16 +1098,16 @@ class CloudVmController {
     await coordinator.materializeSessionForResume(args)
   }
 
-  private resolveRemoteProjectPathForVm(
+  private async resolveRemoteProjectPathForVm(
     vmId: string,
     conversationId?: string,
     explicitRemotePath?: string,
-  ): string | undefined {
+  ): Promise<string | undefined> {
     const explicit = explicitRemotePath?.trim()
     if (explicit) return explicit
     if (!conversationId) return undefined
     // This is persisted harness metadata, not a reason to initialize the SDK.
-    const loc = getClaudeCodeSessionStore().getLocation(conversationId)
+    const loc = await call('claudeLocation', conversationId)
     if (!loc?.cwd) return undefined
     const targetPrefix = `${CLOUD_VM_TARGET_PREFIX}${vmId}`
     if (loc.host === targetPrefix || parseCloudVmTarget(loc.host) === vmId) {
@@ -1206,7 +1205,7 @@ class CloudVmController {
       throw new Error('Invalid CloudEnvSaveRequest')
     }
     const remoteProjectPath = request.vmId
-      ? this.resolveRemoteProjectPathForVm(request.vmId, request.conversationId, request.remoteProjectPath)
+      ? await this.resolveRemoteProjectPathForVm(request.vmId, request.conversationId, request.remoteProjectPath)
       : request.remoteProjectPath
     return await saveCloudEnvReview(
       { ...request, ...(remoteProjectPath ? { remoteProjectPath } : {}) },
@@ -1225,7 +1224,7 @@ class CloudVmController {
     ) {
       throw new Error('Invalid CloudEnvBindVmRequest')
     }
-    const remoteProjectPath = this.resolveRemoteProjectPathForVm(
+    const remoteProjectPath = await this.resolveRemoteProjectPathForVm(
       request.vmId,
       request.conversationId,
       request.remoteProjectPath,

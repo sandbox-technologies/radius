@@ -1,3 +1,4 @@
+import type { ConversationFrame } from '@shared/chat/conversation'
 import type { ChatApplicationIconRequest } from '@shared/chat/application-icons'
 import { parseTerminalPopoutPageUrl } from '@shared/internal-pages/urls'
 import { nativeTerminalChannel } from '@shared/terminal/native-terminal-bridge'
@@ -343,7 +344,9 @@ function installCoronaBridgeClient(bridge = getBridge()): CoronaBridgeClient {
   const markHostReady = (payload: unknown) => {
     const message = toRecord(unwrapBridgePayload(payload))
     const generation = typeof message?.hostGeneration === 'string' ? message.hostGeneration : null
-    const replacedHost = hostReady && generation !== null && generation !== hostGeneration
+    // The native adapter can acknowledge readiness before the host sends
+    // its generation. Naming this first host does not replace it.
+    const replacedHost = hostGeneration !== null && generation !== null && generation !== hostGeneration
     if (generation !== null) hostGeneration = generation
     if (hostReady && !replacedHost) return
     hostReady = true
@@ -798,7 +801,10 @@ export function installRadiusCoreSurfaceBrowserShellShim(): void {
     resolveApplicationIcon: (request: ChatApplicationIconRequest) =>
       requestOne<string | null>(client, 'agent.resolveApplicationIcon', request),
     onConversation: (limit: number, callback: (payload: unknown) => void, known: [string, string][]) =>
-      client.subscribe('agent.conversation', [limit, known], callback),
+      client.subscribe('agent.conversation', [limit, known], value => {
+        const frame = value as ConversationFrame
+        if (typeof frame.changed === 'string') callback({ ...frame, changed: JSON.parse(frame.changed) })
+      }),
     onBackgroundTasksChanged: (callback: (payload: unknown) => void) =>
       client.subscribe('agent.backgroundTasksChanged', [], callback),
     onInspectorOpen: (callback: (payload: unknown) => void) => client.subscribe('agent.inspectorOpen', [], callback),

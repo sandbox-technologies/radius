@@ -1,6 +1,6 @@
-import type { ConversationUpdate } from '@shared/chat/conversation'
+import type { ConversationFrame } from '@shared/chat/conversation'
 
-type Target = Pick<ConversationUpdate, 'active' | 'queued'> & { count: number }
+type Target = Pick<ConversationFrame, 'active' | 'queued'> & { count: number }
 const targets = new Map<string, Target>()
 const listeners = new Map<string, Set<() => void>>()
 
@@ -26,7 +26,7 @@ export function observeConversation(
   id: string,
   limit: number,
   known: [string, string][],
-  receive: (update: ConversationUpdate) => void,
+  receive: (update: ConversationFrame) => void,
 ) {
   return window.browserShell.onConversation(id, limit, known, (update) => {
     if (update.conversationId !== id) return

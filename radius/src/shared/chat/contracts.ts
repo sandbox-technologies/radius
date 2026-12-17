@@ -10,7 +10,6 @@ import type {
 import type {
   AgentPermissionDecisionId,
   AgentPlanProposalState,
-  CanonicalRadiusAgentEvent,
 } from '@inspector/chat-core'
 import type {
   PiCodexIntelligenceLevel,
@@ -289,9 +288,8 @@ export interface BrowserShellChatTurnStartResponse {
   ok: boolean
   turnId?: string
   requestId?: string
-  /** Index main assigned to the turn; may exceed the renderer's proposal. */
+  /** The server assigns this index when accepting a new attempt. */
   activeTurnIndex?: number
-  events?: CanonicalRadiusAgentEvent[]
   error?: string
 }
 

@@ -717,7 +717,6 @@ export class ChatTurnService {
       requestId: request.requestId,
       turnId,
       activeTurnIndex,
-      events: [],
     }
   }
 
