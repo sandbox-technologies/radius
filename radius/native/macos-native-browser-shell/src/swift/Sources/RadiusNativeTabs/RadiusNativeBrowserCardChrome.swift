@@ -43,12 +43,13 @@ struct RadiusNativeBrowserCardPaint: Equatable, Sendable {
 }
 
 struct RadiusNativeBrowserCardFocusRing: Equatable, Sendable {
+  static let spread: CGFloat = 3
   let frame: CGRect
   let accent: RadiusNativeRGBA
 
   var path: CGPath {
     // Share the pane's exact rounded edge; keep the 3-point ring outside it.
-    RadiusNativeBrowserCardPath.ring(frame: frame, innerSpread: 0, outerSpread: 3)
+    RadiusNativeBrowserCardPath.ring(frame: frame, innerSpread: 0, outerSpread: Self.spread)
   }
 }
 

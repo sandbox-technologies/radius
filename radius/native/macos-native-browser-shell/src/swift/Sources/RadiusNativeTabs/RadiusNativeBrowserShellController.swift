@@ -3041,7 +3041,6 @@ final class RadiusNativeBrowserShellController: NSObject {
   }
 
   private func updateSpacePageEligibility() {
-    sidebarPageView.dockedEdge = (sidebarCollapsed || dockingFloatingSidebar) ? nil : (state.sidebarOnRight ? .maxX : .minX)
     spacePageHost?.update(sidebarPageView, eligible: !state.contentFullscreen,
       spaceId: state.spaces.first(where: \.active)?.id, spaces: state.spaces,
       sidebarWidth: Double(metrics.sidebarWidth))
@@ -5673,6 +5672,19 @@ final class RadiusNativeBrowserShellController: NSObject {
       hidden: pageChromeHidden)
       ?? RadiusNativeBrowserCardChromePlan.makeEmptyWindow(state: state,
         geometry: browserGeometry, hidden: pageChromeHidden)
+    if let plan = browserCardChromePlan, !sidebarCollapsed, !dockingFloatingSidebar {
+      let region = RadiusNativeSpaceTransition.region(in: sidebarView.bounds)
+      sidebarPageView.paneExclusions = plan.cards.compactMap { card -> CGPath? in
+        let frame = sidebarView.convert(card.frame, from: rootView)
+          .offsetBy(dx: -region.minX, dy: -region.minY)
+        let spread: CGFloat = plan.focusRing?.frame == card.frame ? RadiusNativeBrowserCardFocusRing.spread : 0
+        let outer = frame.insetBy(dx: -spread, dy: -spread)
+        guard outer.intersects(CGRect(origin: .zero, size: region.size)) else { return nil }
+        return RadiusNativeBrowserCardPath.rounded(outer, radius: card.radius + spread)
+      }
+    } else {
+      sidebarPageView.paneExclusions = []
+    }
     // Backing lives below guests, so it is safe to update before their async
     // geometry receipt. The old backing also survives native close until this
     // layout replaces it; there is never a glass-only hole inside a pane.

@@ -5,16 +5,18 @@ import QuartzCore
 /// position and selection glass do not acquire a second layout.
 @MainActor
 final class RadiusNativeSpacePageView: NSView {
-  // The sidebar includes the card gutter for stationary shadows. Moving rows
-  // must stop at the dock edge without changing the pager's coordinate system.
-  var dockedEdge: NSRectEdge?
+  // Clip only painted pane geometry. The empty gutter remains part of the slide.
+  var paneExclusions: [CGPath] = []
   func clipMovingSurface(_ surface: NSView) {
-    guard let dockedEdge else { surface.layer?.mask = nil; return }
-    let inset = RadiusNativeFloatingSidebarBackdrop.trailingSpace
-    let mask = CALayer()
-    mask.backgroundColor = NSColor.black.cgColor
-    mask.frame = CGRect(x: dockedEdge == .maxX ? inset : 0, y: 0,
-      width: max(0, surface.bounds.width - inset), height: surface.bounds.height)
+    let overlaps = paneExclusions.filter { $0.boundingBoxOfPath.intersects(surface.bounds) }
+    guard !overlaps.isEmpty else { surface.layer?.mask = nil; return }
+    let path = CGMutablePath()
+    path.addRect(surface.bounds)
+    for outline in overlaps { path.addPath(outline) }
+    let mask = CAShapeLayer()
+    mask.frame = surface.bounds
+    mask.fillRule = .evenOdd
+    mask.path = path
     surface.layer?.mask = mask
   }
 
