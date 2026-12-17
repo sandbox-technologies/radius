@@ -172,6 +172,8 @@ final class RadiusNativeSplitTitleHeader: NSView {
   private var faviconInitialized = false
   private var paneFavicon: RadiusNativePaneFavicon?
   private var titleTracking: NSTrackingArea?
+  private var handleTracking: NSTrackingArea?
+  private var handleHovered = false
   private(set) var titleHovered = false
   private var titleTextWidth: CGFloat = 0
   private(set) var pageAppearance: RadiusNativePaneHeaderAppearance?
@@ -454,27 +456,44 @@ final class RadiusNativeSplitTitleHeader: NSView {
   override func updateTrackingAreas() {
     if let titleTracking { removeTrackingArea(titleTracking) }
     titleTracking = nil
+    if let handleTracking { removeTrackingArea(handleTracking) }
+    handleTracking = nil
     let rect = (siteControl.isHidden ? titleDragRect : bounds).intersection(visibleRect)
     if onPaneDragPress != nil, !rect.isEmpty {
       let tracking = NSTrackingArea(rect: rect,
         options: [.mouseEnteredAndExited, .activeAlways, .enabledDuringMouseDrag], owner: self, userInfo: nil)
       addTrackingArea(tracking); titleTracking = tracking
+      let handle = titleDragRect.intersection(rect)
+      if !siteControl.isHidden, !handle.isEmpty {
+        let area = NSTrackingArea(rect: handle, options: tracking.options, owner: self, userInfo: nil)
+        addTrackingArea(area); handleTracking = area
+      }
     }
     super.updateTrackingAreas()
-    setTitleHovered(window.map { !isHiddenOrHasHiddenAncestor && rect.contains(convert($0.mouseLocationOutsideOfEventStream, from: nil)) } ?? false)
+    updateTitlePointer(window.map { convert($0.mouseLocationOutsideOfEventStream, from: nil) })
   }
-  override func mouseEntered(with event: NSEvent) { setTitleHovered(true) }
-  override func mouseExited(with event: NSEvent) { setTitleHovered(false) }
+  override func mouseEntered(with event: NSEvent) {
+    updateTitlePointer(convert(event.locationInWindow, from: nil))
+  }
+  override func mouseExited(with event: NSEvent) {
+    updateTitlePointer(event.trackingArea === titleTracking ? nil : convert(event.locationInWindow, from: nil))
+  }
+  func updateTitlePointer(_ point: CGPoint?, animated: Bool = true) {
+    handleHovered = point.map { titleDragRect.contains($0) } ?? false
+    setTitleHovered(point.map { (siteControl.isHidden ? titleDragRect : visibleRect).contains($0) } ?? false,
+      animated: animated)
+  }
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
     if window == nil { setTitleHovered(false, animated: false) }
   }
   func setTitleHovered(_ hovered: Bool, animated: Bool = true) {
     titleHovered = hovered && onPaneDragPress != nil && !isHiddenOrHasHiddenAncestor
+    if !titleHovered { handleHovered = false }
     let showsMove = titleHovered
     for (candidate, target) in [(favicon.layer, showsMove || !siteControl.isHidden ? Float(0) : 1),
                                 (moveIcon.layer, showsMove ? Float(1) : 0),
-                                (Optional(titleHoverBackground), titleHovered ? Float(1) : 0)] {
+                                (Optional(titleHoverBackground), titleHovered && (siteControl.isHidden || handleHovered) ? Float(1) : 0)] {
       guard let layer = candidate else { continue }
       let shouldAnimate = animated && window != nil && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
       if layer.opacity == target, shouldAnimate { continue }
