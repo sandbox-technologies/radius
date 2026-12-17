@@ -1,3 +1,4 @@
+import { summarizeFileChanges } from './file-change-totals'
 import { describe, expect, it } from 'vitest'
 
 import { createCanonicalRadiusAgentEvent, RadiusAgentEventReducer, withTurnFilePatchSnapshot } from '../index'
@@ -51,7 +52,7 @@ describe('item and turn file patch scopes', () => {
       }
 
       const state = reducer.apply(events, { isStreaming: true })
-      expect(state.fileChangeSummary).toEqual({ filesChanged: index + 1, linesAdded: index + 1, linesRemoved: 0 })
+      expect(summarizeFileChanges(state.fileChanges)).toEqual({ filesChanged: index + 1, linesAdded: index + 1, linesRemoved: 0 })
       const tools = toolsFromItems(state.agentItems)
       expect(tools).toHaveLength(index + 1)
       for (const [toolIndex, tool] of tools.entries()) {
@@ -71,7 +72,7 @@ describe('item and turn file patch scopes', () => {
     const completed = reducer.apply(events, { isStreaming: false })
     const replayed = new RadiusAgentEventReducer().apply(events, { isStreaming: false })
     expect(replayed.agentItems).toEqual(completed.agentItems)
-    expect(replayed.fileChangeSummary).toEqual({ filesChanged: 5, linesAdded: 5, linesRemoved: 0 })
+    expect(summarizeFileChanges(replayed.fileChanges)).toEqual({ filesChanged: 5, linesAdded: 5, linesRemoved: 0 })
   })
 
   it('rolls the turn summary up when each turn update carries only the file that changed', () => {
@@ -101,7 +102,7 @@ describe('item and turn file patch scopes', () => {
       }))
 
       const state = reducer.apply(events, { isStreaming: true })
-      expect(state.fileChangeSummary).toEqual({ filesChanged: index + 1, linesAdded: index + 1, linesRemoved: 0 })
+      expect(summarizeFileChanges(state.fileChanges)).toEqual({ filesChanged: index + 1, linesAdded: index + 1, linesRemoved: 0 })
       const tools = toolsFromItems(state.agentItems)
       expect(withTurnFilePatchSnapshot(tools[index]).payload).toMatchObject({
         result: { success: { files: files.slice(0, index + 1), linesAdded: index + 1, linesRemoved: 0, snapshotScope: 'turn' } },
@@ -119,7 +120,7 @@ describe('item and turn file patch scopes', () => {
     }))
     events.push(event(events.length + 1, 'turn.completed', { exitCode: 0 }))
     const completed = reducer.apply(events, { isStreaming: false })
-    expect(completed.fileChangeSummary).toEqual({ filesChanged: 4, linesAdded: 4, linesRemoved: 0 })
+    expect(summarizeFileChanges(completed.fileChanges)).toEqual({ filesChanged: 4, linesAdded: 4, linesRemoved: 0 })
     expect(withTurnFilePatchSnapshot(toolsFromItems(completed.agentItems)[4]).payload).toMatchObject({
       result: { success: { files: files.slice(1), linesAdded: 4 } },
     })
@@ -149,7 +150,7 @@ describe('item and turn file patch scopes', () => {
         files: files.map((file) => ({ ...file, path: `${prefix.replace(/^\//, '')}${file.path}` })),
       } },
     })
-    expect(state.fileChangeSummary).toEqual({ filesChanged: 3, linesAdded: 14, linesRemoved: 2 })
+    expect(summarizeFileChanges(state.fileChanges)).toEqual({ filesChanged: 3, linesAdded: 14, linesRemoved: 2 })
   })
 
   it('replaces a turn-only fallback with item details while retaining the rolling snapshot', () => {
@@ -176,7 +177,7 @@ describe('item and turn file patch scopes', () => {
     expect(withTurnFilePatchSnapshot(tool).payload).toMatchObject({
       result: { success: { files: [earlier, changed], linesAdded: 7, linesRemoved: 4 } },
     })
-    expect(state.fileChangeSummary).toEqual({ filesChanged: 2, linesAdded: 7, linesRemoved: 4 })
+    expect(summarizeFileChanges(state.fileChanges)).toEqual({ filesChanged: 2, linesAdded: 7, linesRemoved: 4 })
   })
 
   it('keeps successive edits to one file separate without adding the cumulative line totals twice', () => {
@@ -203,7 +204,7 @@ describe('item and turn file patch scopes', () => {
     expect(withTurnFilePatchSnapshot(tools[1]).payload).toMatchObject({
       result: { success: { linesAdded: 4, linesRemoved: 1 } },
     })
-    expect(state.fileChangeSummary).toEqual({ filesChanged: 1, linesAdded: 4, linesRemoved: 1 })
+    expect(summarizeFileChanges(state.fileChanges)).toEqual({ filesChanged: 1, linesAdded: 4, linesRemoved: 1 })
 
     const cancelled = reducer.apply([
       { ...event(6, 'tool.completed', { toolId: 'edit-2', toolName: 'CodexApplyPatch' }), status: 'cancelled' },

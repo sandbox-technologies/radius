@@ -1,6 +1,5 @@
 import type { AgentEvent } from './types'
 import type { AgentEventItem, AgentRunEntry } from './output-types'
-import type { ContextWindowState } from '../context/types'
 import type { InterleavedToolGrouping } from './legacy-harness-compat'
 import { normalizePlanStepStatus, type PlanStepStatus } from './plan-step-status'
 import { IncrementalAgentProcessor } from '../IncrementalAgentProcessor'
@@ -17,8 +16,6 @@ export interface RadiusAgentEventReducerState {
   agentRuns: AgentRunEntry[]
   planProgress: RadiusReducedPlanProgress[]
   fileChanges: RadiusReducedFileChange[]
-  fileChangeSummary: RadiusReducedFileChangeSummary
-  contextState: ContextWindowState | null
   terminalStatus: 'idle' | 'running' | 'completed' | 'failed' | 'cancelled'
 }
 
@@ -55,12 +52,6 @@ export interface RadiusReducedFileChange {
   seq: number
 }
 
-export interface RadiusReducedFileChangeSummary {
-  filesChanged: number
-  linesAdded: number
-  linesRemoved: number
-}
-
 export function createRadiusAgentEventReducerState(): RadiusAgentEventReducerState {
   return {
     turnId: null,
@@ -69,41 +60,21 @@ export function createRadiusAgentEventReducerState(): RadiusAgentEventReducerSta
     agentRuns: [],
     planProgress: [],
     fileChanges: [],
-    fileChangeSummary: {
-      filesChanged: 0,
-      linesAdded: 0,
-      linesRemoved: 0,
-    },
-    contextState: null,
     terminalStatus: 'idle',
-  }
-}
-
-// Durable streams already have a journal. A transient child stream needs
-// its own ordered input only so it can replay a refusal or moderated reply.
-function transientJournal() {
-  const inputs = new Map<string, CanonicalRadiusAgentEvent>()
-  return (events: CanonicalRadiusAgentEvent[]) => {
-    for (const event of events) inputs.set(event.eventId, event)
-    return () => Array.from(inputs.values()).sort(compareCanonicalEvents)
   }
 }
 
 export class RadiusAgentEventReducer {
   private readonly processor = new IncrementalAgentProcessor()
-  private readonly seen = new Set<string>()
+  // Only child streams without a durable input need local replay and deduplication.
+  private readonly inputs = new Map<string, CanonicalRadiusAgentEvent>()
   private readonly retractions: CanonicalRadiusAgentEvent[] = []
   private readonly grouping: Record<string, InterleavedToolGrouping> = Object.create(null)
   private state = createRadiusAgentEventReducerState()
   private last?: Pick<CanonicalRadiusAgentEvent, 'conversationId' | 'turnId' | 'createdAt' | 'seq'>
-  private journal = transientJournal()
   private readonly planProgressByTurnId = new Map<string, RadiusReducedPlanProgress>()
   private readonly fileChangesByKey = new Map<string, RadiusReducedFileChange>()
   private readonly turnsWithTurnSnapshots = new Set<string>()
-  private latestContextState: ContextWindowState | null = null
-  private latestTurnId: string | null = null
-  private readonly lastSeqByTurnId = new Map<string, number>()
-  private terminalStatus: RadiusAgentEventReducerState['terminalStatus'] = 'idle'
   private planProgressDirty = false
   private fileChangesDirty = false
 
@@ -112,17 +83,14 @@ export class RadiusAgentEventReducer {
   }
 
   reset() {
-    this.seen.clear()
+    this.inputs.clear()
     this.last = undefined
     this.retractions.length = 0
-    this.journal = transientJournal()
     this.processor.reset()
     this.planProgressByTurnId.clear()
     this.fileChangesByKey.clear()
     this.turnsWithTurnSnapshots.clear()
-    this.lastSeqByTurnId.clear()
-    this.latestContextState = this.latestTurnId = null
-    this.terminalStatus = 'idle'
+    this.planProgressDirty = this.fileChangesDirty = false
     for (const id in this.grouping) delete this.grouping[id]
     this.state = createRadiusAgentEventReducerState()
   }
@@ -131,16 +99,16 @@ export class RadiusAgentEventReducer {
     isStreaming?: boolean
     readJournal?: () => CanonicalRadiusAgentEvent[]
   } = {}): RadiusAgentEventReducerState {
-    const batch = events.filter(event => {
-      if (this.seen.has(event.eventId)) return false
-      this.seen.add(event.eventId)
+    // SQLite delivers a strictly increasing, unique sequence for a turn.
+    const batch = options.readJournal ? events : events.filter(event => {
+      if (this.inputs.has(event.eventId)) return false
+      this.inputs.set(event.eventId, event)
       return true
     }).sort(compareCanonicalEvents)
     if (!batch.length) return this.state
-    const read = options.readJournal ?? this.journal(batch)
     if (this.last && (compareCanonicalEvents(this.last, batch[0]) > 0 ||
         batch.some(event => event.kind === 'transcript.retracted'))) {
-      const all = read()
+      const all = options.readJournal?.() ?? Array.from(this.inputs.values())
       this.reset()
       return this.apply(all, options)
     }
@@ -148,20 +116,26 @@ export class RadiusAgentEventReducer {
     this.last = { conversationId, turnId, createdAt, seq }
     const projected: AgentEvent[] = []
     const visible = visibleCanonicalRadiusEvents(this.retractions.length ? [...this.retractions, ...batch] : batch)
+    let { terminalStatus } = this.state
+    let currentTurn = this.state.turnId
     for (const event of visible) {
       if (event.kind === 'transcript.retracted') continue
       for (const item of projectCanonicalRadiusEventToAgentEvents(event)) projected.push(item)
+      if (currentTurn !== event.turnId) {
+        currentTurn = event.turnId
+        terminalStatus = 'running'
+      }
+      if (event.kind === 'turn.completed' || event.kind === 'turn.error') terminalStatus = terminalStatusFromEvent(event)
       this.applyReducedEvent(event)
     }
     for (const event of batch) {
       if (event.kind === 'transcript.retracted') this.retractions.push(event)
-      this.lastSeqByTurnId.set(event.turnId, Math.max(this.lastSeqByTurnId.get(event.turnId) ?? 0, event.seq))
     }
     const processed = this.processor.appendEvents(projected, {
       isStreaming: options.isStreaming ?? false,
       interleavedToolGroupingByRunId: this.grouping,
     })
-    let { planProgress, fileChanges, fileChangeSummary } = this.state
+    let { planProgress, fileChanges } = this.state
     if (this.planProgressDirty) {
       planProgress = Array.from(this.planProgressByTurnId.values()).sort((a, b) => a.lastSeq - b.lastSeq)
       this.planProgressDirty = false
@@ -171,35 +145,19 @@ export class RadiusAgentEventReducer {
       fileChanges = allFileChanges.filter((file) => (
         file.snapshotScope === 'turn' || !this.turnsWithTurnSnapshots.has(file.turnId)
       ))
-      fileChangeSummary = summarizeFileChanges(fileChanges)
       this.fileChangesDirty = false
     }
-    const latestTurnId = this.latestTurnId
-
     this.state = {
-      turnId: latestTurnId,
-      lastSeq: latestTurnId ? this.lastSeqByTurnId.get(latestTurnId) ?? 0 : 0,
+      turnId, lastSeq: seq,
       agentItems: processed.items,
       agentRuns: processed.runs,
-      planProgress, fileChanges, fileChangeSummary,
-      contextState: this.latestContextState,
-      terminalStatus: this.terminalStatus,
+      planProgress, fileChanges,
+      terminalStatus,
     }
     return this.state
   }
 
   private applyReducedEvent(event: CanonicalRadiusAgentEvent): void {
-    if (this.latestTurnId !== event.turnId) {
-      this.latestTurnId = event.turnId
-      this.terminalStatus = 'running'
-    } else if (this.terminalStatus === 'idle') {
-      this.terminalStatus = 'running'
-    }
-    this.lastSeqByTurnId.set(
-      event.turnId,
-      Math.max(this.lastSeqByTurnId.get(event.turnId) ?? 0, event.seq),
-    )
-
     // Exhaustive over RadiusAgentEventKind: a new event kind must be classified
     // here (even as an explicit no-op) or it is a compile error — no kind can be
     // silently dropped from the reduced state.
@@ -212,7 +170,6 @@ export class RadiusAgentEventReducer {
       case 'message.completed':
         return
       case 'context.updated':
-        this.latestContextState = contextStateFromEvent(event)
         return
       case 'permission.requested':
       case 'permission.resolved':
@@ -253,7 +210,6 @@ export class RadiusAgentEventReducer {
       }
       case 'turn.completed':
       case 'turn.error':
-        this.terminalStatus = terminalStatusFromEvent(event)
         return
       // Intentionally not tracked in the reduced state (no-ops, but explicit so
       // the exhaustiveness check holds): lifecycle/heartbeat, message/reasoning
@@ -481,24 +437,6 @@ function appendUnique(values: string[], value: string): string[] {
   return values.includes(value) ? values.slice() : [...values, value]
 }
 
-function contextStateFromEvent(event: CanonicalRadiusAgentEvent): ContextWindowState {
-  const usedTokens = numberValue(event.payload.usedTokens)
-  const maxTokens = numberValue(event.payload.maxTokens)
-  return {
-    tokensUsed: usedTokens,
-    tokenLimit: maxTokens,
-    percentageRemaining: maxTokens > 0
-      ? Math.max(0, 100 - (usedTokens / maxTokens) * 100)
-      : 100,
-    inputTokens: typeof event.payload.inputTokens === 'number' ? event.payload.inputTokens : undefined,
-    outputTokens: typeof event.payload.outputTokens === 'number' ? event.payload.outputTokens : undefined,
-    cachedTokens: typeof event.payload.cachedTokens === 'number' ? event.payload.cachedTokens : undefined,
-    source: 'provider',
-    updatedAtMs: event.createdAt,
-    messagesToCompact: 0,
-  }
-}
-
 function terminalStatusFromEvent(event: CanonicalRadiusAgentEvent): RadiusAgentEventReducerState['terminalStatus'] {
   if (event.kind === 'turn.error' || event.status === 'failed') return 'failed'
   if (event.status === 'cancelled') return 'cancelled'
@@ -525,21 +463,5 @@ function reduceFileChangeEvent(event: CanonicalRadiusAgentEvent): RadiusReducedF
     linesRemoved: numberValue(file?.linesRemoved, numberValue(event.payload.linesRemoved)),
     patch,
     seq: event.seq,
-  }
-}
-
-function summarizeFileChanges(fileChanges: RadiusReducedFileChange[]): RadiusReducedFileChangeSummary {
-  const paths = new Set<string>()
-  let linesAdded = 0
-  let linesRemoved = 0
-  for (const file of fileChanges) {
-    paths.add(file.path)
-    linesAdded += file.linesAdded
-    linesRemoved += file.linesRemoved
-  }
-  return {
-    filesChanged: paths.size,
-    linesAdded,
-    linesRemoved,
   }
 }

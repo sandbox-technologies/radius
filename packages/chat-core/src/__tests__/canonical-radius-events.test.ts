@@ -1,3 +1,4 @@
+import { summarizeFileChanges } from './file-change-totals'
 import { describe, expect, it } from 'vitest'
 import {
   agentEventToCanonicalRadiusEvents,
@@ -960,11 +961,6 @@ describe('canonical Radius agent events', () => {
     const tool = findToolItem(state.agentItems, 'tool-1')
     expect(tool?.permissionRequest).toBeUndefined()
     expect(tool?.payload).toMatchObject({ args: { path: 'src/app.ts' } })
-    expect(state.contextState).toMatchObject({
-      tokensUsed: 182_000,
-      tokenLimit: 258_000,
-      inputTokens: 120,
-    })
     expect(state.fileChanges).toMatchObject([
       {
         path: 'src/app.ts',
@@ -973,7 +969,7 @@ describe('canonical Radius agent events', () => {
         linesRemoved: 2,
       },
     ])
-    expect(state.fileChangeSummary).toEqual({
+    expect(summarizeFileChanges(state.fileChanges)).toEqual({
       filesChanged: 1,
       linesAdded: 9,
       linesRemoved: 2,
@@ -1068,7 +1064,7 @@ describe('canonical Radius agent events', () => {
         linesRemoved: 1,
       },
     ])
-    expect(state.fileChangeSummary).toEqual({
+    expect(summarizeFileChanges(state.fileChanges)).toEqual({
       filesChanged: 1,
       linesAdded: 2,
       linesRemoved: 1,
@@ -1111,7 +1107,7 @@ describe('canonical Radius agent events', () => {
       }),
     ], { isStreaming: true })
     expect(clearedState.fileChanges).toEqual([])
-    expect(clearedState.fileChangeSummary).toEqual({
+    expect(summarizeFileChanges(clearedState.fileChanges)).toEqual({
       filesChanged: 0,
       linesAdded: 0,
       linesRemoved: 0,
@@ -1350,7 +1346,7 @@ describe('canonical Radius agent events', () => {
       expect(incFinal.agentRuns).toEqual(replayFinal.agentRuns)
       expect(incFinal.planProgress).toEqual(replayFinal.planProgress)
       expect(incFinal.fileChanges).toEqual(replayFinal.fileChanges)
-      expect(incFinal.fileChangeSummary).toEqual(replayFinal.fileChangeSummary)
+      expect(summarizeFileChanges(incFinal.fileChanges)).toEqual(summarizeFileChanges(replayFinal.fileChanges))
       expect(incFinal.terminalStatus).toBe(replayFinal.terminalStatus)
     }
   })
