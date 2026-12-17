@@ -1,4 +1,5 @@
 import { startChatSubmissionTrace } from '@renderer/lib/observability/chat-submission-trace'
+import type { DetachedChatDelivery } from './detached-chat-delivery'
 import { readHostChatInspector, refreshChatInspector } from '@renderer/features/chat/inspector/inspector-client'
 import { subscribeChatInspectorOpen } from '@renderer/features/chat/inspector/inspector-navigation'
 import {
@@ -501,11 +502,20 @@ export function subscribeChatTurnStream(
   conversationId: string,
   emit: (payload: unknown) => void,
   surfaceId?: string | null,
+  delivery?: DetachedChatDelivery,
+  isCurrent: () => boolean = () => true,
 ): () => void {
   const shell = window.browserShell
+  const queue = kind === 'events' ? delivery?.events(turnId, emit) : undefined
   const off = kind === 'events'
-    ? shell.onChatTurnEvents(turnId, (payload) => emit(payload))
-    : shell.onChatTurnEnd(turnId, (payload) => emit(payload))
+    ? shell.onChatTurnEvents(turnId, (payload) => {
+      if (!queue) emit(payload)
+      else if (isCurrent()) queue.push(payload)
+    })
+    : shell.onChatTurnEnd(turnId, (payload) => {
+      delivery?.beforeEnd(turnId)
+      emit(payload)
+    })
   const observer = observeBrowserShellChatTurn(
     turnId,
     conversationId,
@@ -520,6 +530,7 @@ export function subscribeChatTurnStream(
   return () => {
     if (disposed) return
     disposed = true
+    queue?.release()
     off()
     observer.release()
     releaseControl?.()
@@ -1183,6 +1194,7 @@ export function subscribeRadiusCoreBrowserShellPath(
    * the surface showed when it subscribed. Host-derived, like `scope`.
    */
   currentScope?: () => RadiusCoreSurfaceScope | undefined,
+  chatDelivery?: DetachedChatDelivery,
 ): (() => void) | null {
   if (runtimeSubscriptionPaths.has(path)) {
     if (path === 'runtime.onSentryDiagnosticStateChanged') {
@@ -1218,8 +1230,9 @@ export function subscribeRadiusCoreBrowserShellPath(
     // These producers capture a conversation at subscription time. A later
     // host revocation/rebind must not deliver that old conversation's events.
     // Preview/VM streams below deliberately resolve their scope per event.
+    const isCurrent = () => !currentScope || currentScope()?.chatConversationId === scope?.chatConversationId
     const emitBound = (payload: unknown) => {
-      if (!currentScope || currentScope()?.chatConversationId === scope?.chatConversationId) emit(payload)
+      if (isCurrent()) emit(payload)
     }
     if (path === 'agent.inspectorOpen') {
       const conversationId = requireChatConversationId(path, scope)
@@ -1277,10 +1290,10 @@ export function subscribeRadiusCoreBrowserShellPath(
     if (!turnId) throw new Error(`${path} requires a turn id`)
     const conversationId = requireChatConversationId(path, scope)
     if (path === 'agent.turnEvents' || path === 'chat.turnEvents') {
-      return subscribeChatTurnStream('events', turnId, conversationId, emitBound, scope?.surfaceId)
+      return subscribeChatTurnStream('events', turnId, conversationId, emitBound, scope?.surfaceId, chatDelivery, isCurrent)
     }
     if (path === 'agent.turnEnd' || path === 'chat.turnEnd') {
-      return subscribeChatTurnStream('end', turnId, conversationId, emitBound, scope?.surfaceId)
+      return subscribeChatTurnStream('end', turnId, conversationId, emitBound, scope?.surfaceId, chatDelivery)
     }
   }
   if (projectGitSubscriptionPaths.has(path)) {

@@ -2,6 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import { subscribeChatTurnStream } from '../../src/renderer/features/radius-core-surfaces/host-api-dispatch.ts'
+import {
+  installRadiusCoreSurfaceHostApiBridge,
+  setRadiusCoreSurfaceChatConversationScope,
+} from '../../src/renderer/features/radius-core-surfaces/host-api-bridge'
+import type { BrowserShellChatTurnEventsPayload } from '../../src/shared/chat/contracts'
 
 type SubscribeResponse = { ok: boolean; active: boolean; subscriptionId?: string }
 type ControlAttachResponse = { ok: boolean; active: boolean; attachmentId?: string }
@@ -56,6 +61,54 @@ function installBrowserShellStub({
 }
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+test('platform delivery flushes before end and drops pending envelopes on scope and document release', async () => {
+  installBrowserShellStub()
+  type Host = Parameters<typeof installRadiusCoreSurfaceHostApiBridge>[0]
+  type Platform = Parameters<NonNullable<NonNullable<Host['platformApis']>['install']>>[0]
+  let platform!: Platform
+  let events!: (payload: BrowserShellChatTurnEventsPayload) => void
+  let end!: () => void
+  window.browserShell.onChatTurnEvents = (_, fn) => { events = fn; return () => {} }
+  window.browserShell.onChatTurnEnd = (_, fn) => { end = () => fn({ ok: true }); return () => {} }
+  const host = {
+    id: 97, url: 'radius://chat/?id=conversation-own',
+    lifecycleVisibility: 'hidden', pageVisible: false, boundToViewport: false, viewportVisible: false,
+    observeState: () => () => {},
+    internalPages: { postMessage: () => {} },
+    platformApis: { install: (options: Platform) => { platform = options; return () => {} } },
+  } as unknown as Host
+  const cleanup = installRadiusCoreSurfaceHostApiBridge(host)
+  assert(platform.resolveContext && platform.subscribe)
+  const context = await platform.resolveContext({ webContents: host, page: null })
+  assert(context)
+  const out: unknown[] = []
+  const receive = (p: unknown) => out.push(p)
+  const offEnd = platform.subscribe('agent.turnEnd', ['t'], receive, context)
+  const offEvents = platform.subscribe('agent.turnEvents', ['t'], receive, context)
+  const delta: BrowserShellChatTurnEventsPayload = { turnId: 't', events: [{
+    protocol: 'radius.agent.event', version: 1, conversationId: 'conversation-own', runId: 'r',
+    turnId: 't', seq: 1, eventId: '1', createdAt: 1, source: 'pi', payload: { text: 'x' }, kind: 'message.delta',
+  }] }
+  try {
+    events(delta)
+    assert.equal(out.length, 0)
+    setRadiusCoreSurfaceChatConversationScope(host, null)
+    events(delta)
+    setRadiusCoreSurfaceChatConversationScope(host, 'conversation-own')
+    events(delta)
+    end()
+    assert.deepEqual(out, [delta, { ok: true }])
+    events(delta)
+    offEvents?.()
+    end()
+    assert.equal(out.length, 3)
+  } finally {
+    offEvents?.()
+    offEnd?.()
+    cleanup()
+  }
+})
 
 test('a visible surface releases its observer and control attachments exactly once', async () => {
   const calls = installBrowserShellStub()

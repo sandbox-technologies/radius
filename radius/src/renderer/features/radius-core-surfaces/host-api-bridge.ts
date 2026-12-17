@@ -24,6 +24,7 @@ import { resolveInternalPageAlias } from '@shared/internal-pages/urls'
 import { parseChatPageUrl } from '@shared/chat/chat-url'
 
 import { isRadiusCoreHostApiPathAllowedForSurface } from './host-api-capabilities'
+import { createDetachedChatDelivery, type DetachedChatDelivery } from './detached-chat-delivery'
 import {
   invokeRadiusCoreBrowserShellPath,
   subscribeRadiusCoreBrowserShellPath,
@@ -129,6 +130,7 @@ interface RadiusCoreSurfaceAuthorization {
 }
 
 const surfaceScopeOverrides = new WeakMap<object, RadiusCoreSurfaceScope>()
+const chatDeliveries = new WeakMap<object, DetachedChatDelivery>()
 
 export function setRadiusCoreSurfaceChatConversationScope(
   wc: object,
@@ -136,6 +138,7 @@ export function setRadiusCoreSurfaceChatConversationScope(
 ): void {
   const id = chatConversationId?.trim() || null
   const existing = surfaceScopeOverrides.get(wc)
+  if (!id || (existing && existing.chatConversationId !== id)) chatDeliveries.get(wc)?.discard()
   surfaceScopeOverrides.set(wc, {
     ...existing,
     chatConversationId: id,
@@ -417,9 +420,12 @@ function getPlatformApiContext(
 
 function installElectronContentViewPlatformApiBridge(
   wc: RadiusCoreSurfaceHostApiWebContents,
+  chatDelivery: DetachedChatDelivery,
 ): (() => void) | null {
   const install = wc.platformApis?.install
   if (typeof install !== 'function') return null
+
+  chatDeliveries.set(wc, chatDelivery)
 
   return install({
     namespace: 'corona',
@@ -454,6 +460,7 @@ function installElectronContentViewPlatformApiBridge(
       emit,
       getRadiusCoreSurfaceScope(wc, context.surfaceName),
       () => getRadiusCoreSurfaceScope(wc, context.surfaceName),
+      context.surfaceName === 'chat' ? chatDelivery : undefined,
     ),
     isContextCurrent: (context) => Boolean(
       context.surfaceName &&
@@ -752,7 +759,8 @@ function scheduleRadiusCoreInternalPageInfoRefresh(
 export function installRadiusCoreSurfaceHostApiBridge(
   wc: RadiusCoreSurfaceHostApiWebContents,
 ): () => void {
-  const electronPlatformApiCleanup = installElectronContentViewPlatformApiBridge(wc)
+  const chatDelivery = createDetachedChatDelivery(wc)
+  const electronPlatformApiCleanup = installElectronContentViewPlatformApiBridge(wc, chatDelivery)
   if (electronPlatformApiCleanup) {
     // The generic Electron adapter clears observers when its document becomes
     // unready. Publish that lifetime as well as reinstallation after transfer.
@@ -774,7 +782,11 @@ export function installRadiusCoreSurfaceHostApiBridge(
       disposed = true
       cleanupReady?.()
       cleanupState?.()
-      surfaceScopeOverrides.delete(wc)
+      chatDelivery.discard()
+      if (chatDeliveries.get(wc) === chatDelivery) {
+        chatDeliveries.delete(wc)
+        surfaceScopeOverrides.delete(wc)
+      }
       electronPlatformApiCleanup()
     }
   }
