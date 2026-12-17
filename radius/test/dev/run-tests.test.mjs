@@ -90,7 +90,7 @@ test('a run reports each file: passes, failures by name, and files that ran noth
 })
 
 test('--changed keeps Vitest files in the run and lets Vitest narrow them', () => {
-  const run = spawnSync(process.execPath, [runner, '--changed', '--lane', 'vitest', '--list'], { cwd: radiusRoot, env, encoding: 'utf8' })
+  const run = spawnSync(process.execPath, [runner, '--changed', '--base', 'HEAD', '--lane', 'vitest', '--list'], { cwd: radiusRoot, env, encoding: 'utf8' })
   assert.equal(run.status, 0, run.stderr)
   const listed = run.stdout.split('\n').filter(line => line.startsWith('vitest\t'))
   assert.ok(listed.length > 0, `expected Vitest files in a --changed run:\n${run.stdout}`)
