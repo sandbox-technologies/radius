@@ -80,6 +80,11 @@ export interface ChatTurnHydrationOptions {
   maxPayloadBytes?: number
 }
 
+type ChatTurnEventVisitOptions = Pick<ChatTurnHydrationOptions, 'maxEventCount' | 'maxPayloadBytes'> & {
+  /** Report zero payload bytes on count rejection instead of sizing the excluded turn. */
+  skipRejectedPayloadSize?: boolean
+}
+
 export interface ChatTurnHydrationPage {
   turns: ChatTurnHydrationRecord[]
   totalTurns: number
@@ -178,7 +183,7 @@ export interface ChatTurnJournal {
   visitConversationTurnEventBatches(
     conversationId: string,
     turnIndex: number,
-    options: Pick<ChatTurnHydrationOptions, 'maxEventCount' | 'maxPayloadBytes'>,
+    options: ChatTurnEventVisitOptions,
     visitor: (batch: CanonicalRadiusAgentEvent[]) => void,
   ): Promise<ChatTurnEventVisitResult | null>
   /** Read a versioned derived projection without touching the canonical event rows. */
@@ -1347,7 +1352,7 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
   async visitConversationTurnEventBatches(
     conversationId: string,
     turnIndex: number,
-    options: Pick<ChatTurnHydrationOptions, 'maxEventCount' | 'maxPayloadBytes'>,
+    options: ChatTurnEventVisitOptions,
     visitor: (batch: CanonicalRadiusAgentEvent[]) => void,
   ): Promise<ChatTurnEventVisitResult | null> {
     const row = this.selectExactPage.get(conversationId, Math.max(0, Math.floor(turnIndex)), 1) as TurnRow | undefined
@@ -1359,13 +1364,6 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
         lastEventSeq: 0, eventCount: 0, payloadBytes: 0,
       }
     }
-    const metadata = this.selectEventHydrationMetadataForTurn.all(row.id) as Array<{
-      seq: number
-      payload_bytes: number
-    }>
-    const eventCount = metadata.length
-    const lastEventSeq = metadata.at(-1)?.seq ?? 0
-    const payloadBytes = metadata.reduce((total, event) => total + event.payload_bytes, 0)
     const maxEventCount = typeof options.maxEventCount === 'number' && Number.isFinite(options.maxEventCount)
       ? Math.max(0, Math.floor(options.maxEventCount))
       : Number.POSITIVE_INFINITY
@@ -1373,6 +1371,30 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
       ? Math.max(0, Math.floor(options.maxPayloadBytes))
       : Number.POSITIVE_INFINITY
     const turn = hydratedTurn(row)
+    let metadata: Array<{ seq: number; payload_bytes: number }>
+    // Pin the count and headers to one revision. Release before invoking the
+    // visitor or yielding, so another writer cannot extend the metadata array
+    // past the budget and a slow projector cannot hold the WAL snapshot open.
+    this.db.exec('SAVEPOINT chat_viewport_headers')
+    try {
+      if (Number.isFinite(maxEventCount)) {
+        const identity = this.selectEventIdentityForTurn.get(row.id) as { event_count: number; last_event_seq: number }
+        if (identity.event_count > maxEventCount) {
+          const payloadBytes = options.skipRejectedPayloadSize ? 0
+            : (this.selectTurnPayloadSize.get(row.id) as { payload_bytes: number }).payload_bytes
+          return {
+            turn, eventCount: identity.event_count, lastEventSeq: identity.last_event_seq,
+            payloadBytes, admitted: false, parseFailed: false,
+          }
+        }
+      }
+      metadata = this.selectEventHydrationMetadataForTurn.all(row.id) as typeof metadata
+    } finally {
+      this.db.exec('RELEASE chat_viewport_headers')
+    }
+    const eventCount = metadata.length
+    const lastEventSeq = metadata.at(-1)?.seq ?? 0
+    const payloadBytes = metadata.reduce((total, event) => total + event.payload_bytes, 0)
     const admitted = eventCount <= maxEventCount && payloadBytes <= maxPayloadBytes
     const result = { turn, eventCount, lastEventSeq, payloadBytes, admitted, parseFailed: false }
     if (!admitted) return result

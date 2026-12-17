@@ -1817,6 +1817,88 @@ test('upgrading an existing journal keeps legacy failures eligible for fallback 
   })
 })
 
+test('viewport count and headers share a snapshot but release it before the visitor', async () => {
+  await withJournal(async (writer, _db, dir) => {
+    writer.createTurn({ id: 'turn-1', conversationId: 'conversation-1', requestId: 'request',
+      createdAt: 1, model: 'test', status: 'running', activeTurnIndex: 0 })
+    writer.appendEvents([event(1, 'turn.started')])
+    writer.flushAll()
+    const db = openAgentChatDatabase({ dbPath: join(dir, 'agent-chat.sqlite') })
+    const prepare = db.prepare.bind(db)
+    let appended = false
+    db.prepare = (sql, options) => {
+      const stmt = prepare(sql, options)
+      if (/MAX\(seq\).*last_event_seq/i.test(sql)) {
+        const get = stmt.get.bind(stmt)
+        stmt.get = (...args) => {
+          const row = get(...args)
+          if (!appended) {
+            appended = true
+            writer.appendEvents([event(2, 'message.delta', { text: 'late' })])
+            writer.flushAll()
+          }
+          return row
+        }
+      }
+      return stmt
+    }
+    const journal = openChatTurnJournal({ db, blobDir: join(dir, 'chat-blobs') })
+    let visible: unknown
+    const first = await journal.visitConversationTurnEventBatches('conversation-1', 0, { maxEventCount: 1 }, () => {
+      visible = db.prepare('SELECT count(*) AS n FROM events WHERE turn_id = ?').get('turn-1')
+    })
+    assert.ok(appended)
+    assert.equal(first?.admitted, true)
+    assert.equal(first?.eventCount, 1)
+    assert.equal(first?.lastEventSeq, 1)
+    assert.equal((visible as { n: number }).n, 2)
+    const next = await journal.visitConversationTurnEventBatches('conversation-1', 0, { maxEventCount: 1 },
+      () => assert.fail('over budget'))
+    assert.equal(next?.admitted, false)
+    assert.equal(next?.eventCount, 2)
+  })
+})
+
+test('viewport hydration rejects over-count turns before reading payload headers', async () => {
+  await withJournal(async (writer, _db, dir) => {
+    const conversationId = 'conversation-1'
+    writer.createTurn({ id: 'turn-1', conversationId, requestId: 'request', createdAt: 1,
+      model: 'test', status: 'completed', activeTurnIndex: 0 })
+    const events = [event(2, 'turn.started'), event(7, 'message.delta', { itemId: 'a', text: '👋' })]
+    writer.appendEvents(events)
+    writer.flushAll()
+    const db = openAgentChatDatabase({ dbPath: join(dir, 'agent-chat.sqlite') })
+    const prepare = db.prepare.bind(db)
+    let headerReads = 0
+    db.prepare = (sql, options) => {
+      const stmt = prepare(sql, options)
+      if (/octet_length\(payload_json\)/i.test(sql)) {
+        const all = stmt.all.bind(stmt)
+        const get = stmt.get.bind(stmt)
+        stmt.all = (...args) => { headerReads++; return all(...args) }
+        stmt.get = (...args) => { headerReads++; return get(...args) }
+      }
+      return stmt
+    }
+    const journal = openChatTurnJournal({ db, blobDir: join(dir, 'chat-blobs') })
+    const reader = new ChatTurnHydration(journal, () => false)
+    const request = { conversationId, turnIndex: 0, projectionOnly: true }
+    const omitted = await reader.hydrateConversation({ ...request, maxEventCount: 1 })
+    assert.equal(omitted.omittedEventCount, 2)
+    assert.equal(omitted.hydratedPayloadBytes, 0)
+    assert.equal(headerReads, 0)
+    const bytes = events.reduce((n, e) => n + Buffer.byteLength(JSON.stringify(e)), 0)
+    const detailed = await journal.visitConversationTurnEventBatches(conversationId, 0,
+      { maxEventCount: 1 }, () => assert.fail('over budget'))
+    assert.equal(detailed?.lastEventSeq, 7)
+    assert.equal(detailed?.payloadBytes, bytes)
+    const exact = await reader.hydrateConversation({ ...request, maxEventCount: 2 })
+    assert.equal(exact.hydratedEventCount, 2)
+    assert.equal(exact.hydratedPayloadBytes, bytes)
+    await new Promise(resolve => setImmediate(resolve))
+  })
+})
+
 test('viewport reads respect admission, return before writing and replay the same projection', async () => {
   await withJournal(async journal => {
     const conversationId = 'conversation-1'

@@ -109,7 +109,7 @@ export class ChatTurnHydration {
   ) {
     const projector = new ChatTurnViewportProjector(turnIndex)
     const visit = await this.journal.visitConversationTurnEventBatches(
-      conversationId, turnIndex, limits, batch => projector.applyBatch(batch),
+      conversationId, turnIndex, { ...limits, skipRejectedPayloadSize: true }, batch => projector.applyBatch(batch),
     )
     if (visit?.pendingWrites) return null
     if (!visit?.admitted || visit.parseFailed || (expectedTurnId !== undefined && visit.turn.id !== expectedTurnId)) {

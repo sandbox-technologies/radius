@@ -38,7 +38,7 @@ async function rebuildLegacyLayouts(db: AgentChatDatabase, conversationId: strin
     if (revision.event_count > remainingEvents) continue
     const projector = new ChatTurnViewportProjector(candidate.active_turn_index)
     const visit = await journal.visitConversationTurnEventBatches(conversationId, candidate.active_turn_index, {
-      maxEventCount: revision.event_count, maxPayloadBytes: remainingBytes,
+      maxEventCount: revision.event_count, maxPayloadBytes: remainingBytes, skipRejectedPayloadSize: true,
     }, batch => projector.applyBatch(batch))
     if (!visit?.admitted) continue
     remainingEvents -= visit.eventCount
