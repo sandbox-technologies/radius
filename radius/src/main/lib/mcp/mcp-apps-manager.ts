@@ -91,7 +91,9 @@ export function discoverConfiguredMcpServers(
  */
 export class McpAppsManager {
   private readonly clients = new Map<string, McpAppsClientLike>()
+  private readonly pendingClients = new Map<string, Promise<McpAppsClientLike>>()
   private readonly extraConfigPaths: string[]
+  private generation = 0
 
   constructor(options?: {
     extraConfigPaths?: string[]
@@ -117,22 +119,111 @@ export class McpAppsManager {
     return `${workspacePath ? resolve(workspacePath) : ''}\0${serverId}`
   }
 
-  private async ensureClient(serverId: string, workspacePath?: string): Promise<McpAppsClientLike> {
+  private closeClientQuietly(client: McpAppsClientLike): void {
+    try {
+      client.close()
+    } catch {
+      // Ignore teardown errors when closing a failed or displaced client.
+    }
+  }
+
+  private async ensureClient(
+    serverId: string,
+    workspacePath?: string,
+    timeoutMs?: number,
+  ): Promise<McpAppsClientLike> {
     const exactKey = this.cacheKey(serverId, workspacePath)
     const fallbackKey = this.cacheKey(serverId, undefined)
-    const existing = this.clients.get(exactKey) ?? this.clients.get(fallbackKey)
+    const exactClient = this.clients.get(exactKey)
+    const existing = exactClient ?? this.clients.get(fallbackKey)
+    const existingKey = exactClient ? exactKey : fallbackKey
+
     if (existing) {
-      if (!existing.isConnected) await existing.connect()
-      return existing
+      if (existing.isConnected) return existing
+
+      const inFlightReconnect = this.pendingClients.get(existingKey)
+      if (inFlightReconnect) return inFlightReconnect
+
+      const startGeneration = this.generation
+      const reconnectPromise = (async () => {
+        try {
+          await existing.connect(timeoutMs)
+        } catch (error) {
+          this.closeClientQuietly(existing)
+          if (this.clients.get(existingKey) === existing) {
+            this.clients.delete(existingKey)
+          }
+          throw error
+        }
+        if (this.generation !== startGeneration) {
+          this.closeClientQuietly(existing)
+          throw new Error(`MCP server "${serverId}" client closed.`)
+        }
+        const current = this.clients.get(existingKey)
+        if (current && current !== existing) {
+          this.closeClientQuietly(existing)
+          return current
+        }
+        return existing
+      })().finally(() => {
+        if (this.pendingClients.get(existingKey) === reconnectPromise) {
+          this.pendingClients.delete(existingKey)
+        }
+      })
+
+      this.pendingClients.set(existingKey, reconnectPromise)
+      return reconnectPromise
     }
+
+    const inFlightConnect = this.pendingClients.get(exactKey)
+    if (inFlightConnect) return inFlightConnect
+
     const config = this.listConfiguredServers(workspacePath).find(entry => entry.id === serverId)
     if (!config) {
       throw new Error(`MCP server "${serverId}" is not configured in Radius.`)
     }
-    const client = this.clientFactory(config)
-    await client.connect()
-    this.clients.set(exactKey, client)
-    return client
+
+    const startGeneration = this.generation
+    const connectPromise = (async () => {
+      const client = this.clientFactory(config)
+      try {
+        await client.connect(timeoutMs)
+      } catch (error) {
+        this.closeClientQuietly(client)
+        throw error
+      }
+      if (this.generation !== startGeneration) {
+        this.closeClientQuietly(client)
+        throw new Error(`MCP server "${serverId}" client closed.`)
+      }
+      const registered = this.clients.get(exactKey)
+      if (registered) {
+        this.closeClientQuietly(client)
+        return registered
+      }
+      this.clients.set(exactKey, client)
+      return client
+    })().finally(() => {
+      if (this.pendingClients.get(exactKey) === connectPromise) {
+        this.pendingClients.delete(exactKey)
+      }
+    })
+
+    this.pendingClients.set(exactKey, connectPromise)
+    return connectPromise
+  }
+
+  async listTools(input: {
+    serverId: string
+    caller?: 'model' | 'app'
+    workspacePath?: string
+    timeoutMs?: number
+  }): Promise<DiscoveredMcpTool[]> {
+    const client = await this.ensureClient(input.serverId, input.workspacePath, input.timeoutMs)
+    return client.listTools({
+      ...(input.caller ? { caller: input.caller } : {}),
+      ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
+    })
   }
 
   async fetchUiResource(input: {
@@ -142,6 +233,20 @@ export class McpAppsManager {
   }): Promise<FetchedMcpUiResource> {
     const client = await this.ensureClient(input.serverId, input.workspacePath)
     return client.readUiResource(input.resourceUri)
+  }
+
+  async callModelTool(input: {
+    serverId: string
+    name: string
+    arguments?: Record<string, unknown>
+    workspacePath?: string
+    timeoutMs?: number
+  }): Promise<McpAppToolCallResult> {
+    const client = await this.ensureClient(input.serverId, input.workspacePath, input.timeoutMs)
+    return client.callTool(input.name, input.arguments ?? {}, {
+      caller: 'model',
+      ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
+    })
   }
 
   async callAppTool(input: {
@@ -164,12 +269,10 @@ export class McpAppsManager {
   }
 
   closeAll(): void {
+    this.generation += 1
+    this.pendingClients.clear()
     for (const client of this.clients.values()) {
-      try {
-        client.close()
-      } catch {
-        // Ignore teardown errors on quit.
-      }
+      this.closeClientQuietly(client)
     }
     this.clients.clear()
   }
