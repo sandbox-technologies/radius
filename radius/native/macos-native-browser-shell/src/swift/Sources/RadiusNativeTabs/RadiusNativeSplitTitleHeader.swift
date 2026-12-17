@@ -442,7 +442,9 @@ final class RadiusNativeSplitTitleHeader: NSView {
       colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
     bitmap.size = capture.size
     bitmap.bitmapData?.initialize(repeating: 0, count: bitmap.bytesPerRow * bitmap.pixelsHigh)
-    cacheDisplay(in: capture, to: bitmap)
+    // Web headers have no leading title. Keep the compositor slot transparent
+    // so the live drag handle and its hover background stay out of the preview.
+    if includingActions || siteControl.isHidden { cacheDisplay(in: capture, to: bitmap) }
     return bitmap.cgImage
   }
 
@@ -625,6 +627,7 @@ final class RadiusNativeSplitTitleHeader: NSView {
 final class RadiusNativePaneDragActions: NSView {
   let icons: [NSImageView]
   let webPane: Bool
+  private let fieldHighlight = CALayer()
   let search: RadiusNativeHeaderSearchButton?
   let site: RadiusNativeSiteControlView?
   override var isFlipped: Bool { true }
@@ -651,6 +654,9 @@ final class RadiusNativePaneDragActions: NSView {
     if let search, let site {
       addSubview(search)
       addSubview(site)
+      fieldHighlight.zPosition = 1
+      fieldHighlight.cornerRadius = search.layer?.cornerRadius ?? 0
+      layer?.addSublayer(fieldHighlight)
     }
     for (index, icon) in icons.enumerated() {
       icon.identifier = .init("radius.pane-drag-action.\(index)")
@@ -659,13 +665,16 @@ final class RadiusNativePaneDragActions: NSView {
   }
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-  func present(pane: CGRect, in root: NSView) {
+  func present(pane: CGRect, in root: NSView, highlight: NSColor? = nil) {
     CATransaction.begin(); CATransaction.setDisableActions(true)
     frame = RadiusNativeSplitTitleHeaderGeometry.frame(in: pane)
     isHidden = !frame.intersects(root.bounds)
     if superview !== root { root.addSubview(self, positioned: .above, relativeTo: nil) }
     let showsInspectorToggle = icons.count == 4
     let grid = RadiusNativeSplitTitleHeaderGeometry.layout(in: bounds, showsInspectorToggle: showsInspectorToggle, showsSite: webPane)
+    fieldHighlight.frame = grid.search
+    fieldHighlight.backgroundColor = highlight?.cgColor
+    fieldHighlight.isHidden = search == nil || grid.search.isEmpty || highlight == nil
     search?.frame = grid.search
     search?.isHidden = grid.search.isEmpty
     site?.frame = grid.site

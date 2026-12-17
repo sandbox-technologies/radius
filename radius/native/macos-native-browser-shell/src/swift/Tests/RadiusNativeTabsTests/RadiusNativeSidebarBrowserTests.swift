@@ -389,8 +389,10 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
       let preview = header.makeDragActions()
       let root = NSView(frame: CGRect(x: 0, y: 0, width: 900, height: 500))
       for width in [CGFloat(900), 360, 720] {
-        preview.present(pane: CGRect(x: 0, y: 0, width: width, height: 500), in: root)
+        preview.present(pane: CGRect(x: 0, y: 0, width: width, height: 500), in: root,
+          highlight: width == 360 ? .systemBlue : nil)
         let field = try XCTUnwrap(preview.search)
+        XCTAssertEqual(preview.layer?.sublayers?.contains { $0.frame == field.frame && $0.zPosition == 1 && !$0.isHidden }, width == 360)
         XCTAssertEqual(field.siteName, "example.test")
         XCTAssertFalse(field.isHidden)
         XCTAssertEqual(field.frame.midX, preview.bounds.midX, accuracy: 1)
