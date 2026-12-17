@@ -34,9 +34,11 @@ export async function requestAcpPermission(
   )
   if (!isActive()) return { outcome: { outcome: 'cancelled' } }
   // Native Auto has already considered the request when it asks the host.
+  // Never fall back to `allow_always`: scoped approvals (workspace edits, reads,
+  // or a temporary bypass mode) must not persist unscoped standing grants inside
+  // the ACP agent.
   if (allow) {
     const option = params.options.find(candidate => candidate.kind === 'allow_once')
-      ?? params.options.find(candidate => candidate.kind === 'allow_always')
     if (option) return { outcome: { outcome: 'selected', optionId: option.optionId } }
   }
   const permissionId = randomUUID()

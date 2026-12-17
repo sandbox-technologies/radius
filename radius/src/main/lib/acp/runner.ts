@@ -21,7 +21,7 @@ import {
 } from '@main/lib/chat/chat-sqlite.ts'
 import type { BrowserShellChatEndPayload, BrowserShellPermissionReplyPayload } from '@shared/chat/contracts'
 import { startAcpBrowserMcp, type AcpBrowserMcp } from './browser-mcp.ts'
-import { acpPrompt } from './input.ts'
+import { acpPrompt, hasAcpPromptInput } from './input.ts'
 import { requestAcpPermission, type PermissionReply } from './permissions.ts'
 import { AcpSession, type AcpSpawn } from './session.ts'
 import { applyAcpApprovalMode, applyAcpModel } from './session-config.ts'
@@ -48,6 +48,12 @@ export interface AcpTurnOptions {
   supportsSteering?: (initialized: InitializeResponse) => boolean
   supportsHttpMcp?: (initialized: InitializeResponse) => boolean
   createBackgroundWork?: () => AcpBackgroundWork
+  /**
+   * Allow parked idle sessions to wake and start agent-initiated turns when
+   * post-turn updates arrive (terminated by `usage_update`). Opt-in because
+   * `usage_update` as a background-turn delimiter is Antigravity-specific.
+   */
+  allowBackgroundTurns?: boolean
   needsBrowserMcp?: boolean
   prefixErrorWithLabel?: boolean
   allowLegacyModelVariants?: boolean
@@ -56,7 +62,6 @@ export interface AcpTurnOptions {
 }
 
 interface ActiveRun {
-  label: string
   abort(): void
   steer(input: RuntimeAgentTurnSteerInput): Promise<void>
   permissions: Map<string, PermissionReply>
@@ -243,7 +248,6 @@ function parkAcpSession(
     // startup promise so a usage_update cannot overtake the chunk that woke us.
     bindHandlers()
     activeRuns.set(handle.requestId, {
-      label,
       permissions,
       abort() {
         void peer.acp.cancel({ sessionId }).catch(() => {})
@@ -316,7 +320,6 @@ export async function runAcpTurn(input: RuntimeAgentTurnStartInput, options: Acp
   let steering = false
 
   activeRuns.set(requestId, {
-    label,
     permissions,
     async steer({ message, images }) {
       if (!supportsSteering || !streaming || !prompt || !latestPrompt || aborted) {
@@ -377,8 +380,9 @@ export async function runAcpTurn(input: RuntimeAgentTurnStartInput, options: Acp
       checkout = checkedOutSessions.get(key)
     }
     releaseCheckout = holdSession(key)
-    const preflightContent = await acpPrompt(request, !previousSession)
-    if (preflightContent.length === 0) throw new Error(`Enter a message or attach a file to send to ${label}.`)
+    if (!hasAcpPromptInput(request, !previousSession)) {
+      throw new Error(`Enter a message or attach a file to send to ${label}.`)
+    }
     if (aborted) throw new Error(`${label} turn cancelled.`)
     const existingPeer = sessions.get(key)
     if (existingPeer && previousSession && existingPeer.sessionId === previousSession
@@ -421,9 +425,7 @@ export async function runAcpTurn(input: RuntimeAgentTurnStartInput, options: Acp
     if (!sessionId) throw new Error(`${label} did not return a session ID.`)
     const currentPeer = peer
     const repeatContext = !currentPeer.usedExistingSession
-    const content = currentPeer.promptCapabilities || repeatContext !== !previousSession
-      ? await acpPrompt(request, repeatContext, currentPeer.promptCapabilities)
-      : preflightContent
+    const content = await acpPrompt(request, repeatContext, currentPeer.promptCapabilities)
     if (content.length === 0) throw new Error(`Enter a message or attach a file to send to ${label}.`)
     const { acp } = currentPeer
     supportsSteering = currentPeer.supportsSteering
@@ -508,11 +510,15 @@ export async function runAcpTurn(input: RuntimeAgentTurnStartInput, options: Acp
     activeRuns.delete(requestId)
     background?.interrupt()
     if (reusable && peer) {
-      parkAcpSession(key, peer, { chatId: input.chatId, request, cwd }, {
-        provider,
-        label,
-        startAgentTurn: options.startAgentTurn,
-      })
+      if (options.allowBackgroundTurns) {
+        parkAcpSession(key, peer, { chatId: input.chatId, request, cwd }, {
+          provider,
+          label,
+          startAgentTurn: options.startAgentTurn,
+        })
+      } else {
+        peer.idle()
+      }
     } else {
       await peer?.close().catch(() => {})
     }

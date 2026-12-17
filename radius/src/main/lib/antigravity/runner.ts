@@ -47,6 +47,7 @@ export function runAntigravityTurn(input: RuntimeAgentTurnStartInput, options: A
     supportsSteering: antigravitySupportsSteering,
     supportsHttpMcp: antigravitySupportsHttpMcp,
     createBackgroundWork: () => new AntigravityBackgroundWork(),
+    allowBackgroundTurns: true,
     spawnAcp: options.spawnAcp,
     onAuthRequired: options.onAuthRequired,
     startAgentTurn: options.startAgentTurn,

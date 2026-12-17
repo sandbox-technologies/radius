@@ -68,6 +68,8 @@ export class AcpSession {
   private closed = false
   private pendingStartupBanner?: string
   private pendingSessionId?: string
+  private pendingConfigOptions?: LoadSessionResponse['configOptions']
+  private pendingModeId?: string
   sessionId?: string
   usedExistingSession = false
   initialized?: InitializeResponse
@@ -99,9 +101,16 @@ export class AcpSession {
         const { sessionId, update } = notification
         const targetId = this.sessionId ?? this.pendingSessionId
         if (!targetId || targetId === sessionId) {
-          if (update.sessionUpdate === 'config_option_update') this.configuration.configOptions = update.configOptions
-          if (update.sessionUpdate === 'current_mode_update' && this.configuration.modes) {
-            this.configuration.modes.currentModeId = update.currentModeId
+          if (update.sessionUpdate === 'config_option_update') {
+            if (this.sessionId) this.configuration.configOptions = update.configOptions
+            else this.pendingConfigOptions = update.configOptions
+          }
+          if (update.sessionUpdate === 'current_mode_update') {
+            if (this.sessionId) {
+              if (this.configuration.modes) this.configuration.modes.currentModeId = update.currentModeId
+            } else {
+              this.pendingModeId = update.currentModeId
+            }
           }
           if (update.sessionUpdate === 'available_commands_update') {
             this.availableCommands = update.availableCommands
@@ -134,11 +143,27 @@ export class AcpSession {
     return Promise.race([response, this.terminated])
   }
 
+  private applyInitialConfiguration(response: LoadSessionResponse): LoadSessionResponse {
+    const configOptions = this.pendingConfigOptions ?? response.configOptions
+    const modes = response.modes && this.pendingModeId
+      ? { ...response.modes, currentModeId: this.pendingModeId }
+      : response.modes
+    this.pendingConfigOptions = undefined
+    this.pendingModeId = undefined
+    return {
+      ...response,
+      ...(configOptions !== undefined ? { configOptions } : {}),
+      ...(modes !== undefined ? { modes } : {}),
+    }
+  }
+
   private async startFreshSession(params: { cwd: string; mcpServers: AcpBrowserMcp['server'][] }): Promise<void> {
     this.pendingSessionId = undefined
+    this.pendingConfigOptions = undefined
+    this.pendingModeId = undefined
     const session = await this.call(this.acp.newSession(params))
     this.pendingStartupBanner = readStartupBanner(session._meta)
-    this.configuration = session
+    this.configuration = this.applyInitialConfiguration(session)
     this.sessionId = session.sessionId
     this.usedExistingSession = false
   }
@@ -173,16 +198,21 @@ export class AcpSession {
       || this.options.allowUnadvertisedLoadSession === true
     if (resumeId && (canResume || canLoad)) {
       this.pendingSessionId = resumeId
+      this.pendingConfigOptions = undefined
+      this.pendingModeId = undefined
       const request = { ...params, sessionId: resumeId }
       try {
-        this.configuration = await this.call(canResume
+        const loaded = await this.call(canResume
           ? this.acp.unstable_resumeSession(request)
           : this.acp.loadSession(request))
+        this.configuration = this.applyInitialConfiguration(loaded)
         this.pendingSessionId = undefined
         this.sessionId = resumeId
         this.usedExistingSession = true
       } catch (error) {
         this.pendingSessionId = undefined
+        this.pendingConfigOptions = undefined
+        this.pendingModeId = undefined
         if (this.options.recoverStaleSession !== false && isStaleSessionError(error)) {
           await this.startFreshSession(params)
         } else {

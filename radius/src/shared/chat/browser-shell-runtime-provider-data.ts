@@ -193,7 +193,10 @@ export function providerForRuntimeModel(model?: string | null): BrowserShellRunt
   const colonIndex = value.indexOf(':')
   const slashIndex = value.indexOf('/')
   if (colonIndex > 0 && (slashIndex < 0 || colonIndex < slashIndex)) {
-    return value.slice(0, colonIndex)
+    const colonProvider = value.slice(0, colonIndex)
+    if (runtimeCatalogForProvider(colonProvider)) {
+      return colonProvider
+    }
   }
   if (slashIndex <= 0) return undefined
   return value.slice(0, slashIndex) as BrowserShellRuntimeProvider

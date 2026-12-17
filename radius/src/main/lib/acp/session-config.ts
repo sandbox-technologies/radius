@@ -2,7 +2,24 @@ import type { ClientSideConnection, LoadSessionResponse, SessionConfigOption } f
 import { acpNativeModelId } from '@shared/agent-runtime/acp-model-id.ts'
 import type { BrowserShellChatMode, BrowserShellPermissionMode } from '@shared/chat/contracts.ts'
 
-const PERMISSION_MODE_IDS = new Set(['default', 'auto', 'plan', 'yolo'])
+const EXPLICIT_PERMISSION_MODE_IDS = new Set(['auto', 'plan', 'yolo', 'ask', 'bypass'])
+const NORMAL_MODE_CANDIDATES = ['default', 'agent', 'code', 'ask'] as const
+
+function hasLegacyPermissionModes(modes?: LoadSessionResponse['modes']): boolean {
+  const available = modes?.availableModes
+  if (!available?.length) return false
+  return available.some(mode => EXPLICIT_PERMISSION_MODE_IDS.has(mode.id))
+}
+
+function resolveDesiredModeId(
+  availableIds: readonly string[],
+  policy: BrowserShellPermissionMode | undefined,
+  chatMode?: BrowserShellChatMode,
+): string | undefined {
+  if (chatMode === 'plan' && availableIds.includes('plan')) return 'plan'
+  if (policy === 'auto-approve' && availableIds.includes('auto')) return 'auto'
+  return NORMAL_MODE_CANDIDATES.find(candidate => availableIds.includes(candidate))
+}
 
 export function acpSelectConfig(config: readonly SessionConfigOption[] | null | undefined, category: string) {
   const option = config?.find(entry => entry.category === category || entry.id === category)
@@ -69,9 +86,8 @@ function acpSupportsMode(
   if (config?.options.length) {
     return config.options.some(option => option.value === modeId)
   }
-  const available = session.modes?.availableModes
-  if (!available?.some(mode => PERMISSION_MODE_IDS.has(mode.id))) return false
-  return available.some(mode => mode.id === modeId)
+  if (!hasLegacyPermissionModes(session.modes)) return false
+  return session.modes?.availableModes.some(mode => mode.id === modeId) === true
 }
 
 export function acpSupportsAuto(session: Pick<LoadSessionResponse, 'modes' | 'configOptions'>): boolean {
@@ -91,25 +107,27 @@ export async function applyAcpApprovalMode(
 ): Promise<LoadSessionResponse> {
   const modes = session.modes
   const config = acpSelectConfig(session.configOptions, 'mode')
-  const desired = chatMode === 'plan' && acpSupportsPlan(session)
-    ? 'plan'
-    : (policy === 'auto-approve' && acpSupportsAuto(session) ? 'auto' : 'default')
-  if (config?.options.some(option => option.value === desired)) {
-    if (config.currentValue === desired) return session
-    const { configOptions } = await acp.setSessionConfigOption({ sessionId, configId: config.id, value: desired })
-    return { ...session, configOptions, ...(modes ? { modes: { ...modes, currentModeId: desired } } : {}) }
+  if (config?.options.length) {
+    const desired = resolveDesiredModeId(config.options.map(option => option.value), policy, chatMode)
+    if (desired) {
+      if (config.currentValue === desired) return session
+      const { configOptions } = await acp.setSessionConfigOption({ sessionId, configId: config.id, value: desired })
+      const syncLegacyModes = modes && hasLegacyPermissionModes(modes)
+        && modes.availableModes.some(mode => mode.id === desired)
+      return {
+        ...session,
+        configOptions,
+        ...(syncLegacyModes ? { modes: { ...modes, currentModeId: desired } } : {}),
+      }
+    }
   }
   // Some ACP adapters expose thinking levels in legacy `modes` instead of
   // approval modes. Only invoke `setSessionMode` when `modes` actually declares
-  // permission modes.
-  if (
-    !modes
-    || modes.currentModeId === desired
-    || !modes.availableModes.some(mode => PERMISSION_MODE_IDS.has(mode.id))
-    || !modes.availableModes.some(mode => mode.id === desired)
-  ) {
-    return session
-  }
+  // permission modes (requiring at least one explicit permission/plan mode ID
+  // so thinking-level lists containing `'default'` are never overwritten).
+  if (!modes || !hasLegacyPermissionModes(modes)) return session
+  const desired = resolveDesiredModeId(modes.availableModes.map(mode => mode.id), policy, chatMode)
+  if (!desired || modes.currentModeId === desired) return session
   await acp.setSessionMode({ sessionId, modeId: desired })
   return { ...session, modes: { ...modes, currentModeId: desired } }
 }

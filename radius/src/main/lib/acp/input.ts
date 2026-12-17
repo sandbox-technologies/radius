@@ -6,9 +6,40 @@ import type { BrowserShellChatStartRequest } from '@shared/chat/contracts'
 
 const MAX_RECOVERED_HISTORY_CHARS = 96_000
 
+const DATA_URL_BASE64_RE = /^data:([^;,]+);base64,([a-zA-Z0-9+/=]+)$/i
+
 function textParts(message: ChatMessage | undefined): string[] {
   return (message?.parts ?? []).flatMap((part) =>
     part.type === 'text' && typeof part.text === 'string' && part.text ? [part.text] : [])
+}
+
+/**
+ * Cheap synchronous emptiness check so `runAcpTurn` can reject empty turns
+ * before spawning an ACP subprocess without running `acpPrompt()` twice.
+ */
+export function hasAcpPromptInput(input: BrowserShellChatStartRequest, repeatContext: boolean): boolean {
+  const { request } = input
+  const messages = request.historyMessages ?? request.messages
+  const user = messages.findLast((message) => message.role === 'user')
+  if (textParts(user).length > 0) return true
+  for (const attachment of [...request.attachments ?? [], ...request.imageAttachments ?? []]) {
+    if (attachment.materializedPath || attachment.absolutePath) return true
+    if (attachment.dataUrl && DATA_URL_BASE64_RE.test(attachment.dataUrl)) return true
+  }
+  for (const mention of request.mentionContexts ?? []) {
+    if (mention.path && (mention.kind === 'file' || !mention.kind)) return true
+  }
+  if ((request.resolvedTabAttachments ?? []).length > 0) return true
+  if (repeatContext && user) {
+    const currentIndex = messages.findLastIndex((message) => message.id === user.id)
+    for (let i = currentIndex - 1; i >= 0; i--) {
+      const message = messages[i]
+      if ((message.role === 'user' || message.role === 'assistant') && textParts(message).length > 0) {
+        return true
+      }
+    }
+  }
+  return false
 }
 
 function recoveredHistory(messages: ChatMessage[], userMessageId: string): string | undefined {
@@ -64,7 +95,7 @@ export async function acpPrompt(
   }
   for (const attachment of [...request.attachments ?? [], ...request.imageAttachments ?? []]) {
     const path = attachment.materializedPath || attachment.absolutePath
-    const inline = attachment.dataUrl?.match(/^data:([^;,]+);base64,([a-zA-Z0-9+/=]+)$/i)
+    const inline = attachment.dataUrl?.match(DATA_URL_BASE64_RE)
     const mimeType = inline?.[1].toLowerCase()
     if (inline && mimeType?.startsWith('image/') && allowImage) {
       if (resources.has(path || inline[2])) continue

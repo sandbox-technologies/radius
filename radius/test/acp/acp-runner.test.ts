@@ -11,9 +11,11 @@ import type {
   LoadSessionResponse,
 } from '@agentclientprotocol/sdk'
 
-import { acpPrompt } from '../../src/main/lib/acp/input.ts'
+import { acpPrompt, hasAcpPromptInput } from '../../src/main/lib/acp/input.ts'
 import { discoverAcpModels } from '../../src/main/lib/acp/model-catalog.ts'
+import { requestAcpPermission, type PermissionReply } from '../../src/main/lib/acp/permissions.ts'
 import { closeAllAcpSessions, runAcpTurn } from '../../src/main/lib/acp/runner.ts'
+import { AcpSession } from '../../src/main/lib/acp/session.ts'
 import { applyAcpApprovalMode, applyAcpModel } from '../../src/main/lib/acp/session-config.ts'
 import { AcpTranscript } from '../../src/main/lib/acp/transcript.ts'
 import type {
@@ -137,6 +139,8 @@ function spawnMockAcpServer(logPath: string, behavior: {
   emitCommandsDelayMs?: number
   replyText?: string
   failPromptMessage?: string
+  replayConfigOnLoad?: boolean
+  postTurnStrayChunkMs?: number
 }) {
   const script = `
     import { appendFileSync } from 'node:fs'
@@ -285,6 +289,56 @@ function spawnMockAcpServer(logPath: string, behavior: {
             },
           },
         })
+        if (behavior.replayConfigOnLoad) {
+          write({
+            jsonrpc: '2.0',
+            method: 'session/update',
+            params: {
+              sessionId,
+              update: {
+                sessionUpdate: 'config_option_update',
+                configOptions: [
+                  {
+                    id: 'model',
+                    category: 'model',
+                    name: 'Model',
+                    type: 'select',
+                    currentValue: 'mock/smart',
+                    options: [
+                      { value: 'mock/fast', name: 'Mock Fast' },
+                      { value: 'mock/smart', name: 'Mock Smart' },
+                    ],
+                  },
+                ],
+              },
+            },
+          })
+          write({
+            jsonrpc: '2.0',
+            method: 'session/update',
+            params: {
+              sessionId,
+              update: {
+                sessionUpdate: 'current_mode_update',
+                currentModeId: 'auto',
+              },
+            },
+          })
+          write({
+            jsonrpc: '2.0',
+            id: msg.id,
+            result: {
+              modes: {
+                currentModeId: 'default',
+                availableModes: [
+                  { id: 'default', name: 'Default' },
+                  { id: 'auto', name: 'Auto' },
+                ],
+              },
+            },
+          })
+          return
+        }
         write({
           jsonrpc: '2.0',
           id: msg.id,
@@ -327,6 +381,21 @@ function spawnMockAcpServer(logPath: string, behavior: {
             },
           })
           write({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } })
+          if (typeof behavior.postTurnStrayChunkMs === 'number') {
+            setTimeout(() => {
+              write({
+                jsonrpc: '2.0',
+                method: 'session/update',
+                params: {
+                  sessionId,
+                  update: {
+                    sessionUpdate: 'agent_message_chunk',
+                    content: { type: 'text', text: 'stray post-turn chunk' },
+                  },
+                },
+              })
+            }, behavior.postTurnStrayChunkMs)
+          }
         }, 20)
         return
       }
@@ -411,6 +480,7 @@ test('applyAcpApprovalMode guards non-permission legacy modes and switches Plan/
     modes: {
       currentModeId: 'medium',
       availableModes: [
+        { id: 'default', name: 'Default' },
         { id: 'low', name: 'Low' },
         { id: 'medium', name: 'Medium' },
         { id: 'high', name: 'High' },
@@ -422,6 +492,7 @@ test('applyAcpApprovalMode guards non-permission legacy modes and switches Plan/
   assert.deepEqual(calls, [])
 
   const configOptionSession: LoadSessionResponse = {
+    modes: thinkingModesSession.modes,
     configOptions: [{
       id: 'mode',
       category: 'mode',
@@ -436,6 +507,8 @@ test('applyAcpApprovalMode guards non-permission legacy modes and switches Plan/
     }],
   }
   const inPlan = await applyAcpApprovalMode(fakeAcp, 'sess-2', configOptionSession, 'auto-approve', 'plan')
+  // Non-permission legacy modes must not be overwritten when syncing configOptions.
+  assert.equal(inPlan.modes?.currentModeId, 'medium')
   const inAuto = await applyAcpApprovalMode(fakeAcp, 'sess-2', inPlan, 'auto-approve', 'agent')
   await applyAcpApprovalMode(fakeAcp, 'sess-2', inAuto, 'ask', 'agent')
   assert.deepEqual(calls, [
@@ -443,6 +516,45 @@ test('applyAcpApprovalMode guards non-permission legacy modes and switches Plan/
     { method: 'setSessionConfigOption', value: 'auto' },
     { method: 'setSessionConfigOption', value: 'default' },
   ])
+
+  // Adapters whose normal mode is 'agent' (not 'default') must exit Plan mode cleanly.
+  const agentPlanCalls: string[] = []
+  const agentPlanAcp: Pick<ClientSideConnection, 'setSessionConfigOption' | 'setSessionMode'> = {
+    async setSessionConfigOption(params) {
+      agentPlanCalls.push(String(params.value))
+      return {
+        configOptions: [{
+          id: 'mode',
+          category: 'mode',
+          name: 'Mode',
+          type: 'select',
+          currentValue: String(params.value),
+          options: [
+            { value: 'agent', name: 'Agent' },
+            { value: 'plan', name: 'Plan' },
+          ],
+        }],
+      }
+    },
+    async setSessionMode() { return {} },
+  }
+  const agentPlanSession: LoadSessionResponse = {
+    configOptions: [{
+      id: 'mode',
+      category: 'mode',
+      name: 'Mode',
+      type: 'select',
+      currentValue: 'agent',
+      options: [
+        { value: 'agent', name: 'Agent' },
+        { value: 'plan', name: 'Plan' },
+      ],
+    }],
+  }
+  const enteredPlan = await applyAcpApprovalMode(agentPlanAcp, 'sess-3', agentPlanSession, 'ask', 'plan')
+  const exitedPlan = await applyAcpApprovalMode(agentPlanAcp, 'sess-3', enteredPlan, 'ask', 'agent')
+  assert.deepEqual(agentPlanCalls, ['plan', 'agent'])
+  assert.equal(exitedPlan.configOptions?.[0]?.type === 'select' ? exitedPlan.configOptions[0].currentValue : undefined, 'agent')
 })
 
 test('applyAcpModel rejects removed dated models unless allowLegacyVariants is enabled', async () => {
@@ -732,11 +844,15 @@ test('colon-prefixed ACP model routing and default alias hiding hold for ACP pro
   // Colon-prefixed models with embedded slashes must route to the ACP provider, not `<provider>:<vendor>`.
   assert.equal(providerForRuntimeModel('antigravity-default'), 'antigravity')
   assert.equal(providerForRuntimeModel('antigravity:vendor/model-v1'), 'antigravity')
-  assert.equal(providerForRuntimeModel('mock-acp:vendor/nested/model'), 'mock-acp')
+  // Bare colon-tagged non-ACP model IDs (e.g. Ollama / Bedrock) must not be misparsed as providers.
+  assert.equal(providerForRuntimeModel('llama3.2:latest'), undefined)
+  assert.equal(providerForRuntimeModel('anthropic.claude-3-5-sonnet-20241022-v2:0'), undefined)
+  assert.equal(providerForRuntimeModel('ollama/llama3.2:latest'), 'ollama')
   assert.equal(harnessProviderForRuntimeModel('antigravity-default'), 'antigravity')
   assert.equal(harnessProviderForRuntimeModel('antigravity:vendor/model-v1'), 'antigravity')
 
-  // Renderer picker hides <provider>-default once live models with providerDefaultModel arrive.
+  // Renderer picker hides <provider>-default once live models with providerDefaultModel arrive,
+  // and registered non-Antigravity ACP catalogs route colon-prefixed models cleanly.
   try {
     applyRuntimeProviderModelsFromSettingsPreferences({
       agentHarnessRuntimeCatalogs: {
@@ -752,8 +868,19 @@ test('colon-prefixed ACP model routing and default alias hiding hold for ACP pro
             { id: 'antigravity:vendor/model-v1', label: 'Model V1', providerDefault: true },
           ],
         },
+        'mock-acp': {
+          provider: 'mock-acp',
+          label: 'Mock ACP',
+          shortLabel: 'Mock',
+          defaultModel: 'mock-acp-default',
+          models: [
+            { id: 'mock-acp-default', label: 'Default' },
+            { id: 'mock-acp:vendor/nested/model', label: 'Nested Model' },
+          ],
+        },
       },
     })
+    assert.equal(providerForRuntimeModel('mock-acp:vendor/nested/model'), 'mock-acp')
     assert.equal(modelPickerIdForRuntimeModel('antigravity-default'), 'antigravity:vendor/model-v1')
     assert.deepEqual(modelsForProvider('antigravity').map(m => m.id), ['antigravity:vendor/model-v1'])
     assert.equal(newtabRuntimeModelId('antigravity', undefined, 'antigravity-default'), 'antigravity-default')
@@ -766,4 +893,148 @@ test('colon-prefixed ACP model routing and default alias hiding hold for ACP pro
   } finally {
     applyRuntimeProviderModelsFromSettingsPreferences(null)
   }
+})
+
+test('requestAcpPermission never auto-selects allow_always when allow_once is absent', async () => {
+  await withIsolatedRadiusHome(async (homeDir) => {
+    const cwd = join(homeDir, 'workspace')
+    await mkdir(cwd, { recursive: true })
+    for (const permissionMode of ['auto-accept-edits', 'bypass'] as const) {
+      const events: RuntimeAgentCanonicalEventInput[] = []
+      const pending = new Map<string, PermissionReply>()
+      const { input } = makeTurnInput({
+        cwd,
+        provider: 'mock-acp',
+        model: 'mock-acp:mock/fast',
+        conversationId: `conv-perm-${permissionMode}`,
+        requestId: `req-perm-${permissionMode}`,
+        text: 'edit file',
+        permissionMode,
+        events,
+      })
+      input.sink.emitCanonicalEvents = (batch) => {
+        events.push(...batch)
+        if (batch.some(event => event.kind === 'permission.requested')) {
+          for (const resolve of pending.values()) resolve()
+        }
+      }
+      const transcript = new AcpTranscript(input, input.runId!, { provider: 'mock-acp', label: 'Mock ACP' })
+      const response = await requestAcpPermission({
+        sessionId: 'sess-perm',
+        toolCall: { toolCallId: 'edit-1', kind: 'edit', locations: [{ path: 'file.txt' }] },
+        options: [{ optionId: 'always', kind: 'allow_always', name: 'Always allow' }],
+      }, input, transcript, pending, () => true, { provider: 'mock-acp' })
+      assert.equal(response.outcome.outcome, 'cancelled')
+      assert.ok(events.some(event => event.kind === 'permission.requested'))
+    }
+  })
+})
+
+test('AcpSession preserves config_option_update and current_mode_update replayed during session/load', async () => {
+  await withIsolatedRadiusHome(async (homeDir) => {
+    const cwd = join(homeDir, 'workspace')
+    const logPath = join(homeDir, 'replay.jsonl')
+    await mkdir(cwd, { recursive: true })
+    const child = spawnMockAcpServer(logPath, { replayConfigOnLoad: true })
+    const session = new AcpSession(child, {
+      provider: 'mock-replay',
+      label: 'Mock Replay ACP',
+      environmentKey: 'env',
+      onClose: () => {},
+    })
+    try {
+      await session.initialize(cwd, 'existing-sess-id')
+      assert.equal(session.sessionId, 'existing-sess-id')
+      assert.equal(session.usedExistingSession, true)
+      const modelConfig = session.configuration.configOptions?.find(opt => opt.id === 'model')
+      assert.equal(modelConfig?.type === 'select' ? modelConfig.currentValue : undefined, 'mock/smart')
+      assert.equal(session.configuration.modes?.currentModeId, 'auto')
+    } finally {
+      await session.close()
+    }
+  })
+})
+
+test('idle generic ACP sessions ignore stray post-turn chunks unless allowBackgroundTurns is enabled', async () => {
+  await withIsolatedRadiusHome(async (homeDir) => {
+    const cwd = join(homeDir, 'workspace')
+    const logPath = join(homeDir, 'stray.jsonl')
+    await mkdir(cwd, { recursive: true })
+    let backgroundWakes = 0
+    const spawnServer = () => spawnMockAcpServer(logPath, { postTurnStrayChunkMs: 10, replyText: 'OK' })
+
+    const events1: RuntimeAgentCanonicalEventInput[] = []
+    const turn1 = makeTurnInput({
+      cwd,
+      provider: 'mock-idle',
+      model: 'mock-idle:mock/fast',
+      conversationId: 'conv-idle',
+      requestId: 'req-idle-1',
+      text: 'first turn',
+      events: events1,
+    })
+    await runAcpTurn(turn1.input, {
+      provider: 'mock-idle',
+      label: 'Mock Idle ACP',
+      needsBrowserMcp: false,
+      spawnAcp: spawnServer,
+      startAgentTurn: () => {
+        backgroundWakes += 1
+        return null
+      },
+    })
+    assert.deepEqual(await turn1.ended, { ok: true, reason: 'completed' })
+
+    // Give the stray post-turn chunk time to arrive while the session is idle.
+    await new Promise(resolve => setTimeout(resolve, 60))
+    assert.equal(backgroundWakes, 0)
+
+    // The next user turn must reuse the idle session without being locked out.
+    const events2: RuntimeAgentCanonicalEventInput[] = []
+    const turn2 = makeTurnInput({
+      cwd,
+      provider: 'mock-idle',
+      model: 'mock-idle:mock/fast',
+      conversationId: 'conv-idle',
+      requestId: 'req-idle-2',
+      text: 'second turn',
+      events: events2,
+    })
+    await runAcpTurn(turn2.input, {
+      provider: 'mock-idle',
+      label: 'Mock Idle ACP',
+      needsBrowserMcp: false,
+      spawnAcp: () => { throw new Error('expected idle session reuse') },
+    })
+    assert.deepEqual(await turn2.ended, { ok: true, reason: 'completed' })
+  })
+})
+
+test('runAcpTurn fails fast on empty prompts without spawning an ACP process', async () => {
+  await withIsolatedRadiusHome(async (homeDir) => {
+    const events: RuntimeAgentCanonicalEventInput[] = []
+    let spawned = 0
+    const { input, ended } = makeTurnInput({
+      cwd: homeDir,
+      provider: 'mock-empty',
+      model: 'mock-empty:mock/fast',
+      conversationId: 'conv-empty',
+      requestId: 'req-empty',
+      text: '',
+      events,
+    })
+    assert.equal(hasAcpPromptInput(input.request, true), false)
+    await runAcpTurn(input, {
+      provider: 'mock-empty',
+      label: 'Mock Empty ACP',
+      needsBrowserMcp: false,
+      spawnAcp: () => {
+        spawned += 1
+        throw new Error('should not spawn on empty prompt')
+      },
+    })
+    const result = await ended
+    assert.equal(result.ok, false)
+    assert.equal(spawned, 0)
+  })
 })
