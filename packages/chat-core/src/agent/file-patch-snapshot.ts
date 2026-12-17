@@ -79,7 +79,9 @@ function mergeSnapshotPayload(
     snapshotPaths(event),
   )
   const path = files.length === 1 ? fileResultPath(files[0]) ?? 'file' : `${files.length} files`
-  const singleFile = files.length === 1 ? files[0] : undefined
+  // Keep patch text exclusively on its file. A snapshot is a replacement,
+  // never a stdout delta. In particular, clearing it must not keep the last diff.
+  const { patch: _patch, diff: _diff, ...singleFile } = files.length === 1 ? files[0] : {}
   const scope = incomingScope ?? existingScope
 
   return {
@@ -93,7 +95,7 @@ function mergeSnapshotPayload(
       : {}),
     result: {
       success: {
-        ...(singleFile ?? {}),
+        ...singleFile,
         path,
         files,
         linesAdded: totalLines(files, 'linesAdded'),
@@ -102,9 +104,7 @@ function mergeSnapshotPayload(
         ...(scope ? { snapshotScope: scope } : {}),
       },
     },
-    ...(event.streamingOutput || existingPayload.streamingOutput
-      ? { streamingOutput: event.streamingOutput ?? existingPayload.streamingOutput }
-      : {}),
+    streamingOutput: undefined,
   }
 }
 

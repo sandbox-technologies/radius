@@ -10,6 +10,7 @@ import {
   fileContentFromToolContent,
   getFileName,
   mergeToolResultDetails,
+  singleFileSuccess,
   toolContentToString,
 } from '../../helpers/toolViewUtils'
 import type { ToolItem } from '@inspector/chat-core'
@@ -27,7 +28,8 @@ export const WriteTool: React.FC<{
   const active = (item.status === 'started' || item.status === 'streaming') && isGlobalStreaming
   const wasCancelled = item.status === 'cancelled' || ((item.status === 'started' || item.status === 'streaming') && !isGlobalStreaming)
   const success = payload?.result?.success
-  const successView = mergeToolResultDetails(success) as Record<string, any> | undefined
+  const details = mergeToolResultDetails(success)
+  const successView = details && typeof details === 'object' ? singleFileSuccess(details as Record<string, unknown>) : undefined
   const error = payload?.result?.error ?? payload?.error
   const args = payload?.args ?? {}
   const path =
@@ -40,7 +42,7 @@ export const WriteTool: React.FC<{
     typeof successView?.bytes_written === 'number'
       ? successView.bytes_written
       : bytesWrittenFromToolContent(successView?.content)
-  const isNewFile = successView?.newFile ?? true
+  const isNewFile = successView?.newFile !== false
   const diffContent = toolContentToString(successView?.patch) || toolContentToString(successView?.diffString) || toolContentToString(successView?.diff)
   const beforeContent = toolContentToString(successView?.beforeFullFileContent)
   const afterContent =
@@ -63,9 +65,9 @@ export const WriteTool: React.FC<{
         oldContent={beforeContent}
         newContent={afterContent}
         language={language}
-        linesAdded={successView?.linesAdded}
-        linesRemoved={successView?.linesRemoved}
-        replacements={successView?.replacements}
+        linesAdded={typeof successView?.linesAdded === 'number' ? successView.linesAdded : undefined}
+        linesRemoved={typeof successView?.linesRemoved === 'number' ? successView.linesRemoved : undefined}
+        replacements={typeof successView?.replacements === 'number' ? successView.replacements : undefined}
         shimmerStyle={shimmerStyle}
         leading={leading}
         fileNameSlot={

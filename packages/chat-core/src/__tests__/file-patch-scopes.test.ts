@@ -63,6 +63,12 @@ describe('item and turn file patch scopes', () => {
         })
         expect((tool.payload as { result: { success: { files: unknown[] } } }).result.success.files).toHaveLength(1)
       }
+      // An edit and its cumulative summary are distinct. Neither should
+      // repeat its own file text in stdout or in the enclosing result.
+      for (const tool of [tools[index], withTurnFilePatchSnapshot(tools[index])]) {
+        expect(tool.payload).not.toHaveProperty('result.success.patch')
+        expect(tool.payload).not.toHaveProperty('streamingOutput', file.patch)
+      }
       expect(withTurnFilePatchSnapshot(tools[index]).payload).toMatchObject({
         result: { success: { files: files.slice(0, index + 1), linesAdded: index + 1, linesRemoved: 0 } },
       })
