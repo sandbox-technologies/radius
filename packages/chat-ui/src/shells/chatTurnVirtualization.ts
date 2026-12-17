@@ -238,6 +238,19 @@ export function resolveChatVirtualAnchorScrollTop(
   return nextRowTop + Math.min(offsetWithinAnchor, Math.max(0, nextRowBottom - nextRowTop))
 }
 
+// The observed position belongs to the last committed offsets. Selecting the
+// mounted range with it against new offsets can drop the very row whose
+// measurement will correct the scroll position, then remount it on repeat.
+export function resolveChatVirtualRangeTop(
+  previous: Pick<ChatVirtualLayoutSnapshot, 'offsets' | 'rowKeys'> | null,
+  scrollTop: number,
+  offsets: ChatOffsets,
+  rowKeys: string[],
+): number {
+  if (!previous || (previous.offsets === offsets && previous.rowKeys === rowKeys)) return scrollTop
+  return resolveChatVirtualAnchorScrollTop({ ...previous, scrollTop }, offsets, rowKeys) ?? scrollTop
+}
+
 export function estimateWrappedTextLineCount(text: string, charactersPerLine: number): number {
   const safeCharactersPerLine = Math.max(1, Math.floor(charactersPerLine))
   if (!text) return 1

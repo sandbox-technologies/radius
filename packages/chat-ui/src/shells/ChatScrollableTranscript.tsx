@@ -24,6 +24,7 @@ import {
   findChatVirtualPrefetchRange,
   findChatVirtualVisibleRange,
   resolveChatVirtualAnchorScrollTop,
+  resolveChatVirtualRangeTop,
   type ChatVirtualLayoutSnapshot,
   type ChatVirtualMeasuredHeightSnapshot,
   type ChatVirtualMeasurementSnapshot,
@@ -898,7 +899,12 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
     && shouldAutoScrollRef.current
   const virtualRangeScrollTop = shouldRenderVirtualTail
     ? Math.max(0, virtualTotalHeight - Math.max(1, virtualViewport.height))
-    : coldReadingTop ?? Math.max(0, virtualViewport.scrollTop)
+    : coldReadingTop ?? resolveChatVirtualRangeTop(
+      previousVirtualLayoutRef.current,
+      Math.max(0, virtualViewport.scrollTop),
+      virtualRowOffsets,
+      virtualRowKeys,
+    )
   const virtualVisibleRange = virtualizeTurnGroupsEnabled
     ? findChatVirtualVisibleRange(
       virtualRowOffsets,

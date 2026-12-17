@@ -10,11 +10,39 @@ import {
   findChatVirtualPrefetchRange,
   findChatVirtualVisibleRange,
   resolveChatVirtualAnchorScrollTop,
+  resolveChatVirtualRangeTop,
   type ChatVirtualMeasurementSnapshot,
   type ChatVirtualRow,
 } from '../chatTurnVirtualization'
 
 describe('chat turn virtualization', () => {
+  it('keeps the split-chat overscan row mounted across the 83px anchor correction in both directions', () => {
+    // Captured split transcript: row 11 starts at 3785, all six following rows
+    // are 329px high. The viewport is 267px from the end in either layout.
+    const keys = Array.from({ length: 18 }, (_, i) => String(i))
+    const full = ChatRowOffsets.fromHeights([...Array(10).fill(344), 345, ...Array(7).fill(329)])
+    const short = full.withHeights(new Map([[11, 246]]))
+    expect(findChatVirtualVisibleRange(short, 5233, 748).startIndex).toBe(12)
+    for (const [before, after, top, expected] of [
+      [full, short, 5233, 5150], [short, full, 5150, 5233],
+    ] as const) {
+      const aligned = resolveChatVirtualRangeTop({ offsets: before, rowKeys: keys }, top, after, keys)
+      expect(aligned).toBe(expected)
+      expect(findChatVirtualVisibleRange(after, aligned, 748).startIndex).toBe(11)
+      expect(findChatVirtualVisibleRange(after, aligned, 748, 0).startIndex).toBe(15)
+    }
+  })
+
+  it('keeps the observed position on first render, unchanged layout or removed anchor', () => {
+    const offsets = ChatRowOffsets.fromHeights([100, 100])
+    const rowKeys = ['a', 'b']
+    const previous = { offsets, rowKeys }
+    expect(resolveChatVirtualRangeTop(null, 130, offsets, rowKeys)).toBe(130)
+    expect(resolveChatVirtualRangeTop(previous, 220, offsets, rowKeys)).toBe(220)
+    expect(resolveChatVirtualRangeTop(previous, 130, offsets, ['a', 'c'])).toBe(130)
+    expect(resolveChatVirtualRangeTop(previous, 130, offsets, ['b', 'a'])).toBe(30)
+  })
+
   it.each([0, 1, 127, 128, 129, 256, 5_000])('matches a full layout across %i rows after batched resizes', (size) => {
     const heights = Array.from({ length: size }, (_, i) => i % 71 + 80)
     const previous = ChatRowOffsets.fromHeights(heights)
