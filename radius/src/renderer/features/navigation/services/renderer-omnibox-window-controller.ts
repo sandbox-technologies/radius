@@ -466,6 +466,8 @@ export class RendererOmniboxWindowController {
         streamingAvailable: this.session.isStreamingAvailable(suggestionSource),
         url: headerSearch ? binding.currentUrl : '',
       })
+      const selectedAddress = headerSearch && launchPlan.selectInitialText && !!launchPlan.initialValue
+      if (selectedAddress) launchPlan.suggestions = []
       const readActions = () => [...paletteChatActions(readRendererActionCatalog(promptId), destinationPicker), {
         id: promptId + ':palette.search-web', actionId: 'palette.search-web', title: 'Search the Web…',
         type: 'radius-command', url: '', allowedToBeDefaultMatch: true,
@@ -595,7 +597,7 @@ export class RendererOmniboxWindowController {
         bindInputSubscription: (candidatePromptId, unsubscribe) =>
           entry.focusedSession.setInputSubscription(candidatePromptId, unsubscribe),
         showOverlay: this.host.showOverlay,
-        startInitialWork: () => this.session.startInitialWork(promptId),
+        startInitialWork: () => { if (!selectedAddress) this.session.startInitialWork(promptId) },
         onInput: (event) => {
           this.session.handleInput(event)
           if (event.scopeChanged && event.scope?.keyword === ACTIONS_SCOPE.keyword) refreshActions()

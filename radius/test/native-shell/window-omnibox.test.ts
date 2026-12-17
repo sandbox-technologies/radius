@@ -28,6 +28,7 @@ function fixture() {
     layout: { slots: [{ id: 'slot', root: { kind: 'leaf', id: 'cell', tabId: 11 } }], activeSlotId: 'slot', focusedCellId: 'cell' } }
   const commands: BrowserWindowCommand[] = [], errors: unknown[] = [], focus: number[] = []
   let nativePatch: Partial<BrowserWindowModel> = {}
+  let starts = 0
   const prompts: Array<{ request: OmnibarOverlayShowRequest; input(event: OmnibarOverlayInputEvent): void; respond(response: OmnibarOverlayShowResponse): void }> = []
   const service = createWindowOmnibox({
     actions, hasPaneHeaders: true,
@@ -38,7 +39,7 @@ function fixture() {
       ? { closedTabIds: [...command.tabIds], activeTabId: 22 } : { tabId: 22 } },
     source: () => ({ id: 101, omnibox: {
       suggest: async () => ({ requestId: 'native', suggestions: [] }),
-      startSession: async () => ({ sessionId: 'native' }), updateSessionInput: () => {},
+      startSession: async () => { starts++; return { sessionId: 'native' } }, updateSessionInput: () => {},
       stopSession: () => {}, closeSession: () => {}, onResultChanged: () => () => {},
     } }),
     focus: id => { focus.push(id) }, find: () => {},
@@ -46,7 +47,7 @@ function fixture() {
     update: async () => true, hide: () => {}, report: error => { errors.push(error) },
     favicons: { getCachedFavicon: () => undefined, ensureFavicon: async () => null, ensureSavedPageFavicon: async () => null },
   })
-  return { service, commands, errors, focus, prompts,
+  return { service, commands, errors, focus, prompts, starts: () => starts,
     nativeChange: (patch: Partial<BrowserWindowModel>) => { nativePatch = patch },
     change: (patch: Partial<BrowserWindowModel>) => { model = { ...model, ...patch }; invalidate() },
     profile: () => { profileId = 'other'; invalidate() },
@@ -338,6 +339,14 @@ for (const [url, header] of [['https://example.test/full?q=yes#part', true], ['r
     assert.equal(request.initialActionsMode, false)
     assert.equal(request.initialValue, header ? url : '')
     assert.equal(request.selectInitialText, header)
+    if (header) {
+      await flush()
+      assert.deepEqual(request.suggestions, [])
+      assert.equal(f.starts(), 0)
+      f.prompts[0].input({ promptId: request.promptId, value: 'coffee', scopeActive: false })
+      await flush()
+      assert.equal(f.starts(), 1)
+    }
     respond({ action: 'submit', value: 'https://destination.test/' })
     await flush()
     assert.deepEqual(f.commands, [{ type: 'navigate', tabId: 11, url: 'https://destination.test/' }])

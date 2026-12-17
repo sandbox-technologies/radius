@@ -347,6 +347,8 @@ test('Cmd+Shift+A dispatch opens the child without a sidebar mount, and Cmd+L se
     assert(h.surfaceCalls.some(call => call.includes('https://destination.test')))
     assert.equal(h.overlayRequests.at(-1)?.initialValue, 'https://example.test/path')
     assert.equal(h.overlayRequests.at(-1)?.selectInitialText, true)
+    assert.deepEqual(h.overlayRequests.at(-1)?.suggestions, [])
+    assert.equal(h.startedPrompts.includes(picker.promptId), false)
     assert.equal(h.overlayRequests.at(-1)?.initialActionsMode, false)
     assert.equal(h.overlayRequests.at(-1)?.headerSearch, true)
     assert.equal(h.overlayRequests.at(-1)?.initialSubaction, undefined)

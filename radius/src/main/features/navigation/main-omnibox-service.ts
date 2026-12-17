@@ -135,6 +135,10 @@ export class MainOmniboxService {
         : target.headerSearch || command === 'change-tab' || ports.opensNewTab ? '' : ports.currentUrl,
       defaultActions: ports.defaultActions,
     })
+    // Selecting the current address is not a query. handleInput starts
+    // suggestions on the first edit, including the streaming provider.
+    const selectedAddress = target.headerSearch && launch.selectInitialText && !!launch.initialValue
+    if (selectedAddress) launch.suggestions = []
     if (ports.initialActionsMode) {
       launch.initialValue = ''
       launch.selectInitialText = false
@@ -199,7 +203,7 @@ export class MainOmniboxService {
       const releaseActions = target.observeActions?.(refreshActions) ?? (() => {})
       if (this.active === prompt) prompt.off = () => { try { off() } finally { releaseActions() } }
       else releaseActions()
-      if (current()) this.controller.startInitialWork(prompt.id)
+      if (current() && !selectedAddress) this.controller.startInitialWork(prompt.id)
     } catch (error) { this.cancel(); throw error }
     return { promptId: prompt.id }
   }
