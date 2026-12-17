@@ -161,7 +161,6 @@ final class RadiusNativeShellProtocolTests: XCTestCase {
       .openGroupContextMenu(groupId: "group-contract", anchorRect: rect, point: point),
       .openSectionContextMenu(sectionId: "section-contract", collapsed: false, anchorRect: rect, point: point),
       .newTab,
-      .newUngroupedTab,
       .setSidebarCollapsed(collapsed: true),
       .closeSplitCell(tabId: 11, cellId: "cell-primary"),
       .navigateBack(tabId: 11),

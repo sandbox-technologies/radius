@@ -501,7 +501,6 @@ public enum RadiusNativeShellProtocol {
       "targetPinned",
       "targetSectionIndex",
     ],
-    "new-ungrouped-tab": [],
   ]
 }
 
@@ -556,7 +555,6 @@ public enum RadiusNativeIntentAction: String, Codable, CaseIterable, Sendable {
   case reorderTab = "reorder-tab"
   case pageSiteControl = "page-site-control"
   case reorderGroup = "reorder-group"
-  case newUngroupedTab = "new-ungrouped-tab"
 }
 
 public enum RadiusNativeTabCommand: String, Codable, CaseIterable, Sendable {

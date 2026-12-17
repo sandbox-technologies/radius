@@ -349,7 +349,7 @@ final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
       needsLayout = true
     }
   }
-  var onNewUngroupedTab: (() -> Void)?
+  var onNewTab: (() -> Void)?
   var onNotifications: ((NSView) -> Void)?
   var onToggleSidebar: (() -> Void)?
   var onNavigateBack: (() -> Void)?
@@ -473,7 +473,7 @@ final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
       bellGlass.setCornerRadius(RadiusNativeNavigationChromeGeometry.controlCornerRadius)
       let clusterGap = showsDownloads ? gap : 2
       let minimumNavigation: CGFloat = showsSidebarPageNavigation ? 18 : 0
-      let showsNewTab = onNewUngroupedTab != nil && bounds.width >= size + downloadWidth + 2 * step + clusterGap + minimumNavigation
+      let showsNewTab = onNewTab != nil && bounds.width >= size + downloadWidth + 2 * step + clusterGap + minimumNavigation
       newTabButton.isHidden = !showsNewTab
       newTabGlass.isHidden = !showsNewTab
       newTabButton.frame = bellButton.frame.offsetBy(dx: -step, dy: 0)
@@ -636,7 +636,7 @@ final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
     bellButton.setAccessibilityValue(visible ? "On" : "Off")
   }
 
-  @objc private func newTabPressed() { if pageActionsInteractive { onNewUngroupedTab?() } }
+  @objc private func newTabPressed() { if pageActionsInteractive { onNewTab?() } }
   @objc private func notificationsPressed() { if pageActionsInteractive { onNotifications?(bellButton) } }
   @objc private func toggleSidebarPressed() { onToggleSidebar?() }
   @objc private func navigateBackPressed() { if pageActionsInteractive { onNavigateBack?() } }

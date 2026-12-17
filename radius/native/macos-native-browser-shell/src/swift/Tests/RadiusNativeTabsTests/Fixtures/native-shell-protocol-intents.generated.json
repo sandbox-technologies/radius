@@ -667,14 +667,5 @@
     "index": 1,
     "targetPinned": false,
     "targetSectionIndex": 0
-  },
-  {
-    "protocolVersion": 58,
-    "commandId": "protocol-fixture-51",
-    "sourceRevision": 17,
-    "sourceNativeRevision": 13,
-    "sourceNativeLayoutRevision": 5,
-    "shellId": "shell-contract-fixture",
-    "action": "new-ungrouped-tab"
   }
 ]

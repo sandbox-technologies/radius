@@ -1416,11 +1416,6 @@
         "targetPinned": false,
         "targetSectionIndex": 0
       }
-    },
-    {
-      "action": "new-ungrouped-tab",
-      "fields": [],
-      "example": {}
     }
   ]
 }
