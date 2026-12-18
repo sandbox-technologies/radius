@@ -69,6 +69,7 @@ function reduce(
 }
 
 export interface Subscription {
+  opening?: boolean
   conversationId: string
   limit: number
   initial?: boolean

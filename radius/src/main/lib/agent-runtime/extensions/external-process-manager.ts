@@ -1,3 +1,4 @@
+import { radiusCliEnvironment } from '@main/features/cli/radius-cli-paths'
 import { runtimeHost } from '../../../runtime-host'
 import { firstTurnPhaseTimer } from '@main/lib/agent-runtime/first-turn-timing.ts'
 import { parseHarnessDiagnosticLine } from '@main/lib/agent-runtime/harness-diagnostics.ts'
@@ -389,7 +390,6 @@ export class ExternalAgentHarnessProcessManager {
     let runtime: NodeRuntimeCommand | undefined
     let hostEnv: RadiusHarnessHostEnv = {}
     if (rawCommand === 'radius-agent-harness-worker') {
-      const { radiusCliEnvironment } = await import('@main/features/cli/radius-cli-paths')
       const host = runtimeHost()
       runtime = { command: host.nodeExecutable, env: { ELECTRON_RUN_AS_NODE: '1' } }
       hostEnv = { cliEnvironment: radiusCliEnvironment(), userDataPath: host.userDataPath }

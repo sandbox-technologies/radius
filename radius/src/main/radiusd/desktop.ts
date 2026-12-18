@@ -10,13 +10,14 @@ import { CONVERSATION_PAGE_SIZE, CONVERSATION_ATTACH, CONVERSATION_DETACH, conve
 import type { HostEffect } from './host'
 import { defaultAgentChatDbPath } from '../lib/chat/chat-sqlite'
 import { radiusBrowserStatePath } from '../lib/persistence/radius-browser-state'
-import { receive, send, type Commands, type Request, type Response } from './protocol'
+import { hello, receive, send, type Commands, type Request, type Response } from './protocol'
 
 interface Observer {
   sender: WebContents
   token: string
   id: string
   limit: number
+  opening?: boolean
   known: [string, string][]
 }
 
@@ -90,8 +91,8 @@ let socket: Socket | undefined
 let connecting = false
 let attempt = 0
 
-function attach(key: string, { id, limit, known }: Observer) {
-  if (socket) send(socket, { op: 'attach', key, id, limit, known, opening: key.startsWith('opening/') })
+function attach(key: string, { id, limit, known, opening }: Observer) {
+  if (socket) send(socket, { op: 'attach', key, id, limit, known, opening })
 }
 
 function connect() {
@@ -101,10 +102,29 @@ function connect() {
   try {
     const client = createConnection(path)
     client.once('connect', () => {
-      socket = client
-      connecting = false
-      attempt = 0
+      client.setTimeout(5000, () => client.destroy())
+      send(client, hello)
       receive<Response>(client, (message) => {
+        if ('hello' in message) {
+          if (message.hello !== 'accepted' || message.protocol !== hello.protocol || socket) {
+            if (message.hello === 'incompatible') {
+              for (const entry of pending.values()) entry.reject(Error('An active Radius session requires a different protocol'))
+              pending.clear()
+              attempt = 9
+            } else attempt = 0
+            client.destroy()
+            return
+          }
+          client.setTimeout(0)
+          socket = client
+          connecting = false
+          attempt = 0
+          if (desktop) send(client, { op: 'desktop' })
+          for (const [key, observer] of observers) attach(key, observer)
+          for (const entry of pending.values()) transmit(entry)
+          return
+        }
+        if (socket !== client) return client.destroy()
         if ('browser' in message) {
           const id = message.id
           void import('../features/browser-harness/rpc/browser-harness-rpc-server')
@@ -132,9 +152,6 @@ function connect() {
           observer.sender.send(conversationChannel(observer.token), update)
         }
       })
-      if (desktop) send(client, { op: 'desktop' })
-      for (const [key, observer] of observers) attach(key, observer)
-      for (const entry of pending.values()) transmit(entry)
     })
     client.on('error', (error: NodeJS.ErrnoException) => {
       // Only remove an abandoned socket. A live server wins concurrent starts.
@@ -208,7 +225,7 @@ export function registerConversations(
       if (!mainFrame || inPlace) return
       const id = parseChatPageUrl(url)
       if (!id || parseSubagentPageUrl(url)) return detach(key)
-      const observer = { sender: contents, token: '', id, limit: CONVERSATION_PAGE_SIZE, known: [] }
+      const observer = { sender: contents, opening: true, token: '', id, limit: CONVERSATION_PAGE_SIZE, known: [] }
       observers.set(key, observer)
       if (socket) attach(key, observer)
       else connect()
@@ -238,7 +255,7 @@ export function registerConversations(
       if (socket) attach(key, observer)
       else connect()
       for (const [opening, pending] of observers) {
-        if (opening.startsWith('opening/') && pending.id === id) detach(opening)
+        if (pending.opening && pending.sender === sender && pending.id === id) detach(opening)
       }
     },
   )

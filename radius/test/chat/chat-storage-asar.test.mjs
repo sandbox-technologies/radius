@@ -43,16 +43,23 @@ test('built radiusd serves a SQLite command from app.asar on the selected Electr
         ]);
         if (!ready.ready) throw Error('radiusd did not start');
         const client = createConnection(socket);
-        const body = serialize({ op: 'command', id: 1, method: 'listRecent', args: [1] });
-        const prefix = Buffer.alloc(4);
-        prefix.writeUInt32BE(body.length);
-        client.write(Buffer.concat([prefix, body]));
+        function write(message) {
+          const body = serialize(message);
+          const prefix = Buffer.alloc(4);
+          prefix.writeUInt32BE(body.length);
+          client.write(Buffer.concat([prefix, body]));
+        }
+        write(ready.hello);
         let data = Buffer.alloc(0);
+        let result;
         for await (const chunk of client) {
           data = Buffer.concat([data, chunk]);
-          if (data.length >= 4 && data.length >= data.readUInt32BE(0) + 4) break;
+          if (data.length < 4 || data.length < data.readUInt32BE(0) + 4) continue;
+          result = deserialize(data.subarray(4));
+          if (result.hello !== 'accepted') break;
+          data = Buffer.alloc(0);
+          write({ op: 'command', id: 1, method: 'listRecent', args: [1] });
         }
-        const result = deserialize(data.subarray(4));
         if (result.id !== 1 || !Array.isArray(result.value) || result.value.length) throw Error('Unexpected reply: ' + result.error);
         writeFileSync(process.env.CHAT_STORAGE_TEST_RESULT, JSON.stringify({entry,history:true,versions:process.versions}));
       } finally {

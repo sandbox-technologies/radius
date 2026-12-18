@@ -39,6 +39,7 @@ import {
 } from '@main/features/browser-harness/rpc/browser-harness-control-lease'
 import { browserSessions } from '@main/features/browser-harness/session'
 import { agentTabsController } from '@main/features/browser-harness/agent-tabs/agent-tabs-controller'
+import { withSentryMain } from '../observability/sentry-runtime'
 import { reportTurnStallToSentry } from '../observability/agent-turn-stall-sentry'
 
 function environment(request: BrowserShellChatTurnStartRequest, sender: WebContents, cwd: string) {
@@ -95,6 +96,14 @@ export function onEffect(effect: HostEffect) {
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.webContents.isDestroyed()) window.webContents.send(effect.channel, effect.payload)
     }
+    return
+  }
+  if (effect.type === 'daemon-error') {
+    withSentryMain(sentry => sentry.captureEvent({
+      message: 'radiusd ' + effect.operation,
+      level: 'error',
+      tags: { component: 'radiusd', code: effect.code },
+    }))
     return
   }
   if (effect.type === 'stall') return reportTurnStallToSentry(effect.report)

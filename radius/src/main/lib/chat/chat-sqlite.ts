@@ -18,10 +18,18 @@ export function openAgentChatDatabase(options: {
   db?: AgentChatDatabase
 } = {}): AgentChatDatabase {
   if (options.db) return openSqliteDatabase(options)
-  return openSqliteDatabase({
-    ...options,
-    dbPath: options.dbPath ?? defaultAgentChatDbPath(),
-  })
+  const dbPath = options.dbPath ?? defaultAgentChatDbPath()
+  if (dbPath === runtimeHost().databasePath) {
+    return profileDatabase ??= openSqliteDatabase({ dbPath })
+  }
+  return openSqliteDatabase({ dbPath })
+}
+
+let profileDatabase: AgentChatDatabase | undefined
+
+export function closeAgentChatDatabase() {
+  profileDatabase?.close?.()
+  profileDatabase = undefined
 }
 
 function hasColumn(db: AgentChatDatabase, table: string, column: string): boolean {

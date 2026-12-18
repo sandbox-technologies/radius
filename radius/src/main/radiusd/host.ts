@@ -16,6 +16,7 @@ export interface TurnContext {
 }
 
 export type HostEffect =
+  | { type: 'daemon-error'; operation: string; code: string }
   | { type: 'started'; conversationId: string; provider: string; context: RadiusAgentHostBrowserHarnessContext }
   | { type: 'measure'; start: ChatTurnTelemetryStart; requestId: string; trace?: import('@inspector/observability').TraceCarrier; share: boolean }
   | { type: 'finish'; turnId: string; end: ChatTurnTelemetryEnd; metrics?: TurnMetrics }

@@ -1,3 +1,5 @@
+import { createConnection } from 'node:net'
+import { hello, send, receive, type Response } from '../../src/main/radiusd/protocol.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { fork } from 'node:child_process'
@@ -189,7 +191,7 @@ test('the desktop bridge delivers committed turns through the server to multiple
     rmSync(home, { recursive: true, force: true })
   })
   const [ready] = await once(daemon, 'message')
-  assert.deepEqual(ready, { ready: true })
+  assert.deepEqual(ready, { ready: true, hello })
   registerConversations(ipc as never)
   const next = async (key: string) => (await once(sender, conversationChannel(key)))[0] as ConversationUpdate
   const attach = (key: string, limit = 8) => {
@@ -246,4 +248,26 @@ test('a failed turn has the same recovery message on live and restored surfaces'
     attachments.push(store)
   }
   assert.deepEqual(attachments[0].getSnapshot(), attachments[1].getSnapshot())
+})
+
+test('an updated desktop can replace an idle radiusd and reopen a fresh database', { timeout: 15000 }, async t => {
+  const home = mkdtempSync(join(tmpdir(), 'radius-update-'))
+  const path = join(home, 'chat.sqlite')
+  const socket = process.platform === 'win32' ? conversationSocketPath() : join(home, 'test.sock')
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  for (const build of ['updated', hello.build]) {
+    const daemon = fork(new URL('../../src/main/radiusd/radiusd.ts', import.meta.url), [socket, path], {
+      execArgv: ['--import', 'tsx'], env: { ...process.env, TSX_TSCONFIG_PATH: 'tsconfig.test.json' },
+    })
+    t.after(() => { if (daemon.exitCode === null) daemon.kill() })
+    const exited = once(daemon, 'exit')
+    await once(daemon, 'message')
+    const client = createConnection(socket)
+    const reply = new Promise<Response>(resolve => receive<Response>(client, resolve))
+    send(client, { ...hello, build })
+    assert.deepEqual(await reply, { hello: build === hello.build ? 'accepted' : 'replacing', protocol: hello.protocol, build: hello.build })
+    client.destroy()
+    if (build === hello.build) daemon.kill()
+    else assert.equal((await exited)[0], 0)
+  }
 })

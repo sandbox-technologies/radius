@@ -144,7 +144,10 @@ const config: UserConfig = {
       createSentrySourceMapPlugin(packageVersion),
     ].filter(Boolean),
     resolve: { alias, extensions: [...RADIUS_VITE_RESOLVE_EXTENSIONS] },
-    define: buildMainSentryDefines(),
+    define: {
+      ...buildMainSentryDefines(),
+      __RADIUS_BUILD__: JSON.stringify(process.env.npm_package_version ?? 'development'),
+    },
     build: {
       sourcemap: enableSourceMaps,
       rollupOptions: {
