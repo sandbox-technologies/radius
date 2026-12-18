@@ -32,17 +32,44 @@ export class ConversationStore {
   private loading = false
   private off?: () => void
 
-  constructor(readonly id: string | null, private readonly watch: WatchConversation) {}
+  // Keep one current patch base, not a queue of frames. The mounted UI
+  // remains on its published rows until this document becomes visible.
+  private hiddenTurns?: ConversationTurn[]
+
+  constructor(
+    readonly id: string | null,
+    private readonly watch: WatchConversation,
+    private readonly page?: EventTarget & { readonly hidden: boolean },
+  ) {}
+
+  private reveal = () => {
+    if (!this.page?.hidden && this.hiddenTurns) this.publish(this.hiddenTurns, this.value.hasEarlier)
+  }
+
+  private publish(turns: ConversationTurn[], hasEarlier: boolean) {
+    this.hiddenTurns = undefined
+    const next = snapshot(turns, hasEarlier)
+    if (next.messages.length === this.value.messages.length && next.messages.every((m, i) => m === this.value.messages[i])) {
+      next.messages = this.value.messages
+    }
+    this.value = next
+    for (const listener of this.listeners) listener()
+  }
 
   getSnapshot = () => this.value
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener)
-    if (this.listeners.size === 1 && this.id) this.connect()
+    if (this.listeners.size === 1 && this.id) {
+      this.page?.addEventListener('visibilitychange', this.reveal)
+      this.connect()
+    }
     return () => {
       this.listeners.delete(listener)
       if (!this.listeners.size) {
         ++this.generation
+        this.page?.removeEventListener('visibilitychange', this.reveal)
+        this.hiddenTurns = undefined
         this.off?.()
         this.off = undefined
       }
@@ -64,7 +91,8 @@ export class ConversationStore {
     const known = resync ? [] : this.value.turns.map((t): [string, string] => [t.id, turnRevision(t)])
     this.off = this.watch(this.limit, update => {
       if (generation !== this.generation || update.conversationId !== this.id) return
-      const rows = new Map(this.value.turns.map(turn => [turn.id, turn]))
+      const previous = this.hiddenTurns ?? this.value.turns
+      const rows = new Map(previous.map(turn => [turn.id, turn]))
       for (const turn of update.changed) {
         const prior = rows.get(turn.id)
         // A terminal commit may only change the status. Do not undo it when
@@ -103,12 +131,15 @@ export class ConversationStore {
       this.loading = false
       if (this.value.attached && turns.length === this.value.turns.length && turns.every((t, i) => t === this.value.turns[i])
         && update.hasEarlier === this.value.hasEarlier) return
-      const next = snapshot(turns, update.hasEarlier)
-      if (next.messages.length === this.value.messages.length && next.messages.every((m, i) => m === this.value.messages[i])) {
-        next.messages = this.value.messages
+      const active = this.value.activeTurnId
+      if (active && this.page?.hidden && !update.queued?.length &&
+          update.hasEarlier === this.value.hasEarlier && turns.length === this.value.turns.length &&
+          turns.every((turn, i) => turn === this.value.turns[i] ||
+            (turn.id === active && turn.status === 'running' && turn.messages === this.value.turns[i].messages))) {
+        this.hiddenTurns = turns
+        return
       }
-      this.value = next
-      for (const listener of this.listeners) listener()
+      this.publish(turns, update.hasEarlier)
     }, known)
     old?.()
   }
@@ -138,7 +169,7 @@ export function bindConversation(id: string | null) {
       chrome?: { corona?: { agent?: { onConversation?: WatchConversation } } }
     }).chrome?.corona?.agent
     return agent?.onConversation?.(limit, receive, known) ?? (() => {})
-  }) : empty
+  }, window.document) : empty
   release = current.subscribe(() => {})
   for (const listener of bindings) listener()
 }

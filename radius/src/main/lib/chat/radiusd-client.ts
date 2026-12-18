@@ -1,6 +1,5 @@
 import type { BrowserHarnessRpcHandler } from '../../features/browser-harness/rpc/browser-harness-rpc-core'
 import type { ClaudePreferences } from '../claude-code/preferences'
-import { acquireBackgroundRendering } from '../../features/browser-harness/session/background-rendering'
 import { onContentsDestroyed } from '../../browser-runtime/window-lifetime'
 import { runtimeHost } from '../runtime-host'
 import { spawn } from 'node:child_process'
@@ -107,19 +106,6 @@ function transmit(entry: Pending) {
 }
 
 const observers = new Map<string, Observer>()
-// The subscription sender is the shell, while the compositor belongs to
-// the chat document. Keep only live transcript surfaces producing frames.
-const pages = new Map<WebContents, { id: string; release?: () => void }>()
-function renderConversation(id: string, streaming: boolean) {
-  for (const [contents, page] of pages) {
-    if (page.id !== id || contents.isDestroyed() || streaming === !!page.release) continue
-    if (streaming) page.release = acquireBackgroundRendering(contents)
-    else {
-      page.release?.()
-      page.release = undefined
-    }
-  }
-}
 
 let socket: Socket | undefined
 let connecting: Socket | undefined
@@ -194,7 +180,8 @@ function connect() {
         const { key, update } = message
         const observer = observers.get(key)
         if (observer?.id === update.conversationId && !observer.sender.isDestroyed()) {
-          if (observer.limit) renderConversation(observer.id, !!update.active)
+          // Execution and persistence belong to radiusd. A subscription
+          // must not hold a hidden document's compositor awake.
           observer.known = message.known
           observer.sender.send(conversationChannel(observer.token), update)
         }
@@ -221,10 +208,6 @@ function connect() {
       connecting = undefined
       socket = undefined
       if (established) desktop?.onDisconnect()
-      for (const page of pages.values()) {
-        page.release?.()
-        page.release = undefined
-      }
       // A lost acknowledgement cannot safely replay a side-effecting command.
       for (const [id, entry] of pending)
         if (entry.sent) {
@@ -317,18 +300,18 @@ export function registerConversations(
   function onCreated(_event: Electron.Event, contents: WebContents) {
     if (contents.isDestroyed()) return
     const key = 'opening/' + contents.id
+    let openingId: string | null = null
     function releasePage() {
-      pages.get(contents)?.release?.()
-      pages.delete(contents)
+      openingId = null
       detach(key)
     }
     function navigate(_event: Electron.Event, url: string, inPlace: boolean, mainFrame: boolean) {
       if (!mainFrame) return
       const id = parseChatPageUrl(url)
-      if (inPlace && pages.get(contents)?.id === id) return
+      if (inPlace && openingId === id) return
       releasePage()
       if (!id || parseSubagentPageUrl(url)) return
-      pages.set(contents, { id })
+      openingId = id
       if (inPlace) return
       const observer = { sender: contents, opening: true, token: '', id, limit: CONVERSATION_PAGE_SIZE, known: [] }
       observers.set(key, observer)

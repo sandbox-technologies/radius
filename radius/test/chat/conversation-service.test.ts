@@ -103,6 +103,55 @@ test('append provenance is local to one exact payload transition and never seria
   assert.deepEqual(JSON.parse(JSON.stringify(b)), { streamingOutput: 'AB' })
 })
 
+test('hidden streaming applies each revision but publishes only once on return, without resubscribing', () => {
+  const { db, active, begin, sub, event, finish } = fixture()
+  const service = new ConversationService(db)
+  const watch = { ...sub(), itemPatches: true }
+  const page = Object.assign(new EventTarget(), { hidden: false })
+  let receive!: (value: ConversationUpdate) => void
+  let connects = 0
+  let renders = 0
+  const store = new ConversationStore('chat', (_, fn) => {
+    connects++
+    receive = fn
+    return () => {}
+  }, page)
+  const off = store.subscribe(() => renders++)
+  const publish = () => receive(decodeConversation(service.read(watch, active)!))
+  begin('one', 0)
+  publish()
+  const first = store.getSnapshot()
+  page.hidden = true
+  page.dispatchEvent(new Event('visibilitychange'))
+  for (let i = 3; i <= 100; i++) {
+    event('one', i, 'message.delta', { itemId: 'one', text: '界' + i })
+    publish()
+  }
+  assert.equal(store.getSnapshot(), first)
+  assert.equal(renders, 1)
+  page.hidden = false
+  page.dispatchEvent(new Event('visibilitychange'))
+  page.dispatchEvent(new Event('visibilitychange'))
+  assert.equal(renders, 2)
+  assert.equal(connects, 1)
+  assert.deepEqual(store.getSnapshot().turns, reader(db).read(sub(), active)?.changed)
+  event('one', 101, 'message.delta', { itemId: 'one', text: 'next' })
+  publish()
+  assert.equal(renders, 3)
+  page.hidden = true
+  event('one', 102, 'message.delta', { itemId: 'one', text: 'last' })
+  publish()
+  assert.equal(renders, 3)
+  finish('one', 103)
+  publish()
+  assert.equal(renders, 4)
+  assert.equal(store.getSnapshot().isStreaming, false)
+  off()
+  page.hidden = false
+  page.dispatchEvent(new Event('visibilitychange'))
+  assert.equal(renders, 4)
+})
+
 test('text-only increments do not resend unchanged interleaved tool snapshots', () => {
   const { db, active, begin, sub, event } = fixture()
   const service = new ConversationService(db)

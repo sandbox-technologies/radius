@@ -27,6 +27,31 @@ function harness() {
   return { subscriptions, watch }
 }
 
+test('each document follows its own visibility and hidden work cannot cross teardown', () => {
+  const { subscriptions, watch } = harness()
+  const hidden = Object.assign(new EventTarget(), { hidden: true })
+  const visible = Object.assign(new EventTarget(), { hidden: false })
+  const first = new ConversationStore('a', watch, hidden)
+  const second = new ConversationStore('a', watch, visible)
+  const off = first.subscribe(() => {})
+  const release = second.subscribe(() => {})
+  for (const seq of [1, 2, 3]) {
+    for (const sub of subscriptions) sub.receive(frame('a', [turn('one', 0, seq)]))
+  }
+  assert.equal(first.getSnapshot().turns[0].seq, 1)
+  assert.equal(second.getSnapshot().turns[0].seq, 3)
+  off()
+  hidden.hidden = false
+  hidden.dispatchEvent(new Event('visibilitychange'))
+  assert.equal(first.getSnapshot().turns[0].seq, 1)
+  const resume = first.subscribe(() => {})
+  assert.deepEqual(subscriptions[2].known, [['one', '1/running']])
+  subscriptions[2].receive(frame('a', [turn('one', 0, 4)]))
+  assert.equal(first.getSnapshot().turns[0].seq, 4)
+  resume()
+  release()
+})
+
 test('binding changes clear old plans, ignore stale callbacks and never poll a stopped stream', t => {
   t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] })
   const { subscriptions, watch } = harness()
