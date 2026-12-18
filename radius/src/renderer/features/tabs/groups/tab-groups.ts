@@ -529,8 +529,8 @@ function overlayProductMetadataOnNativeGroup(
 ): TabGroup {
   const pinned = productGroup?.pinned ?? nativeGroup.pinned
   const kind = productGroup?.kind ?? nativeGroup.kind
-  const managed = productGroup?.managed ?? nativeGroup.managed
-  const projectId = productGroup?.projectId ?? nativeGroup.projectId
+  const managed = nativeGroup.managed ?? productGroup?.managed
+  const projectId = nativeGroup.projectId ?? productGroup?.projectId
   const workspaceKind = productGroup?.workspaceKind ?? nativeGroup.workspaceKind
   const savedGroupId = productGroup?.savedGroupId ?? nativeGroup.savedGroupId
   return {
@@ -1186,6 +1186,8 @@ export function mergeNativeAndProductTabGroups(
       const nextGroup = {
         ...group,
         name: nativeGroup.name,
+        ...(nativeGroup.managed !== undefined ? { managed: nativeGroup.managed } : {}),
+        ...(nativeGroup.projectId !== undefined ? { projectId: nativeGroup.projectId } : {}),
         tabIds,
         collapsed: nativeGroup.collapsed,
         color: nativeGroup.color,

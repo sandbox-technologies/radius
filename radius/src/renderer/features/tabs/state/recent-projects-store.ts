@@ -335,3 +335,24 @@ export const archivedProjectsStore = {
     return getArchivedProjects()
   },
 }
+
+/**
+ * Prompts for keep/trash disposition when closing a Radius-created project
+ * folder under `~/Documents/Radius` and removes trashed entries from recent
+ * projects. Returns `false` if the user cancelled closing.
+ */
+export async function confirmProjectClose(
+  rootPath: string | null | undefined,
+  label?: string | null,
+): Promise<boolean> {
+  if (!rootPath || typeof window === 'undefined' || !window.browserShell?.closeProject) {
+    return true
+  }
+  const outcome = await window.browserShell.closeProject({
+    rootPath,
+    ...(label ? { label } : {}),
+  })
+  if (outcome.decision === 'cancelled') return false
+  if (outcome.decision === 'trash') recentProjectsStore.forget(rootPath)
+  return true
+}

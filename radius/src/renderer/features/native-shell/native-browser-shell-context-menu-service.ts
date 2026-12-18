@@ -1,7 +1,9 @@
 import { runWithBookmarkPopoverAnchor } from '@renderer/features/bookmarks/lib/bookmark-popover-anchor'
 import { getBrowserTabChromeTitle } from '@renderer/features/tabs/lib/browser-tab-title'
 import { normalizeProjectRootPath } from '@renderer/features/chat/lib/chat-project-domain'
+import { confirmProjectClose } from '@renderer/features/tabs/state/recent-projects-store'
 import { buildSidebarGroupSectionMap } from '@renderer/features/tabs/lib/sidebar-sections'
+import { isProjectFolderTabGroup } from '@shared/tabs/tab-group-observation'
 import {
   buildRadiusCoreProjectSettingsPageUrl,
   parseProjectSettingsPageUrl,
@@ -333,7 +335,7 @@ export class NativeBrowserShellContextMenuService {
     } else if (
       result.action === 'rename-group'
       && !result.handledInNative
-      && !group.managed
+      && (!group.managed || isProjectFolderTabGroup(group))
     ) {
       const value = this.host.promptForName('Rename Tab Group', group.name)
       if (value) await actions.renameTabGroup(group.id, value)
@@ -355,7 +357,11 @@ export class NativeBrowserShellContextMenuService {
       void actions.closeTabsToRightOfGroup(group.id)
     } else if (result.action === 'ungroup-group' && !group.managed) {
       actions.ungroupTabGroup(group.id)
-    } else if ((result.action === 'delete-group' || result.action === 'close-group') && !group.managed) {
+    } else if ((result.action === 'delete-group' || result.action === 'close-group') && (!group.managed || isProjectFolderTabGroup(group))) {
+      if (isProjectFolderTabGroup(group)) {
+        const project = group.projectId ? actions.getFinderTargetState().projectsById[group.projectId] : null
+        if (!await confirmProjectClose(project?.rootPath, project?.label ?? group.name)) return
+      }
       actions.deleteTabGroup(group.id)
     }
   }
@@ -366,10 +372,20 @@ export class NativeBrowserShellContextMenuService {
   ): Promise<void> {
     if (section.id !== intent.sectionId) return
     this.hoverCard.hide()
+    const initialActions = this.getActions()
+    const initialProjectsById = initialActions.getFinderTargetState().projectsById
+    const initialSectionRootPath = normalizeProjectRootPath(section.rootPath)
+    const initialRootGroupId = section.groupIds.find((groupId) => {
+      const group = initialActions.tabGroups.find((candidate) => candidate.id === groupId)
+      const project = group?.projectId ? initialProjectsById[group.projectId] : null
+      return project?.kind !== 'worktree'
+        && normalizeProjectRootPath(project?.rootPath ?? '') === initialSectionRootPath
+    }) ?? section.groupIds[0]
     const result = await this.host.show({
       sectionId: section.id,
       sectionTitle: section.title,
       sectionCollapsed: intent.collapsed,
+      ...(initialRootGroupId ? { groupId: initialRootGroupId, canRenameGroup: true } : {}),
       canCreateWorktree: true,
       canCloseProjectSection: section.groupIds.length > 0,
       presentationTarget: 'native-shell-section',
@@ -389,7 +405,19 @@ export class NativeBrowserShellContextMenuService {
     }).values()].find((candidate) => candidate.id === section.id)
     if (!currentSection) return
 
-    if (result.action === 'open-project-settings') {
+    if (result.action === 'rename-group') {
+      const rootPath = normalizeProjectRootPath(currentSection.rootPath)
+      const rootGroup = currentSection.groupIds
+        .map((groupId) => actions.tabGroups.find((candidate) => candidate.id === groupId))
+        .find((group) => {
+          const project = group?.projectId ? projectsById[group.projectId] : null
+          return group && project?.kind !== 'worktree'
+            && normalizeProjectRootPath(project?.rootPath ?? '') === rootPath
+        }) ?? actions.tabGroups.find((candidate) => candidate.id === currentSection.groupIds[0])
+      if (!rootGroup) return
+      const value = this.host.promptForName('Rename Project', rootGroup.name)
+      if (value) await actions.renameTabGroup(rootGroup.id, value)
+    } else if (result.action === 'open-project-settings') {
       const rootPath = normalizeProjectRootPath(currentSection.rootPath)
       const existing = actions.tabs.find((tab) => {
         const page = parseProjectSettingsPageUrl(tab.url)
@@ -412,6 +440,7 @@ export class NativeBrowserShellContextMenuService {
       }))
       if (tabId !== null) await actions.setActiveTab(tabId)
     } else if (result.action === 'close-project-section') {
+      if (!await confirmProjectClose(currentSection.rootPath, currentSection.title)) return
       for (const groupId of currentSection.groupIds) actions.deleteTabGroup(groupId)
     }
   }

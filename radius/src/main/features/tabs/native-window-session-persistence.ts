@@ -44,6 +44,10 @@ export class NativeWindowSessionPersistence {
     this.changed()
   }
 
+  notifyChanged(): void {
+    this.changed()
+  }
+
   private readonly changed = (): void => {
     if (!this.live) return
     this.clearTimer()

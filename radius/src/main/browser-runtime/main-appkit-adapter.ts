@@ -1,8 +1,11 @@
 import { equalBrowserWireValue } from './window-session'
 import { AppKitProjectionCache, freezeAppKitProjection, projectAppKitWindow, projectNativeGroups, type WindowPresentation } from '@shared/browser-runtime/appkit-projection'
 import type { BrowserWindowCommand, BrowserWindowCloseBatchResult } from '@shared/browser-runtime/window-session'
-import type { NativeBrowserShellCommandResult, NativeBrowserShellIntent, NativeBrowserShellState } from '@shared/native-shell/contracts'
+import type { NativeBrowserShellCommandResult, NativeBrowserShellIntent, NativeBrowserShellState, NativeBrowserShellTabGroup } from '@shared/native-shell/contracts'
+import type { BrowserWindowModel } from '@inspector/browser-runtime'
 import type { BrowserWindowSession } from './window-session'
+import { isProjectFolderTabGroup, tabGroupFromNativeShellPresentation, type TabGroup } from '@shared/tabs/tab-group-observation'
+import { tabGroupProjectContext } from '@shared/tabs/tab-project-context'
 import { basicGroupMenu, basicSectionMenu, basicTabCommand, basicTabMenu } from './basic-tab-menu'
 import { nativeProductGroups } from './tab-creation-policy'
 import type { NativeBrowserShellContextMenuRequest } from '../features/native-shell/native-browser-shell-bridge'
@@ -34,6 +37,12 @@ export class MainAppKitAdapter {
   private readonly seen = new Set<string>()
   private readonly splitResize = new NativeSplitResizeSessionService()
   private readonly moveFences = new Map<string, string>()
+  private readonly emptyProjectGroups = new Map<string, NativeBrowserShellTabGroup>()
+  private readonly closedProjectGroupIds = new Set<string>()
+  private readonly closedProjectIds = new Set<string>()
+  private lastNativeProjectGroups = new Map<string, TabGroup>()
+  private readonly emptyProjectGroupListeners = new Set<() => void>()
+  private emptyProjectGroupsDigest = '[]'
 
   constructor(private readonly session: BrowserWindowSession, private readonly port: AppKitPort,
     private readonly presentation: () => WindowPresentation,
@@ -74,6 +83,56 @@ export class MainAppKitAdapter {
     return !this.off || this.publish()
   }
 
+  getEmptyProjectGroups(): ReadonlyArray<NativeBrowserShellTabGroup> {
+    return this.state?.tabGroups.filter(group => group.tabIds.length === 0 && isProjectFolderTabGroup(group)) ?? []
+  }
+
+  getEmptyProjectGroup(groupId: string): NativeBrowserShellTabGroup | undefined {
+    return this.getEmptyProjectGroups().find(group => group.id === groupId)
+  }
+
+  dismissProjectGroup(groupId: string): boolean {
+    const empty = this.emptyProjectGroups.get(groupId)
+      ?? this.state?.tabGroups.find(group => group.id === groupId && isProjectFolderTabGroup(group))
+    const native = this.lastNativeProjectGroups.get(groupId)
+    const projectId = empty?.projectId ?? native?.projectId
+    const deletedEmpty = this.emptyProjectGroups.delete(groupId)
+    if (projectId) {
+      this.closedProjectIds.add(projectId)
+      for (const [id, candidate] of this.emptyProjectGroups) {
+        if (candidate.projectId === projectId) this.emptyProjectGroups.delete(id)
+      }
+    }
+    this.closedProjectGroupIds.add(groupId)
+    if (!deletedEmpty && !empty && !native) return false
+    return this.off ? this.publish() : true
+  }
+
+  restoreDismissedProjectGroup(groupId: string): void {
+    const removedGroup = this.closedProjectGroupIds.delete(groupId)
+    const projectId = this.lastNativeProjectGroups.get(groupId)?.projectId
+    const removedProject = projectId ? this.closedProjectIds.delete(projectId) : false
+    if (!removedGroup && !removedProject) return
+    if (this.off) this.publish()
+  }
+
+  updateEmptyProjectGroup(
+    groupId: string,
+    updater: (group: NativeBrowserShellTabGroup) => NativeBrowserShellTabGroup,
+  ): boolean {
+    const existing = this.emptyProjectGroups.get(groupId) ?? this.getEmptyProjectGroup(groupId)
+    if (!existing) return false
+    this.closedProjectGroupIds.delete(groupId)
+    if (existing.projectId) this.closedProjectIds.delete(existing.projectId)
+    this.emptyProjectGroups.set(groupId, updater({ ...existing, tabIds: [] }))
+    return this.off ? this.publish() : true
+  }
+
+  subscribeEmptyProjectGroups(listener: () => void): () => void {
+    this.emptyProjectGroupListeners.add(listener)
+    return () => { this.emptyProjectGroupListeners.delete(listener) }
+  }
+
   acknowledge = (result: NativeBrowserShellCommandResult): boolean => {
     const intent = this.pending.get(result.commandId)
     if (!intent || result.shellId !== this.supplemental?.shellId) return false
@@ -92,6 +151,12 @@ export class MainAppKitAdapter {
     this.seen.clear()
     this.splitResize.reset()
     this.moveFences.clear()
+    this.emptyProjectGroups.clear()
+    this.closedProjectGroupIds.clear()
+    this.closedProjectIds.clear()
+    this.lastNativeProjectGroups.clear()
+    this.emptyProjectGroupListeners.clear()
+    this.emptyProjectGroupsDigest = '[]'
     this.projection.clear()
   }
 
@@ -101,9 +166,62 @@ export class MainAppKitAdapter {
 
   refresh(force = false): void { if (this.off) this.publish(force) }
 
+  private syncEmptyProjectGroups(model: BrowserWindowModel): void {
+    const current = new Map<string, TabGroup>()
+    for (const group of nativeProductGroups(model)) {
+      if (!isProjectFolderTabGroup(group)) continue
+      const previous = this.lastNativeProjectGroups.get(group.id)
+      const isNewOrReplacedNativeGroup = !previous || previous.nativeGroupId !== group.nativeGroupId
+      current.set(group.id, group)
+      this.emptyProjectGroups.delete(group.id)
+      if (isNewOrReplacedNativeGroup) {
+        this.closedProjectGroupIds.delete(group.id)
+        if (group.projectId) this.closedProjectIds.delete(group.projectId)
+      }
+    }
+    for (const [groupId, previous] of this.lastNativeProjectGroups) {
+      if (current.has(groupId)) continue
+      if (this.closedProjectGroupIds.has(groupId)) continue
+      this.emptyProjectGroups.set(groupId, {
+        id: previous.id,
+        managed: true,
+        pinned: previous.pinned === true,
+        name: previous.name,
+        tabIds: [],
+        color: previous.color,
+        collapsed: previous.collapsed,
+        kind: previous.kind,
+        projectId: previous.projectId,
+        workspaceKind: previous.workspaceKind,
+        nativeOrderIndex: previous.nativeOrderIndex,
+      })
+    }
+    this.lastNativeProjectGroups = current
+  }
+
+  private effectiveSupplemental(): NativeBrowserShellState | null {
+    if (!this.supplemental || (this.closedProjectGroupIds.size === 0 && this.closedProjectIds.size === 0)) {
+      return this.supplemental
+    }
+    const filtered = this.supplemental.tabGroups.filter(group =>
+      !this.closedProjectGroupIds.has(group.id)
+      && !(group.projectId && this.closedProjectIds.has(group.projectId)))
+    return filtered.length === this.supplemental.tabGroups.length
+      ? this.supplemental
+      : { ...this.supplemental, tabGroups: filtered }
+  }
+
   private publish(force = false): boolean {
     const model = this.session.getSnapshot().model
-    const next = projectAppKitWindow(model, this.presentation(), this.revision + 1, this.supplemental, this.projection)
+    this.syncEmptyProjectGroups(model)
+    const next = projectAppKitWindow(
+      model,
+      this.presentation(),
+      this.revision + 1,
+      this.effectiveSupplemental(),
+      this.projection,
+      [...this.emptyProjectGroups.values()],
+    )
     Object.assign(next, this.sidebar)
     // Ignore counters synthesized by projectAppKitWindow for each publication.
     const content = freezeAppKitProjection({ ...next, revision: 0,
@@ -115,6 +233,11 @@ export class MainAppKitAdapter {
       this.revision = next.revision
       this.publishedContent = content
       this.shown = true; this.state = next
+      const nextEmptyDigest = JSON.stringify(this.getEmptyProjectGroups())
+      if (nextEmptyDigest !== this.emptyProjectGroupsDigest) {
+        this.emptyProjectGroupsDigest = nextEmptyDigest
+        for (const listener of this.emptyProjectGroupListeners) listener()
+      }
       // AppKit may hold a drag's older published revision while unrelated
       // loading/freeze observations arrive. Retain only a bounded digest of
       // that native placement state, not snapshots or a second tab store.
@@ -254,6 +377,7 @@ export class MainAppKitAdapter {
         return
       case 'group-command': {
         if (['rename-group', 'pin-group', 'unpin-group', 'ungroup'].includes(intent.command)) {
+          if (intent.command === 'ungroup') this.closedProjectGroupIds.add(intent.groupId)
           command = { type: 'capability', capability: 'tab-groups',
             command: intent.command === 'rename-group' ? 'rename' : intent.command === 'ungroup' ? 'ungroup' : 'set-pinned',
             argument: { groupId: intent.groupId, expectedRevision: intent.sourceNativeRevision,
@@ -262,14 +386,58 @@ export class MainAppKitAdapter {
         }
         const groups = projectNativeGroups(model, this.supplemental)
           .filter(group => group.presentation.id === intent.groupId)
-        if (groups.length !== 1) {
+        if (groups.length === 1) {
+          if (intent.command === 'close-group') this.closedProjectGroupIds.add(intent.groupId)
+          command = intent.command === 'new-tab-in-group'
+            ? { type: 'capability', capability: 'group-creation', command: 'open',
+              argument: { groupId: intent.groupId, expectedRevision: intent.sourceNativeRevision } }
+            : { type: intent.command === 'close-group' ? 'close-group' : 'toggle-group-collapsed', groupId: groups[0].nativeGroupId }
+          break
+        }
+        const emptyProjectGroup = groups.length === 0
+          ? this.getEmptyProjectGroup(intent.groupId)
+          : undefined
+        if (!emptyProjectGroup) {
           this.reply(intent, 'rejected', 'The native group is no longer uniquely owned by this window.'); return
         }
-        command = intent.command === 'new-tab-in-group'
-          ? { type: 'capability', capability: 'group-creation', command: 'open',
-            argument: { groupId: intent.groupId, expectedRevision: intent.sourceNativeRevision } }
-          : { type: intent.command === 'close-group' ? 'close-group' : 'toggle-group-collapsed', groupId: groups[0].nativeGroupId }
-        break
+        if (intent.command === 'new-tab-in-group') {
+          const project = tabGroupProjectContext(tabGroupFromNativeShellPresentation(emptyProjectGroup), undefined).groupProject
+          if (!project?.projectPath) {
+            this.reply(intent, 'rejected', 'The project folder for this empty group is unavailable.'); return
+          }
+          command = {
+            type: 'capability',
+            capability: 'workspace-creation',
+            command: 'open',
+            argument: {
+              workspace: {
+                rootPath: project.projectPath,
+                label: emptyProjectGroup.name,
+                ...(emptyProjectGroup.workspaceKind ? { kind: emptyProjectGroup.workspaceKind } : {}),
+              },
+              groupId: emptyProjectGroup.id,
+              pinned: emptyProjectGroup.pinned === true,
+              collapsed: emptyProjectGroup.collapsed === true,
+            },
+          }
+          break
+        }
+        if (intent.command === 'toggle-collapsed') {
+          this.updateEmptyProjectGroup(emptyProjectGroup.id, group => ({ ...group, collapsed: !group.collapsed }))
+          if (this.supplemental?.tabGroups.some(group => group.id === emptyProjectGroup.id)) {
+            this.forwardOptional(intent)
+          } else {
+            this.reply(intent, 'accepted', null)
+          }
+          return
+        }
+        this.dismissProjectGroup(emptyProjectGroup.id)
+        if (this.supplemental?.tabGroups.some(group => group.id === emptyProjectGroup.id)) {
+          this.forwardOptional(intent)
+        } else {
+          this.reply(intent, 'accepted', null)
+        }
+        return
       }
       case 'open-tab-context-menu': {
         if (this.supplemental) { this.forwardOptional(intent); return }
@@ -374,7 +542,17 @@ export class MainAppKitAdapter {
             || command.type === 'close-group' && (result as BrowserWindowCloseBatchResult).groupRemoved !== true)
       this.reply(intent, cancelled ? 'rejected' : 'accepted', cancelled
         ? command.type === 'close' ? 'The page declined to close.' : 'The native close batch did not close every target.' : null)
-    }).catch(error => { this.onError(error); this.reply(intent, 'failed', error instanceof Error ? error.message : String(error)) })
+      if (cancelled && intent.action === 'group-command' && intent.command === 'close-group') {
+        this.closedProjectGroupIds.delete(intent.groupId)
+        this.publish()
+      }
+    }).catch(error => {
+      if (intent.action === 'group-command' && (intent.command === 'close-group' || intent.command === 'ungroup')) {
+        this.closedProjectGroupIds.delete(intent.groupId)
+        this.publish()
+      }
+      this.onError(error); this.reply(intent, 'failed', error instanceof Error ? error.message : String(error))
+    })
   }
 
   private forwardOptional(intent: NativeBrowserShellIntent): void {

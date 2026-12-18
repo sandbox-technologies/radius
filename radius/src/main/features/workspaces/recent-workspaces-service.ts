@@ -640,6 +640,41 @@ export function forgetRecentWorkspace(
   return next
 }
 
+export function renameRecentWorkspace(input: {
+  previousPath: string
+  nextPath: string
+  nextName: string
+}): BrowserShellRecentWorkspacesResponse {
+  const previousPath = normalizeWorkspacePath(input.previousPath)
+  const nextPath = normalizeWorkspacePath(input.nextPath)
+  const nextName = input.nextName.trim()
+  if (!previousPath || !nextPath || !nextName) return response()
+  const state = readRecentWorkspacesState()
+  let changed = false
+  const updateEntry = <T extends BrowserShellRecentWorkspaceRecord>(entry: T): T => {
+    if (entry.path === previousPath) {
+      changed = true
+      return { ...entry, path: nextPath, name: nextName }
+    }
+    if (entry.sourceProjectPath === previousPath) {
+      changed = true
+      return { ...entry, sourceProjectPath: nextPath }
+    }
+    return entry
+  }
+  const recentWorkspaces = state.recentWorkspaces.map(updateEntry)
+  const archivedWorkspaces = state.archivedWorkspaces.map(updateEntry)
+  if (!changed) return response()
+  writeRecentWorkspacesState({
+    version: RECENT_WORKSPACES_VERSION,
+    recentWorkspaces,
+    archivedWorkspaces,
+  })
+  const next = response()
+  broadcastRecentWorkspacesChanged()
+  return next
+}
+
 export function clearRecentWorkspaces(): BrowserShellRecentWorkspacesResponse {
   const previous = readRecentWorkspacesState()
   writeRecentWorkspacesState({

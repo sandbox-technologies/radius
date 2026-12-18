@@ -33,13 +33,14 @@ export type ProjectTabBindingEvent =
   | {
       kind: 'renamed'
       previousExtrasByTabId: Readonly<Record<number, BrowserShellTabExtras | undefined>>
+      previousRootPath?: string
       tabIds: readonly number[]
       workspace: ProjectTabBindingWorkspace
     }
 
 export interface ProjectTabBindingPublisher {
   attach(tabId: number, workspace: WorkspaceTabDescriptor): void
-  rename(tabIds: readonly number[], workspace: ProjectTabBindingWorkspace): void
+  rename(tabIds: readonly number[], workspace: ProjectTabBindingWorkspace, previousRootPath?: string): void
 }
 
 function workspaceExtras(workspace: ProjectTabBindingWorkspace): Partial<BrowserShellTabExtras> {
@@ -87,12 +88,17 @@ export class RendererProjectTabBindingService implements ProjectTabBindingPublis
     this.emit({ kind: 'attached', previousExtrasByTabId, tabIds: [tabId], workspace })
   }
 
-  rename(tabIds: readonly number[], workspace: ProjectTabBindingWorkspace): void {
+  rename(
+    tabIds: readonly number[],
+    workspace: ProjectTabBindingWorkspace,
+    previousRootPath?: string,
+  ): void {
     const uniqueTabIds = [...new Set(tabIds)]
     const normalizedWorkspace = {
       ...workspace,
       rootPath: normalizeProjectRootPath(workspace.rootPath),
     }
+    const normalizedPreviousRootPath = previousRootPath ? normalizeProjectRootPath(previousRootPath) : undefined
     const previousExtrasByTabId = Object.fromEntries(
       uniqueTabIds.map((tabId) => [tabId, browserShellTabExtrasStore.getExtras(tabId)]),
     )
@@ -100,10 +106,14 @@ export class RendererProjectTabBindingService implements ProjectTabBindingPublis
       tabId,
       patch: workspaceExtras(normalizedWorkspace),
     })))
+    if (normalizedPreviousRootPath && normalizedPreviousRootPath !== normalizedWorkspace.rootPath) {
+      recentProjectsStore.forget(normalizedPreviousRootPath)
+    }
     this.recordRecent(normalizedWorkspace)
     this.emit({
       kind: 'renamed',
       previousExtrasByTabId,
+      ...(normalizedPreviousRootPath ? { previousRootPath: normalizedPreviousRootPath } : {}),
       tabIds: uniqueTabIds,
       workspace: normalizedWorkspace,
     })

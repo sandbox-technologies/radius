@@ -1,6 +1,7 @@
 import type { NativeBrowserShellTabsSource } from '@renderer/features/native-shell/native-browser-shell-tabs-source'
 import { isMainOwnedWindow } from '@renderer/browser-runtime/window-session'
 import { synchronizeMainWindowTabContext } from '@renderer/browser-runtime/tab-context-adapter'
+import { rendererProjectTabBindingService, type ProjectTabBindingWorkspace } from './project-tab-binding-service'
 import { jsonValueSignature } from '@shared/state/json-value-signature'
 import { recordChatDeliveryDiagnostic } from '@shared/observability/chat-delivery-diagnostics'
 import {
@@ -54,6 +55,11 @@ export interface RendererTabMetadataSyncDependencies {
     subscribe: (listener: () => void) => () => void
   }
   isClosing: (tabId: number) => boolean
+  onExternalProjectRenamed?: (input: {
+    tabId: number
+    previousRootPath: string
+    workspace: ProjectTabBindingWorkspace
+  }) => void
   timers: {
     clearTimeout: (handle: unknown) => void
     setTimeout: (callback: () => void, delayMs: number) => unknown
@@ -66,6 +72,9 @@ const DEFAULT_DEPENDENCIES: RendererTabMetadataSyncDependencies = {
   commitManaged: synchronizeMainWindowTabContext,
   extras: browserShellTabExtrasStore,
   isClosing: () => false,
+  onExternalProjectRenamed: ({ tabId, previousRootPath, workspace }) => {
+    rendererProjectTabBindingService.rename([tabId], workspace, previousRootPath)
+  },
   timers: {
     clearTimeout: (handle) => globalThis.clearTimeout(handle as ReturnType<typeof setTimeout>),
     setTimeout: (callback, delayMs) => globalThis.setTimeout(callback, delayMs),
@@ -222,6 +231,28 @@ export class RendererTabMetadataSyncService {
           tab.tabId,
           currentSnapshot.metadataExtras ?? {},
         )
+        const previousRootPath = currentSnapshot.storedExtras?.projectPath
+        const nextExtras = currentSnapshot.metadataExtras
+        if (
+          previousRootPath
+          && nextExtras?.projectPath
+          && (
+            nextExtras.projectPath !== previousRootPath
+            || nextExtras.projectLabel !== currentSnapshot.storedExtras?.projectLabel
+          )
+        ) {
+          this.dependencies.onExternalProjectRenamed?.({
+            tabId: tab.tabId,
+            previousRootPath,
+            workspace: {
+              id: nextExtras.workspaceId,
+              kind: nextExtras.workspaceKind ?? 'project',
+              label: nextExtras.projectLabel ?? nextExtras.projectPath,
+              rootPath: nextExtras.projectPath,
+              sourceProjectPath: nextExtras.sourceProjectPath,
+            },
+          })
+        }
       }
 
       const extrasMetadata = browserShellMetadataWithTabExtras(

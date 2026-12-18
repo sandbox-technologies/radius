@@ -27,6 +27,7 @@ import {
   type HoverCardBookmarksHost,
 } from '@renderer/features/tabs/lib/tab-hover-card-actions'
 import type { TabSlotView } from '@renderer/features/tabs/lib/tab-slots'
+import { isProjectFolderTabGroup } from '@shared/tabs/tab-group-observation'
 import {
   getScreenPointFromMouse,
   getScreenRect,
@@ -370,7 +371,7 @@ export function useSidebarRowActions({
         createWorktreeFromProjectGroup(group)
       } else if (result.action === 'delete-worktree' && group) {
         deleteWorktreeFromProjectGroup(group)
-      } else if (result.action === 'rename-group' && group && !group.managed) {
+      } else if (result.action === 'rename-group' && group && (!group.managed || isProjectFolderTabGroup(group))) {
         setEditingTabGroupId(group.id)
       } else if (result.action === 'toggle-group-collapsed' && group) {
         toggleTabGroupCollapsed(group.id)
@@ -452,7 +453,7 @@ export function useSidebarRowActions({
         createWorktreeFromProjectGroup(group)
       } else if (result.action === 'delete-worktree') {
         deleteWorktreeFromProjectGroup(group)
-      } else if (result.action === 'rename-group' && !group.managed) {
+      } else if (result.action === 'rename-group' && (!group.managed || isProjectFolderTabGroup(group))) {
         setEditingTabGroupId(group.id)
       } else if (result.action === 'toggle-group-collapsed') {
         toggleTabGroupCollapsed(group.id)

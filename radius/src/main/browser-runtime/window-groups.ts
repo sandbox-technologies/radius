@@ -4,11 +4,20 @@ import { nativeProductGroups } from './tab-creation-policy'
 import { isProjectFolderTabGroup, type TabGroup } from '@shared/tabs/tab-group-observation'
 import { orderPinnedTabGroupsBySection, orderTabIdsWithPinnedGroups, setTabGroupPinned } from '@shared/tabs/tab-group-policy'
 import { browserShellMetadataWithTabExtras, browserShellTabExtrasFromMetadata } from '@shared/tabs/tab-extras'
+import { chatRestoreMetadataFromNativeMetadata, tabMetadataWithChatRestore } from '@shared/tabs/chat-restore-metadata'
+import { getBrowserShellConversationScopeId } from '@shared/chat/conversation-scope'
 import type { BrowserShellWorkspaceRecord } from '@shared/worktrees/contracts'
 import { nativeTabPinPlan } from './window-tab-pin'
 import type { TabPinOptions } from '@shared/tabs/tab-pin-command'
 import { nativeGroupJoinPlan } from './window-group-join'
 import type { WindowGroupTitles } from './window-group-titles'
+
+export interface WindowGroupProjectRenameResult {
+  previousRootPath: string
+  rootPath: string
+  label: string
+  projectId: string
+}
 
 export interface WindowGroupPort {
   read(): BrowserWindowModel
@@ -17,7 +26,79 @@ export interface WindowGroupPort {
   authorize(): () => boolean
   excludedTabIds(): ReadonlySet<number>
   renameWorktree(group: TabGroup, name: string, authorized: () => boolean): Promise<BrowserShellWorkspaceRecord>
+  findEmptyProjectGroup?(groupId: string): TabGroup | undefined
+  renameProject?(
+    group: TabGroup,
+    name: string,
+    authorized: () => boolean,
+    fallbackRootPath?: string,
+  ): Promise<WindowGroupProjectRenameResult>
+  closeProject?(groupId: string, nativeGroupId?: number): Promise<boolean> | boolean
   titles?: WindowGroupTitles
+}
+
+function updatedProjectTabOperations(
+  states: BrowserWindowModel['states'],
+  input: {
+    nativeId: number
+    groupId: string
+    previousRootPath?: string
+    rootPath: string
+    label: string
+    workspaceKind?: 'project' | 'worktree'
+    workspaceId?: string
+    sourceProjectPath?: string
+  },
+): Record<string, unknown>[] {
+  return states.flatMap(tab => {
+    const extras = browserShellTabExtrasFromMetadata(tab.metadata)
+    const restore = chatRestoreMetadataFromNativeMetadata(tab.metadata)
+    const matchesNativeGroup = tab.groupId === input.nativeId
+    const matchesWorkspaceId = Boolean(input.workspaceId && extras?.workspaceId === input.workspaceId)
+    const matchesPreviousPath = Boolean(
+      input.previousRootPath
+      && (extras?.projectPath === input.previousRootPath || restore?.projectPath === input.previousRootPath),
+    )
+    const matchesNextPath = extras?.projectPath === input.rootPath
+    if (!matchesNativeGroup && !matchesWorkspaceId && !matchesPreviousPath && !matchesNextPath) return []
+
+    let metadata: unknown = browserShellMetadataWithTabExtras(
+      tab.metadata,
+      {
+        ...extras,
+        projectPath: input.rootPath,
+        projectLabel: input.label,
+        persistenceRootPath: input.rootPath,
+        ...(input.workspaceKind ? { workspaceKind: input.workspaceKind } : {}),
+        ...(input.workspaceId ? { workspaceId: input.workspaceId } : {}),
+        ...(input.sourceProjectPath !== undefined ? { sourceProjectPath: input.sourceProjectPath } : {}),
+      },
+      tab.pinned === true,
+      matchesNativeGroup ? input.groupId : undefined,
+    )
+    if (restore && (matchesNativeGroup || (input.previousRootPath && restore.projectPath === input.previousRootPath))) {
+      const previousScopeId = input.previousRootPath
+        ? getBrowserShellConversationScopeId({
+          browserTabId: tab.id,
+          profileId: restore.profileId,
+          projectPath: input.previousRootPath,
+        })
+        : undefined
+      const nextScopeId = getBrowserShellConversationScopeId({
+        browserTabId: tab.id,
+        profileId: restore.profileId,
+        projectPath: input.rootPath,
+      })
+      metadata = tabMetadataWithChatRestore(metadata, {
+        ...restore,
+        projectPath: input.rootPath,
+        projectLabel: input.label,
+        persistenceRootPath: input.rootPath,
+        ...(previousScopeId && restore.scopeId === previousScopeId ? { scopeId: nextScopeId } : {}),
+      }) ?? metadata
+    }
+    return [{ type: 'setTabMetadata', wcId: tab.id, metadata }]
+  })
 }
 
 function leaves(node: BrowserTabLayoutNode): number[] {
@@ -40,14 +121,15 @@ export class WindowGroupService {
       : command === 'pin-tab' ? ['tabId', 'pinned', 'options', 'expectedRevision']
       : command === 'rename' ? ['groupId', 'name', 'expectedRevision']
       : command === 'set-pinned' ? ['groupId', 'pinned', 'expectedRevision']
-      : command === 'ungroup' ? ['groupId', 'expectedRevision'] : []
+      : command === 'ungroup' ? ['groupId', 'expectedRevision']
+      : command === 'close-project' ? ['groupId', 'expectedRevision'] : []
     if (!allowed.length || Object.keys(value).some(key => !allowed.includes(key))) throw Error('Invalid group command')
     const model = this.port.read()
     const authorized = this.port.authorize()
     if (this.disposed || !authorized()) throw Error('Group commands are not authorized')
     // A target-only edit resolves native state at execution. A UI-supplied
     // complete order is a captured gesture plan and must retain its fence.
-    const requiresFence = !['pin-tab', 'ungroup-tab', 'join', 'create', 'rename'].includes(command)
+    const requiresFence = !['pin-tab', 'ungroup-tab', 'join', 'create', 'rename', 'close-project'].includes(command)
       || command === 'create' && value.pinnedGroupIndex !== undefined
       || command === 'pin-tab' && (value.options as { order?: unknown } | undefined)?.order !== undefined
       || command === 'join' && value.tabIndex !== undefined
@@ -156,6 +238,23 @@ export class WindowGroupService {
     }
     if (typeof value.groupId !== 'string') throw Error('Invalid native group alias')
     const groups = nativeProductGroups(model).filter(group => group.id === value.groupId || `native-${group.nativeGroupId}` === value.groupId)
+    if (groups.length === 0 && (command === 'rename' || command === 'close-project')) {
+      const emptyGroup = this.port.findEmptyProjectGroup?.(value.groupId)
+      if (!emptyGroup || !isProjectFolderTabGroup(emptyGroup)) {
+        throw Error('The native group is no longer uniquely owned by this window')
+      }
+      if (command === 'close-project') {
+        await this.port.closeProject?.(emptyGroup.id)
+        return { groupId: emptyGroup.id, closed: true }
+      }
+      if (typeof value.name !== 'string' || !value.name.trim() || value.name.length > 1024) throw Error('Invalid group name')
+      this.port.titles?.manualRename(emptyGroup.id)
+      if (emptyGroup.workspaceKind !== 'worktree' && this.port.renameProject) {
+        const renamed = await this.port.renameProject(emptyGroup, value.name.trim(), authorized)
+        return { groupId: emptyGroup.id, projectRenamed: true, nativeCommitted: true, ...renamed }
+      }
+      throw Error('Native group identity is unavailable')
+    }
     if (groups.length !== 1 || !groups[0].nativeGroupId) throw Error('The native group is no longer uniquely owned by this window')
     const group = groups[0], nativeId = group.nativeGroupId
     if (nativeId === undefined) throw Error('Native group identity is unavailable')
@@ -166,8 +265,13 @@ export class WindowGroupService {
     // Project groups are application-managed collections, not agent-owned
     // groups. Naming them is supported product policy; topology edits remain
     // protected. A worktree's durable rename still uses its canonical identity.
-    if (metadata?.radius?.group?.managed === true && !(command === 'rename' && isProjectFolderTabGroup(group))) {
+    if (metadata?.radius?.group?.managed === true && !((command === 'rename' || command === 'close-project') && isProjectFolderTabGroup(group))) {
       throw Error('Managed groups cannot be edited by a UI adapter')
+    }
+    if (command === 'close-project') {
+      const closed = await this.port.closeProject?.(group.id, nativeId)
+      if (closed === false) throw Error('Project group could not be closed')
+      return { groupId: group.id, closed: true }
     }
     if (command === 'ungroup') {
       if (!this.port.ungroup(nativeId)) throw Error('Native ungroup was rejected')
@@ -178,29 +282,31 @@ export class WindowGroupService {
       this.port.titles?.manualRename(group.id)
       if (group.workspaceKind === 'worktree') {
         const workspace = await this.port.renameWorktree(group, value.name.trim(), authorized)
-        const warning = (message: string) => ({ groupId: group.id, worktreeRenamed: true, nativeCommitted: false, warning: message })
-        if (!authorized()) return warning('The workspace was renamed, but the window authorization changed before metadata publication.')
-        const current = this.port.read(), currentGroup = nativeProductGroups(current).find(item => item.nativeGroupId === nativeId && item.id === group.id)
-        if (!currentGroup || currentGroup.projectId !== group.projectId) return warning('The workspace was renamed after its original group was removed or changed.')
-        const currentExcluded = this.port.excludedTabIds()
-        if (currentGroup.tabIds.some(id => currentExcluded.has(id))) return warning('The workspace was renamed, but its group became agent-owned before metadata publication.')
-        const currentNative = current.groups.find(item => item.id === nativeId)
-        const root = JSON.parse(currentNative?.metadataJson ?? '{}')
-        const next = { ...root, radius: { ...root.radius, group: { ...root.radius?.group, id: group.id, name: workspace.label } } }
-        const operations: Record<string, unknown>[] = current.states.flatMap(tab => {
-          const extras = browserShellTabExtrasFromMetadata(tab.metadata)
-          if (tab.groupId !== nativeId && extras?.workspaceId !== workspace.id && extras?.projectPath !== workspace.rootPath) return []
-          return [{ type: 'setTabMetadata', wcId: tab.id, metadata: browserShellMetadataWithTabExtras(tab.metadata, {
-            ...extras, projectPath: workspace.rootPath, projectLabel: workspace.label,
-            persistenceRootPath: workspace.rootPath, workspaceKind: workspace.kind,
-            workspaceId: workspace.id, sourceProjectPath: workspace.sourceProjectPath,
-          }, tab.pinned === true, tab.groupId === nativeId ? group.id : undefined) }]
+        return this.commitWorkspaceGroupRename(group, nativeId, authorized, {
+          noun: 'workspace',
+          rootPath: workspace.rootPath,
+          label: workspace.label,
+          workspaceKind: workspace.kind,
+          workspaceId: workspace.id,
+          sourceProjectPath: workspace.sourceProjectPath,
+          receipt: { worktreeRenamed: true },
         })
-        operations.push({ type: 'updateTabGroup', ...(current.ids.length ? { anchorWcId: current.ids[0] } : {}),
-          groupId: nativeId, title: workspace.label, metadata: next })
-        const result = this.port.transaction({ expectedRevision: current.revision, operations })
-        if (!result.success) return warning(`The workspace was renamed, but native metadata was rejected: ${result.error}`)
-        return { groupId: group.id, worktreeRenamed: true, nativeCommitted: true }
+      }
+      if (isProjectFolderTabGroup(group) && this.port.renameProject) {
+        const fallbackRootPath = model.states
+          .filter(tab => tab.groupId === nativeId)
+          .map(tab => browserShellTabExtrasFromMetadata(tab.metadata)?.projectPath)
+          .find((path): path is string => typeof path === 'string' && path.trim().length > 0)
+        const renamed = await this.port.renameProject(group, value.name.trim(), authorized, fallbackRootPath)
+        return this.commitWorkspaceGroupRename(group, nativeId, authorized, {
+          noun: 'project',
+          previousRootPath: renamed.previousRootPath,
+          rootPath: renamed.rootPath,
+          label: renamed.label,
+          projectId: renamed.projectId,
+          workspaceKind: group.workspaceKind ?? 'project',
+          receipt: { projectRenamed: true, ...renamed },
+        })
       }
       const title = value.name.trim()
       const next = { ...metadata, radius: { ...metadata.radius,
@@ -239,5 +345,73 @@ export class WindowGroupService {
       if (!result.success) throw Error(result.error)
     }
     return { groupId: group.id }
+  }
+
+  private commitWorkspaceGroupRename(
+    group: TabGroup,
+    nativeId: number,
+    authorized: () => boolean,
+    input: {
+      noun: 'workspace' | 'project'
+      previousRootPath?: string
+      rootPath: string
+      label: string
+      projectId?: string
+      workspaceKind: 'project' | 'worktree'
+      workspaceId?: string
+      sourceProjectPath?: string
+      receipt: Record<string, unknown>
+    },
+  ): Record<string, unknown> {
+    const warning = (message: string) => ({
+      groupId: group.id,
+      nativeCommitted: false,
+      warning: message,
+      ...input.receipt,
+    })
+    if (!authorized()) return warning(`The ${input.noun} was renamed, but the window authorization changed before metadata publication.`)
+    const current = this.port.read()
+    const currentGroup = nativeProductGroups(current).find(item => item.nativeGroupId === nativeId && item.id === group.id)
+    if (!currentGroup || currentGroup.projectId !== group.projectId) {
+      return warning(`The ${input.noun} was renamed after its original group was removed or changed.`)
+    }
+    const currentExcluded = this.port.excludedTabIds()
+    if (currentGroup.tabIds.some(id => currentExcluded.has(id))) {
+      return warning(`The ${input.noun} was renamed, but its group became agent-owned before metadata publication.`)
+    }
+    const currentNative = current.groups.find(item => item.id === nativeId)
+    const root = JSON.parse(currentNative?.metadataJson ?? '{}')
+    const next = {
+      ...root,
+      radius: {
+        ...root.radius,
+        group: {
+          ...root.radius?.group,
+          id: group.id,
+          name: input.label,
+          ...(input.projectId ? { projectId: input.projectId } : {}),
+        },
+      },
+    }
+    const operations = updatedProjectTabOperations(current.states, {
+      nativeId,
+      groupId: group.id,
+      previousRootPath: input.previousRootPath,
+      rootPath: input.rootPath,
+      label: input.label,
+      workspaceKind: input.workspaceKind,
+      workspaceId: input.workspaceId,
+      sourceProjectPath: input.sourceProjectPath,
+    })
+    operations.push({
+      type: 'updateTabGroup',
+      ...(current.ids.length ? { anchorWcId: current.ids[0] } : {}),
+      groupId: nativeId,
+      title: input.label,
+      metadata: next,
+    })
+    const result = this.port.transaction({ expectedRevision: current.revision, operations })
+    if (!result.success) return warning(`The ${input.noun} was renamed, but native metadata was rejected: ${result.error}`)
+    return { groupId: group.id, nativeCommitted: true, ...input.receipt }
   }
 }

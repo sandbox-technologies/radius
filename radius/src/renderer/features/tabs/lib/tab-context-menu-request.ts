@@ -7,6 +7,7 @@ import {
   type TabFinderTargetState,
 } from './tab-finder-target'
 import { logSidebarDragDebug } from './sidebar-drag-debug-log'
+import { isProjectFolderTabGroup } from '@shared/tabs/tab-group-observation'
 import type { TabGroup } from '../groups/tab-groups'
 import type { TabSlotView } from './tab-slots'
 
@@ -120,7 +121,7 @@ export function buildTabContextMenuShowRequest({
     canDeleteGroup: groupIsEditable,
     canOpenInFinder: Boolean(finderTargetPath),
     canPinGroup: groupIsEditable,
-    canRenameGroup: groupIsEditable,
+    canRenameGroup: groupIsEditable || Boolean(group && isProjectFolderTabGroup(group)),
     canCreateWorktree: canCreateWorktreeFromGroup(group),
     canDeleteWorktree: canDeleteWorktreeFromGroup(group),
     canUngroupTab: groupIsEditable,
@@ -173,7 +174,7 @@ export function buildGroupContextMenuShowRequest({
     canDeleteGroup: groupIsEditable,
     canOpenInFinder: Boolean(finderTargetPath),
     canPinGroup: groupIsEditable,
-    canRenameGroup: groupIsEditable,
+    canRenameGroup: groupIsEditable || isProjectFolderTabGroup(group),
     canCreateWorktree: canCreateWorktreeFromGroup(group),
     canDeleteWorktree: canDeleteWorktreeFromGroup(group),
     canUngroupTab: false,

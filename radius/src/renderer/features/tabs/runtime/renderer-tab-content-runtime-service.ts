@@ -1364,7 +1364,13 @@ export class RendererTabContentRuntimeService {
         this.closeTabsToRightOfGroup(owner, groupTabIds)
       ),
       deleteTabGroup: (groupId) => {
-        void this.deleteTabGroup(owner, groupId)
+        void this.deleteTabGroup(owner, groupId).then(() => {
+          const binding = this.currentBinding(owner)
+          const group = binding?.workspaceModel.getLatest().groups.find(candidate => candidate.id === groupId)
+          if (group && group.tabIds.length === 0) {
+            binding?.workspaceModel.dissolveGroup(groupId)
+          }
+        })
       },
       removeTab: (tabId) => this.requestCloseTab(owner, tabId),
       getWebContentsById: (tabId) => this.getWebContentsById(owner, tabId),

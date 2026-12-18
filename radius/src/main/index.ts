@@ -4975,6 +4975,7 @@ function startNativeWindowPersistence(window: BrowserWindow, profileId: string):
       ...tabSessionWindowWriteContext(profileId, window),
       skipPreparedEmpty: unpersistedSpaceWindows.has(window.id),
       newtabOverride: profile ? withProfileNewtabOverride(profile)?.newtabOverride?.url ?? undefined : undefined,
+      emptyProjectGroups: browserWindowRuntimes.get(window.id)?.adapter?.getEmptyProjectGroups() ?? [],
     }
   }
   const persistence = new NativeWindowSessionPersistence({
@@ -5483,6 +5484,7 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
         { id: 'ungroup-tab', title: 'Remove tab collection from group' },
         { id: 'join', title: 'Move tab collection into group' },
         { id: 'pin-tab', title: 'Pin or place a tab collection' },
+        { id: 'close-project', title: 'Close project' },
       ] }, load: async () => {
         const { WindowGroupService } = await import('./browser-runtime/window-groups')
         const [{ WindowGroupTitles }, { nativeGroupTitleGenerator }] = await Promise.all([
@@ -5528,10 +5530,101 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
             if (!response.success) throw Error(response.error)
             return response.workspace
           },
+          findEmptyProjectGroup: groupId => {
+            const empty = runtime.adapter?.getEmptyProjectGroup(groupId)
+            return empty ? { ...empty, createdAt: Date.now() } : undefined
+          },
+          closeProject: async (groupId, nativeGroupId) => {
+            const existingGroup = runtime.adapter?.getEmptyProjectGroup(groupId)
+            runtime.adapter?.dismissProjectGroup(groupId)
+            if (nativeGroupId !== undefined) {
+              const result = await runtime.session.execute({ type: 'close-group', groupId: nativeGroupId }) as { groupRemoved?: boolean }
+              if (result?.groupRemoved !== true) {
+                runtime.adapter?.restoreDismissedProjectGroup(groupId)
+                return false
+              }
+            }
+            const { removeSavedTabGroupByProjectId } = await import('./features/tabs/saved-tab-groups-store')
+            removeSavedTabGroupByProjectId(currentProfile().id, existingGroup?.projectId)
+            return true
+          },
+          renameProject: async (group, name, authorized, fallbackRootPath) => {
+            const [
+              { renameRadiusManagedProjectFolder },
+              { renameRecentWorkspace },
+              { renameSavedTabGroupProject },
+              { nativeGroupProject, nativeProductGroups },
+              { tabGroupProjectContext },
+              { projectIdForRootPath },
+            ] = await Promise.all([
+              import('./lib/chat/project-folder'),
+              import('./features/workspaces/recent-workspaces-service'),
+              import('./features/tabs/saved-tab-groups-store'),
+              import('./browser-runtime/tab-creation-policy'),
+              import('@shared/tabs/tab-project-context'),
+              import('@shared/workspaces/project-record'),
+            ])
+            if (!authorized()) throw Error('Project rename is no longer authorized')
+            let previousRootPath = fallbackRootPath
+            if (group.nativeGroupId !== undefined) {
+              const currentModel = groupWindow.getBrowserTabModelSnapshot()
+              const current = nativeProductGroups(currentModel).find(item => item.nativeGroupId === group.nativeGroupId)
+              if (!current || current.id !== group.id || current.projectId !== group.projectId || current.workspaceKind === 'worktree') {
+                throw Error('The original project group changed')
+              }
+              const owned = new Set(nativeAgentTabOwnership.ownedTabIds())
+              if (current.tabIds.some(id => owned.has(id))) throw Error('The project group became agent-owned')
+              previousRootPath = previousRootPath ?? nativeGroupProject(currentModel, current)?.projectPath
+            } else {
+              previousRootPath = previousRootPath ?? tabGroupProjectContext(group, undefined).groupProject?.projectPath
+            }
+            if (!previousRootPath) throw Error('The native project group has no canonical workspace identity')
+            const moved = renameRadiusManagedProjectFolder(previousRootPath, name)
+            const nextLabel = name.trim()
+            const nextProjectId = projectIdForRootPath(moved.path)
+            renameRecentWorkspace({
+              previousPath: previousRootPath,
+              nextPath: moved.path,
+              nextName: nextLabel,
+            })
+            renameSavedTabGroupProject(currentProfile().id, {
+              savedGroupId: group.savedGroupId,
+              previousProjectId: group.projectId ?? projectIdForRootPath(previousRootPath),
+              nextProjectId,
+              nextTitle: nextLabel,
+            })
+            if (group.nativeGroupId === undefined) {
+              runtime.adapter?.updateEmptyProjectGroup(group.id, entry => ({
+                ...entry,
+                name: nextLabel,
+                projectId: nextProjectId,
+              }))
+            }
+            return {
+              previousRootPath,
+              rootPath: moved.path,
+              label: nextLabel,
+              projectId: nextProjectId,
+            }
+          },
         })
       } }],
     closeTab: async (tabId, authorized, recordRecentlyClosed) => (await loadUndo()).close(tabId, authorized, recordRecentlyClosed),
-    closeTabs: async (tabIds, authorized, expectedRevision, expectedModelRevision, expectedLayoutRevision, expectedGroupMetadata, closeGroupId) => (await loadUndo()).closeTabs(tabIds, authorized, expectedRevision, expectedModelRevision, expectedLayoutRevision, expectedGroupMetadata, closeGroupId),
+    closeTabs: async (tabIds, authorized, expectedRevision, expectedModelRevision, expectedLayoutRevision, expectedGroupMetadata, closeGroupId) => {
+      const { nativeProductGroups } = await import('./browser-runtime/tab-creation-policy')
+      const closedGroup = closeGroupId === undefined
+        ? undefined
+        : nativeProductGroups(nativeWindow.getBrowserTabModelSnapshot()).find(item => item.nativeGroupId === closeGroupId)
+      if (closedGroup) runtime.adapter?.dismissProjectGroup(closedGroup.id)
+      const result = await (await loadUndo()).closeTabs(tabIds, authorized, expectedRevision, expectedModelRevision, expectedLayoutRevision, expectedGroupMetadata, closeGroupId)
+      if (closedGroup && result.groupRemoved !== true) {
+        runtime.adapter?.restoreDismissedProjectGroup(closedGroup.id)
+      } else if (closedGroup && result.groupRemoved === true) {
+        const { removeSavedTabGroupByProjectId } = await import('./features/tabs/saved-tab-groups-store')
+        removeSavedTabGroupByProjectId(currentProfile().id, closedGroup.projectId)
+      }
+      return result
+    },
     authorize: async () => {
       const session = await getWorkOSAuthSession({ rejectIfUnavailable: true })
       return session.authenticated === true || session.authDisabled === true
@@ -5574,7 +5667,13 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
     },
   })
   browserWindowRuntimes.set(createdWindow.id, runtime)
-  onWindowClosed(createdWindow, () => { void undo?.then(service => service.dispose(), () => {}) })
+  const offEmptyProjectGroups = runtime.adapter?.subscribeEmptyProjectGroups(() => {
+    nativeWindowPersistence.get(createdWindow.id)?.notifyChanged()
+  })
+  onWindowClosed(createdWindow, () => {
+    offEmptyProjectGroups?.()
+    void undo?.then(service => service.dispose(), () => {})
+  })
   const agents = new NativeAgentTabsService({
     read: () => (nativeWindow as import('./browser-runtime/electron-window-driver').NativeSessionWindow).getBrowserTabModelSnapshot(), execute: command => runtime.session.execute(command),
     transaction: plan => nativeWindow.applyBrowserTabModelTransaction(plan),

@@ -5,6 +5,7 @@ import { readNewtabPresentationSeedFromUrl } from '../internal-pages/newtab-pres
 import { getChatAppFavicon, isChatAppFavicon } from '../tabs/chat-app-favicon'
 import type { BrowserWindowModel } from './window-session'
 import { nativeProductGroups } from '../tabs/native-product-groups'
+import { isProjectFolderTabGroup, tabGroupFromNativeShellPresentation } from '../tabs/tab-group-observation'
 import { tabTitleOverrideFromMetadata } from '../tabs/tab-title-override-metadata'
 import { browserShellTabExtrasFromMetadata } from '../tabs/tab-extras'
 import { tabGroupProjectContext } from '../tabs/tab-project-context'
@@ -130,10 +131,45 @@ export function projectNativeGroups(model: BrowserWindowModel, supplemental: Nat
   })
 }
 
+function retainedEmptySupplementalGroups(
+  nativeGroupIds: ReadonlySet<string>,
+  supplemental: NativeBrowserShellState | null,
+  extraEmptyGroups: ReadonlyArray<NativeBrowserShellTabGroup> = [],
+): NativeBrowserShellTabGroup[] {
+  const byId = new Map<string, NativeBrowserShellTabGroup>()
+  for (const group of supplemental?.tabGroups ?? []) {
+    if (
+      group.tabIds.length === 0
+      && (group.managed || isProjectFolderTabGroup(group))
+      && !group.id.startsWith('native-')
+      && !nativeGroupIds.has(group.id)
+    ) {
+      byId.set(group.id, group)
+    }
+  }
+  for (const group of extraEmptyGroups) {
+    if (
+      group.tabIds.length === 0
+      && (group.managed || isProjectFolderTabGroup(group))
+      && !group.id.startsWith('native-')
+      && !nativeGroupIds.has(group.id)
+    ) {
+      byId.set(group.id, group)
+    }
+  }
+  return [...byId.values()]
+}
+
 /** Workspace ancestry comes from native metadata. Adapters may supply only
  * collapsed presentation, never foreign group membership or folder paths. */
 export function projectNativeSections(model: BrowserWindowModel, supplemental: NativeBrowserShellState | null,
-  groups = nativeProductGroups(model)) {
+  baseGroups = nativeProductGroups(model),
+  extraEmptyGroups: ReadonlyArray<NativeBrowserShellTabGroup> = []) {
+  const nativeGroupIds = new Set(baseGroups.map(group => group.id))
+  const emptyProjectGroups = retainedEmptySupplementalGroups(nativeGroupIds, supplemental, extraEmptyGroups)
+    .filter(isProjectFolderTabGroup)
+    .map(tabGroupFromNativeShellPresentation)
+  const groups = emptyProjectGroups.length ? [...baseGroups, ...emptyProjectGroups] : baseGroups
   // Preserve the first eligible record in native state order. Iterating group
   // members instead would change precedence when state order differs from ids.
   const groupByTab = new Map(groups.flatMap(group => group.tabIds.map(id => [id, group.nativeGroupId] as const)))
@@ -161,7 +197,8 @@ export function projectNativeSections(model: BrowserWindowModel, supplemental: N
 /** Presentation only. Even a stale/racing UI cannot replace native topology. */
 export function projectAppKitWindow(model: BrowserWindowModel, presentation: WindowPresentation,
   revision: number, supplemental: NativeBrowserShellState | null = null,
-  cache?: AppKitProjectionCache): NativeBrowserShellState {
+  cache?: AppKitProjectionCache,
+  extraEmptyGroups: ReadonlyArray<NativeBrowserShellTabGroup> = []): NativeBrowserShellState {
   const states = new Map(model.states.map(tab => [tab.id, tab]))
   const extraTabs = supplemental ? new Map(supplemental.tabs.map(tab => [tab.tabId, tab])) : null
   const extraToolbars = supplemental
@@ -183,6 +220,8 @@ export function projectAppKitWindow(model: BrowserWindowModel, presentation: Win
   const groups = structure?.groups ?? nativeProductGroups(model)
   const nativeGroups = projectNativeGroups(model, supplemental, groupNameProgress, groups)
   const nativeGroupIds = new Set(nativeGroups.map(group => group.presentation.id))
+  const retainedEmptyGroups = retainedEmptySupplementalGroups(nativeGroupIds, supplemental, extraEmptyGroups)
+  const hasEmptyProjectGroups = retainedEmptyGroups.some(isProjectFolderTabGroup)
   const extraSections = new Map(supplemental?.tabSections.map(section => [section.id, section]) ?? [])
   cache?.retain(model.ids)
   return {
@@ -254,11 +293,9 @@ export function projectAppKitWindow(model: BrowserWindowModel, presentation: Win
       return cache ? cache.row(tabId, tab, extra, presentation.dark, favicons?.get(tabId),
         model.activeTabId === tabId, project) : project()
     }),
-    tabGroups: [...nativeGroups.map(group => group.presentation),
-      ...(supplemental?.tabGroups.filter(group => group.tabIds.length === 0 && group.managed
-        && !group.id.startsWith('native-') && !nativeGroupIds.has(group.id)) ?? [])],
-    tabSections: structure ? structure.sections.map(section => ({ ...section,
+    tabGroups: [...nativeGroups.map(group => group.presentation), ...retainedEmptyGroups],
+    tabSections: structure && !hasEmptyProjectGroups ? structure.sections.map(section => ({ ...section,
       collapsed: extraSections.get(section.id)?.collapsed ?? false,
-    })) : projectNativeSections(model, supplemental, groups),
+    })) : projectNativeSections(model, supplemental, groups, extraEmptyGroups),
   }
 }

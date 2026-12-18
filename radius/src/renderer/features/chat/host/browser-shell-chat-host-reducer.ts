@@ -22,6 +22,7 @@ import type { BrowserShellChatConversation } from '../context/chat-conversations
 import type { BrowserShellChatTabExtras } from '../context/chat-conversations-state'
 import {
   createProjectRecord,
+  normalizeProjectRootPath,
   projectIdForRootPath,
   withProjectWorkspace,
 } from '../lib/chat-project-domain'
@@ -70,11 +71,18 @@ export function applyProjectTabBindingEventToChatHostState(
   deps: ChatHostReducerDeps,
   now = Date.now(),
 ): BrowserShellChatHostState {
+  const previousRootPathRaw = event.kind === 'renamed'
+    ? event.previousRootPath
+      ?? Object.values(event.previousExtrasByTabId).find((extras) => extras?.projectPath)?.projectPath
+    : undefined
+  const previousRootPath = previousRootPathRaw ? normalizeProjectRootPath(previousRootPathRaw) : undefined
+  const previousProjectId = previousRootPath ? projectIdForRootPath(previousRootPath) : undefined
   const project = createProjectRecord(
     event.workspace.rootPath,
     event.workspace.label,
     now,
-    state.projectsById[projectIdForRootPath(event.workspace.rootPath)],
+    state.projectsById[projectIdForRootPath(event.workspace.rootPath)]
+      ?? (previousProjectId ? state.projectsById[previousProjectId] : undefined),
     {
       kind: event.workspace.kind,
       workspaceId: event.workspace.id,
@@ -89,17 +97,48 @@ export function applyProjectTabBindingEventToChatHostState(
     workspaceId: event.workspace.id,
     sourceProjectPath: event.workspace.sourceProjectPath,
   }
-  const tabExtrasById = event.tabIds.reduce<BrowserShellChatHostState['tabExtrasById']>(
+  const matchedOtherTabIds = previousRootPath && previousRootPath !== project.rootPath
+    ? Object.entries(state.tabExtrasById)
+      .filter(([, extras]) => extras?.projectPath && normalizeProjectRootPath(extras.projectPath) === previousRootPath)
+      .map(([tabId]) => Number(tabId))
+    : []
+  const updatedTabIds = [...new Set([...event.tabIds, ...matchedOtherTabIds])]
+  const tabExtrasById = updatedTabIds.reduce<BrowserShellChatHostState['tabExtrasById']>(
     (next, tabId) => ({
       ...next,
       [tabId]: { ...next[tabId], ...workspaceExtras },
     }),
     state.tabExtrasById,
   )
+  const nextProjectsById = { ...state.projectsById, [project.id]: project }
+  if (previousProjectId && previousProjectId !== project.id) {
+    delete nextProjectsById[previousProjectId]
+  }
   let nextState: BrowserShellChatHostState = {
     ...state,
-    projectsById: { ...state.projectsById, [project.id]: project },
+    projectsById: nextProjectsById,
     tabExtrasById,
+  }
+
+  if (event.kind === 'renamed') {
+    if (!previousRootPath || previousRootPath === project.rootPath) return nextState
+    const oldScopeId = getBrowserShellConversationScopeId({ browserTabId: 0, projectPath: previousRootPath })
+    const newScopeId = getBrowserShellConversationScopeId({ browserTabId: 0, projectPath: project.rootPath })
+    const oldConversations = (state.conversationsByScopeId[oldScopeId] ?? [])
+      .map((conversation) => withProjectWorkspace(conversation, project))
+    if (oldScopeId === newScopeId || oldConversations.length === 0) return nextState
+    const nextTargetConversations = state.conversationsByScopeId[newScopeId] ?? []
+    return {
+      ...nextState,
+      conversationsByScopeId: {
+        ...state.conversationsByScopeId,
+        [oldScopeId]: [],
+        [newScopeId]: dedupeConversations([
+          ...oldConversations,
+          ...nextTargetConversations,
+        ]),
+      },
+    }
   }
 
   if (event.kind !== 'attached') return nextState

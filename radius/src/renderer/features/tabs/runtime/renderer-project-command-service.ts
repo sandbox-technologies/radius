@@ -271,8 +271,26 @@ export class RendererProjectCommandService implements RendererProjectCommandPort
   ) => {
     if (isMainOwnedWindow()) {
       try {
+        const context = this.getContext()
+        const tabIds = context?.tabGroups.find((candidate) => candidate.id === groupId)?.tabIds ?? []
         const result = await renameMainWindowGroup(groupId, name)
-        return { status: 'completed', value: undefined, ...result }
+        if (result.projectRenamed && result.rootPath && result.label) {
+          rendererProjectTabBindingService.rename(
+            tabIds,
+            {
+              id: result.projectId,
+              kind: 'project',
+              label: result.label,
+              rootPath: result.rootPath,
+            },
+            result.previousRootPath,
+          )
+        }
+        return {
+          status: 'completed',
+          value: undefined,
+          ...(result.warning ? { warning: result.warning } : {}),
+        }
       } catch (error) {
         return { status: 'rejected', message: error instanceof Error ? error.message : String(error) }
       }

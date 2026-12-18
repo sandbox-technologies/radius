@@ -239,18 +239,44 @@ export async function joinMainWindowGroup(tabId: number, groupId: string, tabInd
 
 /** Main resolves aliases, workspace identity and durable/native partial results.
  * A rejected rename never falls through to renderer workspace mutations. */
-export async function renameMainWindowGroup(groupId: string, name: string): Promise<{ warning?: string }> {
+export async function renameMainWindowGroup(groupId: string, name: string): Promise<{
+  warning?: string
+  projectRenamed?: boolean
+  previousRootPath?: string
+  rootPath?: string
+  label?: string
+  projectId?: string
+}> {
   const current = getMainWindowClient()
   const result = await current.execute({ type: 'capability', capability: 'tab-groups', command: 'rename',
     argument: { groupId, name, expectedRevision: current.getSnapshot().model.revision } }) as {
-      groupId?: unknown; worktreeRenamed?: unknown; nativeCommitted?: unknown; warning?: unknown
+      groupId?: unknown
+      worktreeRenamed?: unknown
+      projectRenamed?: unknown
+      nativeCommitted?: unknown
+      warning?: unknown
+      previousRootPath?: unknown
+      rootPath?: unknown
+      label?: unknown
+      projectId?: unknown
     } | null
+  const renamedWorkspace = result?.worktreeRenamed === true || result?.projectRenamed === true
   if (!result || typeof result.groupId !== 'string' || !result.groupId
     || result.worktreeRenamed !== undefined && (result.worktreeRenamed !== true || typeof result.nativeCommitted !== 'boolean')
-    || result.worktreeRenamed === undefined && result.nativeCommitted !== undefined
+    || result.projectRenamed !== undefined && (result.projectRenamed !== true || typeof result.nativeCommitted !== 'boolean')
+    || !renamedWorkspace && result.nativeCommitted !== undefined
     || result.warning !== undefined && (typeof result.warning !== 'string' || !result.warning)
     || result.nativeCommitted === false && typeof result.warning !== 'string') throw Error('Invalid main group rename receipt')
-  return typeof result.warning === 'string' ? { warning: result.warning } : {}
+  return {
+    ...(typeof result.warning === 'string' ? { warning: result.warning } : {}),
+    ...(result.projectRenamed === true ? {
+      projectRenamed: true,
+      ...(typeof result.previousRootPath === 'string' ? { previousRootPath: result.previousRootPath } : {}),
+      ...(typeof result.rootPath === 'string' ? { rootPath: result.rootPath } : {}),
+      ...(typeof result.label === 'string' ? { label: result.label } : {}),
+      ...(typeof result.projectId === 'string' ? { projectId: result.projectId } : {}),
+    } : {}),
+  }
 }
 
 /** UI aliases identify a native group; membership and close targets stay native. */
@@ -263,6 +289,10 @@ export async function closeMainWindowGroupPeers(groupId: string, mode: 'other' |
       return groupId === (metadata?.radius?.group?.id ?? metadata?.electronPersistentTabGroup?.id)
     } catch { return false }
   })
+  if (groups.length === 0 && mode === 'members') {
+    await client.execute({ type: 'capability', capability: 'tab-groups', command: 'close-project', argument: { groupId } })
+    return
+  }
   if (groups.length !== 1) throw Error('The native group is no longer uniquely owned by this window')
   await client.execute({ type: mode === 'members' ? 'close-group' : mode === 'other' ? 'close-outside-group' : 'close-right-of-group', groupId: groups[0].id })
 }

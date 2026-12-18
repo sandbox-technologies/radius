@@ -239,6 +239,7 @@ function groupPreserveWhenEmpty(record: Record<string, unknown>, metadata: unkno
   if (recordValue(metadata)?.preserveWhenEmpty === true) return true
   const group = groupMetadataFromSessionMetadata(metadata)
   return group?.preserveWhenEmpty === true ||
+    Boolean(persistedProjectFolderIdFromGroupMetadata(metadata)) ||
     (
       Boolean(persistedSavedGroupId(record, metadata)) &&
       Boolean(persistedProjectFolderIdFromGroupMetadata(metadata))
@@ -369,7 +370,7 @@ function normalizeGroup(
     ...(color ? { color } : {}),
     createdAt: numberValue(record['createdAt']) ?? Date.now(),
     tabIds,
-    ...(record['preserveWhenEmpty'] === true ? { preserveWhenEmpty: true } : {}),
+    ...(record['preserveWhenEmpty'] === true || (tabIds.length === 0 && preserveWhenEmpty) ? { preserveWhenEmpty: true } : {}),
     ...(typeof orderIndex === 'number' ? { orderIndex } : {}),
     ...(typeof emptyGroupOrderIndex === 'number' ? { emptyGroupOrderIndex } : {}),
     ...(metadata !== undefined ? { metadata } : {}),

@@ -16,6 +16,7 @@ import {
 import { projectFolderIconDataUri } from '@inspector/brand-icons/file-icons'
 
 import { TabsSidebarVisibility, TabsSidebarVisibilityContext } from './tabs-sidebar-visibility'
+import { confirmProjectClose } from '@renderer/features/tabs/state/recent-projects-store'
 
 import {
   TabsSidebarFooter,
@@ -1349,6 +1350,7 @@ function TabsSidebarComponent({ onEnterFocusMode, sidebarOnRight }: Omit<TabsSid
   }, [toggleSidebarSectionCollapsed])
   const closeProjectSection = useCallback((section: SidebarGroupSectionModel) => {
     void (async () => {
+      if (!await confirmProjectClose(section.rootPath, section.title)) return
       if (section.groupIds.length > 0) {
         await Promise.all(section.groupIds.map((groupId) => Promise.resolve(deleteTabGroup(groupId))))
         return
@@ -1397,16 +1399,26 @@ function TabsSidebarComponent({ onEnterFocusMode, sidebarOnRight }: Omit<TabsSid
     event.preventDefault()
     event.stopPropagation()
     const point = getScreenPointFromMouse(event)
+    const normalizedRootPath = normalizeProjectRootPath(section.rootPath)
+    const rootProjectGroupId = section.groupIds.find((groupId) => {
+      const group = sidebarTabGroups.find((candidate) => candidate.id === groupId)
+      const project = group?.projectId ? projectsById[group.projectId] : null
+      return project?.kind !== 'worktree'
+        && normalizeProjectRootPath(project?.rootPath ?? '') === normalizedRootPath
+    }) ?? section.groupIds[0]
     const result = await window.browserShell.showTabContextMenu({
       sectionId: section.id,
       sectionTitle: section.title,
       sectionCollapsed: section.collapsed,
+      ...(rootProjectGroupId ? { groupId: rootProjectGroupId, canRenameGroup: true } : {}),
       canCreateWorktree: true,
       canCloseProjectSection: section.groupIds.length > 0 || section.tabIds.length > 0,
       screenX: point.x,
       screenY: point.y,
     })
-    if (result.action === 'create-worktree') {
+    if (result.action === 'rename-group' && rootProjectGroupId) {
+      setEditingTabGroupId(rootProjectGroupId)
+    } else if (result.action === 'create-worktree') {
       createWorktreeFromProjectSection(section)
     } else if (result.action === 'open-project-settings') {
       openProjectSettings(section)
@@ -1419,6 +1431,9 @@ function TabsSidebarComponent({ onEnterFocusMode, sidebarOnRight }: Omit<TabsSid
     closeProjectSection,
     createWorktreeFromProjectSection,
     openProjectSettings,
+    projectsById,
+    setEditingTabGroupId,
+    sidebarTabGroups,
     toggleSidebarSectionCollapsed,
   ])
   const normalSidebarTabGroupsForSections = useMemo(

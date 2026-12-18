@@ -4,6 +4,18 @@
  * (`RadiusNativeAddProjectDialog.swift`); what it shows and reports is here.
  */
 export const ADD_PROJECT_CHOOSE_CHANNEL = 'browser-shell:workspaces:choose-project'
+export const WORKSPACE_CLOSE_PROJECT_CHANNEL = 'browser-shell:workspaces:close-project'
+
+export interface BrowserShellCloseProjectRequest {
+  rootPath: string
+  label?: string
+}
+
+export interface BrowserShellCloseProjectResponse {
+  decision: 'keep' | 'trash' | 'cancelled'
+  trashed?: boolean
+  error?: string
+}
 
 /**
  * The folder the project is on this Mac. For a project on another Mac that is

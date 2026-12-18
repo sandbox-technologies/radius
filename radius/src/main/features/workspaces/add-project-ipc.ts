@@ -1,7 +1,7 @@
-import { BrowserWindow, dialog, ipcMain, nativeTheme, type WebContents } from 'electron'
+import { BrowserWindow, dialog, ipcMain, nativeTheme, shell, type WebContents } from 'electron'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { addRemoteMachine, listRemoteMachines, listSshHosts, savedTargetFor, type RemoteMachine } from '@sandbox-technologies/radius-cli/machines'
 
 import { resolveBundledRadiusCliLauncherPath } from '@main/features/cli/radius-cli-paths'
@@ -9,6 +9,9 @@ import { getNativeBrowserShellIdForWebContents } from '@main/features/native-she
 import { getNativeBrowserShellBridge } from '@main/features/native-shell/native-browser-shell-bridge'
 import { profileSpaceHost } from '@main/features/profiles/window-manager/profile-space-presentation'
 import { createFolderForNewProject } from '@main/lib/chat/chat-folder-name.ts'
+import { isRadiusManagedProjectFolder } from '@main/lib/chat/project-folder'
+import { duringNativeModal } from '@main/lib/observability/native-modal-interval'
+import { forgetRecentWorkspace } from './recent-workspaces-service'
 import { readComputerKind } from '@main/lib/remote-macs/computer-kind.ts'
 import { listFoldersOnHost } from '@main/lib/remote-macs/destination.ts'
 import { FolderBrowser } from '@main/lib/remote-macs/folder-browser.ts'
@@ -16,7 +19,16 @@ import { cloudVmController } from '@main/features/cloud-agents/cloud-vm-controll
 import { findRemoteHost, isCloudVmTarget, shellQuote } from '@main/lib/remote-macs/host.ts'
 import { ensureRemoteProjectFolder, remoteProjectLabel, remoteProjectPath } from '@main/lib/remote-macs/remote-project.ts'
 import type { BrowserShellPickProjectDirectoryResponse } from '@shared/chat/contracts'
-import { ADD_PROJECT_CHOOSE_CHANNEL, parseAddProjectDialogEvent, type AddProjectDialogComputerKind, type BrowserShellChooseProjectResponse } from '@shared/workspaces/add-project'
+import {
+  ADD_PROJECT_CHOOSE_CHANNEL,
+  WORKSPACE_CLOSE_PROJECT_CHANNEL,
+  parseAddProjectDialogEvent,
+  type AddProjectDialogComputerKind,
+  type BrowserShellChooseProjectResponse,
+  type BrowserShellCloseProjectRequest,
+  type BrowserShellCloseProjectResponse,
+} from '@shared/workspaces/add-project'
+import { normalizeProjectRootPath } from '@shared/workspaces/project-record'
 
 import { runAddProjectDialog, type AddProjectChoice, type AddProjectDialogDependencies } from './add-project-dialog'
 
@@ -215,6 +227,54 @@ export async function chooseProject(sender: WebContents): Promise<BrowserShellCh
   }
 }
 
+export async function closeProject(
+  sender: WebContents,
+  request: BrowserShellCloseProjectRequest,
+): Promise<BrowserShellCloseProjectResponse> {
+  const rootPath = normalizeProjectRootPath(request?.rootPath ?? '')
+  if (!rootPath || !isRadiusManagedProjectFolder(rootPath)) {
+    return { decision: 'keep' }
+  }
+  if (!existsSync(rootPath)) {
+    forgetRecentWorkspace({ path: rootPath })
+    return { decision: 'keep', trashed: false }
+  }
+
+  const sourceWindow = BrowserWindow.fromWebContents(sender) ?? BrowserWindow.getFocusedWindow()
+  const parent = sourceWindow && !sourceWindow.isDestroyed() ? profileSpaceHost(sourceWindow) : null
+  const label = request.label?.trim() || basename(rootPath)
+  const options: Electron.MessageBoxOptions = {
+    type: 'warning',
+    title: 'Close Project',
+    message: `Close "${label}"?`,
+    detail: `Radius created the folder "${rootPath}" for this project. Do you want to keep the folder or move it to the Trash?`,
+    buttons: ['Cancel', 'Keep Folder', 'Move Folder to Trash'],
+    defaultId: 1,
+    cancelId: 0,
+    noLink: true,
+  }
+  const { response } = await duringNativeModal(() =>
+    parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options))
+  if (response === 0) return { decision: 'cancelled' }
+  if (response !== 2) return { decision: 'keep' }
+
+  try {
+    await shell.trashItem(rootPath)
+    forgetRecentWorkspace({ path: rootPath })
+    return { decision: 'trash', trashed: true }
+  } catch (error) {
+    return {
+      decision: 'cancelled',
+      trashed: false,
+      error: error instanceof Error ? error.message : String(error),
+    }
+  }
+}
+
 export function registerAddProjectHandlers(): void {
   ipcMain.handle(ADD_PROJECT_CHOOSE_CHANNEL, event => chooseProject(event.sender))
+  ipcMain.handle(
+    WORKSPACE_CLOSE_PROJECT_CHANNEL,
+    (event, request: BrowserShellCloseProjectRequest) => closeProject(event.sender, request),
+  )
 }

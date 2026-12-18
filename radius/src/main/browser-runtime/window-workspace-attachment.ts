@@ -101,7 +101,7 @@ export class WindowWorkspaceAttachmentService {
     const id = existing?.id ?? `group-${randomUUID()}`
     const pinned = placement?.pinned !== false
     const target: TabGroup = { ...(existing ?? { id, createdAt: Date.now(), collapsed: false }),
-      name: existing?.name ?? workspace.label, kind: 'project-chat', projectId, workspaceKind: workspace.kind ?? 'project', pinned,
+      name: existing?.name ?? workspace.label, kind: 'project-chat', managed: true, projectId, workspaceKind: workspace.kind ?? 'project', pinned,
       tabIds: [...(existing?.tabIds.filter(id => !moving.has(id)) ?? []), ...model.ids.filter(id => moving.has(id))] }
     let nextGroups = groups.map(group => group.id === id ? target : { ...group, tabIds: group.tabIds.filter(id => !moving.has(id)) })
     if (!existing) nextGroups.push(target)
@@ -121,7 +121,7 @@ export class WindowWorkspaceAttachmentService {
       }
       return { ...root, radius: { ...root.radius, group: { ...root.radius?.group,
         id: group.id, name: group.name, pinned: group.pinned === true, createdAt: group.createdAt,
-        ...(group.id === id ? { kind: 'project-chat', projectId, workspaceKind: target.workspaceKind } : {}),
+        ...(group.id === id ? { kind: 'project-chat', managed: true, projectId, workspaceKind: target.workspaceKind } : {}),
       } } }
     }
     const operations: Record<string, unknown>[] = []

@@ -34,8 +34,11 @@ export class WindowWorkspaceCreationService {
   async execute(command: string, argument: unknown) {
     if (command !== 'open' || !argument || typeof argument !== 'object' || Array.isArray(argument)) throw Error('Invalid workspace creation')
     const value = argument as Record<string, unknown>
-    if (Object.keys(value).some(key => !['workspace', 'active', 'afterGroupIds', 'expectedRevision'].includes(key))
+    if (Object.keys(value).some(key => !['workspace', 'active', 'afterGroupIds', 'expectedRevision', 'groupId', 'pinned', 'collapsed'].includes(key))
       || value.active !== undefined && typeof value.active !== 'boolean'
+      || value.groupId !== undefined && (typeof value.groupId !== 'string' || !value.groupId.trim() || value.groupId.length > 1024)
+      || value.pinned !== undefined && typeof value.pinned !== 'boolean'
+      || value.collapsed !== undefined && typeof value.collapsed !== 'boolean'
       || value.afterGroupIds !== undefined && (!Array.isArray(value.afterGroupIds) || value.afterGroupIds.length > 1000
         || value.afterGroupIds.some(id => typeof id !== 'string' || !id || id.length > 1024)
         || new Set(value.afterGroupIds).size !== value.afterGroupIds.length)) throw Error('Invalid workspace creation')
@@ -70,8 +73,9 @@ export class WindowWorkspaceCreationService {
     if ([...peers, ...(existing ? [existing] : [])].some(group =>
       !Number.isSafeInteger(group.nativeGroupId) || Number(group.nativeGroupId) <= 0
       || group.tabIds.some(id => excluded.has(id)))) throw Error('The workspace collection is protected')
-    const id = existing?.id ?? `group-${randomUUID()}`
-    const pinned = peers[0]?.pinned !== false
+    const id = existing?.id ?? (typeof value.groupId === 'string' ? value.groupId.trim() : `group-${randomUUID()}`)
+    const pinned = value.pinned !== undefined ? value.pinned : peers[0]?.pinned !== false
+    const collapsed = value.collapsed === true
     if (peers.some(group => Boolean(group.pinned) !== pinned)) throw Error('Workspace placement crosses sections')
     const scoped = groups.filter(group => Boolean(group.pinned) === pinned)
     const pinnedProjects = groups.filter(group => group.pinned && isProjectFolderTabGroup(group))
@@ -83,7 +87,8 @@ export class WindowWorkspaceCreationService {
       : peers.length ? Math.max(...peers.flatMap(group => group.tabIds.map(tabId => model.ids.indexOf(tabId) + 1)),
         ...peers.map(group => group.nativeOrderIndex ?? 0)) : model.ids.length
     const metadata = { radius: { group: { id, name: workspace.label, createdAt: Date.now(), pinned,
-      kind: 'project-chat', projectId, workspaceKind: workspace.kind ?? 'project' } },
+      ...(collapsed ? { collapsed: true } : {}),
+      kind: 'project-chat', managed: true, projectId, workspaceKind: workspace.kind ?? 'project' } },
       ...(pinned ? { electronPersistentTabGroupPlacement: { sectionRank: 0, sectionOrder: targetIndex } } : {}) }
     const peerMetadata = pinnedProjects.slice(targetIndex).map((group, offset) => {
       const root = JSON.parse(model.groups.find(native => native.id === group.nativeGroupId)?.metadataJson ?? '{}')
@@ -91,7 +96,7 @@ export class WindowWorkspaceCreationService {
         electronPersistentTabGroupPlacement: { sectionRank: 0, sectionOrder: targetIndex + offset + 1 } } }
     })
     const placement = existing ? { groupId: existing.nativeGroupId } : {
-      newGroup: { title: workspace.label, collapsed: false, index, metadata, peerMetadata: pinned ? peerMetadata : [] },
+      newGroup: { title: workspace.label, collapsed, index, metadata, peerMetadata: pinned ? peerMetadata : [] },
     }
     const policyPlacement = existing?.nativeGroupId ? { groupId: existing.nativeGroupId } : undefined
     const prepared = prepareWindowCreationUrl(model, policyPlacement, buildAttachedWorkspaceNewtabUrl(workspace),

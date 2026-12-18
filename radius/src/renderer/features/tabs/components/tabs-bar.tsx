@@ -1,5 +1,6 @@
 import { rendererTabContentRuntimeService } from '../runtime/renderer-tab-content-runtime-service'
 import { isMainOwnedWindow } from '@renderer/browser-runtime/window-session'
+import { isProjectFolderTabGroup } from '@shared/tabs/tab-group-observation'
 import {
   type CSSProperties,
   type Dispatch,
@@ -2720,7 +2721,7 @@ export const TabsBar = memo(function TabsBar() {
       state.createWorktreeFromProjectGroup(group)
     } else if (result.action === 'delete-worktree' && group) {
       state.deleteWorktreeFromProjectGroup(group)
-    } else if (result.action === 'rename-group' && group && !group.managed) {
+    } else if (result.action === 'rename-group' && group && (!group.managed || isProjectFolderTabGroup(group))) {
       state.setEditingTabGroupId(group.id)
     } else if (result.action === 'toggle-group-collapsed' && group) {
       state.toggleTabGroupCollapsed(group.id)
@@ -2762,7 +2763,7 @@ export const TabsBar = memo(function TabsBar() {
         state.createWorktreeFromProjectGroup(group)
       } else if (result.action === 'delete-worktree') {
         state.deleteWorktreeFromProjectGroup(group)
-      } else if (result.action === 'rename-group' && !group.managed) {
+      } else if (result.action === 'rename-group' && (!group.managed || isProjectFolderTabGroup(group))) {
         state.setEditingTabGroupId(group.id)
       } else if (result.action === 'toggle-group-collapsed') {
         state.toggleTabGroupCollapsed(group.id)

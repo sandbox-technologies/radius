@@ -3,7 +3,9 @@ import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, unlinkSync, wr
 import { isAbsolute, join } from 'node:path'
 import { nativeSessionSnapshot, type NativeSessionCapture } from './native-session-snapshot'
 import { browserShellTabSessionSnapshotForNativeRestore, normalizeBrowserShellProfileTabSessionSnapshot, normalizeBrowserShellTabSessionSnapshot,
-  upsertProfileWindowSession, type BrowserShellPersistedWindowState } from '@shared/tabs/tab-session'
+  upsertProfileWindowSession, type BrowserShellPersistedTabGroup, type BrowserShellPersistedWindowState } from '@shared/tabs/tab-session'
+import type { NativeBrowserShellTabGroup } from '@shared/native-shell/contracts'
+import { isProjectFolderTabGroup } from '@shared/tabs/tab-group-observation'
 import { compareTabSessionSnapshots } from './tab-session-equivalence'
 import { preparedSpaceHasContent } from '../profiles/window-manager/prepared-space-session'
 import { profileSessionFileRevision } from './profile-session-file-revision'
@@ -17,6 +19,53 @@ export interface ProfileWindowWriteRequest {
   newtabOverride?: string
   capture: NativeSessionCapture
   excludedTabIds: number[]
+  emptyProjectGroups?: ReadonlyArray<NativeBrowserShellTabGroup>
+}
+
+function persistedEmptyProjectGroups(
+  existingGroups: readonly BrowserShellPersistedTabGroup[],
+  emptyProjectGroups: ReadonlyArray<NativeBrowserShellTabGroup> | undefined,
+): BrowserShellPersistedTabGroup[] {
+  if (!emptyProjectGroups?.length) return []
+  const existingIds = new Set(existingGroups.map(group => group.id))
+  const existingProjectIds = new Set(
+    existingGroups.flatMap(group => {
+      const radius = (group.metadata as { radius?: { group?: { projectId?: unknown } } } | undefined)?.radius?.group
+      return typeof radius?.projectId === 'string' && radius.projectId ? [radius.projectId] : []
+    }),
+  )
+  const timestamp = Date.now()
+  return emptyProjectGroups.flatMap(group => {
+    if (group.tabIds.length !== 0 || !isProjectFolderTabGroup(group)) return []
+    if (existingIds.has(group.id) || (group.projectId && existingProjectIds.has(group.projectId))) return []
+    existingIds.add(group.id)
+    if (group.projectId) existingProjectIds.add(group.projectId)
+    return [{
+      id: group.id,
+      name: group.name,
+      collapsed: Boolean(group.collapsed),
+      ...(group.color ? { color: group.color } : {}),
+      createdAt: timestamp,
+      tabIds: [],
+      preserveWhenEmpty: true,
+      metadata: {
+        radius: {
+          group: {
+            id: group.id,
+            name: group.name,
+            createdAt: timestamp,
+            ...(group.pinned ? { pinned: true } : {}),
+            ...(group.collapsed ? { collapsed: true } : {}),
+            kind: group.kind ?? 'project-chat',
+            managed: true,
+            ...(group.projectId ? { projectId: group.projectId } : {}),
+            ...(group.workspaceKind ? { workspaceKind: group.workspaceKind } : {}),
+            preserveWhenEmpty: true,
+          },
+        },
+      },
+    }]
+  })
 }
 export type ProfileWindowWriteReceipt = { token: string; previous: string | null; skipped: boolean }
 
@@ -36,7 +85,11 @@ export function createProfileSessionStorage() {
       if (prepared.size >= 128) throw Error('Too many uncommitted profile writes')
       // Match the native store's existing Radius normalization boundary, notably
       // stable project-group aliases. Do this before computing expected bytes.
-      const snapshot = normalizeBrowserShellTabSessionSnapshot(nativeSessionSnapshot(request.capture, new Set(request.excludedTabIds)))
+      const captured = nativeSessionSnapshot(request.capture, new Set(request.excludedTabIds))
+      const emptyGroups = persistedEmptyProjectGroups(captured.groups, request.emptyProjectGroups)
+      const snapshot = normalizeBrowserShellTabSessionSnapshot(
+        emptyGroups.length ? { ...captured, groups: [...captured.groups, ...emptyGroups] } : captured,
+      )
       if (!snapshot) throw Error('Invalid normalized native window session')
       if (request.skipPreparedEmpty && !preparedSpaceHasContent(snapshot, request.newtabOverride)) return { token: '', previous: null, skipped: true }
       if (!snapshot.tabs.length && !snapshot.groups.length) throw Error('Native session store rejected the empty snapshot')

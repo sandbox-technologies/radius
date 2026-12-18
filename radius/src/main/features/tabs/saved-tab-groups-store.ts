@@ -175,6 +175,42 @@ function persistSavedTabGroupProjectLink(
   )
 }
 
+export function renameSavedTabGroupProject(
+  profileId: string | null,
+  input: {
+    savedGroupId?: string | null
+    previousProjectId?: string | null
+    nextProjectId: string
+    nextTitle: string
+  },
+): boolean {
+  const nextTitle = input.nextTitle.trim()
+  if (!nextTitle) return false
+  const metadata = readSavedTabGroupMetadata(profileId)
+  const targetSavedGroupId =
+    (input.savedGroupId?.trim() || undefined)
+    ?? (input.previousProjectId ? savedTabGroupIdForProject(metadata, input.previousProjectId) : null)
+  if (!targetSavedGroupId) return false
+  try {
+    profileSessionFor(profileId)?.updateBrowserSavedTabGroup?.(targetSavedGroupId, { title: nextTitle })
+    persistSavedTabGroupProjectLink(profileId, targetSavedGroupId, input.nextProjectId)
+    return true
+  } catch (error) {
+    console.warn('[browser-shell] failed to rename saved tab group project', error)
+    return false
+  }
+}
+
+export function removeSavedTabGroupByProjectId(
+  profileId: string | null,
+  projectId: string | undefined,
+): boolean {
+  if (!projectId) return false
+  const savedGroupId = savedTabGroupIdForProject(readSavedTabGroupMetadata(profileId), projectId)
+  if (!savedGroupId) return false
+  return removeSavedTabGroup(profileId, { id: savedGroupId }).removed
+}
+
 function profileSessionFor(profileId: string | null): BrowserSavedTabGroupSession | null {
   const registry = getProfileRegistry()
   const resolvedProfileId =

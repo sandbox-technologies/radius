@@ -2827,6 +2827,9 @@ declare global {
       pickAgentProjectDirectory: () => Promise<BrowserShellPickProjectDirectoryResponse>
       /** Asks where a new project is: a folder on this Mac, or on one of the person's other Macs. */
       chooseProject: () => Promise<import('@shared/workspaces/add-project').BrowserShellChooseProjectResponse>
+      closeProject: (
+        request: import('@shared/workspaces/add-project').BrowserShellCloseProjectRequest,
+      ) => Promise<import('@shared/workspaces/add-project').BrowserShellCloseProjectResponse>
       pickAgentFiles: () => Promise<BrowserShellPickFilesResponse>
       projectGit: {
         status: (request: ProjectGitStatusRequest) => Promise<ProjectGitStatusResponse>
