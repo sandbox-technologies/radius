@@ -988,6 +988,7 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
     !suspendAgentContent && virtualVisibleRange.endIndex === renderedTurnGroups.length - 1
       ? lastGroup?.agentItem?.entry.items : undefined,
     isStreaming,
+    lastGroup?.agentItem?.entry.fileDeltas,
   )
   const virtualTopSpacerHeight = virtualizeTurnGroupsEnabled && virtualVisibleRange.startIndex > 0
     ? virtualRowOffsets.at(virtualVisibleRange.startIndex)

@@ -629,8 +629,8 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
     (entry) => isContextCompactionItem(entry.agentItem) || isCompactionToolItem(entry.agentItem),
   )
   const fileChanges = React.useMemo(
-    () => lastRunFileChanges ?? collectChatFileChanges(item.entry.items),
-    [lastRunFileChanges, item.entry.items],
+    () => lastRunFileChanges ?? collectChatFileChanges(item.entry.items, item.entry.fileDeltas),
+    [lastRunFileChanges, item.entry.items, item.entry.fileDeltas],
   )
   const reviewSummaryAvailable = hasFinalText && fileChanges.length > 0
 

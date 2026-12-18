@@ -98,7 +98,7 @@ test('open last-turn diff follows host-owned completed file-change turns', () =>
 
 test('terminal-driven file deletions are synthesized before the turn completes', () => {
   assert.match(CHAT_TURN_SERVICE_SOURCE, /await this\.appendWorktreeSnapshotChanges\(active\)/)
-  assert.match(CHAT_TURN_SERVICE_SOURCE, /kind: 'tool\.completed',[\s\S]*?toolName: 'TurnWorktreeDiff'/)
+  assert.doesNotMatch(CHAT_TURN_SERVICE_SOURCE, /toolName: 'TurnWorktreeDiff'/)
   assert.match(CHAT_TURN_SERVICE_SOURCE, /kind: 'file\.patch\.updated'/)
   assert.match(CHAT_TURN_SERVICE_SOURCE, /snapshotScope: 'turn'/)
   assert.match(CHAT_TURN_SERVICE_SOURCE, /snapshotComplete: true/)

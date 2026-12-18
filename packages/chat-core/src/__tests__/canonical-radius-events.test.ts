@@ -6,7 +6,6 @@ import {
   isCanonicalRadiusAgentEvent,
   projectCanonicalRadiusEventsToAgentEvents,
   RadiusAgentEventReducer,
-  withTurnFilePatchSnapshot,
   radiusAgentEventObserverRegistry,
   type CanonicalRadiusAgentEvent,
 } from '../index'
@@ -363,9 +362,7 @@ describe('canonical Radius agent events', () => {
 
     expect(projected.result).toMatchObject({
       success: {
-        kind: 'modify',
-        newFile: false,
-        files: [{ kind: 'modify', newFile: false }],
+        files: [{ kind: 'modify' }],
       },
     })
   })
@@ -389,9 +386,7 @@ describe('canonical Radius agent events', () => {
 
     expect(projected.result).toMatchObject({
       success: {
-        kind: 'add',
-        newFile: true,
-        files: [{ kind: 'add', newFile: true }],
+        files: [{ kind: 'add' }],
       },
     })
   })
@@ -1076,26 +1071,8 @@ describe('canonical Radius agent events', () => {
     })
     expect(tool).toBeDefined()
     if (!tool) return
-    expect(withTurnFilePatchSnapshot(tool)).toMatchObject({
-      status: 'completed',
-      payload: {
-        args: { path: 'src/app.ts' },
-        result: {
-          success: {
-            files: [
-              {
-                path: 'src/app.ts',
-                linesAdded: 2,
-                linesRemoved: 1,
-              },
-            ],
-            linesAdded: 2,
-            linesRemoved: 1,
-            snapshotScope: 'turn',
-          },
-        },
-      },
-    })
+    expect(tool.changeTotals).toEqual({ count: 1, path: 'src/app.ts', linesAdded: 2, linesRemoved: 1 })
+    expect(state.agentRuns[0].fileDeltas).toMatchObject([{ path: 'src/app.ts', linesAdded: 2, linesRemoved: 1 }])
 
     const clearedState = reducer.apply([
       event(8, 'file.patch.updated', {
@@ -1118,19 +1095,8 @@ describe('canonical Radius agent events', () => {
     })
     expect(clearedTool).toBeDefined()
     if (!clearedTool) return
-    expect(withTurnFilePatchSnapshot(clearedTool)).toMatchObject({
-      status: 'completed',
-      payload: {
-        result: {
-          success: {
-            files: [],
-            linesAdded: 0,
-            linesRemoved: 0,
-            snapshotScope: 'turn',
-          },
-        },
-      },
-    })
+    expect(clearedTool.changeTotals).toMatchObject({ count: 0, linesAdded: 0, linesRemoved: 0 })
+    expect(clearedState.agentRuns[0].fileDeltas).toEqual([])
   })
 
   it('keeps a failed edit completion error over a prior turn snapshot', () => {

@@ -1713,44 +1713,16 @@ export class ChatTurnService {
       snapshotComplete: true,
       snapshotSource: 'worktree-final',
     }
-    const inputs: RuntimeAgentCanonicalEventInput[] = [
-      {
-        kind: 'tool.completed',
-        status: 'completed',
-        parentId: toolId,
-        payload: {
-          toolId,
-          toolName: 'TurnWorktreeDiff',
-          label: files.length === 1 ? 'Edited 1 file' : `Edited ${files.length} files`,
-          args: {},
-          result: { success: { files, snapshotScope: snapshotMetadata.snapshotScope, snapshotSource: snapshotMetadata.snapshotSource } },
-          tool: { kind: 'edit', protocol: 'native', isExploreLike: false },
-        },
+    const inputs = (files.length ? files : [null]).map((file, index): RuntimeAgentCanonicalEventInput => ({
+      kind: 'file.patch.updated',
+      status: 'completed',
+      parentId: toolId,
+      payload: {
+        toolId,
+        ...(file ? { file } : { snapshotCleared: true }),
+        ...(index === 0 ? snapshotMetadata : { snapshotScope: 'turn', snapshotSource: 'worktree-final' }),
       },
-      ...(files.length === 0
-        ? [{
-            kind: 'file.patch.updated' as const,
-            status: 'completed' as const,
-            parentId: toolId,
-            payload: {
-              toolId,
-              toolName: 'TurnWorktreeDiff',
-              snapshotCleared: true,
-              ...snapshotMetadata,
-            },
-          }]
-        : files.map((file, index): RuntimeAgentCanonicalEventInput => ({
-            kind: 'file.patch.updated',
-            status: 'completed',
-            parentId: toolId,
-            payload: {
-              toolId,
-              toolName: 'TurnWorktreeDiff',
-              file,
-              ...(index === 0 ? snapshotMetadata : { snapshotScope: snapshotMetadata.snapshotScope, snapshotSource: snapshotMetadata.snapshotSource }),
-            },
-          }))),
-    ]
+    }))
     this.appendCanonicalEventInputs(active, inputs)
     logChatSendDebug('chat-turn-service:worktree-snapshot-changes', {
       requestId: active.requestId,

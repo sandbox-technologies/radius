@@ -6,14 +6,14 @@ import { ChatVisualizationStore } from './chat-visualization-store.ts'
 
 import type { CanonicalRadiusAgentEvent, NormalizedFilePatch } from '@inspector/chat-core'
 import { unwrapModuleNamespace } from '../module-interop.ts'
-// Namespace import + unwrap (mirrors pi-event-normalizer): chat-core value
+// Namespace import + unwrap: chat-core value
 // imports only link reliably via subpath + CJS default-interop unwrapping
 // under the node:test tsx loader.
 import * as canonicalRadiusEventsModule from '@inspector/chat-core/agent/canonical-radius-events'
 
 type CanonicalRadiusEventsModule = typeof import('@inspector/chat-core/agent/canonical-radius-events')
 
-const { filePatchFromPayload, filePatchesFromToolCompletion } =
+const { fileDelta, filePatchFromPayload, filePatchesFromToolCompletion } =
   unwrapModuleNamespace(canonicalRadiusEventsModule) as CanonicalRadiusEventsModule
 import type { BrowserShellChatEndPayload } from '@shared/chat/contracts'
 import {
@@ -495,12 +495,11 @@ function eventForJournal(event: CanonicalRadiusAgentEvent): CanonicalRadiusAgent
     payload: journalPayload(event.payload),
   }
 
-  // Provider display adapters sometimes put the same patch in three fields.
-  // Keep distinct display data, and never mutate the provider-owned object.
+  // Store one delta, preserving absolute paths for worktree boundary checks.
   const file = journalEvent.payload.file
-  if (journalEvent.kind === 'file.patch.updated' && isRecord(file) && typeof file.patch === 'string') {
-    if (file.diffString === file.patch) delete file.diffString
-    if (file.diff === file.patch) delete file.diff
+  if (journalEvent.kind === 'file.patch.updated' && isRecord(file)) {
+    const change = filePatchFromPayload(file)
+    if (change) journalEvent.payload.file = { ...fileDelta(change), path: change.sourcePath ?? change.path }
   }
   return journalEvent
 }

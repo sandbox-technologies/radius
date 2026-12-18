@@ -7,7 +7,6 @@ import { ChatPathIcon } from '../../components/ChatPathIcon'
 import { normalizeLanguage } from '../../helpers/diffUtils'
 import {
   bytesWrittenFromToolContent,
-  fileContentFromToolContent,
   getFileName,
   mergeToolResultDetails,
   singleFileSuccess,
@@ -29,25 +28,22 @@ export const WriteTool: React.FC<{
   const wasCancelled = item.status === 'cancelled' || ((item.status === 'started' || item.status === 'streaming') && !isGlobalStreaming)
   const success = payload?.result?.success
   const details = mergeToolResultDetails(success)
-  const successView = details && typeof details === 'object' ? singleFileSuccess(details as Record<string, unknown>) : undefined
+  const change = details && typeof details === 'object' ? singleFileSuccess(details as Record<string, unknown>) : undefined
   const error = payload?.result?.error ?? payload?.error
   const args = payload?.args ?? {}
   const path =
-    successView?.path ??
+    change?.path ??
     args?.path ??
     args?.file_path ??
     args?.filePath ??
     ''
   const bytesWritten =
-    typeof successView?.bytes_written === 'number'
-      ? successView.bytes_written
-      : bytesWrittenFromToolContent(successView?.content)
-  const isNewFile = successView?.newFile !== false
-  const diffContent = toolContentToString(successView?.patch) || toolContentToString(successView?.diffString) || toolContentToString(successView?.diff)
-  const beforeContent = toolContentToString(successView?.beforeFullFileContent)
-  const afterContent =
-    toolContentToString(successView?.afterFullFileContent) ||
-    fileContentFromToolContent(successView?.content)
+    typeof change?.bytes_written === 'number'
+      ? change.bytes_written
+      : bytesWrittenFromToolContent(change?.content)
+  const isNewFile = change?.kind !== 'modify'
+  const diffContent = toolContentToString(change?.patch)
+  const afterContent = diffContent ? '' : toolContentToString(args.content)
 
   const fileName = React.useMemo(() => getFileName(path), [path])
   const language = React.useMemo(() => normalizeLanguage(detectLanguageFromPath(path)), [path])
@@ -62,12 +58,11 @@ export const WriteTool: React.FC<{
         fileName={fileName || 'file'}
         newFile={isNewFile}
         diffContent={diffContent}
-        oldContent={beforeContent}
         newContent={afterContent}
         language={language}
-        linesAdded={typeof successView?.linesAdded === 'number' ? successView.linesAdded : undefined}
-        linesRemoved={typeof successView?.linesRemoved === 'number' ? successView.linesRemoved : undefined}
-        replacements={typeof successView?.replacements === 'number' ? successView.replacements : undefined}
+        linesAdded={typeof change?.linesAdded === 'number' ? change.linesAdded : undefined}
+        linesRemoved={typeof change?.linesRemoved === 'number' ? change.linesRemoved : undefined}
+        replacements={typeof change?.replacements === 'number' ? change.replacements : undefined}
         shimmerStyle={shimmerStyle}
         leading={leading}
         fileNameSlot={

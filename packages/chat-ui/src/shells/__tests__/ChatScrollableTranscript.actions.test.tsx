@@ -136,7 +136,7 @@ function compactionRun(key: string, turnIndex: number): AgentRunEntry {
   }
 }
 
-function assistantRunWithPiEditDetails(key: string, turnIndex: number): AgentRunEntry {
+function assistantRunWithEditDetails(key: string, turnIndex: number): AgentRunEntry {
   return {
     key,
     turnIndex,
@@ -251,7 +251,7 @@ function assistantRunWithFailedWrite(key: string, turnIndex: number): AgentRunEn
 }
 
 function assistantRunWithCodexEdit(key: string, turnIndex: number): AgentRunEntry {
-  const run = assistantRunWithPiEditDetails(key, turnIndex)
+  const run = assistantRunWithEditDetails(key, turnIndex)
   const work = run.items[0]
   if (work.kind !== 'interleaved-explore' || work.items[0]?.kind !== 'tool') return run
   work.items[0] = {
@@ -3256,7 +3256,7 @@ describe('ChatScrollableTranscript assistant actions', () => {
             userEntry('user-1', 0, Date.UTC(2026, 5, 11, 18, 25)),
           ]}
           agentRunEntries={[
-            assistantRunWithPiEditDetails('run-1', 0),
+            assistantRunWithEditDetails('run-1', 0),
           ]}
           renderUserMessage={(entry) => <div>{entry.text}</div>}
           renderAgentItem={renderAgentItemSpy}
@@ -3457,7 +3457,7 @@ describe('ChatScrollableTranscript assistant actions', () => {
             userEntry('user-1', 0, Date.UTC(2026, 5, 11, 18, 25)),
           ]}
           agentRunEntries={[
-            assistantRunWithPiEditDetails('run-1', 0),
+            assistantRunWithEditDetails('run-1', 0),
           ]}
           renderUserMessage={(entry) => <div>{entry.text}</div>}
           renderAgentItem={renderAgentItem}
@@ -3591,40 +3591,16 @@ describe('ChatScrollableTranscript assistant actions', () => {
       },
       {
         kind: 'tool',
-        key: 'final-turn-snapshot',
-        runId: 'run-1',
-        callId: 'turn-worktree:turn-1',
-        label: 'Edited 2 files',
-        status: 'completed',
-        toolName: 'TurnWorktreeDiff',
+        key: 'earlier-edit', runId: 'run-1', callId: 'other', label: 'Edit', status: 'completed',
         tool: { kind: 'edit', protocol: 'native', isExploreLike: false },
-        payload: {
-          projectPath: '/tmp/project',
-          args: {},
-          result: {
-            success: {
-              snapshotScope: 'turn',
-              files: [
-                {
-                  path: 'conflict.md',
-                  linesAdded: 3,
-                  linesRemoved: 11,
-                  patch: '@@ -1,11 +1,3 @@',
-                },
-                {
-                  path: 'tests/direct.test.ts',
-                  linesAdded: 13,
-                  linesRemoved: 5,
-                  patch: '@@ -1,5 +1,13 @@',
-                },
-              ],
-            },
-          },
-        },
+        payload: { projectPath: '/tmp/project', args: { path: 'removed.ts' } },
       },
     ]
-
-    expect(collectChatFileChanges(items).map((file) => ({
+    const changes = [
+      { path: 'conflict.md', kind: 'modify', linesAdded: 3, linesRemoved: 11, patch: '@@ -1,11 +1,3 @@' },
+      { path: 'tests/direct.test.ts', kind: 'modify', linesAdded: 13, linesRemoved: 5, patch: '@@ -1,5 +1,13 @@' },
+    ]
+    expect(collectChatFileChanges(items, changes).map((file) => ({
       path: file.path,
       additions: file.additions,
       deletions: file.deletions,
@@ -3787,7 +3763,7 @@ describe('ChatScrollableTranscript assistant actions', () => {
     expect(container.textContent).not.toContain('src/file-5.ts')
   })
 
-  it('passes Pi edit summary files to review actions', async () => {
+  it('passes canonical edit summary files to review actions', async () => {
     const onReviewFileChanges = vi.fn()
     await act(async () => {
       root.render(
@@ -3797,7 +3773,7 @@ describe('ChatScrollableTranscript assistant actions', () => {
           ]}
           agentRunEntries={[
             {
-              ...assistantRunWithPiEditDetails('run-1', 0),
+              ...assistantRunWithEditDetails('run-1', 0),
               turnId: 'turn-1',
             },
           ]}
@@ -3830,10 +3806,6 @@ describe('ChatScrollableTranscript assistant actions', () => {
           '@@ -20,1 +20,1 @@',
           '-  const oldClass = "bg-violet-500"',
           '+  const newClass = "bg-blue-500"',
-        ].join('\n'),
-        displayDiffContent: [
-          '-20   const oldClass = "bg-violet-500"',
-          '+20   const newClass = "bg-blue-500"',
         ].join('\n'),
         firstChangedLine: 20,
       }],

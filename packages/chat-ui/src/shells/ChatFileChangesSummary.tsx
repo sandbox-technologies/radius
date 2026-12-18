@@ -7,13 +7,13 @@ import type {
   AgentRunEntry,
   ToolItem,
 } from '@inspector/chat-core'
-import { withTurnFilePatchSnapshot } from '@inspector/chat-core'
+import type { FileDelta } from '@inspector/chat-core'
 import { useToolHostContext } from '../tools/ToolHostContext'
 import { RollingDiffStats } from '../components/RollingDiffStats'
 import {
   CHAT_FILE_SUMMARY_VISIBLE_LIMIT,
 } from './chatTurnDeterministicLayout'
-import { fileContentFromToolContent, mergeToolResultDetails, toolContentToString } from '../helpers/toolViewUtils'
+import { mergeToolResultDetails } from '../helpers/toolViewUtils'
 
 type ChatReviewDiffDebugWindow = Window & {
   browserShell?: {
@@ -73,7 +73,6 @@ export interface ChatFileChangeSummaryFile {
   projectPath?: string
   additions: number
   deletions: number
-  displayDiffContent?: string
   diffContent?: string
   firstChangedLine?: number
 }
@@ -187,39 +186,6 @@ function getFileChangePath(args: Record<string, unknown>, success: Record<string
   return typeof value === 'string' && value.trim() ? value : `file-${index + 1}`
 }
 
-function contentLines(content: string): string[] {
-  return (content.endsWith('\n') ? content.slice(0, -1) : content).split('\n')
-}
-
-function getFileChangeDiff(
-  success: Record<string, unknown>,
-  args: Record<string, unknown>,
-  streamingOutput?: string,
-): string | undefined {
-  const explicitDiff =
-    toolContentToString(success.patch) ||
-    toolContentToString(success.diffString) ||
-    toolContentToString(success.diff)
-  if (explicitDiff) return explicitDiff
-
-  const beforeContent = toolContentToString(success.beforeFullFileContent)
-  const afterContent =
-    toolContentToString(success.afterFullFileContent) ||
-    fileContentFromToolContent(success.content) ||
-    (success.newFile === true ? toolContentToString(args.content) : '')
-
-  if (beforeContent && !afterContent) return contentLines(beforeContent).map((line) => `-${line}`).join('\n')
-  if (!beforeContent && afterContent) return contentLines(afterContent).map((line) => `+${line}`).join('\n')
-  return streamingOutput
-}
-
-function getFileChangeDisplayDiff(success: Record<string, unknown>): string | undefined {
-  return toolContentToString(success.diff) ||
-    toolContentToString(success.diffString) ||
-    toolContentToString(success.patch) ||
-    undefined
-}
-
 function getFileChangeLines(
   success: Record<string, unknown>,
   diff: string | undefined,
@@ -290,13 +256,13 @@ function normalizeChatFileChangePath(path: string, projectPath?: string): string
   return normalized || null
 }
 
-export function collectChatFileChanges(items: AgentEventItem[]): ChatFileChangeSummaryFile[] {
-  return summarizeFileChanges(collectFileChangeTools(items))
+export function collectChatFileChanges(items: AgentEventItem[], changes?: FileDelta[]): ChatFileChangeSummaryFile[] {
+  return summarizeFileChanges(collectFileChangeTools(items), changes)
 }
 
 // Streaming deltas replace the items array but reuse completed edit tools.
 // Authoritative worktree snapshots and settled turns can change in place.
-export function useLastChatFileChanges(items: AgentEventItem[] | undefined, streaming: boolean) {
+export function useLastChatFileChanges(items: AgentEventItem[] | undefined, streaming: boolean, changes?: FileDelta[]) {
   const previous = React.useRef<ToolItem[]>([])
   const tools = items && collectFileChangeTools(items)
   const last = previous.current
@@ -304,10 +270,10 @@ export function useLastChatFileChanges(items: AgentEventItem[] | undefined, stre
     && tools.every((tool, i) => tool === last[i] && tool.status === 'completed' && !isTurnWorktreeDiffTool(tool))
     ? last : tools
   React.useLayoutEffect(() => { previous.current = stable ?? [] }, [stable])
-  return React.useMemo(() => stable && summarizeFileChanges(stable), [stable])
+  return React.useMemo(() => stable && summarizeFileChanges(stable, changes), [stable, changes])
 }
 
-function summarizeFileChanges(tools: ToolItem[]): ChatFileChangeSummaryFile[] {
+function summarizeFileChanges(tools: ToolItem[], changes?: FileDelta[]): ChatFileChangeSummaryFile[] {
   const byPath = new Map<string, { file: ChatFileChangeSummaryFile; authoritative: boolean }>()
 
   const addFile = (file: ChatFileChangeSummaryFile, authoritative: boolean) => {
@@ -332,66 +298,33 @@ function summarizeFileChanges(tools: ToolItem[]): ChatFileChangeSummaryFile[] {
         ...(current.file.projectPath ? { projectPath: current.file.projectPath } : {}),
         additions: current.file.additions + normalizedFile.additions,
         deletions: current.file.deletions + normalizedFile.deletions,
-        displayDiffContent: [current.file.displayDiffContent, normalizedFile.displayDiffContent].filter(Boolean).join('\n'),
         diffContent: [current.file.diffContent, normalizedFile.diffContent].filter(Boolean).join('\n'),
         firstChangedLine: current.file.firstChangedLine ?? normalizedFile.firstChangedLine,
       },
     })
   }
 
-  const fileChangeTools = tools.map(withTurnFilePatchSnapshot)
-  const turnSnapshotTools = fileChangeTools.filter((tool) => {
-    const { success } = extractToolPayload(tool)
-    return success.snapshotScope === 'turn'
-  })
-  const summaryTools = turnSnapshotTools.length > 0
-    ? [turnSnapshotTools[turnSnapshotTools.length - 1]]
-    : fileChangeTools
-
-  summaryTools.forEach((tool, toolIndex) => {
-    const { args, success, projectPath, streamingOutput } = extractToolPayload(tool)
-    const authoritative = isTurnWorktreeDiffTool(tool) || success.snapshotScope === 'turn'
-    const files = Array.isArray(success.files)
-      ? success.files.filter(isPlainObject)
-      : []
-
-    if (files.length > 0) {
-      files.forEach((fileSuccess, fileIndex) => {
-        const path = getFileChangePath(args, fileSuccess, fileIndex)
-        const diffContent = getFileChangeDiff(fileSuccess, args, streamingOutput)
-        const displayDiffContent = getFileChangeDisplayDiff(fileSuccess)
-        const { additions, deletions } = getFileChangeLines(fileSuccess, diffContent)
-        const firstChangedLine = typeof fileSuccess.firstChangedLine === 'number' ? fileSuccess.firstChangedLine : undefined
-        addFile({
-          path,
-          ...(projectPath ? { projectPath } : {}),
-          additions,
-          deletions,
-          displayDiffContent,
-          diffContent,
-          firstChangedLine,
-        }, authoritative)
-      })
-      return
+  if (changes) {
+    const projectPath = tools.length ? extractToolPayload(tools[tools.length - 1]).projectPath : undefined
+    for (const file of changes) {
+      addFile({ path: file.path, projectPath, additions: file.linesAdded, deletions: file.linesRemoved, diffContent: file.patch }, true)
     }
-
-    if (Array.isArray(success.files)) return
-
-    const path = getFileChangePath(args, success, toolIndex)
-    const diffContent = getFileChangeDiff(success, args, streamingOutput)
-    const displayDiffContent = getFileChangeDisplayDiff(success)
-    const { additions, deletions } = getFileChangeLines(success, diffContent)
-    const firstChangedLine = typeof success.firstChangedLine === 'number' ? success.firstChangedLine : undefined
-    addFile({
-      path,
-      ...(projectPath ? { projectPath } : {}),
-      additions,
-      deletions,
-      displayDiffContent,
-      diffContent,
-      firstChangedLine,
-    }, authoritative)
-  })
+  } else {
+    for (const tool of tools) {
+      const { args, success, projectPath, streamingOutput } = extractToolPayload(tool)
+      const files = Array.isArray(success.files) ? success.files.filter(isPlainObject) : [success]
+      files.forEach((file, index) => {
+        const diffContent = typeof file.patch === 'string' ? file.patch : streamingOutput
+        addFile({
+          path: getFileChangePath(args, file, index),
+          ...(projectPath ? { projectPath } : {}),
+          ...getFileChangeLines(file, diffContent),
+          diffContent,
+          firstChangedLine: typeof file.firstChangedLine === 'number' ? file.firstChangedLine : undefined,
+        }, isTurnWorktreeDiffTool(tool))
+      })
+    }
+  }
 
   return Array.from(byPath.values(), ({ file }) => file).filter((file) => file.path.trim().length > 0)
 }

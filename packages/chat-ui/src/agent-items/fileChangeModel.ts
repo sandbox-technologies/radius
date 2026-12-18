@@ -109,19 +109,10 @@ export function describeFileChange({
   const isMultiFile = Array.isArray(success.files) && success.files.length !== 1
   const file = singleFileSuccess(success)
   const path = resolveFileChangePath(shellArgPath(file) || shellArgPath(args) || 'file', projectPath)
-  const beforeContent = toolContentToString(file.beforeFullFileContent)
-  const afterContent =
-    toolContentToString(file.afterFullFileContent) ||
-    fileContentFromToolContent(file.content) ||
-    toolContentToString(args.content)
-  const diff =
-    toolContentToString(file.patch) ||
-    toolContentToString(file.diffString) ||
-    toolContentToString(file.diff) ||
-    fileContentFromToolContent(streamingOutput)
+  const diff = toolContentToString(file.patch) || fileContentFromToolContent(streamingOutput)
 
   return {
-    verb: fileChangeVerb(file, beforeContent, afterContent),
+    verb: fileChangeVerb(file, '', toolContentToString(args.content)),
     path,
     fileName: getFileName(path) || path,
     isMultiFile,

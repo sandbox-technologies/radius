@@ -231,6 +231,7 @@ export interface AgentQuestionResponse {
  * Tool call event - agent invoking a tool
  */
 export interface AgentToolCallEvent extends AgentEventBase {
+  changeTotals?: import('./output-types').ToolItem['changeTotals']
   type: 'tool_call'
   subtype: 'pending' | 'started' | 'streaming' | 'completed' | 'skipped' | 'cancelled' | 'label_update' | 'thinking_delta' | 'text_delta'
   /** Unique call identifier */

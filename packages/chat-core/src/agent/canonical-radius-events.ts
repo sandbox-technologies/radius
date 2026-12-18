@@ -535,17 +535,9 @@ function filePatchSnapshotScope(payload: Record<string, unknown>): 'turn' | 'ite
     : undefined
 }
 
-function filePatchResult(file: NormalizedFilePatch): Record<string, unknown> {
-  return {
-    path: file.path,
-    kind: file.kind,
-    ...(file.patch ? { patch: file.patch } : {}),
-    ...(file.displayDiff ? { diff: file.displayDiff } : {}),
-    ...(file.firstChangedLine !== undefined ? { firstChangedLine: file.firstChangedLine } : {}),
-    ...(file.linesAdded !== undefined ? { linesAdded: file.linesAdded } : {}),
-    ...(file.linesRemoved !== undefined ? { linesRemoved: file.linesRemoved } : {}),
-    newFile: file.kind === 'add',
-  }
+export function fileDelta(file: NormalizedFilePatch): import('./output-types').FileDelta {
+  const { path, kind, linesAdded = 0, linesRemoved = 0, patch } = file
+  return { path, kind, linesAdded, linesRemoved, ...(patch ? { patch } : {}) }
 }
 
 function filePatchToolEvent(
@@ -559,7 +551,7 @@ function filePatchToolEvent(
     runId: event.runId,
     timestampMs: event.createdAt,
     callId: stringPayload(event.payload.toolId, event.parentId ?? event.eventId),
-    toolName: stringPayload(event.payload.toolName, 'CodexApplyPatch'),
+    toolName: stringPayload(event.payload.toolName, 'Edit'),
     toolLabel: stringPayload(event.payload.label, 'Applying patch'),
     args,
     ...(projectPath ? { projectPath } : {}),
@@ -596,15 +588,14 @@ function projectCanonicalFilePatchEvent(event: CanonicalRadiusAgentEvent): Agent
       tool,
     })]
   }
-  const result = filePatchResult(file)
+  const result = fileDelta(file)
   return [filePatchToolEvent(event, {
     args: { ...args, path: file.path },
     success: {
-      ...result,
       files: [result],
       ...(snapshotScope ? { snapshotScope } : {}),
     },
-    streamingOutput: file.patch ?? '',
+    streamingOutput: '',
     tool,
   })]
 }
@@ -840,7 +831,7 @@ export function projectCanonicalRadiusEventToAgentEvents(event: CanonicalRadiusA
     }
 
     case 'file.patch.updated':
-      return projectCanonicalFilePatchEvent(event)
+      return event.payload.snapshotSource === 'worktree-final' ? [] : projectCanonicalFilePatchEvent(event)
 
     case 'system.notice': {
       const presentation = systemPresentationPayload(event.payload.presentation)

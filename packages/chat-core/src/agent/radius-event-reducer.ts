@@ -1,9 +1,11 @@
 import type { AgentEvent } from './types'
-import type { AgentEventItem, AgentRunEntry } from './output-types'
+import type { AgentEventItem, AgentRunEntry, FileDelta } from './output-types'
 import type { InterleavedToolGrouping } from './legacy-harness-compat'
 import { normalizePlanStepStatus, type PlanStepStatus } from './plan-step-status'
 import { IncrementalAgentProcessor } from '../IncrementalAgentProcessor'
 import {
+  filePatchFromPayload,
+  fileDelta,
   projectCanonicalRadiusEventToAgentEvents,
   visibleCanonicalRadiusEvents,
   type CanonicalRadiusAgentEvent,
@@ -39,16 +41,11 @@ export interface RadiusReducedPlanProgress {
   lastSeq: number
 }
 
-export interface RadiusReducedFileChange {
+export interface RadiusReducedFileChange extends FileDelta {
   eventId: string
   turnId: string
   toolId?: string
   snapshotScope: 'item' | 'turn'
-  path: string
-  kind: string
-  linesAdded: number
-  linesRemoved: number
-  patch?: string
   seq: number
 }
 
@@ -115,7 +112,7 @@ export class RadiusAgentEventReducer {
     let currentTurn = this.state.turnId
     for (const event of visible) {
       if (event.kind === 'transcript.retracted') continue
-      for (const item of projectCanonicalRadiusEventToAgentEvents(event)) projected.push(item)
+      const items = projectCanonicalRadiusEventToAgentEvents(event)
       if (currentTurn !== event.turnId) {
         currentTurn = event.turnId
         terminalStatus = 'running'
@@ -126,12 +123,25 @@ export class RadiusAgentEventReducer {
         if (mode === 'all' || mode === 'explore-and-edits') this.grouping[event.runId] = mode
       } else if (event.kind === 'file.patch.updated') {
         this.applyFileChange(event)
+        if (event.payload.snapshotScope === 'turn') {
+          const files = this.changes.get(event.turnId)!.files
+          let linesAdded = 0, linesRemoved = 0
+          for (const change of files.values()) {
+            linesAdded += change.linesAdded
+            linesRemoved += change.linesRemoved
+          }
+          const path = files.size === 1 ? files.values().next().value?.path : undefined
+          for (const item of items) {
+            if (item.type === 'tool_call') item.changeTotals = { count: files.size, linesAdded, linesRemoved, path }
+          }
+        }
         changedFiles = true
       } else if (event.kind === 'tool.started' || event.kind === 'tool.completed' || event.kind === 'tool.output.delta') {
         const before = this.planProgressByTurnId.get(event.turnId)
         this.applyPlanProgressEvent(event)
         changedPlans ||= before !== this.planProgressByTurnId.get(event.turnId)
       }
+      projected.push(...items)
     }
     const processed = this.processor.appendEvents(projected, {
       isStreaming: options.isStreaming ?? false,
@@ -142,7 +152,15 @@ export class RadiusAgentEventReducer {
     this.state = {
       turnId, lastSeq: seq,
       agentItems: processed.items,
-      agentRuns: processed.runs,
+      agentRuns: processed.runs.map((run, index, runs) => {
+        if (index !== runs.length - 1 && (runs[index + 1].turnId ?? turnId) === (run.turnId ?? turnId)) return run
+        const changes = this.changes.get(run.turnId ?? turnId)
+        if (changes?.scope !== 'turn') return run
+        return {
+          ...run,
+          fileDeltas: Array.from(changes.files.values(), fileDelta),
+        }
+      }),
       planProgress, fileChanges,
       terminalStatus,
     }
@@ -240,10 +258,6 @@ function compareCanonicalEvents(a: Pick<CanonicalRadiusAgentEvent, 'conversation
 
 function stringValue(value: unknown, fallback = ''): string {
   return typeof value === 'string' ? value : fallback
-}
-
-function numberValue(value: unknown, fallback = 0): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
 }
 
 function objectValue(value: unknown): Record<string, unknown> | undefined {
@@ -366,24 +380,15 @@ function terminalStatusFromEvent(event: CanonicalRadiusAgentEvent): RadiusAgentE
 }
 
 function reduceFileChangeEvent(event: CanonicalRadiusAgentEvent): RadiusReducedFileChange | null {
-  const file = objectValue(event.payload.file)
-  const path = stringValue(file?.sourcePath, stringValue(file?.path, stringValue(event.payload.path, '')))
-  if (!path) return null
-  const patch = typeof file?.patch === 'string'
-    ? file.patch
-    : typeof event.payload.patch === 'string'
-      ? event.payload.patch
-      : undefined
+  const file = filePatchFromPayload(objectValue(event.payload.file) ?? event.payload)
+  if (!file) return null
   return {
+    ...fileDelta(file),
+    path: file.sourcePath ?? file.path,
     eventId: event.eventId,
     turnId: event.turnId,
     toolId: stringValue(event.payload.toolId, event.parentId),
     snapshotScope: event.payload.snapshotScope === 'turn' ? 'turn' : 'item',
-    path,
-    kind: stringValue(file?.kind, stringValue(event.payload.kind, 'modify')),
-    linesAdded: numberValue(file?.linesAdded, numberValue(event.payload.linesAdded)),
-    linesRemoved: numberValue(file?.linesRemoved, numberValue(event.payload.linesRemoved)),
-    patch,
     seq: event.seq,
   }
 }

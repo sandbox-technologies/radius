@@ -345,10 +345,8 @@ test('chat turn journal indexes turn file changes from canonical patch events', 
 
     journal.flushTurn('turn-1')
     const stored = journal.getEventsAfter('turn-1', 0)[0].payload.file as Record<string, unknown>
-    assert.equal(stored.patch, patch)
-    assert.equal(stored.diffString, undefined)
-    assert.equal(stored.diff, undefined)
-    assert.equal(stored.displayDiff, '-1 old\n+1 new')
+    assert.deepEqual(stored, { path: 'src/app.ts', kind: 'modify', linesAdded: 1, linesRemoved: 1, patch })
+    // The separate worktree index still exposes its original navigation metadata.
     assert.deepEqual(journal.getFileChangesForTurn('turn-1', '/tmp/other'), [])
     assert.deepEqual(journal.getFileChangesForTurn('turn-1', '/tmp/work'), [
       {
