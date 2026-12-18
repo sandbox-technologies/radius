@@ -10,6 +10,11 @@ export function daemonReplay(config, journal, databasePath) {
   const activeIds = new Set(config.activeConversationIds ?? config.conversationIds)
   if (!activeIds.size || [...activeIds].some(id => !ids.has(id))) throw Error('Invalid active conversation subset')
   const historyCount = id => config.historyTurnsByConversation?.[id] ?? config.historyTurnsPerConversation
+  // Only the blocked-socket test requests distinct, hard-to-compress bodies.
+  // The normal heavy replay keeps its original history and payload hashes.
+  const historyText = index => 'History ' + index + ': ' + (config.socketPressureHistory
+    ? createHash('shake256', { outputLength: 2925 }).update(String(index)).digest('base64')
+    : 'historical text '.repeat(260))
   let timer, tick = 0, startedAt, finishedAt
   const lag = []
   const cleanup = () => { clearTimeout(timer); journal.flushAll() }
@@ -46,7 +51,7 @@ export function daemonReplay(config, journal, databasePath) {
         journal.createTurn({ id: turn.id, conversationId, requestId: turn.requestId,
           model: 'synthetic-replay', status: 'running', activeTurnIndex: index, createdAt: 1800000000000 + index })
         journal.appendEvents([canonical(turn, 'turn.started', { userMessage: { id: turn.id + '-user', role: 'user', parts: [{ type: 'text', text: 'Question ' + index }] } }), canonical(turn, 'message.completed',
-          { itemId: 'answer', text: `History ${index}: ` + 'historical text '.repeat(260) }), canonical(turn, 'turn.completed')])
+          { itemId: 'answer', text: historyText(index) }), canonical(turn, 'turn.completed')])
         journal.completeTurn(turn.id, 'completed', undefined, 1800000000000 + index + 1)
         if (index % 32 === 0) await new Promise(resolve => setImmediate(resolve))
       }
@@ -112,7 +117,7 @@ export function daemonReplay(config, journal, databasePath) {
             events[0].kind !== 'turn.started' || events[0].payload.userMessage.id !== id + '-user' ||
             events[0].payload.userMessage.parts[0].text !== 'Question ' + i ||
             events[1].kind !== 'message.completed' ||
-            events[1].payload.text !== 'History ' + i + ': ' + 'historical text '.repeat(260) ||
+            events[1].payload.text !== historyText(i) ||
             events[2].kind !== 'turn.completed') throw Error('Historical content mismatch: ' + id)
           verified.push(id)
         }

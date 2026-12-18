@@ -160,10 +160,10 @@ test('compiled radiusd delivers a real live socket frame and exact durable repla
   await call('cleanup')
 })
 
-test('a stalled socket drains only current keys and cannot delay a second desktop', { timeout: 30000 }, async t => {
+async function stalledSocket(t, zstd) {
   const { call, connect, hello } = await launch(t)
   const [a, b] = packagedHeavyChatConfig(true, true).conversationIds
-  await call('init', { conversationIds: [a, b], historyTurnsPerConversation: 625, hz: 60, durationSeconds: 1 })
+  await call('init', { conversationIds: [a, b], historyTurnsPerConversation: 625, socketPressureHistory: true, hz: 60, durationSeconds: 1 })
   for (const id of [a, b]) assert.equal(await call('seed', id), 625)
   const fast = await connect()
   const slow = await connect()
@@ -189,7 +189,7 @@ test('a stalled socket drains only current keys and cannot delay a second deskto
   attach(fast, 'reused', a)
   // Leave the second connection unread through the terminal commits. Its
   // initial 625-turn response is larger than the local socket buffers.
-  send(slow, hello)
+  send(slow, { ...hello, zstd })
   attach(slow, 'bulk', a, 625)
   attach(slow, 'removed', a)
   send(slow, { op: 'detach', key: 'removed' })
@@ -203,6 +203,17 @@ test('a stalled socket drains only current keys and cannot delay a second deskto
   const drained = Promise.withResolvers()
   const complete = new Set()
   let bulk = false
+  // Peek past the hello only after the other desktop reached completion.
+  // Put the bytes back so the production receiver still decodes every frame.
+  const header = slow.read(4)
+  assert.ok(header)
+  const greetingAndSize = slow.read(header.readUInt32BE(0) + 4)
+  assert.ok(greetingAndSize)
+  const size = greetingAndSize.readUInt32BE(greetingAndSize.length - 4)
+  assert.equal(Boolean(size >>> 31), zstd)
+  assert.ok((size & 0x7fffffff) > 1024 * 1024, 'bulk snapshot must exceed the socket buffer')
+  t.diagnostic(JSON.stringify({ zstd, wireBytes: size & 0x7fffffff }))
+  slow.unshift(Buffer.concat([header, greetingAndSize]))
   receive(slow, msg => {
     if (msg.hello) return
     assert.ok(['bulk', 'reused'].includes(msg.key))
@@ -221,4 +232,9 @@ test('a stalled socket drains only current keys and cannot delay a second deskto
   await drained.promise
   assert.ok(bulk)
   await call('cleanup')
-})
+}
+
+for (const zstd of [false, true]) {
+  test(`a stalled socket drains only current keys and cannot delay a second desktop (zstd=${zstd})`,
+    { timeout: 30000 }, t => stalledSocket(t, zstd))
+}
