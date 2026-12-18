@@ -300,6 +300,7 @@ function controllerHarness(initial = state(), runtime = { enabled: false, idleSe
     },
   }
   const controller = loadModule('main/lib/updates/update-controller.ts', {
+    '../../browser-runtime/window-lifetime': loadModule('main/browser-runtime/window-lifetime.ts'),
     electron: {
       app: { getVersion: () => current.currentVersion, isReady: () => ready, once(name, callback) { lifecycle.set(name, callback) },
         focus() { calls.push(['focus']) }, quit() { calls.push(['quit']) } },

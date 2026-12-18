@@ -1453,6 +1453,7 @@ test('managed content navigation and closes use main; released adapters cannot d
   let rejectMute = false
   let rejectJoin = false
   let rejectTitle = false
+  let diffSubscriptions = 0
   const batchReceipt = { closedTabIds: [42], blockedTabIds: [43], ids: [43], activeTabId: 43,
     acceptedRevision: 8, acceptedLayoutRevision: 4,
     results: { 42: { closed: true }, 43: { closed: false, reason: 'beforeunload-cancelled' } } }
@@ -1469,7 +1470,10 @@ test('managed content navigation and closes use main; released adapters cannot d
   Object.defineProperty(globalThis, 'window', { configurable: true, value: {
     webContents: {}, addEventListener(event: string, callback: () => void) { if (event === 'unload') unload = callback },
     removeEventListener() {},
-    browserShell: { windowSession: {
+    browserShell: { onChatDiffReady() {
+      diffSubscriptions++
+      return () => { diffSubscriptions-- }
+    }, windowSession: {
       connect: async () => ({ revision: 1, model: { revision: 7, layoutRevision: 3, activeTabId: 42, ids: [42, 43],
         states: [{ id: 42, loading: true }, { id: 43 }], groups: [], layout: { slots: [], activeSlotId: null, focusedCellId: null } } }),
       subscribe: () => () => {}, disconnect: async () => {},
@@ -1554,7 +1558,9 @@ test('managed content navigation and closes use main; released adapters cannot d
     rejectTitle = true
     assert.equal(await product.setTabTitleOverride(42, null), false)
     forbidRead = false
+    assert.equal(diffSubscriptions, 1)
     service.release(owner)
+    assert.equal(diffSubscriptions, 0)
     assert.equal(await product.setTabTitleOverride(42, 'Released'), false)
     retained.goBack(); retained.goForward(); retained.reload()
     assert.equal(await retained.loadAddress('https://example.test/stale'), null)
