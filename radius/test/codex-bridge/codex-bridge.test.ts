@@ -70,7 +70,7 @@ import {
 } from '../../src/shared/codex/codex-bridge-runtime.ts'
 import type { ToolDefinition } from '../../src/main/lib/browser-use/types.ts'
 import type { BrowserShellChatEndPayload, BrowserShellChatStartRequest } from '../../src/shared/chat/contracts.ts'
-import { buildHarnessFailureReport } from '../../src/main/lib/observability/agent-harness-failure-data.ts'
+import { selectHarnessFailureDetails } from '../../src/shared/chat/harness-failure.ts'
 
 type CanonicalEventGrammarModule = typeof import('@inspector/chat-core/agent/canonical-event-grammar')
 
@@ -2960,14 +2960,12 @@ test(`codex bridge preserves terminal diagnostics for ${scenario}`, { timeout: 1
     })
     assert.equal(endPayloads.length, 1, 'exit and pending-RPC rejection must settle once')
     const end = endPayloads[0]
-    const report = buildHarnessFailureReport(JSON.parse(JSON.stringify(end)), {
-      requestId, runId: 'run-exit-test', turnId: 'turn-exit-test', conversationId: 'conversation-exit-test', provider: 'codex-bridge', model: 'test-model',
-    })
+    const failure = selectHarnessFailureDetails(JSON.parse(JSON.stringify(end)).harnessFailure)
+    assert.deepEqual(failure, end.harnessFailure)
     if (scenario === 'completed' || scenario === 'cancelled') {
       assert.equal(end.ok, scenario === 'completed')
       if (scenario === 'cancelled') assert.equal(end.reason, 'aborted')
       assert.equal(end.harnessFailure, undefined)
-      assert.equal(report, null)
       return
     }
     assert.equal(end.ok, false)
@@ -2978,14 +2976,11 @@ test(`codex bridge preserves terminal diagnostics for ${scenario}`, { timeout: 1
     assert.equal(end.harnessFailure.failureCode, scenario === 'sqlite' ? 'sqlite_state_init_failed' : 'app_server_exited')
     assert.equal(end.harnessFailure.exitCode, scenario === 'signal' ? null : scenario === 'sqlite' ? 1 : 0)
     assert.equal(end.harnessFailure.signal, scenario === 'signal' ? 'SIGTERM' : null)
-    assert.ok(report)
-    assert.equal(report.options.extra.runId, 'run-exit-test')
-    assert.equal(report.options.extra.failureCode, end.harnessFailure.failureCode)
     if (scenario === 'sqlite') {
       assert.match(end.message ?? '', /couldn't initialize its local database/)
       assert.equal(end.harnessFailure.sqliteCause, 'unknown')
     }
-    assert.doesNotMatch(JSON.stringify({ end, report }), /private-name|database is locked|corrupt/)
+    assert.doesNotMatch(JSON.stringify(end), /private-name|database is locked|corrupt/)
   } finally {
     restore()
     await rm(dir, { recursive: true, force: true })
