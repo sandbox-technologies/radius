@@ -13,6 +13,7 @@ function fixture() {
     groups: [{ id: 7, title: 'Group', collapsed: false }],
     layout: { slots: [{ id: 'slot', root: { kind: 'leaf', id: 'cell', tabId: 11 } }], activeSlotId: 'slot', focusedCellId: 'cell' } }
   const commands: BrowserWindowCommand[] = [], errors: unknown[] = [], focus: number[] = []
+  const searches = { count: 0 }
   let nativePatch: Partial<BrowserWindowModel> = {}
   const prompts: Array<{ request: OmnibarOverlayShowRequest; respond(response: OmnibarOverlayShowResponse): void }> = []
   const service = createWindowOmnibox({
@@ -26,12 +27,12 @@ function fixture() {
       startSession: async () => ({ sessionId: 'native' }), updateSessionInput: () => {},
       stopSession: () => {}, closeSession: () => {}, onResultChanged: () => () => {},
     } }),
-    focus: id => { focus.push(id) }, find: () => {},
+    focus: id => { focus.push(id) }, find: () => {}, captureSearch: () => { searches.count += 1 },
     show: request => new Promise(respond => { prompts.push({ request, respond }) }),
     update: async () => true, hide: () => {}, report: error => { errors.push(error) },
     favicons: { getCachedFavicon: () => undefined, ensureFavicon: async () => null, ensureSavedPageFavicon: async () => null },
   })
-  return { service, commands, errors, focus, prompts,
+  return { service, commands, errors, focus, prompts, searches,
     nativeChange: (patch: Partial<BrowserWindowModel>) => { nativePatch = patch },
     change: (patch: Partial<BrowserWindowModel>) => { model = { ...model, ...patch }; invalidate() },
     profile: () => { profileId = 'other'; invalidate() },
@@ -226,4 +227,13 @@ test('address prompt keeps the exact native URL and rejects foreign or malformed
   await assert.rejects(f.service.execute('new-tab', { tabId: '11' }), /Invalid/)
   await assert.rejects(f.service.execute('new-tab', { url: 'https://injected.test' }), /Invalid/)
   f.service.dispose()
+})
+
+test('a typed omnibox search reaches the product analytics port', async () => {
+  const f = fixture()
+  await f.service.execute('focus-address')
+  f.prompts[0].respond({ action: 'submit', value: 'radius search telemetry' })
+  await flush()
+  assert.equal(f.searches.count, 1)
+  assert.equal(f.commands.at(-1)?.type, 'navigate')
 })

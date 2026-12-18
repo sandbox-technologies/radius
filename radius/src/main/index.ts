@@ -1238,6 +1238,7 @@ import { startStartupReadinessDiagnostics, recordStartupReadiness, recordUpdateR
 import { quitDiagnostics, reportInterruptedQuit } from '@main/lib/observability/quit-sentry'
 import {
   captureNuxProductAnalyticsEvent,
+  captureOmniboxSearchProductAnalyticsEvent,
   registerProductAnalyticsHandlers,
 } from '@main/lib/product-analytics'
 import { createNativeNuxAnalytics } from '@main/features/nux/nux-analytics'
@@ -5227,6 +5228,7 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
           },
           focus: id => { if (!nativeWindow.focusBrowserTabViewport(id)) throw Error('Native focus target is unavailable') },
           find: (id, query) => find.show(id, query),
+          captureSearch: captureOmniboxSearchProductAnalyticsEvent,
           favicons,
           report: error => console.error('[main-omnibox]', error),
           actions: {
