@@ -229,6 +229,8 @@ jobs:
   turnstile:
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    env:
+      TURNSTILE_GATE_DEADLINE_S: "150"
     if: github.event_name == 'pull_request'
     permissions:
       id-token: write
