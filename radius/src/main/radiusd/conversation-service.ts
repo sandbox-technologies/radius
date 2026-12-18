@@ -206,6 +206,7 @@ export class ConversationService {
     const row = this.list.get(sub.conversationId, 1) as Row | undefined
     if (row?.id === id && row.status === 'running' && row.idx === entry.live.turn.index &&
         row.seq >= entry.live.seq && sub.revisions.get(id) !== turnRevision(row)) return row
+    return undefined
   }
 
   private window(sub: Subscription, active: ReadonlySet<string>, opening: boolean, appendedTurn?: string): ConversationFrame | undefined {
