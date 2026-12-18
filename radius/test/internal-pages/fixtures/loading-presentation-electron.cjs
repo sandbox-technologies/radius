@@ -74,7 +74,7 @@ async function runCase(page, dark, narrow) {
     await evaluate('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))')
     const image = await win.webContents.capturePage()
     writeFileSync(join(directory, `${page}-${dark ? 'dark' : 'light'}-${narrow ? 'narrow' : 'wide'}-${stage}.png`), image.toPNG())
-    if (page === 'files' && stage !== 'resolved' && stage !== 'initial-html') {
+    if (stage !== 'resolved' && stage !== 'initial-html') {
       const selector = '[data-radius-page-loading] [style^="width:"]'
       const box = await evaluate(`(() => {const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`)
       const bitmap = image.toBitmap(), size = image.getSize(), bounds = win.getContentBounds()
@@ -112,15 +112,19 @@ async function runCase(page, dark, narrow) {
     if (page === 'chat') {
       await evaluate(`window.__loadingTest.emit('chat:snapshot',{route:{chatId:'chat:loading-fixture',exists:true},session:{isStreaming:false}})`)
       await until(() => evaluate(`!!document.querySelector('#app .ProseMirror')`), 'composer mounted')
-      assert.equal(await evaluate(`document.querySelectorAll('[data-radius-page-loading]').length`), 0)
+      assert.equal(await evaluate(`document.querySelectorAll('[data-radius-page-loading="chat"]').length`), 1)
+      await evaluate(`window.__loadingTest.scroller = document.querySelector('[data-streaming-style-part="chat-scroll-container"]'); true`)
+      await screenshot('hydrated-loading')
       await until(() => evaluate(`window.__loadingTest.requests.some(({payload})=>payload?.path==='agent.conversation')`), 'attached')
       await evaluate(`window.__loadingTest.emit('radius-api:event',{
         subscriptionId:window.__loadingTest.requests.find(({payload})=>payload?.path==='agent.conversation').payload.subscriptionId,
-        payload:{conversationId:'chat:loading-fixture',order:['turn'],hasEarlier:false,changed:[{
+        payload:{conversationId:'chat:loading-fixture',order:['turn'],hasEarlier:false,changed:[JSON.stringify({
           id:'turn',seq:2,index:0,status:'completed',plans:[],runs:[],
           messages:[{id:'fixture-user',role:'user',parts:[{type:'text',text:'Restored transcript is ready'}]}]
-        }]}})`)
+        })]}})`)
       await until(() => evaluate(`document.querySelector('#app')?.textContent.includes('Restored transcript is ready')`), 'restored transcript')
+      assert.equal(await evaluate(`window.__loadingTest.scroller?.isConnected === true &&
+        window.__loadingTest.scroller === document.querySelector('[data-streaming-style-part="chat-scroll-container"]')`), true)
     } else {
       await until(() => evaluate(`!!document.querySelector('#app header')`), 'file viewer commit')
       await until(() => evaluate(`!!document.querySelector('#app [data-radius-page-loading="file"]')`), 'React loading feedback')

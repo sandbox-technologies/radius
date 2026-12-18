@@ -17,6 +17,7 @@ import {
 import { modelsForProvider } from '@renderer/features/chat/runtime/browser-shell-runtime-providers'
 import { debugChatSend } from '@renderer/features/chat/debug/chat-send-debug-log'
 import { SetupPromptCards } from './setup-prompt-cards'
+import { InternalPageLoading } from '../shared/internal-page-loading'
 import { buildSkillMentionContent } from '@renderer/features/chat/input/browser-shell-skill-command'
 import type { BrowserShellRichEditorHandle } from './chat-editor-content'
 import { radiusCoreBackgroundTasksRegistry, getRadiusCoreChatApi } from './chat-host-api'
@@ -65,7 +66,7 @@ export function useChatTranscript({
   const {
     transcriptAgentRuns, isStreaming, messageAttachmentPreviewUrls, isStartSurface, asyncQuestion,
     citationSources, userMessageEntries, visibleTranscriptAgentRuns, modelChangeEvents,
-    transcriptIsStreaming, transcriptVirtualization,
+    transcriptIsStreaming, transcriptVirtualization, isResolvingExistingChat, visibleError,
   } = history
   const submitTextRef = useLatestRef(submission.submitText)
   const { runtime } = selection
@@ -317,6 +318,14 @@ export function useChatTranscript({
   const surfaceMessagesContent = (
     <>
       {messagesContent}
+      {/* Keep the empty scroller mounted for measurement. The composer can
+          accept input before the first daemon snapshot reaches this page. */}
+      {isResolvingExistingChat && !shouldRenderStartOverlay && !visibleError &&
+        !userMessageEntries.length && !visibleTranscriptAgentRuns.length && (
+        <div className="pointer-events-none absolute inset-0">
+          <InternalPageLoading kind="chat" />
+        </div>
+      )}
       {startScreenContent}
     </>
   )
