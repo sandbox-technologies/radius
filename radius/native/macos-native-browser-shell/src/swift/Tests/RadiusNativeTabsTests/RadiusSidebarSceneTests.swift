@@ -52,6 +52,28 @@ final class RadiusSidebarSceneTests: XCTestCase {
     }
   }
 
+  func testPinnedAndNamedTabsDoNotCreateAnEmptyRecentSection() {
+    let state = RadiusNativeBrowserShellState(shellId: "recent",
+      tabs: [.init(tabId: 1, title: "Pinned", pinned: true), .init(tabId: 2, title: "Grouped")],
+      tabGroups: [.init(id: "named", name: "Design", tabIds: [2])])
+    let scene = RadiusSidebarSceneBuilder.build(state: state, style: .sidebarBrowser)
+    XCTAssertEqual(scene.pinnedRows.flatMap(\.tabIds), [1])
+    XCTAssertFalse(scene.chromeItems.contains { $0.kind == .defaultGroupHeader })
+  }
+
+  func testLooseTabsShareOneRecentSectionAndKeepTheirOrder() throws {
+    let state = RadiusNativeBrowserShellState(shellId: "local",
+      tabs: (1...3).map { .init(tabId: $0, title: "Chat") },
+      tabGroups: [.init(id: "named", name: "Design", tabIds: [2])])
+    let scene = RadiusSidebarSceneBuilder.build(state: state, style: .sidebarBrowser)
+    let headers = scene.chromeItems.filter { $0.kind == .defaultGroupHeader }
+    XCTAssertEqual(headers.map(\.title), ["Recent"])
+    XCTAssertEqual(scene.rows.filter { $0.kind == .tab }.flatMap(\.tabIds), [1, 3, 2])
+    let review = RadiusSidebarSceneBuilder.reviewQueue(state: state, firstSeen: [:], base: scene,
+      metrics: RadiusNativeTabStyle.sidebarBrowser.metrics)
+    XCTAssertFalse(review.chromeItems.contains { $0.kind == .defaultGroupHeader })
+  }
+
   func testSidebarPinnedGridAndRegularListShareRowSpacing() throws {
     for count in [1, 8] {
       let state = RadiusNativeBrowserShellState(shellId: "spacing", sidebarWidth: 220,
@@ -61,7 +83,9 @@ final class RadiusSidebarSceneTests: XCTestCase {
       let last = try XCTUnwrap(scene.pinnedRows.last)
       let regular = try XCTUnwrap(scene.rows.first)
       XCTAssertEqual(first.frame.minY, RadiusNativeSidebarBrowserGeometry.headerHeight + 2)
-      XCTAssertEqual(scene.projectsHeaderTop + regular.frame.minY - last.frame.maxY, 4)
+      let header = try XCTUnwrap(scene.chromeItems.first { $0.kind == .defaultGroupHeader })
+      XCTAssertEqual(scene.projectsHeaderTop + header.frame.minY - last.frame.maxY, 4)
+      XCTAssertEqual(regular.frame.minY - header.frame.maxY, 4)
     }
   }
 
@@ -76,7 +100,9 @@ final class RadiusSidebarSceneTests: XCTestCase {
       let regular = try XCTUnwrap(scene.rows.first { $0.tabIds == [2] })
       XCTAssertEqual(divider.frame.minY - surface.frame.maxY, 4)
       XCTAssertEqual(divider.frame.height, 1)
-      XCTAssertEqual(regular.frame.minY - divider.frame.maxY, 4)
+      let header = try XCTUnwrap(scene.chromeItems.first { $0.kind == .defaultGroupHeader })
+      XCTAssertEqual(header.frame.minY - divider.frame.maxY, 4)
+      XCTAssertEqual(regular.frame.minY - header.frame.maxY, 4)
     }
   }
 

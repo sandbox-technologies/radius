@@ -607,6 +607,8 @@ private final class RadiusNativeSidebarChromeRowView: RadiusNativeInteractiveVie
       projectButton?.frame = bounds
     case .projectsBoundary:
       break
+    case .defaultGroupHeader:
+      titleLabel.frame = bounds.insetBy(dx: 10, dy: 0)
     case .reviewHeader:
       titleLabel.frame = bounds.insetBy(dx: 6, dy: 0)
     case .tabsHeader:
@@ -658,6 +660,13 @@ private final class RadiusNativeSidebarChromeRowView: RadiusNativeInteractiveVie
       setAccessibilityElement(false)
     case .projectsBoundary:
       setAccessibilityElement(false)
+    case .defaultGroupHeader:
+      titleLabel.font = .systemFont(ofSize: 11, weight: .semibold)
+      titleLabel.textColor = .secondaryLabelColor
+      titleLabel.lineBreakMode = .byTruncatingTail
+      setAccessibilityElement(true)
+      setAccessibilityRole(.staticText)
+      setAccessibilityLabel(item.title)
     case .reviewHeader:
       titleLabel.font = .systemFont(ofSize: CGFloat(visualStyle.headerFontSize), weight: .medium)
       titleLabel.textColor = visualStyle.secondaryText(dark: dark).nsColor
@@ -1937,7 +1946,7 @@ final class RadiusNativeTabRowView: RadiusNativeInteractiveView, RadiusNativeTab
     header.isHidden = false
     header.frame = bounds
     header.apply(.init(group: group, collapsed: item.collapsed, preview: item.groupFaviconPreview,
-        projectMenuSectionID: projectMenuSectionID, offersNewChat: metrics.groupChatAction),
+        projectMenuSectionID: projectMenuSectionID, section: metrics.sectionHeaders),
       dark: dark, rowFocused: window?.firstResponder === self,
       dragging: tabDragInProgress || draggingPresentation,
       draggingFromThisGroup: tabDragInProgress && tabDragSourceGroupID == item.groupId,
@@ -9188,6 +9197,7 @@ final class RadiusNativeBrowserShellController: NSObject {
       }
       groupBackgroundExits.removeValue(forKey: groupId)
       background.configure(dark: renderState.dark, appearance: style.appearance,
+        showsContainer: previewingGroupBackground,
         cornerRadius: CGFloat(metrics.rowCornerRadius + metrics.groupBackgroundBottomPadding))
       motionCoordinator.setFrameEased(
         surface.frame, for: background, key: "group-background:\(groupId)",
@@ -9880,7 +9890,7 @@ final class RadiusNativeBrowserShellController: NSObject {
       emit(.newTab)
     case .projectsEmpty:
       emit(.addProject)
-    case .projectsBoundary, .tabsHeader, .reviewHeader:
+    case .projectsBoundary, .tabsHeader, .defaultGroupHeader, .reviewHeader:
       break
     }
   }
@@ -9889,7 +9899,7 @@ final class RadiusNativeBrowserShellController: NSObject {
     switch item.kind {
     case .tabsHeader:
       emit(.clearTabs)
-    case .projectsEmpty, .projectsBoundary, .newTab, .reviewHeader:
+    case .projectsEmpty, .projectsBoundary, .newTab, .defaultGroupHeader, .reviewHeader:
       break
     }
   }

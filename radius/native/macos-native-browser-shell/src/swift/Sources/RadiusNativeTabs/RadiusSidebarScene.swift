@@ -5,6 +5,7 @@ public enum RadiusSidebarChromeKind: String, Codable, Equatable, Sendable {
   case projectsEmpty
   case projectsBoundary
   case tabsHeader
+  case defaultGroupHeader
   case reviewHeader
   case newTab
 }
@@ -153,11 +154,24 @@ public enum RadiusSidebarSceneBuilder {
         guard laidOutSections.insert(section.id).inserted else { return [] }
         return rowsBySection[section.id] ?? []
       }
-      for item in sectionRows {
+      func appendRow(_ item: RadiusTabPresentationItem) {
         var frame = item.frame
         frame.origin.y = y
         rows.append(item.withFrame(frame))
         y += item.frame.height + CGFloat(metrics.rowSpacing)
+      }
+
+      var emittedDefaultGroup = false
+      for item in sectionRows {
+        if style == .sidebarBrowser, item.groupId == nil {
+          if emittedDefaultGroup { continue }
+          emittedDefaultGroup = true
+          appendChrome(id: "default-group", kind: .defaultGroupHeader, height: metrics.groupHeaderHeight,
+            title: "Recent")
+          for looseRow in sectionRows where looseRow.groupId == nil { appendRow(looseRow) }
+        } else {
+          appendRow(item)
+        }
       }
     }
 
