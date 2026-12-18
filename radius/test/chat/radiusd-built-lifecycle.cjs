@@ -341,7 +341,15 @@ async function providers(env) {
         })
       ).ok,
     )
-    assert.match((await until((t) => !t.active)).transcript, /steered/)
+    const steered = await until((t) => !t.active)
+    assert.equal(steered.order.at(-1), c.turnId)
+    assert.equal(steered.states.at(-1), 'completed')
+    assert.match(steered.transcript, /steered/)
+    assert.doesNotMatch(steered.transcript, /Inference provider turn failed|turn\.error/)
+    const db = new (require('node:sqlite').DatabaseSync)(home + '/state/agent-chat.sqlite', { readOnly: true })
+    try {
+      assert.equal(db.prepare("SELECT count(*) AS n FROM events WHERE turn_id=? AND kind='turn.error'").get(c.turnId).n, 0)
+    } finally { db.close() }
     before = requests
     const d = await send(p, id, 'stop')
     await wait(() => requests > before)
@@ -450,7 +458,7 @@ server.listen(0, '127.0.0.1', async () => {
     process.exit(1)
   }, 180000)
   try {
-    const env = config()
+    const env = { ...config(), NODE_OPTIONS: '--trace-warnings' }
     app = await openApp(env)
     await providers(env)
     await tabs()
