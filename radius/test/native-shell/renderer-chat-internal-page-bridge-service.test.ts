@@ -342,3 +342,20 @@ test('an installation failure leaves no reservation and can be retried', () => {
   harness.service.release(owner)
   assert.equal(harness.installed[0]?.cleaned, true)
 })
+
+test('a conversation rename refreshes only its open document and never reinstalls a bridge', () => {
+  const harness = createHarness()
+  const owner = {}
+  const input = bridgeInput()
+  for (const label of ['New Chat', 'Compare release notes', 'Compare release notes']) {
+    harness.service.update(owner, {
+      ...input,
+      conversations: {
+        conversationsByScopeId: { project: [{ id: 'conversation-tab', label }] },
+        conversationHistoryByScopeId: {},
+      },
+    })
+  }
+  assert.deepEqual(harness.refreshed, [1, 2, 2])
+  assert.equal(harness.installed.length, 2)
+})

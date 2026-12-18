@@ -207,10 +207,6 @@ function warnChatSendDebug(stage: string, detail: Record<string, unknown> = {}):
   console.warn('[browser-shell:chat-send-debug]', stage, detail)
 }
 
-function logChatTitleDebug(_stage: string, _detail: Record<string, unknown> = {}): void {
-  // Intentionally disabled so conversation titles are not printed to main logs.
-}
-
 function sanitizeHarnessConversationTitle(title: string): string | null {
   const normalized = title.replace(/\s+/g, ' ').trim()
   if (!normalized) return null
@@ -825,18 +821,7 @@ export class ChatTurnService {
     harnessId: string,
   ): void {
     const title = sanitizeHarnessConversationTitle(update.title)
-    if (!title) {
-      logChatTitleDebug('main:title-update-dropped-empty', {
-        requestId: active.requestId,
-        turnId: active.turnId,
-        runId: active.runId,
-        conversationId: active.conversationId,
-        provider: active.source,
-        harnessId,
-        rawTitleType: typeof update.title,
-      })
-      return
-    }
+    if (!title) return
     const payload: BrowserShellChatConversationTitleUpdatedPayload = {
       conversationId: active.conversationId,
       title,
@@ -1583,18 +1568,6 @@ export class ChatTurnService {
           source: update.source ?? null,
           replacePolicy: update.replacePolicy ?? null,
           titleLength: update.title.length,
-        })
-        logChatTitleDebug('main:title-update-received-from-harness', {
-          requestId: active.requestId,
-          turnId: active.turnId,
-          runId: active.runId,
-          conversationId: active.conversationId,
-          extensionId,
-          provider: active.source,
-          source: update.source ?? null,
-          replacePolicy: update.replacePolicy ?? null,
-          titleLength: update.title.length,
-          titlePreview: update.title.slice(0, 80),
         })
         this.broadcastConversationTitleUpdated(active, update, extensionId)
       },

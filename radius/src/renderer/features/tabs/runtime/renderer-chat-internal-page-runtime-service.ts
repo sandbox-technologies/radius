@@ -58,6 +58,7 @@ export interface RendererChatInternalPageRuntimeDependencies {
   chatState: RendererChatInternalPageStateSource<BrowserShellChatHostState>
   profiles: RendererChatInternalPageStateSource<RendererProfilesSnapshot>
   staticDeps: ChatInternalPageStaticDeps
+  subscribeTitles: () => () => void
 }
 
 /**
@@ -89,6 +90,7 @@ export class RendererChatInternalPageRuntimeService {
         binding.source.subscribe(this.refresh),
         this.dependencies.appearance.subscribe(this.refresh),
         this.dependencies.chatState.subscribe(this.refresh),
+        this.dependencies.subscribeTitles(),
         this.dependencies.profiles.subscribe(this.refresh),
       ]
     } else {
@@ -143,6 +145,7 @@ export class RendererChatInternalPageRuntimeService {
         setDefaultChatEffort: binding.setDefaultChatEffort,
         setDefaultChatPermissions: binding.setDefaultChatPermissions,
       },
+      conversations: chatState,
       runtimeSelectionRevision: chatState.runtimeSelectionRevision,
     })
   }
