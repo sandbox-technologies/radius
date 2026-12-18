@@ -93,11 +93,7 @@ function reduce(
   if (!streaming && !messages.length && parent === undefined) messages.push(...prompts(row.id, row.idx))
   const runs = state.agentRuns.map((run) => ({
     ...run,
-    // Interleaved groups hold mutable tool objects. Preserve the old payload
-    // pointer across appends so prefix checks compare two distinct revisions.
-    items: run.items.map(item => item.kind === 'interleaved-explore' &&
-      item.items.length === 1 && item.items[0].kind === 'tool'
-      ? { ...item, items: [{ ...item.items[0] }] } : item),
+    // The processor snapshots dirty batches; preserve unchanged identities.
     turnId: row.id,
     turnIndex: row.idx,
     ...(parent === undefined ? {} : { origin: 'agent' as const, parentTurnIndex: parent }),

@@ -102,6 +102,21 @@ test('append provenance is local to one exact payload transition and never seria
   assert.deepEqual(JSON.parse(JSON.stringify(b)), { streamingOutput: 'AB' })
 })
 
+test('text-only increments do not resend unchanged interleaved tool snapshots', () => {
+  const { db, active, begin, sub, event } = fixture()
+  const service = new ConversationService(db)
+  const watch = { ...sub(), itemPatches: true }
+  begin('one', 0)
+  event('one', 3, 'tool.started', { toolId: 'read', toolName: 'Read' })
+  event('one', 4, 'tool.output.delta', { toolId: 'read', text: 'x'.repeat(100000) })
+  event('one', 5, 'message.delta', { itemId: 'reply', text: 'start' })
+  const first = decodeConversation(service.read(watch, active)!)
+  assert.ok(first.changed[0].runs[0].items.some(item => item.kind === 'interleaved-explore'))
+  event('one', 6, 'message.delta', { itemId: 'reply', text: ' suffix' })
+  const update = decodeConversation(service.read(watch, active)!)
+  assert.deepEqual(update.itemPatches?.[0].items.map(change => change[1].kind), ['assistant'])
+})
+
 test('large tool increments, coalesced writes and terminal snapshots match a cold read', () => {
   const { db, active, begin, sub, event, finish } = fixture()
   const service = new ConversationService(db)

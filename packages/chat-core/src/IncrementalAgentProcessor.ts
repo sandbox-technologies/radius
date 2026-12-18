@@ -1452,7 +1452,8 @@ export class IncrementalAgentProcessor {
         kind: 'interleaved-explore',
         key: meta.key,
         runId: meta.runId,
-        items: [...batch.items],
+        // Keep the last published tool payload stable across in-place updates.
+        items: batch.items.map(item => ({ ...item })),
         isActive: !batch.isComplete,
         startedAtMs: batch.startedAtMs,
         completedAtMs: batch.completedAtMs,
