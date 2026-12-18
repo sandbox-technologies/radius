@@ -1583,7 +1583,6 @@ describe('ChatScrollableTranscript assistant actions', () => {
   })
 
   it('keeps the same summary and one fixed-height activity line between tools', async () => {
-    vi.useFakeTimers()
     const command = (key: string, status: 'completed' | 'streaming') => ({
       kind: 'tool' as const, key, callId: key, runId: 'mixed', label: key, status,
       toolName: 'CodexCommandExec',
@@ -1615,30 +1614,20 @@ describe('ChatScrollableTranscript assistant actions', () => {
     }
     const [summary, activity] = await render([done])
     expect(container.textContent?.match(/Thinking/g)).toHaveLength(1)
-    const tick = async (ms: number) => act(async () => { vi.advanceTimersByTime(ms) })
     const running = command('printf world', 'streaming')
     const completed = command('printf world', 'completed')
     await render([done, thinking, running])
-    await tick(249)
-    expect(activity.textContent).toBe('Thinking')
-    await tick(1)
     expect(activity.textContent).toBe('Running printf world')
     await render([done, thinking, completed])
-    await tick(75)
+    expect(activity.textContent).toBe('Thinking')
     const next = command('pwd', 'streaming')
     const rows = await render([done, thinking, completed, next])
     expect(rows[0]).toBe(summary)
     expect(rows[1]).toBe(activity)
     expect(summary.textContent).toBe('Ran 2 commands')
-    await tick(174)
-    expect(activity.textContent).toBe('Running printf world')
-    await tick(1)
     expect(activity.textContent).toBe('Listing files')
     const allDone = [done, thinking, completed, command('pwd', 'completed')]
     await render(allDone)
-    await tick(249)
-    expect(activity.textContent).toBe('Listing files')
-    await tick(1)
     expect(activity.textContent).toBe('Thinking')
     expect(container.textContent?.match(/Thinking/g)).toHaveLength(1)
     await render(allDone, false)

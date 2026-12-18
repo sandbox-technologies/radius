@@ -52,7 +52,7 @@ export function useChatComposerState({ chatId, surfaceId }: {
   const [dismissedPageContextId, setDismissedPageContextId] = React.useState<string | null>(null)
   const draftHtmlRef = React.useRef<string | undefined>(undefined)
   const [dismissedErrorMessage, setDismissedErrorMessage] = React.useState<string | null>(null)
-  const [recoveryRetryError, setRecoveryRetryError] = React.useState<{ chatId: string; message: string; retrySend?: () => void } | null>(null)
+  const [recoveryRetryError, setRecoveryRetryError] = React.useState<{ chatId: string; message: string; sendFailed?: boolean } | null>(null)
 
   const [isStartTransitioning, setIsStartTransitioning] = React.useState(false)
   const [isStartSubmitPending, setIsStartSubmitPending] = React.useState(false)

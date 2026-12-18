@@ -140,7 +140,8 @@ function ChatInternalPage({ chatId, surfaceId }: { chatId: string | null; surfac
   const { activePlanReply, handleErrorRetry, handlePlanReply } = recovery
   const { surfaceMessagesContent, backgroundTaskEntries, handleStopBackgroundTask } = transcript
   const { handleAddSelectionToChat, handleAskSelectionInSideChat, fileInput } = attachmentState
-  const { setDismissedErrorMessage, attachments } = composerState
+  const { setDismissedErrorMessage, attachments, recoveryRetryError } = composerState
+  const sendFailed = recoveryRetryError?.sendFailed && recoveryRetryError.chatId === resolvedChatId
   const { capabilities } = selection
   const { composerInputContent } = composer
   const { submitContent } = submission
@@ -222,11 +223,11 @@ function ChatInternalPage({ chatId, surfaceId }: { chatId: string | null; surfac
         },
         permissionBanner: null,
         authFallbackBanner: null,
-        errorBanner: startSubmitError ? (
+        errorBanner: startSubmitError || sendFailed ? (
           <FirstChatSubmitErrorBanner
             error={visibleError?.message ?? null}
-            onRetry={handleErrorRetry}
-            onDismiss={() => setDismissedErrorMessage(startSubmitError)}
+            onRetry={startSubmitError ? handleErrorRetry : undefined}
+            onDismiss={() => setDismissedErrorMessage(visibleError?.message ?? null)}
           />
         ) : (
           <BrowserShellChatErrorBanner

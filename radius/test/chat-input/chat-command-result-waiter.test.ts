@@ -102,7 +102,7 @@ test('a regular send settles from its own durable message or reports a lost comm
   waiter.dispose()
 })
 
-test('a rejected follow-up can retry the same command without replaying a previous turn', async t => {
+test('a rejected follow-up reports its own failure without replaying a previous turn', async t => {
   const h = harness()
   t.after(() => h.waiter.dispose())
   const command = { type: 'send' as const, chatId: 'chat', clientMessageId: 'follow-up', text: 'Continue here' }
@@ -110,17 +110,9 @@ test('a rejected follow-up can retry the same command without replaying a previo
   h.reject(new Error('Send failed'))
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(h.receipts[0].ok, false)
-  h.sandbox.recoveryRetryError = {
-    chatId: 'chat', message: 'Send failed',
-    retrySend: () => h.sandbox.postChatCommand({ ...command, preserveDraft: true }),
-  }
-  h.sandbox.retry()
-  assert.equal(h.sends.length, 2)
+  assert.equal(h.receipts[0].clientMessageId, command.clientMessageId)
+  assert.match(h.receipts[0].error!, /Send failed/)
+  assert.equal(h.sends.length, 1)
   assert.equal(h.firstRetries(), 0)
   assert.equal(h.resubmits.length, 0)
-  assert.equal(h.draftClears(), 1)
-  h.accept()
-  await new Promise(resolve => setImmediate(resolve))
-  assert.equal(h.receipts[1].clientMessageId, command.clientMessageId)
-  assert.equal(h.receipts[1].ok, true)
 })

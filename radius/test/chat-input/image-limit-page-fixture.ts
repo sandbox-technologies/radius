@@ -54,7 +54,7 @@ export function harness() {
     React: { useCallback: (callback: unknown) => callback, useMemo: (callback: () => unknown) => callback() },
     Error, getCodexImageLimitRecoveryInput, startSubmitError: null as string | null,
     startSubmitPendingRef: { current: false }, recoveryInFlightRef: { current: null },
-    recoveryRetryError: null as { chatId: string; message: string; retrySend?: () => void } | null,
+    recoveryRetryError: null as { chatId: string; message: string } | null,
     setRecoveryRetryError: (error: { chatId: string; message: string } | null) => { sandbox.recoveryRetryError = error },
     setDismissedErrorMessage: noop, setStartSubmitError: noop, setIsStartSubmitPending: noop,
     dismissedErrorMessage: null, firstChatSubmit: { retry: async () => { firstRetries++ } }, post: noop,
