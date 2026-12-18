@@ -22,7 +22,7 @@ export async function readInspectorReviewStats(
 
   async function readTurnReview(turnId: string | null) {
     if (!turnId) return null
-    const { call } = await import('../../radiusd/desktop')
+    const { call } = await import('./radiusd-client')
     const { enumerateTurnDiff } = await import('../project-git/turn-diff')
     const data = await call('diff', turnId, projectPath, false)
     return enumerateTurnDiff(projectPath, conversationId, turnId, {

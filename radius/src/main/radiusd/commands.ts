@@ -1,16 +1,15 @@
 import { projectAcpSessions, closeAllAcpSessions } from '../lib/acp/runner'
-import { isPathWithinWorkspace } from '../features/worktrees/workspace-activity-guard'
+import { isPathWithinWorkspace } from '../lib/workspace-activity-guard'
 import { getClaudeCodeSessionStore } from '../lib/claude-code/session-map'
-import { getCodexBridgeThreadStore } from '../lib/codex/thread-map'
+import { getCodexBridgeThreadStore, setInitialCodexLocation } from '../lib/codex/thread-map'
 import { CodexInspectorAttachments } from '../lib/codex/inspector-attachments'
-import { setInitialCodexLocation } from '../lib/codex/thread-map'
 import { chatTurnService as turns } from '../lib/chat/chat-turn-service'
 import { replyToChatPermission } from '../lib/chat/chat-permission-reply'
 import { claudeSessionRuntime } from '../lib/claude-code/session-runtime'
 import { respondToRuntimeManagedAgentPlan } from '../lib/agent-runtime/extensions/service'
-import { emitHostEffect } from './host'
+import { setHarnessReporter } from '../lib/agent-runtime/harness-events'
+import { emitHostEffect, hasDesktop, browserRpc } from './host'
 import {
-  CHAT_BACKGROUND_TASKS_CHANGED_EVENT,
   type BrowserShellChatSubagentsGetRequest,
   type BrowserShellSubagentMessageRequest,
   type BrowserShellPlanReplyPayload,
@@ -40,8 +39,6 @@ async function subagents(request: BrowserShellChatSubagentsGetRequest) {
       const { CodexAppServerClient } = await import('../lib/codex/app-server-client.ts')
       const { readExistingSubagent } = await import('../lib/codex/subagent-tracker.ts')
       const client = new CodexAppServerClient()
-      // Initialization/read promises report failures through the IPC response.
-      client.on('error', () => {})
       try {
         await client.initialize()
         return await readExistingSubagent(client, parentId, threadId)
@@ -112,13 +109,19 @@ async function sendSubagent(request: BrowserShellSubagentMessageRequest) {
   }
 }
 
-claudeSessionRuntime.subscribeBackgroundTasks((payload) => {
-  emitHostEffect({ type: 'notify', channel: CHAT_BACKGROUND_TASKS_CHANGED_EVENT, payload })
+turns.bindHost({ emitHostEffect, hasDesktop, browserRpc })
+setHarnessReporter(event => {
+  if (event.type !== 'login') emitHostEffect({ type: 'worker', event })
+})
+
+const unsubscribeBackgroundTasks = claudeSessionRuntime.subscribeBackgroundTasks((payload) => {
+  emitHostEffect({ type: 'conversation', change: { kind: 'background-tasks', payload } })
 })
 
 export { turns }
 
 export async function shutdown() {
+  unsubscribeBackgroundTasks()
   await Promise.all([claudeSessionRuntime.closeAll(), closeAllAcpSessions()])
 }
 

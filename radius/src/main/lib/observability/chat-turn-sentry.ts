@@ -103,7 +103,7 @@ export class ChatTurnSentryRecorder {
     }))
   }
 
-  finish(turnId: string, outcome: 'completed' | 'failed' | 'cancelled', completedAt = Date.now()): void {
+  finish(turnId: string, outcome: 'completed' | 'failed' | 'cancelled' | 'disconnected', completedAt = Date.now()): void {
     const turn = this.turns.get(turnId)
     if (!turn) return
     this.turns.delete(turnId)
@@ -111,6 +111,12 @@ export class ChatTurnSentryRecorder {
       for (const span of turn.tools.values()) {
         span.setStatus({ code: 2, message: 'cancelled' })
         span.end(completedAt / 1000)
+      }
+      // Losing the desktop ends its trace without deciding the turn's outcome.
+      if (outcome === 'disconnected') {
+        turn.span.setAttribute('radius.disconnected', true)
+        turn.span.end(completedAt / 1000)
+        return
       }
       turn.span.setAttribute('radius.outcome', outcome)
       turn.span.setStatus({ code: outcome === 'completed' ? 1 : 2, ...(outcome !== 'completed' ? { message: outcome === 'failed' ? 'internal_error' : 'cancelled' } : {}) })

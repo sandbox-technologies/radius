@@ -1,3 +1,5 @@
+import { CHAT_CONVERSATION_CHANGED_EVENT } from '@shared/chat/contracts'
+import { reportHarnessEvent } from '../agent-runtime/harness-events'
 import { getNativeSettingsPreferences } from '@main/features/settings/settings-preferences-store'
 import { shouldRecordChatTelemetry } from '../observability/chat-telemetry/config'
 import { chatTurnTelemetryRecorder } from '../observability/chat-telemetry/chat-turn-recorder'
@@ -6,8 +8,8 @@ import { app, BrowserWindow, type WebContents } from 'electron'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { decodeTabId, encodeTabId, encodeWindowId } from '@sandbox-technologies/radius-cli/protocol'
-import { call } from '../../radiusd/desktop'
-import type { HostEffect } from '../../radiusd/host'
+import { call } from './radiusd-client'
+import type { HostEffect } from './turn-host'
 import type {
   BrowserShellChatTurnStartRequest,
   BrowserShellChatTurnControlAttachRequest,
@@ -15,7 +17,7 @@ import type {
 } from '@shared/chat/contracts'
 import { resolveRuntimeCwd } from './chat-turn-cwd'
 import { harnessProviderForRuntimeModel } from './plan-continuation-runtime'
-import { blockedWorkspaceActivity, isPathWithinWorkspace } from '@main/features/worktrees/workspace-activity-guard'
+import { blockedWorkspaceActivity, isPathWithinWorkspace } from '@main/lib/workspace-activity-guard'
 import {
   getProjectSettingsEnvironment,
   getProjectSettingsSnapshot,
@@ -23,7 +25,7 @@ import {
 import { resolveSourceProjectPathForWorkspace } from '@main/features/worktrees/worktree-service'
 import { radiusAutomationEnvironment } from '@main/features/automation/automation-server'
 import { isPrivateBrowsingProfileId } from '@main/features/private-browsing/private-browsing'
-import { getRuntimeManagedAgentSecretValuesForTurn } from '../agent-runtime/extensions/service'
+import { getRuntimeManagedAgentSecretValuesForTurn } from '../agent-runtime/extensions/settings'
 import { attachTabContextForTurn, type TurnTabContext } from '../content-fetch/resolve-tab-attachments'
 import { loadRadiusProductSkillRuntimeContext, resolveSkillMentionPaths } from '../skills/skills-service'
 import {
@@ -77,10 +79,32 @@ function environment(request: BrowserShellChatTurnStartRequest, sender: WebConte
 type Origin = { sender: WebContents; tabs?: TurnTabContext }
 const origins = new Map<string, Origin>()
 const preparing = new Map<string, { cwd: string; id: string; aborted: boolean }>()
-type Started = Extract<HostEffect, { type: 'started' }>
-const controls = new Map<string, Started & { heartbeat: NodeJS.Timeout; attachments: Map<string, WebContents> }>()
+type Control = Extract<HostEffect, { type: 'started' }> & { heartbeat: NodeJS.Timeout; attachments: Map<string, WebContents> }
+const controls = new Map<string, Control>()
+
+function releaseControl(id: string, control: Control) {
+  clearInterval(control.heartbeat)
+  controls.delete(id)
+  const lease = control.context.controlLease
+  if (lease) {
+    unregisterBrowserHarnessCursorTurn(lease)
+    releaseBrowserHarnessControlLease(lease)
+  }
+}
+
+// Only the desktop's leases expire here. The daemon owns the turns and
+// announces the ones still running when a desktop connects again.
+export function onDaemonDisconnect() {
+  for (const [id, control] of controls) {
+    releaseControl(id, control)
+    chatTurnTelemetryRecorder.abandonTurn(id)
+    chatTurnSentryRecorder.finish(id, 'disconnected')
+  }
+  origins.clear()
+}
 
 export function onEffect(effect: HostEffect) {
+  if (effect.type === 'worker') return reportHarnessEvent(effect.event)
   if (effect.type === 'measure') {
     const { start, requestId, trace } = effect
     chatTurnSentryRecorder.start({ ...start, requestId, trace, model: start.modelId })
@@ -92,9 +116,11 @@ export function onEffect(effect: HostEffect) {
     if (effect.metrics) void chatTurnTelemetryRecorder.finishTurn(effect.turnId, effect.end, effect.metrics)
     return
   }
-  if (effect.type === 'notify') {
+  if (effect.type === 'conversation' || effect.type === 'notify') {
     for (const window of BrowserWindow.getAllWindows()) {
-      if (!window.webContents.isDestroyed()) window.webContents.send(effect.channel, effect.payload)
+      if (window.webContents.isDestroyed()) continue
+      if (effect.type === 'conversation') window.webContents.send(CHAT_CONVERSATION_CHANGED_EVENT, effect.change)
+      else window.webContents.send(effect.channel, effect.payload)
     }
     return
   }
@@ -137,10 +163,7 @@ export function onEffect(effect: HostEffect) {
     const { context } = control
     const lease = context.controlLease
     if (lease?.requestId !== effect.requestId) continue
-    clearInterval(control.heartbeat)
-    controls.delete(id)
-    unregisterBrowserHarnessCursorTurn(lease)
-    releaseBrowserHarnessControlLease(lease)
+    releaseControl(id, control)
     void Promise.resolve(browserSessions.peek(context)?.releaseAgentControlledTabsAtTurnEnd(context))
       .finally(() => agentTabsController.releaseOwner(context))
       .catch(console.warn)

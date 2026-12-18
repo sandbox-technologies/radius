@@ -3,7 +3,7 @@ import { realpath, stat } from 'node:fs/promises'
 import { chatTabIndicators, parsePullRequestUrl, selectPrimaryPullRequest, type ChatInspectorRequest, type ChatInspectorSnapshot, type InspectorChangeSelection, type InspectorChangesPage, type InspectorAttachment, type InspectorPullRequest, type InspectorReviewSelection, type InspectorWorkspace, type PullRequestIdentity } from '@shared/chat/inspector'
 import type { InspectorAttachmentState, InspectorOwedChange } from './inspector-attachments'
 import { chatStorage } from './chat-storage-runtime'
-import { call } from '../../radiusd/desktop'
+import { call } from './radiusd-client'
 import { CodexAttachmentHomeUnavailableError, type CodexInspectorAttachments } from '../codex/inspector-attachments'
 import { discoverBranchPullRequests, readInspectorPullRequest, readInspectorReviewStats, readInspectorWorkspace } from './inspector-git'
 

@@ -1,6 +1,6 @@
 import { BrowserWindow, app, ipcMain as electronIpcMain, type IpcMain, type WebContents } from 'electron'
 
-import { call } from '@main/radiusd/desktop'
+import { call } from '@main/lib/chat/radiusd-client'
 import { updateRadiusWorktreeBranch } from '@main/features/worktrees/worktree-service'
 import {
   PROJECT_GIT_CHECKOUT_BRANCH_CHANNEL,

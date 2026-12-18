@@ -1,4 +1,4 @@
-import { runtimeHost } from '../../runtime-host'
+import { runtimeHost } from '../runtime-host'
 import { randomUUID } from 'node:crypto'
 import { existsSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -108,7 +108,7 @@ import {
 import {
   blockedWorkspaceActivity,
   isPathWithinWorkspace,
-} from '@main/features/worktrees/workspace-activity-guard'
+} from '@main/lib/workspace-activity-guard'
 
 interface StartTurnOptions {
   requestId: string

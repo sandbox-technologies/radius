@@ -1,4 +1,4 @@
-import { runtimeHost } from '../../runtime-host'
+import { runtimeHost } from '../runtime-host'
 import {
   openSqliteDatabase,
   type SqliteDatabaseLike,

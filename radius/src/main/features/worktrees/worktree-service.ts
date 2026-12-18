@@ -40,7 +40,7 @@ import {
   blockWorkspaceActivity,
   blockedWorkspaceActivity,
   unblockWorkspaceActivity,
-} from './workspace-activity-guard'
+} from '../../lib/workspace-activity-guard'
 import { getWorkspaceActivityOwners } from './workspace-activity-owners'
 import { spawnWorktreeProcess, terminateSetupProcessTree } from './worktree-setup-process-tree'
 

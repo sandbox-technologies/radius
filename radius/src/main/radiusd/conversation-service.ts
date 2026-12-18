@@ -1,6 +1,6 @@
 import type { CanonicalRadiusAgentEvent } from '@inspector/chat-core'
 import * as canonical from '@inspector/chat-core/agent/canonical-radius-events'
-import * as reducerModule from '../../../../packages/chat-core/src/agent/radius-event-reducer.ts'
+import * as reducerModule from '@inspector/chat-core'
 import * as appendModule from '../../../../packages/chat-core/src/agent/tool-output-append.ts'
 import type { ChatMessage } from '@inspector/contracts'
 import { itemChange, turnRevision, type ConversationItemPatch, type ConversationTurn, type ConversationFrame } from '@shared/chat/conversation'
@@ -8,9 +8,9 @@ import type { SqliteDatabaseLike } from '../lib/persistence/sqlite-database'
 import { unwrapModuleNamespace } from '../lib/module-interop'
 import { hasLegacyMessages, legacyWindow, mixedPrompts, type LegacyGroupCache } from './legacy-window'
 
-const { RadiusAgentEventReducer } = unwrapModuleNamespace(reducerModule) as typeof reducerModule
-const { appendedSuffix } = unwrapModuleNamespace(appendModule) as typeof appendModule
-const { isCanonicalRadiusAgentEvent } = unwrapModuleNamespace(canonical) as typeof canonical
+const { RadiusAgentEventReducer } = unwrapModuleNamespace(reducerModule)
+const { appendedSuffix } = unwrapModuleNamespace(appendModule)
+const { isCanonicalRadiusAgentEvent } = unwrapModuleNamespace(canonical)
 
 class InvalidRow extends Error {}
 

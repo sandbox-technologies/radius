@@ -1,3 +1,4 @@
+import type { ChatPageQueuedMessageSnapshot } from '../internal-pages/contracts/chat'
 import type { AgentRunEntry, RadiusReducedPlanProgress } from '@inspector/chat-core'
 import type { ChatMessage } from '@inspector/contracts'
 
@@ -103,7 +104,7 @@ export function applyItemPatch(prior: ConversationTurn | undefined, patch: Conve
 
 export interface ConversationUpdate {
   itemPatches?: ConversationItemPatch[]
-  queued?: import('../internal-pages/contracts/chat').ChatPageQueuedMessageSnapshot[]
+  queued?: ChatPageQueuedMessageSnapshot[]
   /** The command target belongs to the conversation, even in a second window. */
   active?: { turnId: string; requestId: string } | null
   conversationId: string

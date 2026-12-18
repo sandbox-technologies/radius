@@ -65,6 +65,31 @@ if (browserShellUserDataDir) {
   app.setPath('userData', join(app.getPath('appData'), 'Radius'))
 }
 
+setDesktopShell(shell)
+setHarnessReporter(event => {
+  if (event.type === 'auth-changed') return emitAgentAuthChanged()
+  if (event.type === 'login') return reportClaudeLoginFailureToSentry(event.error, event.context)
+  const { extensionId } = event
+  if (event.type === 'exit') {
+    const { code, signal, provider } = event
+    const exit = signal ? `signal ${signal}` : `code ${code ?? 'unknown'}`
+    return captureProcessHealthDiagnostic({
+      kind: 'agent-host-exited-abnormally',
+      processName: 'agent-host',
+      message: `External agent harness ${extensionId} exited abnormally with ${exit}.`,
+      extra: { code, signal, provider },
+    })
+  }
+  const { diagnostic } = event
+  withSentryMain(sentry => {
+    if (diagnostic.level === 'warning' || diagnostic.level === 'error') {
+      sentry.logger[diagnostic.level === 'warning' ? 'warn' : 'error']('agent.operational_warning', {
+        component: diagnostic.source, stage: diagnostic.category, requestId: diagnostic.requestId, extensionId,
+      })
+    }
+    sentry.addBreadcrumb(buildHarnessDiagnosticBreadcrumb(diagnostic, extensionId))
+  })
+})
 initializeRuntimeHost({
   root: app.getAppPath(), packaged: app.isPackaged, resources: process.resourcesPath,
   userDataPath: app.getPath('userData'),
@@ -795,13 +820,15 @@ import {
   scheduleHarnessModelCatalogRefresh,
 } from '@main/features/settings/harness-model-catalog-cache'
 import {
-  executeRuntimeManagedAgentSettingsAction,
-  getRuntimeManagedAgentSettingsStatus,
   listAgentHarnessSettingsConfigSources,
   listRuntimeManagedAgentRuntimeCatalogs,
   onAgentHarnessRegistryChanged,
-  submitRuntimeManagedAgentSettings,
 } from '@main/lib/agent-runtime/extensions/service'
+import {
+  executeRuntimeManagedAgentSettingsAction,
+  getRuntimeManagedAgentSettingsStatus,
+  submitRuntimeManagedAgentSettings,
+} from '@main/lib/agent-runtime/extensions/settings'
 import {
   onAgentRuntimeProvisioningChanged,
   scheduleAgentRuntimeProvisioning,
@@ -925,12 +952,16 @@ import {
   CHAT_CONVERSATION_OPEN_FROM_HISTORY_EVENT,
   type ChatConversationOpenFromHistoryRequest,
 } from '@shared/chat/history-contracts'
-import { registerConversations } from './radiusd/desktop'
-import { initializeRuntimeHost } from './runtime-host'
-import { chatTurnService, onEffect } from '@main/lib/chat/chat-turn-runtime'
+import { setClaudePreferences } from './lib/claude-code/preferences'
+import { call, registerConversations, updateDaemonPreferences } from './lib/chat/radiusd-client'
+import { setHarnessReporter } from './lib/agent-runtime/harness-events'
+import { buildHarnessDiagnosticBreadcrumb } from './lib/agent-runtime/harness-diagnostics-sentry'
+import { reportClaudeLoginFailureToSentry } from './lib/observability/cli-login-failure-sentry'
+import { setDesktopShell } from './lib/agent-runtime/open-path'
+import { initializeRuntimeHost } from './lib/runtime-host'
+import { chatTurnService, onEffect, onDaemonDisconnect } from '@main/lib/chat/chat-turn-runtime'
 import { registerChatVisualizationHandlers } from '@main/lib/chat/chat-visualization-ipc'
 import { registerChatInspectorHandlers } from '@main/lib/chat/chat-inspector-ipc'
-import { call } from './radiusd/desktop'
 import { createBrowserShellFilePreviewUrl } from '@main/lib/files/file-preview-stream'
 import { registerDisplayMediaForAllProfiles } from '@main/features/profiles/session/display-media'
 import { registerWebAuthnAccountSelectionForAllProfiles } from '@main/features/profiles/session/webauthn-accounts'
@@ -1225,7 +1256,7 @@ import {
   startBrowserShellAutoUpdater,
   refreshAutomaticUpdateSettings,
 } from '@main/lib/updates/update-controller'
-import { initSentryMain } from '@main/lib/observability/sentry-runtime'
+import { initSentryMain, withSentryMain } from '@main/lib/observability/sentry-runtime'
 import { beginSpaceOperation } from '@main/lib/observability/space-lifecycle'
 import { reportBackingOrderRefused, reportSpaceWindowAnomaly } from '@main/lib/observability/space-window-anomalies'
 import { startStartupReadinessDiagnostics, recordStartupReadiness, recordUpdateRestartReadiness } from '@main/lib/observability/startup-readiness'
@@ -1236,7 +1267,7 @@ import {
 } from '@main/lib/product-analytics'
 import { createNativeNuxAnalytics } from '@main/features/nux/nux-analytics'
 import type { ProductAnalyticsNuxAction } from '@shared/product-analytics/contracts'
-import { installFatalSignalGuardSentryReporter } from '@main/lib/observability/process-health-sentry-adapter'
+import { installFatalSignalGuardSentryReporter, captureProcessHealthDiagnostic } from '@main/lib/observability/process-health-sentry-adapter'
 import { syncSentryUser } from '@main/lib/observability/sentry-user'
 import { createSentryContentFetchTelemetrySink } from '@main/lib/content-fetch/content-fetch-sentry-adapter'
 import { getNativeAppearanceForWindow } from '@main/lib/native-appearance'
@@ -3182,7 +3213,19 @@ function showNativeNuxAgentAfterAuth(
   }
 }
 
+function claudeSessionPreferences() {
+  const prefs = getNativeSettingsPreferences()
+  return {
+    claudeCodeOtherMacs: prefs.claudeCodeOtherMacs,
+    claudeCodeLendSignIn: prefs.claudeCodeLendSignIn,
+    claudeCodeDisableExperimentalBetas: prefs.claudeCodeDisableExperimentalBetas,
+    setupLane: prefs.agentHarnessActiveSetupLanes['claude-code'],
+  }
+}
+
 function broadcastSettingsPreferencesUpdated(): void {
+  setClaudePreferences(claudeSessionPreferences())
+  updateDaemonPreferences()
   const payload = getSettingsPreferencesPayload()
   notifySettingsPreferenceChanges(payload)
   for (const window of BrowserWindow.getAllWindows()) {
@@ -9054,7 +9097,15 @@ app.whenReady().then(async () => {
     },
   )
   ipcMain.handle(CHAT_QUEUE_CHANNEL, (_event, command: import('@shared/chat/contracts').QueueCommand) => call('updateQueue', command))
-  registerConversations(ipcMain, { app, onEffect })
+  setClaudePreferences(claudeSessionPreferences())
+  const disposeConversations = registerConversations(ipcMain, {
+    app, onEffect, onDisconnect: onDaemonDisconnect, preferences: claudeSessionPreferences,
+    async handleBrowserRpc(payload) {
+      const { handleBrowserHarnessRpc } = await import('./features/browser-harness/rpc/browser-harness-rpc-server')
+      return handleBrowserHarnessRpc(payload)
+    },
+  })
+  onAppQuit(app, disposeConversations)
   ipcMain.handle(CHAT_TURN_CONTROL_ATTACH_CHANNEL, (event, request: BrowserShellChatTurnControlAttachRequest) =>
     chatTurnService.attachBrowserControl(request, event.sender))
   ipcMain.on(CHAT_TURN_CONTROL_DETACH_CHANNEL, (event, request: BrowserShellChatTurnControlDetachRequest) =>

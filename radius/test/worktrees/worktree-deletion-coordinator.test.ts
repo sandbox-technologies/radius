@@ -8,7 +8,7 @@ import test from 'node:test'
 import {
   blockedWorkspaceActivity,
   _clearWorkspaceActivityGuardsForTests,
-} from '../../src/main/features/worktrees/workspace-activity-guard.ts'
+} from '../../src/main/lib/workspace-activity-guard.ts'
 import {
   setWorkspaceActivityOwners,
   type WorkspaceActivityOwners,

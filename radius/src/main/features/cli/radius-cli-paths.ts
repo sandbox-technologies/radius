@@ -1,4 +1,4 @@
-import { runtimeHost } from '../../runtime-host'
+import { runtimeHost } from '../../lib/runtime-host'
 import { join, resolve } from 'node:path'
 import { prependExecutableDirectory } from './radius-cli-path-utils.ts'
 

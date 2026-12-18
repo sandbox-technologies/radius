@@ -1,6 +1,6 @@
 import type { BrowserShellChatTurnStartRequest, QueueCommand } from '@shared/chat/contracts'
-import { conversationCommitted } from '../lib/chat/conversation-changes'
-import { emitHostEffect, type TurnContext } from './host'
+import { conversationCommitted } from './conversation-changes'
+import type { TurnContext } from './turn-host'
 
 type Entry = { request: BrowserShellChatTurnStartRequest; host: TurnContext }
 type Result = { ok: boolean; error?: string }
@@ -13,6 +13,7 @@ export class TurnQueue {
   constructor(
     private readonly active: (id: string) => boolean,
     private readonly deliver: (entry: Entry, steer: boolean) => Promise<Result>,
+    private readonly onDrop?: (requestId: string) => void,
   ) {}
 
   get busy() {
@@ -51,7 +52,7 @@ export class TurnQueue {
     const remaining = entries.filter((item) => item !== entry)
     if (remaining.length) this.entries.set(id, remaining)
     else this.entries.delete(id)
-    if (!started) emitHostEffect({ type: 'ended', requestId: entry.request.requestId, ok: false })
+    if (!started) this.onDrop?.(entry.request.requestId)
     conversationCommitted(id)
   }
 

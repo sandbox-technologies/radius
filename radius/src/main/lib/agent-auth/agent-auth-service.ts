@@ -25,10 +25,8 @@ import {
   loginToOAuthProvider,
 } from '@main/lib/agent-auth/provider-auth'
 import { remoteProjectOf } from '@main/lib/remote-macs/remote-project'
-import {
-  getRuntimeManagedAgentAuthStatus,
-  listRuntimeManagedAgentExtensions,
-} from '@main/lib/agent-runtime/extensions/service.ts'
+import { listRuntimeManagedAgentExtensions } from '@main/lib/agent-runtime/extensions/service.ts'
+import { getRuntimeManagedAgentAuthStatus } from '@main/lib/agent-runtime/extensions/settings.ts'
 import { getNativeSettingsPreferences } from '@main/features/settings/settings-preferences-store'
 
 type AgentAuthResult = {

@@ -1,28 +1,28 @@
+import type { ClaudePreferences } from '../lib/claude-code/preferences'
 import { serialize, deserialize } from 'node:v8'
 import type { Socket } from 'node:net'
 import type { ConversationFrame } from '@shared/chat/conversation'
-import type { HostEffect } from './host'
-import type { ChatStorage } from '../lib/chat/chat-storage-contracts'
+import type { HostEffect } from '../lib/chat/turn-host'
+import type { BrowserHarnessRpcPayload } from '../features/browser-harness/rpc/browser-harness-rpc-core'
 
-export type Commands = typeof import('./commands').commands & ChatStorage
 declare const __RADIUS_BUILD__: string
 export const hello = {
   op: 'hello',
-  protocol: 1,
+  protocol: 2,
   build: typeof __RADIUS_BUILD__ === 'string' ? __RADIUS_BUILD__ : 'development',
 } as const
 
 export type Request =
   | { op: 'hello'; protocol: number; build: string }
   | { op: 'attach'; opening?: boolean; itemPatches?: boolean; key: string; id: string; limit: number; known?: [string, string][] }
-  | { op: 'desktop' }
+  | { op: 'desktop'; preferences: ClaudePreferences }
   | { op: 'browserReply'; id: number; value?: unknown; error?: string }
   | { op: 'detach'; key: string }
-  | { op: 'command'; id: number; method: keyof Commands; args: unknown[] }
+  | { op: 'command'; id: number; method: string; args: unknown[] }
 
 export type Response =
   | { hello: 'accepted' | 'replacing' | 'incompatible'; protocol: number; build: string }
-  | { browser: import('../features/browser-harness/rpc/browser-harness-rpc-core').BrowserHarnessRpcPayload; id: number }
+  | { browser: BrowserHarnessRpcPayload; id: number }
   | { key: string; known: [string, string][]; update: ConversationFrame } | { effect: HostEffect } | { id: number; value?: unknown; error?: string }
 
 // Both ends use the same bundled Node runtime. Frame commands and opaque
@@ -30,7 +30,7 @@ export type Response =
 const MAX_FRAME = 256 * 1024 * 1024
 export function receive<T>(socket: Socket, accept: (msg: T) => void): void {
   let size = 0
-  socket.on('readable', () => {
+  function readFrames() {
     try {
       while (!socket.destroyed) {
         if (!size) {
@@ -48,7 +48,9 @@ export function receive<T>(socket: Socket, accept: (msg: T) => void): void {
     } catch (error) {
       socket.destroy(error as Error)
     }
-  })
+  }
+  socket.on('readable', readFrames)
+  socket.once('close', () => socket.off('readable', readFrames))
 }
 
 export function send(socket: Socket, msg: Request | Response) {

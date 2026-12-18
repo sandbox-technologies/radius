@@ -1,11 +1,11 @@
 import { localConversationTitle } from './conversation-title'
-import { runtimeHost } from '../../runtime-host'
-import { createTurnMetrics, collectTurnMetrics, type TurnMetrics } from '../observability/chat-telemetry/chat-turn-recorder'
+import { runtimeHost } from '../runtime-host'
+import { createTurnMetrics, collectTurnMetrics, type TurnMetrics } from '../observability/chat-telemetry/turn-metrics'
 import { recordBrowserTraceEvents, finishBrowserTraceForTurn } from '@main/features/browser-harness/consolidation'
 import { discardBrowserTraceForTurn } from '@main/features/browser-harness/consolidation/trace-recorder'
-import { TurnQueue } from '../../radiusd/turn-queue'
+import { TurnQueue } from './turn-queue'
 import { SqliteChatHistoryStore } from './chat-history-store'
-import { browserRpc, emitHostEffect, hasDesktop, type TurnContext } from '../../radiusd/host'
+import type { TurnContext, TurnHost } from './turn-host'
 import { conversationCommitted } from './conversation-changes'
 import type { TurnStallReport } from '../observability/agent-turn-stall-monitor'
 import { providerHistory } from './provider-history'
@@ -20,7 +20,6 @@ import {
 } from '@inspector/chat-core'
 import {
   CHAT_AUTH_FALLBACK_EVENT,
-  CHAT_CONVERSATION_TITLE_UPDATED_EVENT,
   type BrowserShellChatAuthFallbackPayload,
   type BrowserShellChatConversationTitleReplacePolicy,
   type BrowserShellChatConversationTitleSource,
@@ -50,9 +49,9 @@ import { CURSOR_AGENT_DEFAULT_RUNTIME_MODEL_ID } from '@shared/cursor/cursor-age
 import {
   blockedWorkspaceActivity,
   isPathWithinWorkspace,
-} from '@main/features/worktrees/workspace-activity-guard'
+} from '@main/lib/workspace-activity-guard'
 import { cancelPermissionsForRequest } from '@main/lib/agent-runtime/permission-router'
-import { browserHarnessContextForTurn } from '../../radiusd/browser-context'
+import { browserHarnessContextForTurn } from './browser-context'
 import {
   getAgentHarnessTranscriptCapabilitiesForProvider,
   getRuntimeManagedAgentExtensionForProvider,
@@ -189,15 +188,6 @@ function steerImagesFromRequest(
   return images.length > 0 ? images : undefined
 }
 
-/**
- * Browser-run traces feed the offline skill consolidation pass. Private
- * browsing turns never record traces — knowledge learned there must not
- * persist into the profile's skills.
- */
-function reportTurnStall(report: TurnStallReport) {
-  emitHostEffect({ type: 'stall', report })
-}
-
 function logChatSendDebug(stage: string, detail: Record<string, unknown> = {}): void {
   if (!CHAT_SEND_DEBUG_ENABLED) return
   console.info('[browser-shell:chat-send-debug]', stage, detail)
@@ -289,7 +279,7 @@ interface PendingPermission {
   request?: unknown
 }
 
-function turnStallContext(active: ActiveTurn): TurnStallContext {
+function turnStallContext(active: ActiveTurn, connected: boolean): TurnStallContext {
   return {
     requestId: active.requestId,
     turnId: active.turnId,
@@ -299,9 +289,9 @@ function turnStallContext(active: ActiveTurn): TurnStallContext {
     model: active.modelId,
     runtimePhase: active.phase,
     pendingPermissionCount: active.pendingPermissions.size,
-    subscriberCount: Number(hasDesktop()),
-    hostDestroyed: !hasDesktop(),
-    browserControlActive: hasDesktop(),
+    subscriberCount: Number(connected),
+    hostDestroyed: !connected,
+    browserControlActive: connected,
   }
 }
 
@@ -449,6 +439,13 @@ export class ChatTurnService {
   private readonly activeByTurnId = new Map<string, ActiveTurn>()
   private readonly steerAttempts = new WeakMap<ActiveTurn, Map<string, Promise<BrowserShellChatTurnSteerResponse>>>()
   private readonly planContinuationRuntimeGate = new PlanContinuationRuntimeGate()
+  private host?: TurnHost
+  private readonly reportTurnStall = (report: TurnStallReport) => this.host?.emitHostEffect({ type: 'stall', report })
+
+  bindHost(host: TurnHost) {
+    this.host = host
+  }
+
   private readonly journal: ChatTurnJournal
 
   constructor(journal: ChatTurnJournal = openChatTurnJournal()) {
@@ -637,7 +634,7 @@ export class ChatTurnService {
       }),
       heartbeat: setInterval(() => {
         this.appendServiceEvent(active, 'turn.heartbeat', { message: 'The inference provider is still working.' })
-        checkTurnStall(active.stall, turnStallContext(active), reportTurnStall)
+        checkTurnStall(active.stall, turnStallContext(active, !!this.host?.hasDesktop()), this.reportTurnStall)
       }, HEARTBEAT_INTERVAL_MS),
       stall: createTurnStallState(),
     }
@@ -771,7 +768,7 @@ export class ChatTurnService {
       worktreeBaselinePromise: remoteHost ? Promise.resolve(null) : captureTurnWorktreeSnapshot(cwd).catch(() => null),
       heartbeat: setInterval(() => {
         this.appendServiceEvent(active, 'turn.heartbeat', { message: 'The inference provider is still working.' })
-        checkTurnStall(active.stall, turnStallContext(active), reportTurnStall)
+        checkTurnStall(active.stall, turnStallContext(active, !!this.host?.hasDesktop()), this.reportTurnStall)
       }, HEARTBEAT_INTERVAL_MS),
       stall: createTurnStallState(),
     }
@@ -831,11 +828,11 @@ export class ChatTurnService {
       harnessId,
       requestId: active.requestId,
     }
-    emitHostEffect({ type: 'notify', channel: CHAT_CONVERSATION_TITLE_UPDATED_EVENT, payload })
+    this.host?.emitHostEffect({ type: 'conversation', change: { kind: 'title', payload } })
   }
 
   browserEndpoint(requestId: string) {
-    return hasDesktop() && this.activeByRequestId.has(requestId) ? browserRpc.ensureStarted() : undefined
+    return this.host?.hasDesktop() && this.activeByRequestId.has(requestId) ? this.host?.browserRpc.ensureStarted() : undefined
   }
 
   get busy() { return this.activeByTurnId.size > 0 || this.queue.busy || claudeSessionRuntime.peek()?.hasBackgroundWork() }
@@ -847,16 +844,17 @@ export class ChatTurnService {
       const active = [...this.activeByTurnId.values()].find(turn => turn.conversationId === request.conversationId)
       return active ? this.steerActiveTurnFromStartRequest(active, request) : { ok: false }
     },
+    requestId => this.host?.emitHostEffect({ type: 'ended', requestId, ok: false }),
   )
 
   private readonly sessionContexts = new WeakMap<BrowserShellChatTurnStartRequest['context']['identity'], TurnContext>()
   private begin(active: ActiveTurn, origin: 'user' | 'agent') {
     this.announce(active)
     const { turnId, conversationId, requestId, request, source: provider, modelId, runId, startedAt } = active
-    const share = !!active.host.shareTelemetry && !active.host.privateBrowsing && hasDesktop()
+    const share = !!active.host.shareTelemetry && !active.host.privateBrowsing && !!this.host?.hasDesktop()
     if (share) active.metrics = createTurnMetrics()
     const runtime = request.context.runtime
-    emitHostEffect({ type: 'measure', requestId, trace: request.trace, share, start: {
+    this.host?.emitHostEffect({ type: 'measure', requestId, trace: request.trace, share, start: {
       turnId, conversationId, chatSessionId: request.sessionId, provider, modelId, runId, startedAt, origin,
       userText: share ? latestUserTextFromRequest(request) : '',
       harnessLabel: getRuntimeManagedAgentExtensionForProvider(provider)?.metadata?.label,
@@ -871,7 +869,7 @@ export class ChatTurnService {
 
   private announce(active: ActiveTurn) {
     this.sessionContexts.set(active.request.context.identity, active.host)
-    emitHostEffect({ type: 'started', conversationId: active.conversationId, provider: active.source,
+    this.host?.emitHostEffect({ type: 'started', conversationId: active.conversationId, provider: active.source,
       context: browserHarnessContextForTurn(active.request, active.controlLease) })
   }
 
@@ -1328,7 +1326,7 @@ export class ChatTurnService {
       provider: extension.provider,
     })
     const { ensureAgentRuntimeReadyForProvider } = await import('../agent-runtime/runtime-provisioner')
-    const [, browserHarnessRpc] = await Promise.all([ensureAgentRuntimeReadyForProvider(extension.provider), browserRpc.ensureStarted()])
+    const [, browserHarnessRpc] = await Promise.all([ensureAgentRuntimeReadyForProvider(extension.provider), this.host?.browserRpc.ensureStarted()])
     if (active.phase !== 'running') return
     const { radiusProductSkills, secretValues } = active.host
     mark('dispatching-turn-start', { skillPaths: radiusProductSkills?.skillPaths.length ?? 0 })
@@ -1421,10 +1419,10 @@ export class ChatTurnService {
       exitCode: 130,
       reason: 'aborted',
     }, 'cancelled')
-    emitHostEffect({ type: 'finish', turnId: active.turnId, end: { status: 'cancelled', completedAt }, metrics: active.metrics })
+    this.host?.emitHostEffect({ type: 'finish', turnId: active.turnId, end: { status: 'cancelled', completedAt }, metrics: active.metrics })
     discardBrowserTraceForTurn(active.turnId)
     this.journal.completeTurn(active.turnId, 'cancelled', undefined, completedAt)
-    emitHostEffect({ type: 'ended', requestId: active.requestId, ok: false })
+    this.host?.emitHostEffect({ type: 'ended', requestId: active.requestId, ok: false })
     this.disposeActiveTurn(active)
   }
 
@@ -1759,7 +1757,7 @@ export class ChatTurnService {
       reason: endPayload.reason,
     }, status === 'completed' ? 'completed' : status === 'cancelled' ? 'cancelled' : 'failed')
     this.journal.completeTurn(active.turnId, status, endPayload.message, completedAt, endPayload.reportedRunId)
-    emitHostEffect({ type: 'finish', turnId: active.turnId, metrics: active.metrics,
+    this.host?.emitHostEffect({ type: 'finish', turnId: active.turnId, metrics: active.metrics,
       end: { status, completedAt, message: endPayload.message, usedModelId: active.modelId } })
     if (!active.host.privateBrowsing) {
       finishBrowserTraceForTurn(active.turnId, {
@@ -1768,13 +1766,13 @@ export class ChatTurnService {
     }
     try {
       if (this.journal.getFileChangeSummariesForTurn(active.turnId, active.cwd).length) {
-      emitHostEffect({ type: 'notify', channel: 'chat:diff-ready', payload: {
+      this.host?.emitHostEffect({ type: 'notify', channel: 'chat:diff-ready', payload: {
         conversationId: active.conversationId, projectPath: active.cwd, turnId: active.turnId,
         turnIndex: activeTurnIndexForRequest(active.request) ?? 0,
       } })
       }
     } catch (error) { console.warn('[radiusd] Diff notification failed', error) }
-    emitHostEffect({ type: 'ended', requestId: active.requestId, ok: status === 'completed' })
+    this.host?.emitHostEffect({ type: 'ended', requestId: active.requestId, ok: status === 'completed' })
     this.disposeActiveTurn(active)
   }
 
@@ -1852,7 +1850,7 @@ export class ChatTurnService {
   private persist(active: ActiveTurn, events: CanonicalRadiusAgentEvent[]): void {
     if (events.length === 0) return
     if (events.some(event => (event.payload.tool as { kind?: string })?.kind === 'compaction')) {
-      emitHostEffect({ type: 'compacted', requestId: active.requestId })
+      this.host?.emitHostEffect({ type: 'compacted', requestId: active.requestId })
     }
     if (!active.host.privateBrowsing) {
       recordBrowserTraceEvents({
@@ -1864,9 +1862,9 @@ export class ChatTurnService {
         const args = event.payload.args as Record<string, unknown> | undefined
         const label = [args?.title, event.payload.label, event.payload.toolName]
           .find((value): value is string => typeof value === 'string' && Boolean(value.trim()))
-        emitHostEffect({ type: 'cursor', turnId: active.turnId, label: label ?? 'Running tool' })
+        this.host?.emitHostEffect({ type: 'cursor', turnId: active.turnId, label: label ?? 'Running tool' })
       }
-      noteTurnActivity(active.stall, event as { kind: string; seq?: number; status?: string; payload?: Record<string, unknown> }, turnStallContext(active), reportTurnStall)
+      noteTurnActivity(active.stall, event as { kind: string; seq?: number; status?: string; payload?: Record<string, unknown> }, turnStallContext(active, !!this.host?.hasDesktop()), this.reportTurnStall)
     }
     this.journal.appendEvents(events)
     if (active.metrics) collectTurnMetrics(active.metrics, events)
@@ -1878,7 +1876,7 @@ export class ChatTurnService {
       reason: 'no-stored-tokens',
       message,
     }
-    emitHostEffect({ type: 'notify', channel: CHAT_AUTH_FALLBACK_EVENT, payload })
+    this.host?.emitHostEffect({ type: 'notify', channel: CHAT_AUTH_FALLBACK_EVENT, payload })
   }
 
   private disposeActiveTurn(active: ActiveTurn): void {
@@ -1887,7 +1885,7 @@ export class ChatTurnService {
     // from a runtime that will never exist.
     active.phase = 'ended'
     active.steerReadiness?.resolve()
-    endTurnStall(active.stall, turnStallContext(active), reportTurnStall, 'disposed')
+    endTurnStall(active.stall, turnStallContext(active, !!this.host?.hasDesktop()), this.reportTurnStall, 'disposed')
     logChatSendDebug('chat-turn-service:dispose-active-turn', {
       requestId: active.requestId,
       turnId: active.turnId,
