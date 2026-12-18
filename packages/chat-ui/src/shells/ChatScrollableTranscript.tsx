@@ -1474,9 +1474,14 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
     }
     if (shouldAutoScrollRef.current) {
       // Native scrollbar and accessibility scrolls can arrive without a
-      // pointer event. A move up from the unchanged end is a real scroll,
-      // unlike a clamped offset or a gap opened by growing content.
-      if (delta < 0 && (draggingRef.current || Math.abs(getDistanceFromBottom(container) + delta) <= 0.5)) {
+      // pointer event. A concurrent composer resize can move the end before
+      // the scroll event arrives. A jump of a viewport or more into history
+      // must mount that viewport, not leave only the distant tail mounted.
+      if (delta >= 0) return
+      const height = container.clientHeight
+      const distance = container.scrollHeight - top - height
+      const pageJump = virtualizeTurnGroupsEnabledRef.current && height > 0 && -delta >= height && distance >= height
+      if (draggingRef.current || Math.abs(distance + delta) <= 0.5 || pageJump) {
         stopFollowing()
       }
       return

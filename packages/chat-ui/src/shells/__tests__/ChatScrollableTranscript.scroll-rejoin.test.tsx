@@ -162,6 +162,21 @@ describe('scroll follow rejoin threshold', () => {
     expect(scroll.scrollTop).toBe(scrollHeight - CLIENT_HEIGHT)
   })
 
+  it.each([false, true])('mounts history after a page jump concurrent with resize (streaming: %s)', async (streaming) => {
+    const scroll = await mountAtBottom(streaming)
+    expect(scroll.querySelector('[data-message-key="user-user-0"]')).toBeNull()
+    scrollHeight += 80
+    await act(async () => {
+      scroll.scrollTop = 0
+      scroll.dispatchEvent(new Event('scroll'))
+      flushFrames(2)
+    })
+    expect(scroll.querySelector('[data-message-key="user-user-0"]')).not.toBeNull()
+    expect(scroll.querySelector('[data-message-key="user-user-29"]')).toBeNull()
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+    expect(scroll.scrollTop).toBe(0)
+  })
+
   it('detaches on an upward drag and stays detached on visibility restore', async () => {
     const scroll = await mountAtBottom(true)
     await act(async () => {
