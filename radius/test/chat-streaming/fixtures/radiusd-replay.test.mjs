@@ -11,7 +11,7 @@ import process from 'node:process'
 import { URL } from 'node:url'
 import test from 'node:test'
 import { receive, send } from '../../../src/main/radiusd/protocol.ts'
-import { applyItemPatch } from '../../../src/shared/chat/conversation.ts'
+import { applyItemPatch, turnRevision } from '../../../src/shared/chat/conversation.ts'
 import { packagedHeavyChatConfig } from './packaged-heavy-chat-probe.mjs'
 
 async function launch(t) {
@@ -95,6 +95,9 @@ test('compiled radiusd delivers a real live socket frame and exact durable repla
   const config = { ...base, durationSeconds }
   const ticks = durationSeconds * config.hz
   const names = base.conversationIds
+  const limit = process.env.RADIUS_REPLAY_LARGE_WINDOW === '1' ? 512 : 8
+  const history = new Map(names.map(name => [name, Array.from({ length: limit }, (_, i) =>
+    [name + '-history-' + (625 - limit + i), '3/completed'])]))
   assert.equal((await call('init', config)).pid, child.pid)
   for (const name of names) assert.equal(await call('seed', name), 625)
   const client = await connect()
@@ -116,12 +119,14 @@ test('compiled radiusd delivers a real live socket frame and exact durable repla
     }
     if (msg.error) throw Error(msg.error)
     if (msg.id === 1) {
-      for (const name of names) send(client, { op: 'attach', key: name, id: name, limit: 8, known: [], itemPatches })
+      for (const name of names) send(client, { op: 'attach', key: name, id: name, limit, known: [], itemPatches })
       return
     }
     const name = msg.key
     assert.ok(names.includes(name))
     assert.equal(msg.update.conversationId, name)
+    assert.equal(msg.update.hasEarlier, true)
+    assert.deepEqual(msg.update.order, msg.known.map(([id]) => id))
     frames++
     const rows = msg.update.changed.map(row => {
       bytes += Buffer.byteLength(row)
@@ -131,9 +136,11 @@ test('compiled radiusd delivers a real live socket frame and exact durable repla
       return turn
     })
     if (!opened.has(name)) {
-      assert.equal(rows.length, 8)
-      assert.equal(rows[0].messages[0].parts[0].text, 'Question 617')
-      assert.equal(rows[7].id, name + '-history-624')
+      assert.equal(rows.length, limit)
+      assert.deepEqual(msg.known, history.get(name))
+      assert.deepEqual(rows.map(row => [row.id, turnRevision(row)]), msg.known)
+      assert.equal(rows[0].messages[0].parts[0].text, 'Question ' + (625 - limit))
+      assert.equal(rows[limit - 1].id, name + '-history-624')
       opened.add(name)
       if (opened.size === names.length) initial.resolve()
       return
@@ -153,6 +160,8 @@ test('compiled radiusd delivers a real live socket frame and exact durable repla
     }
     const live = rows.find(row => row.id === name + '-live')
     if (!live) return
+    assert.deepEqual(msg.known, [...history.get(name).slice(1), [live.id, turnRevision(live)]])
+    assert.equal(rows.length, 1, 'ordinary updates must not retransmit settled history')
     checkPrefix(live, names.indexOf(name), ticks)
     assert.ok(live.seq >= (previous.get(name)?.seq ?? 0))
     liveHashes.get(name).update(JSON.stringify(live, (_key, value) =>
@@ -191,7 +200,7 @@ test('compiled radiusd delivers a real live socket frame and exact durable repla
     assert.equal(turn.events, ticks + Math.ceil(ticks / 64) + 4)
     assert.match(turn.sha256, /^[0-9a-f]{64}$/)
   }
-  t.diagnostic(JSON.stringify({ scope: 'compiled-daemon-socket-only', durationSeconds, history: 5000, active: active.size,
+  t.diagnostic(JSON.stringify({ scope: 'compiled-daemon-socket-only', durationSeconds, history: 5000, limit, active: active.size,
     liveHashes: names.map(name => liveHashes.get(name).digest('hex')),
     completed: finished.size, frames, patches, traffic, itemBytes, changedRowBytes: bytes, before, after, verified: verified.turns }))
   await call('cleanup')
