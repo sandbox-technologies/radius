@@ -35,6 +35,7 @@ interface ChatLinkNavigationEvent extends Event {
 }
 
 export interface ChatLinkNavigationState {
+  readonly lifetime: AbortController
   readonly ownedCompanionBySourceTabId: Map<number, ChatLinkCompanionOwnership>
   readonly pendingOpenBySourceTabId: Map<number, Promise<number | null>>
   disposed: boolean
@@ -43,6 +44,7 @@ export interface ChatLinkNavigationState {
 export function createChatLinkNavigationState(): ChatLinkNavigationState {
   return {
     ownedCompanionBySourceTabId: new Map(),
+    lifetime: new AbortController(),
     pendingOpenBySourceTabId: new Map(),
     disposed: false,
   }
@@ -50,12 +52,14 @@ export function createChatLinkNavigationState(): ChatLinkNavigationState {
 
 export function disposeChatLinkNavigationState(state: ChatLinkNavigationState): void {
   state.disposed = true
+  state.lifetime.abort()
   for (const companion of state.ownedCompanionBySourceTabId.values()) companion.events.abort()
   state.ownedCompanionBySourceTabId.clear()
   state.pendingOpenBySourceTabId.clear()
 }
 
 export interface OpenChatLinkInTabsDeps<Handle extends ChatLinkWebContents> {
+  subscribeTabs?: (listener: () => void) => () => void
   tabs: readonly ChatLinkTab[]
   splitSlots: readonly ChatLinkSplitSlot[]
   getWebContentsById: (tabId: number) => Handle | null
@@ -146,6 +150,44 @@ function trackCompanion(
   sourceHandle.addEventListener('destroyed', forget, options)
 }
 
+// Main can reply before the tab manager publishes the new handle. Keep
+// subsequent opens serialized, but never infer ownership from an ID alone.
+async function publishedCompanion<Handle extends ChatLinkWebContents>(
+  deps: OpenChatLinkInTabsDeps<Handle>, sourceId: number, source: Handle,
+  tabId: number, url: string, signal: AbortSignal,
+): Promise<Handle | null> {
+  const subscribe = deps.subscribeTabs
+  if (!subscribe || signal.aborted) return null
+  let off: (() => void) | undefined
+  let cleanup: (() => void) | undefined
+  try {
+    return await new Promise<Handle | null>(resolve => {
+      const cancel = () => resolve(null)
+      const check = () => {
+        if (deps.getWebContentsById(sourceId) !== source) return cancel()
+        const handle = deps.getWebContentsById(tabId)
+        if (!handle) return
+        if (!deps.splitSlots.some(slot => {
+          const leaves = flattenLeaves(slot.root)
+          return leaves.some(leaf => leaf.tabId === sourceId) && leaves.some(leaf => leaf.tabId === tabId)
+        })) return
+        resolve(routedUrlKey(handle.url, '') === routedUrlKey(url, url) ? handle : null)
+      }
+      signal.addEventListener('abort', cancel, { once: true })
+      const timer = setTimeout(cancel, 500)
+      cleanup = () => {
+        clearTimeout(timer)
+        signal.removeEventListener('abort', cancel)
+      }
+      off = subscribe(check)
+      check()
+    })
+  } finally {
+    cleanup?.()
+    off?.()
+  }
+}
+
 async function performChatLinkOpen<Handle extends ChatLinkWebContents>(
   request: {
     sourceTabId: number
@@ -218,8 +260,10 @@ async function performChatLinkOpen<Handle extends ChatLinkWebContents>(
 
   const companionTabId = await deps.splitTabWithUrl(target.url, 'right', { anchorTabId: sourceTabId })
   if (companionTabId !== null && !state.disposed) {
-    const companionHandle = deps.getWebContentsById(companionTabId)
-    if (companionHandle && deps.getWebContentsById(sourceTabId) === sourceHandle) {
+    const companionHandle = deps.getWebContentsById(companionTabId) ??
+      await publishedCompanion(deps, sourceTabId, sourceHandle, companionTabId, target.url, state.lifetime.signal)
+    if (!state.disposed && companionHandle && deps.getWebContentsById(sourceTabId) === sourceHandle &&
+        deps.getWebContentsById(companionTabId) === companionHandle) {
       trackCompanion(state, sourceTabId, sourceHandle, companionTabId, companionHandle, target.url)
     }
   }
