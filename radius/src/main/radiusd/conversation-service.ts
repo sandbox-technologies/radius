@@ -1,7 +1,11 @@
-import { RadiusAgentEventReducer, type CanonicalRadiusAgentEvent } from '@inspector/chat-core'
+import type { CanonicalRadiusAgentEvent } from '@inspector/chat-core'
+import * as reducerModule from '@inspector/chat-core'
 import type { ChatMessage } from '@inspector/contracts'
 import type { ConversationTurn, ConversationFrame } from '@shared/chat/conversation'
 import type { SqliteDatabaseLike } from '../lib/persistence/sqlite-database'
+import { unwrapModuleNamespace } from '../lib/module-interop'
+
+const { RadiusAgentEventReducer } = unwrapModuleNamespace(reducerModule)
 
 interface Row {
   id: string
@@ -17,7 +21,7 @@ interface Entry {
   live?: {
     seq: number
     messages: ChatMessage[]
-    reducer: RadiusAgentEventReducer
+    reducer: reducerModule.RadiusAgentEventReducer
     parent?: number
   }
 }
