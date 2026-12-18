@@ -13,7 +13,7 @@ import { CONVERSATION_PAGE_SIZE, CONVERSATION_ATTACH, CONVERSATION_DETACH, conve
 import type { HostEffect } from './turn-host'
 import { defaultAgentChatDbPath } from './chat-sqlite'
 import { radiusBrowserStatePath } from '../persistence/radius-browser-state'
-import { hello, receive, send, type Request, type Response } from '../../radiusd/protocol'
+import { advanceCursor, hello, receive, send, type Request, type Response } from '../../radiusd/protocol'
 import type { commands } from '../../radiusd/commands'
 import type { ChatStorage } from './chat-storage-contracts'
 
@@ -26,6 +26,7 @@ interface Observer {
   limit: number
   opening?: boolean
   known: [string, string][]
+  order?: string[]
 }
 
 export function conversationSocketPath() {
@@ -119,8 +120,10 @@ function cancelIdleRetry() {
   connecting?.destroy()
 }
 
-function attach(key: string, { id, limit, known, opening }: Observer) {
-  if (socket) send(socket, { op: 'attach', key, id, limit, known, itemPatches: true, queueDeltas: true, opening })
+function attach(key: string, observer: Observer) {
+  const { id, limit, known, opening } = observer
+  observer.order = undefined
+  if (socket) send(socket, { op: 'attach', key, id, limit, known, itemPatches: true, queueDeltas: true, tailRevisions: true, opening })
 }
 
 function connect() {
@@ -182,8 +185,7 @@ function connect() {
         if (observer?.id === update.conversationId && !observer.sender.isDestroyed()) {
           // Execution and persistence belong to radiusd. A subscription
           // must not hold a hidden document's compositor awake.
-          observer.known = message.known
-          observer.sender.send(conversationChannel(observer.token), update)
+          observer.sender.send(conversationChannel(observer.token), advanceCursor(observer, message))
         }
       })
     }

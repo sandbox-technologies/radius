@@ -144,6 +144,7 @@ export interface Subscription {
   appendHead?: string
   queue?: object
   queueDeltas?: boolean
+  tailRevisions?: boolean
   revisions: Map<string, string>
 }
 

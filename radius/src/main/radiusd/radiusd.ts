@@ -8,7 +8,7 @@ import { observeConversationCommits } from '../lib/chat/conversation-changes'
 import { CHAT_STORAGE_METHODS, type ChatStorage } from '../lib/chat/chat-storage-contracts'
 import { closeAgentChatDatabase, openAgentChatDatabase, ensureAgentChatSchema } from '../lib/chat/chat-sqlite'
 import { browserRpc, emitHostEffect, bindDesktop, detachDesktop, acceptBrowserReply } from './host'
-import { hello, receive, send, type Request } from './protocol'
+import { hello, publication, receive, send, type Request } from './protocol'
 
 process.title = 'radiusd'
 process.umask(0o077)
@@ -153,11 +153,8 @@ const server = createServer((socket) => {
       const queueUpdate = reuseQueue
         ? { queueUnchanged: true as const }
         : { queued: queue?.flatMap(({ request }) => request.queue ?? []) ?? [] }
-      send(socket, {
-        key,
-        known: [...sub.revisions],
-        update: { ...update, active: target, ...queueUpdate },
-      }, compressSnapshots)
+      const appendHead = sub.tailRevisions && before === sub.revisions ? sub.appendHead : undefined
+      send(socket, publication(key, { ...update, active: target, ...queueUpdate }, sub.revisions, appendHead), compressSnapshots)
     }
   }
   function drain() {
@@ -229,6 +226,7 @@ const server = createServer((socket) => {
           revisions: new Map(message.known),
           itemPatches: message.itemPatches,
           queueDeltas: message.queueDeltas === true,
+          tailRevisions: message.tailRevisions === true,
           initial: true,
         }
         subscriptions.set(key, sub)

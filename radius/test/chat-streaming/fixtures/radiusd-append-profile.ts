@@ -1,6 +1,8 @@
 // In-memory streaming benchmark. Excludes socket, renderer and disk waits.
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
+import { deserialize, serialize } from 'node:v8'
+import { advanceCursor, publication } from '../../../src/main/radiusd/protocol.ts'
 import { ensureAgentChatSchema, openAgentChatDatabase } from '../../../src/main/lib/chat/chat-sqlite.ts'
 import { ConversationService, type Subscription } from '../../../src/main/radiusd/conversation-service.ts'
 
@@ -61,6 +63,11 @@ function sample(limit: number) {
   const sub: Subscription = { conversationId: 'chat', initial: true, limit, revisions: new Map(), itemPatches: true }
   const initial = service.read(sub, active)!
   assert.equal(initial.order.length, limit)
+  const cursor: Parameters<typeof advanceCursor>[0] = { known: [] }
+  advanceCursor(cursor, deserialize(serialize(publication('page', initial, sub.revisions))))
+  let legacyBytes = 0
+  let wireBytes = 0
+  let compact = 0
   const digest = createHash('sha256')
   const hint = process.argv.includes('--full') ? undefined : latest
   let readMs = 0
@@ -82,13 +89,25 @@ function sample(limit: number) {
     assert.equal(frame.changedTurnId, latest)
     assert.deepEqual(frame.order, initial.order)
     assert.equal(frame.hasEarlier, initial.hasEarlier)
+    if (process.argv.includes('--wire')) {
+      const packet = publication('page', frame, sub.revisions, before === sub.revisions ? sub.appendHead : undefined)
+      const data = serialize(packet)
+      if (i >= 32) {
+        legacyBytes += serialize(publication('page', frame, sub.revisions)).length
+        wireBytes += data.length
+        if ('tailRevision' in packet) compact++
+      }
+      assert.deepEqual(advanceCursor(cursor, deserialize(data)), frame)
+      assert.deepEqual(cursor.known, [...sub.revisions])
+    }
     digest.update(encoded)
   }
   db.close()
   assert.equal(single, hint ? n : 0)
   assert.equal(scanned, n * (hint ? 1 : limit + 1))
   const us = (ms: number) => Math.round(ms * 1000 / n)
-  return { limit, scanned: scanned / n, single, readUs: us(readMs), listUs: us(sqlMs), encodeUs: us(encodeMs), digest: digest.digest('hex') }
+  return { limit, scanned: scanned / n, single, readUs: us(readMs), listUs: us(sqlMs), encodeUs: us(encodeMs), digest: digest.digest('hex'),
+    ...(wireBytes ? { compact, legacyBytes, wireBytes } : {}) }
 }
 
 const order = [8, 64, 512]

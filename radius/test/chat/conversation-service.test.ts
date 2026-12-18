@@ -1,5 +1,5 @@
 import { createConnection, createServer } from 'node:net'
-import { hello, send, receive, type Response } from '../../src/main/radiusd/protocol.ts'
+import { advanceCursor, hello, publication, send, receive, type Response } from '../../src/main/radiusd/protocol.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { fork } from 'node:child_process'
@@ -135,6 +135,47 @@ test('single-head appends match full reads across observers, gaps, page changes 
   assert.deepEqual([...watches[0].revisions.keys()], ['head', 'newer'])
   finish('head', 9)
   compare()
+})
+
+test('compact tail frames restore ordered cursors and reconnects without changing the renderer frame', t => {
+  const { db, active, begin, sub, event, finish } = fixture()
+  t.after(() => db.close())
+  for (const [i, id] of ['old', 'prior'].entries()) { begin(id, i); finish(id) }
+  begin('head', 2)
+  const service = new ConversationService(db)
+  const watch = { ...sub(2), initial: true, itemPatches: true }
+  const cursor: Parameters<typeof advanceCursor>[0] = { known: [] }
+  function publish(compact: boolean, hint?: string) {
+    const before = watch.revisions
+    const update = service.read(watch, active, hint)!
+    const frame = publication('one', update, watch.revisions, before === watch.revisions ? hint : undefined)
+    assert.equal('tailRevision' in frame, compact)
+    const legacy = publication('two', update, watch.revisions)
+    assert.deepEqual(legacy, { key: 'two', update, known: [...watch.revisions] })
+    if ('tailRevision' in frame) {
+      assert.deepEqual(frame.update.order, [])
+      assert.throws(() => advanceCursor({ known: cursor.known }, frame), /Missing radiusd append base/)
+      assert.throws(() => advanceCursor({ known: [['other', '1']], order: ['other'] }, frame), /Missing radiusd append base/)
+    }
+    assert.deepEqual(advanceCursor(cursor, structuredClone(frame)), update)
+    assert.deepEqual(cursor.known, [...watch.revisions])
+  }
+  publish(false)
+  const order = cursor.order
+  for (let seq = 3; seq <= 6; seq++) {
+    event('head', seq, 'message.delta', { itemId: 'head', text: String(seq) })
+    publish(true, 'head')
+    assert.equal(cursor.order, order)
+  }
+  watch.initial = true
+  watch.revisions = new Map(cursor.known)
+  publish(false, 'head')
+  event('head', 7, 'message.delta', { itemId: 'head', text: '7' })
+  publish(false) // drain cannot assume only the tail changed
+  begin('new', 3)
+  publish(false, 'head')
+  finish('head', 8)
+  publish(false, 'head')
 })
 
 test('ordinary updates skip unrelated cursors; a delayed window shift retains a sibling’s page until release', () => {

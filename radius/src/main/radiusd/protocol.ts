@@ -16,16 +16,49 @@ export const hello = {
 
 export type Request =
   | { op: 'hello'; protocol: number; build: string; zstd?: boolean }
-  | { op: 'attach'; opening?: boolean; itemPatches?: boolean; queueDeltas?: boolean; key: string; id: string; limit: number; known?: [string, string][] }
+  | { op: 'attach'; opening?: boolean; itemPatches?: boolean; queueDeltas?: boolean; tailRevisions?: boolean; key: string; id: string; limit: number; known?: [string, string][] }
   | { op: 'desktop'; preferences: ClaudePreferences }
   | { op: 'browserReply'; id: number; value?: unknown; error?: string }
   | { op: 'detach'; key: string }
   | { op: 'command'; id: number; method: string; args: unknown[] }
 
+type Cursor = { known: [string, string][]; order?: string[] }
+type Publication = { key: string; update: ConversationFrame } & (
+  | { known: [string, string][] }
+  | { tailRevision: string }
+)
+
+// A confirmed single-head append keeps the same ordered revision map. All
+// other reads (including attach and drain) establish a new complete base.
+export function publication(key: string, update: ConversationFrame, revisions: Map<string, string>, appendHead?: string): Publication {
+  if (appendHead && update.changedTurnId === appendHead && update.order.at(-1) === appendHead) {
+    const tailRevision = revisions.get(appendHead)
+    if (tailRevision) return { key, tailRevision, update: { ...update, order: [] } }
+  }
+  return { key, known: [...revisions], update }
+}
+
+export function advanceCursor(cursor: Cursor, message: Publication): ConversationFrame {
+  const { update } = message
+  if ('known' in message) {
+    cursor.known = message.known
+    cursor.order = update.order
+    return update
+  }
+  const tail = cursor.known.at(-1)
+  if (!tail || !cursor.order || tail[0] !== update.changedTurnId || cursor.order.at(-1) !== tail[0] ||
+      cursor.order.length !== cursor.known.length || update.order.length) {
+    // receive() closes the connection; reconnect with the last complete cursor.
+    throw new Error('Missing radiusd append base')
+  }
+  tail[1] = message.tailRevision
+  return { ...update, order: cursor.order }
+}
+
 export type Response =
   | { hello: 'accepted' | 'replacing' | 'incompatible'; protocol: number; build: string }
   | { browser: BrowserHarnessRpcPayload; id: number }
-  | { key: string; known: [string, string][]; update: ConversationFrame } | { effect: HostEffect } | { id: number; value?: unknown; error?: string }
+  | Publication | { effect: HostEffect } | { id: number; value?: unknown; error?: string }
 
 // Both ends use the same bundled Node runtime. Frame commands and opaque
 // transcript strings without encoding them again as JSON lines.

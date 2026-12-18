@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import process from 'node:process'
 import { URL } from 'node:url'
 import test from 'node:test'
-import { receive, send } from '../../../src/main/radiusd/protocol.ts'
+import { advanceCursor, receive, send } from '../../../src/main/radiusd/protocol.ts'
 import { applyItemPatch, turnRevision } from '../../../src/shared/chat/conversation.ts'
 import { packagedHeavyChatConfig } from './packaged-heavy-chat-probe.mjs'
 
@@ -215,14 +215,31 @@ test('queue snapshots are reused only by opted-in subscribers and reset on fresh
   const ready = Promise.withResolvers(), initial = Promise.withResolvers()
   const finished = Promise.withResolvers(), cleared = Promise.withResolvers()
   const seen = new Set(), ended = new Set(), empty = new Set()
-  const count = { reuse: 0, legacy: 0 }
+  const count = { reuse: 0, legacy: 0, compact: 0 }
+  const cursors = new Map()
   const attach = key => send(client, { op: 'attach', key, id, limit: 8, itemPatches: true,
-    ...(key === 'legacy' ? {} : { queueDeltas: true }) })
+    ...(key === 'legacy' ? {} : { queueDeltas: true, tailRevisions: true }) })
   receive(client, msg => {
     if (msg.hello) return assert.equal(msg.hello, 'accepted')
     if (msg.error) throw Error(msg.error)
     if (msg.id === 1) return ready.resolve()
-    const { key, update } = msg
+    const { key } = msg
+    if (!seen.has(key) || key === 'legacy' || !msg.update.active) assert.ok('known' in msg)
+    if ('tailRevision' in msg) {
+      assert.equal(msg.known, undefined)
+      assert.deepEqual(msg.update.order, [])
+      count.compact++
+    }
+    const cursor = cursors.get(key) ?? { known: [] }
+    cursors.set(key, cursor)
+    const update = advanceCursor(cursor, msg)
+    assert.equal(update.order.length, 8)
+    assert.deepEqual(update.order, cursor.known.map(([turn]) => turn))
+    for (const encoded of [...update.changed, ...(update.itemPatches ?? [])]) {
+      const row = JSON.parse(encoded)
+      const turn = row.turn ?? row
+      assert.equal(new Map(cursor.known).get(turn.id), turnRevision(turn))
+    }
     assert.equal(update.conversationId, id)
     if (!seen.has(key)) {
       assert.equal(update.queued[0].html, '<p>Next</p>')
@@ -260,6 +277,7 @@ test('queue snapshots are reused only by opted-in subscribers and reset on fresh
   await call('start')
   await finished.promise
   assert(count.reuse > 1 && count.legacy > 1)
+  assert(count.compact > 1)
   assert.equal(await call('queueFixture', 'clear'), 0)
   await cleared.promise
   t.diagnostic(JSON.stringify(count))
