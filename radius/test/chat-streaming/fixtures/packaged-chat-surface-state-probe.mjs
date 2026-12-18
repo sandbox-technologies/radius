@@ -4,8 +4,8 @@ import { installSyntheticRuntime, installScopedRuntimeHandler, packagedExport } 
 import { readChatSurfaceState, readChatAttachmentHashes, assertChatSurfaceRoundTrip, assertChatSurfaceColdUndo, chatSurfaceStateSeed } from './chat-surface-state-probe.mjs'
 
 /** Separate correctness experiment; never changes the hash-matched heavy workload. */
-export async function exercisePackagedChatSurfaceState({ evaluate, until, pause, report, save, sample, coldUndo = false }) {
-  const config = { conversationIds:['surface-state-a','surface-state-b'], historyTurnsPerConversation:64,
+export async function exercisePackagedChatSurfaceState({ evaluate, until, pause, report, save, sample, daemon, coldUndo = false }) {
+  const config = { conversationIds:daemon ? ['heavy-fixture-0','heavy-fixture-1'] : ['surface-state-a','surface-state-b'], historyTurnsPerConversation:64,
     hz:20, durationSeconds:60 }
   const result = report.chatSurfaceState = { passed:false, config, seeded:[], roundTrips:[],
     scope:'Three actual chat pages, two sharing a conversation, with distinct surface IDs, drafts, files, backward selections and historical scroll anchors during two synthetic streams. Warm tab switching only; no retirement, live provider, combined-load or physical-frame claim.' }
@@ -33,19 +33,20 @@ export async function exercisePackagedChatSurfaceState({ evaluate, until, pause,
     save()
     await until('state scenario foreground guest window',()=>main(`return e.BrowserWindow.fromId(${result.nativeFocusWindowId})?.isFocused();`))
     await until('chat seeding bridge',()=>host('Boolean(window.__browserShellBenchmark?.seedChatConversation)'))
-    result.runtime = await evaluate(`(${installSyntheticRuntime.toString()})(${JSON.stringify(config)},(${installScopedRuntimeHandler.toString()}))`)
+    result.runtime = daemon ? await daemon.initialize(config) : await evaluate(`(${installSyntheticRuntime.toString()})(${JSON.stringify(config)},(${installScopedRuntimeHandler.toString()}))`)
     const modules = await main(`const fs=process.mainModule.require('node:fs'),p=process.mainModule.require('node:path');
       const dir=p.join(e.app.getAppPath(),'out/renderer/assets');
       const select=(prefix,name)=>{const names=fs.readdirSync(dir).filter(n=>n.startsWith(prefix+'-')&&n.endsWith('.js'));
         if(names.length!==1)throw Error('Ambiguous '+prefix);return {file:names[0],exportName:(${packagedExport.toString()})(fs.readFileSync(p.join(dir,names[0]),'utf8'),name)}};
+      if (${Boolean(daemon)}) return {client:select('window-session','getMainWindowClient')};
       return {client:select('window-session','getMainWindowClient'),service:select('browser-shell-queued-messages-store','BrowserShellStreamingSessionService'),
         context:select('renderer-window-context-store','getBrowserShellChatContext'),store:select('renderer-chat-host-store','rendererChatHostStore')};`)
     await host(`(async()=>{window.__surfaceHost={failures:[]};for(const [key,value]of Object.entries(${JSON.stringify(modules)}))
       window.__surfaceHost[key]=(await import('./assets/'+value.file))[value.exportName];return true})()`)
     for (const id of config.conversationIds)
-      assert.equal(await main(`return __heavyRuntime.seed(${JSON.stringify(id)});`),config.historyTurnsPerConversation)
+      assert.equal(daemon ? await daemon.call('seed', id) : await main(`return __heavyRuntime.seed(${JSON.stringify(id)});`),config.historyTurnsPerConversation)
     const histories = new Set()
-    for (const [index, conversationId] of ['surface-state-a','surface-state-a','surface-state-b'].entries()) {
+    for (const [index, conversationId] of [config.conversationIds[0], ...config.conversationIds].entries()) {
       const surfaceId = 'chat-page:state-fixture-' + index
       const url = 'radius://chat/?id=' + conversationId + '&surfaceId=' + encodeURIComponent(surfaceId)
       const tabId = await host(`(()=>{const tab=window.webContents.createTab({url:'about:blank',active:true,reusePrewarmed:false});
@@ -62,23 +63,27 @@ export async function exercisePackagedChatSurfaceState({ evaluate, until, pause,
       const selected=await host(`window.__surfaceHost.client().execute({type:'select',target:{kind:'tab',tabId:${tabId}}})`)
       assert.equal(selected.success,true)
       await until('state fixture owns native page focus',()=>page(pageId,'document.hasFocus()'))
-      target.scope = await until('state fixture conversation context',()=>host(`(()=>{const h=window.__surfaceHost;
-        const entry=Object.entries(h.store.getSnapshot().conversationsByScopeId).find(([,cs])=>cs.some(c=>c.id===${JSON.stringify(conversationId)}));
-        return entry&&h.context(entry[0],${JSON.stringify(conversationId)})&&entry[0]})()`))
-      if (!histories.has(conversationId)) {
-        const persisted = await host(`(async()=>{const h=window.__surfaceHost,id=${JSON.stringify(conversationId)},scope=${JSON.stringify(target.scope)};
-          const messages=Array.from({length:128},(_,i)=>({id:id+'-message-'+i,
-            role:i%2?'assistant':'user',metadata:{activeTurnIndex:i>>1,turnId:id+'-history-'+(i>>1)},
-            parts:[{type:'text',text:i%2?'History '+(i>>1)+': '+'historical text '.repeat(260):'Question '+(i>>1)}]}));
-          const request={scopeId:scope,sessionId:id,persistenceRootPath:h.context(scope,id).identity.persistenceRootPath};
-          await window.browserShell.saveChatHistory({...request,state:{messages,persistence:{updatedAt:Date.now()}}});
-          const loaded=await window.browserShell.loadChatHistory(request);
-          h.historyRequests??=new Map();h.historyRequests.set(id,request);
-          h.service.getOrCreateSession(scope,id);h.service.setMessages(scope,id,loaded.messages);
-          return loaded.messages.map(message=>message.id)})()`)
-        assert.deepEqual(persisted,Array.from({length:128},(_,i)=>conversationId+'-message-'+i),
-          'Cold restoration requires real durable history, not renderer-only setMessages')
-        histories.add(conversationId)
+      if (daemon) {
+        await until('daemon history in real chat page',()=>page(pageId,"document.body.textContent.includes('History 63:')"))
+      } else {
+        target.scope = await until('state fixture conversation context',()=>host(`(()=>{const h=window.__surfaceHost;
+          const entry=Object.entries(h.store.getSnapshot().conversationsByScopeId).find(([,cs])=>cs.some(c=>c.id===${JSON.stringify(conversationId)}));
+          return entry&&h.context(entry[0],${JSON.stringify(conversationId)})&&entry[0]})()`))
+        if (!histories.has(conversationId)) {
+          const persisted = await host(`(async()=>{const h=window.__surfaceHost,id=${JSON.stringify(conversationId)},scope=${JSON.stringify(target.scope)};
+            const messages=Array.from({length:128},(_,i)=>({id:id+'-message-'+i,
+              role:i%2?'assistant':'user',metadata:{activeTurnIndex:i>>1,turnId:id+'-history-'+(i>>1)},
+              parts:[{type:'text',text:i%2?'History '+(i>>1)+': '+'historical text '.repeat(260):'Question '+(i>>1)}]}));
+            const request={scopeId:scope,sessionId:id,persistenceRootPath:h.context(scope,id).identity.persistenceRootPath};
+            await window.browserShell.saveChatHistory({...request,state:{messages,persistence:{updatedAt:Date.now()}}});
+            const loaded=await window.browserShell.loadChatHistory(request);
+            h.historyRequests??=new Map();h.historyRequests.set(id,request);
+            h.service.getOrCreateSession(scope,id);h.service.setMessages(scope,id,loaded.messages);
+            return loaded.messages.map(message=>message.id)})()`)
+          assert.deepEqual(persisted,Array.from({length:128},(_,i)=>conversationId+'-message-'+i),
+            'Cold restoration requires real durable history, not renderer-only setMessages')
+          histories.add(conversationId)
+        }
       }
       target.draft = `Surface ${index} 👩‍💻 selection and attachments ` + 'draft '.repeat(5500)
       await page(pageId,`(()=>{const input=document.querySelector('[contenteditable="true"]');input.focus();document.execCommand('selectAll');
@@ -120,35 +125,62 @@ export async function exercisePackagedChatSurfaceState({ evaluate, until, pause,
       'Each surface needs distinct selection targets to expose state leakage')
     assert.notEqual(targets[0].before.scroll.anchorKey,targets[1].before.scroll.anchorKey,
       'Two surfaces sharing a conversation need distinct historical anchors')
-    for(const conversationId of config.conversationIds) {
-      const target=targets.find(target=>target.conversationId===conversationId)
-      await host(`(()=>{const h=window.__surfaceHost;void h.service.sendMessage(${JSON.stringify(target.scope)},${JSON.stringify(conversationId)},
-        {text:'Synthetic state-preservation replay; no model call.'}).catch(error=>h.failures.push(String(error)));return true})()`)
+    const observeActions = async streaming => {
+      const actions = await Promise.all(targets.map(target => page(target.pageId,
+        `[...document.querySelectorAll('button[aria-label]')].map(b=>b.getAttribute('aria-label'))
+          .filter(label=>['Stop run','Queue message','Steer message','Send message'].includes(label))`)))
+      return actions.every(labels => streaming
+        ? labels.some(label => label !== 'Send message')
+        : labels.length === 1 && labels[0] === 'Send message') && actions
     }
-    await until('two synthetic streams attached',()=>main('const s=__heavyRuntime.state();return s.count===2&&s.continued===2;'))
-    await main('__heavyRuntime.start();return true;')
+    if (daemon) {
+      for (const id of config.conversationIds) await daemon.call('attach',id)
+      assert.equal((await daemon.call('state')).active,2)
+      await daemon.call('start')
+      result.streamingActions = await until('all surfaces show live streams',()=>observeActions(true),15000)
+    } else {
+      for(const conversationId of config.conversationIds) {
+        const target=targets.find(target=>target.conversationId===conversationId)
+        await host(`(()=>{const h=window.__surfaceHost;void h.service.sendMessage(${JSON.stringify(target.scope)},${JSON.stringify(conversationId)},
+          {text:'Synthetic state-preservation replay; no model call.'}).catch(error=>h.failures.push(String(error)));return true})()`)
+      }
+      await until('two synthetic streams attached',()=>main('const s=__heavyRuntime.state();return s.count===2&&s.continued===2;'))
+      await main('__heavyRuntime.start();return true;')
+    }
     for(let iteration=0;iteration<12;iteration++) {
       const target=targets[iteration%targets.length]
       assert.equal((await host(`window.__surfaceHost.client().execute({type:'select',target:{kind:'tab',tabId:${target.tabId}}})`)).success,true)
       await until('native state page selected',()=>host(`window.webContents.tabStripStore.getSnapshot().activeTabId===${target.tabId}`))
       await until('returned surface owns native page focus',()=>page(target.pageId,'document.hasFocus()'))
       await pause(150)
-      const runtime=await main('return __heavyRuntime.state();')
+      const runtime=daemon ? await daemon.call('state') : await main('return __heavyRuntime.state();')
       assert(runtime.active===2&&runtime.tick>0&&!runtime.finishedAt,'State checks must overlap both streams')
       const after=await capture(target,target.before.scroll.anchorKey)
       result.roundTrips.push({iteration,tabId:target.tabId,tick:runtime.tick,after});save()
       assertChatSurfaceRoundTrip(target.before,after)
     }
-    await until('state replay completed',()=>main('return __heavyRuntime.state().finishedAt;'),90000)
-    result.replay=await main('return __heavyRuntime.verify();')
+    await until('state replay completed',async()=>daemon ? (await daemon.call('state')).finishedAt : main('return __heavyRuntime.state().finishedAt;'),90000)
+    result.replay=daemon ? await daemon.call('verify') : await main('return __heavyRuntime.verify();')
     assert.equal(result.replay.turns.length,2)
     assert.equal(result.replay.tick,config.hz*config.durationSeconds)
+    if (daemon) {
+      assert.equal(result.replay.active,0)
+      assert.equal(result.replay.verificationSource,'independent-read-only-sqlite')
+      result.settledActions = await until('all surfaces finished streaming',()=>observeActions(false))
+    }
     result.failures=await host('window.__surfaceHost.failures')
     assert.deepEqual(result.failures,[])
     await sample('surface-state-streams-finished')
     if (coldUndo) {
       result.coldUndo.persistedHistory=[]
       for(const id of config.conversationIds) {
+        if (daemon) {
+          const turnIds = await daemon.call('verifyHistory', id)
+          assert.deepEqual(turnIds, Array.from({length:config.historyTurnsPerConversation}, (_,i)=>id+'-history-'+i))
+          result.coldUndo.persistedHistory.push({conversationId:id,turnIds})
+          save()
+          continue
+        }
         const ids=await host(`(async()=>{const h=window.__surfaceHost;
           return (await window.browserShell.loadChatHistory(h.historyRequests.get(${JSON.stringify(id)}))).messages.map(m=>m.id)})()`)
         result.coldUndo.persistedHistory.push({conversationId:id,messageIds:ids});save()
@@ -216,7 +248,7 @@ export async function exercisePackagedChatSurfaceState({ evaluate, until, pause,
           bodyTail:document.body.innerText.slice(-400)};})()`)
         .catch(failure=>({error:String(failure)}))
       const sameSession=coldUndo?await main(`return e.webContents.fromId(${target.pageId})?.session===globalThis.__stateFixtureSessions?.get(${JSON.stringify(target.surfaceId)});`).catch(()=>null):null
-      const hostObservation=await host(`(async()=>{const h=window.__surfaceHost,s=h.store.getSnapshot(),id=${JSON.stringify(target.conversationId)},scope=${JSON.stringify(target.scope)};
+      const hostObservation=daemon ? await daemon.call('state').catch(error=>({error:String(error)})) : await host(`(async()=>{const h=window.__surfaceHost,s=h.store.getSnapshot(),id=${JSON.stringify(target.conversationId)},scope=${JSON.stringify(target.scope)};
         const request=h.historyRequests?.get(id),context=h.context(scope,id),session=h.service.getSession(scope,id);
         return {expectedConversationId:id,expectedScope:scope,selectedConversationId:s.activeConversationIdByBrowserTabId[${target.tabId}]??null,
           liveMessageCount:session?.state?.messages?.length??null,liveIsStreaming:session?.state?.isStreaming??null,
@@ -231,7 +263,9 @@ export async function exercisePackagedChatSurfaceState({ evaluate, until, pause,
     throw error
   } finally {
     for(const id of debuggers) await main(`const d=e.webContents.fromId(${id})?.debugger;if(d?.isAttached())d.detach();return true;`).catch(()=>{})
-    result.runtimeCleanupSucceeded=await main('globalThis.__heavyRuntime?.cleanup();return true;').catch(()=>false)
+    result.runtimeCleanupSucceeded=daemon
+      ? await daemon.call('cleanup').then(()=>true,()=>false)
+      : await main('globalThis.__heavyRuntime?.cleanup();return true;').catch(()=>false)
     if(coldUndo) await main('delete globalThis.__stateFixtureSessions;return true;').catch(()=>{})
     save()
   }

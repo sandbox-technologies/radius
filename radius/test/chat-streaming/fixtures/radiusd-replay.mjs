@@ -96,6 +96,31 @@ export function daemonReplay(config, journal, databasePath) {
     },
     state() { return { count: turns.size,
       tick, startedAt, finishedAt, active: [...turns.values()].filter(turn => !turn.ended).length } },
+    verifyHistory(conversationId) {
+      if (!ids.has(conversationId)) throw Error('Foreign conversation')
+      const reader = new DatabaseSync(databasePath, { readOnly: true })
+      try {
+        reader.exec('BEGIN')
+        const select = reader.prepare('SELECT seq, payload_json FROM events WHERE turn_id = ? ORDER BY seq')
+        const verified = []
+        for (let i = 0; i < historyCount(conversationId); i++) {
+          const id = conversationId + '-history-' + i
+          const rows = select.all(id)
+          const events = rows.map(row => JSON.parse(row.payload_json))
+          if (rows.length !== 3 || events.some((e, j) =>
+            e.conversationId !== conversationId || e.turnId !== id || e.seq !== j + 1 || rows[j].seq !== e.seq) ||
+            events[0].kind !== 'turn.started' || events[0].payload.userMessage.id !== id + '-user' ||
+            events[0].payload.userMessage.parts[0].text !== 'Question ' + i ||
+            events[1].kind !== 'message.completed' ||
+            events[1].payload.text !== 'History ' + i + ': ' + 'historical text '.repeat(260) ||
+            events[2].kind !== 'turn.completed') throw Error('Historical content mismatch: ' + id)
+          verified.push(id)
+        }
+        return verified
+      } finally {
+        reader.close()
+      }
+    },
     verify() {
       if (!finishedAt) throw Error('Replay not finished')
       // Use a separate read-only snapshot. The writer's normal read API can

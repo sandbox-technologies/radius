@@ -137,6 +137,9 @@ test('compiled radiusd delivers a real live socket frame and exact durable repla
   const verified = await call('verify')
   assert.equal(verified.verificationSource, 'independent-read-only-sqlite')
   assert.deepEqual(verified.turns.map(turn => turn.conversationId), names)
+  assert.deepEqual(await call('verifyHistory', names[0]),
+    Array.from({ length:625 }, (_,i)=>names[0]+'-history-'+i))
+  await assert.rejects(call('verifyHistory', 'heavy-fixture-999'), /Foreign conversation/)
   for (const turn of verified.turns) {
     assert.equal(turn.events, ticks + Math.ceil(ticks / 64) + 4)
     assert.match(turn.sha256, /^[0-9a-f]{64}$/)

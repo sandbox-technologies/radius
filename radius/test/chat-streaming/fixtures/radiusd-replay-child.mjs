@@ -77,7 +77,7 @@ process.on('message', async ({ id, action, arg }) => {
       value = { pid: process.pid, cpuMicros: process.cpuUsage(), rssBytes: process.memoryUsage.rss(),
         peakRssKiB: process.resourceUsage().maxRSS }
     } else {
-      assert.ok(['seed', 'attach', 'start', 'state', 'verify', 'cleanup'].includes(action))
+      assert.ok(['seed', 'attach', 'start', 'state', 'verify', 'verifyHistory', 'cleanup'].includes(action))
       value = await replay[action](arg)
     }
     process.send({ id, value })
