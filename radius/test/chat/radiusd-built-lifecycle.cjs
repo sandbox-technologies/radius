@@ -152,7 +152,7 @@ const electron = process.env.RADIUS_ELECTRON_EXEC_PATH || require('electron')
 function request(provider, id, req = 'first') {
   const model = provider === 'claude-code' ? 'claude-code/opus-5-5' : 'codex-bridge/configured'
   const identity = {
-    scopeId: 'scope',
+    scopeId: 'scope:project:' + root + '/project',
     sessionId: id,
     conversationId: id,
     projectPath: root + '/project',
@@ -167,7 +167,7 @@ function request(provider, id, req = 'first') {
     credentialSource: provider === 'claude-code' ? 'claude-native-config' : 'codex-config',
     intelligenceLevel: 'high',
     chatMode: 'agent',
-    permissionMode: 'default',
+    permissionMode: 'bypass',
     agentExecutionMode: 'local',
   }
   return {
@@ -299,15 +299,40 @@ async function providers(env) {
   for (const p of ['claude-code', 'codex-bridge']) {
     const id = 'chat:' + p
     await watch(id)
-    delay = 6500
+    const bench = command => app.exec('window.__browserShellBenchmark.' + command)
+    const tabs = () => bench('snapshot()')
+    const matches = t => decodeURIComponent(t.url).includes('id=' + id)
+    await bench('addTab("radius://chat/?id=' + id + '")')
+    await wait(async () => (await tabs()).some(matches))
+    const link = 'http://127.0.0.1:' + server.address().port + '/closed-' + p
+    await bench('addTab("' + link + '")')
+    const closed = await wait(async () => (await tabs()).find(t => t.url === link))
+    await bench('closeTabs([' + closed.tabId + '])')
+    await wait(async () => !(await tabs()).some(t => t.url === link))
+    delay = 8500
     let before = requests
     const t = await send(p, id, 'slow')
     await wait(() => requests > before)
     await until((t) => t.active)
+    async function verifyIndex() {
+      const entry = await invoke('lookupChatConversation', { conversationId: id })
+      assert.equal(entry.label, 'test slow')
+      assert.equal(entry.runtime.selection.permissionMode, 'bypass')
+    }
+    await verifyIndex()
     const firstId = t.turnId
     await restart(env)
+    const restored = await wait(async () => {
+      const state = await tabs()
+      return state.some(matches) && state
+    })
+    assert.equal(restored.filter(matches).length, 1)
+    assert(!restored.some(t => t.url === link))
+    await verifyIndex()
     await watch(id)
     console.log('reconnected', (await until((t) => t.active?.turnId === firstId)).states)
+    const wc = await wait(async () => (await app.windows()).find(w => !w[2] && decodeURIComponent(w[1]).includes(id))?.[0])
+    await wait(() => app.run(wc, 'document.body.innerText.includes("Full access")'))
     const a = await finished(1)
     await watch(id)
     assert.equal((await finished(1)).transcript, a.transcript)

@@ -1,3 +1,4 @@
+import { localConversationTitle } from './conversation-title'
 import { runtimeHost } from '../../runtime-host'
 import { createTurnMetrics, collectTurnMetrics, type TurnMetrics } from '../observability/chat-telemetry/chat-turn-recorder'
 import { recordBrowserTraceEvents, finishBrowserTraceForTurn } from '@main/features/browser-harness/consolidation'
@@ -675,16 +676,32 @@ export class ChatTurnService {
     })
 
     const transcript = transcriptCapabilitiesForSource(source)
+    const userMessage = (request.request.historyMessages ?? request.request.messages ?? [])
+      .findLast(m => m.role === 'user' && m.metadata?.delivery !== 'steer')
     this.appendServiceEvent(active, 'turn.started', {
       requestId: request.requestId,
       model: modelId,
-      userMessage: (request.request.historyMessages ?? request.request.messages ?? []).findLast(m => m.role === 'user' && m.metadata?.delivery !== 'steer'),
+      userMessage,
       provider: source,
       ...(transcript ? { transcript } : {}),
     })
 
     this.launch(active)
-    try { history.touch(request.context.identity, now) } catch (error) { console.warn('[radiusd] Conversation index update failed', error) }
+    // Persist the actual selection and name at admission, including when the
+    // originating project tab goes away before the host can sync its metadata.
+    const title = activeTurnIndex === 0 && userMessage
+      ? localConversationTitle(userMessage.parts.flatMap(part => part.type === 'text' && typeof part.text === 'string' ? [part.text] : []).join(' '))
+      : null
+    try {
+      history.touch(request.context.identity, now, title ?? undefined, {
+        selection: request.context.runtime, status: 'conversation-scoped',
+      })
+    } catch (error) {
+      console.warn('[radiusd] Conversation index update failed', error)
+    }
+    if (title) this.broadcastConversationTitleUpdated(active, {
+      title, source: 'radius-generated', replacePolicy: 'if-generic',
+    }, source)
     return {
       ok: true,
       requestId: request.requestId,

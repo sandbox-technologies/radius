@@ -858,3 +858,20 @@ test('main window style cannot be replaced by stale UI presentation', () => {
   assert.equal(sanitizeNativeBrowserShellState({ ...compact, pagePopup: 'true' } as unknown as NativeBrowserShellState).pagePopup, false)
   assert.equal(projectAppKitWindow(model, presentation, 3, { ...stale, pagePopup: true }).pagePopup, false)
 })
+
+test('chat chrome never uses a URL or the previous document header while the renderer attaches', () => {
+  const f = setup()
+  const url = 'radius://chat/?id=old'
+  f.change({ activeTabId: 11, states: [{ id: 11, url, title: 'radius://chat' }] })
+  const cold = projectAppKitWindow(f.session.getSnapshot().model, presentation, 1)
+  assert.equal(cold.addressBarPresentation.displayTitle, 'New Chat')
+  assert.equal(cold.tabs[0].title, 'New Chat')
+  const old = { ...cold, addressBarPresentation: { ...cold.addressBarPresentation,
+    displaySubtitle: 'remote', displayTitle: 'Previous' } }
+  f.change({ states: [{ id: 11, url: 'radius://chat/', title: 'Previous' }] })
+  const fresh = projectAppKitWindow(f.session.getSnapshot().model, presentation, 2, old)
+  assert.equal(fresh.addressBarPresentation.displaySubtitle, null)
+  assert.equal(fresh.addressBarPresentation.displayTitle, 'New Chat')
+  assert.equal(fresh.tabs[0].title, 'New Chat')
+  f.adapter.dispose(); f.session.dispose()
+})

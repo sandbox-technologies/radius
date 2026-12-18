@@ -1,3 +1,4 @@
+import { cleanTitle, localConversationTitle } from './conversation-title'
 import { ipcMain, net } from 'electron'
 
 import {
@@ -11,16 +12,6 @@ const REMOTE_CHAT_TITLE_TIMEOUT_MS = 8_000
 
 type RemoteChatTitleResponse = {
   title?: unknown
-}
-
-function cleanTitle(raw: string, maxLength: number): string | null {
-  const title = raw
-    .trim()
-    .replace(/^["'`]+|["'`.]+$/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-  if (!title) return null
-  return title.length > maxLength ? title.slice(0, maxLength).trim() : title
 }
 
 function getBackendBaseUrl(): string | null {
@@ -87,7 +78,7 @@ async function generateChatTitle(request: GenerateChatTitleRequest): Promise<Gen
 
   // The renderer already tried the on-device Prompt API. Keep naming local
   // when the optional hosted service cannot supply a title.
-  return { title: cleanTitle(truncatedMessage.split(/\s+/).slice(0, 6).join(' '), request.maxLength ?? 50) }
+  return { title: localConversationTitle(truncatedMessage, request.maxLength) }
 }
 
 export function registerChatTitleHandlers(): void {

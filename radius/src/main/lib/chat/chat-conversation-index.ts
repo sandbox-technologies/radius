@@ -1,3 +1,4 @@
+import { isBrowserShellPermissionMode } from '@shared/chat/agent-permission-settings'
 import {
   ensureAgentChatSchema,
   openAgentChatDatabase,
@@ -72,6 +73,7 @@ function normalizeRuntime(value: unknown): BrowserShellChatConversationRuntime |
       ...(provider ? { provider } : {}),
       ...(credentialSource ? { credentialSource } : {}),
       ...(isRuntimeIntelligenceLevel(intelligenceLevel) ? { intelligenceLevel } : {}),
+      ...(isBrowserShellPermissionMode(input.permissionMode) ? { permissionMode: input.permissionMode } : {}),
       ...(isRuntimeSpeed(speed) ? { speed } : {}),
     },
   }
@@ -187,6 +189,8 @@ function normalizeIndexEntry(
 }
 
 type HistorySaveTouch = {
+  title?: string
+  runtime?: BrowserShellChatConversationRuntime
   scopeId: string
   sessionId: string
   persistenceRootPath: string
@@ -231,7 +235,10 @@ export class SqliteChatConversationIndexStore {
         session_id = excluded.session_id,
         scope_id = excluded.scope_id,
         persistence_root_path = excluded.persistence_root_path,
-        label = excluded.label,
+        label = CASE
+          WHEN excluded.label = 'New Chat' AND chat_conversations.last_message_at IS NOT NULL THEN chat_conversations.label
+          ELSE excluded.label
+        END,
         preview = CASE
           WHEN excluded.preview <> '' THEN excluded.preview
           ELSE chat_conversations.preview
@@ -280,10 +287,16 @@ export class SqliteChatConversationIndexStore {
         last_used_at,
         last_message_at,
         workspace_kind,
+        runtime_json,
         archived
       )
-      VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, 0)
+      VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, 0)
       ON CONFLICT(conversation_id) DO UPDATE SET
+        label = CASE
+          WHEN chat_conversations.label IN ('New Chat', 'New chat', 'Chat', '') THEN excluded.label
+          ELSE chat_conversations.label
+        END,
+        runtime_json = COALESCE(excluded.runtime_json, chat_conversations.runtime_json),
         session_id = excluded.session_id,
         scope_id = excluded.scope_id,
         persistence_root_path = excluded.persistence_root_path,
@@ -393,12 +406,13 @@ export class SqliteChatConversationIndexStore {
       sessionId,
       scopeId,
       persistenceRootPath,
-      DEFAULT_CHAT_LABEL,
+      touch.title || DEFAULT_CHAT_LABEL,
       updatedAt,
       updatedAt,
       updatedAt,
       updatedAt,
       workspaceKindForScope(scopeId),
+      JSON.stringify(normalizeRuntime(touch.runtime)) ?? null,
     )
   }
 
