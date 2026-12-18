@@ -555,7 +555,7 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
         agentItem={agentItem}
         isLast={isStreaming && isLastAgentRun && originalIdx === itemCount - 1}
         allowOffscreenCulling={isWorkItem}
-        largeAnswerPart={isFinalAssistantText && originalIdx >= largeAnswerStart && originalIdx !== lastAssistantTextIndex}
+        largeAnswerPart={isFinalAssistantText && originalIdx >= largeAnswerStart}
         visualStyle={visualStyle}
         dimmedClasses={dimmedClasses}
         dimmedStyle={dimmedStyle}
