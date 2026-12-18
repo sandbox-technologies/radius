@@ -844,7 +844,7 @@ describe('ChatScrollableTranscript assistant actions', () => {
     expect(container.querySelectorAll('[contenteditable="true"]')).toHaveLength(1)
   })
 
-  it.each([false, true])('reserves fallback shell and actions without adding them to skeleton ink (actions suppressed: %s)', async (suppressActions) => {
+  it.each([false, true])('keeps reserved geometry independent of system notice rendering (actions suppressed: %s)', async (suppressActions) => {
     const pending: AgentRunEntry = { ...assistantRun('fallback', 0), items: [{
       kind: 'system', key: 'pending', level: 'info', display: 'status', message: 'Loading earlier response…',
       details: { projectionPending: true, projectionPendingLineCount: 6 },
@@ -855,8 +855,7 @@ describe('ChatScrollableTranscript assistant actions', () => {
         renderAgentItem={(item) => item.kind === 'system' ? <SystemNoticeView item={item} /> : null}
         suppressAgentRunCopyButton={suppressActions} visualStyle="inline-start" virtualizeTurnGroups={{}} />)
     })
-    const skeleton = container.querySelector<HTMLElement>('[data-chat-projection-pending]')!
-    expect(skeleton.style.minHeight).toBe('156px')
+    expect(container.querySelector('[data-chat-projection-pending]')).toBeNull()
     const reserved = Number.parseFloat(container.querySelector<HTMLElement>('[data-chat-virtual-row]')!.style.height)
     expect(reserved).toBe(getCachedChatUserMessageHeight(userEntry('u', 0, 0), 760) + 156 + 4 + (suppressActions ? 0 : 40))
   })

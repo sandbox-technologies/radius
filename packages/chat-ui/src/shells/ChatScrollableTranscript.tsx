@@ -1381,6 +1381,9 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
     const expected = lastProgrammaticScrollTopRef.current
     lastProgrammaticScrollTopRef.current = null
     if (expected !== null && Math.abs(top - expected) <= 0.5) return
+    // A hidden widget can clamp its offset during resize. This is not a
+    // gesture, and must not turn bottom following into a user-message anchor.
+    if (delta === 0 || (isDocumentHidden() && shouldAutoScrollRef.current)) return
     if (isRestoringRef.current) cancelTranscriptScrollRestore()
     disclosureAnchorRef.current = null
     resetVirtualAnchorCorrectionGuard()
@@ -1534,7 +1537,9 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
     })
     observer.observe(container, { childList: true, subtree: true, characterData: true })
     const handleVisibilityChange = () => {
-      if (!isDocumentHidden()) pinToBottom(container)
+      if (!shouldAutoScrollRef.current) return
+      rejoinGlideRef.current = false
+      pinToBottom(container)
     }
     document.addEventListener('visibilitychange', handleVisibilityChange)
     return () => {

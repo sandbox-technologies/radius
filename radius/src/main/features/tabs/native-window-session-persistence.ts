@@ -28,6 +28,7 @@ export class NativeWindowSessionPersistence {
   private live = false
   private disposed = false
   private generation = 0
+  private revision = 0
   private pending: Promise<boolean> | null = null
   private timer: unknown = null
   private unsubscribe: (() => void) | null = null
@@ -46,6 +47,7 @@ export class NativeWindowSessionPersistence {
 
   private readonly changed = (): void => {
     if (!this.live) return
+    this.revision++
     this.clearTimer()
     this.timer = this.ports.schedule(() => {
       this.timer = null
@@ -69,6 +71,7 @@ export class NativeWindowSessionPersistence {
   private async captureAndWrite(generation: number): Promise<boolean> {
     for (let attempt = 0; attempt < 5; attempt++) {
       if (!this.live || this.generation !== generation) throw new Error('Native persistence window is closed')
+      const revision = this.revision
       const policy = this.ports.policy()
       if (!Number.isSafeInteger(policy.revision) || policy.revision < 0) throw new Error('Invalid session policy revision')
       // Copy before crossing the native async boundary. An in-place policy
@@ -95,7 +98,10 @@ export class NativeWindowSessionPersistence {
         if (!this.live || this.generation !== generation) throw new Error('Native persistence window is closed')
         return this.ports.policy().revision === policy.revision
       })
-      if (result !== 'stale') return true
+      // A close can land after the atomic rename but before the worker has
+      // acknowledged it. A concurrent quit shares this drain and cancels its
+      // debounce, so do not acknowledge a capture older than that close.
+      if (result !== 'stale' && revision === this.revision) return true
       if (attempt === 4) throw new Error('Native session changed during preparation')
       await this.ports.yield()
     }
