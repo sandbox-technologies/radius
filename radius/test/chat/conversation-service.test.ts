@@ -340,6 +340,59 @@ test('hidden streaming applies each revision but publishes only once on return, 
   assert.equal(renders, 4)
 })
 
+test('a hidden patch chain copies the active items once, preserves its base and rejects a broken middle revision', async t => {
+  const { db, active, begin, sub, event } = fixture()
+  t.after(() => db.close())
+  const service = new ConversationService(db)
+  const watch = { ...sub(), itemPatches: true }
+  begin('one', 0)
+  event('one', 3, 'tool.started', { toolId: 'read', toolName: 'Read' })
+  event('one', 4, 'tool.output.delta', { toolId: 'read', text: 'start' })
+  event('one', 5, 'message.delta', { itemId: 'reply', text: 'initial' })
+  const initial = decodeConversation(service.read(watch, active)!)
+  const patches = Array.from({ length: 16 }, (_, i) => {
+    if (i % 2) event('one', 6 + i, 'tool.output.delta', { toolId: 'read', text: '界' + i })
+    else event('one', 6 + i, 'message.delta', { itemId: 'reply', text: '🌍' + i })
+    const frame = decodeConversation(service.read(watch, active)!)
+    assert.equal(frame.itemPatches?.length, 1)
+    return frame.itemPatches![0]
+  })
+  const expected = reader(db).read(sub(), active)!.changed
+  for (const broken of [false, true]) {
+    let copies = 0
+    const frame = structuredClone(initial)
+    const run = frame.changed[0].runs[0]
+    class Counted extends Array<(typeof run.items)[number]> {
+      override slice(start?: number, end?: number) { copies++; return super.slice(start, end) }
+    }
+    run.items = Counted.from(run.items)
+    const base = JSON.stringify(frame)
+    let receive!: (value: ConversationUpdate) => void
+    const page = Object.assign(new EventTarget(), { hidden: false })
+    let connects = 0
+    const store = new ConversationStore('chat', (_, fn) => { receive = fn; connects++; return () => {} }, page)
+    const off = store.subscribe(() => {})
+    receive(frame)
+    const published = store.getSnapshot()
+    page.hidden = true
+    const itemPatches = structuredClone(patches)
+    if (broken) itemPatches[8].base = 'wrong'
+    receive({ ...initial, changed: [], itemPatches })
+    await Promise.resolve()
+    assert.equal(store.getSnapshot(), published)
+    assert.equal(JSON.stringify(frame), base)
+    page.hidden = false
+    page.dispatchEvent(new Event('visibilitychange'))
+    assert.equal(connects, broken ? 2 : 1)
+    if (broken) assert.equal(store.getSnapshot(), published)
+    else {
+      assert.deepEqual(structuredClone(store.getSnapshot().turns), expected)
+      assert.equal(copies, 1)
+    }
+    off()
+  }
+})
+
 test('text-only increments do not resend unchanged interleaved tool snapshots', () => {
   const { db, active, begin, sub, event } = fixture()
   const service = new ConversationService(db)

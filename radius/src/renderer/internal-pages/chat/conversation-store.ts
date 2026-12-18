@@ -1,5 +1,5 @@
 import { flushSync } from 'react-dom'
-import { applyItemPatch, CONVERSATION_PAGE_SIZE, turnRevision, type ConversationTurn, type ConversationUpdate } from '@shared/chat/conversation'
+import { applyItemPatch, applyItemPatchChain, CONVERSATION_PAGE_SIZE, turnRevision, type ConversationTurn, type ConversationUpdate } from '@shared/chat/conversation'
 import { buildHistoricalMessageAgentRuns } from './historical-agent-runs'
 
 export type WatchConversation = (limit: number, receive: (update: ConversationUpdate) => void, known: [string, string][]) => () => void
@@ -103,16 +103,16 @@ export class ConversationStore {
         prior.runs[0].parentTurnIndex != null || prior.runs[0].turnIndex !== prior.index ||
         this.value.agentRuns.at(-1) !== this.value.turns.at(-1)?.runs[0] ||
         update.order.length !== previous.length || !update.order.every((id, i) => previous[i].id === id)) return false
-    let current = prior
+    let seq = prior.seq
     for (const patch of patches) {
       const { turn, run } = patch
-      if (turn.status !== 'running' || turn.sparseCount !== undefined || turn.seq <= current.seq || turn.index !== prior.index ||
+      if (turn.status !== 'running' || turn.sparseCount !== undefined || turn.seq <= seq || turn.index !== prior.index ||
           turn.plans.length || turn.messages.length !== prior.messages.length ||
           run.parentTurnIndex != null || run.turnIndex !== prior.index) return false
-      const next = applyItemPatch(current, patch)
-      if (!next) return false // Normal reconciliation handles a missing base.
-      current = next
+      seq = turn.seq
     }
+    const current = patches.length === 1 ? applyItemPatch(prior, patches[0]) : applyItemPatchChain(prior, patches)
+    if (!current) return false // Normal reconciliation handles a missing base.
     current.messages = prior.messages
     const turns = previous.slice()
     turns[turns.length - 1] = current

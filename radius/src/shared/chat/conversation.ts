@@ -79,9 +79,25 @@ export interface ConversationItemPatch {
 }
 
 export function applyItemPatch(prior: ConversationTurn | undefined, patch: ConversationItemPatch): ConversationTurn | undefined {
+  return patchRun(prior, patch, false)
+}
+
+/** Only the first patch reads a shared base. Later patches may reuse its
+ * private item array; no intermediate turn escapes, even on a bad suffix. */
+export function applyItemPatchChain(prior: ConversationTurn, patches: readonly ConversationItemPatch[]): ConversationTurn | undefined {
+  let current = prior
+  for (const patch of patches) {
+    const next = patchRun(current, patch, current !== prior)
+    if (!next) return
+    current = next
+  }
+  return current
+}
+
+function patchRun(prior: ConversationTurn | undefined, patch: ConversationItemPatch, ownsItems: boolean): ConversationTurn | undefined {
   if (!prior || prior.status !== 'running' || prior.id !== patch.turn.id || turnRevision(prior) !== patch.base ||
       prior.runs.length !== 1 || prior.runs[0].key !== patch.run.key || prior.runs[0].items.length !== patch.size) return
-  const items = prior.runs[0].items.slice()
+  const items = ownsItems ? prior.runs[0].items : prior.runs[0].items.slice()
   for (const [index, item, length] of patch.items) {
     const base = items[index]
     if (!base && index === items.length && length === undefined) {
