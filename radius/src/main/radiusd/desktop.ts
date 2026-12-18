@@ -117,8 +117,12 @@ function connect() {
   const path = conversationSocketPath()
   try {
     const client = createConnection(path)
+    let handshakeTimeout = false
     client.once('connect', () => {
-      client.setTimeout(5000, () => client.destroy())
+      client.setTimeout(5000, () => {
+        handshakeTimeout = true
+        client.destroy()
+      })
       send(client, hello)
       receive<Response>(client, (message) => {
         if ('hello' in message) {
@@ -188,11 +192,24 @@ function connect() {
           entry.reject(Error('Lost radiusd connection'))
         }
       socket = undefined
-      reconnect(path)
+      if (handshakeTimeout) {
+        // A pre-handshake server only exits after a minute without clients.
+        // Repeated probes would keep it alive, and unlinking it risks two writers.
+        desktop?.({ type: 'daemon-error', operation: 'handshake', code: 'ETIMEDOUT' })
+        setTimeout(() => {
+          connecting = false
+          connect()
+        }, 61_000).unref()
+      } else reconnect(path)
     })
   } catch {
     reconnect(path)
   }
+}
+
+function reportLaunchError(code: string) {
+  console.warn('[radiusd] Launch failed', code)
+  desktop?.({ type: 'daemon-error', operation: 'launch', code })
 }
 
 function reconnect(path: string) {
@@ -210,10 +227,13 @@ function reconnect(path: string) {
           ELECTRON_RUN_AS_NODE: '1',
         },
       })
-      child.on('error', () => console.warn('[radiusd] Launch failed'))
+      child.once('error', (error: NodeJS.ErrnoException) => reportLaunchError(error.code ?? 'spawn'))
+      child.once('exit', (code, signal) => {
+        if (code !== 0) reportLaunchError(signal ?? 'exit_' + code)
+      })
       child.unref()
     } catch {
-      console.warn('[radiusd] Could not launch conversation service')
+      reportLaunchError('configuration')
     }
   }
   connecting = false
