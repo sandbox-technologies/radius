@@ -283,7 +283,7 @@ public enum RadiusSidebarSceneBuilder {
     for section in order where sections[section] != nil {
       let title = section == 0 ? "Priority" : calendar.standaloneWeekdaySymbols[section - 1]
       headers.append(.init(id: "review-section-\(section)", kind: .reviewHeader,
-        frame: frame(height: metrics.tabsHeaderHeight), title: title))
+        frame: frame(height: metrics.groupHeaderHeight), title: title))
       for tab in sections[section] ?? [] {
         rows.append(.init(id: "review-tab-\(tab.tabId)", kind: .tab, tabIds: [tab.tabId], groupId: nil,
           title: tab.title, active: tab.tabId == state.activeTabId, pinned: tab.pinned, collapsed: false,

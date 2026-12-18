@@ -44,6 +44,7 @@ enum RadiusNativeProjectSectionControls {
 }
 
 struct RadiusNativeGroupHeaderChrome: Equatable, Sendable {
+  static let sectionInset: CGFloat = 10
   static let sectionFontSize: CGFloat = 12
   static let sectionLineHeight: CGFloat = 14
   let groupID: String
@@ -144,7 +145,7 @@ struct RadiusNativeGroupHeaderChrome: Equatable, Sendable {
     if section {
       let add = CGRect(x: right - 26, y: y - 11, width: 22, height: 22)
       let menu = showsProjectMenu ? add.offsetBy(dx: -24, dy: 0) : .zero
-      let titleX = bounds.minX + 10
+      let titleX = bounds.minX + Self.sectionInset
       let limit = (showsProjectMenu ? menu.minX : add.minX) - 24
       let available = max(0, limit - titleX - (worktree ? 22 : 0))
       let title = CGRect(x: titleX, y: bounds.minY,

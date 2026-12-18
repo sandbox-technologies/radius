@@ -607,10 +607,8 @@ private final class RadiusNativeSidebarChromeRowView: RadiusNativeInteractiveVie
       projectButton?.frame = bounds
     case .projectsBoundary:
       break
-    case .defaultGroupHeader:
-      titleLabel.frame = bounds.insetBy(dx: 10, dy: 0)
-    case .reviewHeader:
-      titleLabel.frame = bounds.insetBy(dx: 6, dy: 0)
+    case .defaultGroupHeader, .reviewHeader:
+      titleLabel.frame = bounds.insetBy(dx: RadiusNativeGroupHeaderChrome.sectionInset, dy: 0)
     case .tabsHeader:
       titleLabel.frame = CGRect(
         x: 6, y: 0, width: max(0, bounds.width - 72), height: bounds.height)
@@ -660,18 +658,11 @@ private final class RadiusNativeSidebarChromeRowView: RadiusNativeInteractiveVie
       setAccessibilityElement(false)
     case .projectsBoundary:
       setAccessibilityElement(false)
-    case .defaultGroupHeader:
+    case .defaultGroupHeader, .reviewHeader:
       titleLabel.lineHeight = RadiusNativeGroupHeaderChrome.sectionLineHeight
       titleLabel.font = .systemFont(ofSize: RadiusNativeGroupHeaderChrome.sectionFontSize, weight: .medium)
       titleLabel.textColor = .secondaryLabelColor
       titleLabel.lineBreakMode = .byTruncatingTail
-      setAccessibilityElement(true)
-      setAccessibilityRole(.staticText)
-      setAccessibilityLabel(item.title)
-    case .reviewHeader:
-      titleLabel.lineHeight = RadiusNativeGroupHeaderChrome.sectionLineHeight
-      titleLabel.font = .systemFont(ofSize: RadiusNativeGroupHeaderChrome.sectionFontSize, weight: .medium)
-      titleLabel.textColor = visualStyle.secondaryText(dark: dark).nsColor
       setAccessibilityElement(true)
       setAccessibilityRole(.staticText)
       setAccessibilityLabel(item.title)

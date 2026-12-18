@@ -593,6 +593,7 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
         if enabled {
           let heading = try XCTUnwrap(descendants(canvas).compactMap { $0 as? RadiusNativeTabLabel }
             .first { $0.stringValue == weekday && !$0.isHiddenOrHasHiddenAncestor })
+        XCTAssertEqual(heading.frame.minX, RadiusNativeGroupHeaderChrome.sectionInset)
           XCTAssertEqual(heading.font.pointSize, RadiusNativeGroupHeaderChrome.sectionFontSize)
           XCTAssertEqual(heading.lineHeight, RadiusNativeGroupHeaderChrome.sectionLineHeight)
           @MainActor func orderedTabs() -> [Int] {
