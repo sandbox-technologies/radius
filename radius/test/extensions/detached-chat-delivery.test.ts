@@ -44,6 +44,26 @@ test('all four detached flags are required; changing any one flushes without a n
   }
 })
 
+test('first active patch after hiding primes the page; further patches batch until reveal', () => {
+  const { queue, target, listeners, received } = setup()
+  const show = (visible: boolean) => {
+    target.pageVisible = visible
+    for (const fn of listeners) fn()
+  }
+  const patch = (seq: number) => ({ ...frame(seq), changed: [], itemPatches: [String(seq)] })
+  show(true)
+  show(false)
+  show(false)
+  queue.push(patch(1))
+  show(false)
+  queue.push(patch(2))
+  queue.push(patch(3))
+  assert.deepEqual(received, [patch(1)])
+  show(true)
+  assert.deepEqual(received, [patch(1), { ...patch(3), itemPatches: ['2', '3'] }])
+  queue.release()
+})
+
 test('hidden patch delivery keeps a bounded chain and never drops the base replacement', () => {
   const { queue, received } = setup()
   const patch = (seq: number) => ({ ...frame(seq), changed: [], itemPatches: [String(seq)] })

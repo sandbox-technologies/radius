@@ -126,9 +126,8 @@ function useDocumentVisible(): boolean {
     // The flip is applied inside a transition on purpose. A synchronous store
     // update here would re-render the whole page inside the visibilitychange
     // dispatch, ahead of the renderer's first frame after a tab return. The
-    // transcript DOM is already current (hidden text settles as it arrives),
-    // so nothing visible depends on this flag landing in that first frame;
-    // letting React yield keeps the first paint on the earliest vsync.
+    // conversation store publishes the hidden backlog independently on
+    // reveal, so the rest of the page can yield without delaying the tail.
     const update = () => {
       const next = getDocumentVisible()
       recordChatDeliveryDiagnostic('page.visibility', { documentVisible: next, reason: 'document' })
@@ -311,9 +310,8 @@ export function useChatPageBridge({ chatId, surfaceId, focus }: {
   // follow flag with the tab left the hidden transcript at the scroll offset it
   // had when it was hidden while the answer grew below it; re-enabling follow on
   // return then scrolled to the bottom one frame after the answer had already
-  // been shown. Once this page has been foreground, keep following: the
-  // transcript pins the hidden DOM to the bottom as it settles, so the first
-  // frame after a tab return is already the final one.
+  // been shown. Preserve the follow preference so the transcript can pin
+  // the newly published backlog during the reveal commit.
   const [hasBeenForeground, setHasBeenForeground] = React.useState(false)
   React.useEffect(() => {
     if (isInternalChatPageVisible) setHasBeenForeground(true)

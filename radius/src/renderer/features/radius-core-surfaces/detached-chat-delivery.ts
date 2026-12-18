@@ -24,6 +24,8 @@ export function createDetachedChatDelivery(target: Target) {
     let previous: Pick<ConversationFrame, 'order' | 'active' | 'hasEarlier'> | undefined
     let timer: ReturnType<typeof setTimeout> | undefined
     let disposed = false
+    let wasDetached = detached(target)
+    let firstAfterHide = false
     function clear() {
       if (timer !== undefined) clearTimeout(timer)
       timer = undefined
@@ -39,18 +41,24 @@ export function createDetachedChatDelivery(target: Target) {
       if (frame && !disposed) emit(frame)
     }
     const stop = target.observeState(() => {
-      if (pending && !detached(target)) flush()
+      const hidden = detached(target)
+      if (hidden !== wasDetached) firstAfterHide = hidden
+      wasDetached = hidden
+      if (pending && !hidden) flush()
     })
     resets.add(discard)
     return {
       push(frame: ConversationFrame) {
         if (disposed || frame.conversationId !== id) return
         const { active, order, hasEarlier } = frame
-        const eligible = detached(target) && active && !frame.queued?.length &&
+        // Prime the hidden store without rendering. Otherwise a quick switch
+        // can beat the 200 ms batch and reveal a stale first frame.
+        const eligible = !firstAfterHide && detached(target) && active && !frame.queued?.length &&
           frame.changed.length + (frame.itemPatches?.length ?? 0) === 1 && frame.changedTurnId === active.turnId &&
           previous?.active?.turnId === active.turnId && previous.active.requestId === active.requestId &&
           previous.hasEarlier === hasEarlier && previous.order.length === order.length &&
           previous.order.every((key, i) => key === order[i])
+        firstAfterHide = false
         previous = frame.queued?.length ? undefined : { active, order, hasEarlier }
         if (!eligible) {
           flush()

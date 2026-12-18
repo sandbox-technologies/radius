@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom'
 import { applyItemPatch, CONVERSATION_PAGE_SIZE, turnRevision, type ConversationTurn, type ConversationUpdate } from '@shared/chat/conversation'
 import { buildHistoricalMessageAgentRuns } from './historical-agent-runs'
 
@@ -43,7 +44,11 @@ export class ConversationStore {
   ) {}
 
   private reveal = () => {
-    if (!this.page?.hidden && this.hiddenTurns) this.publish(this.hiddenTurns, this.value.hasEarlier)
+    const turns = this.hiddenTurns
+    if (!this.page?.hidden && turns) {
+      // One commit on reveal, before the first frame can show stale output.
+      flushSync(() => this.publish(turns, this.value.hasEarlier))
+    }
   }
 
   private publish(turns: ConversationTurn[], hasEarlier: boolean) {

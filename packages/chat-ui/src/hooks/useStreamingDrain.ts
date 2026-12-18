@@ -21,11 +21,13 @@ export interface UseStreamingDrainResult {
   segmentKey: string
   /** Skip token fades for text settled without a reveal animation. */
   settledVersion: number
+  /** Reinitialize deferred Markdown blocks only when a hidden backlog returns. */
+  revealVersion: number
 }
 
 const SHORT_TAIL_LENGTH = 8
 
-function useInstantReveal(live: boolean): boolean {
+function useRevealMode(live: boolean) {
   const motion = React.useMemo(() => live && typeof window !== 'undefined'
     ? window.matchMedia?.('(prefers-reduced-motion: reduce)')
     : undefined, [live])
@@ -38,7 +40,11 @@ function useInstantReveal(live: boolean): boolean {
       motion?.removeEventListener?.('change', notify)
     }
   }, [live, motion])
-  return React.useSyncExternalStore(subscribe, () => !live || isDocumentHidden() || Boolean(motion?.matches), () => true)
+  return React.useSyncExternalStore(
+    subscribe,
+    () => !live ? 'instant' : isDocumentHidden() ? 'hidden' : motion?.matches ? 'instant' : 'animate',
+    () => 'instant',
+  )
 }
 
 export function useStreamingDrain({
@@ -50,7 +56,15 @@ export function useStreamingDrain({
   const playback = React.useContext(TranscriptPlaybackContext)?.textIsPlaybackControlled === true
   const fallbackKey = React.useId()
   const key = segmentKey ?? fallbackKey
-  const instant = useInstantReveal(!playback && (!isFinal || Boolean(opts?.flushTimeMs)))
+  const live = !playback && (!isFinal || Boolean(opts?.flushTimeMs))
+  const mode = useRevealMode(live)
+  // Detached pages may publish their entire backlog in the reveal commit.
+  // Settle that revision before paint, then animate new foreground text.
+  const wasHidden = React.useRef(false)
+  const instant = mode !== 'animate' || wasHidden.current
+  React.useLayoutEffect(() => {
+    wasHidden.current = mode === 'hidden'
+  }, [mode])
 
   // On remount, existing text is already visible. Only animate future growth.
   // A completed message can replace or shorten a provisional prefix.
@@ -62,13 +76,14 @@ export function useStreamingDrain({
     committed.current = { key, text: source, isFinal, opts }
   }, [key, source, isFinal, opts])
 
-  const [reveal, setReveal] = React.useState({ key, length: text.length, settled: 0 })
+  const [reveal, setReveal] = React.useState({ key, length: text.length, settled: 0, version: 0 })
   const length = instant ? source.length : reveal.key === key ? reveal.length : 0
   // Settle the hidden DOM in the same commit, including a pending backlog at
   // the moment the tab is hidden. No frame is guaranteed until it returns.
   if (reveal.key !== key || reveal.length !== length) {
     const settled = instant && !playback && length > 0
-    setReveal({ key, length, settled: reveal.settled + Number(settled) })
+    const restored = wasHidden.current && mode !== 'hidden' && reveal.key === key && length !== reveal.length
+    setReveal({ key, length, settled: reveal.settled + Number(settled), version: reveal.version + Number(restored) })
   }
 
   const draining = !instant && length < source.length
@@ -106,5 +121,5 @@ export function useStreamingDrain({
     return () => cancelAnimationFrame(frame)
   }, [key, draining])
 
-  return { displayText: source.slice(0, length), segmentKey: key, settledVersion: reveal.settled }
+  return { displayText: source.slice(0, length), segmentKey: key, settledVersion: reveal.settled, revealVersion: reveal.version }
 }

@@ -282,7 +282,24 @@ let app
 const invoke = (name, ...args) => app.exec('browserShell.' + name + '(...' + JSON.stringify(args) + ')')
 const watch = (id, limit = 8) =>
   app.exec(
-    `(() => {window.unwatch?.();window.rows={};window.last=null; window.unwatch=browserShell.onConversation("${id}",${limit},[],u=>{window.receipts=(window.receipts||0)+1;for(const t of u.changed.map(row=>JSON.parse(row)))rows[t.id]=t;window.last={order:u.order,active:u.active,queued:u.queued,more:u.hasEarlier,states:u.order.map(id=>rows[id].status),transcript:JSON.stringify(u.order.map(id=>rows[id]))}});return true})()`,
+    `(() => {
+      window.unwatch?.()
+      window.rows = {}
+      window.last = null
+      let receivedTail = false
+      window.unwatch = browserShell.onConversation("${id}", ${limit}, [], u => {
+        window.receipts = (window.receipts || 0) + 1
+        for (const t of u.changed.map(row => JSON.parse(row))) rows[t.id] = t
+        // Incremental text arrives as an opaque suffix, not a full changed row.
+        // The actual chat page must still reconstruct and render it on reveal.
+        receivedTail ||= [...u.changed, ...(u.itemPatches ?? [])].some(row => row.includes('Streamed paragraph 64'))
+        window.last = {
+          order: u.order, active: u.active, queued: u.queued, more: u.hasEarlier, receivedTail,
+          states: u.order.map(id => rows[id].status), transcript: JSON.stringify(u.order.map(id => rows[id]))
+        }
+      })
+      return true
+    })()`,
   )
 const state = () => app.exec('window.last')
 const until = (cond) =>
@@ -529,9 +546,16 @@ async function tabs() {
         scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight, scroll.scrollTop]
     })
   }, {once:true})`)
+  // The independent host subscriber sees the new revision while the hidden
+  // page holds its last published transcript. Require the tail on first reveal.
+  const hiddenTranscript = await transcript(second)
   control.hidden.resolve()
-  await text(second, 'Streamed paragraph 64')
-  assert((await state()).active)
+  const hiddenState = await until(t => t.receivedTail)
+  assert(hiddenState.active)
+  assert(await app.run(second, 'document.hidden'))
+  assert.deepEqual(await transcript(second), hiddenTranscript)
+  assert(!(await body(second)).includes('Streamed paragraph 64'))
+  console.log('active tail received; hidden transcript unchanged')
   await focus(tb)
   const frame = await wait(() => app.run(second, 'window.returnFrame'))
   console.log('first return frame', frame)
