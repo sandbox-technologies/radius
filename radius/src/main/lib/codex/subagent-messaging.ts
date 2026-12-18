@@ -7,7 +7,7 @@ import { SubagentStore, registerSubagentPermissionRoute, sendStoredSubagentMessa
 import { CodexAppServerClient } from './app-server-client.ts'
 import { readExistingSubagent, readSubagentTurns } from './subagent-tracker.ts'
 import { CodexCanonicalEventNormalizer } from './codex-canonical-events.ts'
-import { handleApprovalRequest, handleCodexUserInputRequest } from './codex-bridge-runner.ts'
+import { handleApprovalRequest, handleCodexUserInputRequest } from './approvals.ts'
 import { CODEX_MCP_ELICITATION_METHOD, handleCodexMcpApprovalRequest } from './mcp-approvals.ts'
 import { buildCodexAppServerEnv } from './user-config.ts'
 

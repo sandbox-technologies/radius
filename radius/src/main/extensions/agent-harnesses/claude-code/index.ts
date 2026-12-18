@@ -1,3 +1,4 @@
+import { claudePreferences } from '@main/lib/claude-code/preferences'
 import { reportHarnessEvent } from '@main/lib/agent-runtime/harness-events'
 import { randomUUID } from 'node:crypto'
 import type { BrowserShellChatStartRequest } from '@shared/chat/contracts'
@@ -248,9 +249,7 @@ const defaultDependencies: ClaudeCodeRuntimeExtensionDependencies = {
   resumeBillsAgainstUsageLimits: async () => {
     // Send-path check: file/preference reads only, never the CLI auth probe
     // (it execs the bundled binary with an 8s timeout).
-    const { getNativeSettingsPreferences } = await import('@main/features/settings/settings-preferences-store')
-    const lane = getNativeSettingsPreferences().agentHarnessActiveSetupLanes['claude-code']
-    if (lane === 'claude-api-key') return false
+    if (claudePreferences.setupLane === 'claude-api-key') return false
     if (process.env.ANTHROPIC_API_KEY?.trim()) return false
     if (
       process.env.CLAUDE_CODE_USE_BEDROCK?.trim()

@@ -1,3 +1,4 @@
+import type { ClaudePreferences } from '../lib/claude-code/preferences'
 import { serialize, deserialize } from 'node:v8'
 import type { Socket } from 'node:net'
 import type { ConversationFrame } from '@shared/chat/conversation'
@@ -14,7 +15,7 @@ export const hello = {
 export type Request =
   | { op: 'hello'; protocol: number; build: string }
   | { op: 'attach'; opening?: boolean; key: string; id: string; limit: number; known?: [string, string][] }
-  | { op: 'desktop' }
+  | { op: 'desktop'; preferences: ClaudePreferences }
   | { op: 'browserReply'; id: number; value?: unknown; error?: string }
   | { op: 'detach'; key: string }
   | { op: 'command'; id: number; method: string; args: unknown[] }

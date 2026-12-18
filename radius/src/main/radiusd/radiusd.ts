@@ -1,4 +1,5 @@
-import { initializeRuntimeHost, runtimeHost } from '../runtime-host'
+import { setClaudePreferences } from '../lib/claude-code/preferences'
+import { initializeRuntimeHost, runtimeHost } from '../lib/runtime-host'
 import { appendFileSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { CONVERSATION_PAGE_SIZE } from '@shared/chat/conversation'
@@ -191,6 +192,7 @@ const server = createServer((socket) => {
     }
     switch (message.op) {
       case 'desktop':
+        if (message.preferences) setClaudePreferences(message.preferences)
         bindDesktop(socket)
         execution?.turns.announceActiveTurns()
         break

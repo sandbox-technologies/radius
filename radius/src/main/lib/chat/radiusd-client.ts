@@ -1,6 +1,8 @@
+import type { BrowserHarnessRpcHandler } from '../../features/browser-harness/rpc/browser-harness-rpc-core'
+import type { ClaudePreferences } from '../claude-code/preferences'
 import { acquireBackgroundRendering } from '../../features/browser-harness/session/background-rendering'
 import { onContentsDestroyed } from '../../browser-runtime/window-lifetime'
-import { runtimeHost } from '../../runtime-host'
+import { runtimeHost } from '../runtime-host'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, unlinkSync } from 'node:fs'
@@ -52,7 +54,17 @@ interface Pending {
 }
 const pending = new Map<number, Pending>()
 let serial = 0
-let desktop: ((effect: HostEffect) => void) | undefined
+interface Desktop {
+  app: App
+  onEffect(effect: HostEffect): void
+  handleBrowserRpc: BrowserHarnessRpcHandler
+  preferences(): ClaudePreferences
+}
+let desktop: Desktop | undefined
+
+export function updateDaemonPreferences() {
+  if (desktop && socket) send(socket, { op: 'desktop', preferences: desktop.preferences() })
+}
 export function call<K extends keyof Commands>(
   method: K,
   ...args: Parameters<Commands[K]>
@@ -143,7 +155,7 @@ function connect() {
           socket = client
           connecting = false
           attempt = 0
-          if (desktop) send(client, { op: 'desktop' })
+          updateDaemonPreferences()
           for (const [key, observer] of observers) attach(key, observer)
           for (const entry of pending.values()) transmit(entry)
           return
@@ -151,8 +163,8 @@ function connect() {
         if (socket !== client) return client.destroy()
         if ('browser' in message) {
           const id = message.id
-          void import('../../features/browser-harness/rpc/browser-harness-rpc-server')
-            .then(({ handleBrowserHarnessRpc }) => handleBrowserHarnessRpc(message.browser))
+          if (!desktop) return client.destroy()
+          void desktop.handleBrowserRpc(message.browser)
             .then(value => {
               if (!client.destroyed) send(client, { op: 'browserReply', id, value })
             })
@@ -161,7 +173,7 @@ function connect() {
             })
           return
         }
-        if ('effect' in message) return desktop?.(message.effect)
+        if ('effect' in message) return desktop?.onEffect(message.effect)
         if ('id' in message) {
           const entry = pending.get(message.id)
           pending.delete(message.id)
@@ -199,7 +211,7 @@ function connect() {
       if (handshakeTimeout) {
         // A pre-handshake server only exits after a minute without clients.
         // Repeated probes would keep it alive, and unlinking it risks two writers.
-        desktop?.({ type: 'daemon-error', operation: 'handshake', code: 'ETIMEDOUT' })
+        desktop?.onEffect({ type: 'daemon-error', operation: 'handshake', code: 'ETIMEDOUT' })
         setTimeout(() => {
           connecting = false
           connect()
@@ -213,7 +225,7 @@ function connect() {
 
 function reportLaunchError(code: string) {
   console.warn('[radiusd] Launch failed', code)
-  desktop?.({ type: 'daemon-error', operation: 'launch', code })
+  desktop?.onEffect({ type: 'daemon-error', operation: 'launch', code })
 }
 
 function reconnect(path: string) {
@@ -246,13 +258,10 @@ function reconnect(path: string) {
 
 export function registerConversations(
   ipc: IpcMain,
-  options?: {
-    app: App
-    onEffect(effect: HostEffect): void
-  },
+  options?: Desktop,
 ) {
-  desktop = options?.onEffect
-  if (desktop && socket) send(socket, { op: 'desktop' })
+  desktop = options
+  updateDaemonPreferences()
   function detach(key: string) {
     if (observers.delete(key) && socket) send(socket, { op: 'detach', key })
   }

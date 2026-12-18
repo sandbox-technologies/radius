@@ -2,6 +2,7 @@ import type { CliLoginFailureContext } from '../observability/cli-login-failure-
 import type { HarnessDiagnostic } from './harness-diagnostics'
 
 export type WorkerEvent =
+  | { type: 'auth-changed' }
   | { type: 'diagnostic'; extensionId: string; diagnostic: HarnessDiagnostic }
   | { type: 'exit'; extensionId: string; provider: string; code: number | null; signal: NodeJS.Signals | null }
 

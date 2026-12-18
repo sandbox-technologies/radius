@@ -1,5 +1,5 @@
 import { localConversationTitle } from './conversation-title'
-import { runtimeHost } from '../../runtime-host'
+import { runtimeHost } from '../runtime-host'
 import { createTurnMetrics, collectTurnMetrics, type TurnMetrics } from '../observability/chat-telemetry/turn-metrics'
 import { recordBrowserTraceEvents, finishBrowserTraceForTurn } from '@main/features/browser-harness/consolidation'
 import { discardBrowserTraceForTurn } from '@main/features/browser-harness/consolidation/trace-recorder'

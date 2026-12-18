@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 
-import { runtimeHost } from '../../runtime-host'
+import { runtimeHost } from '../runtime-host'
 
 import type { ChatAttachment, ChatAttachmentExtraction, ChatAttachmentKind } from '@inspector/contracts'
 import {

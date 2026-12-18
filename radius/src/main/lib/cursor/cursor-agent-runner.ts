@@ -1,4 +1,4 @@
-import { runtimeHost } from '../../runtime-host'
+import { runtimeHost } from '../runtime-host'
 import { randomUUID } from 'node:crypto'
 
 import { basename, join } from 'node:path'

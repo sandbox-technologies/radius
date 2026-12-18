@@ -1,3 +1,4 @@
+import type { ChatPageQueuedMessageSnapshot } from '../internal-pages/contracts/chat'
 import type {
   BrowserPageAttachmentDescriptor,
   BrowserShellSurfaceMode as ContractBrowserShellSurfaceMode,
@@ -278,7 +279,7 @@ export interface BrowserShellChatStartRequest {
 }
 
 export type BrowserShellChatTurnStartRequest = BrowserShellChatStartRequest & {
-  queue?: import('../internal-pages/contracts/chat').ChatPageQueuedMessageSnapshot
+  queue?: ChatPageQueuedMessageSnapshot
 }
 
 export interface BrowserShellChatTurnStartResponse {

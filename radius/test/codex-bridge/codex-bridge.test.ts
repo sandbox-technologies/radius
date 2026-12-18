@@ -50,11 +50,11 @@ import {
   awaitPermissionDecision,
   resolvePermissionReply,
 } from '../../src/main/lib/agent-runtime/permission-router.ts'
+import { handleCodexUserInputRequest } from '../../src/main/lib/codex/approvals.ts'
 import {
   abortCodexBridgeRun,
   buildCodexTurnInput,
   codexSkillExtraRoots,
-  handleCodexUserInputRequest,
   runCodexBridgeChat,
   steerCodexBridgeRun,
 } from '../../src/main/lib/codex/codex-bridge-runner.ts'

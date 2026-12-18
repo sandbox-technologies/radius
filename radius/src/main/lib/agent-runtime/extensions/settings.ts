@@ -286,13 +286,14 @@ export async function executeRuntimeManagedAgentSettingsAction(
   }
   if (input.actionId === 'codex.login' || input.actionId === 'claude.login') {
     const runtimeReady = ensureAgentRuntimeReadyForProvider(provider)
-    if (input.signal) {
+    const { signal } = input
+    if (signal) {
       await new Promise<void>((resolve, reject) => {
         let settled = false
         const finish = (callback: () => void) => {
           if (settled) return
           settled = true
-          input.signal?.removeEventListener('abort', onAbort)
+          signal.removeEventListener('abort', onAbort)
           callback()
         }
         const onAbort = () => {
@@ -300,12 +301,12 @@ export async function executeRuntimeManagedAgentSettingsAction(
           error.name = 'AbortError'
           finish(() => reject(error))
         }
-        input.signal.addEventListener('abort', onAbort, { once: true })
+        signal.addEventListener('abort', onAbort, { once: true })
         runtimeReady.then(
           () => finish(() => resolve()),
           (error) => finish(() => reject(error)),
         )
-        if (input.signal.aborted) onAbort()
+        if (signal.aborted) onAbort()
       })
     } else {
       await runtimeReady

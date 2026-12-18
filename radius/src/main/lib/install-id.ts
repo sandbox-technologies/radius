@@ -1,7 +1,7 @@
 // Persistent anonymous install id, main-process side. Stored as plain text
 // under `userData/install-id` so it survives browser-shell restarts.
 
-import { runtimeHost } from '../runtime-host'
+import { runtimeHost } from './runtime-host'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'

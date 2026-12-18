@@ -1,3 +1,4 @@
+import type { FileDelta } from './output-types'
 import type {
   AgentAssistantEvent,
   AgentQuestion,
@@ -535,7 +536,7 @@ function filePatchSnapshotScope(payload: Record<string, unknown>): 'turn' | 'ite
     : undefined
 }
 
-export function fileDelta(file: NormalizedFilePatch): import('./output-types').FileDelta {
+export function fileDelta(file: NormalizedFilePatch): FileDelta {
   const { path, kind, linesAdded = 0, linesRemoved = 0, patch } = file
   return { path, kind, linesAdded, linesRemoved, ...(patch ? { patch } : {}) }
 }

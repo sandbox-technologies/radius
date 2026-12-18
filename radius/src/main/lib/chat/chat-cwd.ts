@@ -1,4 +1,4 @@
-import { runtimeHost } from '../../runtime-host'
+import { runtimeHost } from '../runtime-host'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'

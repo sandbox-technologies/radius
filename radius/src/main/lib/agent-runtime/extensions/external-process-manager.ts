@@ -1,5 +1,5 @@
 import { radiusCliEnvironment } from '@main/features/cli/radius-cli-paths'
-import { runtimeHost } from '../../../runtime-host'
+import { runtimeHost } from '../../runtime-host'
 import { firstTurnPhaseTimer } from '@main/lib/agent-runtime/first-turn-timing.ts'
 import { parseHarnessDiagnosticLine } from '@main/lib/agent-runtime/harness-diagnostics.ts'
 import { reportHarnessEvent } from '../harness-events'
