@@ -444,6 +444,52 @@ test('steers, agent follow-ups, resubmit and late replies preserve turn identity
   assert.equal(service.read(watch, new Set())!.changed[0].status, 'interrupted')
 })
 
+test('async history extension retains the running reducer up to the replacement snapshot', () => {
+  const { db, sub, active, begin, event, finish } = fixture()
+  for (let i = 0; i < 8; i++) { begin(String(i), i); finish(String(i)) }
+  begin('live', 8)
+  const cursors: number[] = []
+  const prepare = db.prepare.bind(db)
+  db.prepare = (sql, opts) => {
+    const stmt = prepare(sql, opts)
+    if (sql.startsWith('SELECT payload_json, seq FROM events')) {
+      const iterate = stmt.iterate!.bind(stmt)
+      stmt.iterate = (...args) => {
+        if (args[0] === 'live') cursors.push(Number(args[1]))
+        return iterate(...args)
+      }
+    }
+    return stmt
+  }
+  const service = new ConversationService(db)
+  const attached = new Set<ReturnType<typeof sub>>()
+  const pending: Array<() => void> = []
+  const store = new ConversationStore('chat', (limit, receive, known) => {
+    const cursor = { ...sub(limit), revisions: new Map(known), initial: true, itemPatches: true }
+    pending.push(() => {
+      attached.add(cursor)
+      receive(decodeConversation(service.read(cursor, active)!))
+    })
+    return () => {
+      assert.ok(attached.delete(cursor))
+      service.retain(attached)
+    }
+  })
+  const off = store.subscribe(() => {})
+  pending.shift()!()
+  assert.deepEqual(cursors, [-1])
+  store.loadEarlier({ prefetchTurnIndexes: [1] })
+  event('live', 3, 'message.delta', { itemId: 'live', text: 'B' })
+  pending.shift()!()
+  assert.deepEqual(cursors, [-1, 2])
+  assert.equal(attached.size, 1)
+  assert.equal(store.getSnapshot().turns.length, 9)
+  assert.deepEqual(store.getSnapshot().turns, reader(db).read(sub(16), active)?.changed)
+  off()
+  assert.equal(attached.size, 0)
+  db.close()
+})
+
 test('page extension preserves ready rows and ignores callbacks from a detached subscription', () => {
   const { service, sub, active, begin, finish, db } = fixture()
   for (let i = 0; i < 9; i++) { begin(String(i), i); finish(String(i)) }
@@ -469,6 +515,7 @@ test('page extension preserves ready rows and ignores callbacks from a detached 
   subscriptions[1]({ conversationId: 'another', order: [], changed: [], hasEarlier: false })
   assert.equal(next, store.getSnapshot())
   release()
+  db.close()
 })
 
 test('retraction during streaming replays only that turn and cannot revive a withdrawn item', () => {

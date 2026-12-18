@@ -122,6 +122,36 @@ test('binding changes clear old plans, ignore stale callbacks and never poll a s
   assert.equal(changes, 2)
 })
 
+test('tearing down during history extension releases both observers and ignores late responses', () => {
+  const { subscriptions, watch } = harness()
+  const store = new ConversationStore('a', watch)
+  const off = store.subscribe(() => {})
+  subscriptions[0].receive({ ...frame('a', [turn('live', 8, 1)]), hasEarlier: true })
+  store.loadEarlier({ prefetchTurnIndexes: [8] })
+  const before = store.getSnapshot()
+  subscriptions[1].receive(frame('different', [turn('wrong', 0, 1)]))
+  subscriptions[0].receive(frame('a', [turn('live', 8, 2)]))
+  assert.equal(store.getSnapshot(), before)
+  assert.deepEqual(subscriptions.map(s => s.disposed), [false, false])
+  off()
+  assert.deepEqual(subscriptions.map(s => s.disposed), [true, true])
+  subscriptions[1].receive(frame('a', [turn('live', 8, 3)]))
+  assert.equal(store.getSnapshot(), before)
+})
+
+test('a synchronous history handoff retires late-returning cleanup handles exactly once', () => {
+  const stopped: number[] = []
+  const store = new ConversationStore('a', (limit, receive) => {
+    receive({ ...frame('a', [turn('live', 8, limit)]), hasEarlier: limit === 8 })
+    return () => { stopped.push(limit) }
+  })
+  const off = store.subscribe(() => store.loadEarlier({ prefetchTurnIndexes: [8] }))
+  assert.deepEqual(stopped, [8])
+  assert.equal(store.getSnapshot().turns[0].seq, 16)
+  off()
+  assert.deepEqual(stopped, [8, 16])
+})
+
 test('the latest observer replaces attempts atomically even when the older page finishes late', () => {
   const { subscriptions, watch } = harness()
   const store = new ConversationStore('a', watch)
@@ -137,6 +167,7 @@ test('the latest observer replaces attempts atomically even when the older page 
   assert.equal(previous, store.getSnapshot())
   const retry = turn('retry', 5, 1)
   subscriptions[1].receive(frame('a', [retry], ['first', 'retry']))
+  assert.deepEqual(subscriptions.map(s => s.disposed), [true, false])
   subscriptions[0].receive(frame('a', [first, next]))
   const after = store.getSnapshot()
   assert.equal(after.turns[0], previous.turns[0])

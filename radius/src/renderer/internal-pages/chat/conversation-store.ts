@@ -131,10 +131,29 @@ export class ConversationStore {
   private connect(resync = false) {
     this.loading = true
     const generation = ++this.generation
-    const old = this.off
+    // Installing a larger page crosses the async surface bridge. Detaching
+    // before the first response can evict the daemon's running reducer and
+    // force a full journal replay. Only the new generation can publish.
+    let old = this.off
+    const retire = () => {
+      const prior = old
+      old = undefined
+      prior?.()
+    }
+    // Reserve cleanup before watch: a synchronous initial snapshot may
+    // itself cause another extension or unmount the page.
+    let closed = false
+    let stop: (() => void) | undefined
+    this.off = () => {
+      if (closed) return
+      closed = true
+      retire()
+      stop?.()
+    }
     const known = resync ? [] : this.value.turns.map((t): [string, string] => [t.id, turnRevision(t)])
-    this.off = this.watch(this.limit, update => {
+    stop = this.watch(this.limit, update => {
       if (generation !== this.generation || update.conversationId !== this.id) return
+      retire()
       if (this.patchTail(update)) return
       const previous = this.hiddenTurns ?? this.value.turns
       const rows = new Map(previous.map(turn => [turn.id, turn]))
@@ -186,7 +205,7 @@ export class ConversationStore {
       }
       this.publish(turns, update.hasEarlier)
     }, known)
-    old?.()
+    if (closed) stop()
   }
 }
 
