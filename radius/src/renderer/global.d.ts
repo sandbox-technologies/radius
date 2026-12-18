@@ -5,7 +5,7 @@ import type {
 import type { BrowserShellWorkspaceKind } from '@shared/worktrees/contracts'
 import type { LiveBrowserTabIdsResponse } from '@shared/tabs/live-browser-tab-ids'
 import type { NewtabPresentationSeed } from '@shared/internal-pages/newtab-presentation-seed'
-import type { PiCodexIntelligenceLevel } from '@shared/pi/codex-runtime-settings'
+import type { RuntimeIntelligenceLevel } from '@shared/agent-runtime/model-controls'
 import type { DialogPlaygroundRequest, DialogPlaygroundResult } from '@shared/dialogs/playground'
 import type { ChatVisualizationApi } from '@shared/chat/visualization-contracts'
 import type { ChatInspectorApi } from '@shared/chat/inspector'
@@ -2311,7 +2311,7 @@ declare global {
         projectPath: string | null
         selection: import('@shared/chat/last-used-runtime').ChatLastUsedRuntime
       }) => Promise<Record<string, unknown>>
-      setDefaultChatEffort: (effort: PiCodexIntelligenceLevel) => Promise<Record<string, unknown>>
+      setDefaultChatEffort: (effort: RuntimeIntelligenceLevel) => Promise<Record<string, unknown>>
       setDefaultChatPermissions: (permissionMode: BrowserShellPermissionMode) => Promise<Record<string, unknown>>
       setTrafficLightsVisible: (visible: boolean) => Promise<boolean>
       getWindowFullscreenState: () => Promise<boolean>

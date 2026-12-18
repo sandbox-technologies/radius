@@ -68,7 +68,7 @@ import {
   codexModelFromRuntimeModel,
   parseCodexBridgeRuntimeModel,
 } from '../../src/shared/codex/codex-bridge-runtime.ts'
-import type { ToolDefinition } from '../../src/main/lib/pi/runtime-extension/types.ts'
+import type { ToolDefinition } from '../../src/main/lib/browser-use/types.ts'
 import type { BrowserShellChatEndPayload, BrowserShellChatStartRequest } from '../../src/shared/chat/contracts.ts'
 import { buildHarnessFailureReport } from '../../src/main/lib/observability/agent-harness-failure-data.ts'
 
@@ -1255,9 +1255,9 @@ test('codex app-server notifications normalize directly to canonical Radius even
   })
   const modifiedContent = (modifiedContentEvents[1]?.payload as { file?: Record<string, unknown> } | undefined)?.file
   assert.equal(modifiedContent?.kind, 'modify')
-  assert.equal(modifiedContent?.newFile, false)
+  assert.equal(modifiedContent?.newFile, undefined)
   assert.equal(modifiedContent?.linesAdded, 3)
-  assert.equal(modifiedContent?.afterFullFileContent, '# Test Markdown File\n\nCreated by Codex.\n')
+  assert.match(String(modifiedContent?.patch), /\+Created by Codex\./)
 
   const deletedFileEvents = normalizer.normalize({
     method: 'item/completed',
@@ -1276,7 +1276,7 @@ test('codex app-server notifications normalize directly to canonical Radius even
   })
   const deletedFile = (deletedFileEvents[1]?.payload as { file?: Record<string, unknown> } | undefined)?.file
   assert.equal(deletedFile?.kind, 'delete')
-  assert.equal(deletedFile?.newFile, false)
+  assert.equal(deletedFile?.newFile, undefined)
   assert.equal(deletedFile?.linesAdded, 0)
   assert.equal(deletedFile?.linesRemoved, 3)
   assert.match(String(deletedFile?.patch), /deleted file mode 100644/)

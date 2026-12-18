@@ -16,6 +16,7 @@ export interface StatementLike {
 }
 
 export interface SqliteDatabaseLike {
+  close?(): void
   exec(sql: string): unknown
   /** Opt in only for position-based reads that also accept named rows from older stores. */
   prepare(sql: string, options?: { preferArrayRows?: boolean }): StatementLike
@@ -23,6 +24,7 @@ export interface SqliteDatabaseLike {
 }
 
 interface NodeSqliteDatabase {
+  close(): void
   exec(sql: string): unknown
   prepare(sql: string): StatementLike & { setReturnArrays?(enabled: boolean): void }
 }
@@ -61,6 +63,10 @@ class NodeSqliteDatabaseAdapter implements SqliteDatabaseLike {
 
   constructor(db: NodeSqliteDatabase) {
     this.db = db
+  }
+
+  close(): void {
+    this.db.close()
   }
 
   exec(sql: string): unknown {

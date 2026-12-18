@@ -43,6 +43,7 @@ function lifetimeHarness() {
   tabs.getSnapshot = () => { reads++; return getSnapshot() }
   const updates: object[] = [], released: object[] = []
   const dependencies = { appearance, available: () => true, chatState, profiles, staticDeps: {},
+    subscribeTitles: () => () => {},
     bridge: { update: (owner: object) => { updates.push(owner) }, release: (owner: object) => { released.push(owner) } },
   } as RendererChatInternalPageRuntimeDependencies
   const service = new RendererChatInternalPageRuntimeService(dependencies)
@@ -259,6 +260,7 @@ test('chat internal-page runtime projects service stores without a React lifecyc
   const updates: RendererChatInternalPageBridgeInput[] = []
   const releasedOwners: object[] = []
   let capturedRefresh: (() => void) | null = null
+  let titleListeners = 0
   const dependencies = {
     appearance,
     available: () => true,
@@ -277,6 +279,10 @@ test('chat internal-page runtime projects service stores without a React lifecyc
     },
     chatState,
     profiles,
+    subscribeTitles: () => {
+      titleListeners++
+      return () => { titleListeners-- }
+    },
     staticDeps: {},
   } as unknown as RendererChatInternalPageRuntimeDependencies
   const service = new RendererChatInternalPageRuntimeService(dependencies)
@@ -293,6 +299,7 @@ test('chat internal-page runtime projects service stores without a React lifecyc
     setDefaultChatPermissions: async () => ({}),
   })
 
+  assert.equal(titleListeners, 1)
   assert.equal(updates.length, 1)
   assert.equal(updates[0]?.activeTab, tab)
   assert.equal(updates[0]?.activeWebContents, webContents)
@@ -322,6 +329,7 @@ test('chat internal-page runtime projects service stores without a React lifecyc
   capturedRefresh = chatState.captureListener()
   const updateCountBeforeRelease = updates.length
   assert.equal(service.release(owner), true)
+  assert.equal(titleListeners, 0)
   assert.equal(updates.length, updateCountBeforeRelease)
   assert.deepEqual(releasedOwners, [owner])
   assert.equal(tabSource.releases(), 1)

@@ -36,6 +36,12 @@ export const rendererChatInternalPageRuntimeService =
       subscribeReady: subscribeToNewtabReady,
     }),
     chatState: rendererChatHostStore,
+    subscribeTitles: () => window.browserShell.onChatConversationTitleUpdated(payload => {
+      rendererChatConversationService.updateConversationLabel(null, payload.conversationId.trim(), payload.title, {
+        source: 'harness',
+        replacePolicy: payload.replacePolicy,
+      })
+    }),
     profiles: rendererProfilesStore,
     staticDeps: {
       beginConversationTurn: rendererChatRuntimeService.beginConversationTurn,

@@ -139,6 +139,7 @@ function reduce(
 export interface Subscription {
   warmed?: Set<string>
   itemPatches?: boolean
+  opening?: boolean
   conversationId: string
   limit: number
   initial?: boolean

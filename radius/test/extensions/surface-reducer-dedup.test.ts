@@ -84,9 +84,9 @@ test('matching completions finalize each segment and later corrections preserve 
 test('the same event delivered live and again via resume does not duplicate output', () => {
   const reducer = new RadiusAgentEventReducer()
   // Live: subscribe caught events 1-2.
-  reducer.apply(turnEvents.slice(0, 2), { isStreaming: true })
+  reducer.apply(turnEvents.slice(0, 2), { readJournal: () => turnEvents, isStreaming: true })
   // Resume backfill overlaps (re-delivers 2) and adds 3-4.
-  const state = reducer.apply(turnEvents.slice(1), { isStreaming: false })
+  const state = reducer.apply(turnEvents.slice(1), { readJournal: () => turnEvents, isStreaming: false })
 
   assert.match(JSON.stringify(state.agentItems), /Hello world/)
   assert.equal(state.agentRuns.length, 1)
@@ -95,20 +95,20 @@ test('the same event delivered live and again via resume does not duplicate outp
 
 test('re-applying the full turn is a no-op (idempotent)', () => {
   const reducer = new RadiusAgentEventReducer()
-  const first = reducer.apply(turnEvents, { isStreaming: false })
-  const second = reducer.apply(turnEvents, { isStreaming: false })
+  const first = reducer.apply(turnEvents, { readJournal: () => turnEvents, isStreaming: false })
+  const second = reducer.apply(turnEvents, { readJournal: () => turnEvents, isStreaming: false })
 
   assert.deepEqual(second.agentItems, first.agentItems)
   assert.equal(second.agentRuns.length, first.agentRuns.length)
 })
 
 test('out-of-order, overlapping live/resume batches converge to the in-order state', () => {
-  const reference = new RadiusAgentEventReducer().apply(turnEvents, { isStreaming: false })
+  const reference = new RadiusAgentEventReducer().apply(turnEvents, { readJournal: () => turnEvents, isStreaming: false })
 
   const scrambled = new RadiusAgentEventReducer()
-  scrambled.apply([turnEvents[2], turnEvents[0]], { isStreaming: true }) // 3, 1
-  scrambled.apply([turnEvents[3], turnEvents[1], turnEvents[2]], { isStreaming: false }) // 4, 2, dup 3
-  const state = scrambled.apply(turnEvents.slice(0, 2), { isStreaming: false }) // dup 1, 2
+  scrambled.apply([turnEvents[2], turnEvents[0]], { readJournal: () => turnEvents, isStreaming: true }) // 3, 1
+  scrambled.apply([turnEvents[3], turnEvents[1], turnEvents[2]], { readJournal: () => turnEvents, isStreaming: false }) // 4, 2, dup 3
+  const state = scrambled.apply(turnEvents.slice(0, 2), { readJournal: () => turnEvents, isStreaming: false }) // dup 1, 2
 
   assert.deepEqual(state.agentItems, reference.agentItems)
   assert.equal(state.agentRuns.length, reference.agentRuns.length)
@@ -118,8 +118,8 @@ test('out-of-order, overlapping live/resume batches converge to the in-order sta
 test('an end (turn.completed) seen before earlier deltas still resolves correctly', () => {
   const reducer = new RadiusAgentEventReducer()
   // End races ahead of the resume that carries the missing deltas.
-  reducer.apply([event(4, 'turn.completed', { exitCode: 0 })], { isStreaming: false })
-  const state = reducer.apply(turnEvents.slice(0, 3), { isStreaming: false })
+  reducer.apply([event(4, 'turn.completed', { exitCode: 0 })], { readJournal: () => turnEvents, isStreaming: false })
+  const state = reducer.apply(turnEvents.slice(0, 3), { readJournal: () => turnEvents, isStreaming: false })
 
   assert.match(JSON.stringify(state.agentItems), /Hello world/)
   assert.equal(state.terminalStatus, 'completed')
@@ -141,9 +141,9 @@ test('system notices survive the out-of-order rebuild exactly once', () => {
   const reducer = new RadiusAgentEventReducer()
   // Both notices land, then genuinely new lower-seq events arrive late
   // (resume backfill racing the live push) — each forces a full rebuild.
-  reducer.apply([compactEvents[1], compactEvents[2], compactEvents[4]], { isStreaming: true })
-  reducer.apply([compactEvents[0]], { isStreaming: true })
-  reducer.apply([compactEvents[3]], { isStreaming: false })
+  reducer.apply([compactEvents[1], compactEvents[2], compactEvents[4]], { readJournal: () => compactEvents, isStreaming: true })
+  reducer.apply([compactEvents[0]], { readJournal: () => compactEvents, isStreaming: true })
+  reducer.apply([compactEvents[3]], { readJournal: () => compactEvents, isStreaming: false })
   const state = reducer.getState()
 
   const systemMessages = state.agentRuns

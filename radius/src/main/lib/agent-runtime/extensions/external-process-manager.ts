@@ -1,3 +1,5 @@
+import { radiusCliEnvironment } from '@main/features/cli/radius-cli-paths'
+import { runtimeHost } from '../../../runtime-host'
 import { firstTurnPhaseTimer } from '@main/lib/agent-runtime/first-turn-timing.ts'
 import { parseHarnessDiagnosticLine } from '@main/lib/agent-runtime/harness-diagnostics.ts'
 import { buildHarnessDiagnosticBreadcrumb } from '@main/lib/agent-runtime/harness-diagnostics-sentry.ts'
@@ -387,24 +389,10 @@ export class ExternalAgentHarnessProcessManager {
     const rawCommand = platform.command ?? activation.command
     let runtime: NodeRuntimeCommand | undefined
     let hostEnv: RadiusHarnessHostEnv = {}
-    if (rawCommand === 'radius-agent-harness-worker' && process.env.RADIUSD_DATABASE) {
-      runtime = { command: process.execPath, env: { ELECTRON_RUN_AS_NODE: '1' } }
-      hostEnv = { userDataPath: process.env.RADIUS_USER_DATA_PATH }
-    } else if (rawCommand === 'radius-agent-harness-worker') {
-      const [{ getPiNodeRuntimeCommand }, { radiusCliEnvironment }] = await Promise.all([
-        import('@main/lib/pi/pi-cli'),
-        import('@main/features/cli/radius-cli-paths'),
-      ])
-      runtime = getPiNodeRuntimeCommand()
-      const electron = await import('electron')
-      const app = electron.app
-      hostEnv = {
-        cliEnvironment: radiusCliEnvironment(process.env.PATH ?? ''),
-      }
-      if (app) {
-        if (!app.isReady()) await app.whenReady()
-        hostEnv.userDataPath = app.getPath('userData')
-      }
+    if (rawCommand === 'radius-agent-harness-worker') {
+      const host = runtimeHost()
+      runtime = { command: host.nodeExecutable, env: { ELECTRON_RUN_AS_NODE: '1' } }
+      hostEnv = { cliEnvironment: radiusCliEnvironment(), userDataPath: host.userDataPath }
     }
     const command = resolveExternalProcessCommand(this.descriptor, activation, runtime, hostEnv)
     mark('command-resolved')

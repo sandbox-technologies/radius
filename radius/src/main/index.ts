@@ -1,3 +1,4 @@
+import { onAppQuit, onContentsDestroyed } from './browser-runtime/window-lifetime'
 // Must be the first import: installs `error` listeners on stdout/stderr
 // before anything else can log, so a Ctrl+C teardown that closes the
 // parent pipe doesn't surface as an EPIPE uncaught exception popup.
@@ -63,6 +64,12 @@ if (browserShellUserDataDir) {
   // existing profiles, sessions, credentials, or encrypted browser data.
   app.setPath('userData', join(app.getPath('appData'), 'Radius'))
 }
+
+initializeRuntimeHost({
+  root: app.getAppPath(), packaged: app.isPackaged, resources: process.resourcesPath,
+  userDataPath: app.getPath('userData'),
+  nodeExecutable: (process as NodeJS.Process & { helperExecPath?: string }).helperExecPath || process.execPath,
+})
 
 const RADIUS_ENABLED_CHROMIUM_FEATURES = [
   'ExperimentalOmniboxLabs',
@@ -774,7 +781,6 @@ import {
   getReplayController,
   registerReplayIpc,
 } from '@main/lib/replay/replay-controller'
-import { installReplayRuntimeBindings } from '@main/lib/replay/replay-runtime-bindings'
 import { registerSkillsHandlers } from '@main/lib/skills/skills-ipc'
 import { installContentFetchIpcBridge } from '@main/lib/content-fetch/ipc-bridge'
 import { setTelemetrySink } from '@main/lib/content-fetch/telemetry'
@@ -920,12 +926,12 @@ import {
   type ChatConversationOpenFromHistoryRequest,
 } from '@shared/chat/history-contracts'
 import { registerConversations } from './radiusd/desktop'
+import { initializeRuntimeHost } from './runtime-host'
 import { chatTurnService, onEffect } from '@main/lib/chat/chat-turn-runtime'
 import { registerChatVisualizationHandlers } from '@main/lib/chat/chat-visualization-ipc'
 import { registerChatInspectorHandlers } from '@main/lib/chat/chat-inspector-ipc'
 import { call } from './radiusd/desktop'
 import { createBrowserShellFilePreviewUrl } from '@main/lib/files/file-preview-stream'
-import { resetIdlePiSessions } from '@main/lib/pi/pi-runtime-lifecycle'
 import { registerDisplayMediaForAllProfiles } from '@main/features/profiles/session/display-media'
 import { registerWebAuthnAccountSelectionForAllProfiles } from '@main/features/profiles/session/webauthn-accounts'
 import { registerDevToolsHandlers } from '@main/features/devtools/devtools'
@@ -1103,7 +1109,7 @@ import {
   SETTINGS_PREFERENCES_UPDATED_EVENT,
 } from '@shared/settings/channels'
 import { agentPermissionSettingFromPermissionMode } from '@shared/chat/agent-permission-settings'
-import { isPiCodexIntelligenceLevel } from '@shared/pi/codex-runtime-settings'
+import { isRuntimeIntelligenceLevel } from '@shared/agent-runtime/model-controls'
 import {
   getNativeSettingsPreferences,
   type NativeSettingsPreferences,
@@ -2231,7 +2237,7 @@ function setBrowserTabShortcutFocusState(
   browserTabShortcutFocusByWindowId.set(window.id, current)
   if (browserTabShortcutFocusCleanupWindowIds.has(window.id)) return
   browserTabShortcutFocusCleanupWindowIds.add(window.id)
-  window.once('closed', () => {
+  onWindowClosed(window, () => {
     browserTabShortcutFocusCleanupWindowIds.delete(window.id)
     browserTabShortcutFocusByWindowId.delete(window.id)
   })
@@ -2304,7 +2310,7 @@ function ensureWarmNewtabRendererStateCleanup(sender: WebContents): void {
   }
   // A destroyed or reloading shell has no keeper listening anymore; a stale
   // ready state or presentation seed must not survive that renderer.
-  sender.once('destroyed', () => {
+  onContentsDestroyed(sender, () => {
     warmNewtabCleanupInstalledShellWebContentsIds.delete(sender.id)
     clear()
   })
@@ -2700,7 +2706,7 @@ function scheduleNativeBlankBrowserTabShortcut(window: BrowserWindow): void {
 
   if (!pendingNewTabShortcutBurstCleanupWindowIds.has(window.id)) {
     pendingNewTabShortcutBurstCleanupWindowIds.add(window.id)
-    window.once('closed', () => {
+    onWindowClosed(window, () => {
       const closingPending = pendingNewTabShortcutBurstsByWindowId.get(window.id)
       if (closingPending) clearTimeout(closingPending.settleTimer)
       pendingNewTabShortcutBurstsByWindowId.delete(window.id)
@@ -2869,9 +2875,7 @@ function handleSettingsPreferenceSideEffects(updates: Partial<NativeSettingsPref
     registerExtensionWindowCreateHandlers()
     broadcastProfilesUpdated()
   }
-  if ('addCoAuthorTrailer' in updates) {
-    resetIdlePiSessions()
-  }
+
 }
 
 function broadcastKeybindingsUpdated(): void {
@@ -3234,7 +3238,6 @@ function finishNativeNuxHarnessConnection(harnessSetup: NativeNuxHarnessSetup): 
   } else {
     broadcastSettingsPreferencesUpdated()
   }
-  resetIdlePiSessions()
   emitAgentAuthChanged()
 
   const bridge = createMacNativeSettingsBridge()
@@ -4685,7 +4688,7 @@ async function playStartupNativeNux(
         () => appQuitRequested || updateRestartWindowCloseGuarded,
         error => console.error('[nux] Presentation close failed', error))
       externalLinkWindowHistory.observe(host)
-      host.once('closed', () => {
+      onWindowClosed(host, () => {
         forgetProfileSpacePresentation(host.id)
         if (!settled) { nativeNuxAnalytics.finish(false); finish(false) }
       })
@@ -5726,7 +5729,7 @@ function ensureBrowserPresentationSurface(window: BrowserWindow): void {
     if (active.isDestroyed()) focusActiveProfileSpace(host)
     else profileSpaces.schedulePrewarm(active)
   })
-  host.once('closed', () => { forgetProfileSpacePresentation(host.id) })
+  onWindowClosed(host, () => { forgetProfileSpacePresentation(host.id) })
 }
 
 function createAndRegisterManagedWindow(options: CreateManagedWindowOptions = {}): BrowserWindow {
@@ -7706,7 +7709,7 @@ function registerSettingsHandlers(): void {
   })
 
   ipcMain.handle(SETTINGS_SET_DEFAULT_CHAT_EFFORT_CHANNEL, (_event, effort) => {
-    if (isPiCodexIntelligenceLevel(effort)) setNativeDefaultChatEffort(effort)
+    if (isRuntimeIntelligenceLevel(effort)) setNativeDefaultChatEffort(effort)
     return getSettingsPreferencesPayload()
   })
 
@@ -8184,7 +8187,6 @@ app.whenReady().then(async () => {
     setup: browserShellWorktreeSetupService,
     terminal: terminalWorkspaceActivityOwner,
     chat: chatTurnService,
-    claude: { hasActiveProject: path => call('hasSession', path), stopProject: (path, reason) => call('stopSessions', path, reason) },
     projectGit: {
       hasActiveProjectGitChangeWatch,
       closeProjectGitChangeWatches,
@@ -8896,7 +8898,7 @@ app.whenReady().then(async () => {
   registerChatStorageHistoryHandlers(chatStorage, refreshApplicationMenuDebounced)
   registerChatTitleHandlers()
   const disposeTabGroupMetadata = registerTabGroupMetadataHandlers()
-  app.once('will-quit', disposeTabGroupMetadata)
+  onAppQuit(app, disposeTabGroupMetadata)
   const completeStartupTabRestore = registerLiveBrowserTabIdsHandler(() => (
     profileRegistry.listProfiles().flatMap(profile => readPersistedBrowserTabIds(profile.id))
   ))
@@ -8907,7 +8909,7 @@ app.whenReady().then(async () => {
   registerProjectSettingsHandlers()
   registerWorktreeHandlers({ openUrlInTab: sendOpenUrlInTab })
   registerWorktreeNotifications()
-  app.once('will-quit', stopWorktreeIpc)
+  onAppQuit(app, stopWorktreeIpc)
   registerWorktreeTabGuards({ closeManagedWindow: (window, request) => {
     if (!browserWindowRuntimes.has(window.id)) return null
     return import('./browser-runtime/window-worktree-close').then(({ closeNativeWorktreeTabs }) =>
@@ -8921,14 +8923,13 @@ app.whenReady().then(async () => {
   registerTerminalHandlers()
   registerBrowserHarnessFeature((request) => chatTurnService.cancelTurn(request))
   registerCloudVmHandlers()
-  app.once('will-quit', stopCloudVmRuntime)
-  app.once('will-quit', stopAmikaAccess)
+  onAppQuit(app, stopCloudVmRuntime)
+  onAppQuit(app, stopAmikaAccess)
   startupDebug('main:feature-ipc-registered')
   installContentFetchIpcBridge()
   // Current attached-page reads use the separate memory-only tab cache. The
   // retired persistent cache has no production reader; do not open its SQLite
   // database at startup or begin persisting attached page text again.
-  installReplayRuntimeBindings()
   registerReplayIpc()
   // Rebuild the application menu whenever the replay state changes so
   // the Replay submenu reflects the current scenario / mode without
@@ -8990,7 +8991,7 @@ app.whenReady().then(async () => {
     (event): Promise<BrowserShellPickProjectDirectoryResponse> => pickProjectDirectory(event.sender),
   )
   registerAddProjectHandlers()
-  app.once('will-quit', stopAddProjectIpc)
+  onAppQuit(app, stopAddProjectIpc)
   ipcMain.handle(
     CHAT_PICK_FILES_CHANNEL,
     async (event): Promise<BrowserShellPickFilesResponse> => {
@@ -9053,7 +9054,7 @@ app.whenReady().then(async () => {
     },
   )
   ipcMain.handle(CHAT_QUEUE_CHANNEL, (_event, command: import('@shared/chat/contracts').QueueCommand) => call('updateQueue', command))
-  registerConversations(ipcMain, { app, onEffect, userDataPath: app.getPath('userData'), appPath: app.getAppPath(), packaged: app.isPackaged })
+  registerConversations(ipcMain, { app, onEffect })
   ipcMain.handle(CHAT_TURN_CONTROL_ATTACH_CHANNEL, (event, request: BrowserShellChatTurnControlAttachRequest) =>
     chatTurnService.attachBrowserControl(request, event.sender))
   ipcMain.on(CHAT_TURN_CONTROL_DETACH_CHANNEL, (event, request: BrowserShellChatTurnControlDetachRequest) =>

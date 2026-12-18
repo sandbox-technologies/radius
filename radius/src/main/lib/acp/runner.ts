@@ -161,6 +161,10 @@ export async function steerAcpTurn(input: RuntimeAgentTurnSteerInput, fallbackLa
   await run.steer(input)
 }
 
+export function projectAcpSessions(matches: (cwd: string) => boolean) {
+  return [...sessions.values()].filter(session => session.cwd && matches(session.cwd))
+}
+
 export async function closeAllAcpSessions(provider?: string): Promise<void> {
   const targets = [...sessions.values()].filter(session => !provider || session.provider === provider)
   await Promise.allSettled(targets.map(session => session.close()))

@@ -1,3 +1,4 @@
+import { onAppQuit } from '../../browser-runtime/window-lifetime'
 import { getCloudExecutionBridge } from './cloud-execution-bridge'
 import { setLoadedCloudVmController } from './cloud-vm-runtime-state'
 import { randomBytes, randomUUID } from 'node:crypto'
@@ -1002,7 +1003,7 @@ class CloudVmController {
         machineId: `home-${cleanHost.toLowerCase().replace(/[^a-z0-9-]/gu, '-')}`,
         machineName: cleanHost,
       })
-      app.once('will-quit', () => {
+      onAppQuit(app, () => {
         this.syncCoordinator?.close()
         this.syncCoordinator = null
       })

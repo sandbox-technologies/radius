@@ -1,3 +1,6 @@
+import { acquireBackgroundRendering } from '../features/browser-harness/session/background-rendering'
+import { onContentsDestroyed } from '../browser-runtime/window-lifetime'
+import { runtimeHost } from '../runtime-host'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, unlinkSync } from 'node:fs'
@@ -9,13 +12,14 @@ import { CONVERSATION_PAGE_SIZE, CONVERSATION_ATTACH, CONVERSATION_DETACH, conve
 import type { HostEffect } from './host'
 import { defaultAgentChatDbPath } from '../lib/chat/chat-sqlite'
 import { radiusBrowserStatePath } from '../lib/persistence/radius-browser-state'
-import { receive, send, type Commands, type Request, type Response } from './protocol'
+import { hello, receive, send, type Commands, type Request, type Response } from './protocol'
 
 interface Observer {
   sender: WebContents
   token: string
   id: string
   limit: number
+  opening?: boolean
   known: [string, string][]
 }
 
@@ -45,9 +49,6 @@ interface Pending {
 const pending = new Map<number, Pending>()
 let serial = 0
 let desktop: ((effect: HostEffect) => void) | undefined
-let userDataPath: string | undefined
-let appPath: string | undefined
-let packaged = false
 export function call<K extends keyof Commands>(
   method: K,
   ...args: Parameters<Commands[K]>
@@ -88,12 +89,26 @@ function transmit(entry: Pending) {
 }
 
 const observers = new Map<string, Observer>()
+// The subscription sender is the shell, while the compositor belongs to
+// the chat document. Keep only live transcript surfaces producing frames.
+const pages = new Map<WebContents, { id: string; release?: () => void }>()
+function renderConversation(id: string, streaming: boolean) {
+  for (const [contents, page] of pages) {
+    if (page.id !== id || contents.isDestroyed() || streaming === !!page.release) continue
+    if (streaming) page.release = acquireBackgroundRendering(contents)
+    else {
+      page.release?.()
+      page.release = undefined
+    }
+  }
+}
+
 let socket: Socket | undefined
 let connecting = false
 let attempt = 0
 
-function attach(key: string, { id, limit, known }: Observer) {
-  if (socket) send(socket, { op: 'attach', key, id, limit, known, itemPatches: true, opening: key.startsWith('opening/') })
+function attach(key: string, { id, limit, known, opening }: Observer) {
+  if (socket) send(socket, { op: 'attach', key, id, limit, known, itemPatches: true, opening })
 }
 
 function connect() {
@@ -102,11 +117,34 @@ function connect() {
   const path = conversationSocketPath()
   try {
     const client = createConnection(path)
+    let handshakeTimeout = false
     client.once('connect', () => {
-      socket = client
-      connecting = false
-      attempt = 0
+      client.setTimeout(5000, () => {
+        handshakeTimeout = true
+        client.destroy()
+      })
+      send(client, hello)
       receive<Response>(client, (message) => {
+        if ('hello' in message) {
+          if (message.hello !== 'accepted' || message.protocol !== hello.protocol || socket) {
+            if (message.hello === 'incompatible') {
+              for (const entry of pending.values()) entry.reject(Error('An active Radius session requires a different protocol'))
+              pending.clear()
+              attempt = 9
+            } else attempt = 0
+            client.destroy()
+            return
+          }
+          client.setTimeout(0)
+          socket = client
+          connecting = false
+          attempt = 0
+          if (desktop) send(client, { op: 'desktop' })
+          for (const [key, observer] of observers) attach(key, observer)
+          for (const entry of pending.values()) transmit(entry)
+          return
+        }
+        if (socket !== client) return client.destroy()
         if ('browser' in message) {
           const id = message.id
           void import('../features/browser-harness/rpc/browser-harness-rpc-server')
@@ -130,13 +168,11 @@ function connect() {
         const { key, update } = message
         const observer = observers.get(key)
         if (observer?.id === update.conversationId && !observer.sender.isDestroyed()) {
+          if (observer.limit) renderConversation(observer.id, !!update.active)
           observer.known = message.known
           observer.sender.send(conversationChannel(observer.token), update)
         }
       })
-      if (desktop) send(client, { op: 'desktop' })
-      for (const [key, observer] of observers) attach(key, observer)
-      for (const entry of pending.values()) transmit(entry)
     })
     client.on('error', (error: NodeJS.ErrnoException) => {
       // Only remove an abandoned socket. A live server wins concurrent starts.
@@ -156,37 +192,48 @@ function connect() {
           entry.reject(Error('Lost radiusd connection'))
         }
       socket = undefined
-      reconnect(path)
+      if (handshakeTimeout) {
+        // A pre-handshake server only exits after a minute without clients.
+        // Repeated probes would keep it alive, and unlinking it risks two writers.
+        desktop?.({ type: 'daemon-error', operation: 'handshake', code: 'ETIMEDOUT' })
+        setTimeout(() => {
+          connecting = false
+          connect()
+        }, 61_000).unref()
+      } else reconnect(path)
     })
   } catch {
     reconnect(path)
   }
 }
 
+function reportLaunchError(code: string) {
+  console.warn('[radiusd] Launch failed', code)
+  desktop?.({ type: 'daemon-error', operation: 'launch', code })
+}
+
 function reconnect(path: string) {
   if ((observers.size || pending.size) && attempt++ % 10 === 0) {
     try {
       // Electron's own Node runtime can import bundled ESM inside app.asar.
-      const helper = (process as NodeJS.Process & { helperExecPath?: string }).helperExecPath
-      const command = helper && existsSync(helper) ? helper : process.execPath
+      const host = runtimeHost()
       const entry = [join(__dirname, 'radiusd.js'), join(__dirname, '..', 'radiusd.js')].find(existsSync)
       if (!entry) throw new Error('Missing radiusd entry')
-      const child = spawn(command, [entry, path, defaultAgentChatDbPath()], {
+      const child = spawn(host.nodeExecutable, [entry, path, defaultAgentChatDbPath(), JSON.stringify(host)], {
         detached: true,
         stdio: 'ignore',
         env: {
           ...process.env,
           ELECTRON_RUN_AS_NODE: '1',
-          RADIUS_USER_DATA_PATH: userDataPath,
-          RADIUSD_APP_PATH: appPath,
-          RADIUSD_PACKAGED: packaged ? '1' : '0',
-          RADIUSD_RESOURCES: process.resourcesPath,
         },
       })
-      child.on('error', () => console.warn('[radiusd] Launch failed'))
+      child.once('error', (error: NodeJS.ErrnoException) => reportLaunchError(error.code ?? 'spawn'))
+      child.once('exit', (code, signal) => {
+        if (code !== 0) reportLaunchError(signal ?? 'exit_' + code)
+      })
       child.unref()
     } catch {
-      console.warn('[radiusd] Could not launch conversation service')
+      reportLaunchError('configuration')
     }
   }
   connecting = false
@@ -198,16 +245,10 @@ export function registerConversations(
   options?: {
     app: App
     onEffect(effect: HostEffect): void
-    userDataPath: string
-    appPath: string
-    packaged: boolean
   },
 ) {
   desktop = options?.onEffect
   if (desktop && socket) send(socket, { op: 'desktop' })
-  userDataPath = options?.userDataPath
-  appPath = options?.appPath
-  packaged = options?.packaged ?? false
   function detach(key: string) {
     if (observers.delete(key) && socket) send(socket, { op: 'detach', key })
   }
@@ -216,12 +257,21 @@ export function registerConversations(
   // cannot receive data and relinquishes the cursor on attach or navigation.
   options?.app?.on('web-contents-created', (_, contents) => {
     const key = 'opening/' + contents.id
-    contents.once('destroyed', () => detach(key))
+    function releasePage() {
+      pages.get(contents)?.release?.()
+      pages.delete(contents)
+      detach(key)
+    }
+    onContentsDestroyed(contents, releasePage)
     contents.on('did-start-navigation', (_event, url, inPlace, mainFrame) => {
-      if (!mainFrame || inPlace) return
+      if (!mainFrame) return
       const id = parseChatPageUrl(url)
-      if (!id || parseSubagentPageUrl(url)) return detach(key)
-      const observer = { sender: contents, token: '', id, limit: CONVERSATION_PAGE_SIZE, known: [] }
+      if (inPlace && pages.get(contents)?.id === id) return
+      releasePage()
+      if (!id || parseSubagentPageUrl(url)) return
+      pages.set(contents, { id })
+      if (inPlace) return
+      const observer = { sender: contents, opening: true, token: '', id, limit: CONVERSATION_PAGE_SIZE, known: [] }
       observers.set(key, observer)
       if (socket) attach(key, observer)
       else connect()
@@ -241,7 +291,7 @@ export function registerConversations(
         return
       if (!senders.has(sender)) {
         senders.add(sender)
-        sender.once('destroyed', () => {
+        onContentsDestroyed(sender, () => {
           for (const [key, observer] of observers) if (observer.sender === sender) detach(key)
         })
       }
@@ -251,7 +301,7 @@ export function registerConversations(
       if (socket) attach(key, observer)
       else connect()
       for (const [opening, pending] of observers) {
-        if (opening.startsWith('opening/') && pending.id === id) detach(opening)
+        if (pending.opening && pending.id === id) detach(opening)
       }
     },
   )

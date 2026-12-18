@@ -807,7 +807,7 @@ export class RendererChatConversationService {
   })
 
   readonly updateConversationLabel = (
-    scopeId: string,
+    scopeId: string | null,
     conversationId: string,
     label: string,
     options: BrowserShellChatConversationLabelUpdateOptions = {},
@@ -815,27 +815,25 @@ export class RendererChatConversationService {
     const normalizedLabel = normalizeConversationLabel(label)
     if (!normalizedLabel) return false
     return this.state.setState((previous) => {
-      let changed = false
-      const patch = (conversation: BrowserShellChatConversation): BrowserShellChatConversation => {
-        if (conversation.id !== conversationId) return conversation
-        const next = patchConversationLabel(conversation, normalizedLabel, options)
-        if (next !== conversation) changed = true
-        return next
+      // Provider titles identify a conversation without its workspace.
+      const update = (buckets: typeof previous.conversationsByScopeId) => {
+        let result = buckets
+        for (const key of scopeId === null ? Object.keys(buckets) : [scopeId]) {
+          const current = buckets[key]
+          if (!current?.some(item => item.id === conversationId)) continue
+          const next = current.map(item => item.id === conversationId
+            ? patchConversationLabel(item, normalizedLabel, options) : item)
+          if (next.every((item, i) => item === current[i])) continue
+          if (result === buckets) result = { ...buckets }
+          result[key] = next
+        }
+        return result
       }
-      const conversations = (previous.conversationsByScopeId[scopeId] ?? []).map(patch)
-      const history = (previous.conversationHistoryByScopeId[scopeId] ?? []).map(patch)
-      if (!changed) return previous
-      return {
-        ...previous,
-        conversationsByScopeId: {
-          ...previous.conversationsByScopeId,
-          [scopeId]: conversations,
-        },
-        conversationHistoryByScopeId: {
-          ...previous.conversationHistoryByScopeId,
-          [scopeId]: history,
-        },
-      }
+      const conversationsByScopeId = update(previous.conversationsByScopeId)
+      const conversationHistoryByScopeId = update(previous.conversationHistoryByScopeId)
+      if (conversationsByScopeId === previous.conversationsByScopeId &&
+          conversationHistoryByScopeId === previous.conversationHistoryByScopeId) return previous
+      return { ...previous, conversationsByScopeId, conversationHistoryByScopeId }
     })
   }
 

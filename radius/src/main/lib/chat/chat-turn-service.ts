@@ -1,3 +1,5 @@
+import { localConversationTitle } from './conversation-title'
+import { runtimeHost } from '../../runtime-host'
 import { createTurnMetrics, collectTurnMetrics, type TurnMetrics } from '../observability/chat-telemetry/chat-turn-recorder'
 import { recordBrowserTraceEvents, finishBrowserTraceForTurn } from '@main/features/browser-harness/consolidation'
 import { discardBrowserTraceForTurn } from '@main/features/browser-harness/consolidation/trace-recorder'
@@ -36,15 +38,12 @@ import {
   type BrowserShellQuestionResolvePayload,
   type BrowserShellPlanReplyResponse,
   type BrowserShellRuntimeProvider,
-  PI_RUNTIME_PROVIDER_ID,
 } from '@shared/chat/contracts'
 import {
   buildStoppedChatStatusNoticePayload,
   getStoppedChatStatusEventId,
 } from '@shared/chat/stopped-turn'
 import { parseAsyncQuestionReplies } from '@shared/chat/async-question-replies'
-import { parsePiRuntimeModelForDefaultProvider } from '@shared/pi/codex-models'
-import { PI_DEFAULT_INFERENCE_PROVIDER_ID } from '@shared/pi/inference-providers'
 import { CODEX_BRIDGE_DEFAULT_RUNTIME_MODEL_ID } from '@shared/codex/codex-bridge-runtime'
 import { CLAUDE_CODE_DEFAULT_RUNTIME_MODEL_ID } from '@shared/claude-code/claude-code-runtime'
 import { CURSOR_AGENT_DEFAULT_RUNTIME_MODEL_ID } from '@shared/cursor/cursor-agent-runtime'
@@ -67,7 +66,7 @@ import type {
   RuntimeAgentTurnSink,
   RuntimeManagedAgentExtension,
 } from '@main/lib/agent-runtime/extensions/types.ts'
-import { normalizeProviderImagesForPi } from './image-normalization'
+import { normalizeProviderImages } from './image-normalization'
 import { prepareSteerFileAttachments } from './steer-file-attachments'
 import { chatSteerFileAttachments } from '@shared/chat/steer-attachments'
 import {
@@ -206,10 +205,6 @@ function logChatSendDebug(stage: string, detail: Record<string, unknown> = {}): 
 
 function warnChatSendDebug(stage: string, detail: Record<string, unknown> = {}): void {
   console.warn('[browser-shell:chat-send-debug]', stage, detail)
-}
-
-function logChatTitleDebug(_stage: string, _detail: Record<string, unknown> = {}): void {
-  // Intentionally disabled so conversation titles are not printed to main logs.
 }
 
 function sanitizeHarnessConversationTitle(title: string): string | null {
@@ -370,7 +365,7 @@ function eventUsesProjectWorktree(kind: RadiusAgentEventKind): boolean {
 }
 
 /**
- * The harness provider that owns a runtime model id, or undefined for a plain Pi
+ * The harness provider that owns a runtime model id, or undefined for an unknown
  * model. The model id is authoritative: it is minted by the model catalog and
  * cannot disagree with itself, whereas `runtime.provider` is a separate piece of
  * state that a renderer surface can leave stale (see the newtab/chat "two sources
@@ -380,16 +375,12 @@ function harnessProviderForModel(model?: string | null): BrowserShellRuntimeProv
   return harnessProviderForRuntimeModel(model)
 }
 
-/** Pi is first-party (not a harness extension), so its transcript mode is declared here. */
-const PI_TRANSCRIPT_CAPABILITIES: AgentHarnessTranscriptCapabilities = { interleavedTools: 'all' }
-
 /**
  * Transcript presentation capabilities stamped onto `turn.started` so the
  * journal replays each turn with the grouping mode it ran under. Unknown
  * providers get undefined; the transcript falls back to its legacy source map.
  */
 function transcriptCapabilitiesForSource(source: string): AgentHarnessTranscriptCapabilities | undefined {
-  if (source === PI_RUNTIME_PROVIDER_ID) return PI_TRANSCRIPT_CAPABILITIES
   return getAgentHarnessTranscriptCapabilitiesForProvider(source as BrowserShellRuntimeProvider)
 }
 
@@ -400,18 +391,6 @@ function activeTurnSourceForRequest(request: BrowserShellChatTurnStartRequest): 
   // stale/mismatched provider can never route a turn to the wrong harness.
   const modelProvider = harnessProviderForModel(model)
   const provider = modelProvider && modelProvider !== declaredProvider ? modelProvider : declaredProvider
-  if (provider === PI_RUNTIME_PROVIDER_ID) {
-    debugHarnessRuntime('chat-turn-service:resolve-source', {
-      requestId: request.requestId,
-      conversationId: request.conversationId,
-      provider,
-      declaredProvider,
-      model: request.context.runtime.model,
-      source: provider,
-      extensionFound: false,
-    })
-    return provider
-  }
   const extension = getRuntimeManagedAgentExtensionForProvider(provider)
   debugHarnessRuntime('chat-turn-service:resolve-source', {
     requestId: request.requestId,
@@ -430,7 +409,6 @@ function runIdPrefixForSource(source: BrowserShellRuntimeProvider): string {
   if (source === 'codex-bridge') return 'codex-run'
   if (source === 'claude-code') return 'claude-run'
   if (source === 'cursor') return 'cursor-run'
-  if (source === PI_RUNTIME_PROVIDER_ID) return 'pi-run'
   return `${source.replace(/[^a-z0-9-]+/gi, '-').replace(/^-+|-+$/g, '') || 'runtime'}-run`
 }
 
@@ -444,14 +422,7 @@ function modelIdForRequest(request: BrowserShellChatTurnStartRequest, source: Br
   if (source === 'cursor') {
     return request.context.runtime.model?.trim() || request.request.model?.trim() || CURSOR_AGENT_DEFAULT_RUNTIME_MODEL_ID
   }
-  if (source !== PI_RUNTIME_PROVIDER_ID) {
-    return request.context.runtime.model?.trim() || request.request.model?.trim() || source
-  }
-  const selectedModel = parsePiRuntimeModelForDefaultProvider(
-    request.context.runtime.model?.trim() || request.request.model?.trim(),
-    PI_DEFAULT_INFERENCE_PROVIDER_ID,
-  )
-  return selectedModel.runtimeModelId
+  return request.context.runtime.model?.trim() || request.request.model?.trim() || source
 }
 
 function abortActiveRuntimeRun(active: ActiveTurn): void {
@@ -459,12 +430,7 @@ function abortActiveRuntimeRun(active: ActiveTurn): void {
   // no harness run to abort: stop the replay, which ends the turn as aborted.
   if (stopReplayedTurn(active.requestId)) return
   const extension = getRuntimeManagedAgentExtensionForProvider(active.source)
-  if (extension) {
-    void extension.turn.abort({ requestId: active.requestId })
-    return
-  }
-  if (active.source !== PI_RUNTIME_PROVIDER_ID) return
-  void import('../pi/pi-runner').then(pi => pi.abortPiRun(active.requestId))
+  void extension?.turn.abort({ requestId: active.requestId })
 }
 
 export interface ChatConversationJournalPage {
@@ -706,16 +672,32 @@ export class ChatTurnService {
     })
 
     const transcript = transcriptCapabilitiesForSource(source)
+    const userMessage = (request.request.historyMessages ?? request.request.messages ?? [])
+      .findLast(m => m.role === 'user' && m.metadata?.delivery !== 'steer')
     this.appendServiceEvent(active, 'turn.started', {
       requestId: request.requestId,
       model: modelId,
-      userMessage: (request.request.historyMessages ?? request.request.messages ?? []).findLast(m => m.role === 'user' && m.metadata?.delivery !== 'steer'),
+      userMessage,
       provider: source,
       ...(transcript ? { transcript } : {}),
     })
 
     this.launch(active)
-    try { history.touch(request.context.identity, now) } catch (error) { console.warn('[radiusd] Conversation index update failed', error) }
+    // Persist the actual selection and name at admission, including when the
+    // originating project tab goes away before the host can sync its metadata.
+    const title = activeTurnIndex === 0 && userMessage
+      ? localConversationTitle(userMessage.parts.flatMap(part => part.type === 'text' && typeof part.text === 'string' ? [part.text] : []).join(' '))
+      : null
+    try {
+      history.touch(request.context.identity, now, title ?? undefined, {
+        selection: request.context.runtime, status: 'conversation-scoped',
+      })
+    } catch (error) {
+      console.warn('[radiusd] Conversation index update failed', error)
+    }
+    if (title) this.broadcastConversationTitleUpdated(active, {
+      title, source: 'radius-generated', replacePolicy: 'if-generic',
+    }, source)
     return {
       ok: true,
       requestId: request.requestId,
@@ -839,18 +821,7 @@ export class ChatTurnService {
     harnessId: string,
   ): void {
     const title = sanitizeHarnessConversationTitle(update.title)
-    if (!title) {
-      logChatTitleDebug('main:title-update-dropped-empty', {
-        requestId: active.requestId,
-        turnId: active.turnId,
-        runId: active.runId,
-        conversationId: active.conversationId,
-        provider: active.source,
-        harnessId,
-        rawTitleType: typeof update.title,
-      })
-      return
-    }
+    if (!title) return
     const payload: BrowserShellChatConversationTitleUpdatedPayload = {
       conversationId: active.conversationId,
       title,
@@ -998,6 +969,10 @@ export class ChatTurnService {
     }
   }
 
+  hasActiveTurns(): boolean {
+    return this.activeByTurnId.size > 0
+  }
+
   hasActiveProject(projectPath: string): boolean {
     return this.queue.matches(cwd => isPathWithinWorkspace(cwd, projectPath)) || [...this.activeByRequestId.values()].some(
       (active) => isPathWithinWorkspace(active.cwd, projectPath),
@@ -1108,7 +1083,7 @@ export class ChatTurnService {
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : 'Unable to prepare attachments for steering.' }
     }
-    const normalizedImages = await normalizeProviderImagesForPi(request.images)
+    const normalizedImages = await normalizeProviderImages(request.images)
     // Preparation can outlive the active turn. Never redirect these files to a
     // replacement turn or report a partial send as accepted.
     if (this.activeByTurnId.get(active.turnId) !== active || !isTurnSteerable(active)) {
@@ -1178,20 +1153,9 @@ export class ChatTurnService {
   ): Promise<string | null> {
     try {
       const extension = getRuntimeManagedAgentExtensionForProvider(active.source)
-      if (extension) {
-        if (!extension.turn.steer) {
-          throw new Error(`Provider "${active.source}" does not support steering an active turn.`)
-        }
-        await extension.turn.steer({
-          requestId: active.requestId,
-          message,
-          images,
-        })
-      } else if (active.source === PI_RUNTIME_PROVIDER_ID) {
-        await (await import('../pi/pi-runner')).steerPiRun(active.requestId, message, images)
-      } else {
-        throw new Error(`Harness unavailable for provider "${active.source}".`)
-      }
+      if (!extension) throw new Error('Harness unavailable for provider "' + active.source + '".')
+      if (!extension.turn.steer) throw new Error('Provider "' + active.source + '" does not support steering an active turn.')
+      await extension.turn.steer({ requestId: active.requestId, message, images })
       return null
     } catch (error) {
       return error instanceof Error ? error.message : String(error)
@@ -1322,75 +1286,10 @@ export class ChatTurnService {
       await this.runRuntimeExtensionTurn(active, resolvedRequest, cwd, extension)
       return
     }
-    if (active.source !== PI_RUNTIME_PROVIDER_ID) {
-      this.endTurn(active, {
-        ok: false,
-        reason: 'unsupported-runtime',
-        message: `Harness unavailable for provider "${active.source}".`,
-      })
-      return
-    }
-    await this.runPiTurn(active, resolvedRequest, cwd)
-  }
-
-  private async runPiTurn(active: ActiveTurn, request: BrowserShellChatTurnStartRequest, cwd: string): Promise<void> {
-    logChatSendDebug('chat-turn-service:run-pi-turn-start', {
-      requestId: active.requestId,
-      turnId: active.turnId,
-      runId: active.runId,
-      cwd,
-      modelId: active.modelId,
-      latestUserTextLength: latestUserTextFromRequest(request).length,
-    })
-    const { runPiChat } = await import('../pi/pi-runner')
-    await runPiChat({
-      requestId: request.requestId,
-      chatId: request.sessionId,
-      cwd,
-      environment: active.host.environment,
-      request,
-      runId: active.runId,
-      sink: {
-        emitEvent: (event, eventModelId) => {
-          logChatSendDebug('chat-turn-service:run-pi-event', {
-            requestId: active.requestId,
-            turnId: active.turnId,
-            runId: active.runId,
-            eventType: event.type,
-            modelId: eventModelId,
-          })
-          active.modelId = eventModelId
-          this.appendAgentEvent(active, event)
-        },
-        authFallback: (message) => {
-          warnChatSendDebug('chat-turn-service:run-pi-auth-fallback', {
-            requestId: active.requestId,
-            turnId: active.turnId,
-            runId: active.runId,
-            message,
-          })
-          this.sendAuthFallback(active, message)
-        },
-        end: (payload) => {
-          logChatSendDebug('chat-turn-service:run-pi-end', {
-            requestId: active.requestId,
-            turnId: active.turnId,
-            runId: active.runId,
-            ok: payload.ok,
-            reason: payload.reason ?? null,
-            message: payload.message ?? null,
-            durationMs: payload.durationMs ?? null,
-          })
-          this.endTurn(active, payload)
-        },
-      },
-      browserHarnessControlLease: active.controlLease,
-    })
-    logChatSendDebug('chat-turn-service:run-pi-turn-returned', {
-      requestId: active.requestId,
-      turnId: active.turnId,
-      runId: active.runId,
-      stillActive: this.activeByTurnId.has(active.turnId),
+    this.endTurn(active, {
+      ok: false,
+      reason: 'unsupported-runtime',
+      message: 'Harness unavailable for provider "' + active.source + '".',
     })
   }
 
@@ -1670,18 +1569,6 @@ export class ChatTurnService {
           replacePolicy: update.replacePolicy ?? null,
           titleLength: update.title.length,
         })
-        logChatTitleDebug('main:title-update-received-from-harness', {
-          requestId: active.requestId,
-          turnId: active.turnId,
-          runId: active.runId,
-          conversationId: active.conversationId,
-          extensionId,
-          provider: active.source,
-          source: update.source ?? null,
-          replacePolicy: update.replacePolicy ?? null,
-          titleLength: update.title.length,
-          titlePreview: update.title.slice(0, 80),
-        })
         this.broadcastConversationTitleUpdated(active, update, extensionId)
       },
       authFallback: (message) => {
@@ -1799,44 +1686,17 @@ export class ChatTurnService {
       snapshotComplete: true,
       snapshotSource: 'worktree-final',
     }
-    const inputs: RuntimeAgentCanonicalEventInput[] = [
-      {
-        kind: 'tool.completed',
-        status: 'completed',
-        parentId: toolId,
-        payload: {
-          toolId,
-          toolName: 'TurnWorktreeDiff',
-          label: files.length === 1 ? 'Edited 1 file' : `Edited ${files.length} files`,
-          args: {},
-          result: { success: { files, snapshotScope: snapshotMetadata.snapshotScope, snapshotSource: snapshotMetadata.snapshotSource } },
-          tool: { kind: 'edit', protocol: 'native', isExploreLike: false },
-        },
+    const inputs = (files.length ? files : [null]).map((file, index): RuntimeAgentCanonicalEventInput => ({
+      kind: 'file.patch.updated',
+      status: 'completed',
+      parentId: toolId,
+      payload: {
+        toolId,
+        projectPath: before.projectPath,
+        ...(file ? { file } : { snapshotCleared: true }),
+        ...(index === 0 ? snapshotMetadata : { snapshotScope: 'turn', snapshotSource: 'worktree-final' }),
       },
-      ...(files.length === 0
-        ? [{
-            kind: 'file.patch.updated' as const,
-            status: 'completed' as const,
-            parentId: toolId,
-            payload: {
-              toolId,
-              toolName: 'TurnWorktreeDiff',
-              snapshotCleared: true,
-              ...snapshotMetadata,
-            },
-          }]
-        : files.map((file, index): RuntimeAgentCanonicalEventInput => ({
-            kind: 'file.patch.updated',
-            status: 'completed',
-            parentId: toolId,
-            payload: {
-              toolId,
-              toolName: 'TurnWorktreeDiff',
-              file,
-              ...(index === 0 ? snapshotMetadata : { snapshotScope: snapshotMetadata.snapshotScope, snapshotSource: snapshotMetadata.snapshotSource }),
-            },
-          }))),
-    ]
+    }))
     this.appendCanonicalEventInputs(active, inputs)
     logChatSendDebug('chat-turn-service:worktree-snapshot-changes', {
       requestId: active.requestId,
@@ -1901,10 +1761,10 @@ export class ChatTurnService {
     this.journal.completeTurn(active.turnId, status, endPayload.message, completedAt, endPayload.reportedRunId)
     emitHostEffect({ type: 'finish', turnId: active.turnId, metrics: active.metrics,
       end: { status, completedAt, message: endPayload.message, usedModelId: active.modelId } })
-    if (!active.host.privateBrowsing && process.env.RADIUS_USER_DATA_PATH) {
+    if (!active.host.privateBrowsing) {
       finishBrowserTraceForTurn(active.turnId, {
         turnId: active.turnId, conversationId: active.conversationId, profileId: active.request.context.identity.profileId,
-      }, { userDataPath: process.env.RADIUS_USER_DATA_PATH, status, goal: latestUserTextFromRequest(active.request) })
+      }, { userDataPath: runtimeHost().userDataPath, status, goal: latestUserTextFromRequest(active.request) })
     }
     try {
       if (this.journal.getFileChangeSummariesForTurn(active.turnId, active.cwd).length) {
@@ -2009,7 +1869,7 @@ export class ChatTurnService {
       noteTurnActivity(active.stall, event as { kind: string; seq?: number; status?: string; payload?: Record<string, unknown> }, turnStallContext(active), reportTurnStall)
     }
     this.journal.appendEvents(events)
-    if (active.metrics) collectTurnMetrics(active.metrics, active.source, events)
+    if (active.metrics) collectTurnMetrics(active.metrics, events)
   }
 
   private sendAuthFallback(active: ActiveTurn, message: string): void {
@@ -2045,6 +1905,6 @@ export class ChatTurnService {
   }
 }
 
-const database = openAgentChatDatabase({ dbPath: process.env.RADIUSD_DATABASE })
+const database = openAgentChatDatabase()
 const history = new SqliteChatHistoryStore(database)
 export const chatTurnService = new ChatTurnService(openChatTurnJournal({ db: database }))

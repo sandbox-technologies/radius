@@ -540,8 +540,7 @@ export type ProviderConnectionStatus = Record<string, boolean>
 
 /**
  * Map the agent auth statuses payload to the connection-status shape that
- * the shared `ChatInput` provider dropdown expects. Pi reflects Radius-owned
- * inference provider credentials; runtime harnesses report their own config
+ * the shared `ChatInput` provider dropdown expects. Runtime harnesses report their own config
  * and auth readiness under their provider ids. Before the first statuses
  * payload arrives, providers read as optimistically connected — the picker
  * only greys out an explicit `false`.
@@ -551,7 +550,6 @@ export function buildProviderConnectionStatus(
 ): ProviderConnectionStatus {
   if (!statuses) {
     return {
-      pi: true,
       [CODEX_BRIDGE_PROVIDER_ID]: true,
       [CURSOR_AGENT_PROVIDER_ID]: true,
     }
@@ -881,8 +879,6 @@ export function buildChatSurfaceAccentStyle(accent: string): React.CSSProperties
 export function getProviderLabel(provider: string | undefined): string | null {
   if (!provider) return null
   switch (provider) {
-    case 'pi':
-      return 'Inference provider'
     case 'cerebras':
       return 'Cerebras'
     case 'cursor':

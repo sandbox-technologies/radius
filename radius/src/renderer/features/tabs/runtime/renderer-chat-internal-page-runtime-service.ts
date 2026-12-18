@@ -11,7 +11,7 @@ import {
 } from '@renderer/shared/appearance/renderer-appearance-store'
 import type { BrowserShellPermissionMode } from '@shared/chat/contracts'
 import type { AppearanceSnapshot } from '@shared/appearance/contracts'
-import type { PiCodexIntelligenceLevel } from '@shared/pi/codex-runtime-settings'
+import type { RuntimeIntelligenceLevel } from '@shared/agent-runtime/model-controls'
 import {
   type ChatCommandBridgeDeps,
 } from '../hooks/chat-command-bridge'
@@ -47,7 +47,7 @@ interface RendererChatInternalPageStateSource<T> {
 export interface RendererChatInternalPageRuntimeBinding {
   source: ChatInternalPageSource
   focusContentViewGuestForTab: (tabId: number) => boolean
-  setDefaultChatEffort: (effort: PiCodexIntelligenceLevel) => Promise<unknown>
+  setDefaultChatEffort: (effort: RuntimeIntelligenceLevel) => Promise<unknown>
   setDefaultChatPermissions: (permissionMode: BrowserShellPermissionMode) => Promise<unknown>
 }
 
@@ -58,6 +58,7 @@ export interface RendererChatInternalPageRuntimeDependencies {
   chatState: RendererChatInternalPageStateSource<BrowserShellChatHostState>
   profiles: RendererChatInternalPageStateSource<RendererProfilesSnapshot>
   staticDeps: ChatInternalPageStaticDeps
+  subscribeTitles: () => () => void
 }
 
 // Only these fields cross into page command dependencies. Transcript/history
@@ -106,6 +107,9 @@ export class RendererChatInternalPageRuntimeService {
       const lifetime: ChatRuntimeLifetime = { owner, binding, releases: [], projectedChatState: null, refreshRevision: 0 }
       this.lifetime = lifetime
       try {
+        const releaseTitles = this.dependencies.subscribeTitles()
+        if (this.lifetime === lifetime) lifetime.releases.push(releaseTitles)
+        else releaseTitles()
         for (const source of [binding.source, this.dependencies.appearance,
           this.dependencies.chatState, this.dependencies.profiles]) {
           if (this.lifetime !== lifetime) return
@@ -186,6 +190,7 @@ export class RendererChatInternalPageRuntimeService {
         setDefaultChatEffort: binding.setDefaultChatEffort,
         setDefaultChatPermissions: binding.setDefaultChatPermissions,
       },
+      conversations: chatState,
       runtimeSelectionRevision: chatState.runtimeSelectionRevision,
     }) } catch (error) {
       if (lifetime.projectedChatState === nextProjection) lifetime.projectedChatState = null

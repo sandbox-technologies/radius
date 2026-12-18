@@ -32,7 +32,7 @@ export type ConversationRuntimeStatus = 'inheriting' | 'conversation-scoped'
 
 export type BrowserShellChatConversationRuntime = {
   selection: Pick<BrowserShellRuntimeSelection, 'model'> & Partial<
-    Pick<BrowserShellRuntimeSelection, 'provider' | 'credentialSource' | 'intelligenceLevel' | 'speed'>
+    Pick<BrowserShellRuntimeSelection, 'provider' | 'credentialSource' | 'intelligenceLevel' | 'speed' | 'permissionMode'>
   >
   status: ConversationRuntimeStatus
 }

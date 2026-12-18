@@ -37,7 +37,6 @@ function reviewDiffFilesForCommand(context: ChatFileChangeSummaryActionContext) 
     ...(typeof file.projectPath === 'string' ? { projectPath: file.projectPath } : {}),
     additions: file.additions,
     deletions: file.deletions,
-    ...(typeof file.displayDiffContent === 'string' ? { displayDiffContent: file.displayDiffContent } : {}),
     ...(typeof file.diffContent === 'string' ? { diffContent: file.diffContent } : {}),
     ...(typeof file.firstChangedLine === 'number' ? { firstChangedLine: file.firstChangedLine } : {}),
   }))

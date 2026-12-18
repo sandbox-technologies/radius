@@ -1,3 +1,4 @@
+import type { BrowserShellChatConversationRuntime } from '@shared/chat/history-contracts'
 import { createHash } from 'node:crypto'
 
 import {
@@ -150,7 +151,7 @@ export class SqliteChatHistoryStore {
     }
   }
 
-  touch(request: SqliteChatHistoryLoadRequest, updatedAt: number): void {
+  touch(request: SqliteChatHistoryLoadRequest, updatedAt: number, title?: string, runtime?: BrowserShellChatConversationRuntime): void {
     const key = historyKey(request)
     this.upsertSession.run(
       key.scopeHash,
@@ -162,7 +163,7 @@ export class SqliteChatHistoryStore {
       Date.now(),
     )
     this.conversationIndex.touchFromHistorySave({
-      scopeId: key.scopeId, sessionId: key.sessionId, persistenceRootPath: key.persistenceRootPath, updatedAt,
+      scopeId: key.scopeId, sessionId: key.sessionId, persistenceRootPath: key.persistenceRootPath, updatedAt, title, runtime,
     })
   }
 }

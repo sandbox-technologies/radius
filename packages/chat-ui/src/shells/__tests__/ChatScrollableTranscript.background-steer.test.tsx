@@ -3,10 +3,9 @@ import * as React from 'react'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { buildChatTurnRenderManifest, buildChatTurnRestorationSource, type AgentRunEntry } from '@inspector/chat-core'
+import type { AgentRunEntry } from '@inspector/chat-core'
 import type { ChatTranscriptUserEntry } from '../../contexts/ChatTranscriptUserEntry'
 import { ChatScrollableTranscript } from '../ChatScrollableTranscript'
-import { buildChatTurnLayoutPlan } from '../chatTurnDeterministicLayout'
 import { SharedAgentItemRenderer } from '../../agent-items/SharedAgentItemRenderer'
 
 vi.mock('@lobehub/icons', () => ({ Claude: () => null }))
@@ -97,7 +96,7 @@ test('a history window hides and restores a continuation and its steering messag
   expect(group('next-user')?.textContent).not.toContain('STEER')
 })
 
-test.each([true, false])('a legacy background answer matches tagged loading geometry and keeps bubble order (source=%s)', async (retainSource) => {
+test('a legacy background answer keeps bubble order', async () => {
   const users: ChatTranscriptUserEntry[] = [user,
     { key: 'ordinary', turnIndex: 0, turnId: 'root-turn', messageIndex: 1, text: 'Ordinary steer', delivery: 'steer' },
     { ...steer('answer'), messageIndex: 2, text: 'Format? Markdown', questionReplies: [{}] },
@@ -112,31 +111,13 @@ test.each([true, false])('a legacy background answer matches tagged loading geom
       message: 'Steered conversation', display: 'status', presentation: 'steering' },
     { kind: 'assistant', key: 'child-final', runId: continuation.runId, segmentId: 'child-final', text: 'Done', isFinal: true },
   ] }
-  const pending = (tagged: boolean): AgentRunEntry => {
-    const run = tagged ? { ...child, items: child.items.map(item => item.key === 'child-steer'
-      ? { ...item, details: { steeringSource: 'question-answer' } } : item) } : child
-    return { ...run, items: [{ kind: 'system', key: 'pending-child', runId: run.runId, level: 'info', message: 'Loading', display: 'status', details: {
-      projectionPending: true,
-      projectionPendingRenderManifest: buildChatTurnRenderManifest([run]),
-      projectionPendingLayoutPlan: buildChatTurnLayoutPlan([run], 760),
-      ...(retainSource ? { projectionPendingRenderSource: buildChatTurnRestorationSource([run]) } : {}),
-    } }] }
-  }
   const renderPhase = async (run: AgentRunEntry) => {
     await act(async () => root.render(<ChatScrollableTranscript userMessageEntries={users} agentRunEntries={[parent, run]}
       renderUserMessage={entry => <p data-user={entry.key}>{entry.text}</p>}
       renderAgentItem={item => <SharedAgentItemRenderer item={item} />}
       visualStyle="inline-start" containOffscreenTurnGroups={false} />))
   }
-  const skeletonHeights = () => Array.from(container.querySelectorAll<HTMLElement>('[data-chat-projection-pending-block]'))
-    .map(element => element.style.minHeight)
   const bubbleKeys = () => Array.from(container.querySelectorAll<HTMLElement>('[data-user]')).map(element => element.dataset.user)
-  await renderPhase(pending(true))
-  const expectedHeights = skeletonHeights()
-  expect(expectedHeights.length).toBeGreaterThan(0)
-  await renderPhase(pending(false))
-  expect(skeletonHeights()).toEqual(expectedHeights)
-  expect(bubbleKeys()).toEqual(['root-user', 'ordinary', 'answer'])
   await renderPhase(child)
   expect(bubbleKeys()).toEqual(['root-user', 'ordinary', 'answer'])
   expect(container.textContent?.match(/Steered conversation/g)).toHaveLength(1)

@@ -477,7 +477,7 @@ import {
   type BrowserShellChatTurnSteerResponse,
   type BrowserShellPermissionMode,
 } from '@shared/chat/contracts'
-import type { PiCodexIntelligenceLevel } from '@shared/pi/codex-runtime-settings'
+import type { RuntimeIntelligenceLevel } from '@shared/agent-runtime/model-controls'
 import type { ChatLastUsedRuntime } from '@shared/chat/last-used-runtime'
 import {
   CHAT_CONVERSATION_OPEN_FROM_HISTORY_EVENT,
@@ -1697,7 +1697,7 @@ export const browserShell = {
   recordChatRuntimeUse: (payload: { projectPath: string | null; selection: ChatLastUsedRuntime }) => {
     return ipcRenderer.invoke(SETTINGS_RECORD_CHAT_RUNTIME_USE_CHANNEL, payload) as Promise<Record<string, unknown>>
   },
-  setDefaultChatEffort: (effort: PiCodexIntelligenceLevel) => {
+  setDefaultChatEffort: (effort: RuntimeIntelligenceLevel) => {
     return ipcRenderer.invoke(SETTINGS_SET_DEFAULT_CHAT_EFFORT_CHANNEL, effort) as Promise<Record<string, unknown>>
   },
   setDefaultChatPermissions: (permissionMode: BrowserShellPermissionMode) => {

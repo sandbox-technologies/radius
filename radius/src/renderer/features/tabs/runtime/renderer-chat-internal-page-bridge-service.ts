@@ -1,4 +1,5 @@
-import { isChatPageUrl } from '@shared/chat/chat-url'
+import { findChatTabConversationMatch, type ChatTabConversationLookupState } from '../lib/chat-tab-conversation-match'
+import { isChatPageUrl, parseChatPageUrl } from '@shared/chat/chat-url'
 import { parseTerminalPopoutPageUrl } from '@shared/internal-pages/urls'
 import type {
   ChatBridgeWebContents,
@@ -14,6 +15,7 @@ export interface RendererChatInternalPageBridgeInput {
   tabs: readonly BrowserTab[]
   getWebContentsById: (tabId: number | null | undefined) => WebContentsHandle | null
   deps: ChatCommandBridgeDeps
+  conversations?: ChatTabConversationLookupState
   runtimeSelectionRevision: number
 }
 
@@ -98,6 +100,7 @@ export class RendererChatInternalPageBridgeService {
       }
       if (!current()) return
     }
+    const previous = this.input?.conversations
     this.input = input
     const desired = this.desiredBridges(input)
     if (!current()) return
@@ -134,6 +137,19 @@ export class RendererChatInternalPageBridgeService {
       for (const webContentsId of [...this.installed.keys()]) {
         if (!current()) return
         this.runtime.refresh(webContentsId)
+      }
+    } else if (previous && input.conversations && (
+      previous.conversationsByScopeId !== input.conversations.conversationsByScopeId ||
+      previous.conversationHistoryByScopeId !== input.conversations.conversationHistoryByScopeId
+    )) {
+      // A generated or edited label changes before the document title does.
+      // Refresh only surfaces bound to a renamed conversation.
+      for (const tab of input.tabs) {
+        const id = parseChatPageUrl(tab.url)
+        if (!id || findChatTabConversationMatch(id, previous)?.conversation.label ===
+          findChatTabConversationMatch(id, input.conversations)?.conversation.label) continue
+        const wc = input.getWebContentsById(tab.tabId)
+        if (wc && this.installed.has(wc.id)) this.runtime.refresh(wc.id)
       }
     }
   }

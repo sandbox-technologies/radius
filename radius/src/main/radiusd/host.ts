@@ -16,7 +16,7 @@ export interface TurnContext {
 }
 
 export type HostEffect =
-  | { type: 'health'; diagnostic: Parameters<typeof import('../lib/observability/process-health-sentry-adapter').captureProcessHealthDiagnostic>[0] }
+  | { type: 'daemon-error'; operation: string; code: string }
   | { type: 'started'; conversationId: string; provider: string; context: RadiusAgentHostBrowserHarnessContext }
   | { type: 'measure'; start: ChatTurnTelemetryStart; requestId: string; trace?: import('@inspector/observability').TraceCarrier; share: boolean }
   | { type: 'finish'; turnId: string; end: ChatTurnTelemetryEnd; metrics?: TurnMetrics }
@@ -77,9 +77,3 @@ function requestBrowser(payload: BrowserHarnessRpcPayload): Promise<unknown> {
 }
 
 export const browserRpc = new BrowserHarnessRpcServer(requestBrowser)
-
-export async function buildBrowserHarnessPromptHint(context: RadiusAgentHostBrowserHarnessContext | undefined, text: string) {
-  if (!hasDesktop()) return ''
-  const value = await requestBrowser({ method: 'browser.promptHint', params: { context, text } }).catch(() => '')
-  return typeof value === 'string' ? value : ''
-}

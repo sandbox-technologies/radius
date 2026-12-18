@@ -144,7 +144,10 @@ const config: UserConfig = {
       createSentrySourceMapPlugin(packageVersion),
     ].filter(Boolean),
     resolve: { alias, extensions: [...RADIUS_VITE_RESOLVE_EXTENSIONS] },
-    define: buildMainSentryDefines(),
+    define: {
+      ...buildMainSentryDefines(),
+      __RADIUS_BUILD__: JSON.stringify(process.env.npm_package_version ?? 'development'),
+    },
     build: {
       sourcemap: enableSourceMaps,
       rollupOptions: {
@@ -152,7 +155,6 @@ const config: UserConfig = {
         input: {
           main: resolve(__dirname, 'src/main/index.ts'),
           'rampart-model-worker': resolve(__dirname, 'src/main/features/rampart/model-worker.ts'),
-          'agent-host': resolve(__dirname, 'src/main/lib/agent-runtime/host/agent-host-entry.ts'),
           'agent-harness-worker': resolve(__dirname, 'src/main/lib/agent-runtime/extensions/agent-harness-worker.ts'),
           'browser-import-discovery-worker': resolve(
             __dirname,

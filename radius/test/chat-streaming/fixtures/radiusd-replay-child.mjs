@@ -16,16 +16,27 @@ async function activate(config) {
     client.setTimeout(30000,()=>client.destroy(Error('radiusd command timeout')))
     try {
       await once(client,'connect')
-      const body=serialize({op:'command',method:'readConversationJournal',args:[config.conversationIds[0],null,1],id:1})
-      const size=Buffer.alloc(4)
-      size.writeUInt32BE(body.length)
-      client.write(Buffer.concat([size,body]))
-      let bytes=Buffer.alloc(0)
-      for await(const data of client){
-        bytes=Buffer.concat([bytes,data])
-        if(bytes.length>=4 && bytes.length>=4+bytes.readUInt32BE(0))break
+      const input = client[Symbol.asyncIterator]()
+      let bytes = Buffer.alloc(0)
+      const exchange = async request => {
+        const body = serialize(request)
+        const size = Buffer.alloc(4)
+        size.writeUInt32BE(body.length)
+        client.write(Buffer.concat([size, body]))
+        while (bytes.length < 4 || bytes.length < 4 + bytes.readUInt32BE(0)) {
+          const part = await input.next()
+          if (part.done) throw Error('radiusd closed before reply')
+          bytes = Buffer.concat([bytes, part.value])
+        }
+        const end = 4 + bytes.readUInt32BE(0)
+        const result = deserialize(bytes.subarray(4, end))
+        bytes = bytes.subarray(end)
+        return result
       }
-      const response=deserialize(bytes.subarray(4))
+      const greeting = await exchange(config.hello)
+      assert.equal(greeting.hello, 'accepted')
+      assert.equal(greeting.build, config.hello.build)
+      const response=await exchange({op:'command',method:'readConversationJournal',args:[config.conversationIds[0],null,1],id:1})
       assert.equal(response.id,1)
       assert.ok(!response.error,response.error)
     } finally { client.destroy() }
@@ -40,6 +51,14 @@ assert.ok(!existsSync(db) && !existsSync(socket))
 const chunks = resolve(main, 'chunks')
 const files = readdirSync(chunks).filter(file => /^commands-[\w-]+\.js$/.test(file))
 assert.equal(files.length, 1)
+// Mirror the desktop launch contract without inheriting a real profile.
+process.argv[4] = JSON.stringify({
+  root: resolve(main, '../..'),
+  packaged: Boolean(process.versions.electron),
+  resources: process.resourcesPath,
+  userDataPath: process.env.RADIUS_USER_DATA_PATH || home,
+  nodeExecutable: process.execPath,
+})
 await import(pathToFileURL(join(main, 'radiusd.js')).href)
 let replay
 process.on('message', async ({ id, action, arg }) => {

@@ -61,7 +61,17 @@ export type AssistantItem = {
 /**
  * Represents a tool invocation (grep, read, edit, etc.)
  */
+export interface FileDelta {
+  path: string
+  kind: 'add' | 'modify' | 'delete'
+  linesAdded: number
+  linesRemoved: number
+  patch?: string
+}
+
 export type ToolItem = {
+  /** Counts at the point this operation ran. Never retain earlier turns' patch bodies here. */
+  changeTotals?: { count: number; linesAdded: number; linesRemoved: number; path?: string }
   kind: 'tool'
   key: string
   runId: string
@@ -240,8 +250,9 @@ export type AgentEventItem =
  * Represents a single agent run (a group of related events)
  */
 export type AgentRunEntry = {
-  /** File edits reported by a local child, retaining its execution paths. */
-  changedFiles?: Array<{ path: string; additions: number; deletions: number; kind?: string; patch?: string }>
+  fileDeltas?: FileDelta[]
+  /** Worktree that owns relative deltas. Child captures carry absolute paths. */
+  fileDeltaRoot?: string
   key: string
   turnIndex: number
   runId: string

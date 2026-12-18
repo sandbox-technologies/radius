@@ -77,17 +77,21 @@ test('schema 13 blank projection cannot hide the answer behind five MB of tools'
   assert.deepEqual(source().finalAssistantBlocks, [answer])
 })
 
-test('initial frame preserves collapsed work, reconnects, six files and the final response', () => {
+for (const format of ['legacy', 'canonical', 'both']) test('initial frame preserves work, reconnects, six files and the final response: ' + format, () => {
   const { append, cold } = fixture()
   append('reasoning.started', {})
   append('reasoning.delta', { text: 'Private tool output '.repeat(20_000) })
   append('reasoning.completed', {})
   for (let i = 0; i < 4; i++) append('system.notice', { display: 'status', presentation: 'reconnecting', message: 'Reconnecting… ' + (i+2) + '/5' })
   append('message.completed', { itemId: 'answer', text: answer, phase: 'final_answer' })
-  const files = { toolId: 'files', toolName: 'TurnWorktreeDiff' }
-  append('tool.started', files)
-  append('tool.completed', { ...files, result: { success: { snapshotScope: 'turn',
-    files: Array.from({ length: 6 }, (_, i) => ({ path: 'file-' + i + '.ts' })) } } })
+  const paths = Array.from({ length: 6 }, (_, i) => 'file-' + i + '.ts')
+  if (format !== 'canonical') append('tool.completed', { toolId: 'files', toolName: 'TurnWorktreeDiff',
+    result: { success: { snapshotScope: 'turn', snapshotSource: 'worktree-final',
+      files: paths.map(path => ({ path, kind: 'modify', linesAdded: 1, linesRemoved: 0 })) } } })
+  if (format !== 'legacy') for (const path of paths) append('file.patch.updated', {
+    snapshotScope: 'turn', snapshotSource: 'worktree-final', snapshotPaths: paths, toolId: 'files',
+    file: { path, kind: 'modify', linesAdded: 1, linesRemoved: 0 },
+  })
   const source = buildChatTurnRestorationSource(cold()[0].runs)
   assert.ok(source)
   assert.deepEqual(source.fileSummaryCounts, [6])

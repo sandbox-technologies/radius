@@ -1,3 +1,4 @@
+import { runtimeHost } from '../../runtime-host'
 import {
   openSqliteDatabase,
   type SqliteDatabaseLike,
@@ -9,7 +10,7 @@ export type AgentChatDatabase = SqliteDatabaseLike
 export type { StatementLike }
 
 export function defaultAgentChatDbPath(): string {
-  return radiusBrowserStatePath('agent-chat.sqlite')
+  return runtimeHost().databasePath ?? radiusBrowserStatePath('agent-chat.sqlite')
 }
 
 export function openAgentChatDatabase(options: {
@@ -17,10 +18,18 @@ export function openAgentChatDatabase(options: {
   db?: AgentChatDatabase
 } = {}): AgentChatDatabase {
   if (options.db) return openSqliteDatabase(options)
-  return openSqliteDatabase({
-    ...options,
-    dbPath: options.dbPath ?? defaultAgentChatDbPath(),
-  })
+  const dbPath = options.dbPath ?? defaultAgentChatDbPath()
+  if (dbPath === runtimeHost().databasePath) {
+    return profileDatabase ??= openSqliteDatabase({ dbPath })
+  }
+  return openSqliteDatabase({ dbPath })
+}
+
+let profileDatabase: AgentChatDatabase | undefined
+
+export function closeAgentChatDatabase() {
+  profileDatabase?.close?.()
+  profileDatabase = undefined
 }
 
 function hasColumn(db: AgentChatDatabase, table: string, column: string): boolean {

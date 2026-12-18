@@ -194,7 +194,7 @@ export class SubagentStore {
       try {
         const runs = detail.runs.map(run => ({
           key: run.key, turnId: run.turnId, runId: run.runId, turnIndex: run.turnIndex, items: [],
-          changedFiles: capturedChildFiles(run).map(({ path, additions, deletions }) => ({ path, additions, deletions })),
+          fileDeltas: capturedChildFiles(run).map(({ path, kind, linesAdded, linesRemoved }) => ({ path, kind, linesAdded, linesRemoved })),
         }))
         writeAtomic(`${file}.summary`, { ...saved, detail: { ...detail, runs, error: undefined, userMessages: undefined, initialPrompt: undefined } })
       } catch (error) {
@@ -232,15 +232,15 @@ export class SubagentStore {
           const runs = saved.detail?.runs ?? []
           if (!runs.length && saved.runKeys?.length) {
             saved = JSON.parse(readFileSync(file, 'utf8')) as StoredChild
-          } else if (runs.some(run => run.changedFiles === undefined)) {
+          } else if (runs.some(run => run.fileDeltas === undefined)) {
             // Older writers kept run identities but stripped the only edit receipts.
             // Recover just the missing runs. A concurrent write may have added others.
             try {
               const full = JSON.parse(readFileSync(file, 'utf8')) as StoredChild
               const byRun = new Map(full.detail.runs.map(run => [runIdentity(run), run]))
               for (const run of runs) {
-                const source = run.changedFiles === undefined && byRun.get(runIdentity(run))
-                if (source) run.changedFiles = capturedChildFiles(source)
+                const source = run.fileDeltas === undefined && byRun.get(runIdentity(run))
+                if (source) run.fileDeltas = capturedChildFiles(source)
               }
             } catch { /* The remaining compact runs are still usable. */ }
           }

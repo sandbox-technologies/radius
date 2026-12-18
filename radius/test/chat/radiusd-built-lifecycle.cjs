@@ -1,7 +1,7 @@
 // Run from radius/ after the production build, with the pinned native CLIs in RADIUS_AGENT_RUNTIME_ROOT.
 // Real desktop, private profile and loopback-only provider responses. No account credentials.
 const fs = require('node:fs'),
-  { spawn, execFileSync } = require('node:child_process'),
+  { spawn } = require('node:child_process'),
   http = require('node:http'),
   net = require('node:net'),
   assert = require('node:assert/strict')
@@ -27,6 +27,7 @@ const wait = async (f, ms = 20000) => {
   } while (Date.now() - start < ms)
   throw Error('timeout: ' + String(f).slice(0, 130))
 }
+let streamTail
 let requests = 0,
   delay = 300
 const server = http.createServer(async (req, res) => {
@@ -40,7 +41,9 @@ const server = http.createServer(async (req, res) => {
   }
   const data = JSON.parse(body),
     id = 'm' + ++requests,
-    text = 'Reply-' + id
+    prefix = 'Reply-' + id,
+    tail = streamTail ? Array.from({ length: 65 }, (_, i) => '\n\nStreamed paragraph ' + i).join('') : '',
+    text = prefix + tail
   console.log('local', req.url, id, data.model)
   if (claude && !data.stream) {
     res.setHeader('content-type', 'application/json')
@@ -86,8 +89,8 @@ const server = http.createServer(async (req, res) => {
       ]
     : [
         { type: 'response.created', response: { id: 'r' + id, status: 'in_progress', output: [] } },
-        { type: 'response.output_item.added', output_index: 0, item: { ...item, status: 'in_progress' } },
-        { type: 'response.output_text.delta', item_id: id, output_index: 0, content_index: 0, delta: text },
+        { type: 'response.output_item.added', output_index: 0, item: { ...item, content: [], status: 'in_progress' } },
+        { type: 'response.output_text.delta', item_id: id, output_index: 0, content_index: 0, delta: prefix },
         { type: 'response.output_item.done', output_index: 0, item },
         {
           type: 'response.completed',
@@ -101,7 +104,13 @@ const server = http.createServer(async (req, res) => {
       ]
   res.writeHead(200, { 'Content-Type': 'text/event-stream' })
   for (const [i, ev] of events.entries()) {
-    if (i === 3) await sleep(delay)
+    if (i === 3 && tail) {
+      const control = streamTail
+      streamTail = null
+      await control.hidden.promise
+      res.write('event: response.output_text.delta\ndata: ' + JSON.stringify({ ...events[2], delta: tail }) + '\n\n')
+      await control.finish.promise
+    } else if (i === 3) await sleep(delay)
     res.write('event: ' + ev.type + '\ndata: ' + JSON.stringify(ev) + '\n\n')
   }
   res.end()
@@ -152,7 +161,7 @@ const electron = process.env.RADIUS_ELECTRON_EXEC_PATH || require('electron')
 function request(provider, id, req = 'first') {
   const model = provider === 'claude-code' ? 'claude-code/opus-5-5' : 'codex-bridge/configured'
   const identity = {
-    scopeId: 'scope',
+    scopeId: 'scope:project:' + root + '/project',
     sessionId: id,
     conversationId: id,
     projectPath: root + '/project',
@@ -167,7 +176,7 @@ function request(provider, id, req = 'first') {
     credentialSource: provider === 'claude-code' ? 'claude-native-config' : 'codex-config',
     intelligenceLevel: 'high',
     chatMode: 'agent',
-    permissionMode: 'default',
+    permissionMode: 'bypass',
     agentExecutionMode: 'local',
   }
   return {
@@ -205,6 +214,7 @@ async function openApp(env) {
   const port = reservation.address().port
   await new Promise((resolve) => reservation.close(resolve))
   const log = fs.openSync(root + '/main.log', 'a')
+  const startOffset = fs.fstatSync(log).size
   child = spawn(
     electron,
     ['--inspect=127.0.0.1:' + port, process.cwd(), '--use-mock-keychain', '--disable-background-networking'],
@@ -217,6 +227,12 @@ async function openApp(env) {
       return (await (await fetch('http://127.0.0.1:' + port + '/json/list')).json())[0]?.webSocketDebuggerUrl
     } catch {}
   }, 8000)
+  // Attaching the main-process debugger during native window construction
+  // can interrupt libuv inside Electron. Observe startup before evaluating.
+  await wait(() => {
+    if (child.exitCode !== null || child.signalCode) throw Error('Electron exited during startup')
+    return fs.readFileSync(root + '/main.log').subarray(startOffset).includes('renderer:module-start')
+  })
   inspector = new ws(url)
   await new Promise((r) => inspector.once('open', r))
   let i = 0
@@ -299,15 +315,70 @@ async function providers(env) {
   for (const p of ['claude-code', 'codex-bridge']) {
     const id = 'chat:' + p
     await watch(id)
-    delay = 6500
+    const bench = command => app.exec('window.__browserShellBenchmark.' + command)
+    const tabs = () => bench('snapshot()')
+    const matches = t => decodeURIComponent(t.url).includes('id=' + id)
+    await bench('addTab("radius://chat/?id=' + id + '")')
+    const projectTab = await wait(async () => (await tabs()).find(matches))
+    await bench('attachProjectToNewtab(' + JSON.stringify({
+      browserTabId: projectTab.tabId, projectPath: root + '/project', projectLabel: 'project', workspaceKind: 'project',
+    }) + ')')
+    await bench('seedChatConversation(' + JSON.stringify({
+      browserTabId: projectTab.tabId, conversationId: id, label: 'New Chat',
+    }) + ')')
+    const link = 'http://127.0.0.1:' + server.address().port + '/closed-' + p
+    await bench('addTab("' + link + '")')
+    const closed = await wait(async () => (await tabs()).find(t => t.url === link))
+    await bench('closeTabs([' + closed.tabId + '])')
+    await wait(async () => !(await tabs()).some(t => t.url === link))
+    await bench('focusTab(' + projectTab.tabId + ')')
+    const projectPage = await wait(async () =>
+      (await app.windows()).find(w => !w[2] && decodeURIComponent(w[1]).includes(id))?.[0])
+    await wait(() => app.run(projectPage, '!!window.chrome?.corona?.agent?.sendCommand'))
+    await app.run(projectPage, 'chrome.corona.agent.sendCommand(' + JSON.stringify({
+      type: 'select-runtime', chatId: id, runtime: request(p, id).context.runtime,
+    }) + ')')
+    await wait(() => app.run(projectPage, 'document.body.innerText.includes("Full access")'))
+    delay = 8500
     let before = requests
     const t = await send(p, id, 'slow')
     await wait(() => requests > before)
     await until((t) => t.active)
+    async function verifyIndex() {
+      const entry = await invoke('lookupChatConversation', { conversationId: id })
+      assert.equal(entry.label, 'test slow')
+      assert.equal(entry.runtime.selection.permissionMode, 'bypass')
+    }
+    await verifyIndex()
+    await wait(async () => (await tabs()).find(matches)?.title === 'test slow')
+    assert.equal(await app.run(projectPage, 'document.title'), 'test slow')
     const firstId = t.turnId
     await restart(env)
+    const restored = await wait(async () => {
+      const state = await tabs()
+      return state.some(matches) && state
+    })
+    assert.equal(restored.filter(matches).length, 1)
+    assert(!restored.some(t => t.url === link))
+    await verifyIndex()
     await watch(id)
     console.log('reconnected', (await until((t) => t.active?.turnId === firstId)).states)
+    const tab = restored.find(matches)
+    const groups = await bench('tabGroups()')
+    assert.equal(groups.filter(g => g.kind === 'project-chat' && g.tabIds.includes(tab.tabId)).length, 1)
+    await bench('focusTab(' + tab.tabId + ')')
+    await wait(async () => {
+      const wc = (await app.windows()).find(w => !w[2] && decodeURIComponent(w[1]).includes(id))?.[0]
+      if (!wc) return false
+      try {
+        const body = await app.run(wc, 'document.body.innerText')
+        return body.includes('Full access') && (await app.run(wc, 'document.title')) === 'test slow'
+      } catch (error) {
+        if (!/frame was disposed|destroyed/i.test(error.message)) throw error
+        return false
+      }
+    })
+    await wait(async () => (await tabs()).find(matches)?.title === 'test slow')
     const a = await finished(1)
     await watch(id)
     assert.equal((await finished(1)).transcript, a.transcript)
@@ -341,7 +412,15 @@ async function providers(env) {
         })
       ).ok,
     )
-    assert.match((await until((t) => !t.active)).transcript, /steered/)
+    const steered = await until((t) => !t.active)
+    assert.equal(steered.order.at(-1), c.turnId)
+    assert.equal(steered.states.at(-1), 'completed')
+    assert.match(steered.transcript, /steered/)
+    assert.doesNotMatch(steered.transcript, /Inference provider turn failed|turn\.error/)
+    const db = new (require('node:sqlite').DatabaseSync)(home + '/state/agent-chat.sqlite', { readOnly: true })
+    try {
+      assert.equal(db.prepare("SELECT count(*) AS n FROM events WHERE turn_id=? AND kind='turn.error'").get(c.turnId).n, 0)
+    } finally { db.close() }
     before = requests
     const d = await send(p, id, 'stop')
     await wait(() => requests > before)
@@ -398,11 +477,12 @@ async function tabs() {
   const ta = await gettab(a)
   console.log('first', ta)
   await watch(b)
-  delay = 6000
+  const control = { hidden: Promise.withResolvers(), finish: Promise.withResolvers() }
+  streamTail = control
   await send(p, b, 'two')
   await bench('addTab("' + url(b) + '")')
   const second = await page(b)
-  await text(second, 'test two')
+  await text(second, 'Reply-m' + (marker + 2))
   const streaming = (await state()).transcript
   const tb = await gettab(b)
   console.log('second', tb)
@@ -417,7 +497,25 @@ async function tabs() {
   await text(second, 'test two')
   assert.equal((await state()).transcript, streaming)
   assert((await state()).active)
+  const away = 'http://127.0.0.1:' + server.address().port + '/away'
+  await bench('addTab("' + away + '")')
+  await wait(() => app.run(second, 'document.hidden'))
+  await app.run(second, `document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) requestAnimationFrame(() => {
+      const scroll = document.querySelector('[data-streaming-style-part="chat-scroll-container"]')
+      window.returnFrame = [document.body.innerText.includes('Streamed paragraph 64'),
+        scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight, scroll.scrollTop]
+    })
+  }, {once:true})`)
+  control.hidden.resolve()
+  await text(second, 'Streamed paragraph 64')
+  assert((await state()).active)
+  await focus(tb)
+  const frame = await wait(() => app.run(second, 'window.returnFrame'))
+  console.log('first return frame', frame)
+  assert(frame[0] && Math.abs(frame[1]) <= 2 && frame[2] > 0)
   await focus(ta)
+  control.finish.resolve()
   const settled = await finished(1)
   await focus(tb)
   await text(second, 'Reply-m' + (marker + 2))
@@ -450,21 +548,13 @@ server.listen(0, '127.0.0.1', async () => {
     process.exit(1)
   }, 180000)
   try {
-    const env = config()
-    // The lazy Pi runner and command table must both load under Node even
-    // when the first test turn happens to use another provider.
-    execFileSync(process.execPath, ['--input-type=module', '-e', `
-      import { readdirSync } from 'node:fs'
-      for (const name of ['commands', 'pi-runner']) {
-        const file = readdirSync('out/main/chunks').find(file => file.startsWith(name + '-') && file.endsWith('.js'))
-        if (!file) throw Error('Missing provider chunk ' + name)
-        await import('./out/main/chunks/' + file)
-      }
-      process.exit(0)
-    `], { env: { ...env, RADIUSD_APP_PATH: process.cwd(), RADIUSD_DATABASE: ':memory:' }, timeout: 15000 })
+    const env = { ...config(), NODE_OPTIONS: '--trace-warnings' }
     app = await openApp(env)
     await providers(env)
     await tabs()
+    await quit()
+    const logs = fs.readFileSync(root + '/main.log', 'utf8')
+    assert.doesNotMatch(logs, /MaxListenersExceededWarning|failed to parse initial tab session snapshot/)
     console.log('PASS: providers, commands, reconnect, restart and activation')
   } catch (error) {
     console.error(error)

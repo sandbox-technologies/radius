@@ -24,7 +24,6 @@ import {
   shellArgPath,
   shellCommandKind,
   stripToolLabelPrefix,
-  withTurnFilePatchSnapshot,
 } from '@inspector/chat-core'
 import {
   buildBrowserHarnessPayloadView as browserHarnessPayloadView,
@@ -332,10 +331,10 @@ function fileChangeDetail(item: ToolItem): WorkDetail {
 
 function fileChangeSummaryDetail(detail: WorkDetail): WorkDetail {
   if (!detail.tool || !isFileChangeDetail(detail)) return detail
-  const summaryTool = withTurnFilePatchSnapshot(detail.tool)
-  return summaryTool === detail.tool
-    ? detail
-    : { ...detail, ...fileChangeDetail(summaryTool), verb: detail.verb }
+  const totals = detail.tool.changeTotals
+  if (!totals) return detail
+  const label = totals.path ? getFileName(totals.path) : totals.count + ' files'
+  return { ...detail, filePath: totals.path, label, fileName: label, plus: totals.linesAdded, minus: totals.linesRemoved }
 }
 
 /** The tool a session moves itself between Macs with, as Claude Code and as Codex name it, and how the model names this Mac. */
@@ -771,28 +770,7 @@ function fileChangeDetailHasPanel(detail: WorkDetail): boolean {
     ? success.files.filter((file): file is Record<string, unknown> => Boolean(file) && typeof file === 'object')
     : []
 
-  if (files.some((file) =>
-    Boolean(
-      toolContentToString(file.patch) ||
-      toolContentToString(file.diffString) ||
-      toolContentToString(file.diff) ||
-      toolContentToString(file.beforeFullFileContent) ||
-      toolContentToString(file.afterFullFileContent) ||
-      fileContentFromToolContent(file.content),
-    ),
-  )) {
-    return true
-  }
-
-  return Boolean(
-    fileContentFromToolContent(streamingOutput) ||
-    toolContentToString(success.patch) ||
-    toolContentToString(success.diffString) ||
-    toolContentToString(success.diff) ||
-    toolContentToString(success.beforeFullFileContent) ||
-    toolContentToString(success.afterFullFileContent) ||
-    fileContentFromToolContent(success.content),
-  )
+  return Boolean(fileContentFromToolContent(streamingOutput) || success.patch || files.some(file => file.patch))
 }
 
 function shouldRenderFileChangeDisclosure(detail: WorkDetail): detail is WorkDetail & { fileName: string } {

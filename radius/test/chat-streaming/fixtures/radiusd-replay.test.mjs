@@ -34,7 +34,9 @@ test('compiled radiusd delivers a real live socket frame and exact durable repla
     assert.ok(!msg.error, msg.error)
     return msg
   }
-  assert.ok((await response()).ready)
+  const { ready, hello } = await response()
+  assert.ok(ready)
+  assert.equal(hello.op, 'hello')
   let id = 0
   async function call(action, arg) {
     child.send({ id: ++id, action, arg })
@@ -61,6 +63,12 @@ test('compiled radiusd delivers a real live socket frame and exact durable repla
   const done = Promise.withResolvers()
   const initial = Promise.withResolvers()
   receive(client, msg => {
+    if (msg.hello) {
+      assert.equal(msg.hello, 'accepted')
+      assert.equal(msg.build, hello.build)
+      send(client, { op: 'command', method: 'readConversationJournal', args: [names[0], null, 1], id: 1 })
+      return
+    }
     if (msg.error) throw Error(msg.error)
     if (msg.id === 1) {
       for (const name of names) send(client, { op: 'attach', key: name, id: name, limit: 8, known: [], itemPatches })
@@ -117,7 +125,7 @@ test('compiled radiusd delivers a real live socket frame and exact durable repla
     }
   })
   // This bounded read initializes the execution module before publication.
-  send(client, { op: 'command', method: 'readConversationJournal', args: [names[0], null, 1], id: 1 })
+  send(client, hello)
   await initial.promise
   for (const name of names) assert.equal(await call('attach', name), name + '-live')
   const before = await call('metrics')

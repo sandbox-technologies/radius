@@ -64,16 +64,24 @@ are never replayed automatically. Restarting the server itself interrupts
 live work and discards unsent in-memory requests. No migration is included
 for older journals whose events omit user messages.
 
-## Problem
+## Desktop lifetime
 
-Before the desktop conversation service, agent sessions were owned by the Electron main process
-(`radius/src/main/lib/{chat,claude-code,codex,pi,terminal}/`). Quitting or
-updating the app ends harness processes and terminal sessions; chats come
-back only through provider-level resume. Nightly releases ship many times a
-day, so restarts are frequent.
+Electron starts a detached worker from its installation and passes the
+installation and profile paths explicitly. Every connection starts with a
+protocol number and build identifier. An idle server from another build
+releases its listener and closes its SQLite connection so the desktop can
+launch the bundled version. A compatible server with live work stays in
+place. An incompatible client must reconnect once that work has drained.
+The server checks for clients and pending turns before retiring.
 
-The same coupling limits remote machines: a remote or Linux host should be
-able to run agents without running the full desktop UI.
+The server records error classes and operation names in a bounded
+`agent-chat.sqlite.radiusd.log` beside the database. The desktop forwards
+error events through its Sentry integration while attached. The log excludes
+prompt text, provider output, and exception messages.
+
+Each provider supplies file edits as `{ path, kind, linesAdded, linesRemoved,
+patch? }`. Item changes drive inline edit rows. A complete turn snapshot,
+including an empty snapshot, supersedes item totals in the changes card.
 
 ## Goals
 
@@ -107,13 +115,9 @@ radius -S <host> ...     # act on another machine's Radius server
 
 ## Open questions
 
-- Process model: launchd agent, or a child that the app detaches and
-  re-adopts?
-- Protocol: extend the existing automation endpoint the `radius` CLI uses, or
-  define a new one?
-- Which state moves first: terminal PTYs, Claude Code sessions, Codex
-  threads, or Pi?
-- How the Radius server itself updates without killing running turns.
+- Should a service manager start the server for remote or CLI-only use?
+- How should the CLI and remote clients authenticate and negotiate capabilities?
+- How should a terminal PTY transfer ownership across desktop updates?
 
 ## Prior art
 

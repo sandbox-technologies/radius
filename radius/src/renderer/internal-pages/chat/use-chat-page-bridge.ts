@@ -1,3 +1,4 @@
+import { normalizeChatChromeTitle } from '@shared/tabs/browser-tab-title'
 import { recordChatCreationSeedCheck } from './creation-monitoring'
 import { chatCreationSeed } from './creation-bootstrap'
 import { requestChatInspectorOpen } from '@renderer/features/chat/inspector/inspector-navigation'
@@ -358,6 +359,12 @@ export function useChatPageBridge({ chatId, surfaceId, focus }: {
   }, [post])
 
   const resolvedChatId = snapshot?.route.chatId ?? chatId ?? acceptedStartChatId
+  const title = normalizeChatChromeTitle(
+    resolvedChatId && snapshot?.conversation?.id === resolvedChatId ? snapshot.conversation.label : null,
+  )
+  React.useLayoutEffect(() => {
+    document.title = title
+  }, [title])
   const { draft: pageDraft, edit: editDraft } = useChatPageDraft(resolvedChatId, surfaceId, postChatCommand)
 
   const handleOpenLink = React.useCallback((target: ChatLinkNavigationTarget) => {

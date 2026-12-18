@@ -2,7 +2,7 @@ import { DEFAULT_APP_ICON_ID, normalizeAppIconId, type AppIconId } from '@shared
 import { existsSync, readFileSync, statSync } from 'fs'
 import { join } from 'path'
 
-import * as electron from 'electron'
+import { runtimeHost } from '../../runtime-host'
 
 import type { DesktopUpdateChannel } from '@sandbox-technologies/release-kit/desktop'
 import { normalizeReleaseKitSelectableUpdateChannel } from '@sandbox-technologies/release-kit/desktop'
@@ -186,7 +186,7 @@ const DEFAULT_SETTINGS_PREFERENCES: NativeSettingsPreferences = {
 }
 
 function getPreferencesPath(): string {
-  return join(process.env.RADIUS_USER_DATA_PATH ?? electron.app.getPath('userData'), SETTINGS_PREFERENCES_FILE)
+  return join(runtimeHost().userDataPath, SETTINGS_PREFERENCES_FILE)
 }
 
 function sanitizePreferences(input: NativeSettingsPreferencesInput | null | undefined): NativeSettingsPreferences {

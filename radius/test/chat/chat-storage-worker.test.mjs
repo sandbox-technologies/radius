@@ -33,12 +33,19 @@ test('built radiusd restores committed history after restart and lets the deskto
       env: { ...process.env, RADIUS_HOME: dir }, execArgv: [],
     })
     const [ready] = await Promise.race([once(daemon, 'message'), once(daemon, 'exit')])
-    assert.deepEqual(ready, { ready: true })
+    assert.equal(ready.ready, true)
+    assert.equal(ready.hello.op, 'hello')
     socket = createConnection(path)
     await once(socket, 'connect')
     let id = 0
     const pending = new Map()
+    const connected = Promise.withResolvers()
     receive(socket, reply => {
+      if (reply.hello) {
+        if (reply.hello === 'accepted' && reply.build === ready.hello.build) connected.resolve()
+        else connected.reject(Error('Mismatched daemon build'))
+        return
+      }
       const request = pending.get(reply.id)
       if (!request) return
       pending.delete(reply.id)
@@ -50,6 +57,8 @@ test('built radiusd restores committed history after restart and lets the deskto
       for (const request of pending.values()) { clearTimeout(request.timer); request.reject(Error('Daemon socket closed')) }
       pending.clear()
     })
+    send(socket, ready.hello)
+    await connected.promise
     return (method, ...args) => new Promise((resolve, reject) => {
       const next = ++id
       const timer = setTimeout(() => reject(Error('Daemon request timed out: ' + method)), 15000)

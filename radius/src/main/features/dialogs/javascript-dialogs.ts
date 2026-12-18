@@ -1,3 +1,4 @@
+import { onWindowClosed } from '../../browser-runtime/window-lifetime'
 import { traceClose } from '../../windows/close-diagnostic-events'
 import {
   BrowserWindow,
@@ -62,7 +63,7 @@ function noteUnloadPrompt(window: BrowserWindow, placement: 'window' | 'tab'): (
   if (!windowsAskedBeforeUnload.has(window)) {
     windowsAskedBeforeUnload.add(window)
     const windowId = window.id
-    window.once('closed', () => forgetWindowUnloadPrompts(windowId))
+    onWindowClosed(window, () => forgetWindowUnloadPrompts(windowId))
   }
   return noteWindowUnloadPrompt(window.id, placement)
 }

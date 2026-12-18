@@ -237,19 +237,12 @@ export function deriveFileResultViewModel(
   index: number,
 ): FileResultViewModel {
   const filePath = String(fileSuccess.path ?? `file-${index + 1}`)
-  const beforeContent = toolContentToString(fileSuccess.beforeFullFileContent)
-  const afterContent =
-    toolContentToString(fileSuccess.afterFullFileContent) ||
-    fileContentFromToolContent(fileSuccess.content)
-  const diffContent =
-    readString(fileSuccess, 'diffString') ?? readString(fileSuccess, 'diff') ?? ''
-
   return {
     filePath,
-    beforeContent,
-    afterContent,
-    diffContent,
-    isNewFile: deriveIsNewFile(beforeContent, afterContent, fileSuccess.newFile),
+    beforeContent: '',
+    afterContent: '',
+    diffContent: readString(fileSuccess, 'patch') ?? '',
+    isNewFile: fileSuccess.kind === 'add',
     linesAdded: readNumber(fileSuccess, 'linesAdded'),
     linesRemoved: readNumber(fileSuccess, 'linesRemoved'),
     replacements: readNumber(fileSuccess, 'replacements'),

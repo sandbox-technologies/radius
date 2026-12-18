@@ -490,3 +490,20 @@ test('release during refresh stops the rest of the old refresh batch', () => {
   assert.deepEqual(h.refreshed, [1])
   assert.equal(h.installed.every(entry => entry.cleaned), true)
 })
+
+test('a conversation rename refreshes only its open document and never reinstalls a bridge', () => {
+  const harness = createHarness()
+  const owner = {}
+  const input = bridgeInput()
+  for (const label of ['New Chat', 'Compare release notes', 'Compare release notes']) {
+    harness.service.update(owner, {
+      ...input,
+      conversations: {
+        conversationsByScopeId: { project: [{ id: 'conversation-tab', label }] },
+        conversationHistoryByScopeId: {},
+      },
+    })
+  }
+  assert.deepEqual(harness.refreshed, [1, 2, 2])
+  assert.equal(harness.installed.length, 2)
+})

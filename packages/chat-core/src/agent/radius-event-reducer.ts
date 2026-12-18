@@ -1,9 +1,11 @@
 import type { AgentEvent } from './types'
-import type { AgentEventItem, AgentRunEntry } from './output-types'
+import type { AgentEventItem, AgentRunEntry, FileDelta } from './output-types'
 import type { InterleavedToolGrouping } from './legacy-harness-compat'
 import { normalizePlanStepStatus, type PlanStepStatus } from './plan-step-status'
 import { IncrementalAgentProcessor } from '../IncrementalAgentProcessor'
 import {
+  filePatchFromPayload,
+  fileDelta,
   projectCanonicalRadiusEventToAgentEvents,
   visibleCanonicalRadiusEvents,
   type CanonicalRadiusAgentEvent,
@@ -39,16 +41,11 @@ export interface RadiusReducedPlanProgress {
   lastSeq: number
 }
 
-export interface RadiusReducedFileChange {
+export interface RadiusReducedFileChange extends FileDelta {
   eventId: string
   turnId: string
   toolId?: string
   snapshotScope: 'item' | 'turn'
-  path: string
-  kind: string
-  linesAdded: number
-  linesRemoved: number
-  patch?: string
   seq: number
 }
 
@@ -66,31 +63,24 @@ export function createRadiusAgentEventReducerState(): RadiusAgentEventReducerSta
 
 export class RadiusAgentEventReducer {
   private readonly processor = new IncrementalAgentProcessor()
-  // Only child streams without a durable input need local replay and deduplication.
-  private readonly inputs = new Map<string, CanonicalRadiusAgentEvent>()
-  private readonly retractions: CanonicalRadiusAgentEvent[] = []
+  private readonly retracted = new Set<string>()
   private readonly grouping: Record<string, InterleavedToolGrouping> = Object.create(null)
   private state = createRadiusAgentEventReducerState()
   private last?: Pick<CanonicalRadiusAgentEvent, 'conversationId' | 'turnId' | 'createdAt' | 'seq'>
   private readonly planProgressByTurnId = new Map<string, RadiusReducedPlanProgress>()
-  private readonly fileChangesByKey = new Map<string, RadiusReducedFileChange>()
-  private readonly turnsWithTurnSnapshots = new Set<string>()
-  private planProgressDirty = false
-  private fileChangesDirty = false
+  // A turn snapshot replaces all item changes, even when it is empty.
+  private readonly changes = new Map<string, { scope: 'turn' | 'item'; root?: string; files: Map<string, RadiusReducedFileChange> }>()
 
   getState(): RadiusAgentEventReducerState {
     return this.state
   }
 
   reset() {
-    this.inputs.clear()
     this.last = undefined
-    this.retractions.length = 0
+    this.retracted.clear()
     this.processor.reset()
     this.planProgressByTurnId.clear()
-    this.fileChangesByKey.clear()
-    this.turnsWithTurnSnapshots.clear()
-    this.planProgressDirty = this.fileChangesDirty = false
+    this.changes.clear()
     for (const id in this.grouping) delete this.grouping[id]
     this.state = createRadiusAgentEventReducerState()
   }
@@ -99,142 +89,120 @@ export class RadiusAgentEventReducer {
     isStreaming?: boolean
     readJournal?: () => CanonicalRadiusAgentEvent[]
   } = {}): RadiusAgentEventReducerState {
-    // SQLite delivers a strictly increasing, unique sequence for a turn.
-    const batch = options.readJournal ? events : events.filter(event => {
-      if (this.inputs.has(event.eventId)) return false
-      this.inputs.set(event.eventId, event)
-      return true
-    }).sort(compareCanonicalEvents)
-    if (!batch.length) return this.state
-    if (this.last && (compareCanonicalEvents(this.last, batch[0]) > 0 ||
+    if (!events.length) return this.state
+    // Both the database and child streams assign a unique increasing sequence.
+    // Rebuild from the owning journal only when earlier rows become invalid.
+    const batch = options.readJournal || events.length === 1 ? events
+      : [...new Map(events.map(event => [event.eventId, event])).values()].sort(compareCanonicalEvents)
+    if (this.last && (compareCanonicalEvents(this.last, batch[0]) >= 0 ||
         batch.some(event => event.kind === 'transcript.retracted'))) {
-      const all = options.readJournal?.() ?? Array.from(this.inputs.values())
+      if (!options.readJournal) throw Error('Replaying an earlier event requires the source journal')
+      const all = options.readJournal()
       this.reset()
       return this.apply(all, options)
     }
     const { conversationId, turnId, createdAt, seq } = batch[batch.length - 1]
     this.last = { conversationId, turnId, createdAt, seq }
     const projected: AgentEvent[] = []
-    const visible = visibleCanonicalRadiusEvents(this.retractions.length ? [...this.retractions, ...batch] : batch)
+    const visible = visibleCanonicalRadiusEvents(batch, this.retracted)
+    let { planProgress, fileChanges } = this.state
+    let changedPlans = false
+    let changedFiles = false
     let { terminalStatus } = this.state
     let currentTurn = this.state.turnId
     for (const event of visible) {
       if (event.kind === 'transcript.retracted') continue
-      for (const item of projectCanonicalRadiusEventToAgentEvents(event)) projected.push(item)
+      // Older journals stored a synthetic tool after the final reply, usually
+      // followed by the same canonical file rows. Rendering that tool as new
+      // work hides the answer. Fold it into the same per-path map instead.
+      if (event.kind === 'tool.completed' && event.payload.toolName === 'TurnWorktreeDiff') {
+        const snapshot = objectValue(objectValue(event.payload.result)?.success)
+        if (snapshot?.snapshotScope === 'turn' && snapshot.snapshotSource === 'worktree-final' &&
+            Array.isArray(snapshot.files)) {
+          this.changes.delete(event.turnId)
+          for (const file of snapshot.files) {
+            this.applyFileChange({ ...event, kind: 'file.patch.updated',
+              payload: { snapshotScope: 'turn', toolId: event.payload.toolId, file } })
+          }
+          if (!snapshot.files.length) this.changes.set(event.turnId, { scope: 'turn', files: new Map() })
+          changedFiles = true
+          continue
+        }
+      }
+      const items = projectCanonicalRadiusEventToAgentEvents(event)
       if (currentTurn !== event.turnId) {
         currentTurn = event.turnId
         terminalStatus = 'running'
       }
       if (event.kind === 'turn.completed' || event.kind === 'turn.error') terminalStatus = terminalStatusFromEvent(event)
-      this.applyReducedEvent(event)
-    }
-    for (const event of batch) {
-      if (event.kind === 'transcript.retracted') this.retractions.push(event)
+      if (event.kind === 'turn.started') {
+        const mode = objectValue(event.payload.transcript)?.interleavedTools
+        if (mode === 'all' || mode === 'explore-and-edits') this.grouping[event.runId] = mode
+      } else if (event.kind === 'file.patch.updated') {
+        this.applyFileChange(event)
+        if (event.payload.snapshotScope === 'turn') {
+          const files = this.changes.get(event.turnId)!.files
+          let linesAdded = 0, linesRemoved = 0
+          for (const change of files.values()) {
+            linesAdded += change.linesAdded
+            linesRemoved += change.linesRemoved
+          }
+          const path = files.size === 1 ? files.values().next().value?.path : undefined
+          for (const item of items) {
+            if (item.type === 'tool_call') item.changeTotals = { count: files.size, linesAdded, linesRemoved, path }
+          }
+        }
+        changedFiles = true
+      } else if (event.kind === 'tool.started' || event.kind === 'tool.completed' || event.kind === 'tool.output.delta') {
+        const before = this.planProgressByTurnId.get(event.turnId)
+        this.applyPlanProgressEvent(event)
+        changedPlans ||= before !== this.planProgressByTurnId.get(event.turnId)
+      }
+      projected.push(...items)
     }
     const processed = this.processor.appendEvents(projected, {
       isStreaming: options.isStreaming ?? false,
       interleavedToolGroupingByRunId: this.grouping,
     })
-    let { planProgress, fileChanges } = this.state
-    if (this.planProgressDirty) {
-      planProgress = Array.from(this.planProgressByTurnId.values()).sort((a, b) => a.lastSeq - b.lastSeq)
-      this.planProgressDirty = false
-    }
-    if (this.fileChangesDirty) {
-      const allFileChanges = Array.from(this.fileChangesByKey.values()).sort((a, b) => a.seq - b.seq)
-      fileChanges = allFileChanges.filter((file) => (
-        file.snapshotScope === 'turn' || !this.turnsWithTurnSnapshots.has(file.turnId)
-      ))
-      this.fileChangesDirty = false
-    }
+    if (changedPlans) planProgress = [...this.planProgressByTurnId.values()].sort((a, b) => a.lastSeq - b.lastSeq)
+    if (changedFiles) fileChanges = [...this.changes.values()].flatMap(turn => [...turn.files.values()]).sort((a, b) => a.seq - b.seq)
     this.state = {
       turnId, lastSeq: seq,
       agentItems: processed.items,
-      agentRuns: processed.runs,
+      agentRuns: processed.runs.map((run, index, runs) => {
+        if (index !== runs.length - 1 && (runs[index + 1].turnId ?? turnId) === (run.turnId ?? turnId)) return run
+        const changes = this.changes.get(run.turnId ?? turnId)
+        if (changes?.scope !== 'turn') return run
+        return {
+          ...run,
+          fileDeltaRoot: changes.root,
+          fileDeltas: Array.from(changes.files.values(), fileDelta),
+        }
+      }),
       planProgress, fileChanges,
       terminalStatus,
     }
     return this.state
   }
 
-  private applyReducedEvent(event: CanonicalRadiusAgentEvent): void {
-    // Exhaustive over RadiusAgentEventKind: a new event kind must be classified
-    // here (even as an explicit no-op) or it is a compile error — no kind can be
-    // silently dropped from the reduced state.
-    switch (event.kind) {
-      case 'question.resolved':
-      case 'transcript.retracted':
-        // The item processor carries the durable question resolution.
-        return
-      case 'message.delta':
-      case 'message.completed':
-        return
-      case 'context.updated':
-        return
-      case 'permission.requested':
-      case 'permission.resolved':
-      case 'permission.expired':
-      case 'permission.cancelled':
-        return
-      case 'tool.started':
-      case 'tool.output.delta':
-      case 'tool.completed':
-        this.applyPlanProgressEvent(event)
-        return
-      case 'file.patch.updated': {
-        const snapshotScope = event.payload.snapshotScope === 'turn' ? 'turn' : 'item'
-        if (snapshotScope === 'turn') this.turnsWithTurnSnapshots.add(event.turnId)
-        const toolId = stringValue(event.payload.toolId, event.parentId)
-        const scopeKey = snapshotScope === 'turn'
-          ? `turn:${event.turnId}`
-          : toolId
-            ? `tool:${toolId}`
-            : `event:${event.eventId}`
-        const snapshotPaths = Array.isArray(event.payload.snapshotPaths)
-          ? new Set(event.payload.snapshotPaths.filter((path): path is string => typeof path === 'string'))
-          : null
-        if (snapshotPaths) {
-          for (const [key, existing] of this.fileChangesByKey) {
-            if (key.startsWith(`${scopeKey}\0`) && !snapshotPaths.has(existing.path)) {
-              this.fileChangesByKey.delete(key)
-            }
-          }
-        }
-        const fileChange = reduceFileChangeEvent(event)
-        if (fileChange) {
-          const key = `${scopeKey}\0${fileChange.path}`
-          this.fileChangesByKey.set(key, fileChange)
-        }
-        this.fileChangesDirty = true
-        return
-      }
-      case 'turn.completed':
-      case 'turn.error':
-        return
-      // Intentionally not tracked in the reduced state (no-ops, but explicit so
-      // the exhaustiveness check holds): lifecycle/heartbeat, message/reasoning
-      // start markers, and reasoning/system rows handled by the processor layer.
-      case 'turn.started': {
-        const transcript = (event.payload as { transcript?: { interleavedTools?: unknown } } | undefined)?.transcript
-        const mode = transcript?.interleavedTools
-        if (mode === 'all' || mode === 'explore-and-edits') {
-          this.grouping[event.runId] = mode
-        }
-        return
-      }
-      case 'turn.heartbeat':
-      case 'message.started':
-      case 'reasoning.started':
-      case 'reasoning.delta':
-      case 'reasoning.completed':
-      case 'system.notice':
-        return
-      default: {
-        const _exhaustive: never = event.kind
-        void _exhaustive
-        return
+  private applyFileChange(event: CanonicalRadiusAgentEvent) {
+    const scope = event.payload.snapshotScope === 'turn' ? 'turn' : 'item'
+    let turn = this.changes.get(event.turnId)
+    if (turn?.scope === 'turn' && scope === 'item') return
+    if (!turn || turn.scope !== scope) {
+      turn = { scope, files: new Map() }
+      this.changes.set(event.turnId, turn)
+    }
+    if (typeof event.payload.projectPath === 'string') turn.root = event.payload.projectPath
+    const owner = scope === 'turn' ? '' : stringValue(event.payload.toolId, event.parentId ?? event.eventId)
+    if (Array.isArray(event.payload.snapshotPaths)) {
+      const retained = new Set(event.payload.snapshotPaths)
+      for (const [key, file] of turn.files) {
+        if (key.startsWith(owner + '\0') && !retained.has(file.path)) turn.files.delete(key)
       }
     }
+    const file = reduceFileChangeEvent(event)
+    if (file) turn.files.set(owner + '\0' + file.path, file)
   }
 
   private applyPlanProgressEvent(event: CanonicalRadiusAgentEvent): void {
@@ -250,7 +218,6 @@ export class RadiusAgentEventReducer {
         totalCount: snapshot.totalCount,
         lastSeq: event.seq,
       }))
-      this.planProgressDirty = true
     }
 
     const mutation = planMutationFromEvent(event)
@@ -282,7 +249,6 @@ export class RadiusAgentEventReducer {
 
     if (steps.length === 0) {
       this.planProgressByTurnId.delete(event.turnId)
-      this.planProgressDirty = true
       return
     }
 
@@ -298,7 +264,6 @@ export class RadiusAgentEventReducer {
           : steps.length,
       lastSeq: event.seq,
     }))
-    this.planProgressDirty = true
   }
 
 }
@@ -312,10 +277,6 @@ function compareCanonicalEvents(a: Pick<CanonicalRadiusAgentEvent, 'conversation
 
 function stringValue(value: unknown, fallback = ''): string {
   return typeof value === 'string' ? value : fallback
-}
-
-function numberValue(value: unknown, fallback = 0): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
 }
 
 function objectValue(value: unknown): Record<string, unknown> | undefined {
@@ -345,13 +306,7 @@ function planSnapshotFromEvent(event: CanonicalRadiusAgentEvent): {
       : null
   if (!todos || todos.length === 0) return null
 
-  const toolName = stringValue(event.payload.toolName).toLowerCase()
-  const tool = objectValue(event.payload.tool)
-  const isPlanTool = tool?.kind === 'todos'
-    || toolName === 'codexplan'
-    || toolName === 'todowrite'
-    || toolName === 'todoread'
-  if (!isPlanTool) return null
+  if (objectValue(event.payload.tool)?.kind !== 'todos') return null
 
   const steps = todos.flatMap<RadiusReducedPlanStep>((value, index) => {
     const record = objectValue(value)
@@ -444,24 +399,15 @@ function terminalStatusFromEvent(event: CanonicalRadiusAgentEvent): RadiusAgentE
 }
 
 function reduceFileChangeEvent(event: CanonicalRadiusAgentEvent): RadiusReducedFileChange | null {
-  const file = objectValue(event.payload.file)
-  const path = stringValue(file?.sourcePath, stringValue(file?.path, stringValue(event.payload.path, '')))
-  if (!path) return null
-  const patch = typeof file?.patch === 'string'
-    ? file.patch
-    : typeof event.payload.patch === 'string'
-      ? event.payload.patch
-      : undefined
+  const file = filePatchFromPayload(objectValue(event.payload.file) ?? event.payload)
+  if (!file) return null
   return {
+    ...fileDelta(file),
+    path: file.sourcePath ?? file.path,
     eventId: event.eventId,
     turnId: event.turnId,
     toolId: stringValue(event.payload.toolId, event.parentId),
     snapshotScope: event.payload.snapshotScope === 'turn' ? 'turn' : 'item',
-    path,
-    kind: stringValue(file?.kind, stringValue(event.payload.kind, 'modify')),
-    linesAdded: numberValue(file?.linesAdded, numberValue(event.payload.linesAdded)),
-    linesRemoved: numberValue(file?.linesRemoved, numberValue(event.payload.linesRemoved)),
-    patch,
     seq: event.seq,
   }
 }

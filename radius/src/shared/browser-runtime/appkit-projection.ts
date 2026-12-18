@@ -1,3 +1,5 @@
+import { isChatPageUrl, parseChatPageUrl } from '../chat/chat-url'
+import { DEFAULT_CHAT_CHROME_TITLE } from '../tabs/browser-tab-title'
 import { activeSlotPanes } from '../tabs/adjacent-split-pane'
 import { runtimeModelIconName } from '../chat/runtime-model-icon'
 import { isChatCreationUrl } from '../chat/chat-creation-seed'
@@ -299,13 +301,26 @@ export function projectAppKitWindow(model: BrowserWindowModel, presentation: Win
   const extraToolbars = supplemental
     ? new Map(supplemental.splitPaneToolbars.map(toolbar => [`${toolbar.tabId}:${toolbar.cellId}`, toolbar]))
     : null
+  const chatTitle = (tab: TabState, candidate?: string | null) => {
+    // WebContents may retain the previous document title during navigation.
+    // A draft has no conversation whose title could be inherited.
+    if (!parseChatPageUrl(tab.url)) return DEFAULT_CHAT_CHROME_TITLE
+    const title = candidate?.trim()
+    return title && !isChatPageUrl(title) ? title : DEFAULT_CHAT_CHROME_TITLE
+  }
   const address = (tabId: number | null) => {
     const tab = tabId === null ? undefined : states.get(tabId)
-    const extra = supplemental?.addressBarPresentation.tabId === tabId ? supplemental.addressBarPresentation : null
+    const address = supplemental?.addressBarPresentation
+    const chat = tab && isChatPageUrl(tab.url)
+    const extra = address?.tabId === tabId && (!chat ||
+      (parseChatPageUrl(tab.url) && toUserFacingInternalPageUrl(address.url) === toUserFacingInternalPageUrl(tab.url)))
+      ? address : null
     return {
-      displayTitle: null, displaySubtitle: null, displayPathLabel: null, displayPathLabelTrailingSlash: false,
+      displaySubtitle: null, displayPathLabel: null, displayPathLabelTrailingSlash: false,
       zoomPercent: null, zoomSequence: null, zoomCommand: null, zoomOccurredAtMs: null,
-      ...extra, tabId, url: tab?.url ?? '', loading: Boolean(tab?.loading), loadProgress: tab?.loadProgress ?? 0,
+      ...extra,
+      displayTitle: chat ? chatTitle(tab, extra?.displayTitle ?? (extraTabs?.get(tab.id)?.url === toUserFacingInternalPageUrl(tab.url) ? extraTabs?.get(tab.id)?.title : null)) : extra?.displayTitle ?? null,
+      tabId, url: tab?.url ?? '', loading: Boolean(tab?.loading), loadProgress: tab?.loadProgress ?? 0,
     }
   }
   const visible = activeSlotPanes(model.layout)
@@ -321,9 +336,11 @@ export function projectAppKitWindow(model: BrowserWindowModel, presentation: Win
     const project = (): TabRow => {
       // Native durable titles override optional renderer conversation labels.
       const surfaceExtra = extra && extra.url === toUserFacingInternalPageUrl(tab?.url) ? extra : undefined
-      const surface = surfaceExtra ? parseRadiusCoreSurfaceUrl(tab?.url)?.surfaceName : null
+      const surface = isChatPageUrl(tab?.url) ? 'chat' : parseRadiusCoreSurfaceUrl(tab?.url)?.surfaceName
       const surfaceTitle = (surface === 'chat' || surface === 'terminal') ? surfaceExtra?.title.trim() : null
-      const title = tabTitleOverrideFromMetadata(tab?.metadata) ?? (surfaceTitle || tab?.title || tab?.url || 'New Tab')
+      const title = tabTitleOverrideFromMetadata(tab?.metadata) ?? (tab && surface === 'chat'
+        ? chatTitle(tab, surfaceTitle)
+        : surfaceTitle || tab?.title || tab?.url || 'New Tab')
       const theme = presentation.dark ? 'dark' : 'light'
       const faviconStatus = surfaceExtra?.faviconStatus
       const appFavicon = surface === 'chat' ? surfaceExtra?.favicons.find(isChatAppFavicon) : undefined
@@ -341,7 +358,7 @@ export function projectAppKitWindow(model: BrowserWindowModel, presentation: Win
         ? [getTerminalPageFaviconDataUri(theme)]
         : getBrowserTabFaviconsForUrl(tab?.url, candidates, undefined, faviconStatus, undefined, chatFaviconOverride, theme)
       return {
-        ...extra, faviconStatus, tabId, title, url: tab?.url ?? '',
+        ...(surface === 'chat' ? surfaceExtra : extra), faviconStatus, tabId, title, url: tab?.url ?? '',
         active: model.activeTabId === tabId, pinned: Boolean(tab?.pinned), loading: Boolean(tab?.loading),
         canGoBack: Boolean(tab?.canGoBack), canGoForward: Boolean(tab?.canGoForward),
         audible: Boolean(tab?.audible), muted: Boolean(tab?.muted),

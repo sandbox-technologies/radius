@@ -523,31 +523,30 @@ test('buildModelChangeEvents marks top-level user messages that switch models', 
   ])
 })
 
-test('buildProviderConnectionStatus keeps Pi provider auth and Codex harness setup independent', () => {
+test('buildProviderConnectionStatus keeps Claude provider auth and Codex harness setup independent', () => {
   assert.deepEqual(buildProviderConnectionStatus(null), {
-    pi: true,
     [CODEX_BRIDGE_PROVIDER_ID]: true,
     [CURSOR_AGENT_PROVIDER_ID]: true,
   })
 
   assert.deepEqual(
     buildProviderConnectionStatus({
-      pi: { connected: false },
+      'claude-code': { connected: false },
       [CODEX_BRIDGE_PROVIDER_ID]: { connected: true },
     } as never),
     {
-      pi: false,
+      'claude-code': false,
       [CODEX_BRIDGE_PROVIDER_ID]: true,
     },
   )
 
   assert.deepEqual(
     buildProviderConnectionStatus({
-      pi: { connected: true },
+      'claude-code': { connected: true },
       [CODEX_BRIDGE_PROVIDER_ID]: { connected: false },
     } as never),
     {
-      pi: true,
+      'claude-code': true,
       [CODEX_BRIDGE_PROVIDER_ID]: false,
     },
   )

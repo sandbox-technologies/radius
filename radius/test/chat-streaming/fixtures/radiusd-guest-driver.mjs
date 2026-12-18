@@ -26,7 +26,7 @@ export async function launch(root, env) {
   const ready = Promise.withResolvers()
   const readyTimer = setTimeout(()=>ready.reject(Error('Daemon startup timeout')), 30000)
   child.on('message', msg => {
-    if (msg.ready) { clearTimeout(readyTimer);ready.resolve();return }
+    if (msg.ready) { clearTimeout(readyTimer);ready.resolve(msg.hello);return }
     const pending = requests.get(msg.id)
     if (!pending) return
     requests.delete(msg.id)
@@ -52,7 +52,9 @@ export async function launch(root, env) {
     })
   }
   async function initialize(config) {
-    const result=await call('init',config)
+    const hello = await ready.promise
+    assert.equal(hello.op, 'hello')
+    const result=await call('init',{ ...config, hello })
     assert.equal(result.pid,child.pid)
     return result
   }

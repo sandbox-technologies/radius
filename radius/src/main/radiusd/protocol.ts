@@ -5,7 +5,15 @@ import type { HostEffect } from './host'
 import type { ChatStorage } from '../lib/chat/chat-storage-contracts'
 
 export type Commands = typeof import('./commands').commands & ChatStorage
+declare const __RADIUS_BUILD__: string
+export const hello = {
+  op: 'hello',
+  protocol: 1,
+  build: typeof __RADIUS_BUILD__ === 'string' ? __RADIUS_BUILD__ : 'development',
+} as const
+
 export type Request =
+  | { op: 'hello'; protocol: number; build: string }
   | { op: 'attach'; opening?: boolean; itemPatches?: boolean; key: string; id: string; limit: number; known?: [string, string][] }
   | { op: 'desktop' }
   | { op: 'browserReply'; id: number; value?: unknown; error?: string }
@@ -13,6 +21,7 @@ export type Request =
   | { op: 'command'; id: number; method: keyof Commands; args: unknown[] }
 
 export type Response =
+  | { hello: 'accepted' | 'replacing' | 'incompatible'; protocol: number; build: string }
   | { browser: import('../features/browser-harness/rpc/browser-harness-rpc-core').BrowserHarnessRpcPayload; id: number }
   | { key: string; known: [string, string][]; update: ConversationFrame } | { effect: HostEffect } | { id: number; value?: unknown; error?: string }
 

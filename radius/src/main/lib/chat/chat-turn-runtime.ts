@@ -1,4 +1,3 @@
-import { captureProcessHealthDiagnostic } from '../observability/process-health-sentry-adapter'
 import { getNativeSettingsPreferences } from '@main/features/settings/settings-preferences-store'
 import { shouldRecordChatTelemetry } from '../observability/chat-telemetry/config'
 import { chatTurnTelemetryRecorder } from '../observability/chat-telemetry/chat-turn-recorder'
@@ -40,6 +39,7 @@ import {
 } from '@main/features/browser-harness/rpc/browser-harness-control-lease'
 import { browserSessions } from '@main/features/browser-harness/session'
 import { agentTabsController } from '@main/features/browser-harness/agent-tabs/agent-tabs-controller'
+import { withSentryMain } from '../observability/sentry-runtime'
 import { reportTurnStallToSentry } from '../observability/agent-turn-stall-sentry'
 
 function environment(request: BrowserShellChatTurnStartRequest, sender: WebContents, cwd: string) {
@@ -98,7 +98,14 @@ export function onEffect(effect: HostEffect) {
     }
     return
   }
-  if (effect.type === 'health') return captureProcessHealthDiagnostic(effect.diagnostic)
+  if (effect.type === 'daemon-error') {
+    withSentryMain(sentry => sentry.captureEvent({
+      message: 'radiusd ' + effect.operation,
+      level: 'error',
+      tags: { component: 'radiusd', code: effect.code },
+    }))
+    return
+  }
   if (effect.type === 'stall') return reportTurnStallToSentry(effect.report)
   if (effect.type === 'cursor') {
     setBrowserHarnessCursorLabel(controls.get(effect.turnId)?.context.controlLease, effect.label)
