@@ -4,6 +4,7 @@ import { createTurnMetrics, collectTurnMetrics, type TurnMetrics } from '../obse
 import { recordBrowserTraceEvents, finishBrowserTraceForTurn } from '@main/features/browser-harness/consolidation'
 import { discardBrowserTraceForTurn } from '@main/features/browser-harness/consolidation/trace-recorder'
 import { TurnQueue } from './turn-queue'
+import { SqliteChatConversationIndexStore } from './chat-conversation-index'
 import { SqliteChatHistoryStore } from './chat-history-store'
 import type { TurnContext, TurnHost } from './turn-host'
 import { conversationCommitted } from './conversation-changes'
@@ -22,8 +23,6 @@ import {
   CHAT_AUTH_FALLBACK_EVENT,
   type BrowserShellChatAuthFallbackPayload,
   type BrowserShellChatConversationTitleReplacePolicy,
-  type BrowserShellChatConversationTitleSource,
-  type BrowserShellChatConversationTitleUpdatedPayload,
   type BrowserShellChatEndPayload,
   type BrowserShellChatTurnCancelRequest,
   type BrowserShellChatTurnActiveForConversationRequest,
@@ -203,13 +202,6 @@ function sanitizeHarnessConversationTitle(title: string): string | null {
   return normalized.length > MAX_HARNESS_CONVERSATION_TITLE_LENGTH
     ? normalized.slice(0, MAX_HARNESS_CONVERSATION_TITLE_LENGTH).trim()
     : normalized
-}
-
-function normalizeHarnessConversationTitleSource(
-  source: RuntimeAgentConversationTitleUpdate['source'],
-): BrowserShellChatConversationTitleSource {
-  const normalized = typeof source === 'string' ? source.trim() : ''
-  return normalized || 'harness-native'
 }
 
 function normalizeHarnessConversationTitleReplacePolicy(
@@ -692,9 +684,6 @@ export class ChatTurnService {
     } catch (error) {
       console.warn('[radiusd] Conversation index update failed', error)
     }
-    if (title) this.broadcastConversationTitleUpdated(active, {
-      title, source: 'radius-generated', replacePolicy: 'if-generic',
-    }, source)
     return {
       ok: true,
       requestId: request.requestId,
@@ -810,25 +799,6 @@ export class ChatTurnService {
     })
 
     return { requestId, turnId, runId, controlLease, sink: this.buildRuntimeExtensionSink(active, args.source) }
-  }
-
-  private broadcastConversationTitleUpdated(
-    active: ActiveTurn,
-    update: RuntimeAgentConversationTitleUpdate,
-    harnessId: string,
-  ): void {
-    const title = sanitizeHarnessConversationTitle(update.title)
-    if (!title) return
-    const payload: BrowserShellChatConversationTitleUpdatedPayload = {
-      conversationId: active.conversationId,
-      title,
-      source: normalizeHarnessConversationTitleSource(update.source),
-      replacePolicy: normalizeHarnessConversationTitleReplacePolicy(update.replacePolicy),
-      provider: active.source,
-      harnessId,
-      requestId: active.requestId,
-    }
-    this.host?.emitHostEffect({ type: 'conversation', change: { kind: 'title', payload } })
   }
 
   browserEndpoint(requestId: string) {
@@ -1357,6 +1327,22 @@ export class ChatTurnService {
     })
   }
 
+  async steerConversation(request: BrowserShellChatTurnStartRequest, host: TurnContext,
+    { strict, expectedTurnId }: { strict?: boolean; expectedTurnId?: string }): Promise<import('@shared/chat/contracts').ConversationWriteResult> {
+    const active = [...this.activeByTurnId.values()].find(turn => turn.conversationId === request.conversationId)
+    if (expectedTurnId !== undefined && expectedTurnId !== active?.turnId) {
+      return { ok: false, error: 'This question is no longer accepting answers.' }
+    }
+    const queued = request.queue
+    const result = active && !queued?.steerBlockedReason
+      ? await this.steerActiveTurnFromStartRequest(active, request)
+      : { ok: false, error: queued?.steerBlockedReason ?? 'No active turn to steer.' }
+    if (result.ok || strict || expectedTurnId !== undefined || !queued) return result
+    queued.steerError = result.error
+    this.queue.add(request, host)
+    return { ok: true, queued: true }
+  }
+
   private async steerActiveTurnFromStartRequest(
     active: ActiveTurn,
     request: BrowserShellChatTurnStartRequest,
@@ -1567,7 +1553,8 @@ export class ChatTurnService {
           replacePolicy: update.replacePolicy ?? null,
           titleLength: update.title.length,
         })
-        this.broadcastConversationTitleUpdated(active, update, extensionId)
+        const title = sanitizeHarnessConversationTitle(update.title)
+        if (title) index.setTitle(active.conversationId, title, normalizeHarnessConversationTitleReplacePolicy(update.replacePolicy))
       },
       authFallback: (message) => {
         warnChatSendDebug('chat-turn-service:run-runtime-extension-auth-fallback', {
@@ -1904,5 +1891,6 @@ export class ChatTurnService {
 }
 
 const database = openAgentChatDatabase()
-const history = new SqliteChatHistoryStore(database)
+const index = new SqliteChatConversationIndexStore(database)
+const history = new SqliteChatHistoryStore(database, index)
 export const chatTurnService = new ChatTurnService(openChatTurnJournal({ db: database }))

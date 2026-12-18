@@ -1,3 +1,5 @@
+import { conversationCommitted } from './conversation-changes'
+import type { BrowserShellChatIdentity, BrowserShellRuntimeSelection, BrowserShellChatConversationTitleReplacePolicy } from '@shared/chat/contracts'
 import { isBrowserShellPermissionMode } from '@shared/chat/agent-permission-settings'
 import {
   ensureAgentChatSchema,
@@ -74,6 +76,7 @@ function normalizeRuntime(value: unknown): BrowserShellChatConversationRuntime |
       ...(credentialSource ? { credentialSource } : {}),
       ...(isRuntimeIntelligenceLevel(intelligenceLevel) ? { intelligenceLevel } : {}),
       ...(isBrowserShellPermissionMode(input.permissionMode) ? { permissionMode: input.permissionMode } : {}),
+      ...(input.chatMode === 'agent' || input.chatMode === 'plan' ? { chatMode: input.chatMode } : {}),
       ...(isRuntimeSpeed(speed) ? { speed } : {}),
     },
   }
@@ -128,6 +131,7 @@ function toIndexEntry(row: Record<string, unknown>): BrowserShellChatConversatio
     sessionId: rowString(row, 'session_id') ?? rowString(row, 'conversation_id') ?? '',
     scopeId: rowString(row, 'scope_id') ?? '',
     persistenceRootPath: rowString(row, 'persistence_root_path') ?? '',
+    ...(rowBoolean(row, 'user_title') ? { userTitle: true } : {}),
     label: rowString(row, 'label') ?? DEFAULT_CHAT_LABEL,
     preview: rowString(row, 'preview') ?? '',
     createdAt,
@@ -172,6 +176,7 @@ function normalizeIndexEntry(
     sessionId,
     scopeId,
     persistenceRootPath,
+    userTitle: entry.userTitle === true,
     label: nonEmptyString(entry.label) ?? DEFAULT_CHAT_LABEL,
     preview: nonEmptyString(entry.preview) ?? '',
     createdAt,
@@ -227,16 +232,20 @@ export class SqliteChatConversationIndexStore {
         project_path,
         project_label,
         profile_id,
+        user_title,
         runtime_json,
         archived
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(conversation_id) DO UPDATE SET
         session_id = excluded.session_id,
         scope_id = excluded.scope_id,
         persistence_root_path = excluded.persistence_root_path,
+        user_title = MAX(chat_conversations.user_title, excluded.user_title),
         label = CASE
-          WHEN excluded.label = 'New Chat' AND chat_conversations.last_message_at IS NOT NULL THEN chat_conversations.label
+          WHEN excluded.user_title THEN excluded.label
+          WHEN chat_conversations.user_title OR chat_conversations.last_message_at IS NOT NULL THEN chat_conversations.label
+          WHEN excluded.label IN ('New Chat', 'New chat', 'Chat', '') THEN chat_conversations.label
           ELSE excluded.label
         END,
         preview = CASE
@@ -293,7 +302,7 @@ export class SqliteChatConversationIndexStore {
       VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, 0)
       ON CONFLICT(conversation_id) DO UPDATE SET
         label = CASE
-          WHEN chat_conversations.label IN ('New Chat', 'New chat', 'Chat', '') THEN excluded.label
+          WHEN NOT chat_conversations.user_title AND chat_conversations.label IN ('New Chat', 'New chat', 'Chat', '') THEN excluded.label
           ELSE chat_conversations.label
         END,
         runtime_json = COALESCE(excluded.runtime_json, chat_conversations.runtime_json),
@@ -332,6 +341,7 @@ export class SqliteChatConversationIndexStore {
         project_path,
         project_label,
         profile_id,
+        user_title,
         runtime_json,
         ${LAST_TURN_RUNTIME},
         archived
@@ -357,6 +367,7 @@ export class SqliteChatConversationIndexStore {
         project_path,
         project_label,
         profile_id,
+        user_title,
         runtime_json,
         ${LAST_TURN_RUNTIME},
         archived
@@ -376,6 +387,29 @@ export class SqliteChatConversationIndexStore {
       .filter((entry): entry is BrowserShellChatConversationIndexEntry => entry !== null)
     if (entries.length === 0) return
     this.writeManyTransaction(entries, request.backfillRuntime === true)
+    for (const entry of entries) conversationCommitted(entry.conversationId, true)
+  }
+
+  selectRuntime(identity: BrowserShellChatIdentity, selection: BrowserShellRuntimeSelection) {
+    const runtime = normalizeRuntime({ selection, status: 'conversation-scoped' })
+    if (!runtime || !identity.conversationId.trim()) throw Error('Invalid conversation runtime')
+    const now = Date.now()
+    this.db.prepare(`
+      INSERT INTO chat_conversations (conversation_id, session_id, scope_id, persistence_root_path,
+        label, created_at, updated_at, last_used_at, workspace_kind, profile_id, runtime_json)
+      VALUES (?, ?, ?, ?, 'New Chat', ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(conversation_id) DO UPDATE SET runtime_json = excluded.runtime_json,
+        updated_at = MAX(chat_conversations.updated_at, excluded.updated_at)
+    `).run(identity.conversationId, identity.sessionId, identity.scopeId, identity.persistenceRootPath,
+      now, now, now, workspaceKindForScope(identity.scopeId), identity.profileId ?? null, JSON.stringify(runtime))
+    conversationCommitted(identity.conversationId, true)
+  }
+
+  setTitle(id: string, title: string, policy: BrowserShellChatConversationTitleReplacePolicy) {
+    this.db.prepare(`UPDATE chat_conversations SET label = ?, updated_at = MAX(updated_at, ?)
+      WHERE conversation_id = ? AND NOT user_title
+        AND (? <> 'if-generic' OR label IN ('New Chat', 'New chat', 'Chat', ''))`).run(title, Date.now(), id, policy)
+    conversationCommitted(id, true)
   }
 
   getByConversationId(conversationId: string): BrowserShellChatConversationIndexEntry | null {
@@ -414,6 +448,7 @@ export class SqliteChatConversationIndexStore {
       workspaceKindForScope(scopeId),
       JSON.stringify(normalizeRuntime(touch.runtime)) ?? null,
     )
+    conversationCommitted(sessionId, true)
   }
 
   private writeOne(entry: BrowserShellChatConversationIndexEntry, backfillRuntime: boolean): void {
@@ -433,6 +468,7 @@ export class SqliteChatConversationIndexStore {
       entry.projectPath ?? null,
       entry.projectLabel ?? null,
       entry.profileId ?? null,
+      entry.userTitle ? 1 : 0,
       entry.runtime ? JSON.stringify(entry.runtime) : null,
       entry.archived === true ? 1 : 0,
       backfillRuntime ? 1 : 0,

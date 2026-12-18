@@ -48,7 +48,7 @@ for (const queue of [true, false]) {
       context: { runtime, identity: { sessionId: 's', conversationId: 'c', scopeId: 'd' } },
       message: { clientMessageId: 'sent', text: 'Question', displayText: 'Question', tabAttachments, mentionContexts: [page] },
       options: { queue }, pageReferencesFromTabAttachments,
-      window: { browserShell: { chatTurnStart: (request: unknown) => { calls.push(plain(request)); return { ok: true } } } },
+      window: { browserShell: { chatWrite: (write: any) => { assert.equal(write.type, 'submit'); calls.push(plain(write.request)); return { ok: true } } } },
       runtimeSelectionForProviderExecution: () => runtime, stripTransientAttachmentData: () => [],
       startChatSubmissionTrace: () => ({ finish() {} }), chatSteerBlockReason: () => null,
     })

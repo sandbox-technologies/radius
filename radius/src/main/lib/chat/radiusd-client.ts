@@ -387,7 +387,7 @@ export function registerConversations(
     if (socket) attach(key, observer)
     else connect()
     for (const [opening, pending] of observers) {
-      if (pending.opening && pending.id === id) detach(opening)
+      if (limit && pending.opening && pending.id === id) detach(opening)
     }
   }
   function onDetach({ sender }: IpcMainEvent, token: string) {

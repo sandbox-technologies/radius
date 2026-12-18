@@ -3,7 +3,7 @@ import type { ChatPageQueuedMessageSnapshot } from '@shared/internal-pages/contr
 import type { ChatPageBridge } from './use-chat-page-bridge'
 
 type HostQueueOptions = Pick<ChatPageBridge,
-  'hostQueuedMessages' | 'pendingUserMessages' | 'setPendingUserMessages' | 'resolvedChatId' | 'postChatCommand'
+  'hostQueuedMessages' | 'pendingUserMessages' | 'setPendingUserMessages' | 'resolvedChatId' | 'mutateConversation'
 > & {
   isStreaming: boolean
   canSteerActiveTurn: boolean
@@ -38,13 +38,10 @@ export function showQueuedSteer(
 }
 
 export function createHostQueueFeature({
-  hostQueuedMessages, pendingUserMessages, setPendingUserMessages, resolvedChatId, postChatCommand,
+  hostQueuedMessages, pendingUserMessages, setPendingUserMessages, resolvedChatId, mutateConversation,
   isStreaming, canSteerActiveTurn, activeTurnId, activeTurnIndex, restoreQueuedMessage,
 }: HostQueueOptions): ChatInputQueueFeature {
-  // Host-owned queue: chips project the host store; every mutation is a
-  // command. Edits restore the host's sanitized composer snapshot into
-  // this surface's local draft and attachment state. The full prepared
-  // send remains host-side for queue draining and steering.
+  // The daemon keeps the prepared request. Editing restores only the composer snapshot.
   return {
     messages: (hostQueuedMessages ?? [])
       .filter(message => !pendingUserMessages.some(pending => pending.queuedMessageId === message.id))
@@ -56,34 +53,35 @@ export function createHostQueueFeature({
       })),
     onDelete: (id: string) => {
       if (!resolvedChatId) return
-      postChatCommand({ type: 'queue-remove', chatId: resolvedChatId, queuedMessageId: id })
+      mutateConversation({ type: 'queue-remove', conversationId: resolvedChatId, queuedMessageId: id })
     },
-    onEdit: (id: string) => {
+    onEdit: async (id: string) => {
       const queued = hostQueuedMessages?.[hostQueuedMessages.length - 1]
       if (!queued || queued.id !== id || !resolvedChatId) return
-      postChatCommand({ type: 'queue-remove', chatId: resolvedChatId, queuedMessageId: id })
-      restoreQueuedMessage(queued)
+      const result = await mutateConversation({ type: 'queue-remove', conversationId: resolvedChatId, queuedMessageId: id })
+      if (result.ok) restoreQueuedMessage(queued)
     },
-    onSteer: (id: string) => {
+    onSteer: async (id: string) => {
       const queued = hostQueuedMessages?.find((message) => message.id === id)
       if (!queued || !resolvedChatId) return
       if (isStreaming && !canSteerActiveTurn) {
         // Turn is settling — leave it queued to drain as the next turn.
         return
       }
-      const clientMessageId = `queue-steer-${id}`
+      const clientMessageId = queued.id
       if (isStreaming) showQueuedSteer(queued, clientMessageId, {
         setPendingUserMessages, activeTurnId, activeTurnIndex,
       })
-      postChatCommand({
+      const result = await mutateConversation({
         type: 'queue-steer',
-        chatId: resolvedChatId,
+        conversationId: resolvedChatId,
         queuedMessageId: id,
       })
+      if (!result.ok) setPendingUserMessages(current => current.filter(message => message.clientMessageId !== clientMessageId))
     },
     onTurnOffQueueing: () => {
       if (!resolvedChatId) return
-      postChatCommand({ type: 'queue-clear', chatId: resolvedChatId })
+      mutateConversation({ type: 'queue-clear', conversationId: resolvedChatId })
     },
   }
 }

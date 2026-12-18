@@ -697,7 +697,7 @@ export class RendererChatConversationService {
     const project = entry.workspaceKind === 'project' && projectPath
       ? createProjectRecord(projectPath, entry.projectLabel, entry.lastUsedAt) : null
     const base: BrowserShellChatConversation = {
-      id: entry.conversationId, label: entry.label, labelSource: 'seed',
+      id: entry.conversationId, label: entry.label, labelSource: entry.userTitle ? 'user' : 'seed',
       createdAt: entry.createdAt, lastUsedAt: entry.lastUsedAt, lastMessageAt: entry.lastMessageAt,
     }
     const conversation = project ? withProjectWorkspace(base, project)
@@ -741,6 +741,35 @@ export class RendererChatConversationService {
     // Keep the durable scope, which may contain the original tab ID. Recomputing
     // it from this restored tab would load a different, empty SQLite session.
     return this.selectConversationForTab({ ...request, persistenceRootPath: entry.persistenceRootPath })
+  }
+
+  readonly observeMetadata = (conversationId: string) => {
+    return window.browserShell.onConversation(conversationId, 0, [], ({ active, metadata }) => {
+      const state = this.state.getSnapshot()
+      const previous = state.conversationFaviconStatusById[conversationId]
+      if (active || previous === 'streaming') this.setConversationFaviconStatus(conversationId, active ? 'streaming' : 'done')
+      if (!metadata) return
+      this.updateConversationLabel(null, conversationId, metadata.label, {
+        source: metadata.userTitle ? 'user' : 'harness',
+        replacePolicy: !metadata.userTitle && isGenericConversationLabel(metadata.label) ? 'if-generic' : 'always',
+        lastMessageAt: metadata.lastMessageAt,
+      })
+      const runtime = metadata.runtime
+      if (!runtime) return
+      this.state.setState(current => {
+        const before = current.runtimeByConversationId[conversationId]
+        if (before && Object.entries(runtime.selection).every(([key, value]) =>
+          before[key as keyof typeof before] === value) && current.runtimeStatusByConversationId[conversationId] === runtime.status) return current
+        const selection = { ...before, ...runtime.selection, revision: (before?.revision ?? 0) + 1 }
+        conversationRuntimePersistence.set(selection, 'saved')
+        return {
+          ...current,
+          runtimeByConversationId: { ...current.runtimeByConversationId, [conversationId]: selection },
+          runtimeStatusByConversationId: { ...current.runtimeStatusByConversationId, [conversationId]: runtime.status },
+          runtimeSelectionRevision: current.runtimeSelectionRevision + 1,
+        }
+      })
+    })
   }
 
   readonly setConversationFaviconStatus = (
@@ -787,7 +816,7 @@ export class RendererChatConversationService {
     scopeId: string | null,
     conversationId: string,
     label: string,
-    options: BrowserShellChatConversationLabelUpdateOptions = {},
+    options: BrowserShellChatConversationLabelUpdateOptions & { lastMessageAt?: number } = {},
   ): boolean => {
     const normalizedLabel = normalizeConversationLabel(label)
     if (!normalizedLabel) return false
@@ -798,8 +827,14 @@ export class RendererChatConversationService {
         for (const key of scopeId === null ? Object.keys(buckets) : [scopeId]) {
           const current = buckets[key]
           if (!current?.some(item => item.id === conversationId)) continue
-          const next = current.map(item => item.id === conversationId
-            ? patchConversationLabel(item, normalizedLabel, options) : item)
+          const next = current.map(item => {
+            if (item.id !== conversationId) return item
+            const labeled = patchConversationLabel(item, normalizedLabel, options)
+            const { lastMessageAt } = options
+            return lastMessageAt && lastMessageAt > (item.lastMessageAt ?? 0)
+              ? { ...labeled, lastMessageAt, lastUsedAt: Math.max(item.lastUsedAt, lastMessageAt) }
+              : labeled
+          })
           if (next.every((item, i) => item === current[i])) continue
           if (result === buckets) result = { ...buckets }
           result[key] = next

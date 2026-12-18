@@ -1,21 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { maybeGenerateConversationTitle } from '../../src/renderer/features/chat/services/chat-title-service'
-
-function chatContext(conversationId: string): Parameters<typeof maybeGenerateConversationTitle>[0]['context'] {
-  return {
-    identity: {
-      scopeId: 'scope-1',
-      sessionId: 'session-1',
-      conversationId,
-    },
-    runtime: {
-      provider: 'pi',
-      model: 'test-model',
-    },
-  } as Parameters<typeof maybeGenerateConversationTitle>[0]['context']
-}
+import { generatePromptApiTitle } from '../../src/renderer/features/chat/services/chat-title-service'
 
 test('chat title generation prefers Prompt API when LanguageModel is available', async () => {
   const globalWithWindow = globalThis as { LanguageModel?: unknown; window?: unknown }
@@ -52,13 +38,8 @@ test('chat title generation prefers Prompt API when LanguageModel is available',
 
   const titles: string[] = []
   try {
-    await maybeGenerateConversationTitle({
-      conversationId: 'prompt-api-title-generation',
-      currentLabel: 'New Chat',
-      context: chatContext('prompt-api-title-generation'),
-      userMessage: 'Please help me debug why my OAuth callback opens the wrong profile.',
-      onTitle: (title) => titles.push(title),
-    })
+    const { title } = await generatePromptApiTitle({ userMessage: 'Please help me debug why my OAuth callback opens the wrong profile.' })
+    if (title) titles.push(title)
   } finally {
     globalWithWindow.window = previousWindow
     if (previousLanguageModel === undefined) {
@@ -113,13 +94,8 @@ test('chat title generation uses Prompt API exposed on the renderer window', asy
 
   const titles: string[] = []
   try {
-    await maybeGenerateConversationTitle({
-      conversationId: 'window-prompt-api-title-generation',
-      currentLabel: 'New Chat',
-      context: chatContext('window-prompt-api-title-generation'),
-      userMessage: 'Rename this Radius chat from the renderer Prompt API.',
-      onTitle: (title) => titles.push(title),
-    })
+    const { title } = await generatePromptApiTitle({ userMessage: 'Rename this Radius chat from the renderer Prompt API.' })
+    if (title) titles.push(title)
   } finally {
     globalWithWindow.window = previousWindow
     if (previousLanguageModel === undefined) {
@@ -134,7 +110,7 @@ test('chat title generation uses Prompt API exposed on the renderer window', asy
   assert.equal(promptInputs.length, 1)
 })
 
-test('chat title generation falls back when Prompt API is unavailable', async () => {
+test('chat title generation returns no local title when Prompt API is unavailable', async () => {
   const globalWithWindow = globalThis as { LanguageModel?: unknown; window?: unknown }
   const previousWindow = globalWithWindow.window
   const previousLanguageModel = globalWithWindow.LanguageModel
@@ -161,13 +137,8 @@ test('chat title generation falls back when Prompt API is unavailable', async ()
 
   const titles: string[] = []
   try {
-    await maybeGenerateConversationTitle({
-      conversationId: 'prompt-api-unavailable-fallback',
-      currentLabel: 'New Chat',
-      context: chatContext('prompt-api-unavailable-fallback'),
-      userMessage: 'Why did the local model fail to load?',
-      onTitle: (title) => titles.push(title),
-    })
+    const { title } = await generatePromptApiTitle({ userMessage: 'Why did the local model fail to load?' })
+    if (title) titles.push(title)
   } finally {
     globalWithWindow.window = previousWindow
     if (previousLanguageModel === undefined) {
@@ -178,11 +149,11 @@ test('chat title generation falls back when Prompt API is unavailable', async ()
   }
 
   assert.equal(createCalled, false)
-  assert.equal(generatedRequests.length, 1)
-  assert.deepEqual(titles, ['Pi Fallback Title'])
+  assert.equal(generatedRequests.length, 0)
+  assert.deepEqual(titles, [])
 })
 
-test('chat title generation falls back when Prompt API availability throws', async () => {
+test('chat title generation returns no local title when Prompt API availability throws', async () => {
   const globalWithWindow = globalThis as { LanguageModel?: unknown; window?: unknown }
   const previousWindow = globalWithWindow.window
   const previousLanguageModel = globalWithWindow.LanguageModel
@@ -207,13 +178,8 @@ test('chat title generation falls back when Prompt API availability throws', asy
 
   const titles: string[] = []
   try {
-    await maybeGenerateConversationTitle({
-      conversationId: 'prompt-api-availability-throws-fallback',
-      currentLabel: 'New Chat',
-      context: chatContext('prompt-api-availability-throws-fallback'),
-      userMessage: 'Can this recover from an API probe failure?',
-      onTitle: (title) => titles.push(title),
-    })
+    const { title } = await generatePromptApiTitle({ userMessage: 'Can this recover from an API probe failure?' })
+    if (title) titles.push(title)
   } finally {
     globalWithWindow.window = previousWindow
     if (previousLanguageModel === undefined) {
@@ -223,8 +189,8 @@ test('chat title generation falls back when Prompt API availability throws', asy
     }
   }
 
-  assert.equal(generatedRequests.length, 1)
-  assert.deepEqual(titles, ['Recovered Fallback Title'])
+  assert.equal(generatedRequests.length, 0)
+  assert.deepEqual(titles, [])
 })
 
 test('chat title generation rejects Chromium echo Prompt API responses', async () => {
@@ -252,13 +218,8 @@ test('chat title generation rejects Chromium echo Prompt API responses', async (
 
   const titles: string[] = []
   try {
-    await maybeGenerateConversationTitle({
-      conversationId: 'prompt-api-echo-fallback',
-      currentLabel: 'New Chat',
-      context: chatContext('prompt-api-echo-fallback'),
-      userMessage: 'Rename this chat.',
-      onTitle: (title) => titles.push(title),
-    })
+    const { title } = await generatePromptApiTitle({ userMessage: 'Rename this chat.' })
+    if (title) titles.push(title)
   } finally {
     globalWithWindow.window = previousWindow
     if (previousLanguageModel === undefined) {
@@ -268,8 +229,8 @@ test('chat title generation rejects Chromium echo Prompt API responses', async (
     }
   }
 
-  assert.equal(generatedRequests.length, 1)
-  assert.deepEqual(titles, ['Clean Fallback Title'])
+  assert.equal(generatedRequests.length, 0)
+  assert.deepEqual(titles, [])
 })
 
 test('chat title generation rejects local on-device debug Prompt API echoes', async () => {
@@ -297,13 +258,8 @@ test('chat title generation rejects local on-device debug Prompt API echoes', as
 
   const titles: string[] = []
   try {
-    await maybeGenerateConversationTitle({
-      conversationId: 'prompt-api-debug-echo-fallback',
-      currentLabel: 'New Chat',
-      context: chatContext('prompt-api-debug-echo-fallback'),
-      userMessage: 'Rename this chat.',
-      onTitle: (title) => titles.push(title),
-    })
+    const { title } = await generatePromptApiTitle({ userMessage: 'Rename this chat.' })
+    if (title) titles.push(title)
   } finally {
     globalWithWindow.window = previousWindow
     if (previousLanguageModel === undefined) {
@@ -313,42 +269,6 @@ test('chat title generation rejects local on-device debug Prompt API echoes', as
     }
   }
 
-  assert.equal(generatedRequests.length, 1)
-  assert.deepEqual(titles, ['Debug Echo Fallback Title'])
-})
-
-test('chat title generation treats internal page Chat label as generic', async () => {
-  const globalWithWindow = globalThis as { LanguageModel?: unknown; window?: unknown }
-  const previousWindow = globalWithWindow.window
-  const previousLanguageModel = globalWithWindow.LanguageModel
-  const generatedRequests: unknown[] = []
-  globalWithWindow.window = {
-    browserShell: {
-      generateChatTitle: async (request: unknown) => {
-        generatedRequests.push(request)
-        return { title: 'URL Title Regression' }
-      },
-    },
-  }
-
-  const titles: string[] = []
-  try {
-    await maybeGenerateConversationTitle({
-      conversationId: 'internal-chat-title-generic-chat',
-      currentLabel: 'Chat',
-      context: chatContext('internal-chat-title-generic-chat'),
-      userMessage: 'Why is the URL bar title stuck?',
-      onTitle: (title) => titles.push(title),
-    })
-  } finally {
-    globalWithWindow.window = previousWindow
-    if (previousLanguageModel === undefined) {
-      delete globalWithWindow.LanguageModel
-    } else {
-      globalWithWindow.LanguageModel = previousLanguageModel
-    }
-  }
-
-  assert.equal(generatedRequests.length, 1)
-  assert.deepEqual(titles, ['URL Title Regression'])
+  assert.equal(generatedRequests.length, 0)
+  assert.deepEqual(titles, [])
 })

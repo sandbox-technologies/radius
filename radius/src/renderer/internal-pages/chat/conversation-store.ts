@@ -2,11 +2,11 @@ import { CONVERSATION_PAGE_SIZE, type ConversationTurn, type ConversationUpdate 
 
 export type WatchConversation = (limit: number, receive: (update: ConversationUpdate) => void, known: [string, string][]) => () => void
 
-function snapshot(turns: ConversationTurn[], hasEarlier: boolean, attached = true) {
+function snapshot(turns: ConversationTurn[], hasEarlier: boolean, attached = true, queued: ConversationUpdate['queued'] = []) {
   const latest = turns.findLast(turn => turn.messages.length > 0)
   const active = turns.findLast(turn => turn.status === 'running')
   return {
-    turns, attached,
+    turns, attached, queued,
     lastTurnEnd: !latest || latest.status === 'running' ? null : {
       ok: latest.status === 'completed', message: latest.error,
     },
@@ -77,9 +77,11 @@ export class ConversationStore {
         turns.push(turn)
       }
       this.loading = false
-      if (this.value.attached && turns.length === this.value.turns.length && turns.every((t, i) => t === this.value.turns[i])
+      const queued = JSON.stringify(update.queued ?? []) === JSON.stringify(this.value.queued)
+        ? this.value.queued : update.queued ?? []
+      if (this.value.attached && queued === this.value.queued && turns.length === this.value.turns.length && turns.every((t, i) => t === this.value.turns[i])
         && update.hasEarlier === this.value.hasEarlier) return
-      const next = snapshot(turns, update.hasEarlier)
+      const next = snapshot(turns, update.hasEarlier, true, queued)
       if (next.messages.length === this.value.messages.length && next.messages.every((m, i) => m === this.value.messages[i])) {
         next.messages = this.value.messages
       }

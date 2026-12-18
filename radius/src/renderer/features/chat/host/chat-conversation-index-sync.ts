@@ -77,6 +77,7 @@ function buildEntry(
     scopeId,
     persistenceRootPath,
     label: conversation.label,
+    ...(conversation.labelSource === 'user' ? { userTitle: true } : {}),
     createdAt,
     updatedAt,
     lastUsedAt,

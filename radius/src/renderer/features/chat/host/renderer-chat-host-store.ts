@@ -64,7 +64,6 @@ export class RendererChatHostStore {
   private unsubscribeProjectBindings: (() => void) | null = null
   private unsubscribeTabExtras: (() => void) | null = null
   private publishedConversationIndexSignature = ''
-  private readonly publishedRuntimeSignatures = new Map<string, string>()
   private publishingIndex = false
   private indexPublishQueued = false
   private readonly listeners = new Set<() => void>()
@@ -199,40 +198,12 @@ export class RendererChatHostStore {
   private async publishIndex(): Promise<void> {
     const snapshot = this.snapshot
     const entries = buildChatConversationIndexEntries(snapshot, this.tabExtras.getSnapshot())
-    const isBackfill = (id: string) => conversationRuntimePersistence.get(snapshot.runtimeByConversationId[id]) === 'cached'
-    // Choosing the same model shown by a stale startup snapshot is still a
-    // user write. Only the cached version is restricted to filling empty rows.
-    const signature = JSON.stringify(entries.map(entry => [entry, isBackfill(entry.conversationId)]))
+    const signature = JSON.stringify(entries)
     if (!entries.length || signature === this.publishedConversationIndexSignature) return
-
-    const backfills: typeof entries = []
-    const updates: typeof entries = []
-    for (const entry of entries) {
-      const { runtime, ...metadata } = entry
-      const id = entry.conversationId
-      const backfill = isBackfill(id)
-      const runtimeSignature = runtime && JSON.stringify([runtime, backfill])
-      if (!runtimeSignature || this.publishedRuntimeSignatures.get(id) === runtimeSignature) {
-        updates.push(metadata)
-      } else if (backfill) {
-        backfills.push(entry)
-      } else {
-        updates.push(entry)
-      }
-    }
-
     this.publishingIndex = true
     try {
-      for (const batch of [backfills, updates]) {
-        if (!batch.length) continue
-        await this.persistence.publishConversationIndex(batch, batch === backfills)
-        for (const entry of batch) {
-          if (entry.runtime) {
-            if (batch === updates) conversationRuntimePersistence.set(snapshot.runtimeByConversationId[entry.conversationId], 'saved')
-            this.publishedRuntimeSignatures.set(entry.conversationId, JSON.stringify([entry.runtime, batch === backfills]))
-          }
-        }
-      }
+      // Only seed missing selections. Explicit changes and turns commit in radiusd.
+      await this.persistence.publishConversationIndex(entries, true)
       this.publishedConversationIndexSignature = signature
     } catch {
       // The next publish retries unacknowledged choices against the latest metadata.

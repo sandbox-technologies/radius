@@ -17,6 +17,8 @@ export interface ConversationTurn {
 // The ordered list includes unchanged rows. A reconnect can safely replace a
 // subscription without invalidating a single unchanged React child.
 export interface ConversationUpdate {
+  metadata?: Pick<import('./history-contracts').BrowserShellChatConversationIndexEntry,
+    'label' | 'updatedAt' | 'lastMessageAt' | 'userTitle' | 'runtime'>
   queued?: ChatPageQueuedMessageSnapshot[]
   /** The command target belongs to the conversation, even in a second window. */
   active?: { turnId: string; requestId: string } | null

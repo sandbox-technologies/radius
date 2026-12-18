@@ -79,8 +79,8 @@ export function useChatSubmission({
   } = attachmentState
   const {
     resolvedChatId, firstChatSubmit, setStartSubmitError, setPendingUserMessages, post,
-    setAcceptedStartChatId, postChatCommand, pageDraft, confirmedMessages, requestChatTitle,
-    chatCommandResultWaiter, snapshot,
+    setAcceptedStartChatId, postChatCommand, pageDraft, confirmedMessages,
+    mutateConversation, snapshot,
   } = bridge
   const { isStreaming, isStartSurface } = history
   const {
@@ -444,36 +444,25 @@ export function useChatSubmission({
       attachments.clearAttachments()
       clearQuoteAttachments()
     }
-    requestChatTitle(combinedMessage)
     setRecoveryRetryError(null)
     setDismissedErrorMessage(null)
-    const receipt = chatCommandResultWaiter.wait(clientMessageId, {
-      operation: options.resubmit ? 'resubmit' : 'send', conversationId: resolvedChatId,
+    const result = await mutateConversation({
+      type: 'send',
+      conversationId: resolvedChatId,
+      clientMessageId,
+      runtime: runtimeCommandSnapshot(sendRuntime),
+      text: combinedMessage,
+      ...(htmlContent ? { htmlContent } : {}),
+      ...(mentionContexts.length ? { mentionContexts } : {}),
+      ...(imageAttachments.length ? { imageAttachments } : {}),
+      ...(quoteAttachmentsForSend.length ? { quoteAttachments: quoteAttachmentsForSend } : {}),
+      ...(tabAttachments.length ? { tabAttachments } : {}),
+      ...(options.resubmit ? { resubmit: {
+        ...options.resubmit,
+        messageId: confirmedMessages[options.resubmit.messageIndex]?.metadata?.clientMessageId
+          ?? confirmedMessages[options.resubmit.messageIndex]?.id ?? '',
+      } } : {}),
     })
-    try {
-      postChatCommand({
-        type: 'send',
-        chatId: resolvedChatId,
-        clientMessageId,
-        runtime: runtimeCommandSnapshot(sendRuntime),
-        text: combinedMessage,
-        ...(htmlContent ? { htmlContent } : {}),
-        ...(mentionContexts.length ? { mentionContexts } : {}),
-        ...(imageAttachments.length ? { imageAttachments } : {}),
-        ...(quoteAttachmentsForSend.length ? { quoteAttachments: quoteAttachmentsForSend } : {}),
-        ...(tabAttachments.length ? { tabAttachments } : {}),
-        ...(options.resubmit ? { resubmit: {
-          ...options.resubmit,
-          messageId: confirmedMessages[options.resubmit.messageIndex]?.metadata?.clientMessageId
-            ?? confirmedMessages[options.resubmit.messageIndex]?.id ?? '',
-        } } : {}),
-      })
-    } catch (error) {
-      chatCommandResultWaiter.settle({
-        clientMessageId, ok: false, error: error instanceof Error ? error.message : String(error),
-      })
-    }
-    const result = await receipt
     if (!result.ok) {
       if (options.resubmit) throw new Error(result.error ?? 'Host rejected the edited message.')
       setPendingUserMessages(current => current.filter(message => message.clientMessageId !== clientMessageId))
@@ -500,8 +489,7 @@ export function useChatSubmission({
     startSubmitPendingRef,
     runtimeForModelSelection,
     isStartSurface,
-    requestChatTitle,
-    chatCommandResultWaiter,
+    mutateConversation,
     staleResumeGateRef,
     setPendingUserMessages,
     setFirstSubmitRuntime,

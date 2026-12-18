@@ -23,19 +23,14 @@ type ChatInternalPageSource = Pick<NativeBrowserShellTabsSource, 'getSnapshot' |
 
 type ChatInternalPageStaticDeps = Pick<
   ChatCommandBridgeDeps,
-  | 'beginConversationTurn'
-  | 'clearPendingSeedForBrowserTab'
   | 'getBrowserTabExtras'
   | 'openChatInCurrentTab'
   | 'openChatLink'
   | 'openChatSplit'
   | 'resolveChatContext'
   | 'selectConversationForTab'
-  | 'setConversationFaviconStatus'
   | 'setConversationHoverPreviewText'
   | 'setPopoverPreviewTabId'
-  | 'setRuntimeSelection'
-  | 'updateConversationLabel'
   | 'updateConversationInputState'
 >
 
@@ -58,7 +53,6 @@ export interface RendererChatInternalPageRuntimeDependencies {
   chatState: RendererChatInternalPageStateSource<BrowserShellChatHostState>
   profiles: RendererChatInternalPageStateSource<RendererProfilesSnapshot>
   staticDeps: ChatInternalPageStaticDeps
-  subscribeTitles: () => () => void
 }
 
 /**
@@ -90,7 +84,6 @@ export class RendererChatInternalPageRuntimeService {
         binding.source.subscribe(this.refresh),
         this.dependencies.appearance.subscribe(this.refresh),
         this.dependencies.chatState.subscribe(this.refresh),
-        this.dependencies.subscribeTitles(),
         this.dependencies.profiles.subscribe(this.refresh),
       ]
     } else {
@@ -133,7 +126,6 @@ export class RendererChatInternalPageRuntimeService {
         activeBrowserViewContext: chatState.activeBrowserViewContext,
         appearanceSnapshot,
         browserTabs: chatState.browserTabs,
-        conversationFaviconStatusById: chatState.conversationFaviconStatusById,
         currentProfileId: currentProfile?.id ?? null,
         focusContentViewGuestForTab: binding.focusContentViewGuestForTab,
         getWebContentsById: snapshot.getWebContentsById,

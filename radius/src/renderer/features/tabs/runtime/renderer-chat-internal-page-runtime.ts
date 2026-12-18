@@ -2,7 +2,6 @@ import { debugHarnessSelection } from '@renderer/features/chat/debug/harness-sel
 import { rendererChatContextService } from '@renderer/features/chat/host/renderer-chat-context-service'
 import { rendererChatConversationService } from '@renderer/features/chat/host/renderer-chat-conversation-service'
 import { rendererChatHostStore } from '@renderer/features/chat/host/renderer-chat-host-store'
-import { rendererChatRuntimeService } from '@renderer/features/chat/host/renderer-chat-runtime-service'
 import { rendererTabPreviewStore } from '@renderer/features/native-shell/renderer-tab-preview-store'
 import { rendererProfilesStore } from '@renderer/features/profiles/state/renderer-profiles-store'
 import {
@@ -36,27 +35,16 @@ export const rendererChatInternalPageRuntimeService =
       subscribeReady: subscribeToNewtabReady,
     }),
     chatState: rendererChatHostStore,
-    subscribeTitles: () => window.browserShell.onChatConversationTitleUpdated(payload => {
-      rendererChatConversationService.updateConversationLabel(null, payload.conversationId.trim(), payload.title, {
-        source: 'harness',
-        replacePolicy: payload.replacePolicy,
-      })
-    }),
     profiles: rendererProfilesStore,
     staticDeps: {
-      beginConversationTurn: rendererChatRuntimeService.beginConversationTurn,
-      clearPendingSeedForBrowserTab: rendererChatConversationService.clearPendingSeedForBrowserTab,
       getBrowserTabExtras: browserShellTabExtrasStore.getExtras,
       openChatInCurrentTab: rendererChatTabRoutingService.openChatInCurrentTab,
       openChatLink: rendererChatLinkNavigationService.openChatLink,
       openChatSplit: rendererChatTabRoutingService.openChatSplit,
       resolveChatContext: rendererChatContextService.resolveChatContext,
       selectConversationForTab: rendererChatConversationService.selectConversationForTab,
-      setConversationFaviconStatus: rendererChatConversationService.setConversationFaviconStatus,
       setConversationHoverPreviewText: rendererChatConversationService.setConversationHoverPreviewText,
       setPopoverPreviewTabId: rendererTabPreviewStore.set,
-      setRuntimeSelection: rendererChatRuntimeService.setRuntimeSelection,
-      updateConversationLabel: rendererChatConversationService.updateConversationLabel,
       updateConversationInputState: rendererChatConversationService.updateConversationInputState,
     },
   })

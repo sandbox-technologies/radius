@@ -73,6 +73,7 @@ export interface Subscription {
   conversationId: string
   limit: number
   initial?: boolean
+  metadata?: string
   activeId?: string
   queue?: object
   revisions: Map<string, string>

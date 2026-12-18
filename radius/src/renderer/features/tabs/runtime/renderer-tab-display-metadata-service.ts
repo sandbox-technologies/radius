@@ -54,6 +54,7 @@ export interface RendererTabDisplayMetadataBinding {
 export interface RendererTabDisplayMetadataDependencies {
   runtime?: Pick<typeof rendererChatRuntimeService, 'getRuntimeSelectionForTab' | 'subscribe'>
   tabExtras?: Pick<typeof browserShellTabExtrasStore, 'subscribe'>
+  observeMetadata?: (id: string) => () => void
   inspector?: (conversationId: string) => ReturnType<typeof inspectorClient>
   appearance: TabDisplayStateSource<AppearanceSnapshot>
   chat: TabDisplayStateSource<BrowserShellChatHostState>
@@ -71,6 +72,7 @@ export interface RendererTabDisplayMetadataDependencies {
 const DEFAULT_DEPENDENCIES: RendererTabDisplayMetadataDependencies = {
   runtime: rendererChatRuntimeService,
   tabExtras: browserShellTabExtrasStore,
+  observeMetadata: rendererChatConversationService.observeMetadata,
   inspector: conversationId => inspectorClient(readHostChatInspector, conversationId),
   appearance: rendererAppearanceStore,
   chat: rendererChatHostStore,
@@ -180,7 +182,9 @@ export class RendererTabDisplayMetadataService {
     for (const id of liveChats) {
       if (this.dependencies.inspector && !this.inspectorSubscriptions.has(id)) {
         const client = this.dependencies.inspector(id)
-        this.inspectorSubscriptions.set(id, { client, release: client.subscribe(this.refresh) })
+        const release = client.subscribe(this.refresh)
+        const stop = this.dependencies.observeMetadata?.(id)
+        this.inspectorSubscriptions.set(id, { client, release: () => { stop?.(); release() } })
       }
     }
 

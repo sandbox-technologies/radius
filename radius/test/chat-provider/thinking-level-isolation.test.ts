@@ -5,7 +5,7 @@ import vm from 'node:vm'
 import ts from 'typescript'
 
 import type { BrowserShellRuntimeSelection } from '../../src/shared/chat/contracts'
-import type { ChatPageCommand } from '../../src/shared/internal-pages/contracts/chat'
+import type { ChatPageCommand, ConversationMutation } from '../../src/shared/internal-pages/contracts/chat'
 import { sendNewtabSetDefaultChatEffort } from '../../src/shared/internal-pages/newtab-commands'
 import { isRuntimeIntelligenceLevel } from '../../src/shared/agent-runtime/model-controls'
 import { chatHostReducer, type ChatHostAction } from '../../src/renderer/features/chat/host/browser-shell-chat-host-reducer'
@@ -63,7 +63,7 @@ function fixture() {
 
 function chatPage(f: ReturnType<typeof fixture>, chatId: string | null, isStartSurface = true) {
   let runtime = f.service.getRuntimeSelection(chatId)
-  const commands: ChatPageCommand[] = []
+  const commands: (ChatPageCommand | ConversationMutation)[] = []
   const stagedDefaults: Partial<BrowserShellRuntimeSelection>[] = []
   const select = pickerCallback('internal-pages/chat/use-chat-model-controls.ts', 'handleIntelligenceChange', {
     runtime,
@@ -73,6 +73,7 @@ function chatPage(f: ReturnType<typeof fixture>, chatId: string | null, isStartS
     clampRuntimeIntelligenceLevelForRuntimeModel,
     applyOptimisticRuntimePatch: (patch: Partial<BrowserShellRuntimeSelection>) => { runtime = { ...runtime, ...patch } },
     stageNextTabRuntimeDefaults: (patch: Partial<BrowserShellRuntimeSelection>) => { stagedDefaults.push(patch) },
+    mutateConversation: (command: ConversationMutation) => commands.push(command),
     postChatCommand: (command: ChatPageCommand) => {
       commands.push(command)
       // This is the real host effect that used to leak to the adjacent pane.
@@ -82,7 +83,7 @@ function chatPage(f: ReturnType<typeof fixture>, chatId: string | null, isStartS
   return { select, commands, stagedDefaults, runtime: () => runtime,
     flushHost: () => {
       for (const command of commands) {
-        if (command.type === 'select-runtime') f.service.setRuntimeSelection(command.chatId, command.runtime)
+        if (command.type === 'select-runtime') f.service.setRuntimeSelection(command.conversationId, command.runtime)
       }
     } }
 }

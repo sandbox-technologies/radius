@@ -357,9 +357,7 @@ export const CORONA_DOMAIN_REGISTRY = {
   },
   agent: {
     actions: {
-      start: 'agent.start',
-      steer: 'agent.steer',
-      stop: 'agent.stop',
+      mutate: 'agent.mutate',
       resumeAdvice: 'agent.resumeAdvice',
       dismissResumeWarning: 'agent.dismissResumeWarning',
       connectAuth: 'agent.connectAuth',
@@ -368,9 +366,6 @@ export const CORONA_DOMAIN_REGISTRY = {
       sendSubagentMessage: 'agent.sendSubagentMessage',
       getBackgroundTasks: 'agent.getBackgroundTasks',
       stopBackgroundTask: 'agent.stopBackgroundTask',
-      replyToPermission: 'agent.replyToPermission',
-      replyToPlan: 'agent.replyToPlan',
-      resolveQuestion: 'agent.resolveQuestion',
       resolveApplicationIcon: 'agent.resolveApplicationIcon',
       focusBrowserPreviewTarget: 'agent.focusBrowserPreviewTarget',
       resumeBrowserPreview: 'agent.resumeBrowserPreview',

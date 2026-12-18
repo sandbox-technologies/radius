@@ -126,14 +126,11 @@ async function runSurface(bundle) {
     }
 
     let lifecycle
-    let resubmitFailure
     let latency
     if (bundle.name === 'chat' || bundle.name === 'chat-negative') {
       lifecycle = await win.webContents.executeJavaScript(`(async () => {
-        await cv.executeJavaScript("fixture.startFirst();fixture.startCommand('question');fixture.startCommand('edited')");
+        await cv.executeJavaScript("fixture.startFirst()");
         send('newtab:start-chat-result',{clientMessageId:'first',ok:true,chatId:'fixture-chat',browserTabId:1});
-        send('chat:command-result',{clientMessageId:'question',ok:true});
-        send('chat:command-result',{clientMessageId:'edited',ok:true});
         send('chat:visibility-state',{active:true});
         send('radius-api:ready',{sequence:3});
         await waitGuest("fixture.state.received.some(m=>m.sequence===3)");
@@ -141,20 +138,8 @@ async function runSurface(bundle) {
       })()`)
       if (bundle.name === 'chat') {
         assert.equal(lifecycle.status.first, 'accepted')
-        assert.equal(lifecycle.status.question, 'accepted')
-        assert.equal(lifecycle.status.edited, 'accepted')
         assert.equal(lifecycle.status.starting, false)
         assert.equal(lifecycle.status.pending, null)
-        resubmitFailure = await win.webContents.executeJavaScript(`(async () => {
-          await cv.executeJavaScript("fixture.startCommand('edited')");
-          send('chat:snapshot',{confirmedIds:['edited']});
-          send('chat:snapshot',{confirmedIds:[]});
-          send('chat:command-result',{clientMessageId:'edited',ok:false,error:'Synthetic startup failure'});
-          send('radius-api:ready',{sequence:4});
-          await waitGuest("fixture.state.received.some(m=>m.sequence===4)");
-          return await cv.executeJavaScript('fixture.status().edited');
-        })()`)
-        assert.equal(resubmitFailure, 'failed', 'optimistic snapshots must not hide a resubmit rejection')
         latency = await win.webContents.executeJavaScript(`(async()=>{
           const measurements={native:[],guarded:[]};
           for(let i=0;i<20;i++) for(const mode of (i%2 ? ['guarded','native'] : ['native','guarded'])){
@@ -170,10 +155,8 @@ async function runSurface(bundle) {
         assert.equal(latency.received.length, 40, 'large messages must be delivered once')
       } else {
         assert.equal(lifecycle.status.first, 'pending')
-        assert.equal(lifecycle.status.question, 'pending')
-        assert.equal(lifecycle.status.edited, 'pending')
         assert.equal(lifecycle.status.starting, true)
-        for (const channel of ['newtab:start-chat-result', 'chat:command-result', 'chat:visibility-state']) {
+        for (const channel of ['newtab:start-chat-result', 'chat:visibility-state']) {
           assert(lifecycle.events.some(event => event.stage === 'bridge.channel_not_allowed' && event.context.channel === channel))
         }
         // Prove a matching durable snapshot recovers the outbox without a
@@ -186,7 +169,7 @@ async function runSurface(bundle) {
       }
     }
     return { surface: bundle.name, hostChannels: bundle.bridge.allowedEmbedderChannels.length,
-      pageChannels: bundle.bridge.allowedPageChannels.length, snapshotRouting, snapshotNavigation, lifecycle, resubmitFailure, latency }
+      pageChannels: bundle.bridge.allowedPageChannels.length, snapshotRouting, snapshotNavigation, lifecycle, latency }
   } finally { win.destroy() }
 }
 

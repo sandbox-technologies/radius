@@ -3,6 +3,7 @@ import { isPathWithinWorkspace } from '../lib/workspace-activity-guard'
 import { getClaudeCodeSessionStore } from '../lib/claude-code/session-map'
 import { getCodexBridgeThreadStore, setInitialCodexLocation } from '../lib/codex/thread-map'
 import { CodexInspectorAttachments } from '../lib/codex/inspector-attachments'
+import { getChatConversationIndexStore } from '../lib/chat/chat-conversation-index'
 import { chatTurnService as turns } from '../lib/chat/chat-turn-service'
 import { replyToChatPermission } from '../lib/chat/chat-permission-reply'
 import { claudeSessionRuntime } from '../lib/claude-code/session-runtime'
@@ -152,7 +153,15 @@ export const commands = {
     })
   },
   startTurn: turns.startTurn.bind(turns),
-  steerTurn: turns.steerTurn.bind(turns),
+  steerConversation: turns.steerConversation.bind(turns),
+  async selectRuntime(identity: import('@shared/chat/contracts').BrowserShellChatIdentity,
+    runtime: import('@shared/chat/contracts').BrowserShellRuntimeSelection) {
+    getChatConversationIndexStore().selectRuntime(identity, runtime)
+    const mode = runtime.permissionMode
+    if (mode) {
+      await claudeSessionRuntime.ifStarted(service => service.setLivePermissionMode(identity.conversationId, mode), false)
+    }
+  },
   cancelTurn: turns.cancelTurn.bind(turns),
   cancelConversation: turns.cancelConversation.bind(turns),
   activeTurnForConversation: turns.activeTurnForConversation.bind(turns),
