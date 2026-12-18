@@ -154,6 +154,11 @@ class RadiusNativeTabChromeButton: NSButton, RadiusNativeSidebarPointerTarget {
     keyObservers.removeAll(); hovered = false; isKeyboardFocused = false; updatePaint(animated:false)
     super.viewWillMove(toWindow:newWindow)
   }
+  override func viewDidChangeBackingProperties() {
+    super.viewDidChangeBackingProperties()
+    needsLayout = true
+  }
+
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
     if let window {

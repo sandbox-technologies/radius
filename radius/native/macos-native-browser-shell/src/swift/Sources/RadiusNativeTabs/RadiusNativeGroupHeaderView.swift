@@ -1,6 +1,16 @@
 import AppKit
 import QuartzCore
 
+private final class SectionMenuButton: RadiusNativeSidebarActionButton {
+  override func draw(_ dirtyRect: NSRect) {
+    super.draw(dirtyRect)
+    (contentTintColor ?? .secondaryLabelColor).setFill()
+    for offset: CGFloat in [-5, 0, 5] {
+      NSBezierPath(ovalIn: CGRect(x: bounds.midX + offset - 1, y: bounds.midY - 1, width: 2, height: 2)).fill()
+    }
+  }
+}
+
 /// Radius-owned chrome only; callbacks request native semantic commands.
 /// Label/background hits fall through to the row's existing drag interaction.
 final class RadiusNativeGroupHeaderView: NSView {
@@ -8,7 +18,7 @@ final class RadiusNativeGroupHeaderView: NSView {
   private let disclosure = RadiusNativeTabChromeButton(glyph: .chevronDown, iconSize: 15, strokeWidth: 2.3)
   private let trailing = RadiusNativeTabChromeButton(glyph: .squarePen, iconSize: 14, strokeWidth: 2.1)
   /// The project's `…` menu, shown between disclosure and New Chat.
-  let projectMenu = RadiusNativeSidebarActionButton()
+  let projectMenu: RadiusNativeSidebarActionButton = SectionMenuButton()
   private let label = RadiusNativeTabLabel()
   private var naturalTitleWidth: CGFloat = 0
   private let worktree = RadiusNativeGroupWorktreeMark()
@@ -54,7 +64,6 @@ final class RadiusNativeGroupHeaderView: NSView {
       self.needsLayout = true
     }
     projectMenu.title = ""
-    projectMenu.image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: nil)
     projectMenu.imagePosition = .imageOnly
     projectMenu.target = self
     projectMenu.action = #selector(projectMenuPressed)
