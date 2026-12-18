@@ -90,14 +90,15 @@ function createHarness(onCleanup: (probe: InstalledProbe) => void = () => {}) {
   }
 }
 
+// A host state publication normally retains the same native wrappers.
+const active = fakeWebContents(1, 'https://example.com')
+const chat = fakeWebContents(2, 'radius://chat/?id=conversation-tab')
 function bridgeInput(options: {
   runtimeSelectionRevision?: number
   conversationId?: string
   tabs?: readonly BrowserTab[]
   browserTabs?: ChatCommandBridgeDeps['browserTabs']
 } = {}): RendererChatInternalPageBridgeInput {
-  const active = fakeWebContents(1, 'https://example.com')
-  const chat = fakeWebContents(2, 'radius://chat/?id=conversation-tab')
   const ordinary = fakeWebContents(3, 'https://radius.test')
   const tabs = options.tabs ?? [
     fakeTab(1, active.url, 'Active'),
@@ -358,4 +359,22 @@ test('a conversation rename refreshes only its open document and never reinstall
   }
   assert.deepEqual(harness.refreshed, [1, 2, 2])
   assert.equal(harness.installed.length, 2)
+})
+
+test('undo replacing a holder with the same native id rebinds only that command listener', () => {
+  const harness = createHarness()
+  const owner = {}
+  const input = bridgeInput()
+  harness.service.update(owner, input)
+  harness.refreshed.length = 0
+  const restored = fakeWebContents(2, chat.url)
+  const next = { ...input, getWebContentsById: (id: number | null | undefined) =>
+    id === 2 ? restored : input.getWebContentsById(id) }
+  harness.service.update(owner, next)
+  harness.service.update(owner, next)
+  assert.deepEqual(harness.installed.map(probe => [probe.webContentsId, probe.cleaned]),
+    [[1, false], [2, true], [2, false]])
+  assert.equal(harness.installed[2].getTab()?.tabId, 2)
+  assert.deepEqual(harness.refreshed, [1, 2])
+  harness.service.release(owner)
 })

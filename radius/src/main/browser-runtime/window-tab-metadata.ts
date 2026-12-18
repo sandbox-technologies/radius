@@ -26,7 +26,12 @@ export class WindowTabMetadataService {
     if (Object.keys(value).some(key => !allowed.includes(key))
       || !Number.isSafeInteger(value.tabId) || Number(value.tabId) <= 0) throw Error('Invalid tab metadata command')
     const model = this.port.read(), tab = model.states.find(tab => tab.id === value.tabId)
-    if (!tab || !model.ids.includes(tab.id)) throw Error('The tab is no longer owned')
+    if (!tab || !model.ids.includes(tab.id)) {
+      // A context sync can race native close just like any other change
+      // to its observed base. Reject it without mutating a detached tab.
+      if (command === 'sync-context') return { tabId: value.tabId, accepted: false, reason: 'context-changed' }
+      throw Error('The tab is no longer owned')
+    }
     if (value.expectedRevision !== undefined && (!Number.isSafeInteger(value.expectedRevision) || value.expectedRevision !== model.revision)) throw Error('The tab metadata command is stale')
     if (command === 'sync-context') return this.syncContext(value, model, tab)
     if (value.title !== null && (typeof value.title !== 'string' || value.title.length > 4096)) throw Error('Invalid tab title command')

@@ -19,11 +19,9 @@ export interface RendererChatInternalPageBridgeInput {
   runtimeSelectionRevision: number
 }
 
-interface InstalledBridge {
+interface InstalledBridge extends DesiredBridge {
   cleanup: () => void
   input: RendererChatInternalPageBridgeInput
-  surfaceBinding: ChatCommandBridgeSurfaceBinding | null
-  tabId: number | null
 }
 
 interface DesiredBridge {
@@ -99,7 +97,8 @@ export class RendererChatInternalPageBridgeService {
       .map((tab) => [tab.tabId, tab.browserTabId ?? '', tab.title, tab.url, tab.favicon ?? ''].join('\u0000'))
       .join('\u0001')
     const refreshAll = (
-      nextDesiredSignature !== this.desiredSignature
+      desired.some(({ webContents }) => this.installed.get(webContents.id)?.webContents !== webContents)
+      || nextDesiredSignature !== this.desiredSignature
       || input.runtimeSelectionRevision !== this.runtimeSelectionRevision
       || browserTabsSnapshotSignature !== this.browserTabsSnapshotSignature
     )
@@ -176,10 +175,12 @@ export class RendererChatInternalPageBridgeService {
   private reconcile(desired: readonly DesiredBridge[]): void {
     const owner = this.owner
     const input = this.currentInput()
-    const desiredIds = new Set(desired.map((entry) => entry.webContents.id))
+    // Undo may reuse a native id with a replacement renderer holder. The
+    // command subscription belongs to the holder that installed it.
+    const holders = new Map(desired.map(({ webContents }) => [webContents.id, webContents]))
     for (const [webContentsId, entry] of [...this.installed]) {
       if (this.owner !== owner || this.input !== input) return
-      if (desiredIds.has(webContentsId)) continue
+      if (holders.get(webContentsId) === entry.webContents) continue
       this.installed.delete(webContentsId)
       entry.cleanup()
     }
@@ -193,9 +194,8 @@ export class RendererChatInternalPageBridgeService {
         continue
       }
       const entry: InstalledBridge = {
+        ...desiredEntry,
         input: this.currentInput(),
-        tabId: desiredEntry.tabId,
-        surfaceBinding: desiredEntry.surfaceBinding,
         cleanup: () => {},
       }
       const webContentsId = desiredEntry.webContents.id

@@ -10,7 +10,7 @@ type PendingCommandResult = {
 }
 
 type CommandResultContext = {
-  operation: 'question-answer' | 'resubmit' | 'context-recovery'
+  operation: 'question-answer' | 'resubmit' | 'context-recovery' | 'send'
   conversationId?: string
   turnId?: string
 }
@@ -40,19 +40,21 @@ export class ChatCommandResultWaiter {
             ? 'Timed out waiting for chat to acknowledge your answer.'
             : context.operation === 'context-recovery'
               ? 'Timed out waiting for the host to accept conversation recovery.'
-              : 'Timed out waiting for the host to accept the edited message.',
+              : context.operation === 'send'
+                ? 'The chat did not acknowledge your message. Check the conversation before retrying.'
+                : 'Timed out waiting for the host to accept the edited message.',
         })
       }, this.timeoutMs)
       this.pending.set(clientMessageId, { resolve, timeoutId, context })
     })
   }
 
-  /** Question steers are published only after the host accepts their delivery. */
+  /** New messages and question steers are published only after the host accepts their delivery. */
   reconcile(confirmedIds: ReadonlySet<string>, conversationId: string): void {
     for (const [clientMessageId, pending] of this.pending) {
       // Resubmits publish optimistic replacements before startup succeeds and
       // may roll them back. Their explicit receipt must decide acceptance.
-      if (pending.context.operation !== 'question-answer') continue
+      if (pending.context.operation !== 'question-answer' && pending.context.operation !== 'send') continue
       if (pending.context.conversationId === conversationId && confirmedIds.has(clientMessageId)) {
         this.settle({ clientMessageId, ok: true })
       }
@@ -78,7 +80,7 @@ export class ChatCommandResultWaiter {
           ? 'Chat surface closed before your answer was acknowledged.'
           : pending.context.operation === 'context-recovery'
             ? 'Chat surface closed before conversation recovery was accepted.'
-            : 'Chat surface closed before the edited message was accepted.',
+            : 'Chat surface closed before the message was accepted.',
       })
     }
     this.pending.clear()

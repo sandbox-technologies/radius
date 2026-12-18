@@ -131,6 +131,7 @@ function config() {
     profile + '/native-nux-startup-state.json',
     JSON.stringify({ version: 1, startedAtMs: Date.now() - 2e3, completedAtMs: Date.now() - 1e3 }),
   )
+  fs.writeFileSync(home + '/.claude/.credentials.json', JSON.stringify({ claudeAiOauth: { accessToken: 'test-fixture' } }))
   return {
     BROWSER_SHELL_SKIP_QUIT_CONFIRMATION: '1',
     HOME: home,
@@ -311,6 +312,19 @@ async function restart(env) {
   await wait(() => child.exitCode === 0, 10000)
   app = await openApp(env)
 }
+async function submit(wc, message, action = 'Send message') {
+  await app.run(wc, `(() => {
+    const editor = document.querySelector('.ProseMirror')
+    editor.focus()
+    document.execCommand('insertText', false, ${JSON.stringify(message)})
+  })()`)
+  await wait(() => app.run(wc, `(() => {
+    const send = [...document.querySelectorAll('button')].find(b =>
+      b.ariaLabel === ${JSON.stringify(action)} && !b.disabled)
+    send?.click()
+    return send?.ariaLabel
+  })()`))
+}
 async function providers(env) {
   for (const p of ['claude-code', 'codex-bridge']) {
     const id = 'chat:' + p
@@ -459,6 +473,48 @@ async function providers(env) {
     await finished(9)
     await send(p, id, 'edit', { replacesMessageId: id + 'slow' })
     assert.match((await finished(1)).transcript, /test edit/)
+    async function reopen() {
+      const old = (await tabs()).find(matches).tabId
+      await bench('closeTabs([' + old + '])')
+      await wait(async () => !(await tabs()).some(matches))
+      // A closed WebContents can still exist. Consult the fork, then
+      // address the restored tab by id instead of finding the old URL.
+      const native = () => app.evaluate('e.BrowserWindow.fromWebContents(e.webContents.fromId(' +
+        app.host + ')).getBrowserTabModelSnapshot()')
+      await wait(async () => !(await native()).ids.includes(old))
+      await bench("runShortcut('tabs.reopen-closed')")
+      const wc = await wait(async () => (await tabs()).find(t => matches(t) && t.active)?.tabId)
+      await wait(async () => (await native()).activeTabId === wc)
+      await wait(() => app.run(wc, 'document.body.innerText.includes("test edit") && document.body.innerText.includes("Full access") && !!document.querySelector(".ProseMirror")'))
+      console.log('reopened', p, old, wc)
+      return wc
+    }
+    const completedPage = await reopen()
+    delay = 7000
+    const reply = 'Reply-m' + (requests + 1)
+    await submit(completedPage, 'live after restore')
+    const live = await until(t => t.active && t.transcript.includes('live after restore'))
+    await wait(() => app.run(completedPage, 'document.body.innerText.includes("' + reply + '")'))
+    const livePage = await reopen()
+    assert.equal((await state()).active.turnId, live.active.turnId)
+    delay = 500
+    await submit(livePage, 'steer after restore', 'Steer message')
+    const result = await finished(2)
+    assert.equal(result.order.at(-1), live.active.turnId)
+    assert.match(result.transcript, /steer after restore/)
+    delay = 4000
+    await submit(livePage, 'stop after restore')
+    await until(t => t.active && t.transcript.includes('stop after restore'))
+    await wait(() => app.run(livePage, `(() => {
+      const stop = document.querySelector('button[aria-label="Stop run"]:enabled')
+      stop?.click()
+      return !!stop
+    })()`))
+    assert.equal((await until(t => !t.active)).states.at(-1), 'cancelled')
+    delay = 500
+    await submit(livePage, 'send after stop')
+    await until(t => t.active && t.transcript.includes('send after stop'))
+    await finished(4)
   }
 }
 async function tabs() {
@@ -547,8 +603,7 @@ async function tabs() {
   await bench('closeTabs([' + JSON.stringify(tb) + '])')
   await wait(async () => !(await bench('snapshot()')).some((t) => t.tabId === tb))
   await bench("runShortcut('tabs.reopen-closed')")
-  await gettab(b)
-  const reopened = await page(b)
+  const reopened = await gettab(b)
   await text(reopened, 'Reply-m' + (marker + 2))
   assert.deepEqual(await transcript(reopened), after)
   await bench('openBrowserWindowForTest()')
@@ -562,6 +617,23 @@ async function tabs() {
   assert.deepEqual(await transcript(other), after)
   await watch(b)
   assert.equal((await finished(1)).transcript, settled.transcript)
+  await focus(reopened)
+  const burst = { hidden: Promise.withResolvers(), finish: Promise.withResolvers() }
+  streamTail = burst
+  await submit(reopened, 'fresh after restore')
+  await until(t => t.active && t.transcript.includes('fresh after restore'))
+  await text(reopened, 'Reply-m' + (marker + 3))
+  assert((await state()).active)
+  const latest = 'Array.from(document.querySelectorAll("[data-chat-turn-group]")).at(-1).innerText'
+  burst.hidden.resolve()
+  await wait(() => app.run(reopened, latest + '.includes("Streamed paragraph 0")'))
+  await sleep(500)
+  const midway = await app.run(reopened, latest)
+  assert.match(midway, /Streamed paragraph 1/)
+  assert.doesNotMatch(midway, /Streamed paragraph 64/)
+  await wait(() => app.run(reopened, latest + '.includes("Streamed paragraph 64")'))
+  burst.finish.resolve()
+  await finished(2)
 }
 
 server.listen(0, '127.0.0.1', async () => {
@@ -576,7 +648,7 @@ server.listen(0, '127.0.0.1', async () => {
     await tabs()
     await quit()
     const logs = fs.readFileSync(root + '/main.log', 'utf8')
-    assert.doesNotMatch(logs, /MaxListenersExceededWarning|failed to parse initial tab session snapshot/)
+    assert.doesNotMatch(logs, /MaxListenersExceededWarning|The tab is no longer owned|failed to parse initial tab session snapshot/)
     console.log('PASS: providers, commands, reconnect, restart and activation')
   } catch (error) {
     console.error(error)

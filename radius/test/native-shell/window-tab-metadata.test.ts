@@ -97,3 +97,16 @@ test('context persistence derives pin and group markers from the current native 
   f.service.execute('sync-context', request)
   assert.equal(f.plans.length, 1)
 })
+
+test('close rejects in-flight context sync and restore imports the native binding', () => {
+  const f = fixture()
+  const request = { tabId: 1, baseExtras: { projectPath: '/repo' }, extras: { projectPath: '/repo' },
+    baseChat: null, chat: { conversationId: 'before' } }
+  f.model.ids = []
+  assert.deepEqual(f.service.execute('sync-context', request), { tabId: 1, accepted: false, reason: 'context-changed' })
+  assert.equal(f.plans.length, 0)
+  f.model.ids = [1]
+  assert.equal(f.service.execute('sync-context', { ...request, chat: { conversationId: 'restored' } }).accepted, true)
+  assert.equal(f.service.execute('sync-context', request).accepted, false)
+  assert.equal(f.plans.length, 1)
+})
