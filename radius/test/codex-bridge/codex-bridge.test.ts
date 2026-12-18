@@ -43,7 +43,7 @@ import { resolveCodexBridgeNativeConfigForRequest } from '../../src/main/lib/cod
 import {
   createCodexRuntimeConfiguration,
   createCodexRuntimeExtension,
-} from '../../src/main/lib/codex/codex-runtime-extension.ts'
+} from '../../src/main/extensions/agent-harnesses/codex/index.ts'
 import { CodexCanonicalEventNormalizer } from '../../src/main/lib/codex/codex-canonical-events.ts'
 import { getRuntimeManagedAgentExtensionForProvider } from '../../src/main/lib/agent-runtime/extensions/service.ts'
 import {

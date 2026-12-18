@@ -250,12 +250,12 @@ class CloudVmController {
 
 
   cloudHostCommand(vmId: string, commandLine: string): { program: string; args: string[] } {
-    return getCloudExecutionBridge().cloudHostCommand(vmId, commandLine)
+    return getCloudExecutionBridge(async () => this).cloudHostCommand(vmId, commandLine)
   }
 
   getStdioBridgeInfo(): { socketPath: string; tokenPath: string; launcherPath: string } | null {
     if (!this.isEnabled()) return null
-    return getCloudExecutionBridge().getStdioBridgeInfo()
+    return getCloudExecutionBridge(async () => this).getStdioBridgeInfo()
   }
 
   getCachedVms(): CloudVmSummary[] {
@@ -290,7 +290,7 @@ class CloudVmController {
   }
 
   spawnCloudScript(vmId: string, script: string, name: string, args: readonly string[]): ScriptChildHandle {
-    return getCloudExecutionBridge().spawnCloudScript(vmId, script, name, args)
+    return getCloudExecutionBridge(async () => this).spawnCloudScript(vmId, script, name, args)
   }
 
   getTransportForBridge(vmId: string): Promise<RemoteHostTransport> {

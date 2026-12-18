@@ -158,19 +158,19 @@ export type { UIMessageChunk }
 // Engine
 // ============================================================================
 
-export {
+export type {
   StreamingSessionServiceImpl,
-  type StreamingSessionState,
-  type StreamingSessionTtftMetrics,
-  type StreamingSession,
-  type StreamingSessionListener,
-  type StreamingSessionStatus,
-  type StreamingSessionLifecycle,
-  type StreamingSessionLifecyclePhase,
-  type SendMessageOptions,
-  type SendMessageWithPreflightOptions,
-  type StreamingSessionServiceOptions,
-  type MessageInput,
+  StreamingSessionState,
+  StreamingSessionTtftMetrics,
+  StreamingSession,
+  StreamingSessionListener,
+  StreamingSessionStatus,
+  StreamingSessionLifecycle,
+  StreamingSessionLifecyclePhase,
+  SendMessageOptions,
+  SendMessageWithPreflightOptions,
+  StreamingSessionServiceOptions,
+  MessageInput,
 } from './StreamingSessionService'
 
 export {
@@ -265,7 +265,7 @@ export { groupInterleavedBatches, type GroupInterleavedOptions } from './agent/g
 // Context window subsystem
 // ============================================================================
 
-export * from './context'
+export type * from './context'
 
 // ============================================================================
 // Misc subsystems
