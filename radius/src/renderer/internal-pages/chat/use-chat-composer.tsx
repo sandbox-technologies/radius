@@ -193,6 +193,13 @@ export function useChatComposer({
     exitBrowserShellComposerSuggestions(editorRef.current)
   }, [editorRef, pageDraft])
 
+  // These actions depend on the latest history, but their identities are not
+  // editor state. Only expose handlers from a committed render to user events.
+  const actions = React.useRef({ submitContent, queueContent, steerContent })
+  React.useLayoutEffect(() => {
+    actions.current = { submitContent, queueContent, steerContent }
+  }, [submitContent, queueContent, steerContent])
+
   const editorFeature = React.useMemo(
     () => ({
       workspacePath: context?.identity.cwdPath,
@@ -202,13 +209,13 @@ export function useChatComposer({
       onEditorReady: handleEditorReady,
       onFocus: cancelTerminalFocus,
       onSendWithContent: (content: ChatInputEditorContent) => {
-        void submitContent(content)
+        void actions.current.submitContent(content)
       },
       onQueueWithContent: (content: ChatInputEditorContent) => {
-        void queueContent(content)
+        void actions.current.queueContent(content)
       },
       onSteerWithContent: (content: ChatInputEditorContent) => {
-        void steerContent(content)
+        void actions.current.steerContent(content)
       },
       isSendBlocked: (editor: BrowserShellTabMentionEditorHandle | null) => {
         if (!editor?.state) return false
@@ -227,9 +234,6 @@ export function useChatComposer({
       handleDraftContentChange,
       handleEditorReady,
       inputExtensions,
-      queueContent,
-      steerContent,
-      submitContent,
     ],
   )
 
