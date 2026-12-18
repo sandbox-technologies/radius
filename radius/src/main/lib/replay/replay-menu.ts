@@ -13,8 +13,11 @@ import { getReplayController } from './replay-controller'
 
 const LOG = '[browser-shell:replay-menu]'
 
-export function buildReplayMenuItems(): MenuItemConstructorOptions[] {
-  const controller = getReplayController()
+type ReplayMenuController = ReturnType<typeof getReplayController>
+
+export function buildReplayMenuItems(
+  controller: ReplayMenuController = getReplayController(),
+): MenuItemConstructorOptions[] {
   const status = controller.getStatus()
   const scenarios = controller.listScenarios()
   const providerListFormat = new Intl.ListFormat(getRadiusLocale(), {

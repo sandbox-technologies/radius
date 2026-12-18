@@ -71,7 +71,12 @@ export type ApplicationMenuDeps = {
   }
 }
 
+const defaultCollaborators = { Menu, getEffectiveShortcutEntries, runBrowserShortcut }
+/** What the menu calls outside this file. The app uses the defaults; a test passes its own. */
+export type ApplicationMenuCollaborators = typeof defaultCollaborators
+
 export type ApplicationMenuBuildOptions = {
+  collaborators?: ApplicationMenuCollaborators
   appName?: string
   isPackaged?: boolean
   platform?: NodeJS.Platform
@@ -85,6 +90,9 @@ const HISTORY_MENU_LABEL_LENGTH = 70
 const UPDATE_MENU_ITEM_ID = 'radius-update'
 
 let lastInstalledMenuDeps: ApplicationMenuDeps | null = null
+// The collaborators the installed menu was built with, so a rebuild or an
+// in-place update reaches the same Menu.
+let lastInstalledCollaborators: ApplicationMenuCollaborators = defaultCollaborators
 let menuAcceleratorsSuspended = false
 
 function formatUpdateMenuLabel(presentation: NativeUpdatePresentation): string {
@@ -182,17 +190,17 @@ export function setApplicationMenuAcceleratorsSuspended(suspended: boolean): voi
     return
   }
   if (lastInstalledMenuDeps) {
-    installApplicationMenu(lastInstalledMenuDeps)
+    installApplicationMenu(lastInstalledMenuDeps, lastInstalledCollaborators)
   }
 }
 
 export function refreshApplicationMenu(): void {
   if (!lastInstalledMenuDeps) return
-  installApplicationMenu(lastInstalledMenuDeps)
+  installApplicationMenu(lastInstalledMenuDeps, lastInstalledCollaborators)
 }
 
 export function syncApplicationUpdateMenu(state: BrowserShellUpdateState): void {
-  const item = Menu.getApplicationMenu()?.getMenuItemById(UPDATE_MENU_ITEM_ID)
+  const item = lastInstalledCollaborators.Menu.getApplicationMenu()?.getMenuItemById(UPDATE_MENU_ITEM_ID)
   if (!item) return
   const presentation = getNativeUpdatePresentation(state)
   item.label = formatUpdateMenuLabel(presentation)
@@ -326,7 +334,11 @@ function resolveShortcutMenuLabel(
   return t(labelKey)
 }
 
-function shortcutMenuItems(menuId: BrowserShortcutMenuId, snapshot: ReturnType<typeof getEffectiveShortcutEntries>): MenuItemConstructorOptions[] {
+function shortcutMenuItems(
+  menuId: BrowserShortcutMenuId,
+  snapshot: ReturnType<typeof getEffectiveShortcutEntries>,
+  runBrowserShortcut: ApplicationMenuCollaborators['runBrowserShortcut'],
+): MenuItemConstructorOptions[] {
   const entries = snapshot.filter(
     (shortcut) => shortcut.menu?.menuId === menuId,
   )
@@ -370,7 +382,7 @@ export function buildDockMenuTemplate(deps: ApplicationMenuDeps): MenuItemConstr
   ]
 }
 
-function installDockMenu(deps: ApplicationMenuDeps): void {
+function installDockMenu(deps: ApplicationMenuDeps, { Menu }: ApplicationMenuCollaborators): void {
   if (process.platform !== 'darwin' || !app.dock) return
   app.dock.setMenu(Menu.buildFromTemplate(buildDockMenuTemplate(deps)))
 }
@@ -381,6 +393,7 @@ export function buildApplicationMenuTemplate(
 ): MenuItemConstructorOptions[] {
   // One coherent configuration read for the entire menu, not one full shortcut
   // projection (and filesystem validation) per submenu.
+  const { getEffectiveShortcutEntries, runBrowserShortcut } = options.collaborators ?? defaultCollaborators
   const shortcutSnapshot = options.shortcutSnapshot ?? getEffectiveShortcutEntries()
   const platform = options.platform ?? process.platform
   const isMac = platform === 'darwin'
@@ -398,7 +411,7 @@ export function buildApplicationMenuTemplate(
   const focusedProfileId = deps.getFocusedProfileId()
   const isDefaultBrowser = deps.isDefaultBrowser()
   const showDevMenu = deps.dev?.showDevMenu === true
-  const developerMenuItems = shortcutMenuItems('developer', shortcutSnapshot)
+  const developerMenuItems = shortcutMenuItems('developer', shortcutSnapshot, runBrowserShortcut)
   const profilesSubmenu: MenuItemConstructorOptions[] = deps.listProfiles().map((profile) => ({
     label: profile.name,
     type: 'radio',
@@ -442,7 +455,7 @@ export function buildApplicationMenuTemplate(
         { type: 'separator' },
         // `app.open-settings` is in the registry (`menuId: 'app'`), which
         // gives it the registry-driven Cmd+, accelerator.
-        ...shortcutMenuItems('app', shortcutSnapshot),
+        ...shortcutMenuItems('app', shortcutSnapshot, runBrowserShortcut),
         {
           label: t('appMenu.setDefaultBrowser'),
           enabled: !isDefaultBrowser,
@@ -470,7 +483,7 @@ export function buildApplicationMenuTemplate(
     submenu: [
       // Tab actions come from the shortcut registry. The "New Window for
       // Current Profile" item below is intentionally menu-only.
-      ...shortcutMenuItems('file', shortcutSnapshot),
+      ...shortcutMenuItems('file', shortcutSnapshot, runBrowserShortcut),
       {
         label: t('appMenu.newWindowForCurrentProfile'),
         click: () => {
@@ -489,7 +502,7 @@ export function buildApplicationMenuTemplate(
             // (`app.open-settings` lives in `menuId: 'app'`, but the
             // App submenu only renders on macOS, so we re-emit it here
             // for Linux/Windows).
-            ...shortcutMenuItems('app', shortcutSnapshot),
+            ...shortcutMenuItems('app', shortcutSnapshot, runBrowserShortcut),
             updateMenuItem,
             { type: 'separator' as const },
             roleItem('quit', t('appMenu.role.quitShort'), localizeRoleLabels),
@@ -539,7 +552,7 @@ export function buildApplicationMenuTemplate(
       // where the main-frame ContentView preload cannot observe keydown.
       // Retain the standard editing roles above while exposing the registry's
       // Find commands as menu fallbacks, not global shortcuts.
-      ...shortcutMenuItems('edit', shortcutSnapshot),
+      ...shortcutMenuItems('edit', shortcutSnapshot, runBrowserShortcut),
     ],
   })
   // View menu is fully driven by the registry — reload, navigation,
@@ -551,7 +564,7 @@ export function buildApplicationMenuTemplate(
   template.push({
     label: t('appMenu.view'),
     submenu: [
-      ...shortcutMenuItems('view', shortcutSnapshot),
+      ...shortcutMenuItems('view', shortcutSnapshot, runBrowserShortcut),
       ...(showDevMenu
         ? []
         : [
@@ -566,7 +579,7 @@ export function buildApplicationMenuTemplate(
     ],
   })
 
-  const browserHistoryMenuItems = shortcutMenuItems('history', shortcutSnapshot)
+  const browserHistoryMenuItems = shortcutMenuItems('history', shortcutSnapshot, runBrowserShortcut)
   const chatHistoryMenuItems = buildChatHistoryMenuItems(deps)
   template.push({
     label: t('appMenu.history'),
@@ -724,7 +737,7 @@ export function buildApplicationMenuTemplate(
       ...(isMac
         ? [
             { type: 'separator' as const },
-            ...shortcutMenuItems('window', shortcutSnapshot),
+            ...shortcutMenuItems('window', shortcutSnapshot, runBrowserShortcut),
             { type: 'separator' as const },
             roleItem('front', t('appMenu.role.bringAllToFront'), localizeRoleLabels),
             { type: 'separator' as const },
@@ -738,12 +751,12 @@ export function buildApplicationMenuTemplate(
             // Shift+W for "Close Window" to match Chromium browsers.
             // Driven by the registry (`app.close-window` is platform-
             // gated to non-mac so the menu only renders here).
-            ...shortcutMenuItems('window', shortcutSnapshot),
+            ...shortcutMenuItems('window', shortcutSnapshot, runBrowserShortcut),
           ]),
     ],
   })
 
-  const helpItems = shortcutMenuItems('help', shortcutSnapshot)
+  const helpItems = shortcutMenuItems('help', shortcutSnapshot, runBrowserShortcut)
   if (helpItems.length) {
     // Explicit registry accelerator also handles AppKit's usual Cmd+? Help
     // chord when a native ContentView owns the first responder.
@@ -753,10 +766,14 @@ export function buildApplicationMenuTemplate(
   return template
 }
 
-export function installApplicationMenu(deps: ApplicationMenuDeps): void {
+export function installApplicationMenu(
+  deps: ApplicationMenuDeps,
+  collaborators: ApplicationMenuCollaborators = defaultCollaborators,
+): void {
   lastInstalledMenuDeps = deps
+  lastInstalledCollaborators = collaborators
   if (menuAcceleratorsSuspended) return
-  const template = buildApplicationMenuTemplate(deps)
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
-  installDockMenu(deps)
+  const template = buildApplicationMenuTemplate(deps, { collaborators })
+  collaborators.Menu.setApplicationMenu(collaborators.Menu.buildFromTemplate(template))
+  installDockMenu(deps, collaborators)
 }

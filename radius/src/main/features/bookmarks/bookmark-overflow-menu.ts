@@ -111,6 +111,11 @@ function safeBookmarkOverflowFaviconUrl(value: unknown): string | null {
   return trimmed
 }
 
+const defaultDeps = { Menu }
+
+/** What the context menus call outside this file. The app uses the default; a test passes its own. */
+export type BookmarkContextMenuDeps = typeof defaultDeps
+
 export function popupMenuPositionFromScreen(
   window: BrowserWindow,
   screenX: unknown,
@@ -128,6 +133,7 @@ export function showBookmarkContextMenuAt(
   x: number,
   y: number,
   kind: 'bookmark' | 'folder' = 'bookmark',
+  deps: BookmarkContextMenuDeps = defaultDeps,
 ): Promise<BookmarkContextMenuShowResponse> {
   return new Promise<BookmarkContextMenuShowResponse>((resolve) => {
     const resolveAction = (action: BookmarkContextMenuAction) => resolve({ action })
@@ -165,7 +171,7 @@ export function showBookmarkContextMenuAt(
         click: () => resolveAction('manage-bookmarks'),
       },
     ]
-    const menu = Menu.buildFromTemplate(items)
+    const menu = deps.Menu.buildFromTemplate(items)
 
     menu.popup({
       window: sourceWindow,
@@ -186,6 +192,7 @@ export function showBookmarkBarContextMenuAt(
   x: number,
   y: number,
   visibility: unknown,
+  deps: BookmarkContextMenuDeps = defaultDeps,
 ): Promise<BookmarkBarContextMenuShowResponse> {
   return new Promise<BookmarkBarContextMenuShowResponse>((resolve) => {
     const currentVisibility = normalizeBookmarkBarVisibility(visibility)
@@ -194,7 +201,7 @@ export function showBookmarkBarContextMenuAt(
       { label: t('contextMenu.bookmark.onNewTabOnly'), visibility: 'newtab' },
       { label: t('contextMenu.bookmark.never'), visibility: 'never' },
     ]
-    const menu = Menu.buildFromTemplate([
+    const menu = deps.Menu.buildFromTemplate([
       {
         label: t('contextMenu.bookmark.newFolder'),
         click: () => resolve({ action: 'new-folder', visibility: null }),

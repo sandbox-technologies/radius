@@ -1,0 +1,136 @@
+{
+  "_comment": "Which CI step runs each test lane, checked by scripts/check-test-inventory.mjs (see TESTING.md). Test files are discovered, not listed: a lane is decided by what a file imports, by test/macos-only.json, or by an \"include\" prefix here. \"sourceText\" lists the tests that still assert on product source text; it may only shrink.",
+  "lanes": {
+    "unit": {
+      "workflow": ".github/workflows/ci.yml",
+      "mirrors": [
+        "node scripts/run-tests.mjs --lane unit"
+      ]
+    },
+    "vitest": {
+      "workflow": ".github/workflows/ci.yml",
+      "mirrors": [
+        "vitest --config test/chat-surface/vitest.config.mjs"
+      ]
+    },
+    "macos": {
+      "workflow": ".github/workflows/ci.yml",
+      "mirrors": [
+        "node scripts/run-tests.mjs --lane macos"
+      ]
+    },
+    "e2e": {
+      "manual": "pnpm test:macos-e2e runs these by hand; no CI job launches the built app yet"
+    },
+    "rampart": {
+      "include": [
+        "radius/test/rampart/"
+      ],
+      "manual": "Rampart checks run on demand with pnpm test:rampart (3609b5b54)"
+    },
+    "manual": {
+      "include": [
+        "radius/test/browser-harness/telemetry-ingestion.test.ts",
+        "radius/test/chat-inspector/native-api.test.ts",
+        "radius/test/claude-code-bridge/claude-code-upgrade-runtime.test.ts",
+        "radius/test/codex-bridge/codex-upgrade-runtime.test.ts",
+        "radius/test/codex-bridge/thread-recovery-runtime.test.ts",
+        "radius/test/dev/external-link-startup-electron.test.mjs",
+        "radius/test/file-viewer/project-folder-fill-electron.test.mjs",
+        "radius/test/native-shell/headless-appkit-electron.test.mjs",
+        "radius/test/native-shell/headless-radius-electron.test.mjs",
+        "radius/test/native-shell/viewport-detach-focus-electron.test.mjs",
+        "radius/test/passwords/canonical-library-lifecycle-electron.test.mjs",
+        "radius/test/passwords/profile-store-baseline-electron.test.mjs",
+        "radius/test/profiles/browser-import-fidelity-electron.test.mjs",
+        "radius/test/profiles/profile-spaces-electron.test.mjs",
+        "radius/test/profiles/space-backing-visibility-electron.test.mjs",
+        "radius/test/profiles/space-creation-canvas-electron.test.mjs",
+        "radius/test/profiles/space-session-read-failure-electron.test.mjs",
+        "radius/test/profiles/space-session-restore-electron.test.mjs",
+        "radius/test/sync/full-stack.test.mjs",
+        "radius/test/sync/sync-engine.test.ts",
+        "radius/test/sync/sync-service.test.ts",
+        "radius/test/tabs/page-pinch-zoom-electron.test.mjs",
+        "radius/test/terminal/ghostty-cursor-render.test.mjs",
+        "radius/test/terminal/ghostty-graphics-electron.test.mjs",
+        "radius/test/terminal/ghostty-packaged-startup.test.mjs",
+        "radius/test/terminal/ghostty-resize-render.test.mjs",
+        "radius/test/terminal/terminal-browser-live.test.mjs",
+        "radius/test/updates/global-restart-electron.test.mjs"
+      ],
+      "manual": "Each is run by hand, because it needs something no CI job has: a vendor CLI binary or live service named by an environment variable, a virtual display (CODEX_VIRTUAL_DISPLAY_ID), a disposable VM, a locally built Electron fork or its Node headers, the private backend checkout beside this repository, or an explicit RADIUS_*_E2E switch its author required. The header of each file says what to set."
+    }
+  },
+  "sourceText": {
+    "reason": "Assert on product source text instead of behavior. Rewrite against behavior, turn into a lint rule, or delete.",
+    "files": [
+      "radius/test/agent-runtime/runtime-provisioning-sentry.test.ts",
+      "radius/test/browser-harness/agent-harness-ipc.test.ts",
+      "radius/test/browser-harness/browser-harness-control-lease.test.ts",
+      "radius/test/chat-conversations/native-chat-history-menu-contract.test.ts",
+      "radius/test/chat-conversations/newtab-start-chat-routing.test.ts",
+      "radius/test/chat-provider/shared-permission-mode-contract.test.ts",
+      "radius/test/chat-surface/plan-document-actions.test.ts",
+      "radius/test/chat/conversation-cancel-contract.test.ts",
+      "radius/test/chat/permission-delivery-contract.test.ts",
+      "radius/test/content-fetch/phase-1/content-fetch-runtime.test.ts",
+      "radius/test/contentview/contentview-html-fullscreen-contract.test.ts",
+      "radius/test/contentview/contentview-native-device-chooser-contract.test.ts",
+      "radius/test/dev/default-browser-url-handoff.test.mjs",
+      "radius/test/downloads/downloads-contract.test.ts",
+      "radius/test/extensions/radius-core-extension-contract.test.ts",
+      "radius/test/extensions/radius-core-extension-loader.test.ts",
+      "radius/test/extensions/radius-webui-scheme-startup.test.ts",
+      "radius/test/file-viewer/file-viewer-lab.test.ts",
+      "radius/test/file-viewer/file-viewer-panel-contract.test.ts",
+      "radius/test/internal-pages/newtab-commands.test.ts",
+      "radius/test/keybindings/profile-space-shortcuts.test.ts",
+      "radius/test/native-shell/main-tear-out-commit.test.ts",
+      "radius/test/native-shell/main-window-runtime.test.ts",
+      "radius/test/native-shell/managed-startup-projection.test.ts",
+      "radius/test/native-shell/native-sidebar-shortcut-contract.test.ts",
+      "radius/test/native-shell/native-split-shortcut-contract.test.ts",
+      "radius/test/navigation/omnibar-overlay-request.test.ts",
+      "radius/test/observability/local-electron-blink-workaround.test.ts",
+      "radius/test/observability/sentry-user-context.test.ts",
+      "radius/test/packaging/command-line-tool-contract.test.mjs",
+      "radius/test/packaging/macos-dock-pin.test.ts",
+      "radius/test/pip/picture-in-picture-contract.test.ts",
+      "radius/test/profiles/browser-import-demand-entrypoints.test.ts",
+      "radius/test/profiles/independent-window-close-radius-e2e.test.mjs",
+      "radius/test/profiles/nux-appearance-preview.test.ts",
+      "radius/test/profiles/nux-bootstrap-profile.test.ts",
+      "radius/test/profiles/nux-bootstrap-store.test.ts",
+      "radius/test/profiles/nux-browser-handoff.test.ts",
+      "radius/test/profiles/nux-import-dialog.test.ts",
+      "radius/test/profiles/nux-import-lifecycle.test.ts",
+      "radius/test/profiles/nux-password-setup.test.ts",
+      "radius/test/profiles/nux-post-auth-routing.test.ts",
+      "radius/test/profiles/nux-renderer-routing.test.ts",
+      "radius/test/profiles/nux-silent.test.ts",
+      "radius/test/profiles/profile-deletion.test.ts",
+      "radius/test/profiles/recent-chat-presentation.test.ts",
+      "radius/test/profiles/space-reactivation.test.ts",
+      "radius/test/profiles/space-session-routing.test.ts",
+      "radius/test/profiles/space-window-state.test.ts",
+      "radius/test/settings/commit-attribution-settings.test.ts",
+      "radius/test/settings/i18n-phase1.test.ts",
+      "radius/test/settings/open-radius-config-tab.test.ts",
+      "radius/test/settings/space-import-startup.test.ts",
+      "radius/test/shell/site-menu-action-wiring.test.ts",
+      "radius/test/tab-tearout/tab-tearout-handoff.test.ts",
+      "radius/test/tabs/collapsed-group-active-tab.test.ts",
+      "radius/test/tabs/main-owned-pin-drop.test.ts",
+      "radius/test/tabs/native-active-close-selection.test.ts",
+      "radius/test/tabs/new-tab-focus-handoff.test.ts",
+      "radius/test/tabs/new-tab-shortcut-burst-contract.test.ts",
+      "radius/test/tabs/prepopulated-startup-adoption.test.ts",
+      "radius/test/terminal/lazy-terminal-ipc.test.mjs",
+      "radius/test/updates/native-update-ui.test.mjs",
+      "radius/test/updates/restart-exit-wiring.test.mjs",
+      "radius/test/windows/browser-session-quit.test.ts",
+      "radius/test/worktrees/worktree-delete-dialog-native.test.ts"
+    ]
+  }
+}

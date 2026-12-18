@@ -12,6 +12,11 @@ import { t } from '@shared/i18n'
 
 import { electronClipboard } from './electron-clipboard.ts'
 
+const defaultDeps = { BrowserWindow, Menu, app, electronClipboard, shell }
+
+/** What the menu calls outside this file. The app uses the defaults; a test passes its own. */
+export type TextContextMenuDeps = typeof defaultDeps
+
 /**
  * Show a native text context menu (Cut/Copy/Paste/Select All, plus link and
  * spellcheck affordances) whenever the OS raises a `context-menu` event from
@@ -27,10 +32,11 @@ import { electronClipboard } from './electron-clipboard.ts'
  * selection, `Paste` only when an editable element is focused with clipboard
  * content available, etc.
  */
-export function installTextContextMenu(): void {
+export function installTextContextMenu(deps: TextContextMenuDeps = defaultDeps): void {
+  const { BrowserWindow, Menu, app } = deps
   app.on('web-contents-created', (_event, wc) => {
     wc.on('context-menu', (_evt, params) => {
-      const template = buildTextContextMenuTemplate(wc, params)
+      const template = buildTextContextMenuTemplate(wc, params, deps)
       if (template.length === 0) return
       const menu = Menu.buildFromTemplate(template)
       const ownerWindow = BrowserWindow.fromWebContents(wc)
@@ -45,10 +51,11 @@ export function installTextContextMenu(): void {
 export function buildTextContextMenuTemplate(
   wc: WebContents,
   params: ContextMenuParams,
+  deps: TextContextMenuDeps = defaultDeps,
 ): MenuItemConstructorOptions[] {
   const items: MenuItemConstructorOptions[] = []
 
-  appendLinkItems(items, params)
+  appendLinkItems(items, params, deps)
 
   // Preserve app-wide editor and selected-text menus first. Fullscreen chat image
   // previews clear accidental selection before the context menu opens, so the
@@ -58,7 +65,7 @@ export function buildTextContextMenuTemplate(
   } else if ((params.selectionText ?? '').length > 0) {
     appendSelectionItems(items, params)
   } else if (params.mediaType === 'image') {
-    appendImageItems(items, wc, params)
+    appendImageItems(items, wc, params, deps)
   }
 
   return trimTrailingSeparators(items)
@@ -67,6 +74,7 @@ export function buildTextContextMenuTemplate(
 function appendLinkItems(
   items: MenuItemConstructorOptions[],
   params: ContextMenuParams,
+  { electronClipboard, shell }: TextContextMenuDeps,
 ): void {
   const linkURL = params.linkURL ?? ''
   if (linkURL.length === 0) return
@@ -92,6 +100,7 @@ function appendImageItems(
   items: MenuItemConstructorOptions[],
   wc: WebContents,
   params: ContextMenuParams,
+  { electronClipboard }: TextContextMenuDeps,
 ): void {
   const copyImageAt = (
     wc as WebContents & { copyImageAt?: (x: number, y: number) => void }

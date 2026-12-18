@@ -254,7 +254,11 @@ describe('Radius Phase 2 & Phase 3 integration', () => {
     assert.throws(() => verifyScopedVmToken(proxyToken, jwksJson, 'https://cloud-agents.radiusbrowser.com', now), /audience/)
   })
 
-  it('enables opaque low-graphics window options without vibrancy while preserving hiddenInset chrome', () => {
+  it('enables opaque low-graphics window options without vibrancy while preserving hiddenInset chrome', (t) => {
+    // Translucent chrome is macOS-only; every other platform is always opaque.
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+    Object.defineProperty(process, 'platform', { ...platform, value: 'darwin' })
+    t.after(() => Object.defineProperty(process, 'platform', platform))
     const prevLow = process.env.RADIUS_LOW_GRAPHICS
     const prevDebug = process.env.RADIUS_DISABLE_WINDOW_EFFECTS_FOR_RESIZE_DEBUG
     try {
@@ -520,7 +524,8 @@ describe('Radius Phase 2 & Phase 3 integration', () => {
     }
   })
 
-  it('sends launch_radius RPC and rejects pending WebRTC offers on timeout or disconnect', async () => {
+  it('sends launch_radius RPC and rejects pending WebRTC offers on timeout or disconnect', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
     const handlers: { onMsg?: (data: string) => void; onClose?: () => void } = {}
     const sentMethods: string[] = []
     const transport = createCloudRelayHostTransport({
@@ -554,7 +559,9 @@ describe('Radius Phase 2 & Phase 3 integration', () => {
     assert.deepEqual(sentMethods, ['launch_radius'])
 
     const rtc1 = await transport.openWebRtcSignaling!()
-    await assert.rejects(rtc1.sendOffer('v=0\r\n', 40), /Timed out waiting for Cloud VM WebRTC answer/)
+    const timedOut = assert.rejects(rtc1.sendOffer('v=0\r\n', 40), /Timed out waiting for Cloud VM WebRTC answer/)
+    t.mock.timers.tick(40)
+    await timedOut
     rtc1.close()
 
     const rtc2 = await transport.openWebRtcSignaling!()

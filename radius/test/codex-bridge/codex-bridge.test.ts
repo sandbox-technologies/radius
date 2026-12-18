@@ -1,4 +1,6 @@
+import '../helpers/require-isolated-home.ts'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -25,7 +27,7 @@ import {
 } from '../../src/main/lib/agent-runtime/extensions/loader.ts'
 // Namespace import + unwrap: chat-core value imports only link reliably via
 // subpath + CJS default-interop unwrapping under the node:test tsx loader.
-import * as canonicalEventGrammarModule from '@inspector/chat-core/agent/canonical-event-grammar'
+import { canonicalEventGrammarErrors, validateCanonicalEventStream } from '@inspector/chat-core/agent/canonical-event-grammar'
 import { createRuntimeManagedAgentExtensionRegistry } from '../../src/main/lib/agent-runtime/extensions/registry.ts'
 import {
   codexVendorTriple,
@@ -72,15 +74,16 @@ import type { ToolDefinition } from '../../src/main/lib/pi/runtime-extension/typ
 import type { BrowserShellChatEndPayload, BrowserShellChatStartRequest } from '../../src/shared/chat/contracts.ts'
 import { buildHarnessFailureReport } from '../../src/main/lib/observability/agent-harness-failure-data.ts'
 
-type CanonicalEventGrammarModule = typeof import('@inspector/chat-core/agent/canonical-event-grammar')
-
-function unwrapModuleNamespace<T extends object>(module: T): T {
-  const defaultExport = Reflect.get(module, 'default')
-  return defaultExport && typeof defaultExport === 'object' ? defaultExport as T : module
-}
-
-const { canonicalEventGrammarErrors, validateCanonicalEventStream } =
-  unwrapModuleNamespace(canonicalEventGrammarModule) as CanonicalEventGrammarModule
+// Every request the real client sends to an app-server in this file is
+// recorded here, and the last test checks each one against the pinned Codex
+// protocol snapshot. A Codex bump that renames or drops a method Radius calls
+// fails there instead of with -32601 at run time.
+const sentRequestMethods = new Set<string>()
+const sendRequest = CodexAppServerClient.prototype.request
+CodexAppServerClient.prototype.request = function (this: CodexAppServerClient, ...args: Parameters<typeof sendRequest>) {
+  sentRequestMethods.add(args[0])
+  return sendRequest.apply(this, args)
+} as typeof sendRequest
 
 test('Codex product skill paths collapse into native extra skill roots', () => {
   assert.deepEqual(codexSkillExtraRoots([
@@ -94,17 +97,9 @@ test('Codex product skill paths collapse into native extra skill roots', () => {
   ])
 })
 
+// The generated manifest names the YAML it was generated from, relative to radius/.
 const CODEX_AGENT_HARNESS_MANIFEST_PATH = fileURLToPath(
-  new URL('../../src/main/extensions/agent-harnesses/codex/manifest.yaml', import.meta.url),
-)
-const CODEX_BRIDGE_RUNNER_PATH = fileURLToPath(
-  new URL('../../src/main/lib/codex/codex-bridge-runner.ts', import.meta.url),
-)
-const CODEX_HARNESS_INDEX_PATH = fileURLToPath(
-  new URL('../../src/main/extensions/agent-harnesses/codex/index.ts', import.meta.url),
-)
-const CODEX_ACCOUNT_LOGIN_PATH = fileURLToPath(
-  new URL('../../src/main/lib/codex/account-login.ts', import.meta.url),
+  new URL(`../../${codexAgentHarnessManifestSourceLabel}`, import.meta.url),
 )
 
 function testCodexExecutableName(): string {
@@ -237,7 +232,6 @@ test('codex agent harness manifest parses from source yaml and packaged copy', a
   assert.equal(sourceManifest.runtime.rawAdapter, 'codex')
   assert.ok(sourceManifest.capabilities?.includes('questions.radius-ui'))
   assert.equal(sourceManifest.binaries?.[0]?.versionSource, 'resources/agent-binaries.yaml#agents.codex.version')
-  assert.equal(codexAgentHarnessManifestSourceLabel, 'src/main/extensions/agent-harnesses/codex/manifest.yaml')
   assert.equal(BUNDLED_AGENT_HARNESS_EXTENSIONS[0]?.manifestYaml, codexAgentHarnessManifestYaml)
   assert.equal(BUNDLED_AGENT_HARNESS_EXTENSIONS[0]?.sourceLabel, codexAgentHarnessManifestSourceLabel)
 })
@@ -584,23 +578,6 @@ test('codex runtime extension owns settings status, actions, and API key submit 
     apiKey: 'sk-wrapper-key',
   })
   assert.deepEqual(savedApiKeys, ['sk-test-codex-key', 'sk-wrapper-key'])
-})
-
-test('codex login uses app-server browser OAuth without opening a Terminal command file', async () => {
-  const source = await readFile(CODEX_HARNESS_INDEX_PATH, 'utf8')
-  const accountLoginSource = await readFile(CODEX_ACCOUNT_LOGIN_PATH, 'utf8')
-
-  assert.match(source, /runCodexAppServerAccountLogin/)
-  assert.match(accountLoginSource, /account\/login\/start/)
-  assert.match(accountLoginSource, /type: 'chatgpt'/)
-  assert.match(accountLoginSource, /openUrlInDefaultBrowser/)
-  assert.match(accountLoginSource, /account\/login\/completed/)
-  assert.match(accountLoginSource, /account\/login\/cancel/)
-  assert.match(accountLoginSource, /signal\?: AbortSignal/)
-  assert.doesNotMatch(source, /runHiddenCliLogin/)
-  assert.doesNotMatch(source, /Run Codex Login\.command/)
-  assert.doesNotMatch(source, /openPathInDefaultApp\(scriptPath\)/)
-  assert.doesNotMatch(source, /writeFile\(scriptPath/)
 })
 
 test('codex API key settings status prefers native auth file state for immediate UI refresh', async () => {
@@ -1705,15 +1682,6 @@ test('codex app-server citation markers are hidden across streamed deltas and co
     (completed[0]?.payload as { text?: string } | undefined)?.text,
     'OpenRouter is compatible.  Next sentence.',
   )
-})
-
-test('codex bridge runner emits canonical Radius events without the legacy Codex adapter', async () => {
-  const runnerSource = await readFile(CODEX_BRIDGE_RUNNER_PATH, 'utf8')
-  assert.doesNotMatch(runnerSource, /CodexAgentAdapter/)
-  assert.doesNotMatch(runnerSource, /sink\.emitEvent/)
-  assert.match(runnerSource, /CodexCanonicalEventNormalizer/)
-  assert.match(runnerSource, /skills\/extraRoots\/set/)
-  assert.match(runnerSource, /emitCanonicalEvents\(sink, normalizer\.normalize\(message\), modelId\)/)
 })
 
 test('codex bridge runner emits app-server thread names before turn end', async () => {
@@ -3078,3 +3046,16 @@ for (const signal of ['notification', 'response'] as const) {
     }
   })
 }
+
+// Last in the file, so it sees what every test above sent.
+test('every request the Codex client sent is a ClientRequest in the pinned protocol snapshot', () => {
+  const snapshot = JSON.parse(readFileSync(
+    new URL('./protocol-snapshot/codex_app_server_protocol.v2.schemas.json', import.meta.url),
+    'utf8',
+  )) as { definitions: { ClientRequest: { oneOf: Array<{ properties: { method: { enum: string[] } } }> } } }
+  const clientRequests = new Set(snapshot.definitions.ClientRequest.oneOf.map(variant => variant.properties.method.enum[0]))
+  // Methods only this file's fake app-servers answer, to exercise the client.
+  const sent = [...sentRequestMethods].filter(method => !method.startsWith('test/'))
+  assert.ok(sent.includes('turn/start') && sent.includes('thread/start'), `too few requests were recorded: ${sent.join(', ')}`)
+  assert.deepEqual(sent.filter(method => !clientRequests.has(method)), [])
+})
