@@ -25,13 +25,7 @@ export async function seedClaudeClippingChat(home: string) {
   const journal = openChatTurnJournal({ db, blobDir: join(home, 'state', 'chat-blobs') })
   const now = Date.now() - 60_000
   const scopeId = 'no-project:default:99'
-  await new SqliteChatHistoryStore(db, index).save({ scopeId, sessionId: CLAUDE_CLIPPING_CHAT_ID,
-    persistenceRootPath: home, state: { messages: [
-      { id: 'synthetic-user', role: 'user', parts: [{ type: 'text', text: 'Seeded local UI test: inspect Claude subagent and WebFetch rows. No network request or production account is involved.' }],
-        metadata: { turnId, activeTurnIndex: 0, createdAt: now } },
-      { id: 'synthetic-answer', role: 'assistant', parts: [{ type: 'text', text: finalText }],
-        metadata: { turnId, runId, createdAt: now + 10_000 } },
-    ] } })
+  new SqliteChatHistoryStore(db, index).touch({ scopeId, sessionId: CLAUDE_CLIPPING_CHAT_ID, persistenceRootPath: home }, now)
   index.upsertMany({ conversations: [{ conversationId: CLAUDE_CLIPPING_CHAT_ID, sessionId: CLAUDE_CLIPPING_CHAT_ID,
     scopeId, persistenceRootPath: home, label: 'Seeded Claude clipping UI check', profileId: 'default',
     createdAt: now, updatedAt: now + 10_000, lastUsedAt: now + 10_000, lastMessageAt: now + 10_000, workspaceKind: 'scratch' }] })
@@ -54,12 +48,16 @@ export async function seedClaudeClippingChat(home: string) {
     } },
   ]
   const events: CanonicalRadiusAgentEvent[] = payloads.map((payload, ordinal) => ({
-    protocol: 'radius.agent.event', version: 1, eventId: `${turnId}:${ordinal + 1}`,
-    conversationId: CLAUDE_CLIPPING_CHAT_ID, turnId, runId, source: 'claude-code', seq: ordinal + 1,
-    createdAt: now + ordinal + 1, kind: 'tool.completed', payload,
+    protocol: 'radius.agent.event', version: 1, eventId: `${turnId}:${ordinal + 2}`,
+    conversationId: CLAUDE_CLIPPING_CHAT_ID, turnId, runId, source: 'claude-code', seq: ordinal + 2,
+    createdAt: now + ordinal + 2, kind: 'tool.completed', payload,
   }))
-  events.push({ protocol: 'radius.agent.event', version: 1, eventId: `${turnId}:5`,
-    conversationId: CLAUDE_CLIPPING_CHAT_ID, turnId, runId, source: 'claude-code', seq: 5,
+  events.unshift({ protocol: 'radius.agent.event', version: 1, eventId: `${turnId}:1`,
+    conversationId: CLAUDE_CLIPPING_CHAT_ID, turnId, runId, source: 'claude-code', seq: 1,
+    createdAt: now, kind: 'turn.started', payload: { userMessage: { id: 'synthetic-user', role: 'user',
+      parts: [{ type: 'text', text: 'Seeded local UI test: inspect Claude subagent and WebFetch rows.' }] } } })
+  events.push({ protocol: 'radius.agent.event', version: 1, eventId: `${turnId}:6`,
+    conversationId: CLAUDE_CLIPPING_CHAT_ID, turnId, runId, source: 'claude-code', seq: 6,
     createdAt: now + 10_000, kind: 'message.completed', payload: { itemId: 'synthetic-answer', phase: 'final_answer', text: finalText } })
   journal.appendEvents(events)
   journal.completeTurn(turnId, 'completed', undefined, now + 10_000)

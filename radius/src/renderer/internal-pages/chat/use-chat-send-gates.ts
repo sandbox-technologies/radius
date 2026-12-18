@@ -17,20 +17,13 @@ import type { ChatProject } from './use-chat-project'
 import type { ChatHistory } from './use-chat-history'
 import type { ChatModelControls } from './use-chat-model-controls'
 
-/**
- * Queue-drain sentinel: parks the user's message while the stale-resume
- * summarize-first flow runs its compact turn. Cleared when streaming starts
- * (normal drain effect) or when the compact send fails.
- */
-const STALE_RESUME_COMPACT_HOLD = 'stale-resume-compact-hold'
-
 export type ChatSendGates = ReturnType<typeof useChatSendGates>
 
 export function useChatSendGates({
   submission, bridge, queue, composerState, project, history, controls,
 }: {
   submission: Pick<ChatSubmission, 'submitContent'>
-  bridge: Pick<ChatPageBridge, 'hostOwnsQueue' | 'resolvedChatId'>
+  bridge: Pick<ChatPageBridge, 'resolvedChatId'>
   queue: Pick<ChatQueue, 'postQueueCommand' | 'queueContent'>
   composerState: ChatComposerState
   project: Pick<ChatProject, 'projectPath'>
@@ -38,10 +31,10 @@ export function useChatSendGates({
   controls: Pick<ChatModelControls, 'providerConnectionStatus'>
 }) {
   const { submitContent } = submission
-  const { hostOwnsQueue, resolvedChatId } = bridge
+  const { resolvedChatId } = bridge
   const { postQueueCommand, queueContent } = queue
   const {
-    drainingQueuedMessageRef, staleResumeGateRef, agentConnectGateRef, setDismissedErrorMessage,
+    staleResumeGateRef, agentConnectGateRef, setDismissedErrorMessage,
     attachments, quoteAttachments, noteComposerDraftChanged,
   } = composerState
   const { projectPath } = project
@@ -71,7 +64,7 @@ export function useChatSendGates({
       proceedHeldStaleSubmit(held)
       return
     }
-    if (hostOwnsQueue && resolvedChatId) {
+    if (resolvedChatId) {
       // Sequencing rides the host-owned queue: post the compact command ahead
       // of the held message; the store drains in order, waiting for the
       // compact turn to settle before delivering the message.
@@ -88,36 +81,12 @@ export function useChatSendGates({
         return
       }
     }
-    // Legacy page-local queue: park the message behind a drain hold, run the
-    // compact command as its own turn, and let the drain effect deliver the
-    // message when compaction ends.
-    drainingQueuedMessageRef.current = STALE_RESUME_COMPACT_HOLD
-    const releaseHold = () => {
-      if (drainingQueuedMessageRef.current === STALE_RESUME_COMPACT_HOLD) {
-        drainingQueuedMessageRef.current = null
-      }
-    }
-    void queueContent(held.content)
-      .then(() => submitContent(
-        {
-          text: summarizeCommand,
-          html: '',
-          ...(held.content.modelSelection ? { modelSelection: held.content.modelSelection } : {}),
-        },
-        { skipStaleResumeGate: true, includeComposerAttachments: false, clearComposerOnSend: false },
-      ))
-      .then((sent) => {
-        if (!sent) releaseHold()
-      })
-      .catch(releaseHold)
+    proceedHeldStaleSubmit(held)
   }, [
-    drainingQueuedMessageRef,
-    hostOwnsQueue,
     postQueueCommand,
     proceedHeldStaleSubmit,
     queueContent,
     resolvedChatId,
-    submitContent,
   ])
   const staleResumeGate = useStaleResumeGate<StaleHeldSubmit>({
     requestAdvice: requestStaleResumeAdvice,

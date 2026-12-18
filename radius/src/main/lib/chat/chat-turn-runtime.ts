@@ -1,10 +1,217 @@
-import { createChatTurnRuntime } from './chat-turn-runtime-core'
+import { captureProcessHealthDiagnostic } from '../observability/process-health-sentry-adapter'
+import { getNativeSettingsPreferences } from '@main/features/settings/settings-preferences-store'
+import { shouldRecordChatTelemetry } from '../observability/chat-telemetry/config'
+import { chatTurnTelemetryRecorder } from '../observability/chat-telemetry/chat-turn-recorder'
+import { chatTurnSentryRecorder } from '../observability/chat-turn-sentry'
+import { app, BrowserWindow, type WebContents } from 'electron'
+import path from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { decodeTabId, encodeTabId, encodeWindowId } from '@sandbox-technologies/radius-cli/protocol'
+import { call } from '../../radiusd/desktop'
+import type { HostEffect } from '../../radiusd/host'
+import type {
+  BrowserShellChatTurnStartRequest,
+  BrowserShellChatTurnControlAttachRequest,
+  BrowserShellChatTurnControlDetachRequest,
+} from '@shared/chat/contracts'
 import { resolveRuntimeCwd } from './chat-turn-cwd'
+import { harnessProviderForRuntimeModel } from './plan-continuation-runtime'
+import { blockedWorkspaceActivity, isPathWithinWorkspace } from '@main/features/worktrees/workspace-activity-guard'
+import {
+  getProjectSettingsEnvironment,
+  getProjectSettingsSnapshot,
+} from '@main/features/project-settings/project-settings-service'
+import { resolveSourceProjectPathForWorkspace } from '@main/features/worktrees/worktree-service'
+import { radiusAutomationEnvironment } from '@main/features/automation/automation-server'
+import { isPrivateBrowsingProfileId } from '@main/features/private-browsing/private-browsing'
+import { getRuntimeManagedAgentSecretValuesForTurn } from '../agent-runtime/extensions/service'
+import { attachTabContextForTurn, type TurnTabContext } from '../content-fetch/resolve-tab-attachments'
+import { loadRadiusProductSkillRuntimeContext, resolveSkillMentionPaths } from '../skills/skills-service'
+import {
+  registerBrowserHarnessCursorTurn,
+  setBrowserHarnessCursorLabel,
+  unregisterBrowserHarnessCursorTurn,
+} from '@main/features/browser-harness/cursor/browser-harness-cursor'
+import {
+  adoptBrowserHarnessControlLease,
+  releaseBrowserHarnessControlLease,
+  reactivateBrowserHarnessControlLease,
+  refreshBrowserHarnessControlLease,
+} from '@main/features/browser-harness/rpc/browser-harness-control-lease'
+import { browserSessions } from '@main/features/browser-harness/session'
+import { agentTabsController } from '@main/features/browser-harness/agent-tabs/agent-tabs-controller'
+import { reportTurnStallToSentry } from '../observability/agent-turn-stall-sentry'
 
-const runtime = createChatTurnRuntime(
-  () => import('./chat-turn-service').then(module => module.chatTurnService),
-  undefined,
-  resolveRuntimeCwd,
-)
-export const chatTurnService = runtime.service
-export const getChatTurnService = runtime.get
+function environment(request: BrowserShellChatTurnStartRequest, sender: WebContents, cwd: string) {
+  const sourceProjectPath = resolveSourceProjectPathForWorkspace(cwd)
+  const settings = getProjectSettingsSnapshot(sourceProjectPath).effective
+  const surfaceMode = request.request.surfaceMode ?? request.context.surfaceMode
+  // RADIUS_TAB_ID names the browser tab the agent is working in. A chat page
+  // is its own tab; a docked chat works in the current browser tab, whose
+  // `browserTabId` is the same number the renderer and the CLI use for it.
+  // There is no fallback through the renderer handle (`tabId`): if the
+  // context has no current tab, the chat host's own tab is the target.
+  const currentBrowserTab = request.request.currentBrowserTab ?? request.context.currentBrowserTab
+  const rawTabId =
+    surfaceMode === 'chat-page' || !currentBrowserTab?.browserTabId
+      ? String(request.context.identity.browserTabId)
+      : currentBrowserTab.browserTabId
+  const nativeTabId = decodeTabId(rawTabId)
+  const window = BrowserWindow.fromWebContents(sender)
+  return {
+    ...getProjectSettingsEnvironment(sourceProjectPath),
+    ...radiusAutomationEnvironment(
+      {
+        ...(nativeTabId !== null ? { tabId: encodeTabId(nativeTabId) } : {}),
+        ...(window ? { windowId: encodeWindowId(window.id) } : {}),
+      },
+      { access: 'agent' },
+    ),
+    RADIUS_DEFAULT_BRANCH: settings.git.baseRef,
+    RADIUS_PROJECT_ROOT: sourceProjectPath,
+    RADIUS_WORKSPACE_NAME: path.basename(cwd),
+    RADIUS_WORKSPACE_PATH: cwd,
+  }
+}
+
+type Origin = { sender: WebContents; tabs?: TurnTabContext }
+const origins = new Map<string, Origin>()
+const preparing = new Map<string, { cwd: string; id: string; aborted: boolean }>()
+type Started = Extract<HostEffect, { type: 'started' }>
+const controls = new Map<string, Started & { heartbeat: NodeJS.Timeout; attachments: Map<string, WebContents> }>()
+
+export function onEffect(effect: HostEffect) {
+  if (effect.type === 'measure') {
+    const { start, requestId, trace } = effect
+    chatTurnSentryRecorder.start({ ...start, requestId, trace, model: start.modelId })
+    if (effect.share) chatTurnTelemetryRecorder.beginTurn(start)
+    return
+  }
+  if (effect.type === 'finish') {
+    chatTurnSentryRecorder.finish(effect.turnId, effect.end.status, effect.end.completedAt)
+    if (effect.metrics) void chatTurnTelemetryRecorder.finishTurn(effect.turnId, effect.end, effect.metrics)
+    return
+  }
+  if (effect.type === 'notify') {
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.webContents.isDestroyed()) window.webContents.send(effect.channel, effect.payload)
+    }
+    return
+  }
+  if (effect.type === 'health') return captureProcessHealthDiagnostic(effect.diagnostic)
+  if (effect.type === 'stall') return reportTurnStallToSentry(effect.report)
+  if (effect.type === 'cursor') {
+    setBrowserHarnessCursorLabel(controls.get(effect.turnId)?.context.controlLease, effect.label)
+    return
+  }
+  if (effect.type === 'started') {
+    const lease = effect.context.controlLease
+    if (!lease || controls.has(lease.turnId)) return
+    const origin = origins.get(lease.requestId)
+    adoptBrowserHarnessControlLease(lease, effect.provider)
+    if (origin && !origin.sender.isDestroyed()) registerBrowserHarnessCursorTurn(lease, origin.sender)
+    const attachments = new Map<string, WebContents>()
+    const heartbeat = setInterval(() => {
+      if (!origin || !origin.sender.isDestroyed() || [...attachments.values()].some((w) => !w.isDestroyed())) {
+        refreshBrowserHarnessControlLease(lease)
+      }
+    }, 5000)
+    controls.set(lease.turnId, { ...effect, heartbeat, attachments })
+    return
+  }
+  const origin = origins.get(effect.requestId)
+  if (effect.type === 'compacted') {
+    origin?.tabs?.observe([{ payload: { tool: { kind: 'compaction' } } }])
+    return
+  }
+  origin?.tabs?.end(effect.ok)
+  origins.delete(effect.requestId)
+  for (const [id, control] of controls) {
+    const { context } = control
+    const lease = context.controlLease
+    if (lease?.requestId !== effect.requestId) continue
+    clearInterval(control.heartbeat)
+    controls.delete(id)
+    unregisterBrowserHarnessCursorTurn(lease)
+    releaseBrowserHarnessControlLease(lease)
+    void Promise.resolve(browserSessions.peek(context)?.releaseAgentControlledTabsAtTurnEnd(context))
+      .finally(() => agentTabsController.releaseOwner(context))
+      .catch(console.warn)
+  }
+}
+
+export const chatTurnService = {
+  async startTurn(request: BrowserShellChatTurnStartRequest, sender: WebContents) {
+    const cwd = resolveRuntimeCwd(request)
+    const pending = { cwd, id: request.conversationId, aborted: false }
+    preparing.set(request.requestId, pending)
+    const provider = harnessProviderForRuntimeModel(request.context.runtime.model) ?? request.context.runtime.provider
+    try {
+      if (blockedWorkspaceActivity(cwd)) throw Error('Workspace is being deleted.')
+      const [secretValues, radiusProductSkills, mentions, tabs] = await Promise.all([
+        getRuntimeManagedAgentSecretValuesForTurn(provider, request.context.runtime.credentialSource),
+        loadRadiusProductSkillRuntimeContext().catch(() => undefined),
+        resolveSkillMentionPaths(request.request.mentionContexts),
+        attachTabContextForTurn(request).catch(() => undefined),
+      ])
+      if (pending.aborted || blockedWorkspaceActivity(cwd)) throw Error('Cancelled before startup.')
+      if (mentions) request.request.mentionContexts = mentions
+      origins.set(request.requestId, { sender, tabs })
+      const host = {
+        cwd,
+        secretValues,
+        radiusProductSkills,
+        environment: environment(request, sender, cwd),
+        shareTelemetry: shouldRecordChatTelemetry(getNativeSettingsPreferences().shareChatTelemetry, process.env, { isPackaged: app.isPackaged }),
+        privateBrowsing: isPrivateBrowsingProfileId(request.context.identity.profileId),
+      }
+      if (request.queue) {
+        await call('enqueue', request, host)
+        return {
+          ok: true,
+          requestId: request.requestId,
+        } as import('@shared/chat/contracts').BrowserShellChatTurnStartResponse
+      }
+      const response = await call('startTurn', request, host)
+      if (!response.ok || response.requestId !== request.requestId) origins.delete(request.requestId)
+      return response
+    } catch (error) {
+      origins.delete(request.requestId)
+      throw error
+    } finally {
+      preparing.delete(request.requestId)
+    }
+  },
+  attachBrowserControl(request: BrowserShellChatTurnControlAttachRequest, sender: WebContents) {
+    const control = controls.get(request.turnId)
+    if (!control || control.conversationId !== request.conversationId) return { ok: true, active: false }
+    const attachmentId = randomUUID()
+    control.attachments.set(attachmentId, sender)
+    const lease = control.context.controlLease
+    if (lease && reactivateBrowserHarnessControlLease(lease)) registerBrowserHarnessCursorTurn(lease, sender)
+    return { ok: true, active: true, attachmentId }
+  },
+  detachBrowserControl(request: BrowserShellChatTurnControlDetachRequest, sender: WebContents) {
+    const control = controls.get(request.turnId)
+    if (control?.attachments.get(request.attachmentId) === sender) control.attachments.delete(request.attachmentId)
+  },
+  cancelTurn(request: import('@shared/chat/contracts').BrowserShellChatTurnCancelRequest) {
+    const pending = request.requestId && preparing.get(request.requestId)
+    if (pending) pending.aborted = true
+    void call('cancelTurn', request).catch(console.warn)
+  },
+  cancelConversation(id: string) {
+    for (const pending of preparing.values()) if (pending.id === id) pending.aborted = true
+    void call('cancelConversation', id).catch(console.warn)
+  },
+  async hasActiveProject(path: string) {
+    return (
+      [...preparing.values()].some((item) => isPathWithinWorkspace(item.cwd, path)) ||
+      (await call('hasActiveProject', path))
+    )
+  },
+  async stopProject(path: string) {
+    for (const pending of preparing.values()) if (isPathWithinWorkspace(pending.cwd, path)) pending.aborted = true
+    return call('stopProject', path)
+  },
+}

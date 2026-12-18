@@ -19,7 +19,6 @@ import type {
   AgentRunEntry,
   ExploreItem,
   InterleavedExploreItem,
-  StreamingSessionLifecycle,
   ThinkingChildItem,
   ThinkingItem,
   ToolItem,
@@ -784,70 +783,6 @@ export function getLastRetryableUserMessageText(messages: readonly ChatMessage[]
     return { index: i, text: extractTextFromParts(candidate.parts).trim() }
   }
   return null
-}
-
-/**
- * The pending replacement boundary a resubmit exposes to the surface (via the
- * snapshot's `session.activeTurnIndex` fallback) before its replacement turn
- * exists in the radius turn store.
- *
- * The surface treats an index arriving without an active turn id as a
- * destructive command: prune every locally-reduced run at/after that index.
- * So this may only be non-null in the window where that command is genuinely
- * meant — a resubmit that has not started streaming yet:
- *
- * - `kind: 'send'` never qualifies: an ordinary send replaces nothing, and its
- *   lifecycle still carries the new turn's own index.
- * - Once streaming, the radius turn store publishes id+index atomically, so the
- *   fallback adds nothing — and at turn end it is actively dangerous: `endTurn`
- *   nulls the store's id while this lifecycle can still read 'streaming', and
- *   surfacing the index in that window makes the surface prune the turn that
- *   just finished (the "streamed message goes blank" bug).
- * - `phase: 'error'` keeps its index; surfacing it would prune the resting
- *   failed run (the "Failed" card).
- */
-export function resolvePendingReplacementIndex(
-  lifecycle: StreamingSessionLifecycle | null | undefined,
-): number | null {
-  if (!lifecycle || lifecycle.kind !== 'resubmit') return null
-  if (lifecycle.phase !== 'preflighting' && lifecycle.phase !== 'submitted') return null
-  return lifecycle.activeTurnIndex ?? null
-}
-
-/**
- * Hide runs that a streaming send/resubmit has already superseded, for the brief
- * window before the surface reducer prunes them itself.
- *
- * When a retry/resubmit starts, the host snapshot flips `isStreaming` true and
- * publishes the replacement `activeTurnIndex` synchronously, but the surface
- * reducer only prunes the stale failed run in a follow-up effect. For that one
- * render the failed run is still the last run AND `isStreaming` is true, so the
- * transcript paints it as an active "Working for 1s" block before flipping to
- * "Thinking". Dropping runs at/after the replacement boundary during render —
- * keeping only the genuinely-active turn — removes that flash deterministically.
- */
-export function filterReplacedAgentRuns(
-  runs: readonly AgentRunEntry[],
-  options: {
-    isStreaming: boolean
-    activeTurnIndex: number | null | undefined
-    activeTurnId: string | null | undefined
-  },
-): AgentRunEntry[] {
-  if (!options.isStreaming) return runs as AgentRunEntry[]
-  const boundary = options.activeTurnIndex
-  if (boundary == null || !Number.isFinite(boundary)) return runs as AgentRunEntry[]
-  const activeTurnId = options.activeTurnId ?? null
-  let filtered: AgentRunEntry[] | undefined
-  for (let i = 0; i < runs.length; i++) {
-    const run = runs[i]
-    if (run.turnIndex >= boundary && run.turnId !== activeTurnId) {
-      filtered ??= runs.slice(0, i)
-    } else {
-      filtered?.push(run)
-    }
-  }
-  return filtered ?? runs as AgentRunEntry[]
 }
 
 /**

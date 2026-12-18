@@ -22,11 +22,11 @@ const CHAT_STORAGE_RUNTIME_SOURCE = source('src/main/lib/chat/chat-storage-runti
 const HISTORY_CONTRACTS_SOURCE = source('src/shared/chat/history-contracts.ts')
 
 test('application menu exposes recent chat history from durable metadata only', () => {
-  assert.match(APPLICATION_MENU_SOURCE, /label:\s*'History'/)
+  assert.match(APPLICATION_MENU_SOURCE, /label:\s*t\('appMenu.history'\)/)
   assert.match(APPLICATION_MENU_SOURCE, /listRecentChats/)
   assert.match(APPLICATION_MENU_SOURCE, /openRecentChat/)
-  assert.match(APPLICATION_MENU_SOURCE, /label:\s*'Recent Chats'/)
-  assert.match(APPLICATION_MENU_SOURCE, /label:\s*'See More'/)
+  assert.match(APPLICATION_MENU_SOURCE, /label:\s*t\('appMenu.recentChats'\)/)
+  assert.match(APPLICATION_MENU_SOURCE, /label:\s*t\('appMenu.seeMore'\)/)
   assert.match(APPLICATION_MENU_SOURCE, /slice\(0,\s*RECENT_CHAT_MENU_LIMIT\)/)
   assert.match(APPLICATION_MENU_SOURCE, /groupChatHistoryEntriesByCreatedDate\(recentChats\)/)
   assert.match(APPLICATION_MENU_SOURCE, /dateMenuLabel\(dayTimestamp\)/)
@@ -35,14 +35,16 @@ test('application menu exposes recent chat history from durable metadata only', 
   assert.match(CHAT_HISTORY_MENU_GROUPS_SOURCE, /sort\(\(left, right\) => right\.dayTimestamp - left\.dayTimestamp\)/)
 })
 
-test('native chat menu uses the asynchronous shared SQLite worker and a synchronous presentation cache', () => {
+test('native chat menu uses the asynchronous radiusd storage and a synchronous presentation cache', () => {
   assert.match(MAIN_SOURCE, /createRecentChatMenuCache\(\(\) => chatStorage\.listRecent\(45\), refreshApplicationMenu/)
   assert.match(MAIN_SOURCE, /listRecentChats:\s*recentChatMenu\.get/)
   assert.match(MAIN_SOURCE, /openRecentChat:\s*openRecentChatFromApplicationMenu/)
   assert.match(MAIN_SOURCE, /CHAT_CONVERSATION_OPEN_FROM_HISTORY_EVENT/)
   assert.match(MAIN_SOURCE, /sendOpenChatFromHistory/)
   assert.doesNotMatch(MAIN_SOURCE, /openAgentChatDatabase|new SqliteChatConversationIndexStore|new SqliteChatHistoryStore/)
-  assert.match(CHAT_STORAGE_RUNTIME_SOURCE, /new Worker\(entry\)/)
+  assert.match(CHAT_STORAGE_RUNTIME_SOURCE, /call\('listRecent'/)
+  assert.match(MAIN_SOURCE, /recentChatMenu\.refresh\(\)/)
+  assert.match(CHAT_STORAGE_SERVICE_SOURCE, /listRecent: async limit => index\.listRecent\(limit\)/)
   assert.match(CHAT_STORAGE_SERVICE_SOURCE, /new SqliteChatConversationIndexStore\(db\)/)
   assert.match(CHAT_STORAGE_SERVICE_SOURCE, /new SqliteChatHistoryStore\(db,\s*index\)/)
   assert.match(MAIN_SOURCE, /registerChatStorageHistoryHandlers\(chatStorage, refreshApplicationMenuDebounced\)/)

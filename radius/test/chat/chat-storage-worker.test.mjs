@@ -6,42 +6,58 @@ import { once } from 'node:events'
 import process from 'node:process'
 import { clearTimeout, setTimeout } from 'node:timers'
 import { URL } from 'node:url'
-import { Worker } from 'node:worker_threads'
+import { fork } from 'node:child_process'
+import { createConnection } from 'node:net'
+import { createHash } from 'node:crypto'
+import { receive, send } from '../../src/main/radiusd/protocol.ts'
 import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 
-// Run after electron-vite build. This executes the shipped worker/chunks, not
-// an alternate test implementation, and never touches the user's RADIUS_HOME.
-test('built storage worker persists ordered history, restores after restart, and leaves the parent responsive under a DB lock', async t => {
+// Exercises production chunks without loading Electron or any real profile.
+test('built radiusd restores committed history after restart and lets the desktop release a DB lock', { timeout: 30000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'radius-chat-storage-'))
-  let worker
-  t.after(async () => { await worker?.terminate(); await rm(dir, { recursive: true, force: true }) })
-  function start() {
-    worker = new Worker(new URL('../../out/main/chat-storage-worker.js', import.meta.url), {
+  const database = join(dir, 'state', 'agent-chat.sqlite')
+  let daemon, socket, generation = 0
+  async function stop() {
+    socket?.destroy()
+    if (daemon && daemon.exitCode === null && daemon.signalCode === null) {
+      const exited = once(daemon, 'exit')
+      daemon.kill()
+      await exited
+    }
+  }
+  t.after(async () => { await stop(); await rm(dir, { recursive: true, force: true }) })
+  async function start() {
+    const path = join(dir, 'd' + ++generation + '.sock')
+    daemon = fork(new URL('../../out/main/radiusd.js', import.meta.url), [path, database], {
       env: { ...process.env, RADIUS_HOME: dir }, execArgv: [],
     })
+    const [ready] = await Promise.race([once(daemon, 'message'), once(daemon, 'exit')])
+    assert.deepEqual(ready, { ready: true })
+    socket = createConnection(path)
+    await once(socket, 'connect')
     let id = 0
     const pending = new Map()
-    worker.on('message', reply => {
+    receive(socket, reply => {
       const request = pending.get(reply.id)
       if (!request) return
       pending.delete(reply.id)
       clearTimeout(request.timer)
-      if (reply.ok) request.resolve(reply.value)
-      else request.reject(Error(reply.error))
+      if (reply.error) request.reject(Error(reply.error))
+      else request.resolve(reply.value)
     })
-    worker.on('error', error => {
-      for (const request of pending.values()) { clearTimeout(request.timer); request.reject(error) }
+    socket.on('close', () => {
+      for (const request of pending.values()) { clearTimeout(request.timer); request.reject(Error('Daemon socket closed')) }
       pending.clear()
     })
     return (method, ...args) => new Promise((resolve, reject) => {
       const next = ++id
-      const timer = setTimeout(() => reject(Error('Worker request timed out: ' + method)), 15000)
+      const timer = setTimeout(() => reject(Error('Daemon request timed out: ' + method)), 15000)
       pending.set(next, { resolve, reject, timer })
-      worker.postMessage({ id: next, method, args })
+      send(socket, { op: 'command', id: next, method, args })
     })
   }
-  let call = start()
+  let call = await start()
   assert.deepEqual(await call('listRecent', 45), [])
   const identity = { scopeId: 'no-project:profile:chat', sessionId: 'worker-chat', persistenceRootPath: 'worker-chat' }
   const entry = { ...identity, conversationId: 'worker-chat', label: 'Worker persistence',
@@ -63,8 +79,17 @@ test('built storage worker persists ordered history, restores after restart, and
     cachedMetadata: true, cachedMetadataProfileId: 'profile', backfillRuntime: true }), /ownership changed/)
   assert.equal(await call('lookupConversation', 'deleted-checkpoint'), null)
   await assert.rejects(call('lookupConversations', { ...snapshotRequest, conversationIds: Array(4097).fill('too-many') }), /Invalid conversation snapshot/)
-  // Deliberately do not await the write before sending the read.
-  const save = call('saveHistory', { ...identity, state: { messages } })
+  const seed = new DatabaseSync(database)
+  const hash = value => createHash('sha256').update(value).digest('hex').slice(0, 24)
+  try {
+    seed.prepare('INSERT INTO chat_sessions(scope_hash,session_hash,scope_id,session_id,persistence_root_path,created_at,updated_at) VALUES (?,?,?,?,?,?,?)')
+      .run(hash(identity.persistenceRootPath), hash(identity.sessionId), identity.scopeId, identity.sessionId, identity.persistenceRootPath, 1, 2)
+    seed.prepare("INSERT INTO turns (id,conversation_id,request_id,status,model,created_at,active_turn_index) VALUES ('seed','worker-chat','seed','completed','fixture',1,0)").run()
+    seed.prepare("INSERT INTO events VALUES ('seed',1,'seed:1','turn.started',1,?)")
+      .run(JSON.stringify({ kind: 'turn.started', payload: { userMessage: messages[0] } }))
+  } finally { seed.close() }
+  messages[0].metadata = { activeTurnIndex: 0, turnId: 'seed' }
+  const save = call('upsertConversations', { conversations: [{ ...entry, updatedAt: 20, lastUsedAt: 20, lastMessageAt: 20 }] })
   const loaded = call('loadHistory', identity)
   await save
   assert.deepEqual((await loaded).messages, messages)
@@ -127,14 +152,12 @@ test('built storage worker persists ordered history, restores after restart, and
     db.exec('BEGIN IMMEDIATE')
     let parentTimerRan = false
     const release = setTimeout(() => { parentTimerRan = true; db.exec('COMMIT') }, 100)
-    try { await call('upsertConversations', { conversations: [{ ...entry, label: 'Saved after lock' }] }) }
+    try { await call('upsertConversations', { conversations: [{ ...entry, label: 'Saved after lock', updatedAt: 21 }] }) }
     finally { clearTimeout(release) }
-    assert.equal(parentTimerRan, true, 'Main event loop must release the lock while worker SQLite is waiting')
+    assert.equal(parentTimerRan, true, 'Main event loop must release the lock while daemon SQLite is waiting')
   } finally { db.close() }
-  let exit = once(worker, 'exit')
-  await call('close')
-  assert.equal((await exit)[0], 0)
-  call = start()
+  await stop()
+  call = await start()
   assert.equal((await call('lookupConversations', snapshotRequest)).length, 500)
   assert.equal((await call('lookupConversation', 'worker-chat')).label, 'Saved after lock')
   assert.deepEqual((await call('loadHistory', identity)).messages, messages)
@@ -144,7 +167,5 @@ test('built storage worker persists ordered history, restores after restart, and
   assert.deepEqual(await call('readInspectorState', 'worker-chat'), {
     attachments: [], preferences: { primary: null, dismissed: [] }, syncedThread: null, owedRemovals: [],
   })
-  exit = once(worker, 'exit')
-  await call('close')
-  assert.equal((await exit)[0], 0)
+  await stop()
 })

@@ -8,7 +8,9 @@ import { monitorEventLoopDelay, performance } from 'node:perf_hooks'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as wait } from 'node:timers/promises'
 import { openChatTurnJournal, type ChatTurnJournal } from '../../../src/main/lib/chat/chat-turn-journal.ts'
-import { ChatTurnHydration } from '../../../src/main/lib/chat/chat-turn-hydration.ts'
+import { openAgentChatDatabase } from '../../../src/main/lib/chat/chat-sqlite.ts'
+import { ConversationService } from '../../../src/main/radiusd/conversation-service.ts'
+import { decodeConversation } from '../../../src/shared/chat/conversation.ts'
 import { TRACE_VERSION, canonicalJson, historyEvents, replaySchedule } from './canonical-replay.ts'
 import { chatComponentMatrix, missingProductChecks, validateChatLoad, type ChatLoad } from './workloads.ts'
 
@@ -27,13 +29,13 @@ async function sourceIdentity() {
     'test/chat-streaming/performance/workloads.ts',
     'test/chat-streaming/performance/canonical-replay.ts',
     'test/chat-streaming/performance/journal-benchmark.ts',
-    'src/main/lib/chat/chat-turn-journal.ts', 'src/main/lib/chat/chat-turn-hydration.ts',
-    'src/main/lib/chat/chat-turn-viewport-projection.ts',
+    'src/main/lib/chat/chat-turn-journal.ts', 'src/main/radiusd/conversation-service.ts',
+    'src/main/radiusd/legacy-window.ts', 'src/shared/chat/conversation.ts',
     '../packages/chat-core/src/agent/radius-event-reducer.ts', '../pnpm-lock.yaml',
   ]
   return {
     commit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: radiusRoot, encoding: 'utf8' }).trim(),
-    trackedDiffSha256: sha256(execFileSync('git', ['diff', 'HEAD', '--binary'], { cwd: radiusRoot })),
+    trackedDiffSha256: sha256(execFileSync('git', ['diff', 'HEAD', '--binary'], { cwd: radiusRoot, maxBuffer: 64 * 1024 * 1024 })),
     files: Object.fromEntries(await Promise.all(paths.map(async path =>
       [path, sha256(await readFile(resolve(radiusRoot, path)))]))),
   }
@@ -66,7 +68,8 @@ export async function benchmarkJournal(load: ChatLoad) {
         conversationId: `conversation-${stream}`, model: 'synthetic-replay', status: 'running',
         activeTurnIndex: Math.ceil(load.historyTurnsTotal / load.conversations), createdAt: 1_800_001_000_000 })
     }
-    const hydration = new ChatTurnHydration(journal, () => false)
+    const service = new ConversationService(openAgentChatDatabase({ dbPath: join(dir, 'chat.sqlite') }))
+    const active = new Set(Array.from({ length: load.concurrentStreams }, (_, i) => 'live-' + i))
     const hashes = Array.from({ length: load.concurrentStreams }, () => createHash('sha256'))
     const counts = Array.from({ length: load.concurrentStreams }, () => 0)
     const appendMs: number[] = [], latenessMs: number[] = [], viewportMs: number[] = [], viewportLatenessMs: number[] = []
@@ -90,21 +93,28 @@ export async function benchmarkJournal(load: ChatLoad) {
         }
       } else {
         // Independent fixed 8-Hz clock; never piggyback on stream cadence.
-        // Real production projection read, not UI switching latency.
+        // Fresh subscription through the sampled turn, not UI switching latency.
         viewportLatenessMs.push(Math.max(0, performance.now() - start - step.dueMs))
         if (load.historyTurnsTotal > 0) {
           const index = (step.index * 97) % load.historyTurnsTotal
           const begin = performance.now()
-          const page = await hydration.hydrateConversation({
+          const newer = Math.floor((load.historyTurnsTotal - 1 - index) / load.conversations)
+          const live = index % load.conversations < load.concurrentStreams
+          const sub = {
             conversationId: `conversation-${index % load.conversations}`,
-            turnIndex: Math.floor(index / load.conversations), projectionOnly: true,
-          })
-          assert.equal(page.turns[0]?.turnId, `history-${index}`)
-          assert.ok(page.turns[0]?.agentRuns?.length, 'Real reducer must produce a viewport projection')
-          assert.equal(page.turns[0]?.renderManifest?.version, 2)
-          assert.ok(page.turns[0].agentRuns.some(run => run.items.some(item => item.kind === 'assistant'
+            limit: newer + 1 + Number(live), revisions: new Map<string, string>(), initial: true,
+          }
+          const frame = service.read(sub, active)
+          assert.ok(frame)
+          const page = decodeConversation(frame)
+          assert.equal(page.order[0], `history-${index}`)
+          const turn = page.changed[0]
+          assert.equal(turn?.id, page.order[0])
+          assert.equal(turn.status, 'completed')
+          assert.ok(turn.runs.some(run => run.items.some(item => item.kind === 'assistant'
             && item.text === `History ${index}\n` + 'x'.repeat(load.historyTextChars))),
           'History completion must retain the full assistant text, not merely a nonempty run')
+          service.retain([sub])
           viewportMs.push(performance.now() - begin)
         }
       }
@@ -150,7 +160,7 @@ export async function benchmarkJournal(load: ChatLoad) {
     const databaseBytes = await Promise.all(['chat.sqlite', 'chat.sqlite-wal', 'chat.sqlite-shm']
       .map(async name => ({ name, bytes: await stat(join(dir, name)).then(s => s.size, () => 0) })))
     return {
-      schemaVersion: 1, scope: 'node-journal-and-viewport-component', traceVersion: TRACE_VERSION,
+      schemaVersion: 2, scope: 'node-journal-and-radiusd-window-component', traceVersion: TRACE_VERSION,
       productAcceptance: 'not-tested', load, source: await sourceIdentity(),
       machine: { platform: process.platform, arch: process.arch, node: process.version,
         cpu: cpus()[0]?.model, cpuCount: cpus().length, totalMemoryBytes: totalmem(), freeMemoryBytes: freemem() },

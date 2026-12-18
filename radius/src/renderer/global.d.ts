@@ -255,7 +255,6 @@ import type { DownloadRecord } from '@shared/downloads/types'
 import type {
   BrowserShellChatAuthFallbackPayload,
   BrowserShellChatConversationTitleUpdatedPayload,
-  BrowserShellChatEndPayload,
   BrowserShellPermissionMode,
   BrowserShellPermissionReplyPayload,
   BrowserShellPermissionReplyResponse,
@@ -268,11 +267,6 @@ import type {
   BrowserShellPickFilesResponse,
   BrowserShellChatConversationCancelRequest,
   BrowserShellChatTurnCancelRequest,
-  BrowserShellChatTurnContinueRequest,
-  BrowserShellChatTurnContinueResponse,
-  BrowserShellChatTurnEventsPayload,
-  BrowserShellChatTurnHydrateRequest,
-  BrowserShellChatTurnHydrateResponse,
   BrowserShellChatResumeAdviceRequest,
   BrowserShellChatResumeAdviceResponse,
   BrowserShellChatSubagentsGetRequest,
@@ -287,10 +281,6 @@ import type {
   BrowserShellChatResumeWarningDismissResponse,
   BrowserShellChatBlobGetRequest,
   BrowserShellChatBlobGetResponse,
-  BrowserShellChatTurnResumeRequest,
-  BrowserShellChatTurnResumeResponse,
-  BrowserShellChatTurnSubscribeRequest,
-  BrowserShellChatTurnSubscribeResponse,
   BrowserShellChatTurnControlAttachRequest,
   BrowserShellChatTurnControlAttachResponse,
   BrowserShellChatTurnControlDetachRequest,
@@ -310,7 +300,6 @@ import type {
   ChatConversationsUpsertRequest,
   ChatConversationsUpsertResponse,
   ChatHistoryLoadRequest,
-  ChatHistorySaveRequest,
 } from '@shared/chat/history-contracts'
 import type {
   GenerateChatTitleRequest,
@@ -2793,7 +2782,6 @@ declare global {
       loadChatHistory: (request: ChatHistoryLoadRequest) => Promise<BrowserShellPersistedChatSession>
       lookupChatConversation: (request: ChatConversationLookupRequest) => Promise<BrowserShellChatConversationIndexEntry | null>
       lookupChatConversations: (request: ChatConversationsLookupRequest) => Promise<BrowserShellChatConversationIndexEntry[] | null>
-      saveChatHistory: (request: ChatHistorySaveRequest) => Promise<void>
       upsertChatConversations: (
         request: ChatConversationsUpsertRequest,
       ) => Promise<ChatConversationsUpsertResponse>
@@ -2806,16 +2794,14 @@ declare global {
       localGroupTitles: import('./browser-runtime/group-title-provider').LocalGroupTitleProviderPort
 
       chatTurnStart: (request: BrowserShellChatTurnStartRequest) => Promise<BrowserShellChatTurnStartResponse>
-      chatTurnContinue: (request: BrowserShellChatTurnContinueRequest) => Promise<BrowserShellChatTurnContinueResponse>
-      chatTurnResume: (request: BrowserShellChatTurnResumeRequest) => Promise<BrowserShellChatTurnResumeResponse>
-      chatTurnSubscribe: (request: BrowserShellChatTurnSubscribeRequest) => Promise<BrowserShellChatTurnSubscribeResponse>
-      chatTurnUnsubscribe: (request: BrowserShellChatTurnSubscribeRequest) => void
+      chatQueue: (command: import('@shared/chat/contracts').QueueCommand) => Promise<void>
       chatTurnControlAttach: (
         request: BrowserShellChatTurnControlAttachRequest,
       ) => Promise<BrowserShellChatTurnControlAttachResponse>
       chatTurnControlDetach: (request: BrowserShellChatTurnControlDetachRequest) => void
       chatTurnActiveForConversation: (request: BrowserShellChatTurnActiveForConversationRequest) => Promise<BrowserShellChatTurnActiveForConversationResponse>
-      chatTurnHydrate: (request: BrowserShellChatTurnHydrateRequest) => Promise<BrowserShellChatTurnHydrateResponse>
+      onChatDiffReady: (listener: (update: import('@shared/internal-pages/contracts/diffs').ProjectGitDiffLiveTurnMessage) => void) => () => void
+      onConversation: (id: string, limit: number, known: [string, string][], listener: (update: import('@shared/chat/conversation').ConversationFrame) => void) => () => void
       chatTurnResumeAdvice: (request: BrowserShellChatResumeAdviceRequest) => Promise<BrowserShellChatResumeAdviceResponse>
       chatResumeWarningDismiss: (request: BrowserShellChatResumeWarningDismissRequest) => Promise<BrowserShellChatResumeWarningDismissResponse>
       chatSubagentsGet: (request: BrowserShellChatSubagentsGetRequest) => Promise<SubagentsResponse>
@@ -2916,18 +2902,6 @@ declare global {
         get: (skillId: string) => Promise<BrowserShellSkillsGetResponse>
         onChanged: (callback: () => void) => () => void
       }
-      onChatTurnEvents: (
-        turnId: string,
-        callback: (payload: BrowserShellChatTurnEventsPayload) => void,
-      ) => () => void
-      onChatTurnEnd: (
-        turnId: string,
-        callback: (payload: BrowserShellChatEndPayload) => void,
-      ) => () => void
-      onChatConversationTurnStarted: (
-        conversationId: string,
-        callback: (payload: import('@shared/chat/contracts').BrowserShellChatTurnStartedPayload) => void,
-      ) => () => void
       onChatConversationTitleUpdated: (
         callback: (payload: BrowserShellChatConversationTitleUpdatedPayload) => void,
       ) => () => void

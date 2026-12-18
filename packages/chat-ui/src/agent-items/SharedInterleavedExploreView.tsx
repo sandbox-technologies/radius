@@ -773,6 +773,7 @@ function fileChangeDetailHasPanel(detail: WorkDetail): boolean {
 
   if (files.some((file) =>
     Boolean(
+      toolContentToString(file.patch) ||
       toolContentToString(file.diffString) ||
       toolContentToString(file.diff) ||
       toolContentToString(file.beforeFullFileContent) ||
@@ -785,6 +786,7 @@ function fileChangeDetailHasPanel(detail: WorkDetail): boolean {
 
   return Boolean(
     fileContentFromToolContent(streamingOutput) ||
+    toolContentToString(success.patch) ||
     toolContentToString(success.diffString) ||
     toolContentToString(success.diff) ||
     toolContentToString(success.beforeFullFileContent) ||

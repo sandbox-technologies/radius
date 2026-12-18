@@ -642,7 +642,7 @@ test('Radius Core API paths are scoped to their first-party surface', () => {
   assert.match(radiusCoreSurfaceCapabilitiesConfigSource, /"capabilities\.require"/)
   assert.match(radiusCoreSurfaceCapabilitiesConfigSource, /"fs\.read"/)
   assert.match(radiusCoreSurfaceCapabilitiesConfigSource, /"fs\.list"/)
-  assert.match(radiusCoreSurfaceCapabilitiesConfigSource, /"agent\.hydrateConversation"/)
+  assert.match(radiusCoreSurfaceCapabilitiesConfigSource, /"agent\.conversation"/)
   assert.match(radiusCoreSurfaceCapabilitiesConfigSource, /"credentials\.getSuggestions"/)
   assert.match(radiusCoreSurfaceCapabilitiesConfigSource, /"projectGitTelemetry"/)
   assert.match(radiusCoreSurfaceCapabilitiesConfigSource, /"debugLog\.record"/)
@@ -687,10 +687,10 @@ test('Radius Core API paths are scoped to their first-party surface', () => {
 
   assert.equal(isRadiusCoreHostApiPathAllowedForSurface('chat', 'runtime.getContext', 'request'), true)
   assert.equal(isRadiusCoreHostApiPathAllowedForSurface('chat', 'runtime.onSurfaceStateChanged', 'subscription'), true)
-  assert.equal(isRadiusCoreHostApiPathAllowedForSurface('chat', 'agent.hydrateConversation', 'request'), true)
+  assert.equal(isRadiusCoreHostApiPathAllowedForSurface('chat', 'agent.conversation', 'subscription'), true)
   assert.equal(isRadiusCoreHostApiPathAllowedForSurface('chat', 'agent.replyToPermission', 'request'), true)
   assert.equal(isRadiusCoreHostApiPathAllowedForSurface('chat', 'agent.resolveQuestion', 'request'), true)
-  assert.equal(isRadiusCoreHostApiPathAllowedForSurface('chat', 'agent.turnEvents', 'subscription'), true)
+  assert.equal(isRadiusCoreHostApiPathAllowedForSurface('chat', 'agent.turnEvents', 'subscription'), false)
   assert.equal(isRadiusCoreHostApiPathAllowedForSurface('chat', 'profiles.list', 'request'), true)
   assert.equal(isRadiusCoreHostApiPathAllowedForSurface('chat', 'credentials.getSuggestions', 'request'), true)
   assert.equal(isRadiusCoreHostApiPathAllowedForSurface('chat', 'credentials.choose', 'request'), true)
@@ -944,7 +944,7 @@ test('Radius Core surface host API bridge waits for extension contentview readin
   assert.match(chatCommandBridgeSource, /setRadiusCoreSurfaceChatConversationScope\(wc, exists \? chatId : null\)/)
   assert.match(chatCommandBridgeSource, /settingsPreferencesStore\.subscribe/)
   assert.match(chatCommandBridgeSource, /settingsPreferencesRuntimeSignature/)
-  assert.match(chatCommandBridgeSource, /runChatReadyForUrl\(getTab\(\)\?\.url, false\)/)
+  assert.match(chatCommandBridgeSource, /runChatReadyForUrl\(getTab\(\)\?\.url\)/)
   assert.doesNotMatch(chatInternalPageBridgeSource, /chatBridgeRef/)
   assert.doesNotMatch(chatInternalPageBridgeSource, /host\.defaultInferenceProvider/)
 })
@@ -1115,7 +1115,7 @@ test('Radius Core surface platform API authorizes against the live URL when page
   const capabilities = options.getCapabilities(context)
   assert.equal(capabilities.actions.includes('projectGit.status'), true)
   assert.equal(options.isAllowed('projectGit.status', 'request', context, capabilities), true)
-  assert.equal(options.isAllowed('chat.hydrateConversation', 'request', context, capabilities), false)
+  assert.equal(options.isAllowed('agent.conversation', 'subscription', context, capabilities), false)
 
   cleanup()
 })
@@ -1563,11 +1563,12 @@ test('Radius Core surface host API bridge forwards skill requests from chat', as
 })
 
 test('Radius Core chat APIs use the host-bound conversation when the page URL is bare', async () => {
+  const observed: string[] = []
   const restoreWindow = installFakeBrowserShell({
     browserShell: {
       projectGit: {},
       terminal: {},
-      chatTurnHydrate: async (request: unknown) => ({ ok: true, request }),
+      onConversation: (id: string) => { observed.push(id); return () => {} },
       getSettingsPreferences: async () => ({}),
     },
   })
@@ -1578,26 +1579,14 @@ test('Radius Core chat APIs use the host-bound conversation when the page URL is
     const cleanup = installRadiusCoreSurfaceHostApiBridge(radiusCoreBridgeWebContents(wc))
     setRadiusCoreSurfaceChatConversationScope(wc, 'chat:restored')
 
-    dispatchRaw(RADIUS_CORE_API_REQUEST_CHANNEL, {
-      requestId: 'request-1',
-      path: 'chat.hydrateConversation',
-      args: [{ conversationId: 'chat:victim' }],
+    dispatchRaw(RADIUS_CORE_API_SUBSCRIBE_CHANNEL, {
+      subscriptionId: 'sub',
+      path: 'agent.conversation',
+      args: [8, { conversationId: 'chat:victim' }],
     })
     await waitForMicrotasks()
-
-    assert.deepEqual(posted.filter((message) => message.channel === RADIUS_CORE_API_RESPONSE_CHANNEL), [
-      {
-        channel: RADIUS_CORE_API_RESPONSE_CHANNEL,
-        payload: {
-          requestId: 'request-1',
-          success: true,
-          result: {
-            ok: true,
-            request: { conversationId: 'chat:restored' },
-          },
-        },
-      },
-    ])
+    assert.deepEqual(observed, ['chat:restored'])
+    assert.deepEqual(posted.filter(message => message.channel === RADIUS_CORE_API_RESPONSE_CHANNEL), [])
 
     cleanup()
   } finally {

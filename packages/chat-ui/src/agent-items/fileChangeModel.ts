@@ -3,6 +3,7 @@ import { shellArgPath } from '@inspector/chat-core'
 import {
   fileContentFromToolContent,
   getFileName,
+  singleFileSuccess,
   toolContentToString,
 } from '../helpers/toolViewUtils'
 
@@ -70,14 +71,6 @@ function countPatchLines(patch: string | undefined, prefix: '+' | '-'): number |
   return count
 }
 
-function singleFileSuccess(success: Record<string, unknown>): Record<string, unknown> {
-  if (!Array.isArray(success.files) || success.files.length !== 1) return success
-  const [file] = success.files
-  return file && typeof file === 'object' && !Array.isArray(file)
-    ? { ...(file as Record<string, unknown>), ...success }
-    : success
-}
-
 function explicitFileKind(file: Record<string, unknown>): string {
   if (typeof file.kind === 'string') return file.kind.toLowerCase()
   if (file.kind && typeof file.kind === 'object' && typeof (file.kind as { type?: unknown }).type === 'string') {
@@ -122,6 +115,7 @@ export function describeFileChange({
     fileContentFromToolContent(file.content) ||
     toolContentToString(args.content)
   const diff =
+    toolContentToString(file.patch) ||
     toolContentToString(file.diffString) ||
     toolContentToString(file.diff) ||
     fileContentFromToolContent(streamingOutput)

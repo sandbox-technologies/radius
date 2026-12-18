@@ -160,7 +160,7 @@ const config: UserConfig = {
           ),
           'browser-import-read-worker': resolve(__dirname, 'src/main/features/profiles/import/browser-import-read-worker.ts'),
           'project-git-worker': resolve(__dirname, 'src/main/lib/project-git/project-git-worker.ts'),
-          'chat-storage-worker': resolve(__dirname, 'src/main/lib/chat/chat-storage-worker.ts'),
+          radiusd: resolve(__dirname, 'src/main/radiusd/radiusd.ts'),
           'recently-closed-worker': resolve(__dirname, 'src/main/features/tabs/recently-closed-storage-worker.ts')
         }
       }

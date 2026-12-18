@@ -84,8 +84,8 @@ test('chat file review emits debug logs around target resolution and split open'
 
 test('open last-turn diff follows host-owned completed file-change turns', () => {
   assert.doesNotMatch(INTERNAL_CHAT_SOURCE, /publishProjectGitDiffLiveTurnUpdate/)
-  assert.match(LIVE_TURN_PUBLISHER_SOURCE, /browserShellRadiusTurnStore\.subscribeTurnCompleted/)
-  assert.match(LIVE_TURN_PUBLISHER_SOURCE, /event\.kind === 'file\.patch\.updated'/)
+  assert.match(LIVE_TURN_PUBLISHER_SOURCE, /window\.browserShell\.onChatDiffReady/)
+  assert.match(CHAT_TURN_SERVICE_SOURCE, /getFileChangeSummariesForTurn\(active\.turnId, active\.cwd\)\.length[\s\S]*'chat:diff-ready'/)
   assert.match(
     LIVE_TURN_RELAY_SOURCE,
     /fanOutInternalPageMessage\([\s\S]*?webContents,[\s\S]*?PROJECT_GIT_DIFF_LIVE_TURN_CHANNEL,[\s\S]*?update,[\s\S]*?\)/,

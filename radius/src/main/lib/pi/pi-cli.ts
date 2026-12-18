@@ -4,13 +4,12 @@
 // `runtime-extension/` as a TypeScript source tree and is bundled to a CommonJS file at
 // build time by `scripts/build-pi-runtime-extension.cjs`.
 
-import { app } from 'electron'
 import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 
 import { getBrowserShellGitEnv, getEnhancedPath } from '@main/lib/process-env'
-import { radiusCliEnvironment } from '@main/features/cli/radius-cli-paths'
+import { radiusCliEnvironment, runtimeInstallation } from '@main/features/cli/radius-cli-paths'
 import { radiusPiSessionsRoot } from '../persistence/radius-browser-state.ts'
 import {
   getPiAgentDir,
@@ -47,15 +46,8 @@ function unique<T>(items: T[]): T[] {
 }
 
 function getCandidateRoots(): string[] {
-  const roots: string[] = []
-
-  try {
-    roots.push(app.getAppPath())
-  } catch {
-    // `app` can be unavailable in narrow unit-test contexts.
-  }
-
-  roots.push(process.cwd())
+  const { root, packaged, resources: resourcesPath } = runtimeInstallation()
+  const roots = [root, process.cwd()]
 
   let current = __dirname
   for (let i = 0; i < 8; i += 1) {
@@ -65,13 +57,7 @@ function getCandidateRoots(): string[] {
     current = parent
   }
 
-  if (app.isPackaged) {
-    const resourcesPath = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath
-    if (resourcesPath) {
-      roots.push(resourcesPath)
-      roots.push(path.join(resourcesPath, 'app.asar.unpacked'))
-    }
-  }
+  if (packaged && resourcesPath) roots.push(resourcesPath, path.join(resourcesPath, 'app.asar.unpacked'))
 
   return unique(
     roots
@@ -155,7 +141,7 @@ export function getPiNodeRuntimeCommand(): { command: string; env: NodeJS.Proces
   const inheritedEnvNode = getCompatibleEnvExecutable('npm_node_execpath', 'NODE')
   if (inheritedEnvNode) return { command: inheritedEnvNode, env: {} }
 
-  if (!app.isPackaged && isCompatiblePiNodeRuntime('PATH node', 'node')) {
+  if (!runtimeInstallation().packaged && isCompatiblePiNodeRuntime('PATH node', 'node')) {
     return { command: 'node', env: {} }
   }
 

@@ -227,10 +227,3 @@ class BrowserHarnessService {
 }
 
 export const browserHarnessService = new BrowserHarnessService()
-
-export function buildBrowserHarnessPromptHint(
-  context: RadiusAgentHostBrowserHarnessContext | undefined,
-  userIntentText?: string,
-): Promise<string> {
-  return browserHarnessService.buildPromptHint(context, userIntentText)
-}

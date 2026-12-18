@@ -1,5 +1,5 @@
 // Run with pnpm benchmark:chat-render. Use the built page, native IPC and
-// real surface reducer. Only the provider and host data are synthetic.
+// real conversation store. Only the provider and host data are synthetic.
 import { app, BrowserWindow, protocol, session } from 'electron'
 import assert from 'node:assert/strict'
 import console from 'node:console'
@@ -29,15 +29,13 @@ function installHost(turns) {
   let subscriptionId
   view.addEventListener('internal-page-message', ({ channel, args }) => {
     if (channel === 'radius-api:ready-request') ready()
-    if (channel === 'radius-api:subscribe' && args.path === 'agent.turnEvents' && args.args[0] === turnId) {
+    if (channel === 'radius-api:subscribe' && args.path === 'agent.conversation') {
       subscriptionId = args.subscriptionId
+      update(history)
     }
     if (channel !== 'radius-api:request') return
     const { path, requestId } = args
-    const result = path === 'agent.hydrateConversation' ? { ok: true, turns: [], totalTurns: 0 }
-      : path === 'agent.activeTurnForConversation' ? { ok: true, turnId: null }
-        : path === 'agent.resumeTurn' ? { ok: true, events: [] }
-          : path.endsWith('getBackgroundTasks') ? { ok: true, tasks: [] }
+    const result = path.endsWith('getBackgroundTasks') ? { ok: true, tasks: [] }
             : path.includes('inspector') ? null : { ok: false, attachments: [], agents: [], tasks: [] }
     send('radius-api:response', { requestId, success: true, result })
   })
@@ -54,47 +52,44 @@ function installHost(turns) {
     surface: { project: { projectPath }, git: { projectPath, currentBranch: 'main', status: 'ready', branches: [] } },
   }
   let revision = 0
-  const count = turns * 2
-  const message = (index, text) => ({
-    id: 'message-' + index, role: index % 2 ? 'assistant' : 'user',
-    metadata: { activeTurnIndex: index >> 1, turnId: index === count ? turnId : 'turn-' + (index >> 1) },
-    parts: [{ type: 'text', text }],
-  })
-  const publish = (messages, start, live = false) => {
-    const sessionData = {
-      isStreaming: live, activeTurnId: live ? turnId : null, activeTurnIndex: live ? turns : null,
-      messageCount: count + Number(live), messageRevision: String(++revision),
-      ...(start === undefined ? { messages } : { messagePatch: { baseRevision: String(revision - 1), start, messages } }),
-    }
+  const history = []
+  function row(index, text, live = false) {
+    const id = live ? turnId : 'turn-' + index
+    const items = [{ kind: 'assistant', key: 'answer-' + id, runId: id, text }]
+    return { id, index, seq: ++revision, status: live ? 'running' : 'completed', plans: [],
+      messages: [{ id: 'user-' + id, role: 'user', metadata: { activeTurnIndex: index, turnId: id },
+        parts: [{ type: 'text', text: live ? 'Continue' : 'Question ' + index }] }],
+      runs: text ? [{ key: id, runId: id, turnId: id, turnIndex: index, items }] : [] }
+  }
+  function update(changed) {
     const time = now()
-    send('chat:snapshot', { ...snapshot, session: sessionData })
+    for (const turn of changed) history[turn.index] = turn
+    send('radius-api:event', { subscriptionId, payload: {
+      conversationId: 'chat', changed, order: history.map(turn => turn.id), hasEarlier: false,
+    } })
     return time
   }
   const visibility = active => send('chat:visibility-state', {
     browserTabId: 1, active, pageVisible: active, viewportVisible: active, boundToViewport: active, source: 'tab-runtime',
   })
   visibility(true)
-  let seq = 0
-  const event = (kind, payload) => ({
-    protocol: 'radius.agent.event', version: 1, conversationId: 'chat', turnId,
-    seq: ++seq, eventId: 'event-' + seq, createdAt: Date.now(), source: 'pi', runId: 'run', kind, payload,
-  })
+  let text = ''
   window.bench = {
-    patch: id => publish([message(count - 1, 'Tick' + id + 'End')], count - 1),
-    start: () => publish([message(count, 'Continue')], count, true),
+    patch: id => update([row(turns - 1, 'Tick' + id + 'End')]),
+    start: () => update([row(turns, '', true)]),
     attached: () => Boolean(subscriptionId),
     visibility,
     delta(id) {
-      const events = seq ? [] : [event('turn.started', {})]
-      events.push(event('message.delta', { itemId: 'answer', text: ' Tick' + id + 'End' }))
-      const time = now()
-      send('radius-api:event', { subscriptionId, payload: { turnId, events } })
-      return time
+      text += ' Tick' + id + 'End'
+      return update([row(turns, text, true)])
     },
   }
-  const history = Array.from({ length: count }, (_, i) =>
-    message(i, i === count - 1 ? 'Tick0End' : i % 2 ? 'Answer with **Markdown**. '.repeat(10) : 'Question ' + i))
-  return publish(history)
+  for (let i = 0; i < turns; i++) {
+    history.push(row(i, i === turns - 1 ? 'Tick0End' : 'Answer with **Markdown**. '.repeat(10)))
+  }
+  const time = now()
+  send('chat:snapshot', { ...snapshot, session: { messageCount: turns * 2, isStreaming: false } })
+  return time
 }
 
 function installObserver() {

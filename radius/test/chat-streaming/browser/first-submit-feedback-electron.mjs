@@ -9,24 +9,27 @@ app.commandLine.appendSwitch('use-mock-keychain')
 app.setPath('userData', process.argv[3])
 app.whenReady().then(async () => {
   app.dock?.hide()
-  const window = new BrowserWindow({ show: false, width: 1100, height: 800,
-    webPreferences: { backgroundThrottling: false, offscreen: true } })
-  window.webContents.on('console-message', (_event, level, message) => {
-    if (level >= 2) console.error(message)
-  })
-  const run = code => window.webContents.executeJavaScript(code)
-  async function until(code) {
-    const deadline = Date.now() + 10_000
-    while (Date.now() < deadline) {
-      if (await run(code)) return
-      await delay(20)
-    }
-    throw new Error(`Timed out: ${code}\n${await run('document.body.innerText')}`)
-  }
+  app.on('window-all-closed', () => {})
   const results = []
   for (const reduced of [false, true]) {
+    // Each motion setting starts with a fresh input target. Reloading the
+    // previous offscreen WebContents can drop Return before DOM keydown.
+    const window = new BrowserWindow({ show: false, width: 1100, height: 800,
+      webPreferences: { backgroundThrottling: false, offscreen: true } })
+    window.webContents.on('console-message', (_event, level, message) => {
+      if (level >= 2) console.error(message)
+    })
+    const run = code => window.webContents.executeJavaScript(code)
+    async function until(code) {
+      const deadline = Date.now() + 10_000
+      while (Date.now() < deadline) {
+        if (await run(code)) return
+        await delay(20)
+      }
+      throw new Error(`Timed out: ${code}\n${await run('document.body.innerText')}`)
+    }
     await window.loadURL(process.argv[2])
-    if (!window.webContents.debugger.isAttached()) window.webContents.debugger.attach('1.3')
+    window.webContents.debugger.attach('1.3')
     await window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', {
       features: [{ name: 'prefers-reduced-motion', value: reduced ? 'reduce' : 'no-preference' }],
     })
@@ -98,6 +101,7 @@ app.whenReady().then(async () => {
     const writes = await run(draftPosts) - beforeTyping
     assert.equal(writes, 1, 'Typing a burst sends one draft to the host')
     await run("document.querySelector('[contenteditable=true]').blur(); localStorage.removeItem('browser-shell.chat.page-state.v1:feedback-chat')")
+    window.destroy()
     results.push({ reduced, writes, firstBubble, thinkingVisibleAtMs: visible.elapsedMs, local, accepted, live })
   }
   if (process.env.RADIUS_CHAT_FEEDBACK_EVIDENCE_DIR) {

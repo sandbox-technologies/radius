@@ -59,6 +59,8 @@ export interface AgentThinkingEvent extends AgentEventBase {
 export interface AgentAssistantEvent extends AgentEventBase {
   type: 'assistant'
   text: string
+  /** A canonical delta must append even when consecutive tokens repeat. */
+  delta?: boolean
   /** Unique identifier for this model call/segment */
   modelCallId?: string
   /** Whether this is the final output for this segment */
@@ -152,7 +154,7 @@ export interface AgentPermissionRequest {
    */
   requestId: string
   /** Adapter id of the agent that emitted the prompt. */
-  provider: 'opencode' | 'claude-code' | 'codex' | 'cursor' | 'pi' | 'gemini-cli' | 'antigravity'
+  provider: 'opencode' | 'claude-code' | 'codex' | 'cursor' | 'pi' | 'gemini-cli' | 'antigravity' | (string & {})
   /** One-line summary, e.g. "Run `npm install`" or "Edit `src/app.ts`". */
   summary: string
   /** Free-form details the renderer can show inline (cwd, command, etc.). */

@@ -121,6 +121,9 @@ test('surviving pages reconnect observers once per host generation without repla
     }
     const received: unknown[] = []
     const unsubscribe = terminal.onData('retained-pty', payload => received.push(payload))
+    // The native adapter may acknowledge the same host before it receives a generation.
+    page.dispatch(RADIUS_CORE_API_READY_CHANNEL, { ready: true })
+    await waitForMicrotasks()
     page.dispatch(RADIUS_CORE_API_READY_CHANNEL, { ready: true, hostGeneration: 'first' })
     await waitForMicrotasks()
     const subscriptions = () => postedOnChannel(page, RADIUS_CORE_API_SUBSCRIBE_CHANNEL)

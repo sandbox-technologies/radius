@@ -9,7 +9,6 @@ import * as controller from '../../src/main/features/browser-harness/cursor/live
 import type { BrowserHarnessCursorNativeMoveRequest } from '../../src/shared/browser-harness/cursor-contracts.ts'
 import * as contracts from '../../src/shared/browser-harness/cursor-contracts.ts'
 import * as motion from '../../src/shared/ui-motion.ts'
-import { eventForRenderers } from '../../src/main/lib/chat/live-event-payload'
 
 const compile = (source: string) => ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -22,7 +21,7 @@ const serviceSource = ts.createSourceFile('chat-turn-service.ts', readFileSync(n
 // provider processes, databases, telemetry clients, and Electron singletons.
 const service = serviceSource.statements.find((node): node is ts.ClassDeclaration =>
   ts.isClassDeclaration(node) && node.name?.text === 'ChatTurnService')!
-const fanOut = service.members.find(node => node.name?.getText(serviceSource) === 'persistAndBroadcast')!
+const fanOut = service.members.find(node => node.name?.getText(serviceSource) === 'persist')!
 const fanOutSource = compile(`class ChatFanOut { ${fanOut.getText(serviceSource)} }; exports.ChatFanOut = ChatFanOut`)
 
 function fixture() {
@@ -58,23 +57,21 @@ function fixture() {
       return dependencies[name]
     },
   })
-  const exports = {} as { ChatFanOut: new () => { persistAndBroadcast(active: unknown, events: CanonicalRadiusAgentEvent[]): void } }
+  const exports = {} as { ChatFanOut: new () => { persist(active: unknown, events: CanonicalRadiusAgentEvent[]): void } }
   const noOp = () => {}
-  vm.runInNewContext(fanOutSource, { exports, updateBrowserHarnessCursorEvents: cursor.updateBrowserHarnessCursorEvents,
-    noteTurnActivity: noOp, turnStallContext: noOp, reportTurnStallToSentry: noOp,
-    chatTurnTelemetryRecorder: { recordEvents: noOp }, chatTurnSentryRecorder: { record: noOp }, eventForRenderers,
-    chatTurnEventsChannel: noOp, logChatSendDebug: noOp,
+  vm.runInNewContext(fanOutSource, { exports,
+    emitHostEffect: (effect: { type: string; label: string }) => {
+      if (effect.type === 'cursor') cursor.setBrowserHarnessCursorLabel(lease, effect.label)
+    },
+    noteTurnActivity: noOp, turnStallContext: noOp, reportTurnStall: noOp,
   })
-  const broadcast = Object.assign(new exports.ChatFanOut(), {
-    journal: { fileBackEventImages: (event: unknown) => event, appendEvents: noOp },
-    broadcastToSubscribers: () => 0,
-  })
+  const broadcast = Object.assign(new exports.ChatFanOut(), { journal: { appendEvents: noOp } })
   cursor.registerBrowserHarnessCursorTurn(lease, host as never)
-  const active = { controlLease: lease, turnId: lease.turnId, subscribers: new Set(), deliveredPayloadCount: 0 }
+  const active = { controlLease: lease, turnId: lease.turnId, host: { privateBrowsing: true } }
   let seq = 0
   const emit = (kind: CanonicalRadiusAgentEvent['kind'], payload: Record<string, unknown> = {}, turnId = lease.turnId) => {
     const event = { kind, payload, turnId, seq: ++seq } as CanonicalRadiusAgentEvent
-    broadcast.persistAndBroadcast(active, [event])
+    broadcast.persist(active, [event])
   }
   return { cursor, lease, emit, shown, hidden, host,
     get last() { return shown.at(-1)! },

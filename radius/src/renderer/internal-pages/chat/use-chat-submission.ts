@@ -460,7 +460,11 @@ export function useChatSubmission({
         ...(imageAttachments.length ? { imageAttachments } : {}),
         ...(quoteAttachmentsForSend.length ? { quoteAttachments: quoteAttachmentsForSend } : {}),
         ...(tabAttachments.length ? { tabAttachments } : {}),
-        ...(options.resubmit ? { resubmit: options.resubmit } : {}),
+        ...(options.resubmit ? { resubmit: {
+          ...options.resubmit,
+          messageId: confirmedMessages[options.resubmit.messageIndex]?.metadata?.clientMessageId
+            ?? confirmedMessages[options.resubmit.messageIndex]?.id ?? '',
+        } } : {}),
       })
     } catch (error) {
       if (!commandResultPromise) throw error

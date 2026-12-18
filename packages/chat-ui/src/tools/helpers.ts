@@ -237,7 +237,7 @@ export function hasEditableContent(payload?: unknown): boolean {
   if (!success) return false
   const hasFullContent = typeof success.afterFullFileContent === 'string'
   const hasLineChanges = typeof success.linesAdded === 'number' || typeof success.linesRemoved === 'number'
-  const hasDiff = typeof success.diffString === 'string' || typeof success.diff === 'string'
+  const hasDiff = typeof success.patch === 'string' || typeof success.diffString === 'string' || typeof success.diff === 'string'
   return hasFullContent || hasLineChanges || hasDiff
 }
 

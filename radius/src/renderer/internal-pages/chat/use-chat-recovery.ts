@@ -53,7 +53,7 @@ export function useChatRecovery({ bridge, composerState, selection, history, sub
       })()
       return
     }
-    const recoveryInput = getCodexImageLimitRecoveryInput(runtime.provider, snapshot?.session?.errorMessage)
+    const recoveryInput = getCodexImageLimitRecoveryInput(runtime.provider, bridge.surfaceTurns.lastTurnEnd?.message)
     if (recoveryInput) {
       if (!resolvedChatId || isStreaming || !runtimeSelectionAuthoritative || recoveryInFlightRef.current) return
       const clientMessageId = createClientMessageId()
@@ -133,7 +133,7 @@ export function useChatRecovery({ bridge, composerState, selection, history, sub
     setIsStartSubmitPending,
     setRecoveryRetryError,
     setStartSubmitError,
-    snapshot?.session?.errorMessage,
+    bridge.surfaceTurns.lastTurnEnd?.message,
     startSubmitError,
     startSubmitPendingRef,
     submitText,
@@ -186,7 +186,7 @@ export function useChatRecovery({ bridge, composerState, selection, history, sub
     userMessageEntries,
     isStreaming,
     runtimeChatMode: runtime.chatMode,
-    lastTurnEnd: snapshot?.session?.lastTurnEnd ?? null,
+    lastTurnEnd: bridge.surfaceTurns.lastTurnEnd,
     hostActions: planReplyHostActions,
   })
   const activePlanProposalId = activePlanReply?.proposal.proposalId ?? null

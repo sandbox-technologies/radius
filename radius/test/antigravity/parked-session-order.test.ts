@@ -8,9 +8,9 @@ import ts from 'typescript'
 // Execute the private production handoff without exporting a test-only API.
 // ACP starts notification handlers without awaiting their completion; deliver
 // adjacent notifications before the previous handler's promise settles.
-const source = readFileSync(new URL('../../src/main/lib/antigravity/runner.ts', import.meta.url), 'utf8')
+const source = readFileSync(new URL('../../src/main/lib/acp/runner.ts', import.meta.url), 'utf8')
 const parsed = ts.createSourceFile('runner.ts', source, ts.ScriptTarget.Latest, true)
-const declaration = parsed.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'parkAntigravitySession')
+const declaration = parsed.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'parkAcpSession')
 assert(declaration)
 const executable = ts.transpileModule(declaration.getText(parsed), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -36,24 +36,24 @@ function fixture(lazyService = false) {
     return { requestId: `background-${starts}`, runId: 'run', turnId: 'turn',
       sink: { updates, end(result: { ok: boolean }) { outcomes.push({ updates, ok: result.ok }) } } }
   }
-  const park = runInNewContext(`${executable}\nparkAntigravitySession`, {
+  const park = runInNewContext(`${executable}\nparkAcpSession`, {
     require(name: string) {
       assert.equal(name, '@main/lib/chat/chat-turn-service.ts')
       return { chatTurnService: { startAgentInitiatedTurn: startAgentTurn } }
     },
     sessions, activeRuns, checkedOutSessions,
     holdSession(key: string) { checkedOutSessions.set(key, true); return () => checkedOutSessions.delete(key) },
-    AntigravityTranscript: class {
+    AcpTranscript: class {
       updates: string[]
       constructor(input: { sink: { updates: string[] } }) { this.updates = input.sink.updates }
       update(update: Notification['update']) { this.updates.push(update.content?.text ?? update.sessionUpdate) }
       finish() { this.updates.push('finish') }
     },
-    requestAntigravityPermission: async () => ({ outcome: { outcome: 'cancelled' } }),
+    requestAcpPermission: async () => ({ outcome: { outcome: 'cancelled' } }),
     setTimeout: () => ({ unref() { return this }, refresh() {} }), clearTimeout() {}, setImmediate,
   })
   park('key', peer, { request: { conversationId: 'chat', context: { runtime: { model: 'model' } } } },
-    lazyService ? undefined : startAgentTurn)
+    { provider: 'antigravity', label: 'Antigravity', startAgentTurn: lazyService ? undefined : startAgentTurn })
   const send = (event: Notification) => peer.sessionUpdate!(event)
   return { peer, outcomes, activeRuns, checkedOutSessions, starts: () => starts, send,
     revoke: () => sessions.delete('key') }

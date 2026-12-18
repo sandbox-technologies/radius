@@ -41,7 +41,6 @@ export const rendererChatInternalPageRuntimeService =
       beginConversationTurn: rendererChatRuntimeService.beginConversationTurn,
       clearPendingSeedForBrowserTab: rendererChatConversationService.clearPendingSeedForBrowserTab,
       getBrowserTabExtras: browserShellTabExtrasStore.getExtras,
-      markConversationMessageActivity: rendererChatConversationService.markConversationMessageActivity,
       openChatInCurrentTab: rendererChatTabRoutingService.openChatInCurrentTab,
       openChatLink: rendererChatLinkNavigationService.openChatLink,
       openChatSplit: rendererChatTabRoutingService.openChatSplit,

@@ -4,7 +4,6 @@ import React from 'react'
 import { X } from 'lucide-react'
 import type { useChatPageDraft } from './use-chat-page-draft'
 import { focusPageEditor } from '../shared/page-editor-focus'
-import { COMPOSER_FOCUS_HINT } from './chat-composer-focus'
 import { connectPageFocus, pageFocus } from '../shared/page-focus'
 import {
   ChatComposerCore, type ChatComposerController,
@@ -15,10 +14,7 @@ import type { BrowserShellChatEditorHandle } from '@renderer/features/chat/host/
 import { exitBrowserShellComposerSuggestions } from '@renderer/features/chat/input/browser-shell-editor-suggestions'
 import { isBrowserShellSkillSuggestionSendBlocked } from '@renderer/features/chat/input/browser-shell-skill-suggestion'
 import { browserTabMentionPluginKey } from '@renderer/features/chat/input/browser-shell-tab-mention-suggestion'
-import {
-  dismissPrelaunchBootShell, isPrelaunchComposerComposing, oncePrelaunchCompositionSettled,
-  readPrelaunchComposerSnapshot,
-} from './prelaunch-composer'
+import { takeInitialInput } from './initial-input'
 import {
   type BrowserShellRichEditorHandle, editorHtmlFromText, type BrowserShellTabMentionEditorHandle,
 } from './chat-editor-content'
@@ -107,14 +103,8 @@ export function useChatComposer({
   const { staleResumeGate, agentConnectGate } = gates
   const { activePlanReply } = recovery
 
-  // --- Boot-shell composer handoff -----------------------------------------
-  // While this chunk was loading, the boot shell (boot.ts) kept a focused
-  // plain-DOM textarea on screen buffering keystrokes. Once the TipTap editor
-  // mounts we adopt the buffered text + caret + submit intent, focus the editor, and
-  // only then tear the shell down — all in one synchronous block, so no
-  // keystroke can land between the two inputs.
-  const prelaunchHandoffStartedRef = React.useRef(false)
-  const [prelaunchSubmit, setPrelaunchSubmit] = React.useState<{ text: string; html: string } | null>(null)
+  const initialInputRead = React.useRef(false)
+  const [initialSubmit, setInitialSubmit] = React.useState<{ text: string; html: string } | null>(null)
 
   const unbindPageFocusRef = React.useRef<(() => void) | null>(null)
   React.useEffect(() => {
@@ -122,20 +112,17 @@ export function useChatComposer({
     return () => unbindPageFocusRef.current?.()
   }, [])
 
-  const completePrelaunchComposerHandoff = React.useCallback(() => {
-    if (prelaunchHandoffStartedRef.current) return
-    prelaunchHandoffStartedRef.current = true
+  const adoptInitialInput = React.useCallback(() => {
+    if (initialInputRead.current) return
+    initialInputRead.current = true
 
-    const finish = () => {
-      const snapshot = readPrelaunchComposerSnapshot()
+    takeInitialInput(snapshot => {
       const editor = editorRef.current as BrowserShellRichEditorHandle | null
       const bufferedText = snapshot?.text ?? ''
       const ownsInput = snapshot?.focused === true && pageFocus.canFocus()
         && !omnibarFocusLeaseRef.current.isActive()
       if (bufferedText) {
         selectionBindingRef.current?.cancelRestore()
-        // What the user typed into the (visually empty) boot input wins over
-        // any restored draft — that empty input is what they were looking at.
         const html = editorHtmlFromText(bufferedText)
         editor?.commands?.setContent?.(html || bufferedText, { emitUpdate: true })
         const selectionStart = snapshot?.selectionStart ?? bufferedText.length
@@ -152,39 +139,25 @@ export function useChatComposer({
           if (ownsInput) focusPageEditor(editor, 'end')
         }
       } else {
-        // Take focus synchronously before the shell (and its focused
-        // textarea) unmounts. A background page finishing hydration must
-        // never queue focus that can steal input back from the selected tab.
         if (ownsInput) focusPageEditor(editor, selectionBindingRef.current?.prepareFocus() ? undefined : 'end')
       }
       if (ownsInput) focusChatInputRef.current()
       if (snapshot?.submitRequested && bufferedText.trim()) {
         // Enter was pressed pre-hydration; replay the send once the host
         // bridge is up (effect below).
-        setPrelaunchSubmit({ text: bufferedText, html: editorHtmlFromText(bufferedText) })
+        setInitialSubmit({ text: bufferedText, html: editorHtmlFromText(bufferedText) })
       }
-      dismissPrelaunchBootShell()
-    }
-
-    // queueMicrotask: run after the mount commit's effects (draft restore)
-    // so a stored draft can never overwrite the adopted text afterwards.
-    if (isPrelaunchComposerComposing()) {
-      // Mid-IME composition: let it settle in the textarea first so composed
-      // characters are not truncated.
-      oncePrelaunchCompositionSettled(() => window.queueMicrotask(finish))
-      return
-    }
-    window.queueMicrotask(finish)
+    })
   }, [editorRef, focusChatInputRef, omnibarFocusLeaseRef, selectionBindingRef])
 
   React.useEffect(() => {
-    if (!prelaunchSubmit) return
+    if (!initialSubmit) return
     // Wait for both the bridge and authoritative runtime state. The boot seed
     // keeps the first frame stable but must never authorize a turn.
     if (!info || !runtimeSelectionAuthoritative) return
-    setPrelaunchSubmit(null)
-    void submitContent({ text: prelaunchSubmit.text, html: prelaunchSubmit.html }).catch(() => {})
-  }, [info, prelaunchSubmit, runtimeSelectionAuthoritative, submitContent])
+    setInitialSubmit(null)
+    void submitContent({ text: initialSubmit.text, html: initialSubmit.html }).catch(() => {})
+  }, [info, initialSubmit, runtimeSelectionAuthoritative, submitContent])
 
   const handleEditorReady = React.useCallback((ref: React.MutableRefObject<unknown>) => {
     const editor = ref.current as BrowserShellChatEditorHandle | null
@@ -193,7 +166,7 @@ export function useChatComposer({
     unbindPageFocusRef.current?.()
     const unbind = pageFocus.bind(focusChatInput)
     unbindPageFocusRef.current = unbind
-    completePrelaunchComposerHandoff()
+    adoptInitialInput()
     if (!isTerminalOpen) pageFocus.flush()
     return () => {
       unbindSelection()
@@ -207,7 +180,7 @@ export function useChatComposer({
       }
     }
   }, [
-    completePrelaunchComposerHandoff,
+    adoptInitialInput,
     bindComposerSelection,
     editorRef,
     focusChatInput,
@@ -272,7 +245,7 @@ export function useChatComposer({
     setInput: updateDraft,
     isStreaming,
     enterDuringTurn: newtabGlobalSnapshot.enterDuringTurn,
-    onStop: isStartingChat && !surfaceTurns.isStreaming && !snapshot?.session?.activeTurnId ? undefined : () => {
+    onStop: isStartingChat && !surfaceTurns.isStreaming ? undefined : () => {
       if (!resolvedChatId) return
       postChatCommand({ type: 'cancel', chatId: resolvedChatId })
     },
@@ -294,7 +267,6 @@ export function useChatComposer({
     connectBanner: <AgentConnectBanner banner={agentConnectGate.banner} />,
     editor: editorFeature,
     shortcuts: undefined,
-    focusHint: COMPOSER_FOCUS_HINT,
     showBranchDropdown: false,
     branchLifecycleStatus: isWorktreeCreating
       ? 'loading'
@@ -319,7 +291,6 @@ export function useChatComposer({
     isStartSubmitPending,
     isStartingChat,
     surfaceTurns.isStreaming,
-    snapshot?.session?.activeTurnId,
     modelsFeature,
     modesFeature,
     newtabGlobalSnapshot.enterDuringTurn,

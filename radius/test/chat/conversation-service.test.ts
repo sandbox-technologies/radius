@@ -1,0 +1,381 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { fork } from 'node:child_process'
+import { EventEmitter, once } from 'node:events'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { conversationSocketPath, registerConversations } from '../../src/main/radiusd/desktop.ts'
+import { providerHistory } from '../../src/main/lib/chat/provider-history.ts'
+import { defaultAgentChatDbPath, openAgentChatDatabase, ensureAgentChatSchema } from '../../src/main/lib/chat/chat-sqlite.ts'
+import { decodeConversation, CONVERSATION_ATTACH, CONVERSATION_DETACH, conversationChannel } from '../../src/shared/chat/conversation.ts'
+import { ConversationService } from '../../src/main/radiusd/conversation-service.ts'
+import { chatStorage } from '../../src/main/lib/chat/chat-storage-runtime.ts'
+import { ConversationStore } from '../../src/renderer/internal-pages/chat/conversation-store.ts'
+import type { ConversationUpdate } from '../../src/shared/chat/conversation.ts'
+
+function reader(db: ReturnType<typeof openAgentChatDatabase>) {
+  const service = new ConversationService(db)
+  return {
+    read(...args: Parameters<ConversationService['read']>) {
+      const frame = service.read(...args)
+      return frame && decodeConversation(frame)
+    },
+  }
+}
+
+function fixture(path = ':memory:') {
+  const db = openAgentChatDatabase({ dbPath: path })
+  ensureAgentChatSchema(db)
+  const service = reader(db)
+  const active = new Set<string>()
+  const sub = (limit = 8) => ({ limit, conversationId: 'chat', revisions: new Map<string, string>() })
+  const event = (turnId: string, seq: number, kind: string, payload: Record<string, unknown> = {}) => {
+    db.prepare('INSERT INTO events VALUES (?, ?, ?, ?, ?, ?)').run(turnId, seq, turnId + seq, kind, seq, JSON.stringify({
+      protocol: 'radius.agent.event', version: 1, eventId: turnId + seq, conversationId: 'chat',
+      runId: turnId, turnId, seq, createdAt: seq, kind, source: 'pi', payload,
+    }))
+  }
+  const begin = (id: string, index: number, parent?: number) => {
+    db.prepare("INSERT INTO turns (id, conversation_id, request_id, model, status, active_turn_index, created_at) VALUES (?, 'chat', ?, 'model', 'running', ?, ?)").run(id, id, index, index)
+    active.add(id)
+    event(id, 1, 'turn.started', parent == null ? {
+      userMessage: { role: 'user', id: 'user-' + id, parts: [{ type: 'text', text: 'hello' }] },
+    } : { origin: 'agent', parentTurnIndex: parent })
+    event(id, 2, 'message.delta', { itemId: id, text: 'A' })
+  }
+  const finish = (id: string, seq = 3) => {
+    event(id, seq, 'message.completed', { itemId: id, text: 'AB' })
+    event(id, seq + 1, 'turn.completed')
+    db.prepare("UPDATE turns SET status = 'completed' WHERE id = ?").run(id)
+    active.delete(id)
+  }
+  return { db, sub, service, active, begin, finish, event }
+}
+
+test('radiusd reads payloads incrementally and shares a decoded revision across subscribers', () => {
+  const { db, active, begin, sub, event } = fixture()
+  begin('one', 0)
+  const prepare = db.prepare.bind(db)
+  let decoded = 0
+  db.prepare = (sql, options) => {
+    const statement = prepare(sql, options)
+    if (/SELECT payload_json, seq FROM events|SELECT t.id, t.request_id, t.active_turn_index, e.payload_json/.test(sql)) {
+      const iterate = statement.iterate!.bind(statement)
+      statement.all = () => { throw Error('Unbounded serialized payload array') }
+      statement.iterate = function* (...args) {
+        for (const row of iterate(...args)) {
+          decoded++
+          yield row
+        }
+      }
+    }
+    return statement
+  }
+  const service = reader(db)
+  const watch = sub()
+  assert.deepEqual(service.read(watch, active), service.read(sub(), active))
+  assert.equal(decoded, 2)
+  event('one', 3, 'message.delta', { itemId: 'one', text: 'B' })
+  assert.equal(service.read(watch, active)?.changed.length, 1)
+  assert.equal(decoded, 3)
+  assert.deepEqual(providerHistory(db, 'chat').at(-1)?.parts, [{ type: 'text', text: 'AB' }])
+  assert.equal(decoded, 6)
+})
+
+test('cold decoding spans batches without publishing partial replies or replaying the suffix twice', () => {
+  const { db, begin, event, active, sub, service } = fixture()
+  begin('one', 0)
+  db.transaction(() => {
+    for (let i = 3; i <= 520; i++) event('one', i, 'message.delta', { itemId: 'one', text: 'withdrawn' })
+    event('one', 521, 'transcript.retracted', { targets: [{ kind: 'message', id: 'one' }] })
+    for (let i = 522; i <= 1111; i++) event('one', i, 'message.delta', { itemId: 'two', text: '界' })
+  })()
+  const watch = sub()
+  const update = service.read(watch, active)!
+  assert.equal(update.changed[0].seq, 1111)
+  const items = update.changed[0].runs.flatMap(r => r.items).filter(item => item.kind === 'assistant')
+  assert.deepEqual(items.map(i => i.text), ['界'.repeat(590)])
+  assert.equal(service.read(watch, active), undefined)
+})
+
+test('item updates match full frames; a missing base requests a fresh snapshot', async () => {
+  const { db, active, begin, sub, event, finish } = fixture()
+  const service = new ConversationService(db)
+  const fast = { ...sub(), itemPatches: true }
+  const full = sub()
+  const callbacks: Array<(value: ConversationUpdate) => void> = []
+  const cursors: [string, string][][] = []
+  const store = new ConversationStore('chat', (_, fn, known) => {
+    callbacks.push(fn)
+    cursors.push(known)
+    return () => {}
+  })
+  const off = store.subscribe(() => {})
+  begin('one', 0)
+  event('one', 3, 'message.completed', { itemId: 'one', text: 'A' })
+  event('one', 4, 'message.delta', { itemId: 'two', text: 'B' })
+  let patches = 0
+  const update = (drop = false) => {
+    const frame = decodeConversation(service.read(fast, active)!)
+    const control = decodeConversation(service.read(full, active)!)
+    if (frame.itemPatches) patches++
+    if (!drop) callbacks.at(-1)!(frame)
+    return control.changed
+  }
+  const initial = update()
+  assert.deepEqual(store.getSnapshot().turns, initial)
+  for (let i = 5; i < 15; i++) {
+    event('one', i, 'message.delta', { itemId: 'two', text: '界' + i })
+    const expected = update()
+    assert.deepEqual(store.getSnapshot().turns, expected)
+  }
+  assert.ok(patches >= 9)
+  event('one', 15, 'message.delta', { itemId: 'two', text: 'lost' })
+  update(true)
+  event('one', 16, 'message.delta', { itemId: 'two', text: 'next' })
+  const latest = update()
+  await Promise.resolve()
+  assert.equal(callbacks.length, 2)
+  assert.deepEqual(cursors[1], [])
+  callbacks[1](decodeConversation(service.read(sub(), active)!))
+  assert.deepEqual(store.getSnapshot().turns, latest)
+  finish('one', 17)
+  const terminal = update()
+  assert.deepEqual(store.getSnapshot().turns, terminal)
+  off()
+})
+
+test('a gap fill with unchanged max sequence reaches live subscribers and reconnects', () => {
+  const { db, active, begin, sub, event, service } = fixture()
+  begin('one', 0)
+  event('one', 4, 'message.delta', { itemId: 'one', text: 'C' })
+  const watch = sub()
+  let receive!: (value: ConversationUpdate) => void
+  const store = new ConversationStore('chat', (_, fn) => { receive = fn; return () => {} })
+  const off = store.subscribe(() => {})
+  receive(service.read(watch, active)!)
+  const known = new Map(watch.revisions)
+  assert.equal(service.read(watch, active), undefined)
+  event('one', 3, 'message.delta', { itemId: 'one', text: 'B' })
+  const update = service.read(watch, active)
+  assert.ok(update)
+  receive(update)
+  const cold = reader(db).read(sub(), active)!
+  assert.deepEqual(store.getSnapshot().turns, cold.changed)
+  assert.deepEqual(reader(db).read({ ...sub(), initial: true, revisions: known }, active)?.changed, cold.changed)
+  assert.equal(service.read(watch, active), undefined)
+  off()
+})
+
+test('provider history never joins assistant segments with repeated item IDs across runs', () => {
+  const { db, begin, event } = fixture()
+  begin('one', 0)
+  event('one', 3, 'message.delta', { itemId: 'one', text: 'only second' })
+  db.exec("UPDATE events SET payload_json=json_set(payload_json,'$.runId','second') WHERE seq=3")
+  assert.deepEqual(providerHistory(db, 'chat').at(-1)?.parts, [{ type: 'text', text: 'only second' }])
+})
+
+test('one revision renders identically on live delivery, mid-stream attach and cold restore', () => {
+  const { db, service, sub, begin, event, active, finish } = fixture()
+  const live = sub()
+  let receive!: (value: ConversationUpdate) => void
+  const store = new ConversationStore('chat', (_, fn) => { receive = fn; return () => {} })
+  const off = store.subscribe(() => {})
+  const update = () => receive(structuredClone(service.read(live, active)!))
+  update()
+  assert.equal(store.getSnapshot().attached, true)
+  begin('a', 0)
+  finish('a')
+  begin('b', 1)
+  update()
+  const before = store.getSnapshot()
+  assert.equal(before.activeTurnId, 'b')
+  assert.equal(before.messages.length, 2)
+  assert.equal(before.agentRuns.length, 2)
+  event('b', 3, 'message.delta', { itemId: 'b', text: 'B' })
+  update()
+  assert.equal(store.getSnapshot().agentRuns[0], before.agentRuns[0])
+  const fresh = service.read(sub(), active)!
+  assert.deepEqual(fresh.changed, store.getSnapshot().turns)
+  assert.equal(service.read(live, active), undefined)
+  finish('b', 4)
+  update()
+  assert.equal(store.getSnapshot().isStreaming, false)
+  const final = store.getSnapshot()
+  const cold = reader(db).read(sub(), active)!
+  assert.deepEqual(cold.changed, final.turns)
+  receive(cold)
+  assert.equal(store.getSnapshot(), final)
+  off()
+  receive(fresh)
+  assert.equal(store.getSnapshot(), final)
+})
+
+test('steers, agent follow-ups, resubmit and late replies preserve turn identity', () => {
+  const { service, sub, active, begin, finish, event, db } = fixture()
+  begin('parent', 0)
+  event('parent', 3, 'system.notice', { presentation: 'steering', userMessage: {
+    role: 'user', id: 'steer', parts: [{ type: 'text', text: 'also' }], metadata: { delivery: 'steer' },
+  } })
+  finish('parent', 4)
+  begin('child', 1, 0)
+  finish('child')
+  const watch = sub()
+  const first = service.read(watch, active)!
+  assert.equal(first.changed[0].messages[1].metadata?.turnId, 'parent')
+  assert.equal(first.changed[1].runs[0].parentTurnIndex, 0)
+  assert.equal(first.changed[1].messages.length, 0)
+  event('child', 5, 'system.notice', { message: 'late' })
+  assert.deepEqual(service.read(watch, active)?.changed.map(t => t.id), ['child'])
+  db.exec("DELETE FROM turns WHERE active_turn_index >= 0")
+  begin('retry', 0)
+  const retry = service.read(watch, active)!
+  assert.deepEqual(retry.order, ['retry'])
+  assert.equal(retry.changed[0].status, 'running')
+  assert.equal(service.read(watch, new Set())!.changed[0].status, 'interrupted')
+})
+
+test('page extension preserves ready rows and ignores callbacks from a detached subscription', () => {
+  const { service, sub, active, begin, finish, db } = fixture()
+  for (let i = 0; i < 9; i++) { begin(String(i), i); finish(String(i)) }
+  begin('9', 9)
+  const subscriptions: Array<(update: ConversationUpdate) => void> = []
+  const store = new ConversationStore('chat', (limit, receive, known) => {
+    subscriptions.push(receive)
+    const update = service.read({ ...sub(limit), revisions: new Map(known), initial: true }, active)!
+    assert.equal(update.changed.length, subscriptions.length === 1 ? 8 : 2)
+    receive(update)
+    return () => {}
+  })
+  const release = store.subscribe(() => {})
+  const initial = store.getSnapshot()
+  assert.equal(initial.turns.length, 8)
+  store.loadEarlier({ prefetchTurnIndexes: [2] })
+  const next = store.getSnapshot()
+  assert.equal(next.turns.length, 10)
+  assert.equal(next.turns[2], initial.turns[0])
+  assert.equal(next.turns[9].status, 'running')
+  assert.equal(next.turns[9], initial.turns[7])
+  subscriptions[0]({ conversationId: 'chat', order: [], changed: [], hasEarlier: false })
+  subscriptions[1]({ conversationId: 'another', order: [], changed: [], hasEarlier: false })
+  assert.equal(next, store.getSnapshot())
+  release()
+})
+
+test('retraction during streaming replays only that turn and cannot revive a withdrawn item', () => {
+  const { service, sub, active, begin, finish, event, db } = fixture()
+  begin('old', 0)
+  finish('old')
+  begin('a', 1)
+  const watch = sub()
+  service.read(watch, active)
+  event('a', 3, 'transcript.retracted', { targets: [{ kind: 'message', id: 'a' }] })
+  const changed = service.read(watch, active)!.changed
+  assert.equal(changed.length, 1)
+  assert.equal(changed[0].runs.length, 0)
+  event('a', 4, 'message.delta', { itemId: 'a', text: 'tombstoned' })
+  event('a', 5, 'message.completed', { itemId: 'next', text: 'replacement' })
+  const next = service.read(watch, active)!.changed[0]
+  assert.doesNotMatch(JSON.stringify(next), /tombstoned/)
+  assert.match(JSON.stringify(next), /replacement/)
+  assert.deepEqual(reader(db).read(sub(), active)!.changed[1], next)
+})
+
+test('the desktop bridge delivers committed turns through the server to multiple surfaces', { timeout: 12000 }, async t => {
+  const home = mkdtempSync(join(tmpdir(), 'radius-' + 'long-profile-'.repeat(8)))
+  const previous = process.env.RADIUS_HOME
+  process.env.RADIUS_HOME = home
+  const path = defaultAgentChatDbPath()
+  const socket = conversationSocketPath()
+  if (process.platform !== 'win32') assert.ok(Buffer.byteLength(socket) <= 103)
+  const { db, begin, finish } = fixture(path)
+  begin('done', 0)
+  finish('done')
+  begin('orphan', 1)
+  const daemon = fork(new URL('../../src/main/radiusd/radiusd.ts', import.meta.url), [socket, path], {
+    execArgv: ['--import', 'tsx'], env: { ...process.env, TSX_TSCONFIG_PATH: 'tsconfig.test.json' },
+  })
+  const ipc = new EventEmitter()
+  const sender = Object.assign(new EventEmitter(), {
+    id: 42, isDestroyed: () => false,
+    send(channel: string, update: import('../../src/shared/chat/conversation').ConversationFrame) { this.emit(channel, decodeConversation(update)) },
+  })
+  t.after(async () => {
+    sender.emit('destroyed')
+    if (daemon.exitCode === null && daemon.signalCode === null) {
+      const exited = once(daemon, 'exit')
+      daemon.kill()
+      await exited
+    }
+    if (previous === undefined) delete process.env.RADIUS_HOME
+    else process.env.RADIUS_HOME = previous
+    rmSync(home, { recursive: true, force: true })
+  })
+  const [ready] = await once(daemon, 'message')
+  assert.deepEqual(ready, { ready: true })
+  registerConversations(ipc as never)
+  const next = async (key: string) => (await once(sender, conversationChannel(key)))[0] as ConversationUpdate
+  const attach = (key: string, limit = 8) => {
+    const result = next(key)
+    ipc.emit(CONVERSATION_ATTACH, { sender }, key, 'chat', limit)
+    return result
+  }
+  const snapshot = await attach('page')
+  db.exec(`INSERT INTO chat_conversations
+    (conversation_id,session_id,scope_id,persistence_root_path,label,created_at,updated_at,last_used_at,profile_id)
+    VALUES ('one','one','work','work','First',1,1,1,'local'),
+           ('two','two','work','work','Second',2,2,2,'local'),
+           ('foreign','foreign','other','other','Other',3,3,3,'other')`)
+  const ids = ['two', 'foreign', 'one', 'two', ...Array.from({ length: 496 }, (_, i) => 'absent-' + i)]
+  const restored = await chatStorage.lookupConversations({ profileId: 'local', conversationIds: ids })
+  assert.deepEqual(restored.map(row => row.conversationId), ['two', 'one'])
+  assert.deepEqual(snapshot.order, ['done', 'orphan'])
+  assert.deepEqual(snapshot.changed.map(row => row.status), ['completed', 'interrupted'])
+  assert.deepEqual(await attach('dock'), snapshot)
+  const control = await attach('control', 0)
+  assert.equal(control.active, null)
+  assert.deepEqual(control.changed, [])
+  ipc.emit(CONVERSATION_DETACH, { sender }, 'page')
+  ipc.emit(CONVERSATION_DETACH, { sender }, 'dock')
+  assert.deepEqual(await attach('restored'), snapshot)
+})
+
+test('provider history follows edits, steering, retractions and the final visible segment from the journal', () => {
+  const { db, begin, event, finish } = fixture()
+  begin('a', 0)
+  event('a', 3, 'system.notice', { userMessage: { role: 'user', id: 'steer', parts: [{ type: 'text', text: 'change' }] } })
+  event('a', 4, 'message.completed', { itemId: 'a', text: 'hidden' })
+  event('a', 5, 'transcript.retracted', { targets: [{ kind: 'message', id: 'a' }] })
+  event('a', 6, 'message.delta', { itemId: 'answer', text: 'yes' })
+  event('a', 7, 'message.delta', { itemId: 'answer', text: 'yes' })
+  begin('b', 1)
+  finish('b')
+  const beforeEdit = providerHistory(db, 'chat', 1)
+  assert.deepEqual(beforeEdit.map(m => m.id), ['user-a', 'steer', 'assistant-a'])
+  assert.deepEqual(beforeEdit[2].parts, [{ type: 'text', text: 'yesyes' }])
+  assert.deepEqual(providerHistory(db, 'chat').at(-1)?.parts, [{ type: 'text', text: 'AB' }])
+  assert.equal(db.prepare("SELECT name FROM sqlite_schema WHERE name = 'chat_messages'").get(), undefined)
+})
+
+test('a failed turn has the same recovery message on live and restored surfaces', () => {
+  const { db, service, sub, active, begin } = fixture()
+  begin('fail', 0)
+  const cursor = sub()
+  const attachments: ConversationStore[] = []
+  for (const live of [true, false]) {
+    const store = new ConversationStore('chat', (_, receive) => {
+      if (live) {
+        receive(service.read(cursor, active)!)
+        db.prepare("UPDATE turns SET status = 'failed', error = 'Too many images' WHERE id = 'fail'").run()
+        active.clear()
+      }
+      receive(service.read(live ? cursor : sub(), active)!)
+      return () => {}
+    })
+    store.subscribe(() => {})
+    assert.deepEqual(store.getSnapshot().lastTurnEnd, { ok: false, message: 'Too many images' })
+    attachments.push(store)
+  }
+  assert.deepEqual(attachments[0].getSnapshot(), attachments[1].getSnapshot())
+})

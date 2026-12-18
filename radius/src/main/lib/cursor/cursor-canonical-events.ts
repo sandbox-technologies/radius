@@ -288,7 +288,7 @@ function filePatchEventsForTool(args: {
   const file = {
     path,
     kind: type === 'delete' ? 'delete' : type === 'write' ? 'modify' : 'modify',
-    ...(patch ? { patch, diffString: patch, diff: patch } : {}),
+    ...(patch ? { patch } : {}),
     ...(type === 'write' && typeof toolArgs.fileText === 'string' ? { afterFullFileContent: toolArgs.fileText } : {}),
     linesAdded: numberField(resultValue?.linesAdded) ?? (type === 'write' ? stringField(toolArgs.fileText).split('\n').length : 0),
     linesRemoved: numberField(resultValue?.linesRemoved) ?? 0,

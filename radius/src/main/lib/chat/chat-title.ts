@@ -1,3 +1,4 @@
+import { call } from '../../radiusd/desktop'
 import { ipcMain, net } from 'electron'
 import { randomUUID } from 'node:crypto'
 
@@ -88,10 +89,7 @@ async function generateChatTitle(request: GenerateChatTitleRequest): Promise<Gen
 
   const requestId = `pi-title-${randomUUID()}`
   try {
-    // Registering title IPC must not pull chat SDKs into the browser boot graph.
-    // Remote titles need no local agent runtime at all.
-    const { generatePiChatTitle } = await import('@main/lib/pi/pi-runner')
-    const rawTitle = await generatePiChatTitle({
+    const rawTitle = await call('generatePiChatTitle', {
       requestId,
       conversationId: context.identity.conversationId,
       cwd: context.identity.projectPath?.trim() || context.identity.cwdPath?.trim() || process.cwd(),

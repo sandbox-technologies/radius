@@ -50,13 +50,19 @@ async function handleCloudMacRpc(method: string, params: unknown): Promise<unkno
   throw new Error(`Unknown Cloud Mac RPC method: ${method}`)
 }
 
-export const browserHarnessRpcServer = new BrowserHarnessRpcServer(
-  (payload: BrowserHarnessRpcCorePayload) => {
+export function handleBrowserHarnessRpc(payload: BrowserHarnessRpcCorePayload) {
+    if (payload.method === 'browser.promptHint') {
+      const { context, text } = payload.params as { context?: Parameters<typeof browserHarnessService.buildPromptHint>[0]; text: string }
+      return browserHarnessService.buildPromptHint(context, text)
+    }
     if (typeof payload.method === 'string' && payload.method.startsWith('cloud_mac.')) {
       return handleCloudMacRpc(payload.method, payload.params)
     }
     return browserHarnessService.handleRpc(payload as BrowserHarnessRpcPayload)
-  },
+}
+
+export const browserHarnessRpcServer = new BrowserHarnessRpcServer(
+  handleBrowserHarnessRpc,
   (targetId, send) => {
     if (process.env.INSPECTOR_AGENT_HARNESS !== '1') throw new Error('Recording transport is disabled.')
     const target = webContents.fromDevToolsTargetId(targetId)

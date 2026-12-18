@@ -94,7 +94,7 @@ test('Radius persistence uses Electron node:sqlite without localStorage or in-me
     'utf8',
   )
   const chatPersistence = await readFile(
-    join(repoRoot, 'radius/src/renderer/features/chat/transport/browser-shell-chat-persistence.ts'),
+    join(repoRoot, 'radius/src/main/lib/chat/provider-history.ts'),
     'utf8',
   )
   const turnService = await readFile(
@@ -113,40 +113,13 @@ test('Radius persistence uses Electron node:sqlite without localStorage or in-me
   assert.doesNotMatch(cacheBootstrap, /better-sqlite3|fallback-in-memory/)
 })
 
-test('Radius chat path streams after listener attach and replays by polling the turn journal', async () => {
-  const transport = await readFile(
-    join(repoRoot, 'radius/src/renderer/features/chat/transport/browser-shell-chat-transport.ts'),
-    'utf8',
-  )
-  const contracts = await readFile(join(repoRoot, 'radius/src/shared/chat/contracts.ts'), 'utf8')
-  const turnService = await readFile(join(repoRoot, 'radius/src/main/lib/chat/chat-turn-service.ts'), 'utf8')
-  const journal = await readFile(join(repoRoot, 'radius/src/main/lib/chat/chat-turn-journal.ts'), 'utf8')
-  const chatSession = await readFile(join(repoRoot, 'packages/chat-ui/src/hooks/useChatSession.ts'), 'utf8')
-  const browserShellSession = await readFile(
-    join(repoRoot, 'radius/src/renderer/internal-pages/chat/use-chat-history.ts'),
-    'utf8',
-  )
-
-  assert.match(contracts, /CHAT_TURN_CONTINUE_CHANNEL/)
-  assert.match(turnService, /continueTurn\(/)
-  assert.match(transport, /sendEvents\(/)
-  assert.match(transport, /chatTurnContinue\(\{ turnId \}\)/)
-  assert.match(transport, /browserUrl: request\.browserUrl \?\? context\.browserUrl/)
-  assert.match(transport, /currentBrowserTab: request\.currentBrowserTab \?\? context\.currentBrowserTab/)
-  assert.match(transport, /request\.openBrowserTabs\?\.length \? request\.openBrowserTabs : context\.openBrowserTabs/)
-  assert.match(transport, /browserShellRadiusTurnStore\.applyEvents/)
-  assert.match(transport, /TURN_RESUME_POLL_INTERVAL_MS/)
-  assert.match(transport, /chatTurnResume\(\{ turnId, afterSeq: lastSeq \}\)/)
-  assert.match(transport, /type: 'text-delta'/)
-  assert.match(transport, /pushAssistantTextCompatibilityChunk/)
-  assert.match(transport, /createAbortError/)
-  assert.match(transport, /queue\.fail\(createAbortError\(\)\)/)
-  assert.match(transport, /removeEventListener\('abort', abortListener\)/)
-  assert.match(browserShellSession, /useSurfaceChatTurns\(/)
-  assert.doesNotMatch(transport, /chatTurnResume\(\{ turnId, afterSeq: 0 \}\)/)
-  assert.match(journal, /JOURNAL_FLUSH_DELAY_MS/)
-  assert.match(journal, /pendingEvents/)
-  assert.match(chatSession, /if \(!historyLoaded\) return[\s\S]*if \(state\.isStreaming\) return undefined/)
+test('the built daemon starts the selected harness and sends journal revisions through the conversation socket', async () => {
+  const daemon = await readFile(join(repoRoot, 'radius/src/main/radiusd/radiusd.ts'), 'utf8')
+  const service = await readFile(join(repoRoot, 'radius/src/main/lib/chat/chat-turn-service.ts'), 'utf8')
+  assert.match(daemon, /new ConversationService\(db\)/)
+  assert.match(daemon, /observeConversationCommits/)
+  assert.match(service, /extension\.turn\.start\(/)
+  assert.doesNotMatch(service, /from 'electron'|broadcastToSubscribers|chatTurnContinue/)
 })
 
 test('Radius wires the Pi provider into chat alongside the other runtime providers', async () => {
@@ -376,7 +349,7 @@ test('Radius packages Pi runtime with browser harness tools and RPC bridge', asy
     /pi\.on\('tool_call',[\s\S]*?const browserHarnessResult = await handleBrowserHarnessToolCall\(event\)\s*if \(browserHarnessResult\) return browserHarnessResult/,
   )
 
-  assert.match(manager, /ensureBrowserHarnessRpcStarted\(\)/)
+  assert.match(manager, /browserRpc\.ensureStarted\(\)/)
   assert.match(manager, /INSPECTOR_BROWSER_HARNESS_RPC_URL/)
   assert.match(manager, /INSPECTOR_BROWSER_HARNESS_RPC_TOKEN/)
   assert.match(host, /writePiRuntimeOptions\((?:session|activeSession), runtimeSettings, message\.selectedModel/)

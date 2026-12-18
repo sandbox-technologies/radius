@@ -26,7 +26,6 @@ type ChatInternalPageStaticDeps = Pick<
   | 'beginConversationTurn'
   | 'clearPendingSeedForBrowserTab'
   | 'getBrowserTabExtras'
-  | 'markConversationMessageActivity'
   | 'openChatInCurrentTab'
   | 'openChatLink'
   | 'openChatSplit'

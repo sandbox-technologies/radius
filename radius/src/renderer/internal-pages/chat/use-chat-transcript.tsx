@@ -5,7 +5,6 @@ import { ChatScrollableTranscript, type ChatFileChangeSummaryActionContext } fro
 import { AsyncQuestionProvider } from '@inspector/chat-ui/tools'
 import type { BackgroundTaskStripEntry } from '@inspector/chat-ui/agent-items'
 import React from 'react'
-import { InternalPageLoading } from '../shared/internal-page-loading'
 import type { BrowserShellChatBackgroundTaskStopResponse } from '@shared/chat/contracts'
 import { useChatBackgroundTasks } from '@renderer/features/chat/hooks/use-chat-background-tasks'
 import { resolveResubmitAttachments } from './resubmit-attachments'
@@ -67,7 +66,7 @@ export function useChatTranscript({
   const {
     transcriptAgentRuns, isStreaming, messageAttachmentPreviewUrls, isStartSurface, asyncQuestion,
     citationSources, userMessageEntries, visibleTranscriptAgentRuns, modelChangeEvents,
-    transcriptIsStreaming, transcriptVirtualization, isResolvingExistingChat,
+    transcriptIsStreaming, transcriptVirtualization,
   } = history
   const submitTextRef = useLatestRef(submission.submitText)
   const { runtime } = selection
@@ -318,7 +317,7 @@ export function useChatTranscript({
   )
   const surfaceMessagesContent = (
     <>
-      {isResolvingExistingChat ? <InternalPageLoading kind="chat" /> : messagesContent}
+      {messagesContent}
       {startScreenContent}
     </>
   )

@@ -15,7 +15,7 @@ vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.Mo
   exports: icons, require: (name: string) => name === './glyphs' ? glyphs : require(name),
 })
 const { Claude, Cursor, OpenAI, ZLM } = icons
-import { runtimeProviderIconName, piInferenceProviderIconName } from '../../src/renderer/features/chat/runtime/runtime-model-icon'
+import { runtimeModelIconName, runtimeProviderIconName, piInferenceProviderIconName } from '../../src/renderer/features/chat/runtime/runtime-model-icon'
 
 test('boot model icons use the exact same SVG markup as each hydrated brand icon', () => {
   for (const [name, component] of Object.entries({ openai: OpenAI, claude: Claude, cursor: Cursor, zai: ZLM })) {
@@ -25,6 +25,8 @@ test('boot model icons use the exact same SVG markup as each hydrated brand icon
 })
 
 test('runtime and inference provider icon selection is shared by boot seeds and React', () => {
+  assert.equal(runtimeModelIconName({ provider: 'pi', model: 'anthropic/custom' }), 'claude')
+  assert.equal(runtimeModelIconName({ provider: 'pi', model: 'pi-selected-model' }), 'openai')
   assert.equal(runtimeProviderIconName('codex-bridge'), 'openai')
   assert.equal(runtimeProviderIconName('claude-code'), 'claude')
   assert.equal(runtimeProviderIconName('cursor'), 'cursor')

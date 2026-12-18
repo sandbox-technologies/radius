@@ -642,7 +642,7 @@ function normalizeFileChangeForDisplay(change: CodexFileChange) {
   return {
     path,
     kind,
-    ...(patch ? { patch, diffString: patch, diff: patch } : {}),
+    ...(patch ? { patch } : {}),
     ...(content && kind === 'delete' ? { beforeFullFileContent: content } : {}),
     ...(content && kind !== 'delete' ? { afterFullFileContent: content } : {}),
     linesAdded: additions,

@@ -31,7 +31,7 @@ export function createClaudeSubagentProjection(threadId: string, runId: string, 
   let running = true
   let initialPrompt: string | null | undefined
   const apply = (events: RuntimeAgentCanonicalEventInput[]) => {
-    reducer.applyRetained(events.map(event => createCanonicalRadiusAgentEvent({
+    reducer.apply(events.map(event => createCanonicalRadiusAgentEvent({
       ...event, raw: undefined, conversationId: threadId, turnId: runId, runId, seq: ++seq, createdAt: Date.now(),
     })), { isStreaming: running })
   }

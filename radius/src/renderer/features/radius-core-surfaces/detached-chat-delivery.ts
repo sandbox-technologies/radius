@@ -1,6 +1,5 @@
-import type { BrowserShellChatTurnEventsPayload } from '@shared/chat/contracts'
+import type { ConversationFrame } from '@shared/chat/conversation'
 
-type TurnEvents = BrowserShellChatTurnEventsPayload
 type Target = {
   readonly pageVisible?: boolean
   readonly viewportVisible?: boolean
@@ -9,10 +8,6 @@ type Target = {
   observeState(listener: () => void): () => void
 }
 
-// Transport limits, not presentation timing. Keep a short burst of ordinary
-// deltas in one envelope. Never split or truncate an existing producer batch.
-const MAX_EVENTS = 16
-const MAX_JSON_CHARS = 16_384
 const FLUSH_MS = 200
 
 function detached(target: Target): boolean {
@@ -20,77 +15,64 @@ function detached(target: Target): boolean {
     target.viewportVisible === false && target.boundToViewport === false
 }
 
-function deltaSize(payload: TurnEvents, turnId: string): number | null {
-  if (payload.turnId !== turnId || payload.events.length !== 1 || Object.keys(payload).length !== 2) return null
-  const event = payload.events[0]
-  if (event?.turnId !== turnId || (event.kind !== 'message.delta' && event.kind !== 'tool.output.delta')) return null
-  try {
-    return JSON.stringify(payload).length
-  } catch {
-    return null
-  }
-}
-
-/** One native platform bridge. Each document subscription owns its own queue. */
+/** Only a full replacement supersedes earlier work. Retain the ordered
+ * patch chain until the next visible flush or replacement. */
 export function createDetachedChatDelivery(target: Target) {
-  const queues = new Set<{ turnId: string; flush: () => void; discard: () => void }>()
-
-  function events(turnId: string, emit: (payload: TurnEvents) => void) {
-    let pending: TurnEvents['events'] = []
-    let chars = 0
+  const resets = new Set<() => void>()
+  function conversation(id: string, emit: (frame: ConversationFrame) => void) {
+    let pending: ConversationFrame | undefined
+    let previous: Pick<ConversationFrame, 'order' | 'active' | 'hasEarlier'> | undefined
     let timer: ReturnType<typeof setTimeout> | undefined
     let disposed = false
-    const discard = () => {
+    function clear() {
       if (timer !== undefined) clearTimeout(timer)
       timer = undefined
-      pending = []
-      chars = 0
+      pending = undefined
     }
-    const flush = () => {
-      if (!pending.length || disposed) return
-      const batch = pending
-      discard()
-      emit({ turnId, events: batch })
+    function discard() {
+      clear()
+      previous = undefined
     }
-    const queue = { turnId, flush, discard }
+    function flush() {
+      const frame = pending
+      clear()
+      if (frame && !disposed) emit(frame)
+    }
     const stop = target.observeState(() => {
-      if (pending.length && !detached(target)) flush()
+      if (pending && !detached(target)) flush()
     })
-    queues.add(queue)
+    resets.add(discard)
     return {
-      push(payload: TurnEvents) {
-        if (disposed) return
-        const size = detached(target) ? deltaSize(payload, turnId) : null
-        if (size === null || size > MAX_JSON_CHARS) {
+      push(frame: ConversationFrame) {
+        if (disposed || frame.conversationId !== id) return
+        const { active, order, hasEarlier } = frame
+        const eligible = detached(target) && active && !frame.queued?.length &&
+          frame.changed.length + (frame.itemPatches?.length ?? 0) === 1 && frame.changedTurnId === active.turnId &&
+          previous?.active?.turnId === active.turnId && previous.active.requestId === active.requestId &&
+          previous.hasEarlier === hasEarlier && previous.order.length === order.length &&
+          previous.order.every((key, i) => key === order[i])
+        previous = frame.queued?.length ? undefined : { active, order, hasEarlier }
+        if (!eligible) {
           flush()
-          if (!disposed) emit(payload)
+          if (!disposed) emit(frame)
           return
         }
-        if (chars + size > MAX_JSON_CHARS) flush()
-        if (disposed) return
-        pending.push(payload.events[0])
-        chars += size
-        if (pending.length >= MAX_EVENTS) flush()
-        else timer ??= setTimeout(flush, FLUSH_MS)
+        if (frame.itemPatches?.length && (pending?.itemPatches?.length ?? 0) >= 16) flush()
+        pending = pending && frame.itemPatches?.length
+          ? { ...frame, changed: pending.changed, itemPatches: [...(pending.itemPatches ?? []), ...frame.itemPatches] }
+          : frame
+        timer ??= setTimeout(flush, FLUSH_MS)
       },
       release() {
         if (disposed) return
         disposed = true
         discard()
-        queues.delete(queue)
+        resets.delete(discard)
         stop()
       },
     }
   }
-  return {
-    events,
-    beforeEnd(turnId: string) {
-      for (const queue of [...queues]) if (queue.turnId === turnId) queue.flush()
-    },
-    discard() {
-      for (const queue of queues) queue.discard()
-    },
-  }
+  return { conversation, discard() { for (const reset of resets) reset() } }
 }
 
 export type DetachedChatDelivery = ReturnType<typeof createDetachedChatDelivery>

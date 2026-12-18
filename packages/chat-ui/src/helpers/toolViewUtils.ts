@@ -182,6 +182,14 @@ export function commandOutputToString(value: unknown): string {
   return toolContentToString(value)
 }
 
+export function singleFileSuccess(success: Record<string, unknown>): Record<string, unknown> {
+  if (!Array.isArray(success.files) || success.files.length !== 1) return success
+  const [file] = success.files
+  return file && typeof file === 'object' && !Array.isArray(file)
+    ? { ...(file as Record<string, unknown>), ...success }
+    : success
+}
+
 export function mergeToolResultDetails(value: unknown): unknown {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return value
   const record = value as Record<string, unknown>

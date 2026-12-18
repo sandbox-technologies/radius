@@ -3,13 +3,11 @@ import type { AppearanceSnapshot } from '@shared/appearance/contracts'
 import type {
   BrowserTabAttachmentDescriptor,
   ChatAttachment,
-  ChatMessage,
   ChatMessagePart,
   MentionContextDescriptor,
 } from '@inspector/contracts'
 import type {
   BrowserShellChatContextPayload,
-  BrowserShellChatEndPayload,
   BrowserShellChatQuoteAttachment,
   BrowserShellPermissionMode,
   BrowserShellPermissionReplyPayload,
@@ -134,36 +132,7 @@ export interface ChatPageMessagePartsPatch {
 export interface ChatPageSessionSnapshot {
   isStreaming: boolean
   faviconStatus?: 'streaming' | 'done' | null
-  errorMessage?: string | null
-  lastTurnEnd?: BrowserShellChatEndPayload | null
   messageCount?: number
-  messages?: ChatMessage[]
-  /** Identifies the complete messages and any reusable draft and open tabs after this delivery. */
-  messageRevision?: string
-  /** Wire only. Keep the first `start` messages from this base and replace the remainder. */
-  messagePatch?: {
-    baseRevision: string
-    start: number
-    messages: ChatMessage[]
-    firstMessageParts?: ChatPageMessagePartsPatch
-    /** Reuse only the draft string; queue and seed state always travel in full. */
-    reuseDraft?: true
-    /** Restore this many unchanged open tabs from the base. Wire list must be empty. */
-    reuseOpenTabs?: number
-  }
-  /**
-   * The active turn id, if any. The surface owns its own reducer and subscribes
-   * to this turn's raw event stream directly; the host only needs to surface
-   * the id so a freshly-mounted surface can attach without polling.
-   */
-  activeTurnId?: string | null
-  /**
-   * Transcript turn index for `activeTurnId`, or the pending submitted turn
-   * before main has allocated a concrete turn id. The internal chat surface
-   * reduces raw events locally, so it needs this replacement boundary
-   * immediately when a resubmit restarts from an earlier user message.
-   */
-  activeTurnIndex?: number | null
 }
 
 export interface ChatPageSeedSnapshot {
@@ -281,20 +250,10 @@ export interface ChatPageCommandResult {
 }
 
 export interface ChatPageReadyCapabilities {
-  /** Advertise local event reduction to older hosts before requesting message patches. */
-  surfaceOwnedTurnHydration?: number
-  /** Can reconstruct updates against the previous full transcript. */
-  messageReferences?: boolean
-  /** Reconstruct sparse part edits/appends within the first replaced message. */
-  messagePartReferences?: boolean
-  /** Can restore the unchanged composer draft from the same document revision. */
-  draftReferences?: boolean
-  openTabReferences?: boolean
   /** The mounted editor has installed the hidden reset/commit handlers. */
   warmNewtabReset?: number
 }
 
-export const CHAT_PAGE_SURFACE_OWNED_TURN_HYDRATION_VERSION = 1
 
 export type ChatPageCommand =
   | {
@@ -302,8 +261,6 @@ export type ChatPageCommand =
       chatId: string | null
       presentationGeneration?: string | null
       capabilities?: ChatPageReadyCapabilities
-      /** The page missed the referenced transcript and needs a complete replay. */
-      requireMessages?: boolean
     }
   | {
       type: 'send'
@@ -321,6 +278,7 @@ export type ChatPageCommand =
       tabAttachments?: BrowserTabAttachmentDescriptor[]
       resubmit?: {
         messageIndex: number
+        messageId: string
       }
     }
   | {
@@ -358,7 +316,6 @@ export type ChatPageCommand =
   | { type: 'queue-remove'; chatId: string; queuedMessageId: string }
   | { type: 'queue-clear'; chatId: string }
   | { type: 'cancel'; chatId: string }
-  | { type: 'continue'; chatId: string }
   | { type: 'preview-tab'; tabId: number | null }
   | { type: 'open-link'; target: ChatLinkNavigationTarget }
   | {

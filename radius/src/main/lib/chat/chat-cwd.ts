@@ -1,4 +1,4 @@
-import { app } from 'electron'
+import * as electron from 'electron'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -20,12 +20,12 @@ let cached: CwdMap | null = null
 let cachedMoved: CwdMap | null = null
 
 function mapPath(): string {
-  const userData = app?.getPath?.('userData') ?? join(homedir(), '.browser-shell')
+  const userData = process.env.RADIUS_USER_DATA_PATH ?? electron.app?.getPath?.('userData') ?? join(homedir(), '.browser-shell')
   return join(userData, 'chat-cwd-map.json')
 }
 
 function movedMapPath(): string {
-  const userData = app?.getPath?.('userData') ?? join(homedir(), '.browser-shell')
+  const userData = process.env.RADIUS_USER_DATA_PATH ?? electron.app?.getPath?.('userData') ?? join(homedir(), '.browser-shell')
   return join(userData, 'chat-moved-cwd-map.json')
 }
 
@@ -159,7 +159,7 @@ export function resolveCwdForChat(chatId: string, chatTitle?: string): string {
     mkdirSync(candidate, { recursive: true })
   } catch (err) {
     console.warn(`${LOG} failed to create ${candidate}:`, err)
-    candidate = join(app?.getPath?.('userData') ?? homedir(), 'chat-fallback', slug)
+    candidate = join(process.env.RADIUS_USER_DATA_PATH ?? electron.app?.getPath?.('userData') ?? homedir(), 'chat-fallback', slug)
     mkdirSync(candidate, { recursive: true })
   }
 

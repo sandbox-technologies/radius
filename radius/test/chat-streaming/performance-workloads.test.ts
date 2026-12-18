@@ -90,12 +90,13 @@ test('integrity hashes ignore object key order, not content or array order', () 
   assert.notEqual(canonicalJson([1, 2]), canonicalJson([2, 1]))
 })
 
-test('real journal and projection pipeline retain exact interleaved output without claiming UI acceptance', async () => {
+test('real journal and radiusd windows retain exact interleaved output without claiming UI acceptance', async () => {
   const result = await benchmarkJournal({ ...CHAT_BASELINE, historyTurnsTotal: 16,
     durationSeconds: 1, updatesPerSecondPerStream: 5 })
   assert.equal(result.integrity.persistedCanonicalEventsExact, true)
   assert.equal(result.measurements.persistedEvents, 40)
   assert.equal(result.measurements.viewportHydrationMs.samples, 8)
+  assert.equal(result.scope, 'node-journal-and-radiusd-window-component')
   assert.equal(result.productAcceptance, 'not-tested')
   assert.ok(result.excluded.includes('UI retirement'))
 })

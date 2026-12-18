@@ -74,12 +74,7 @@ test('chat page state normalizes a route-keyed durable composer document', () =>
 
   assert.equal(state.chatId, 'chat:one')
   assert.equal(state.composer.draft, 'hello')
-  assert.equal(state.composer.queuedMessages.length, 2)
-  assert.equal(state.composer.queuedMessages[0]?.mentionContexts.length, 1)
-  assert.equal(state.composer.queuedMessages[0]?.imageAttachments[0]?.id, 'img1')
-  assert.equal(state.composer.queuedMessages[0]?.quoteAttachments[0]?.text, 'Queued context')
-  assert.equal(state.composer.queuedMessages[1]?.quoteAttachments[0]?.text, 'Quote-only context')
-  assert.equal(state.composer.imageAttachments[0]?.id, 'img2')
+  assert.equal('queuedMessages' in state.composer, false, 'an old local queue must never replay')
   assert.equal(state.composer.quoteAttachments[0]?.text, 'Current context')
   assert.equal(state.ui.terminalOpen, true)
   assert.equal(state.ui.terminalHeightPx, 320)
@@ -92,17 +87,6 @@ test('chat page state saves patches into localStorage by chat id', () => {
     saveChatPageState('chat:one', {
       composer: {
         draft: 'draft',
-        queuedMessages: [
-          {
-            id: 'q1',
-            text: 'Queued',
-            inputText: 'Queued',
-            html: '',
-            mentionContexts: [],
-            imageAttachments: [],
-            quoteAttachments: [],
-          },
-        ],
       },
       ui: {
         terminalOpen: true,
@@ -111,7 +95,6 @@ test('chat page state saves patches into localStorage by chat id', () => {
 
     const state = loadChatPageState('chat:one')
     assert.equal(state?.composer.draft, 'draft')
-    assert.equal(state?.composer.queuedMessages[0]?.id, 'q1')
     assert.equal(state?.ui.terminalOpen, true)
     assert.equal(state?.ui.terminalHeightPx, 240)
     assert.equal(harness.storage.size, 1)

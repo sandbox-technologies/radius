@@ -2,14 +2,14 @@ import { BrowserWindow, ipcMain } from 'electron'
 import { getProfileWindowManager } from '@main/features/profiles/window-manager/profile-window-manager'
 import { CHAT_CONVERSATIONS_UPSERT_CHANNEL, CHAT_CONVERSATION_LOOKUP_CHANNEL, CHAT_CONVERSATIONS_LOOKUP_CHANNEL,
   parseChatConversationsLookupRequest,
-  CHAT_HISTORY_LOAD_CHANNEL, CHAT_HISTORY_SAVE_CHANNEL,
-  type ChatConversationsUpsertRequest, type ChatHistoryLoadRequest, type ChatHistorySaveRequest,
+  CHAT_HISTORY_LOAD_CHANNEL,
+  type ChatConversationsUpsertRequest, type ChatHistoryLoadRequest,
   type ChatConversationLookupRequest } from '@shared/chat/history-contracts'
 import type { ChatStorage } from './chat-storage-contracts'
 
 /** Register inexpensive routes; storage work starts only when dispatched. */
 export function registerChatStorageHistoryHandlers(storage: Pick<ChatStorage,
-  'loadHistory' | 'saveHistory' | 'upsertConversations' | 'lookupConversation' | 'lookupConversations'>,
+  'loadHistory' | 'upsertConversations' | 'lookupConversation' | 'lookupConversations'>,
 onConversationIndexChanged: () => void = () => {}): void {
   ipcMain.handle(CHAT_CONVERSATIONS_LOOKUP_CHANNEL, async (event, value: unknown) => {
     const request = parseChatConversationsLookupRequest(value)
@@ -38,10 +38,6 @@ onConversationIndexChanged: () => void = () => {}): void {
     return entry
   })
   ipcMain.handle(CHAT_HISTORY_LOAD_CHANNEL, (_event, request: ChatHistoryLoadRequest) => storage.loadHistory(request))
-  ipcMain.handle(CHAT_HISTORY_SAVE_CHANNEL, async (_event, request: ChatHistorySaveRequest) => {
-    await storage.saveHistory(request)
-    onConversationIndexChanged()
-  })
   ipcMain.handle(CHAT_CONVERSATIONS_UPSERT_CHANNEL, async (event, request: ChatConversationsUpsertRequest) => {
     if (request.cachedMetadata) {
       const window = BrowserWindow.fromWebContents(event.sender)

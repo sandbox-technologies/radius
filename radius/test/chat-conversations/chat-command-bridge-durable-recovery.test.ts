@@ -22,7 +22,7 @@ function declaration(name: string): string {
 }
 const executable = ts.transpileModule([
   declaration('resolveReadyChatIdForActiveTab'), declaration('getRequest'), declaration('handleReady'),
-  'globalThis.ready = () => handleReady(null, true, "page");',
+  'globalThis.ready = () => handleReady(null, "page");',
 ].join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
 
 function fixture() {
@@ -39,7 +39,7 @@ function fixture() {
   const sandbox = {
     historyBindingGeneration: 0, disposed: false, pageReadyForDocument: false,
     pendingConversationLookups: new Map<string, Promise<void>>(), completedConversationLookups: new Set<string>(),
-    deliveredSnapshot: {}, wc: { id: 77 },
+    deliveredSignature: {}, wc: { id: 77 },
     getTab: () => tab, getDeps: () => deps, getSurfaceBinding: () => undefined,
     parseChatPageUrl, isChatPageUrl, getBrowserTabChromeTitle: () => 'Saved chat',
     clearHostReadySnapshotFallback: noop, dispatchNewtabReady: noop,

@@ -839,37 +839,6 @@ export class RendererChatConversationService {
     })
   }
 
-  readonly markConversationMessageActivity = (
-    scopeId: string,
-    conversationId: string,
-    timestamp = this.now(),
-  ): boolean => this.state.setState((previous) => {
-    let changed = false
-    const mark = (conversation: BrowserShellChatConversation): BrowserShellChatConversation => {
-      if (conversation.id !== conversationId) return conversation
-      const lastUsedAt = Math.max(conversation.lastUsedAt, timestamp)
-      if (conversation.lastMessageAt === timestamp && conversation.lastUsedAt === lastUsedAt) {
-        return conversation
-      }
-      changed = true
-      return { ...conversation, lastMessageAt: timestamp, lastUsedAt }
-    }
-    const conversations = (previous.conversationsByScopeId[scopeId] ?? []).map(mark)
-    const history = (previous.conversationHistoryByScopeId[scopeId] ?? []).map(mark)
-    if (!changed) return previous
-    return {
-      ...previous,
-      conversationsByScopeId: {
-        ...previous.conversationsByScopeId,
-        [scopeId]: conversations,
-      },
-      conversationHistoryByScopeId: {
-        ...previous.conversationHistoryByScopeId,
-        [scopeId]: history,
-      },
-    }
-  })
-
   readonly updateConversationInputState = (
     scopeId: string,
     conversationId: string,

@@ -773,7 +773,7 @@ export function installRadiusCoreSurfaceHostApiBridge(
       if (disposed || typeof state.ready !== 'boolean') return
       const wasReady = ready
       ready = state.ready
-      if (ready === false && wasReady !== false) hostGeneration = crypto.randomUUID()
+      if (ready === false && wasReady === true) hostGeneration = crypto.randomUUID()
       if (ready !== false && wasReady === false) postReady()
     })
     postReady()
