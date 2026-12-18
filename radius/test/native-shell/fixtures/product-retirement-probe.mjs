@@ -138,21 +138,6 @@ export async function exerciseProductRetirement({ evaluate, until, pause, url, r
     globalThis.__productRetirement={window:w,tabId:created.tabId,asset:files[0],exportName:match[1]};
     return {windowId:w.id,tabId:created.tabId,asset:files[0],exportName:match[1]};
   })()`);
-  // Logging only: correlate main-to-host messages with lifecycle phases.
-  // A message observed during restore is not necessarily its initiating wake.
-  // Preserve exact arguments and return values.
-  await evaluate(`(()=>{
-    const target=globalThis.__productRetirement.window.webContents;
-    for(const method of ['send','postMessage']){
-      const original=target[method];
-      target[method]=function(...args){
-        const state=this.getRestorableHostState();
-        if(state.phase!=='ready')console.info('[retirement-delivery-diagnostic]',JSON.stringify({method,
-          channel:args[0],phase:state.phase,checkpointBytes:state.checkpointBytes,queued:state.queuedOperations}));
-        return original.apply(this,args);
-      };
-    }
-  })()`);
   await until('guest document ready', () => evaluate(`(async()=>{
     const {window:w,tabId}=globalThis.__productRetirement;
     const guest=w.getBrowserTab(tabId)?.webContents;

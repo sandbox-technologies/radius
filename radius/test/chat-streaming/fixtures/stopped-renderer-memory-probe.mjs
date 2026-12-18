@@ -149,7 +149,6 @@ export async function exerciseStoppedRendererMemory({ evaluate, until, pause, ur
   try {
     result.initial = await inspect()
     await evaluate(`globalThis.__stoppedMemoryFixture.c.executeJavaScript('globalThis.__memoryHeartbeat=0;setInterval(()=>globalThis.__memoryHeartbeat++,50);true')`)
-    console.log('memory-process: owned renderer identified')
     result.whileStopped = await withStoppedRenderer({
       inspect, ownership, signal: (pid, signal) => process.kill(pid, signal), waitForState, record,
       body: async identity => {
@@ -162,7 +161,6 @@ export async function exerciseStoppedRendererMemory({ evaluate, until, pause, ur
           await pause(1000)
         }
         const initial = await readAndRecord('stopped-baseline')()
-        console.log('memory-process: stopped; awaiting a natural periodic sample')
         return waitForFreshMemorySample({
           read: readAndRecord('stopped'), pause, now: () => performance.now(), minimumSamples: initial.samples,
           check: () => checkState(true, identity), record: () => {},
@@ -172,7 +170,6 @@ export async function exerciseStoppedRendererMemory({ evaluate, until, pause, ur
     await sample('stopped-renderer-resumed')
     const resumedCounter = await evaluate('globalThis.__stoppedMemoryFixture.c.executeJavaScript("globalThis.__memoryHeartbeat")')
     await until('resumed renderer executes again', () => evaluate(`globalThis.__stoppedMemoryFixture.c.executeJavaScript('globalThis.__memoryHeartbeat>${Number(resumedCounter)}')`), 10000)
-    console.log('memory-process: sampling continued while renderer was stopped; renderer resumed')
 
     const old = await inspect()
     assertOwnedRenderer(old, ownership, result.initial)
@@ -197,14 +194,12 @@ export async function exerciseStoppedRendererMemory({ evaluate, until, pause, ur
       await pause(1000)
     }
     const afterRestart = await readAndRecord('restart-baseline')()
-    console.log('memory-process: real crash/reload completed; awaiting a new periodic sample')
     result.afterRestart = await waitForFreshMemorySample({
       read: readAndRecord('restarted'), pause, now: () => performance.now(), minimumSamples: afterRestart.samples,
       check: async () => assertOwnedRenderer(await inspect(), ownership, result.restarted), record: () => {},
     })
     result.lifecycleEvents = await evaluate('globalThis.__stoppedMemoryFixture.events')
     result.passed = true
-    console.log('memory-process: fresh measurements survived stop/resume and real process replacement')
   } finally {
     save()
   }

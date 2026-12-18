@@ -8,7 +8,6 @@ const fs = require('node:fs'),
 const root = fs.mkdtempSync('/tmp/demo-'),
   home = root + '/home',
   profile = root + '/profile'
-console.log(root)
 for (const part of [
   home + '/state',
   home + '/.codex',
@@ -44,7 +43,6 @@ const server = http.createServer(async (req, res) => {
     prefix = 'Reply-' + id,
     tail = streamTail ? Array.from({ length: 65 }, (_, i) => '\n\nStreamed paragraph ' + i).join('') : '',
     text = prefix + tail
-  console.log('local', req.url, id, data.model)
   if (claude && !data.stream) {
     res.setHeader('content-type', 'application/json')
     return res.end(
@@ -221,7 +219,6 @@ async function openApp(env) {
     { env, stdio: ['ignore', log, log] },
   )
   fs.closeSync(log)
-  child.on('exit', (c, s) => console.log('exit', c, s))
   const url = await wait(async () => {
     try {
       return (await (await fetch('http://127.0.0.1:' + port + '/json/list')).json())[0]?.webSocketDebuggerUrl
@@ -318,7 +315,6 @@ async function send(provider, id, suffix, extra = {}, queued = false) {
   if (queued)
     r.queue = { id: r.requestId, text: suffix, inputText: suffix, html: '', imageAttachments: [], quoteAttachments: [] }
   const result = await invoke('chatTurnStart', r)
-  console.log(suffix, result)
   assert(result.ok)
   return result
 }
@@ -379,7 +375,7 @@ async function providers(env) {
     assert(!restored.some(t => t.url === link))
     await verifyIndex()
     await watch(id)
-    console.log('reconnected', (await until((t) => t.active?.turnId === firstId)).states)
+    await until((t) => t.active?.turnId === firstId)
     const tab = restored.find(matches)
     const groups = await bench('tabGroups()')
     assert.equal(groups.filter(g => g.kind === 'project-chat' && g.tabIds.includes(tab.tabId)).length, 1)
@@ -442,7 +438,6 @@ async function providers(env) {
     await send(p, id, 'stop')
     await wait(() => requests > before)
     const restoredPage = (await app.windows()).find(w => !w[2] && decodeURIComponent(w[1]).includes(id))[0]
-    const stoppedAt = Date.now()
     await wait(() => app.run(restoredPage, `(() => {
       const button = document.querySelector('button[aria-label="Stop run"]')
       if (!button || button.disabled) return false
@@ -455,7 +450,7 @@ async function providers(env) {
     const cancelled = await until((t) => !t.active)
     assert.equal(cancelled.states.at(-1), 'cancelled')
     assert.match(cancelled.transcript, /You stopped/)
-    const gap = await wait(() => app.run(restoredPage, `(() => {
+    await wait(() => app.run(restoredPage, `(() => {
       const notice = [...document.querySelectorAll('output')].find(el => el.innerText.includes('You stopped'))
       const scroll = document.querySelector('[data-streaming-style-part="chat-scroll-container"]')
       if (!notice || !scroll) return false
@@ -464,8 +459,7 @@ async function providers(env) {
       const gap = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight
       return rect.height > 0 && rect.top >= bounds.top && rect.bottom <= bounds.bottom && gap <= 4 && { gap }
     })()`))
-    console.log('stop visible', p, Date.now() - stoppedAt, gap)
-    console.log('cancelled', (await until((t) => !t.active)).states)
+    await until((t) => !t.active)
     delay = 50
     for (let i = 6; i <= 9; i++) {
       const sent = await send(p, id, String(i))
@@ -495,7 +489,6 @@ async function tabs() {
       let t = await body(wc)
       if (t.includes(expected)) return t
     })
-    console.log('displayed', wc, s.slice(0, 120))
     return s
   }
   const p = 'codex-bridge',
@@ -514,7 +507,6 @@ async function tabs() {
   const gettab = async (id) =>
     await wait(async () => (await bench('snapshot()')).find((t) => decodeURIComponent(t.url).includes(id))?.tabId)
   const ta = await gettab(a)
-  console.log('first', ta)
   await watch(b)
   const control = { hidden: Promise.withResolvers(), finish: Promise.withResolvers() }
   streamTail = control
@@ -524,7 +516,6 @@ async function tabs() {
   await text(second, 'Reply-m' + (marker + 2))
   const streaming = (await state()).transcript
   const tb = await gettab(b)
-  console.log('second', tb)
   const focus = async (tab) => {
     await bench('focusTab(' + JSON.stringify(tab) + ')')
     await wait(async () => (await bench('snapshot()')).find((t) => t.tabId === tab && t.active))
@@ -555,10 +546,8 @@ async function tabs() {
   assert(await app.run(second, 'document.hidden'))
   assert.deepEqual(await transcript(second), hiddenTranscript)
   assert(!(await body(second)).includes('Streamed paragraph 64'))
-  console.log('active tail received; hidden transcript unchanged')
   await focus(tb)
   const frame = await wait(() => app.run(second, 'window.returnFrame'))
-  console.log('first return frame', frame)
   assert(frame[0] && Math.abs(frame[1]) <= 2 && frame[2] > 0)
   await focus(ta)
   control.finish.resolve()
