@@ -246,7 +246,7 @@ function isAtBottom(container: HTMLElement): boolean {
   return container.scrollHeight - container.scrollTop - container.clientHeight <= threshold
 }
 
-function getDistanceFromBottom(container: HTMLElement): number {
+function getDistanceFromBottom(container: Element): number {
   return container.scrollHeight - container.scrollTop - container.clientHeight
 }
 
@@ -1436,27 +1436,34 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
       event.deltaY < 0 ? 'up' : 'down',
       Math.abs(event.deltaY) / 16,
     )
-    if (event.deltaY >= 0) return
     const container = scrollContainerRef.current
     if (!container) return
-    // With no scrollable overflow there is nothing to disengage from, and no
-    // scroll event would ever fire to re-arm follow mode.
-    if (container.scrollHeight - container.clientHeight <= 1) return
-    // A wheel-up consumed by a nested scrollable (an expanded terminal/diff/task
-    // pane mid-scroll) does not move the transcript. Only when every scrollable
-    // between the target and the container is already at its top does scroll
-    // chaining reach the transcript and express intent to leave the bottom.
+    const down = event.deltaY > 0
+    if (down) {
+      if (shouldAutoScrollRef.current || getDistanceFromBottom(container) > HARD_BOTTOM_PX) return
+    } else if (container.scrollHeight - container.clientHeight <= 1) return
+
+    // A wheel consumed by a nested terminal, diff or task pane conveys no
+    // intent to leave or rejoin the transcript tail.
     for (
       let node = event.target instanceof Element ? event.target : null;
       node && node !== container;
       node = node.parentElement
     ) {
-      if (node.scrollTop > 0) {
+      if (down ? getDistanceFromBottom(node) > 0 : node.scrollTop > 0) {
         const { overflowY } = getComputedStyle(node)
         if (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') return
       }
     }
-    stopFollowing()
+    if (down) {
+      // A disclosure can detach follow while the viewport is already at
+      // the bottom. Wheeling further down then produces no scroll event.
+      shouldAutoScrollRef.current = true
+      downwardTravelSinceDetachRef.current = 0
+      bumpVirtualRowMeasurementVersion((version) => version + 1)
+    } else {
+      stopFollowing()
+    }
   }, [
     cancelTranscriptScrollRestore,
     markVirtualScrollActive,
