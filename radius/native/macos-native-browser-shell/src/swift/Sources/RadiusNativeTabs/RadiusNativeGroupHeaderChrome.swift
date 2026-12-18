@@ -44,6 +44,8 @@ enum RadiusNativeProjectSectionControls {
 }
 
 struct RadiusNativeGroupHeaderChrome: Equatable, Sendable {
+  static let sectionFontSize: CGFloat = 12
+  static let sectionLineHeight: CGFloat = 14
   let groupID: String
   let title: String
   let displayTitle: String

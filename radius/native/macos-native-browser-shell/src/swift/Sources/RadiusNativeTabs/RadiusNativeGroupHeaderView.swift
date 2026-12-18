@@ -134,8 +134,8 @@ final class RadiusNativeGroupHeaderView: NSView {
     self.dark = dark
     leading.isHidden = next.section
     if previous?.section != next.section {
-      label.lineHeight = next.section ? 14 : 18
-      label.font = .systemFont(ofSize: next.section ? 12 : 13, weight: next.section ? .medium : .semibold)
+      label.lineHeight = next.section ? RadiusNativeGroupHeaderChrome.sectionLineHeight : 18
+      label.font = .systemFont(ofSize: next.section ? RadiusNativeGroupHeaderChrome.sectionFontSize : 13, weight: next.section ? .medium : .semibold)
     }
     if previous?.displayTitle != next.displayTitle || previous?.section != next.section {
       label.stringValue = next.displayTitle

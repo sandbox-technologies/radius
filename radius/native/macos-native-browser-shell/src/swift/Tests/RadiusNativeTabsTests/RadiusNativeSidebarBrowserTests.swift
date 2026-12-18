@@ -591,6 +591,10 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
         XCTAssertEqual(descendants(canvas).contains { $0.accessibilityLabel() == weekday && !$0.isHiddenOrHasHiddenAncestor }, enabled)
         XCTAssertFalse(descendants(canvas).contains { $0.accessibilityLabel() == "Priority" && !$0.isHiddenOrHasHiddenAncestor })
         if enabled {
+          let heading = try XCTUnwrap(descendants(canvas).compactMap { $0 as? RadiusNativeTabLabel }
+            .first { $0.stringValue == weekday && !$0.isHiddenOrHasHiddenAncestor })
+          XCTAssertEqual(heading.font.pointSize, RadiusNativeGroupHeaderChrome.sectionFontSize)
+          XCTAssertEqual(heading.lineHeight, RadiusNativeGroupHeaderChrome.sectionLineHeight)
           @MainActor func orderedTabs() -> [Int] {
             descendants(canvas).compactMap { $0 as? RadiusNativeTabRowView }
               .filter { $0.item.id.hasPrefix("review-tab-") }
