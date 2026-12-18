@@ -6,6 +6,7 @@ import { rendererProfilesStore } from '@renderer/features/profiles/state/rendere
 import { rendererAppearanceStore } from '@renderer/shared/appearance/renderer-appearance-store'
 import { initializeWindowRendererAppearanceApplication } from '@renderer/shared/appearance/renderer-appearance-application-service'
 import { rendererNativeBrowserShellTabsBridgeStore } from '@renderer/features/native-shell/native-browser-shell-tabs-bridge'
+import { rendererWindowContextStore } from '@renderer/features/native-shell/renderer-window-context-store'
 import { rendererNativeBrowserShellModeStore } from '@renderer/features/native-shell/native-browser-shell-mode'
 import {
   getRendererNativeBrowserShellId,
@@ -83,7 +84,7 @@ export function startRadiusWindowBootstrap(
   ]
   rendererAuthSessionStore.start()
   // A failed context query must not turn a popup or PWA into a browser window.
-  void window.browserShell.getPwaWindowContext().then((context) => {
+  void rendererWindowContextStore.load(() => window.browserShell.getPwaWindowContext()).then((context) => {
     if (disposed) return
     rendererNativeBrowserShellModeStore.configure({
       ...configuration,

@@ -109,6 +109,7 @@ function idle() {
 const server = createServer((socket) => {
   clearTimeout(shutdown)
   let accepted = false
+  let compressSnapshots = false
   const subscriptions = new Map<string, Subscription>()
   const pending = new Set<string>()
   function detach(key: string) {
@@ -147,7 +148,7 @@ const server = createServer((socket) => {
         key,
         known: [...sub.revisions],
         update: { ...update, active: target, queued },
-      })
+      }, compressSnapshots)
     }
   }
   const unsubscribe = observeConversationCommits((id) => {
@@ -198,6 +199,7 @@ const server = createServer((socket) => {
       if (replace) close()
       if (replace || !compatible) return void socket.end()
       clearTimeout(handshake)
+      compressSnapshots = message.zstd === true
       accepted = true
       clients++
       return
