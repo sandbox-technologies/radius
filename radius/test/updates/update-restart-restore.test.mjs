@@ -153,6 +153,7 @@ function harness(t, { ready = false, install = 'accepted', beforeFlush, flushAcc
     },
   }
   const controller = loadModule('main/lib/updates/update-controller.ts', {
+    '../../browser-runtime/window-lifetime': loadModule('main/browser-runtime/window-lifetime.ts'),
     electron: {
       app, BrowserWindow: { getAllWindows: () => [] }, ipcMain: { handle() {} },
       powerMonitor: { getSystemIdleTime: () => 0 },
@@ -303,6 +304,34 @@ test('successful update restores the captured session once', async t => {
   // Distinguish embedded snapshot restoration from the ordinary launch path.
   h.context.readTabSessionWindows = () => { assert.fail('Valid update must use its captured snapshot') }
   assert.deepEqual(await h.restart(nextVersion), ['personal'])
+  assert.equal(existsSync(h.intentPath), false)
+})
+
+test('update restart captures both project chats after flush and keeps the streaming tab selected', async t => {
+  const h = harness(t, { ready: true })
+  const tabs = ['completed', 'streaming'].map(id => ({
+    id, url: 'radius://chat/?id=chat%3A' + id, title: 'Conversation ' + id, groupId: 'project',
+    metadata: { radius: { chat: { conversationId: 'chat:' + id, workspaceKind: 'project' } } },
+  }))
+  const groups = [{ id: 'project', name: 'Example', createdAt: 1, collapsed: false,
+    tabIds: tabs.map(tab => tab.id), metadata: { radius: { group: { kind: 'project-chat' } } } }]
+  h.context.flushTabSessionForWindow = async (_, trigger) => {
+    assert.equal(trigger, 'update-restart')
+    h.context.readTabSessionSnapshot = () => ({ version: 3, tabs, groups, activeTabId: 'streaming' })
+    return true
+  }
+  await h.controller.installBrowserShellUpdate()
+  h.context.readTabSessionSnapshot = () => snapshot
+  let captured
+  h.context.restoreProfileBrowserWindows = async (_, windows) => {
+    captured = structuredClone(windows)
+    return windows.length
+  }
+  await h.restart(nextVersion)
+  assert.equal(captured.length, 1)
+  assert.deepEqual(captured[0].tabs, tabs)
+  assert.deepEqual(captured[0].groups, groups)
+  assert.equal(captured[0].activeTabId, 'streaming')
   assert.equal(existsSync(h.intentPath), false)
 })
 
