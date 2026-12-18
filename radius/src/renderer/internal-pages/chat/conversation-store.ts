@@ -84,6 +84,45 @@ export class ConversationStore {
     }
   }
 
+  // Ordinary text/tool suffixes replace only the final run. Verify the
+  // transmitted ordering (not just its size) before sharing projections.
+  private patchTail(update: ConversationUpdate): boolean {
+    const patches = update.itemPatches
+    if (this.loading || (this.hiddenTurns && !this.page?.hidden) ||
+        !patches?.length || update.changed.length || update.queued?.length ||
+        update.hasEarlier !== this.value.hasEarlier) return false
+    const previous = this.hiddenTurns ?? this.value.turns
+    const prior = previous.at(-1)
+    if (!prior || prior.id !== this.value.activeTurnId || prior.status !== 'running' ||
+        prior.sparseCount !== undefined || prior.plans.length || prior.runs.length !== 1 ||
+        prior.runs[0].parentTurnIndex != null || prior.runs[0].turnIndex !== prior.index ||
+        this.value.agentRuns.at(-1) !== this.value.turns.at(-1)?.runs[0] ||
+        update.order.length !== previous.length || !update.order.every((id, i) => previous[i].id === id)) return false
+    let current = prior
+    for (const patch of patches) {
+      const { turn, run } = patch
+      if (turn.status !== 'running' || turn.sparseCount !== undefined || turn.seq <= current.seq || turn.index !== prior.index ||
+          turn.plans.length || turn.messages.length !== prior.messages.length ||
+          run.parentTurnIndex != null || run.turnIndex !== prior.index) return false
+      const next = applyItemPatch(current, patch)
+      if (!next) return false // Normal reconciliation handles a missing base.
+      current = next
+    }
+    current.messages = prior.messages
+    const turns = previous.slice()
+    turns[turns.length - 1] = current
+    if (this.page?.hidden) {
+      this.hiddenTurns = turns
+    } else {
+      this.hiddenTurns = undefined
+      const agentRuns = this.value.agentRuns.slice()
+      agentRuns[agentRuns.length - 1] = current.runs[0]
+      this.value = { ...this.value, turns, agentRuns }
+      for (const listener of this.listeners) listener()
+    }
+    return true
+  }
+
   private connect(resync = false) {
     this.loading = true
     const generation = ++this.generation
@@ -91,6 +130,7 @@ export class ConversationStore {
     const known = resync ? [] : this.value.turns.map((t): [string, string] => [t.id, turnRevision(t)])
     this.off = this.watch(this.limit, update => {
       if (generation !== this.generation || update.conversationId !== this.id) return
+      if (this.patchTail(update)) return
       const previous = this.hiddenTurns ?? this.value.turns
       const rows = new Map(previous.map(turn => [turn.id, turn]))
       for (const turn of update.changed) {

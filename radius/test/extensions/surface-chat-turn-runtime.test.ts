@@ -27,6 +27,39 @@ function harness() {
   return { subscriptions, watch }
 }
 
+test('active suffix preserves stable projections but reorders and plan edits reconcile normally', () => {
+  const { subscriptions, watch } = harness()
+  const store = new ConversationStore('a', watch)
+  const off = store.subscribe(() => {})
+  const { receive } = subscriptions[0]
+  const old = turn('old', 0, 3, 'completed')
+  const row = turn('live', 1, 1)
+  receive(frame('a', [old, row]))
+  const first = store.getSnapshot()
+  const patch = (seq: number, order = ['old', 'live']) => {
+    const { runs, ...next } = turn('live', 1, seq)
+    const { items, ...run } = runs[0]
+    if (seq === 3) next.plans.push({ turnId: 'live', key: 'plan', contributingToolIds: [], steps: [],
+      completedCount: 0, totalCount: 1, currentStepIndex: 0, lastSeq: seq })
+    receive({ ...frame('a', [], order), itemPatches: [{ base: (seq - 1) + '/running',
+      turn: next, run, size: 1, items: [[0, items[0]]] }] })
+  }
+  patch(2)
+  const second = store.getSnapshot()
+  assert.equal(second.planProgress, first.planProgress)
+  assert.equal(second.messages, first.messages)
+  assert.equal(second.agentRuns[0], first.agentRuns[0])
+  assert.notEqual(second.agentRuns[1], first.agentRuns[1])
+  assert.equal(first.turns[1].seq, 1)
+  patch(3)
+  assert.equal(store.getSnapshot().planProgress[0].key, 'plan')
+  patch(4)
+  assert.equal(store.getSnapshot().planProgress.length, 0)
+  patch(5, ['live', 'old'])
+  assert.deepEqual(store.getSnapshot().turns.map(t => t.id), ['live', 'old'])
+  off()
+})
+
 test('each document follows its own visibility and hidden work cannot cross teardown', () => {
   const { subscriptions, watch } = harness()
   const hidden = Object.assign(new EventTarget(), { hidden: true })
