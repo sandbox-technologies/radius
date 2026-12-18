@@ -17,7 +17,7 @@ test('retraction evicts exact streamed blocks and tool rows, survives replay, an
       ...input, conversationId: 'c', turnId: 't', runId: 'run', seq: journal.length + 1 + inputs.indexOf(input),
     }))
     journal.push(...events)
-    return reducer.apply(events, { isStreaming: true })
+    return reducer.apply(events, { isStreaming: true, readJournal: () => journal })
   }
   const stream = (event: Record<string, unknown>) => send({ type: 'stream_event', event })
   stream({ type: 'message_start', message: { id: 'api-message' } })
@@ -46,7 +46,7 @@ test('retraction evicts exact streamed blocks and tool rows, survives replay, an
   assert.deepEqual(replay.agentItems, reducer.getState().agentItems)
   const outOfOrder = new RadiusAgentEventReducer()
   outOfOrder.apply(journal.slice(-3))
-  assert.deepEqual(outOfOrder.apply(journal.slice(0, -3)).agentItems, replay.agentItems)
+  assert.deepEqual(outOfOrder.apply(journal.slice(0, -3), { readJournal: () => journal }).agentItems, replay.agentItems)
 })
 
 test('a local subagent refusal does not retract its parent agent or unrelated top-level text', () => {

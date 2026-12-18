@@ -51,7 +51,7 @@ describe('item and turn file patch scopes', () => {
         }))
       }
 
-      const state = reducer.apply(events, { isStreaming: true })
+      const state = reducer.apply(events.slice(reducer.getState().lastSeq), { isStreaming: true })
       expect(summarizeFileChanges(state.fileChanges)).toEqual({ filesChanged: index + 1, linesAdded: index + 1, linesRemoved: 0 })
       const tools = toolsFromItems(state.agentItems)
       expect(tools).toHaveLength(index + 1)
@@ -75,7 +75,7 @@ describe('item and turn file patch scopes', () => {
     }
 
     events.push(event(events.length + 1, 'turn.completed', { exitCode: 0 }))
-    const completed = reducer.apply(events, { isStreaming: false })
+    const completed = reducer.apply(events.slice(reducer.getState().lastSeq), { isStreaming: false })
     const replayed = new RadiusAgentEventReducer().apply(events, { isStreaming: false })
     expect(replayed.agentItems).toEqual(completed.agentItems)
     expect(summarizeFileChanges(replayed.fileChanges)).toEqual({ filesChanged: 5, linesAdded: 5, linesRemoved: 0 })
@@ -107,7 +107,7 @@ describe('item and turn file patch scopes', () => {
         file,
       }))
 
-      const state = reducer.apply(events, { isStreaming: true })
+      const state = reducer.apply(events.slice(reducer.getState().lastSeq), { isStreaming: true })
       expect(summarizeFileChanges(state.fileChanges)).toEqual({ filesChanged: index + 1, linesAdded: index + 1, linesRemoved: 0 })
       const tools = toolsFromItems(state.agentItems)
       expect(withTurnFilePatchSnapshot(tools[index]).payload).toMatchObject({
@@ -125,7 +125,7 @@ describe('item and turn file patch scopes', () => {
       toolId: 'edit-5', snapshotScope: 'turn', snapshotPaths: files.slice(1).map((entry) => entry.path), file: files[1],
     }))
     events.push(event(events.length + 1, 'turn.completed', { exitCode: 0 }))
-    const completed = reducer.apply(events, { isStreaming: false })
+    const completed = reducer.apply(events.slice(reducer.getState().lastSeq), { isStreaming: false })
     expect(summarizeFileChanges(completed.fileChanges)).toEqual({ filesChanged: 4, linesAdded: 4, linesRemoved: 0 })
     expect(withTurnFilePatchSnapshot(toolsFromItems(completed.agentItems)[4]).payload).toMatchObject({
       result: { success: { files: files.slice(1), linesAdded: 4 } },

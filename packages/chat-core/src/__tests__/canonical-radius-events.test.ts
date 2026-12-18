@@ -1336,7 +1336,7 @@ describe('canonical Radius agent events', () => {
         for (let i = 0; i < delivery.length; i++) {
           const isFinalStep = t === turnCount - 1 && i === delivery.length - 1
           allEvents.push(delivery[i])
-          incremental.apply([delivery[i]], { isStreaming: !isFinalStep })
+          incremental.apply([delivery[i]], { isStreaming: !isFinalStep, readJournal: () => [...allEvents].sort((a, b) => a.createdAt - b.createdAt || a.seq - b.seq) })
         }
       }
 

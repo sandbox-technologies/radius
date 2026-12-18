@@ -869,8 +869,7 @@ export function projectCanonicalRadiusEventsToAgentEvents(events: CanonicalRadiu
 }
 
 /** Retractions remain in the journal; all projections replay the same tombstones. */
-export function visibleCanonicalRadiusEvents(events: readonly CanonicalRadiusAgentEvent[]): CanonicalRadiusAgentEvent[] {
-  const targets = new Set<string>()
+export function visibleCanonicalRadiusEvents(events: readonly CanonicalRadiusAgentEvent[], targets = new Set<string>()): CanonicalRadiusAgentEvent[] {
   for (const event of events) {
     if (event.kind !== 'transcript.retracted' || !Array.isArray(event.payload.targets)) continue
     for (const target of event.payload.targets) {

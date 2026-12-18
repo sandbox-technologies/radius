@@ -84,7 +84,7 @@ for (const display of [
   assert.equal(completion.some(event => event.kind === 'message.completed'), false)
   assert.doesNotMatch(JSON.stringify(completion), /RESTRICTED_QUESTION/)
   const completed = canonicalize(completion)
-  reducer.apply(completed)
+  reducer.apply(completed, { readJournal: () => [...streamed, ...completed] })
   assert.deepEqual(reducer.getState().agentItems, [])
   const replay = new RadiusAgentEventReducer()
   replay.apply([...streamed, ...completed])
