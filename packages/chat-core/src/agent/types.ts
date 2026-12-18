@@ -7,6 +7,8 @@
 
 import type { SystemNoticeLevel } from '@inspector/contracts'
 
+export type ToolChangeTotals = { count: number; linesAdded: number; linesRemoved: number; path?: string }
+
 // ============================================================================
 // Normalized Agent Event Types
 // ============================================================================
@@ -231,7 +233,7 @@ export interface AgentQuestionResponse {
  * Tool call event - agent invoking a tool
  */
 export interface AgentToolCallEvent extends AgentEventBase {
-  changeTotals?: import('./output-types').ToolItem['changeTotals']
+  changeTotals?: ToolChangeTotals
   type: 'tool_call'
   subtype: 'pending' | 'started' | 'streaming' | 'completed' | 'skipped' | 'cancelled' | 'label_update' | 'thinking_delta' | 'text_delta'
   /** Unique call identifier */

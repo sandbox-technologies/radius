@@ -13,7 +13,6 @@
  *   - `@inspector/chat-ui/components`    — leaf presentational widgets
  *   - `@inspector/chat-ui/shells`        — ChatPageShell / ChatScrollableTranscript / ...
  *   - `@inspector/chat-ui/contexts`      — *Context modules
- *   - `@inspector/chat-ui/hooks`         — use* hooks
  *   - `@inspector/chat-ui/helpers`       — diff / markdown / streaming text helpers
  *   - `@inspector/chat-ui/styles`        — CSS-in-JS style constants
  *   - `@inspector/chat-ui/UserMessage`   — UserMessage bubble + resubmit helpers
