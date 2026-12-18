@@ -8,6 +8,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { conversationSocketPath, registerConversations } from '../../src/main/lib/chat/radiusd-client.ts'
+import { claudePreferences } from '../../src/main/lib/claude-code/preferences.ts'
 import { providerHistory } from '../../src/main/lib/chat/provider-history.ts'
 import { defaultAgentChatDbPath, openAgentChatDatabase, ensureAgentChatSchema } from '../../src/main/lib/chat/chat-sqlite.ts'
 import { decodeConversation, CONVERSATION_ATTACH, CONVERSATION_DETACH, conversationChannel } from '../../src/shared/chat/conversation.ts'
@@ -192,7 +193,17 @@ test('the desktop bridge delivers committed turns through the server to multiple
   })
   const [ready] = await once(daemon, 'message')
   assert.deepEqual(ready, { ready: true, hello })
-  const dispose = registerConversations(ipc as never)
+  const app = new EventEmitter()
+  const disconnected = once(app, 'disconnected')
+  const dispose = registerConversations(ipc as never, {
+    app: app as never,
+    onDisconnect: () => app.emit('disconnected'),
+    onEffect() {},
+    preferences: () => claudePreferences,
+    async handleBrowserRpc() { assert.fail('unexpected browser RPC') },
+  })
+  app.emit('web-contents-created', {}, sender)
+  assert.equal(sender.listenerCount('did-start-navigation'), 1)
   const next = async (key: string) => (await once(sender, conversationChannel(key)))[0] as ConversationUpdate
   const attach = (key: string, limit = 8) => {
     const result = next(key)
@@ -209,7 +220,13 @@ test('the desktop bridge delivers committed turns through the server to multiple
   ipc.emit(CONVERSATION_DETACH, { sender }, 'page')
   ipc.emit(CONVERSATION_DETACH, { sender }, 'dock')
   assert.deepEqual(await attach('restored'), snapshot)
+  ipc.emit(CONVERSATION_DETACH, { sender }, 'restored')
+  ipc.emit(CONVERSATION_DETACH, { sender }, 'control')
+  daemon.kill()
+  await disconnected
   dispose()
+  assert.equal(app.listenerCount('web-contents-created'), 0)
+  assert.equal(sender.listenerCount('did-start-navigation'), 0)
   assert.equal(ipc.listenerCount(CONVERSATION_ATTACH), 0)
   assert.equal(ipc.listenerCount(CONVERSATION_DETACH), 0)
   assert.equal(sender.listenerCount('destroyed'), 0)
@@ -270,7 +287,10 @@ test('an updated desktop can replace an idle radiusd and reopen a fresh database
     const reply = new Promise<Response>(resolve => receive<Response>(client, resolve))
     send(client, { ...hello, build })
     assert.deepEqual(await reply, { hello: build === hello.build ? 'accepted' : 'replacing', protocol: hello.protocol, build: hello.build })
+    const closed = once(client, 'close')
     client.destroy()
+    await closed
+    assert.equal(client.listenerCount('readable'), 0)
     if (build === hello.build) daemon.kill()
     else assert.equal((await exited)[0], 0)
   }

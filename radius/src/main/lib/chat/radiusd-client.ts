@@ -57,6 +57,7 @@ let serial = 0
 interface Desktop {
   app: App
   onEffect(effect: HostEffect): void
+  onDisconnect(): void
   handleBrowserRpc: BrowserHarnessRpcHandler
   preferences(): ClaudePreferences
 }
@@ -73,6 +74,7 @@ export function call<K extends keyof Commands>(
     const id = ++serial
     const timer = setTimeout(() => {
       pending.delete(id)
+      cancelIdleRetry()
       reject(Error('radiusd timed out: ' + method))
     }, 120_000)
     const entry: Pending = {
@@ -123,6 +125,13 @@ let socket: Socket | undefined
 let connecting: Socket | undefined
 let retry: NodeJS.Timeout | undefined
 let attempt = 0
+
+function cancelIdleRetry() {
+  if (observers.size || pending.size) return
+  clearTimeout(retry)
+  retry = undefined
+  connecting?.destroy()
+}
 
 function attach(key: string, { id, limit, known, opening }: Observer) {
   if (socket) send(socket, { op: 'attach', key, id, limit, known, opening })
@@ -208,8 +217,10 @@ function connect() {
       client.off('connect', onConnect)
       client.off('error', onError)
       if (client !== socket && client !== connecting) return
+      const established = client === socket
       connecting = undefined
       socket = undefined
+      if (established) desktop?.onDisconnect()
       for (const page of pages.values()) {
         page.release?.()
         page.release = undefined
@@ -252,9 +263,15 @@ function reconnect(path: string) {
           ELECTRON_RUN_AS_NODE: '1',
         },
       })
-      child.once('error', (error: NodeJS.ErrnoException) => reportLaunchError(error.code ?? 'spawn'))
-      child.once('exit', (code, signal) => {
-        if (code !== 0) reportLaunchError(signal ?? 'exit_' + code)
+      let launchFailed = false
+      const onError = (error: NodeJS.ErrnoException) => {
+        launchFailed = true
+        reportLaunchError(error.code ?? 'spawn')
+      }
+      child.once('error', onError)
+      child.once('close', (code, signal) => {
+        child.off('error', onError)
+        if (!launchFailed && code !== 0) reportLaunchError(signal ?? 'exit_' + code)
       })
       child.unref()
     } catch {
@@ -280,6 +297,7 @@ export function registerConversations(
   updateDaemonPreferences()
   function detach(key: string) {
     if (observers.delete(key) && socket) send(socket, { op: 'detach', key })
+    cancelIdleRetry()
   }
   // Navigation starts before the chat document, its JavaScript and the
   // surface bridge exist. A pending document owns only a server cursor. It
@@ -297,6 +315,7 @@ export function registerConversations(
     cleanups.add(dispose)
   }
   function onCreated(_event: Electron.Event, contents: WebContents) {
+    if (contents.isDestroyed()) return
     const key = 'opening/' + contents.id
     function releasePage() {
       pages.get(contents)?.release?.()
@@ -325,6 +344,7 @@ export function registerConversations(
   const senders = new WeakSet<WebContents>()
   function onAttach({ sender }: IpcMainEvent, token: string, id: string, limit: number, known: [string, string][] = []) {
     if (
+      sender.isDestroyed() ||
       typeof token !== 'string' ||
       typeof id !== 'string' ||
       !id.trim() ||
@@ -357,6 +377,7 @@ export function registerConversations(
     options?.app.off('web-contents-created', onCreated)
     ipc.off(CONVERSATION_ATTACH, onAttach)
     ipc.off(CONVERSATION_DETACH, onDetach)
+    if (socket) desktop?.onDisconnect()
     desktop = undefined
     clearTimeout(retry)
     retry = undefined

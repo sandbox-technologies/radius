@@ -51,7 +51,7 @@ import {
   isPathWithinWorkspace,
 } from '@main/lib/workspace-activity-guard'
 import { cancelPermissionsForRequest } from '@main/lib/agent-runtime/permission-router'
-import { browserHarnessContextForTurn } from '../../radiusd/browser-context'
+import { browserHarnessContextForTurn } from './browser-context'
 import {
   getAgentHarnessTranscriptCapabilitiesForProvider,
   getRuntimeManagedAgentExtensionForProvider,

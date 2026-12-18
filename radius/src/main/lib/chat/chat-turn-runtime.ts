@@ -79,8 +79,29 @@ function environment(request: BrowserShellChatTurnStartRequest, sender: WebConte
 type Origin = { sender: WebContents; tabs?: TurnTabContext }
 const origins = new Map<string, Origin>()
 const preparing = new Map<string, { cwd: string; id: string; aborted: boolean }>()
-type Started = Extract<HostEffect, { type: 'started' }>
-const controls = new Map<string, Started & { heartbeat: NodeJS.Timeout; attachments: Map<string, WebContents> }>()
+type Control = Extract<HostEffect, { type: 'started' }> & { heartbeat: NodeJS.Timeout; attachments: Map<string, WebContents> }
+const controls = new Map<string, Control>()
+
+function releaseControl(id: string, control: Control) {
+  clearInterval(control.heartbeat)
+  controls.delete(id)
+  const lease = control.context.controlLease
+  if (lease) {
+    unregisterBrowserHarnessCursorTurn(lease)
+    releaseBrowserHarnessControlLease(lease)
+  }
+}
+
+// Only the desktop's leases expire here. The daemon owns the turns and
+// announces the ones still running when a desktop connects again.
+export function onDaemonDisconnect() {
+  for (const [id, control] of controls) {
+    releaseControl(id, control)
+    chatTurnTelemetryRecorder.abandonTurn(id)
+    chatTurnSentryRecorder.finish(id, 'disconnected')
+  }
+  origins.clear()
+}
 
 export function onEffect(effect: HostEffect) {
   if (effect.type === 'worker') return reportHarnessEvent(effect.event)
@@ -142,10 +163,7 @@ export function onEffect(effect: HostEffect) {
     const { context } = control
     const lease = context.controlLease
     if (lease?.requestId !== effect.requestId) continue
-    clearInterval(control.heartbeat)
-    controls.delete(id)
-    unregisterBrowserHarnessCursorTurn(lease)
-    releaseBrowserHarnessControlLease(lease)
+    releaseControl(id, control)
     void Promise.resolve(browserSessions.peek(context)?.releaseAgentControlledTabsAtTurnEnd(context))
       .finally(() => agentTabsController.releaseOwner(context))
       .catch(console.warn)

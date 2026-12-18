@@ -958,7 +958,7 @@ import { buildHarnessDiagnosticBreadcrumb } from './lib/agent-runtime/harness-di
 import { reportClaudeLoginFailureToSentry } from './lib/observability/cli-login-failure-sentry'
 import { setDesktopShell } from './lib/agent-runtime/open-path'
 import { initializeRuntimeHost } from './lib/runtime-host'
-import { chatTurnService, onEffect } from '@main/lib/chat/chat-turn-runtime'
+import { chatTurnService, onEffect, onDaemonDisconnect } from '@main/lib/chat/chat-turn-runtime'
 import { registerChatVisualizationHandlers } from '@main/lib/chat/chat-visualization-ipc'
 import { registerChatInspectorHandlers } from '@main/lib/chat/chat-inspector-ipc'
 import { createBrowserShellFilePreviewUrl } from '@main/lib/files/file-preview-stream'
@@ -9056,7 +9056,7 @@ app.whenReady().then(async () => {
   ipcMain.handle(CHAT_QUEUE_CHANNEL, (_event, command: import('@shared/chat/contracts').QueueCommand) => call('updateQueue', command))
   setClaudePreferences(claudeSessionPreferences())
   const disposeConversations = registerConversations(ipcMain, {
-    app, onEffect, preferences: claudeSessionPreferences,
+    app, onEffect, onDisconnect: onDaemonDisconnect, preferences: claudeSessionPreferences,
     async handleBrowserRpc(payload) {
       const { handleBrowserHarnessRpc } = await import('./features/browser-harness/rpc/browser-harness-rpc-server')
       return handleBrowserHarnessRpc(payload)
