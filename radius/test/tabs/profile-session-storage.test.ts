@@ -101,3 +101,19 @@ test('native project-group IDs normalize to durable aliases before readback comp
   assert.equal(f.read().windows[0].groups[0].id, 'project-chat:/isolated/project')
   assert.deepEqual(f.read().windows[0].groups[0].tabIds, [])
 })
+
+test('flushing during chat startup preserves only the same conversation title', async t => {
+  const f = fixture(t), write = createProfileSessionWriter(f.client)
+  const request = f.request(), payload = JSON.parse(request.capture.sessionJSON)
+  const save = async (url: string, title: string) => {
+    payload.window.tabs = [{ id: 'tab-1', browserTabId: 10, url, title, restoreDisposition: 'immediate' }]
+    request.capture.sessionJSON = JSON.stringify(payload)
+    assert.equal(await write(request, () => true), 'written')
+    return f.read().windows[0].tabs[0].title
+  }
+  const url = 'radius://chat/?id=chat%3Afirst'
+  await save(url + '&radiusPresentationSeed=seed', 'First conversation')
+  assert.equal(await save(url, 'New Chat'), 'First conversation')
+  assert.equal(await save(url, 'Updated title'), 'Updated title')
+  assert.equal(await save('radius://chat/?id=chat%3Asecond', 'New Chat'), 'New Chat')
+})
