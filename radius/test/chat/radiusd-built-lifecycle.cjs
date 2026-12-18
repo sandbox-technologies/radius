@@ -573,6 +573,151 @@ async function tabs() {
   assert.deepEqual(await transcript(other), after)
   await watch(b)
   assert.equal((await finished(1)).transcript, settled.transcript)
+  await focus(reopened)
+  const burst = { hidden: Promise.withResolvers(), finish: Promise.withResolvers() }
+  streamTail = burst
+  await submit(reopened, 'fresh after restore')
+  await until(t => t.active && t.transcript.includes('fresh after restore'))
+  await text(reopened, 'Reply-m' + (marker + 3))
+  assert((await state()).active)
+  const latest = 'Array.from(document.querySelectorAll("[data-chat-turn-group]")).at(-1).innerText'
+  burst.hidden.resolve()
+  await wait(() => app.run(reopened, latest + '.includes("Streamed paragraph 0")'))
+  await sleep(500)
+  const midway = await app.run(reopened, latest)
+  assert.match(midway, /Streamed paragraph 1/)
+  assert.doesNotMatch(midway, /Streamed paragraph 64/)
+  await wait(() => app.run(reopened, latest + '.includes("Streamed paragraph 64")'))
+  burst.finish.resolve()
+  await finished(2)
+  streamTail = undefined
+  await submit(other, 'from the second window')
+  const third = await finished(3)
+  assert.match(third.transcript, /from the second window/)
+  await text(reopened, 'from the second window')
+}
+
+async function exerciseSurfaces() {
+  const bench = (cmd) => app.exec('window.__browserShellBenchmark.' + cmd)
+  const snapshot = () => bench('snapshot()')
+  const focus = async (id) => {
+    await bench('focusTab(' + id + ')')
+    await wait(async () => (await snapshot()).some((t) => t.tabId === id && t.active))
+  }
+  const fresh = async (provider) => {
+    const before = new Set((await snapshot()).map((t) => t.tabId))
+    await bench('addTab("radius://chat/")')
+    const wc = await wait(async () => (await snapshot()).find((t) => !before.has(t.tabId) && t.active)?.tabId)
+    await wait(() => app.run(wc, '!!window.chrome?.corona?.agent?.mutate && !!document.querySelector(".ProseMirror")'))
+    const runtime = request(provider, '').context.runtime
+    const prompt = 'Fresh ' + provider
+    await app.run(
+      wc,
+      'window.contentViewPage.postMessage("newtab:start-chat",' +
+        JSON.stringify({
+          prompt,
+          displayText: prompt,
+          clientMessageId: 'first-' + provider,
+          runtime,
+        }) +
+        ')',
+    )
+    const id = await wait(async () =>
+      new URL((await snapshot()).find((t) => t.tabId === wc).url).searchParams.get('id'),
+    )
+    await watch(id)
+    await wait(async () => (await snapshot()).find((t) => t.tabId === wc)?.title === prompt)
+    await wait(() => app.run(wc, 'document.title === ' + JSON.stringify(prompt)))
+    await finished(1)
+    const row = await invoke('lookupChatConversation', { conversationId: id })
+    assert.equal(row.runtime.selection.provider, provider)
+    console.log('fresh', provider, id, wc)
+    return { wc, id }
+  }
+  delay = 500
+  const a = await fresh('claude-code')
+  const b = await fresh('codex-bridge')
+  const mutate = (tab, cmd) =>
+    app.run(
+      tab.wc,
+      'chrome.corona.agent.mutate(' +
+        JSON.stringify({
+          conversationId: tab.id,
+          clientMessageId: 'fixture-' + Math.random(),
+          ...cmd,
+        }) +
+        ')',
+    )
+  // Hold the two provider replies until the split panes have both stopped.
+  restartTurn = Promise.withResolvers()
+  for (const tab of [a, b]) {
+    await watch(tab.id)
+    assert((await mutate(tab, { type: 'send', text: 'dual stream' })).ok)
+    await until((t) => t.active)
+    await wait(() => app.run(tab.wc, '!!document.querySelector(\'button[aria-label="Stop run"]\')'))
+    for (const type of ['queue', 'queue-clear', 'queue', 'queue-remove', 'queue', 'queue-steer']) {
+      assert(
+        (await mutate(tab, { type, text: 'queued', clientMessageId: tab.id + '-q', queuedMessageId: tab.id + '-q' }))
+          .ok,
+      )
+      await until((t) => t.queued?.length === (type === 'queue' ? 1 : 0))
+    }
+    await until((t) => t.active && t.transcript.includes('queued'))
+  }
+  const web = []
+  for (let i = 0; i < 2; i++) {
+    const url = 'http://127.0.0.1:' + server.address().port + '/heavy' + i
+    await bench('addTab("' + url + '")')
+    const wc = await wait(async () => (await snapshot()).find((t) => t.url === url)?.tabId)
+    await wait(() => app.run(wc, 'document.readyState==="complete"'))
+    await app.run(
+      wc,
+      'document.body.innerHTML="<article><h1>News</h1><p>Heavy web page</p></article>".repeat(5000);document.body.offsetHeight',
+    )
+    web.push(wc)
+  }
+  const gaps = []
+  for (let i = 0; i < 5; i++)
+    for (const pair of [
+      [web[0], a],
+      [web[1], b],
+    ]) {
+      const [away, tab] = pair
+      await focus(away)
+      await focus(tab.wc)
+      gaps.push(
+        await app.run(
+          tab.wc,
+          `new Promise(resolve=>requestAnimationFrame(()=>{
+      const s=document.querySelector('[data-streaming-style-part="chat-scroll-container"]')
+      resolve(s.scrollHeight-s.scrollTop-s.clientHeight)
+    }))`,
+        ),
+      )
+    }
+  console.log('dual gaps', gaps)
+  assert(gaps.every((gap) => gap === 0))
+  await bench('splitActiveWithTabs([' + a.wc + '])')
+  for (const tab of [a, b]) {
+    await watch(tab.id)
+    assert((await mutate(tab, { type: 'cancel' })).ok)
+    assert.equal((await until((t) => !t.active)).states.at(-1), 'cancelled')
+  }
+  restartTurn.resolve()
+  restartTurn = undefined
+  console.log('split cancel passed')
+  await focus(a.wc)
+  const lift = await bench('beginTabTearOutForTest(' + a.wc + ')')
+  assert(lift)
+  await bench('commitTabTearOutForTest(' + JSON.stringify(lift.previewSessionId) + ',' + a.wc + ')')
+  await wait(async () => !(await snapshot()).some((t) => t.tabId === a.wc))
+  const other = await wait(
+    async () => (await app.windows()).find((w) => !w[2] && decodeURIComponent(w[1]).includes(a.id))?.[0],
+  )
+  await watch(a.id)
+  assert((await mutate({ ...a, wc: other }, { type: 'send', text: 'sent from torn tab' })).ok)
+  await until((t) => t.transcript.includes('sent from torn tab') && !t.active)
+  console.log('tearout send passed')
 }
 
 server.listen(0, '127.0.0.1', async () => {
@@ -585,6 +730,7 @@ server.listen(0, '127.0.0.1', async () => {
     app = await openApp(env)
     await providers(env)
     await tabs()
+    await exerciseSurfaces()
     await quit()
     const logs = fs.readFileSync(root + '/main.log', 'utf8')
     assert.doesNotMatch(logs, /MaxListenersExceededWarning|failed to parse initial tab session snapshot/)
