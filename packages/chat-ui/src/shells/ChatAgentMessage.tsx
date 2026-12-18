@@ -251,6 +251,7 @@ interface AgentItemContentShellProps {
   agentItem: AgentEventItem
   isLast: boolean
   allowOffscreenCulling: boolean
+  largeAnswerPart: boolean
   visualStyle: 'default' | 'inline-start'
   dimmedClasses: string
   dimmedStyle?: React.CSSProperties
@@ -350,6 +351,7 @@ const AgentItemContentShell = React.memo(function AgentItemContentShell({
   agentItem,
   isLast,
   allowOffscreenCulling,
+  largeAnswerPart,
   visualStyle,
   dimmedClasses,
   dimmedStyle,
@@ -382,6 +384,7 @@ const AgentItemContentShell = React.memo(function AgentItemContentShell({
       ref={ref}
       data-chat-agent-item-key={(agentItem as { key?: string }).key}
       data-chat-agent-item-culled={isMounted ? undefined : 'true'}
+      data-chat-large-answer-part={largeAnswerPart || undefined}
       className={itemClassName}
       style={isMounted ? dimmedStyle : { ...dimmedStyle, height: culledHeight ?? undefined }}
     >
@@ -435,6 +438,21 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
   const itemCount = item.entry.items.length
   const itemKey = `agent-${item.entry.key}`
   const isLastAgentRun = lastAgentRunKey === itemKey
+  // A single settled answer can span megabytes in hundreds of segments.
+  // Only consider long runs of completed text, not a large tool history
+  // followed by one answer. Never scan the active run on each token.
+  const largeAnswerStart = React.useMemo(() => {
+    if (itemCount < 40 || (isStreaming && isLastAgentRun)) return itemCount
+    let start = itemCount
+    let chars = 0
+    while (start > 0) {
+      const part = item.entry.items[start - 1]
+      if (part.kind !== 'assistant' || !part.isFinal || part.asyncQuestions?.length || part.delivery === 'async') break
+      chars += part.text.length
+      start--
+    }
+    return itemCount - start >= 40 && chars >= 256 * 1024 ? start : itemCount
+  }, [item.entry.items, itemCount, isStreaming, isLastAgentRun])
   const workShellClassName = clsx(
     visualStyle === 'inline-start' ? 'pl-3.5 pr-2' : 'px-2',
     'pb-2',
@@ -537,6 +555,7 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
         agentItem={agentItem}
         isLast={isStreaming && isLastAgentRun && originalIdx === itemCount - 1}
         allowOffscreenCulling={isWorkItem}
+        largeAnswerPart={isFinalAssistantText && originalIdx >= largeAnswerStart && originalIdx !== lastAssistantTextIndex}
         visualStyle={visualStyle}
         dimmedClasses={dimmedClasses}
         dimmedStyle={dimmedStyle}

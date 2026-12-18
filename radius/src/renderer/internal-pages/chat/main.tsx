@@ -33,6 +33,7 @@ import { useChatSendGates } from './use-chat-send-gates'
 import { useChatComposer } from './use-chat-composer'
 import { useChatTranscript } from './use-chat-transcript'
 import '@renderer/shared/styles/browser-shell.css'
+import './large-answer.css'
 
 // Terminal dock: xterm + addons + framer-motion; only visible once opened.
 const ProjectTerminalDock = React.lazy(async () => ({

@@ -1139,6 +1139,26 @@ describe('ChatScrollableTranscript assistant actions', () => {
       vi.stubGlobal('cancelAnimationFrame', (id: number) => window.clearTimeout(id))
     })
 
+    it('marks only large settled answer segments, retaining the tail and every text node', async () => {
+      const parts = Array.from({ length: 42 }, (_, i) => ({
+        ...answer, key: 'part-' + i, segmentId: 'part-' + i, isFinal: true,
+        text: 'part ' + i + ' ' + 'a'.repeat(7000),
+      }))
+      const marked = () => container.querySelectorAll('[data-chat-large-answer-part]')
+      await render([work, ...parts])
+      expect(marked()).toHaveLength(0)
+      await render([work, ...parts], false)
+      expect(marked()).toHaveLength(41)
+      expect(container.querySelector('[data-chat-agent-item-key="part-41"]')?.hasAttribute('data-chat-large-answer-part')).toBe(false)
+      expect(container.querySelector('[data-chat-agent-item-culled]')).toBeNull()
+      expect(container.textContent).toContain(parts[0].text)
+      expect(container.textContent).toContain(parts[41].text)
+      await render(parts.map(part => ({ ...part, text: 'short' })), false)
+      expect(marked()).toHaveLength(0)
+      await render([...parts, work, { ...parts[0], key: 'tail', segmentId: 'tail' }], false)
+      expect(marked()).toHaveLength(0)
+    })
+
     it('settles at the first final-answer text and stays stable through hooks and completion', async () => {
       await render([work])
       expect(container.textContent).toContain('Working for 6m 14s')
