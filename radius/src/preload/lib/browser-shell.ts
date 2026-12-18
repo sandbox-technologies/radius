@@ -413,6 +413,7 @@ import {
 import type { DownloadRecord } from '@shared/downloads/types'
 import {
   CHAT_AUTH_FALLBACK_EVENT,
+  CHAT_DIFF_READY_EVENT,
   BROWSER_SHELL_CLIPBOARD_READ_TEXT_CHANNEL,
   BROWSER_SHELL_CLIPBOARD_WRITE_TEXT_CHANNEL,
   BROWSER_SHELL_SAVE_TEXT_FILE_CHANNEL,
@@ -2727,8 +2728,8 @@ export const browserShell = {
   },
   onChatDiffReady(listener: (update: import('@shared/internal-pages/contracts/diffs').ProjectGitDiffLiveTurnMessage) => void) {
     const receive = (_: IpcRendererEvent, update: Parameters<typeof listener>[0]) => listener(update)
-    ipcRenderer.on('chat:diff-ready', receive)
-    return () => ipcRenderer.removeListener('chat:diff-ready', receive)
+    ipcRenderer.on(CHAT_DIFF_READY_EVENT, receive)
+    return () => ipcRenderer.removeListener(CHAT_DIFF_READY_EVENT, receive)
   },
   onConversation(id: string, limit: number, known: [string, string][], listener: (update: ConversationFrame) => void) {
     const token = crypto.randomUUID()

@@ -1,4 +1,4 @@
-import { CHAT_CONVERSATION_CHANGED_EVENT } from '@shared/chat/contracts'
+import { CHAT_AUTH_FALLBACK_EVENT, CHAT_CONVERSATION_CHANGED_EVENT, CHAT_DIFF_READY_EVENT } from '@shared/chat/contracts'
 import { reportHarnessEvent } from '../agent-runtime/harness-events'
 import { getNativeSettingsPreferences } from '@main/features/settings/settings-preferences-store'
 import { shouldRecordChatTelemetry } from '../observability/chat-telemetry/config'
@@ -128,7 +128,8 @@ export function onEffect(effect: HostEffect) {
     for (const window of BrowserWindow.getAllWindows()) {
       if (window.webContents.isDestroyed()) continue
       if (effect.type === 'conversation') window.webContents.send(CHAT_CONVERSATION_CHANGED_EVENT, effect.change)
-      else window.webContents.send(effect.channel, effect.payload)
+      else if (effect.channel === CHAT_DIFF_READY_EVENT) window.webContents.send(CHAT_DIFF_READY_EVENT, effect.payload)
+      else if (effect.channel === CHAT_AUTH_FALLBACK_EVENT) window.webContents.send(CHAT_AUTH_FALLBACK_EVENT, effect.payload)
     }
     return
   }

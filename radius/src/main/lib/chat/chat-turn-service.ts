@@ -21,6 +21,7 @@ import {
 } from '@inspector/chat-core'
 import {
   CHAT_AUTH_FALLBACK_EVENT,
+  CHAT_DIFF_READY_EVENT,
   type BrowserShellChatAuthFallbackPayload,
   type BrowserShellChatConversationTitleReplacePolicy,
   type BrowserShellChatEndPayload,
@@ -1761,10 +1762,10 @@ export class ChatTurnService {
     }
     try {
       if (this.journal.getFileChangeSummariesForTurn(active.turnId, active.cwd).length) {
-      this.host?.emitHostEffect({ type: 'notify', channel: 'chat:diff-ready', payload: {
-        conversationId: active.conversationId, projectPath: active.cwd, turnId: active.turnId,
-        turnIndex: activeTurnIndexForRequest(active.request) ?? 0,
-      } })
+        this.host?.emitHostEffect({ type: 'notify', channel: CHAT_DIFF_READY_EVENT, payload: {
+          conversationId: active.conversationId, projectPath: active.cwd, turnId: active.turnId,
+          turnIndex: activeTurnIndexForRequest(active.request) ?? 0,
+        } })
       }
     } catch (error) { console.warn('[radiusd] Diff notification failed', error) }
     this.host?.emitHostEffect({ type: 'ended', requestId: active.requestId, ok: status === 'completed' })
