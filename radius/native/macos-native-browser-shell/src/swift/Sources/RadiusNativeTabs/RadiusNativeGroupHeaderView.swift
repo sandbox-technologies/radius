@@ -103,7 +103,7 @@ final class RadiusNativeGroupHeaderView: NSView {
 
   var accessibleControls: [NSButton] {
     if state?.section == true {
-      return state?.showsProjectMenu == true ? [projectMenu, trailing, disclosure] : [trailing, disclosure]
+      return state?.showsProjectMenu == true ? [disclosure, projectMenu, trailing] : [disclosure, trailing]
     }
     return state?.showsProjectMenu == true
       ? [leading, disclosure, projectMenu, trailing]
@@ -125,7 +125,7 @@ final class RadiusNativeGroupHeaderView: NSView {
     self.dark = dark
     leading.isHidden = next.section
     if previous?.section != next.section {
-      label.font = .systemFont(ofSize: next.section ? 11 : 13, weight: .semibold)
+      label.font = .systemFont(ofSize: next.section ? 11 : 13, weight: next.section ? .medium : .semibold)
     }
     if previous?.displayTitle != next.displayTitle || previous?.section != next.section {
       label.stringValue = next.displayTitle

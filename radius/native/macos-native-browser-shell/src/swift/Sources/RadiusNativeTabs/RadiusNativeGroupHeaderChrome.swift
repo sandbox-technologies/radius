@@ -140,14 +140,16 @@ struct RadiusNativeGroupHeaderChrome: Equatable, Sendable {
                 naturalTitleWidth: CGFloat? = nil) -> RadiusNativeGroupHeaderGeometry {
     let y = bounds.midY, right = bounds.maxX
     if section {
-      let disclosure = CGRect(x: right - 26, y: y - 11, width: 22, height: 22)
-      let add = disclosure.offsetBy(dx: -24, dy: 0)
+      let add = CGRect(x: right - 26, y: y - 11, width: 22, height: 22)
       let menu = showsProjectMenu ? add.offsetBy(dx: -24, dy: 0) : .zero
-      let titleEnd = (showsProjectMenu ? menu.minX : add.minX) - 4
-      let badge = worktree ? CGRect(x: titleEnd - 14, y: y - 7, width: 14, height: 14) : .zero
       let titleX = bounds.minX + 10
-      return .init(leading: .zero, title: CGRect(x: titleX, y: bounds.minY,
-        width: max(0, (worktree ? badge.minX - 4 : titleEnd) - titleX), height: bounds.height),
+      let limit = (showsProjectMenu ? menu.minX : add.minX) - 24
+      let available = max(0, limit - titleX - (worktree ? 22 : 0))
+      let title = CGRect(x: titleX, y: bounds.minY,
+        width: min(available, naturalTitleWidth ?? available), height: bounds.height)
+      let badge = worktree ? CGRect(x: title.maxX + 4, y: y - 7, width: 14, height: 14) : .zero
+      let disclosure = CGRect(x: worktree ? badge.maxX + 4 : title.maxX, y: y - 11, width: 22, height: 22)
+      return .init(leading: .zero, title: title,
         disclosure: disclosure, projectMenu: menu, trailing: add, worktree: badge)
     }
     // Center the smaller folder/disclosure glyph on the ordinary favicon

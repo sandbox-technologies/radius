@@ -620,7 +620,7 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
         XCTAssertEqual(add.accessibilityLabel(), "New chat in Forest")
         XCTAssertEqual(add.alphaValue, 1)
         XCTAssertEqual(disclosure.alphaValue, 1)
-        XCTAssertLessThan(add.frame.maxX, disclosure.frame.minX)
+        XCTAssertLessThan(disclosure.frame.maxX, add.frame.minX)
         add.performClick(nil)
         XCTAssertEqual(intents.last?["command"] as? String, "new-tab-in-group")
         XCTAssertEqual(intents.last?["groupId"] as? String, "section")

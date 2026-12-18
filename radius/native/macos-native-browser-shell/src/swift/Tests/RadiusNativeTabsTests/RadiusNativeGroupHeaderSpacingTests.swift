@@ -56,17 +56,18 @@ final class RadiusNativeGroupHeaderSpacingTests: XCTestCase {
       $0.accessibilityIdentifier() == "radius.native-shell.section.section:project.new-worktree"
     })
     XCTAssertEqual(header.accessibleControls.count, 3)
-    let disclosure = try XCTUnwrap(header.accessibleControls.last)
+    let disclosure = try XCTUnwrap(header.accessibleControls.first)
     XCTAssertEqual(disclosure.alphaValue, 1)
-    let menu = try XCTUnwrap(header.accessibleControls.first as? RadiusNativeSidebarActionButton)
+    let menu = try XCTUnwrap(header.accessibleControls[1] as? RadiusNativeSidebarActionButton)
     XCTAssertTrue(menu === header.projectMenu)
     XCTAssertEqual(menu.accessibilityLabel(), "Project settings for Radius")
-    let newChat = header.accessibleControls[1]
+    let newChat = header.accessibleControls[2]
     header.mouseEntered(with: NSEvent())
     XCTAssertEqual(newChat.convert(newChat.bounds, to: canvas).midX - menu.convert(menu.bounds, to: canvas).midX,
       RadiusNativeProjectSectionControls.actionCenterSpacing, accuracy: 0.001)
     XCTAssertEqual(newChat.frame.size, CGSize(width: 22, height: 22))
-    XCTAssertLessThanOrEqual(newChat.frame.maxX + 2, disclosure.frame.minX)
+    XCTAssertLessThanOrEqual(disclosure.frame.maxX + 2, menu.frame.minX)
+    XCTAssertEqual(newChat.frame.maxX, header.bounds.maxX - 4)
     XCTAssertTrue(header.hitTest(disclosure.convert(.init(x: disclosure.bounds.midX, y: disclosure.bounds.midY), to: headerRow)) === disclosure)
     XCTAssertTrue(header.hitTest(menu.convert(.init(x: menu.bounds.midX, y: menu.bounds.midY), to: headerRow)) === menu)
     // Hit target moves with the glyph, and still dispatches the same command.
