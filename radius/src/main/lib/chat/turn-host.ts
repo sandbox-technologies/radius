@@ -1,4 +1,5 @@
-import type { ChatConversationChange } from '@shared/chat/contracts'
+import type { ProjectGitDiffLiveTurnMessage } from '@shared/internal-pages/contracts/diffs'
+import type { BrowserShellChatAuthFallbackPayload, CHAT_AUTH_FALLBACK_EVENT, CHAT_DIFF_READY_EVENT, ChatConversationChange } from '@shared/chat/contracts'
 import type { ChatTurnTelemetryStart, ChatTurnTelemetryEnd, TurnMetrics } from '../observability/chat-telemetry/turn-metrics'
 import type { RadiusAgentHostBrowserHarnessContext, RadiusAgentHostBrowserHarnessRpcConfig } from '@shared/agent-runtime/agent-host-contracts'
 import type { RadiusProductSkillRuntimeContext } from '../skills/skills-service'
@@ -27,7 +28,8 @@ export type HostEffect =
   | { type: 'cursor'; turnId: string; label: string }
   | { type: 'compacted'; requestId: string }
   | { type: 'conversation'; change: ChatConversationChange }
-  | { type: 'notify'; channel: string; payload: unknown }
+  | { type: 'notify'; channel: typeof CHAT_AUTH_FALLBACK_EVENT; payload: BrowserShellChatAuthFallbackPayload }
+  | { type: 'notify'; channel: typeof CHAT_DIFF_READY_EVENT; payload: ProjectGitDiffLiveTurnMessage }
 
 export interface TurnHost {
   emitHostEffect(effect: HostEffect): void

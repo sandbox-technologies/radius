@@ -313,7 +313,7 @@ function scheduleRetry(delay: number) {
 }
 
 export function registerConversations(
-  ipc: IpcMain,
+  ipcMain: IpcMain,
   options?: Desktop,
 ) {
   desktop = options
@@ -394,12 +394,12 @@ export function registerConversations(
     detach(sender.id + '/' + token)
   }
   options?.app.on('web-contents-created', onCreated)
-  ipc.on(CONVERSATION_ATTACH, onAttach)
-  ipc.on(CONVERSATION_DETACH, onDetach)
+  ipcMain.on(CONVERSATION_ATTACH, onAttach)
+  ipcMain.on(CONVERSATION_DETACH, onDetach)
   return () => {
     options?.app.off('web-contents-created', onCreated)
-    ipc.off(CONVERSATION_ATTACH, onAttach)
-    ipc.off(CONVERSATION_DETACH, onDetach)
+    ipcMain.off(CONVERSATION_ATTACH, onAttach)
+    ipcMain.off(CONVERSATION_DETACH, onDetach)
     if (socket) desktop?.onDisconnect()
     desktop = undefined
     clearTimeout(retry)

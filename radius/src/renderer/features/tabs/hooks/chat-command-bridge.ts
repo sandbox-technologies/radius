@@ -974,7 +974,7 @@ export function installChatCommandBridge(
     if (activeTabSnapshotRefreshTimer) clearTimeout(activeTabSnapshotRefreshTimer)
     activeTabSnapshotRefreshTimer = setTimeout(() => {
       activeTabSnapshotRefreshTimer = null
-      // Settings, Git and queue changes only need a fresh snapshot. Reading
+      // Settings and Git changes only need a fresh snapshot. Reading
       // durable history is reserved for a page ready/reload or a new binding.
       runChatReadyForUrl(getTab()?.url)
     }, 0)
