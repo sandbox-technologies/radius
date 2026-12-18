@@ -96,7 +96,7 @@ export function call<K extends keyof Commands>(
 }
 
 function transmit(entry: Pending) {
-  if (!socket || entry.sent) return
+  if (!socket || socket.destroyed || entry.sent) return
   try {
     send(socket, entry.request)
     entry.sent = true
@@ -144,6 +144,14 @@ function connect() {
     const client = createConnection(path)
     connecting = client
     let handshakeTimeout = false
+    let legacyTurns: number | undefined
+    let handoff = false
+    function reconnectWhenDrained() {
+      // Re-run hello. The server makes the final busy check and only then
+      // releases its socket. Any newly submitted commands wait for acceptance.
+      handoff = true
+      if (!pending.size) client.destroy()
+    }
     const handshake = setTimeout(() => {
       handshakeTimeout = true
       client.destroy()
@@ -162,6 +170,7 @@ function connect() {
             return
           }
           clearTimeout(handshake)
+          if (message.build !== hello.build && !message.idleHandoff) legacyTurns = 0
           socket = client
           connecting = undefined
           attempt = 0
@@ -171,6 +180,7 @@ function connect() {
           return
         }
         if (socket !== client) return client.destroy()
+        if ('idle' in message) return reconnectWhenDrained()
         if ('browser' in message) {
           const id = message.id
           if (!desktop) return client.destroy()
@@ -183,12 +193,24 @@ function connect() {
             })
           return
         }
-        if ('effect' in message) return desktop?.onEffect(message.effect)
+        if ('effect' in message) {
+          desktop?.onEffect(message.effect)
+          // Pre-notification servers still announce turn completion.
+          if (message.effect.type === 'started') {
+            handoff = false
+            if (legacyTurns !== undefined) legacyTurns++
+          } else if (legacyTurns !== undefined && message.effect.type === 'ended') {
+            legacyTurns = Math.max(0, legacyTurns - 1)
+            if (!legacyTurns) reconnectWhenDrained()
+          }
+          return
+        }
         if ('id' in message) {
           const entry = pending.get(message.id)
           pending.delete(message.id)
           if (message.error) entry?.reject(Error(message.error))
           else entry?.resolve(message.value)
+          if (handoff) reconnectWhenDrained()
           return
         }
         const { key, update } = message
@@ -231,6 +253,7 @@ function connect() {
           pending.delete(id)
           entry.reject(Error('Lost radiusd connection'))
         }
+      if (handoff) return connect()
       if (handshakeTimeout) {
         // A pre-handshake server only exits after a minute without clients.
         // Repeated probes would keep it alive, and unlinking it risks two writers.

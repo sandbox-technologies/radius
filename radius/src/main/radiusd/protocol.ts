@@ -11,11 +11,12 @@ export const hello = {
   op: 'hello',
   protocol: 2,
   zstd: true,
+  idleHandoff: true,
   build: typeof __RADIUS_BUILD__ === 'string' ? __RADIUS_BUILD__ : 'development',
 } as const
 
 export type Request =
-  | { op: 'hello'; protocol: number; build: string; zstd?: boolean }
+  | { op: 'hello'; protocol: number; build: string; zstd?: boolean; idleHandoff?: boolean }
   | { op: 'attach'; opening?: boolean; key: string; id: string; limit: number; known?: [string, string][] }
   | { op: 'desktop'; preferences: ClaudePreferences }
   | { op: 'browserReply'; id: number; value?: unknown; error?: string }
@@ -23,7 +24,8 @@ export type Request =
   | { op: 'command'; id: number; method: string; args: unknown[] }
 
 export type Response =
-  | { hello: 'accepted' | 'replacing' | 'incompatible'; protocol: number; build: string }
+  | { hello: 'accepted' | 'replacing' | 'incompatible'; protocol: number; build: string; idleHandoff?: boolean }
+  | { idle: true }
   | { browser: BrowserHarnessRpcPayload; id: number }
   | { key: string; known: [string, string][]; update: ConversationFrame } | { effect: HostEffect } | { id: number; value?: unknown; error?: string }
 
