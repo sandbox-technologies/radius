@@ -1,17 +1,41 @@
 // Fork only in a fresh, isolated fixture. The production entry point is
 // unmodified; the parent IPC pipe is used solely for synthetic provider inputs.
+import { Buffer } from 'node:buffer'
 import assert from 'node:assert/strict'
 import { readdirSync, existsSync } from 'node:fs'
 import { resolve, join, basename } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import process from 'node:process'
 import { daemonReplay } from './radiusd-replay.mjs'
+import { createConnection } from 'node:net'
+import { once } from 'node:events'
+import { serialize, deserialize } from 'node:v8'
+
+async function activate(config) {
+    const client=createConnection(socket)
+    client.setTimeout(30000,()=>client.destroy(Error('radiusd command timeout')))
+    try {
+      await once(client,'connect')
+      const body=serialize({op:'command',method:'readConversationJournal',args:[config.conversationIds[0],null,1],id:1})
+      const size=Buffer.alloc(4)
+      size.writeUInt32BE(body.length)
+      client.write(Buffer.concat([size,body]))
+      let bytes=Buffer.alloc(0)
+      for await(const data of client){
+        bytes=Buffer.concat([bytes,data])
+        if(bytes.length>=4 && bytes.length>=4+bytes.readUInt32BE(0))break
+      }
+      const response=deserialize(bytes.subarray(4))
+      assert.equal(response.id,1)
+      assert.ok(!response.error,response.error)
+    } finally { client.destroy() }
+}
 
 const [, , socket, db, main] = process.argv
 const home = process.env.RADIUS_HOME
 assert.ok(home && basename(home).startsWith('radius-replay-') && process.send)
 assert.equal(db, join(home, 'state', 'agent-chat.sqlite'))
-assert.equal(socket, join(home, 'd.sock'))
+assert.equal(socket, process.versions.electron ? join(home, 'state', 'radiusd-v2.sock') : join(home, 'd.sock'))
 assert.ok(!existsSync(db) && !existsSync(socket))
 const chunks = resolve(main, 'chunks')
 const files = readdirSync(chunks).filter(file => /^commands-[\w-]+\.js$/.test(file))
@@ -25,10 +49,11 @@ process.on('message', async ({ id, action, arg }) => {
       assert.ok(!replay)
       assert.ok(arg.conversationIds.every(name => /^heavy-fixture-\d+$/.test(name)))
       const { turns } = await import(pathToFileURL(join(chunks, files[0])).href)
-      replay = daemonReplay(arg, turns.journal)
+      replay = daemonReplay(arg, turns.journal, db)
       const running = turns.runningTurns.bind(turns)
       turns.runningTurns = key => arg.conversationIds.includes(key) ? replay.runningTurns(key) : running(key)
-      value = { pid: process.pid, runtime: process.versions.node }
+      if (process.versions.electron) await activate(arg)
+      value = { pid: process.pid, runtime: process.versions.node, electron: process.versions.electron }
     } else if (action === 'metrics') {
       value = { pid: process.pid, cpuMicros: process.cpuUsage(), rssBytes: process.memoryUsage.rss(),
         peakRssKiB: process.resourceUsage().maxRSS }

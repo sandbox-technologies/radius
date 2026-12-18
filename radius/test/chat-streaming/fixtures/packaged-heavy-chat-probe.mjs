@@ -178,7 +178,7 @@ export async function installSyntheticRuntime(config, installBoundary) {
         if (index % 32 === 0) await new Promise(resolve => setImmediate(resolve))
       }
       journal.flushAll()
-      return journal.countConversationTurns(conversationId)
+      return journal.countConversationTurns?.(conversationId) ?? journal.listConversationTurns(conversationId).length
     },
     start() {
       if (startedAt || turns.size !== activeIds.size || [...turns.values()].some(turn => !turn.continued))
@@ -393,7 +393,7 @@ export async function verifyPackagedJournal(evaluate, result, now = () => perfor
   }
 }
 
-export async function exercisePackagedHeavyChat({ evaluate, until, pause, report, save, sample, browserLoad, combinedLifecycle = false, longChatOnly = false, allocationProbe, axisProfile, closeCycle }) {
+export async function exercisePackagedHeavyChat({ daemon, evaluate, until, pause, report, save, sample, browserLoad, combinedLifecycle = false, longChatOnly = false, allocationProbe, axisProfile, closeCycle }) {
   assert(!allocationProbe || longChatOnly, 'Memory attribution must run as an explicit chat-only diagnostic')
   assert(!axisProfile || (!browserLoad && !combinedLifecycle && !longChatOnly && !allocationProbe), 'Axis comparisons must be separate from primary lifecycle and memory diagnostics')
   assert(closeCycle === undefined || (!browserLoad && !combinedLifecycle && !longChatOnly && !allocationProbe && !axisProfile), 'Close cycles require their own workload')
@@ -420,6 +420,20 @@ export async function exercisePackagedHeavyChat({ evaluate, until, pause, report
   const attachedDebuggers = new Set()
   let selectedTab
   let replayStarted
+  async function verify() {
+    result.replay = await verifyPackagedJournal(async (_expression,timeoutMs)=>{
+      assert.equal(timeoutMs,120000)
+      const replay=await daemon.call('verify')
+      for(const row of replay.turns) assert.equal(row.events,config.hz*config.durationSeconds+Math.ceil(config.hz*config.durationSeconds/64)+4)
+      assert.equal(replay.verificationSource, 'independent-read-only-sqlite')
+      return {replay, verifyMs: replay.verifyMs}
+    },result)
+    assert.deepEqual(result.replay.turns.map(turn => turn.conversationId).sort(), [...activeConversationIds].sort(), 'Replay must contain exactly the configured active conversations')
+  }
+  if (daemon) {
+    assert.equal(closeCycle, undefined, 'Close-cycle control requires a legacy package')
+    result.scope = 'Packaged radiusd, synthetic provider, actual SQLite journal, socket, UI and tab activation. Not physical input.'
+  }
   if (longChatOnly) {
     result.hostObservations = []
     result.scope += ' Explicit 900-second chat-only control, with the combined profile\'s history, stream rate and interaction count but without extra browser Spaces, documents or media.'
@@ -431,49 +445,76 @@ export async function exercisePackagedHeavyChat({ evaluate, until, pause, report
   }
   try {
     await until('heavy chat test bridge', () => host('Boolean(window.__browserShellBenchmark?.seedChatConversation)'))
-    result.runtime = await evaluate(`(${installSyntheticRuntime.toString()})(${JSON.stringify(config)},(${installScopedRuntimeHandler.toString()}))`)
-    assert.match(result.runtime.electron, /^45\./)
-    step('runtime-boundary-installed')
-    const modules = await main(`const fs=process.mainModule.require('node:fs'),p=process.mainModule.require('node:path');
-      const dir=p.join(e.app.getAppPath(),'out/renderer/assets');
-      const select=(prefix,name)=>{const matches=fs.readdirSync(dir).filter(n=>n.startsWith(prefix+'-')&&n.endsWith('.js'));
-        if(matches.length!==1)throw Error('Ambiguous '+prefix);return {file:matches[0],exportName:(${packagedExport.toString()})(fs.readFileSync(p.join(dir,matches[0]),'utf8'),name)}};
-      return {service:select('browser-shell-queued-messages-store','BrowserShellStreamingSessionService'),
-        context:select('renderer-window-context-store','getBrowserShellChatContext'),store:select('renderer-chat-host-store','rendererChatHostStore')};`)
-    await host(`(async()=>{const m=${JSON.stringify(modules)};window.__heavyHost={};for(const [key,v]of Object.entries(m))window.__heavyHost[key]=(await import('./assets/'+v.file))[v.exportName];window.__heavyHost.failures=[];return true})()`)
+    if (daemon) {
+      result.runtime=await daemon.initialize(config)
+      assert.match(result.runtime.electron, /^45\./)
+      step('runtime-boundary-installed')
+    } else {
+      result.runtime = await evaluate(`(${installSyntheticRuntime.toString()})(${JSON.stringify(config)},(${installScopedRuntimeHandler.toString()}))`)
+      assert.match(result.runtime.electron, /^45\./)
+      step('runtime-boundary-installed')
+      const modules = await main(`const fs=process.mainModule.require('node:fs'),p=process.mainModule.require('node:path');
+        const dir=p.join(e.app.getAppPath(),'out/renderer/assets');
+        const select=(prefix,name)=>{const matches=fs.readdirSync(dir).filter(n=>n.startsWith(prefix+'-')&&n.endsWith('.js'));
+          if(matches.length!==1)throw Error('Ambiguous '+prefix);return {file:matches[0],exportName:(${packagedExport.toString()})(fs.readFileSync(p.join(dir,matches[0]),'utf8'),name)}};
+        return {service:select('browser-shell-queued-messages-store','BrowserShellStreamingSessionService'),
+          context:select('renderer-window-context-store','getBrowserShellChatContext'),store:select('renderer-chat-host-store','rendererChatHostStore')};`)
+      await host(`(async()=>{const m=${JSON.stringify(modules)};window.__heavyHost={};for(const [key,v]of Object.entries(m))window.__heavyHost[key]=(await import('./assets/'+v.file))[v.exportName];window.__heavyHost.failures=[];return true})()`)
+    }
     for (const [index, conversationId] of config.conversationIds.entries()) {
       const historyTurns = packagedHistoryTurns(config, conversationId)
-      const count = await main(`return __heavyRuntime.seed(${JSON.stringify(conversationId)});`)
+      const count = daemon ? await daemon.call('seed', conversationId) : await main(`return __heavyRuntime.seed(${JSON.stringify(conversationId)});`)
       assert.equal(count, historyTurns)
       const tabId = await host(`(()=>{const tab=window.webContents.createTab({url:'about:blank',active:true,reusePrewarmed:false});window.__browserShellBenchmark.seedChatConversation({browserTabId:tab.id,conversationId:${JSON.stringify(conversationId)},label:'Heavy chat ${index}'});window.webContents.fromId(tab.id).loadURL(${JSON.stringify('radius://chat/?id=' + conversationId)});return tab.id})()`)
       const pageId = await until('chat page ' + index, () => main(`return e.webContents.getAllWebContents().find(c=>c.getURL()===${JSON.stringify('radius://chat/?id=' + conversationId)})?.id;`))
       await until('composer ' + index, () => page(pageId, `Boolean(document.querySelector('[contenteditable="true"]'))`))
-      const scope = await until('conversation context ' + index, () => host(`(()=>{const h=window.__heavyHost;const entry=Object.entries(h.store.getSnapshot().conversationsByScopeId).find(([,cs])=>cs.some(c=>c.id===${JSON.stringify(conversationId)}));return entry&&h.context(entry[0],${JSON.stringify(conversationId)})&&entry[0]})()`))
-      const seeded = await host(`(()=>{const h=window.__heavyHost,scope=${JSON.stringify(scope)},id=${JSON.stringify(conversationId)};
-        h.service.getOrCreateSession(scope,id);h.service.setMessages(scope,id,Array.from({length:${historyTurns * 2}},(_,i)=>({id:id+'-message-'+i,role:i%2?'assistant':'user',
-          metadata:{activeTurnIndex:i>>1,turnId:id+'-history-'+(i>>1)},parts:[{type:'text',text:i%2?'History '+(i>>1)+': '+'historical text '.repeat(260):'Question '+(i>>1)}]})));
-        return h.service.getSession(scope,id).state.messages.length})()`)
-      assert.equal(seeded, historyTurns * 2)
+      let scope = null
+      if (daemon) {
+        await until('seeded history in real chat page '+index,()=>page(pageId,`document.body.textContent.includes(${JSON.stringify('History '+(historyTurns-1)+':')})`))
+      } else {
+        scope = await until('conversation context ' + index, () => host(`(()=>{const h=window.__heavyHost;const entry=Object.entries(h.store.getSnapshot().conversationsByScopeId).find(([,cs])=>cs.some(c=>c.id===${JSON.stringify(conversationId)}));return entry&&h.context(entry[0],${JSON.stringify(conversationId)})&&entry[0]})()`))
+        const seeded = await host(`(()=>{const h=window.__heavyHost,scope=${JSON.stringify(scope)},id=${JSON.stringify(conversationId)};
+          h.service.getOrCreateSession(scope,id);h.service.setMessages(scope,id,Array.from({length:${historyTurns * 2}},(_,i)=>({id:id+'-message-'+i,role:i%2?'assistant':'user',
+            metadata:{activeTurnIndex:i>>1,turnId:id+'-history-'+(i>>1)},parts:[{type:'text',text:i%2?'History '+(i>>1)+': '+'historical text '.repeat(260):'Question '+(i>>1)}]})));
+          return h.service.getSession(scope,id).state.messages.length})()`)
+        assert.equal(seeded, historyTurns * 2)
+      }
       const draft = `Surface ${index} draft ` + 'draft '.repeat(5500)
       await page(pageId, `(()=>{const input=document.querySelector('[contenteditable="true"]');input.focus();document.execCommand('selectAll');document.execCommand('insertText',false,${JSON.stringify(draft)});return input.textContent})()`)
       await until('long draft ' + index, async () => await page(pageId, `document.querySelector('[contenteditable="true"]')?.textContent`) === draft)
       tabs.push({ tabId, pageId, conversationId, scope, draft })
       step('seeded-chat-' + index)
     }
-    result.history = { totalTurns: config.conversationIds.reduce((n, id) => n + packagedHistoryTurns(config, id), 0), conversations: tabs.length, rendererHistorySeed: 'real service setMessages API, not a startup persistence test' }
+    result.history = { totalTurns: config.conversationIds.reduce((n, id) => n + packagedHistoryTurns(config, id), 0), conversations: tabs.length, rendererHistorySeed: daemon ? 'daemon journal via page subscription' : 'real service setMessages API, not a startup persistence test' }
     await browserLoad?.prepare()
     await sample('heavy-chat-seeded')
-    for (const tab of tabs.filter(tab => activeConversationIds.includes(tab.conversationId))) await host(`(()=>{const h=window.__heavyHost;void h.service.sendMessage(${JSON.stringify(tab.scope)},${JSON.stringify(tab.conversationId)},
-      {text:'Synthetic heavy replay: no external model call.'}).catch(error=>h.failures.push(String(error)));return true})()`)
-    await until('attached streams', () => main(`const s=__heavyRuntime.state();return s.count===${streamCount}&&s.continued===${streamCount}&&s;`))
+    if (daemon) {
+      for(const id of activeConversationIds) await daemon.call('attach',id)
+      const started=await daemon.call('state')
+      assert.equal(started.count,streamCount)
+    } else {
+      for (const tab of tabs.filter(tab => activeConversationIds.includes(tab.conversationId))) await host(`(()=>{const h=window.__heavyHost;void h.service.sendMessage(${JSON.stringify(tab.scope)},${JSON.stringify(tab.conversationId)},
+        {text:'Synthetic heavy replay: no external model call.'}).catch(error=>h.failures.push(String(error)));return true})()`)
+      await until('attached streams', () => main(`const s=__heavyRuntime.state();return s.count===${streamCount}&&s.continued===${streamCount}&&s;`))
+    }
     await allocationProbe?.start({ chatPages: tabs.map(({ pageId, tabId, conversationId }) => ({ pageId, tabId, conversationId })) })
-    await main('__heavyRuntime.start();return true;')
-    replayStarted = performance.now()
+    if (daemon) {
+      await daemon.call('start')
+      replayStarted = performance.now()
+      result.runningPages = await until('active stream on every real page',async()=>{
+        const states=result.observedActions=await Promise.all(tabs.map(t=>page(t.pageId,`Array.from(document.querySelectorAll('button[aria-label]'),b=>b.getAttribute('aria-label')).filter(s=>['Stop run','Starting run','Steer message','Queue message','Send message'].includes(s))`)))
+        return states.every((s,i) => s.some(a => ['Stop run', 'Steer message', 'Queue message'].includes(a))
+          === activeConversationIds.includes(tabs[i].conversationId)) && states
+      },15000)
+    } else {
+      await main('__heavyRuntime.start();return true;')
+      replayStarted = performance.now()
+    }
     step(streamCount === 8 ? 'eight-streams-running' : `${streamCount}-streams-running`)
     // A 5 Hz replay schedules its first delta at +200 ms. Start the axis
     // actions only after a real update, within the original producer clock.
     if (axisProfile) result.firstAxisActivity = await firstAxisActivity(config,
-      () => main('return __heavyRuntime.state();'), until)
+      () => daemon ? daemon.call('state') : main('return __heavyRuntime.state();'), until)
     for (let iteration = 0; iteration < config.interactionCount; iteration++) {
       if (allocationProbe && await allocationProbe.observe(performance.now() - replayStarted, { chatPageId: selectedTab?.pageId })) {
         result.diagnosticOnly = true
@@ -507,7 +548,7 @@ export async function exercisePackagedHeavyChat({ evaluate, until, pause, report
         : await page(tab.pageId, `document.querySelector('[contenteditable="true"]')?.textContent`)
       assert.equal(actualDraft, tab.draft, 'Surface-local draft must survive native tab switching')
       await page(tab.pageId, `(()=>{const input=document.querySelector('[contenteditable="true"]');input.focus();const range=document.createRange();range.selectNodeContents(input);range.collapse(false);const selection=getSelection();selection.removeAllRanges();selection.addRange(range);return true})()`)
-      const activity = await main('return __heavyRuntime.state();')
+      const activity = daemon ? await daemon.call('state') : await main('return __heavyRuntime.state();')
       assert(activity.active === streamCount && activity.tick > 0 && !activity.finishedAt, 'Typing must overlap every configured stream')
       if (combinedLifecycle && iteration % 8 === 0) {
         await browserLoad.observeLifecycle(activity)
@@ -541,13 +582,23 @@ export async function exercisePackagedHeavyChat({ evaluate, until, pause, report
       save()
     }
     step('typing-switching-and-scroll-completed-during-streams')
-    await until('replay finished', () => main('return __heavyRuntime.state().finishedAt;'), combinedLifecycle || longChatOnly ? 180000 : 90000)
-    result.replay = await verifyPackagedJournal(evaluate, result)
-    assert.deepEqual(result.replay.turns.map(turn => turn.conversationId).sort(), [...activeConversationIds].sort(), 'Replay must contain exactly the configured active conversations')
+    if (daemon) {
+      await until('replay finished', async () => (await daemon.call('state')).finishedAt, combinedLifecycle || longChatOnly ? 180000 : 90000)
+      await verify()
+    } else {
+      await until('replay finished', () => main('return __heavyRuntime.state().finishedAt;'), combinedLifecycle || longChatOnly ? 180000 : 90000)
+      result.replay = await verifyPackagedJournal(evaluate, result)
+      assert.deepEqual(result.replay.turns.map(turn => turn.conversationId).sort(), [...activeConversationIds].sort(), 'Replay must contain exactly the configured active conversations')
+    }
     await sample('heavy-chat-streams-finished')
-    await until('all real streaming sessions ended', () => host(`(()=>{const h=window.__heavyHost;return ${JSON.stringify(tabs.map(({scope,conversationId})=>({scope,conversationId})))}.every(t=>!h.service.isStreaming(t.scope,t.conversationId))})()`))
-    result.failures = await host('window.__heavyHost.failures')
-    assert.deepEqual(result.failures, [])
+    if (daemon) {
+      await until('all real streaming sessions ended',async()=> (await daemon.call('state')).active===0 &&
+        (await Promise.all(tabs.map(t=>page(t.pageId,`Boolean(document.querySelector('button[aria-label="Send message"]')) && !document.querySelector('button[aria-label="Stop run"],button[aria-label="Queue message"],button[aria-label="Steer message"]')`)))).every(Boolean))
+    } else {
+      await until('all real streaming sessions ended', () => host(`(()=>{const h=window.__heavyHost;return ${JSON.stringify(tabs.map(({scope,conversationId})=>({scope,conversationId})))}.every(t=>!h.service.isStreaming(t.scope,t.conversationId))})()`))
+      result.failures = await host('window.__heavyHost.failures')
+      assert.deepEqual(result.failures, [])
+    }
     step('all-real-streaming-sessions-ended')
     result.restoredDrafts = []
     for (const tab of tabs) {
@@ -597,10 +648,19 @@ export async function exercisePackagedHeavyChat({ evaluate, until, pause, report
       .then(snapshot => ({ at: new Date().toISOString(), elapsedMs: replayStarted === undefined ? null : performance.now() - replayStarted, ...snapshot }))
       .catch(failure => ({ error: String(failure) }))
     save()
+    if (daemon) {
+      result.failureRuntime = await daemon.call('state').catch(() => null)
+      // A missed UI deadline stays a failure. If the producer has already
+      // finished, retain independent integrity evidence without retrying it.
+      if (result.failureRuntime?.finishedAt && !result.journalVerification) {
+        await verify().catch(failure => { result.verificationError = String(failure) })
+        save()
+      }
+    }
     await browserLoad?.diagnose()
     if (result.pendingVerification) {
       const target = result.pendingVerification
-      if (target.expected.startsWith('History ')) {
+      if (!daemon && target.expected.startsWith('History ')) {
         const last = packagedHistoryTurns(config, target.conversationId) - 1
         target.journal = await main(`const journal=__heavyRuntime.journal;
           const rows=journal.getEventsAfter(${JSON.stringify(target.conversationId + '-history-' + last)},0);
@@ -631,7 +691,8 @@ export async function exercisePackagedHeavyChat({ evaluate, until, pause, report
     await allocationProbe?.cleanup()
     await browserLoad?.cleanup()
     for (const id of attachedDebuggers) await main(`const d=e.webContents.fromId(${id})?.debugger;if(d?.isAttached())d.detach();return true;`).catch(() => {})
-    await main('globalThis.__heavyRuntime?.cleanup();return true;').catch(() => {})
+    if (daemon) await daemon.call('cleanup').catch(() => {})
+    else await main('globalThis.__heavyRuntime?.cleanup();return true;').catch(() => {})
     save()
   }
 }

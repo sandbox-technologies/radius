@@ -8,7 +8,9 @@ import { join } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import { setTimeout as pause } from 'node:timers/promises'
 import { openChatTurnJournal } from '../../src/main/lib/chat/chat-turn-journal.ts'
-import { projectChatTurnForViewport } from '../../src/main/lib/chat/chat-turn-viewport-projection.ts'
+import { openAgentChatDatabase } from '../../src/main/lib/chat/chat-sqlite.ts'
+import { ConversationService } from '../../src/main/radiusd/conversation-service.ts'
+import { decodeConversation } from '../../src/shared/chat/conversation.ts'
 import { installScopedRuntimeHandler, installSyntheticRuntime, installTranscriptWheelProbe, transcriptWheelResponse, packagedExport, percentile, packagedHeavyChatConfig, packagedChatCycleConfig, packagedChatAxisConfig, packagedHistoryTurns, isHeavyChatAcceptance, readHeavyChatHost, readRetainedClosedChatPages, hasClosedChatPagesSettled } from './fixtures/packaged-heavy-chat-probe.mjs'
 
 test('closed-page observation is passive and does not mistake native removal for destruction', () => {
@@ -250,6 +252,10 @@ test('runtime adapter preserves request/reply and one-way production IPC and res
 for (const sparse of [false, true]) test(`serialized runtime seeds distinct histories and journals ${sparse ? 'only the active stream subset' : 'the complete interleaved replay'}`, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'radius-heavy-runtime-'))
   const journal = openChatTurnJournal({ dbPath: join(directory, 'chat.sqlite') })
+  const service = new ConversationService(openAgentChatDatabase({ dbPath: join(directory, 'chat.sqlite') }))
+  const latest = (conversationId: string) => decodeConversation(service.read({
+    conversationId, limit: 1, revisions: new Map(),
+  }, new Set())!).changed[0]
   const ipc = Object.assign(new EventEmitter(), {
     _invokeHandlers: new Map<string, (...args: unknown[]) => unknown>(),
     handle(channel: string, handler: (...args: unknown[]) => unknown) { this._invokeHandlers.set(channel, handler) },
@@ -278,11 +284,11 @@ for (const sparse of [false, true]) test(`serialized runtime seeds distinct hist
         const last = count - 1
         const events = journal.getEventsAfter(`${id}-history-${last}`, 0)
         assert.deepEqual(events.map(event => event.kind), ['turn.started', 'message.completed', 'turn.completed'])
-        const history = projectChatTurnForViewport(last, events)
+        const history = latest(id)
         assert.ok(
-          history.agentRuns.some(run => run.turnIndex === last && run.items.some(item =>
+          history.runs.some(run => run.turnIndex === last && run.items.some(item =>
             item.kind === 'assistant' && item.text.startsWith(`History ${last}: `))),
-          'The last inactive response must survive the journal and real viewport projection',
+          'The last inactive response must survive the journal and real daemon read',
         )
         continue
       }
@@ -299,10 +305,11 @@ for (const sparse of [false, true]) test(`serialized runtime seeds distinct hist
     assert.equal(result.turns.length, sparse ? 1 : 2)
     assert.equal(result.turns.reduce((sum: number, turn: { events: number }) => sum + turn.events, 0), sparse ? 74 : 148)
     assert.equal(messages.length, sparse ? 75 : 150)
-    assert.equal(journal.countConversationTurns('one'), sparse ? 4 : 3)
-    assert.equal(journal.countConversationTurns('two'), sparse ? 1 : 3)
-    const projection = projectChatTurnForViewport(sparse ? 3 : 2, journal.getEventsAfter('one-live', 0))
+    assert.equal(journal.listConversationTurns('one').length, sparse ? 4 : 3)
+    assert.equal(journal.listConversationTurns('two').length, sparse ? 1 : 3)
+    const projection = latest('one')
+    assert.equal(projection.index, sparse ? 3 : 2)
     for (const marker of ['H0Tick63End', 'H0Tick67End'])
-      assert.ok(projection.agentRuns.some(run => run.items.some(item => item.kind === 'assistant' && item.text.includes(marker))))
+      assert.ok(projection.runs.some(run => run.items.some(item => item.kind === 'assistant' && item.text.includes(marker))))
   } finally { fixture.cleanup(); await rm(directory, { recursive: true, force: true }) }
 })

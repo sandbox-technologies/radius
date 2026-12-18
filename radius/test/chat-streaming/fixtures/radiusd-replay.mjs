@@ -1,10 +1,11 @@
 // Test-only producer. Never imported by production code. The daemon's own
 // journal commit notifications drive all subscriptions and socket delivery.
 import { createHash } from 'node:crypto'
+import { DatabaseSync } from 'node:sqlite'
 import { performance } from 'node:perf_hooks'
 import { clearTimeout, setImmediate, setTimeout } from 'node:timers'
 
-export function daemonReplay(config, journal) {
+export function daemonReplay(config, journal, databasePath) {
   const turns = new Map(), ids = new Set(config.conversationIds)
   const activeIds = new Set(config.activeConversationIds ?? config.conversationIds)
   if (!activeIds.size || [...activeIds].some(id => !ids.has(id))) throw Error('Invalid active conversation subset')
@@ -97,16 +98,31 @@ export function daemonReplay(config, journal) {
       tick, startedAt, finishedAt, active: [...turns.values()].filter(turn => !turn.ended).length } },
     verify() {
       if (!finishedAt) throw Error('Replay not finished')
-      return { ...this.state(), producerScheduleLatenessMs: lag, turns: [...turns.values()].map(turn => {
-        const events = journal.getEventsAfter(turn.id, 0), hash = createHash('sha256')
-        for (const [index, event] of events.entries()) {
-          if (event.seq !== index + 1) throw Error('Sequence loss')
-          hash.update(stable(event) + '\n')
-        }
-        const expected = turn.digest.digest('hex'), actual = hash.digest('hex')
-        if (actual !== expected || events.length !== turn.seq) throw Error('Persisted output differs')
-        return { conversationId: turn.conversationId, events: events.length, sha256: actual }
-      }) }
+      // Use a separate read-only snapshot. The writer's normal read API can
+      // merge pending memory rows, which must never satisfy a durability gate.
+      const reader = new DatabaseSync(databasePath, { readOnly: true })
+      const started = performance.now()
+      try {
+        reader.exec('BEGIN')
+        const select = reader.prepare('SELECT seq, payload_json FROM events WHERE turn_id = ? ORDER BY seq')
+        const verified = [...turns.values()].map(turn => {
+          const hash = createHash('sha256')
+          let count = 0
+          for (const row of select.iterate(turn.id)) {
+            const event = JSON.parse(row.payload_json)
+            if (row.seq !== ++count || event.seq !== row.seq || event.turnId !== turn.id) throw Error('Sequence loss')
+            hash.update(stable(event) + '\n')
+          }
+          const actual = hash.digest('hex')
+          if (actual !== turn.digest.copy().digest('hex') || count !== turn.seq) throw Error('Persisted output differs')
+          return { conversationId: turn.conversationId, events: count, sha256: actual }
+        })
+        reader.exec('COMMIT')
+        return { ...this.state(), producerScheduleLatenessMs: lag, turns: verified,
+          verificationSource: 'independent-read-only-sqlite', verifyMs: performance.now() - started }
+      } finally {
+        reader.close()
+      }
     },
     cleanup,
   }

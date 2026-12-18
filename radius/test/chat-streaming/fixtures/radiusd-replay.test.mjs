@@ -127,6 +127,7 @@ test('compiled radiusd delivers a real live socket frame and exact durable repla
   assert.equal(active.size, 8)
   assert.equal(patches > 0, itemPatches)
   const verified = await call('verify')
+  assert.equal(verified.verificationSource, 'independent-read-only-sqlite')
   assert.deepEqual(verified.turns.map(turn => turn.conversationId), names)
   for (const turn of verified.turns) {
     assert.equal(turn.events, ticks + Math.ceil(ticks / 64) + 4)
