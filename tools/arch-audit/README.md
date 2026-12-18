@@ -13,8 +13,11 @@ pnpm arch:audit
 # Compare against origin/main (writes base.json, head.json, and a PR-style Markdown diff)
 pnpm arch:audit -- --diff origin/main
 
-# Fast static-only run without git-history mining (~200 ms)
+# Fast static-only run without git-history mining (~480 ms)
 pnpm arch:audit -- --no-git
+
+# Emit D2, Graphviz DOT (sfdp), and GEXF 1.3 (Gephi / Gephi Lite) + auto-render SVGs
+pnpm arch:audit -- --viz
 
 # Run Rust unit tests
 cargo test --manifest-path tools/arch-audit/Cargo.toml

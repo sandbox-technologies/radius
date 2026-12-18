@@ -27,6 +27,7 @@ function parseArgs(argv) {
     mdOut: null,
     maxCommits: 2000,
     noGit: false,
+    viz: false,
   }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
@@ -40,9 +41,11 @@ function parseArgs(argv) {
       opts.maxCommits = Number(argv[++i]) || 2000
     } else if (a === '--no-git') {
       opts.noGit = true
+    } else if (a === '--viz') {
+      opts.viz = true
     } else if (a === '--help' || a === '-h') {
       console.log(
-        'Usage: node tools/arch-audit/run.mjs [--diff <base-ref>] [--out <dir>] [--md <file>] [--max-commits <n>] [--no-git]',
+        'Usage: node tools/arch-audit/run.mjs [--diff <base-ref>] [--out <dir>] [--md <file>] [--max-commits <n>] [--no-git] [--viz]',
       )
       process.exit(0)
     }
@@ -81,14 +84,32 @@ function ensureBinary() {
   }
 }
 
-function runAnalyzer(snapshotDir, outJson, gitRef, maxCommits, noGit) {
+function runAnalyzer(snapshotDir, outJson, gitRef, maxCommits, noGit, vizPrefix = null) {
   const args = [snapshotDir, outJson, '--export-full-graph']
   if (noGit) {
     args.push('--no-git')
   } else {
     args.push('--git-repo', REPO_ROOT, '--git-ref', gitRef, '--max-commits', String(maxCommits))
   }
+  if (vizPrefix) {
+    args.push(
+      '--emit-d2',
+      `${vizPrefix}.d2`,
+      '--emit-dot',
+      `${vizPrefix}.dot`,
+      '--emit-gexf',
+      `${vizPrefix}.gexf`,
+    )
+  }
   execFileSync(BIN_PATH, args, { stdio: ['ignore', 'inherit', 'inherit'] })
+  if (vizPrefix) {
+    spawnSync('d2', ['--layout=elk', '--theme=200', `${vizPrefix}.d2`, `${vizPrefix}-d2.svg`], {
+      stdio: 'ignore',
+    })
+    spawnSync('sfdp', ['-Tsvg', `${vizPrefix}.dot`, '-o', `${vizPrefix}-sfdp.svg`], {
+      stdio: 'ignore',
+    })
+  }
   return JSON.parse(fs.readFileSync(outJson, 'utf8'))
 }
 
@@ -265,15 +286,36 @@ function main() {
       exportRefToDir(opts.diffBase, tmpBase)
       const baseJson = path.join(opts.outDir, 'base.json')
       const headJson = path.join(opts.outDir, 'head.json')
-      const baseReport = runAnalyzer(tmpBase, baseJson, opts.diffBase, opts.maxCommits, opts.noGit)
-      const headReport = runAnalyzer(REPO_ROOT, headJson, 'HEAD', opts.maxCommits, opts.noGit)
+      const baseReport = runAnalyzer(
+        tmpBase,
+        baseJson,
+        opts.diffBase,
+        opts.maxCommits,
+        opts.noGit,
+        opts.viz ? path.join(opts.outDir, 'base') : null,
+      )
+      const headReport = runAnalyzer(
+        REPO_ROOT,
+        headJson,
+        'HEAD',
+        opts.maxCommits,
+        opts.noGit,
+        opts.viz ? path.join(opts.outDir, 'head') : null,
+      )
       markdown = renderDiffMarkdown(opts.diffBase, baseReport, headReport)
     } finally {
       fs.rmSync(tmpBase, { recursive: true, force: true })
     }
   } else {
     const outJson = path.join(opts.outDir, 'report.json')
-    const report = runAnalyzer(REPO_ROOT, outJson, 'HEAD', opts.maxCommits, opts.noGit)
+    const report = runAnalyzer(
+      REPO_ROOT,
+      outJson,
+      'HEAD',
+      opts.maxCommits,
+      opts.noGit,
+      opts.viz ? path.join(opts.outDir, 'graph') : null,
+    )
     markdown = renderSingleMarkdown(report)
   }
 

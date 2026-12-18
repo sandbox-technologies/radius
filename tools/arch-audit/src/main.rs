@@ -1,3 +1,4 @@
+mod export;
 mod git_signals;
 mod graph;
 mod json;
@@ -12,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Instant;
 
+use export::{emit_d2, emit_dot, emit_gexf, ExportContext};
 use git_signals::{collect_git_history, compute_hidden_cochange, GitHistoryData};
 use graph::{
     brandes_betweenness, condensation_dag_stats, gini, lift_ratio, louvain_communities,
@@ -294,6 +296,9 @@ fn main() {
     let mut max_commits: usize = 5000;
     let mut no_git = false;
     let mut export_full_graph = false;
+    let mut emit_d2_path: Option<String> = None;
+    let mut emit_dot_path: Option<String> = None;
+    let mut emit_gexf_path: Option<String> = None;
 
     let mut i = 3;
     while i < args.len() {
@@ -317,6 +322,18 @@ fn main() {
             "--export-full-graph" => {
                 export_full_graph = true;
                 i += 1;
+            }
+            "--emit-d2" if i + 1 < args.len() => {
+                emit_d2_path = Some(args[i + 1].clone());
+                i += 2;
+            }
+            "--emit-dot" if i + 1 < args.len() => {
+                emit_dot_path = Some(args[i + 1].clone());
+                i += 2;
+            }
+            "--emit-gexf" if i + 1 < args.len() => {
+                emit_gexf_path = Some(args[i + 1].clone());
+                i += 2;
             }
             _ => i += 1,
         }
@@ -1654,6 +1671,36 @@ fn main() {
 
     out.push_str("\n}\n");
     fs::write(out_json, out).expect("failed to write output json");
+
+    if emit_d2_path.is_some() || emit_dot_path.is_some() || emit_gexf_path.is_some() {
+        let empty_scc: Vec<usize> = Vec::new();
+        let largest_scc = nontrivial_sccs_rt.first().unwrap_or(&empty_scc);
+        let ctx = ExportContext {
+            prod_files: &prod_files,
+            layers: &layers,
+            folders: &folders,
+            locs: &locs,
+            adj_rt: &adj_rt,
+            fan_in_rt: &fan_in_rt,
+            fan_out_rt: &fan_out_rt,
+            betweenness_rt: &betweenness_rt,
+            in_scc_rt: &in_scc_rt,
+            largest_scc_nodes: largest_scc,
+            comms: &comms,
+            file_signals: &file_signals,
+            git_data: &git_data,
+        };
+        if let Some(ref p) = emit_d2_path {
+            emit_d2(&ctx, p);
+        }
+        if let Some(ref p) = emit_dot_path {
+            emit_dot(&ctx, p);
+        }
+        if let Some(ref p) = emit_gexf_path {
+            emit_gexf(&ctx, p);
+        }
+    }
+
     eprintln!(
         "arch-audit: {} prod files, {} tests, {} native files ({} TS LOC, {} native LOC) in {} ms -> {}",
         n,
