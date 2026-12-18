@@ -233,7 +233,11 @@ test('queue snapshots are reused only by opted-in subscribers and reset on fresh
     const cursor = cursors.get(key) ?? { known: [] }
     cursors.set(key, cursor)
     const update = advanceCursor(cursor, msg)
-    assert.equal(update.order.length, 8)
+    // attach reserves the live row before start emits its first journal event.
+    // It takes a window slot but isn't publishable until it has a sequence.
+    const expected = Array.from({ length: 7 }, (_, i) => id + '-history-' + (5 + i))
+    if (seen.has(key) || key === 'reattached') expected.push(id + '-live')
+    assert.deepEqual(update.order, expected)
     assert.deepEqual(update.order, cursor.known.map(([turn]) => turn))
     for (const encoded of [...update.changed, ...(update.itemPatches ?? [])]) {
       const row = JSON.parse(encoded)
