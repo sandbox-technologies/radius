@@ -13,7 +13,7 @@ import { PlanningTransition } from '../agent-items/PlanningTransition'
 import { AgentStreamingContext } from '../contexts/AgentStreamingContext'
 import { ChatVirtualRowGeometryContext } from '../contexts/ChatVirtualRowGeometryContext'
 import type { ChatTranscriptUserEntry } from '../contexts/ChatTranscriptUserEntry'
-import { expandInterleavedWorkInArrivalOrder } from './interleavedWorkOrder'
+import { normalizeInterleavedWork } from './interleavedWorkOrder'
 import { CHAT_AGENT_RUN_ACTIONS_HEIGHT_PX } from './chatTurnVirtualization'
 import {
   collectChatFileChanges,
@@ -238,8 +238,7 @@ function nextRenderableWorkIndex(
   originalIdx: number,
 ): number {
   for (let idx = originalIdx + 1; idx < items.length; idx += 1) {
-    const laterItems = expandInterleavedWorkInArrivalOrder(items[idx])
-    if (laterItems.some(hasRenderableWorkSurface)) return idx
+    if (hasRenderableWorkSurface(normalizeInterleavedWork(items[idx]))) return idx
   }
   return items.length
 }
@@ -465,7 +464,7 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
   // the run. Work inside an expanded item still follows its local order.
   let nextWork = -1
   for (let originalIdx = 0; originalIdx < item.entry.items.length; originalIdx += 1) {
-    const agentItem = item.entry.items[originalIdx]
+    const agentItem = normalizeInterleavedWork(item.entry.items[originalIdx])
     if (!hasRenderableAgentItemSurface(agentItem)) continue
 
     if (isContextCompactionItem(agentItem)) {
@@ -498,72 +497,59 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
       continue
     }
 
-    const orderedAgentItems = expandInterleavedWorkInArrivalOrder(agentItem)
-    const hasLaterWork = (orderedIdx: number) => {
-      for (let idx = orderedIdx + 1; idx < orderedAgentItems.length; idx += 1) {
-        if (hasRenderableWorkSurface(orderedAgentItems[idx])) return true
-      }
+    // Scan each suffix only once, and only for possible answers.
+    const hasLaterWork = () => {
       if (nextWork <= originalIdx) nextWork = nextRenderableWorkIndex(item.entry.items, originalIdx)
       return nextWork < item.entry.items.length
     }
+    // Only an explicit provider final-answer phase can settle live work.
+    // isFinal means this text segment completed, which is also true for
+    // commentary. Untagged messages retain the completed-turn fallback.
+    const isFinalAssistantText =
+      agentItem.kind === 'assistant' &&
+      !agentItem.asyncQuestions?.length &&
+      agentItem.delivery !== 'async' &&
+      agentItem.text.trim().length > 0 &&
+      (agentItem.isFinal || originalIdx === lastAssistantTextIndex) &&
+      (!(isStreaming && isLastAgentRun) ||
+        (agentItem.phase === 'final_answer' && originalIdx === lastAssistantTextIndex)) &&
+      !hasLaterWork()
+    const isWorkItem =
+      !isFinalAssistantText &&
+      !(agentItem.kind === 'assistant' && agentItem.phase === 'partial_answer'
+        && agentItem.delivery !== 'async' && !agentItem.asyncQuestions?.length
+        && agentItem.text.trim().length > 0) &&
+      // Only the recovery action stays outside work. Open and answered
+      // questions are normal activity, not permanent transcript badges.
+      !(agentItem.kind === 'assistant' && agentItem.asyncQuestions?.length
+        && asyncQuestionControls?.state(agentItem) === 'pending') &&
+      !isPlanDocumentItem(agentItem) &&
+      !isCompactionToolItem(agentItem) &&
+      // Steering and reconnect notices belong to the active work region;
+      // other status notices (stopped, provider-backoff) stay top-level.
+      (!isTranscriptStatusItem(agentItem) ||
+        isSteeringTranscriptStatusItem(agentItem) ||
+        isReconnectTranscriptStatusItem(agentItem))
+    const itemReactKey = (agentItem as { key?: string }).key ?? originalIdx
+    const content = (
+      <AgentItemContentShell
+        key={itemReactKey}
+        agentItem={agentItem}
+        isLast={isStreaming && isLastAgentRun && originalIdx === itemCount - 1}
+        allowOffscreenCulling={isWorkItem}
+        visualStyle={visualStyle}
+        dimmedClasses={dimmedClasses}
+        dimmedStyle={dimmedStyle}
+        renderAgentItem={renderAgentItem}
+      />
+    )
 
-    for (let orderedIdx = 0; orderedIdx < orderedAgentItems.length; orderedIdx += 1) {
-      const orderedAgentItem = orderedAgentItems[orderedIdx]
-      if (!hasRenderableAgentItemSurface(orderedAgentItem)) continue
-
-      const isLastOrderedItem = originalIdx === itemCount - 1 && orderedIdx === orderedAgentItems.length - 1
-
-      // Only an explicit provider final-answer phase can settle live work.
-      // isFinal means this text segment completed, which is also true for
-      // commentary. Untagged messages retain the completed-turn fallback.
-      const isFinalAssistantText =
-        orderedAgentItem.kind === 'assistant' &&
-        !orderedAgentItem.asyncQuestions?.length &&
-        orderedAgentItem.delivery !== 'async' &&
-        orderedAgentItem.text.trim().length > 0 &&
-        (orderedAgentItem.isFinal || originalIdx === lastAssistantTextIndex) &&
-        (!(isStreaming && isLastAgentRun) ||
-          (orderedAgentItem.phase === 'final_answer' && originalIdx === lastAssistantTextIndex)) &&
-        // Only scan the suffix for a possible answer. Completed commentary
-        // segments otherwise rescan each other on every streaming update.
-        !hasLaterWork(orderedIdx)
-      const isWorkItem =
-        !isFinalAssistantText &&
-        !(orderedAgentItem.kind === 'assistant' && orderedAgentItem.phase === 'partial_answer'
-          && orderedAgentItem.delivery !== 'async' && !orderedAgentItem.asyncQuestions?.length
-          && orderedAgentItem.text.trim().length > 0) &&
-        // Only the recovery action stays outside work. Open and answered
-        // questions are normal activity, not permanent transcript badges.
-        !(orderedAgentItem.kind === 'assistant' && orderedAgentItem.asyncQuestions?.length
-          && asyncQuestionControls?.state(orderedAgentItem) === 'pending') &&
-        !isPlanDocumentItem(orderedAgentItem) &&
-        !isCompactionToolItem(orderedAgentItem) &&
-        // Steering and reconnect notices belong to the active work region;
-        // other status notices (stopped, provider-backoff) stay top-level.
-        (!isTranscriptStatusItem(orderedAgentItem) ||
-          isSteeringTranscriptStatusItem(orderedAgentItem) ||
-          isReconnectTranscriptStatusItem(orderedAgentItem))
-      const itemReactKey = (orderedAgentItem as { key?: string }).key ?? `${originalIdx}-${orderedIdx}`
-      const content = (
-        <AgentItemContentShell
-          key={itemReactKey}
-          agentItem={orderedAgentItem}
-          isLast={isStreaming && isLastAgentRun && isLastOrderedItem}
-          allowOffscreenCulling={isWorkItem}
-          visualStyle={visualStyle}
-          dimmedClasses={dimmedClasses}
-          dimmedStyle={dimmedStyle}
-          renderAgentItem={renderAgentItem}
-        />
-      )
-
-      renderedEntries.push({
-        key: itemReactKey,
-        content,
-        agentItem: orderedAgentItem,
-        isWorkItem,
-      })
-    }
+    renderedEntries.push({
+      key: itemReactKey,
+      content,
+      agentItem,
+      isWorkItem,
+    })
   }
 
   const workEntries = renderedEntries.filter((entry) => entry.isWorkItem && !isSteeringTranscriptStatusItem(entry.agentItem))

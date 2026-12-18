@@ -1580,7 +1580,51 @@ describe('ChatScrollableTranscript assistant actions', () => {
     expect(animations[0]?.textContent).toBe('New foreground text')
   })
 
-  it('settles every projected row of an interleaved group received while suspended', async () => {
+  it('keeps the same summary and one fixed-height activity line between tools', async () => {
+    const command = (key: string, status: 'completed' | 'streaming') => ({
+      kind: 'tool' as const, key, callId: key, runId: 'mixed', label: key, status,
+      toolName: 'CodexCommandExec',
+      tool: { kind: 'terminal' as const, protocol: 'bash' as const, isExploreLike: true, command: key },
+      payload: { args: { command: key } },
+    })
+    const done = command('printf hello', 'completed')
+    const thinking = { kind: 'thinking-segment' as const, key: 'thought', text: 'private reasoning' }
+    type Group = Extract<AgentEventItem, { kind: 'interleaved-explore' }>
+    const render = async (items: Group['items']) => {
+      const group: Group = { kind: 'interleaved-explore', key: 'work', runId: 'mixed', isActive: true, items }
+      await act(async () => root.render(
+        <ChatScrollableTranscript
+          userMessageEntries={[userEntry('user', 0, Date.now())]}
+          agentRunEntries={[{ key: 'mixed', runId: 'mixed', turnIndex: 0, items: [group] }]}
+          renderUserMessage={entry => <p>{entry.text}</p>}
+          renderAgentItem={item => item.kind === 'interleaved-explore'
+            ? <SharedInterleavedExploreView item={item} isStreaming /> : <p>{item.kind}</p>}
+          isStreaming
+          visualStyle="inline-start"
+        />,
+      ))
+      expect(container.querySelectorAll('[data-agent-event-kind]')).toHaveLength(1)
+      const rows = container.querySelectorAll('[data-streaming-style-part="interleaved-button"], [data-streaming-style-part="interleaved-activity"]')
+      expect(rows).toHaveLength(2)
+      expect(rows[1].classList.contains('h-6')).toBe(true)
+      expect(container.textContent).not.toContain('private reasoning')
+      return rows
+    }
+    const [summary, activity] = await render([done])
+    for (const [items, title, count] of [
+      [[done, thinking], 'Thinking', 'Ran 1 command'],
+      [[done, thinking, command('printf world', 'streaming')], 'Running printf world', 'Ran 1 command'],
+      [[done, thinking, command('printf world', 'completed'), { ...thinking, key: 'next' }], 'Thinking', 'Ran 2 commands'],
+    ] as [Group['items'], string, string][]) {
+      const rows = await render(items)
+      expect(rows[0]).toBe(summary)
+      expect(rows[1]).toBe(activity)
+      expect(summary.textContent).toBe(count)
+      expect(activity.textContent).toBe(title)
+    }
+  })
+
+  it('settles the stable row of an interleaved group received while suspended', async () => {
     const entries = [userEntry('user-1', 0, Date.UTC(2026, 8, 4, 15, 17))]
     const run: AgentRunEntry = {
       key: 'mixed', runId: 'mixed', turnIndex: 0,
@@ -1607,8 +1651,8 @@ describe('ChatScrollableTranscript assistant actions', () => {
     await act(async () => root.render(render(false)))
     expect(container.querySelector('[data-agent-event-kind]')).toBeNull()
     await act(async () => root.render(render(true)))
-    expect(container.querySelectorAll('[data-agent-event-kind]')).toHaveLength(2)
-    expect(container.textContent).toContain('Existing reasoning')
+    expect(container.querySelectorAll('[data-agent-event-kind]')).toHaveLength(1)
+    expect(container.textContent).toContain('mixed-group')
     expect(container.querySelector('.agent-item-fade-in')).toBeNull()
   })
 

@@ -16,7 +16,6 @@ import type { ChatTranscriptUserEntry } from '../contexts/ChatTranscriptUserEntr
 import { computePlanningStatusOverride } from '../helpers/computePlanningStatusOverride'
 import type { SessionLifecycleLike } from '../UserMessage/UserMessage.types'
 import { setUserMessageEditingState } from './chatEditingStateCache'
-import { expandInterleavedWorkInArrivalOrder } from './interleavedWorkOrder'
 import { useChatRowLayout } from './useChatRowLayout'
 import { createTranscriptDisplayTurns } from './transcriptDisplayTurn'
 import {
@@ -105,6 +104,8 @@ export interface ChatScrollableTranscriptProps<TUser extends ChatTranscriptUserE
   isCompacting?: boolean
   sessionLifecycle?: SessionLifecycleLike
   scrollToBottomOnMount?: boolean
+  /** Increment for a local submit or stop, independent of history pagination and echoes. */
+  followRequest?: number
   onUndoFileChanges?: (context: ChatFileChangeSummaryActionContext) => void | Promise<void>
   onReviewFileChanges?: (context: ChatFileChangeSummaryActionContext) => void | Promise<void>
   fileChangeSummaryActionsDisabled?: boolean
@@ -364,16 +365,6 @@ function shouldRestoreTranscriptLayoutContinuity(
     previous.agentContentSuspended !== next.agentContentSuspended
 }
 
-function captureTranscriptScrollAnchor(
-  container: HTMLElement,
-  anchorRef: React.MutableRefObject<TranscriptScrollAnchor | null>,
-  shouldAutoScrollRef: React.MutableRefObject<boolean>,
-): void {
-  const anchor = readTranscriptScrollAnchor(container)
-  anchorRef.current = anchor
-  shouldAutoScrollRef.current = anchor?.kind === 'bottom'
-}
-
 // ----------------------------------------------------------------------------
 // Main component
 // ----------------------------------------------------------------------------
@@ -393,6 +384,7 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
   isCompacting = false,
   sessionLifecycle,
   scrollToBottomOnMount = false,
+  followRequest = 0,
   suppressAgentRunCopyButton = false,
   onUndoFileChanges,
   onReviewFileChanges,
@@ -405,7 +397,6 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
   const itemAnimations = useAgentItemAnimationState(
     agentRunEntries,
     Boolean(suspendAgentContent),
-    expandInterleavedWorkInArrivalOrder,
   )
   const prevUserMessageCountRef = React.useRef<number>(0)
   const firstUserMessageEntranceKeyRef = React.useRef<string | null>(null)
@@ -457,6 +448,8 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
   const readingPositionDirtyRef = React.useRef(false)
   publishReadingPositionRef.current = readingPosition?.onChange
   const shouldAutoScrollRef = React.useRef(readingPosition?.initial?.kind !== 'turn')
+  const lastFollowRequest = React.useRef(followRequest)
+  const draggingRef = React.useRef(false)
   /** User-driven downward scroll distance since follow mode last broke. */
   const downwardTravelSinceDetachRef = React.useRef(0)
   /**
@@ -772,12 +765,14 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
 
     const container = scrollContainerRef.current
     if (container) {
-      captureTranscriptScrollAnchor(container, transcriptScrollAnchorRef, shouldAutoScrollRef)
+      transcriptScrollAnchorRef.current = shouldAutoScrollRef.current && scrollToBottomOnMount
+        ? { kind: 'bottom' }
+        : readTranscriptScrollAnchor(container)
       prevScrollTopRef.current = container.scrollTop
     }
 
     setRenderWindowAnchorCaptured(true)
-  }, [renderWindowAnchorCaptured, requestedRenderWindowTurnCount])
+  }, [renderWindowAnchorCaptured, requestedRenderWindowTurnCount, scrollToBottomOnMount])
 
   const { topLevel, steering } = React.useMemo(() => {
     const topLevel: TUser[] = []
@@ -951,8 +946,8 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
   const coldReadingIndex = coldReadingPosition?.kind === 'turn' ? virtualRowIndexByKey.get(coldReadingPosition.key) : undefined
   const coldReadingTop = coldReadingIndex !== undefined && coldReadingPosition?.kind === 'turn'
     ? Math.max(0, virtualRowOffsets.at(coldReadingIndex) - coldReadingPosition.offsetTop) : null
-  const shouldRenderVirtualTail = scrollToBottomOnMount
-    && shouldAutoScrollRef.current
+  const requestedFollow = lastFollowRequest.current !== followRequest
+  const shouldRenderVirtualTail = requestedFollow || (scrollToBottomOnMount && shouldAutoScrollRef.current)
   const virtualRangeScrollTop = shouldRenderVirtualTail
     ? Math.max(0, virtualTotalHeight - Math.max(1, virtualViewport.height))
     : coldReadingTop ?? Math.max(0, virtualViewport.scrollTop)
@@ -1210,6 +1205,18 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
   }, [pinToBottom, restoreDisclosureAnchor, scrollToBottomOnMount])
 
   React.useLayoutEffect(() => {
+    if (lastFollowRequest.current === followRequest) return
+    lastFollowRequest.current = followRequest
+    cancelTranscriptScrollRestore()
+    disclosureAnchorRef.current = null
+    shouldAutoScrollRef.current = true
+    downwardTravelSinceDetachRef.current = 0
+    rejoinGlideRef.current = false
+    transcriptScrollAnchorRef.current = { kind: 'bottom' }
+    if (scrollContainerRef.current) pinToBottom(scrollContainerRef.current)
+  }, [cancelTranscriptScrollRestore, followRequest, pinToBottom])
+
+  React.useLayoutEffect(() => {
     if (!virtualizeTurnGroupsEnabled) {
       previousVirtualLayoutRef.current = null
       resetVirtualAnchorCorrectionGuard(false)
@@ -1434,11 +1441,24 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
       scheduleVirtualViewportSync(container)
     }
 
+    // Layout can move the offset in either direction, especially when a
+    // hidden viewport is restored. Distance alone cannot express intent.
+    if (!scrollToBottomOnMount && !isStreamingRef.current && shouldAutoScrollRef.current) {
+      // An initially unpinned history view owns its position until it reaches the end.
+      shouldAutoScrollRef.current = getDistanceFromBottom(container) <= HARD_BOTTOM_PX
+      return
+    }
+    if (shouldAutoScrollRef.current) {
+      // Native scrollbar and accessibility scrolls can arrive without a
+      // pointer event. A move up from the unchanged end is a real scroll,
+      // unlike a clamped offset or a gap opened by growing content.
+      if (delta < 0 && (draggingRef.current || Math.abs(getDistanceFromBottom(container) + delta) <= 0.5)) {
+        stopFollowing()
+      }
+      return
+    }
     if (delta < 0) {
-      // Even a small upward gesture must win over the streaming loop.
-      stopFollowing()
-    } else if (shouldAutoScrollRef.current) {
-      if (getDistanceFromBottom(container) > getVisualBottomZonePx(container)) stopFollowing()
+      downwardTravelSinceDetachRef.current = 0
     } else {
       // Only a deliberate downward gesture can rejoin short of the true end.
       // Let the streaming loop close the remaining gap after the gesture.
@@ -1466,6 +1486,7 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
     markVirtualScrollActive,
     resetVirtualAnchorCorrectionGuard,
     scheduleVirtualViewportSync,
+    scrollToBottomOnMount,
     stopFollowing,
   ])
 
@@ -1521,6 +1542,7 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
   ])
 
   const handlePointerDown = React.useCallback(() => {
+    draggingRef.current = true
     disclosureAnchorRef.current = null
     resetVirtualAnchorCorrectionGuard()
     cancelTranscriptScrollRestore()
@@ -1531,16 +1553,30 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
     if (!container) return
 
     prevScrollTopRef.current = container.scrollTop
+    const endDrag = () => { draggingRef.current = false }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.target !== container) return
+      if (['ArrowUp', 'PageUp', 'Home'].includes(event.key) || (event.shiftKey && event.key === ' ')) {
+        cancelTranscriptScrollRestore()
+        stopFollowing()
+      }
+    }
+    window.addEventListener('pointerup', endDrag, true)
+    window.addEventListener('pointercancel', endDrag, true)
+    container.addEventListener('keydown', handleKeyDown)
     container.addEventListener('scroll', handleScroll, { passive: true })
     container.addEventListener('wheel', handleWheel, { passive: true })
     container.addEventListener('pointerdown', handlePointerDown, { passive: true })
 
     return () => {
+      window.removeEventListener('pointerup', endDrag, true)
+      window.removeEventListener('pointercancel', endDrag, true)
+      container.removeEventListener('keydown', handleKeyDown)
       container.removeEventListener('scroll', handleScroll)
       container.removeEventListener('wheel', handleWheel)
       container.removeEventListener('pointerdown', handlePointerDown)
     }
-  }, [handlePointerDown, handleScroll, handleWheel, showEmptyState])
+  }, [cancelTranscriptScrollRestore, handlePointerDown, handleScroll, handleWheel, showEmptyState, stopFollowing])
 
   // Share one viewport observer between virtualization and bottom following.
   React.useLayoutEffect(() => {
@@ -1626,7 +1662,9 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
       ) {
         transcriptScrollAnchorRef.current = readTranscriptScrollAnchor(container)
       }
-      const anchor = transcriptScrollAnchorRef.current
+      const anchor: TranscriptScrollAnchor | null = shouldAutoScrollRef.current && scrollToBottomOnMount
+        ? { kind: 'bottom' }
+        : transcriptScrollAnchorRef.current
       if (anchor && restoreTranscriptScrollAnchor(container, anchor)) {
         recordScrollPosition(container)
         shouldAutoScrollRef.current = anchor.kind === 'bottom'
@@ -1674,6 +1712,7 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
     recordScrollPosition,
     renderWindowTurnCount,
     renderedTurnGroups,
+    scrollToBottomOnMount,
     suspendAgentContent,
     virtualizeTurnGroupsEnabled,
   ])

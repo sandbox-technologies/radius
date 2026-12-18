@@ -344,6 +344,7 @@ export function useChatPageBridge({ chatId, surfaceId, focus }: {
     newtabSnapshotHandlersRef.current = { applyGlobalSnapshot, applyTabSnapshot }
   }, [applyGlobalSnapshot, applyTabSnapshot])
 
+  const [followRequest, requestFollow] = React.useReducer((value: number) => value + 1, 0)
   const postChatCommand = React.useCallback((command: ChatPageCommand) => {
     const chatApi = getRadiusCoreChatApi()
     debugChatSend('internal-page:post-command', {
@@ -351,6 +352,14 @@ export function useChatPageBridge({ chatId, surfaceId, focus }: {
       transport: chatApi ? 'chrome.corona.agent' : 'contentViewPage',
       pageUrl: window.location.href,
     })
+    switch (command.type) {
+      case 'send':
+      case 'steer':
+      case 'queue':
+      case 'queue-steer':
+      case 'cancel':
+        requestFollow()
+    }
     if (chatApi) {
       chatApi.sendCommand(command)
       return
@@ -419,7 +428,7 @@ export function useChatPageBridge({ chatId, surfaceId, focus }: {
     defaultBrowserPromptState, setDefaultBrowserPromptState, hostVisibilityState,
     warmNewtabAdoptHandlersRef, projectBranchesUpdatedRef, chatCommandResultWaiter,
     branchDropdownBranchesUpdatedRef, info, post, isInternalChatPageVisible,
-    transcriptFollowsBottom, handleTerminalFocusChange, newtabGlobalSnapshot, newtabTabSnapshot,
+    transcriptFollowsBottom, followRequest, handleTerminalFocusChange, newtabGlobalSnapshot, newtabTabSnapshot,
     runtimeDefaultsReady, runtimeDefaultsAuthoritative, setProjectAttachment, postChatCommand,
     routeChatId: chatId, resolvedChatId, pageDraft, editDraft, handleOpenLink, requestChatTitle, state, context,
     surfaceTurns, confirmedMessages, hostQueuedMessages, conversationId, scopeId, browserTabId,

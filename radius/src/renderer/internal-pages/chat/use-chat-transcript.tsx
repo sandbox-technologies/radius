@@ -309,6 +309,7 @@ export function useChatTranscript({
         suppressAgentRunCopyButton={Boolean(activePlanReply)}
         suppressEmptyState
         scrollToBottomOnMount={transcriptFollowsBottom}
+        followRequest={bridge.followRequest}
         containOffscreenTurnGroups={false}
         virtualizeTurnGroups={transcriptVirtualization}
       />

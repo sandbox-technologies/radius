@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import vm from 'node:vm'
 import ts from 'typescript'
+import { RendererWindowContextStore } from '../../src/renderer/features/native-shell/renderer-window-context-store.ts'
 import type { RadiusWindowBootstrap } from '../../src/renderer/browser-runtime/radius-window-bootstrap'
 
 const executable = ts.transpileModule(readFileSync(new URL('../../src/renderer/browser-runtime/radius-window-bootstrap.ts', import.meta.url), 'utf8'), {
@@ -54,6 +55,7 @@ function fixture(options: { mainOwned?: boolean; alreadyHandedOff?: boolean; syn
     flush() { return flushPromise }
   }
   const modules: Record<string, unknown> = {
+    '@renderer/features/native-shell/renderer-window-context-store': { rendererWindowContextStore: new RendererWindowContextStore() },
     './group-title-provider': { startLocalGroupTitleProvider() {
       events.push('provider-start')
       if (options.unloadDuringProviderStart) for (const listener of [...unload]) listener()

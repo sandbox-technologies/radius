@@ -172,7 +172,7 @@ NativeBrowserShellRendererBootstrap {
     windowNativeBrowserShellRendererBootstrap = new NativeBrowserShellRendererBootstrap(
       {
         getWindowFullscreenState: () => window.browserShell.getWindowFullscreenState(),
-        getWindowContext: () => window.browserShell.getPwaWindowContext(),
+        getWindowContext: () => rendererWindowContextStore.load(() => window.browserShell.getPwaWindowContext()),
         onWindowFullscreenChanged: (listener) => (
           window.browserShell.onWindowFullscreenChanged(listener)
         ),

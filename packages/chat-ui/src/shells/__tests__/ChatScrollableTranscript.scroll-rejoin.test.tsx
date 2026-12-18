@@ -52,10 +52,11 @@ describe('scroll follow rejoin threshold', () => {
   const renderAgent = (item: AgentRunEntry['items'][number]) => <p>{'text' in item ? item.text : ''}</p>
   const virtualize = { overscanPx: 500 }
 
-  function render(options: { isStreaming?: boolean; tailText?: string } = {}) {
+  function render(options: { isStreaming?: boolean; tailText?: string; followRequest?: number } = {}) {
     const { isStreaming = false, tailText = 'Answer 29' } = options
     root.render(
       <ChatScrollableTranscript
+        followRequest={options.followRequest}
         userMessageEntries={users}
         agentRunEntries={makeRuns(tailText, !isStreaming)}
         renderUserMessage={renderUser}
@@ -131,6 +132,48 @@ describe('scroll follow rejoin threshold', () => {
     expect(scroll.scrollTop).toBe(MAX_SCROLL_TOP)
     return scroll
   }
+
+  it('snaps back on a local submit even before its echo and follows the next burst', async () => {
+    const scroll = await mountAtBottom(true)
+    await act(async () => {
+      scroll.dispatchEvent(new WheelEvent('wheel', { deltaY: -600 }))
+      scroll.scrollTop -= 600
+      scroll.dispatchEvent(new Event('scroll'))
+      flushFrames(2)
+    })
+    expect(scroll.scrollTop).toBe(MAX_SCROLL_TOP - 600)
+    await act(async () => render({ isStreaming: true, followRequest: 1 }))
+    expect(scroll.scrollTop).toBe(MAX_SCROLL_TOP)
+    scrollHeight += 800
+    await act(async () => { flushFrames(30) })
+    expect(scroll.scrollTop).toBeCloseTo(scrollHeight - CLIENT_HEIGHT, 0)
+  })
+
+  it('keeps following across burst growth, a resize clamp and a visibility restore', async () => {
+    const scroll = await mountAtBottom(true)
+    scrollHeight += 1000
+    await act(async () => {
+      scroll.scrollTop += 50
+      scroll.dispatchEvent(new Event('scroll'))
+      scroll.scrollTop -= 300
+      scroll.dispatchEvent(new Event('scroll'))
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    expect(scroll.scrollTop).toBe(scrollHeight - CLIENT_HEIGHT)
+  })
+
+  it('detaches on an upward drag and stays detached on visibility restore', async () => {
+    const scroll = await mountAtBottom(true)
+    await act(async () => {
+      scroll.dispatchEvent(new Event('pointerdown'))
+      scroll.scrollTop -= 150
+      scroll.dispatchEvent(new Event('scroll'))
+      window.dispatchEvent(new Event('pointerup'))
+      document.dispatchEvent(new Event('visibilitychange'))
+      flushFrames(3)
+    })
+    expect(scroll.scrollTop).toBe(MAX_SCROLL_TOP - 150)
+  })
 
   it('starts observing the viewport when the empty state is replaced by history', async () => {
     await act(async () => {

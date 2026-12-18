@@ -165,8 +165,9 @@ export function registerProfileIpc(deps: RegisterProfileIpcDeps): void {
   })
 
   ipcMain.handle(PROFILE_CONSUME_IMPORTED_TABS_CHANNEL, (_event, profileId: string): void => {
-    consumePendingImportedTabs(profileId)
-    deps.onProfilesChanged?.()
+    // Ordinary session restores also acknowledge their snapshot. Only an
+    // actual import changes the profile and requires rebuilding native menus.
+    if (consumePendingImportedTabs(profileId)) deps.onProfilesChanged?.()
   })
 
   ipcMain.handle(PROFILE_SET_COLOR_CHANNEL, (_event, input: SetProfileColorInput): BrowserShellProfileRecord | null => {

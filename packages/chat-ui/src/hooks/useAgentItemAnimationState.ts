@@ -34,13 +34,10 @@ export function createAgentItemAnimationState() {
     update<Item extends AnimationItem>(
       runs: readonly { items: readonly Item[] }[],
       nextSuspended: boolean,
-      expandItem: (item: Item) => readonly AnimationItem[] = item => [item],
     ) {
       if (suspended === undefined || suspended !== nextSuspended) {
         for (const run of runs) {
-          for (const item of run.items) {
-            settle([item, ...expandItem(item)])
-          }
+          settle(run.items)
         }
       }
       suspended = nextSuspended
@@ -57,9 +54,8 @@ export type AgentItemAnimationState = ReturnType<typeof createAgentItemAnimation
 export function useAgentItemAnimationState<Item extends AnimationItem>(
   runs: readonly { items: readonly Item[] }[],
   suspended: boolean,
-  expandItem?: (item: Item) => readonly AnimationItem[],
 ): AgentItemAnimationState {
   const [state] = React.useState(createAgentItemAnimationState)
-  state.update(runs, suspended, expandItem)
+  state.update(runs, suspended)
   return state
 }

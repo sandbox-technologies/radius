@@ -1,4 +1,4 @@
-import { createConnection } from 'node:net'
+import { createConnection, createServer } from 'node:net'
 import { hello, send, receive, type Response } from '../../src/main/radiusd/protocol.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -606,6 +606,37 @@ test('a failed turn has the same recovery message on live and restored surfaces'
     attachments.push(store)
   }
   assert.deepEqual(attachments[0].getSnapshot(), attachments[1].getSnapshot())
+})
+
+test('large snapshot frames preserve the same turns, cursor and following messages with and without compression', async t => {
+  const server = createServer()
+  t.after(() => server.close())
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const address = server.address()
+  assert.ok(address && typeof address !== 'string')
+  const connection = once(server, 'connection')
+  const client = createConnection(address.port, '127.0.0.1')
+  const [peer] = await connection
+  t.after(() => { client.destroy(); peer.destroy() })
+  const snapshot: Response = {
+    key: 'page', known: [['turn', '1/completed']],
+    update: { conversationId: 'chat', order: ['turn'], hasEarlier: false,
+      changed: [JSON.stringify({ output: 'saved output\n'.repeat(50000) })] },
+  }
+  const end = { id: 1, value: 'done' }
+  const received: Response[] = []
+  const finished = new Promise<void>(resolve => receive<Response>(client, message => {
+    received.push(message)
+    if (received.length === 3) resolve()
+  }))
+  send(peer, snapshot)
+  const plain = peer.bytesWritten
+  send(peer, snapshot, true)
+  assert.ok(peer.bytesWritten - plain < plain / 2)
+  send(peer, end, true)
+  await finished
+  assert.deepEqual(received, [snapshot, snapshot, end])
 })
 
 test('an updated desktop can replace an idle radiusd and reopen a fresh database', { timeout: 15000 }, async t => {

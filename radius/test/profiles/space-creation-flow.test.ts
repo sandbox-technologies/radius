@@ -56,6 +56,7 @@ test('profile import routes preserve payloads and reject foreign owners before d
     if (name.endsWith('/channels')) return channels
     if (name.endsWith('/spaces')) return spaceChannels
     if (name.endsWith('/register-profile-space-ipc')) return { registerProfileSpaceIpc() {} }
+    if (name.endsWith('/create-or-import-profile')) return { consumePendingImportedTabs: (id: string) => id === 'imported' }
     if (name.endsWith('/lazy-browser-import')) return { runBrowserImportForDocument: async (event: { sender: unknown; senderFrame: unknown }, input: unknown) => {
       assert.equal(event.sender, sender); assert.equal(event.senderFrame, senderFrame); requests.push(input); return result
     } }
@@ -74,6 +75,11 @@ test('profile import routes preserve payloads and reject foreign owners before d
     await assert.rejects(handlers.get(channel)!({ sender: {}, senderFrame }, {}), /Only the browser shell/)
   }
   assert.equal(requests.length, 3); assert.equal(changed, 3)
+  const consume = handlers.get(channels.PROFILE_CONSUME_IMPORTED_TABS_CHANNEL)!
+  await consume(event, 'restored')
+  assert.equal(changed, 3)
+  await consume(event, 'imported')
+  assert.equal(changed, 4)
 })
 
 test('the Space control begins an in-sidebar draft without creating a Profile or Space', async () => {

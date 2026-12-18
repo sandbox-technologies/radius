@@ -3,7 +3,7 @@ import { describe, it } from 'vitest'
 
 import type { InterleavedExploreItem, ToolItem } from '@inspector/chat-core'
 
-import { expandInterleavedWorkInArrivalOrder } from '../interleavedWorkOrder'
+import { normalizeInterleavedWork } from '../interleavedWorkOrder'
 
 function tool(key: string): ToolItem {
   return {
@@ -32,7 +32,7 @@ function interleaved(
   }
 }
 
-describe('expandInterleavedWorkInArrivalOrder', () => {
+describe('normalizeInterleavedWork', () => {
   it('ignores malformed cached children while preserving valid tools and live reasoning', () => {
     const before = tool('before')
     const reasoning = { kind: 'thinking-segment' as const, key: 'active-reasoning', text: 'working' }
@@ -45,7 +45,7 @@ describe('expandInterleavedWorkInArrivalOrder', () => {
       { kind: '', key: '' },
     ] as InterleavedExploreItem['items'], true)
 
-    assert.deepEqual(expandInterleavedWorkInArrivalOrder(corrupted), expandInterleavedWorkInArrivalOrder(valid))
+    assert.deepEqual(normalizeInterleavedWork(corrupted), normalizeInterleavedWork(valid))
   })
 
   it('keeps tools in one group across completed reasoning that will not render', () => {
@@ -55,7 +55,7 @@ describe('expandInterleavedWorkInArrivalOrder', () => {
       tool('after'),
     ], false)
 
-    assert.deepEqual(expandInterleavedWorkInArrivalOrder(item), [item])
+    assert.deepEqual(normalizeInterleavedWork(item), item)
   })
 
   it('keeps tools in one group when later work makes earlier reasoning non-visible', () => {
@@ -65,35 +65,15 @@ describe('expandInterleavedWorkInArrivalOrder', () => {
       tool('after'),
     ], true)
 
-    assert.deepEqual(expandInterleavedWorkInArrivalOrder(item), [item])
+    assert.deepEqual(normalizeInterleavedWork(item), item)
   })
 
-  it('preserves a live trailing Thinking row after completed tools', () => {
-    const before = tool('before')
+  it('retains the group identity with live trailing reasoning', () => {
     const item = interleaved([
-      before,
+      tool('before'),
       { kind: 'thinking-segment', key: 'active-reasoning', text: 'private reasoning' },
     ], true)
 
-    assert.deepEqual(expandInterleavedWorkInArrivalOrder(item), [
-      {
-        kind: 'interleaved-explore',
-        key: 'work-1-tools-0',
-        runId: 'run-1',
-        items: [before],
-        isActive: false,
-        startedAtMs: 1,
-        completedAtMs: undefined,
-      },
-      {
-        kind: 'thinking',
-        key: 'work-1-active-reasoning-thinking',
-        runId: 'run-1',
-        text: 'private reasoning',
-        isComplete: false,
-        startedAtMs: 1,
-        completedAtMs: undefined,
-      },
-    ])
+    assert.equal(normalizeInterleavedWork(item), item)
   })
 })
