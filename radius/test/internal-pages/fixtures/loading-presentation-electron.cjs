@@ -102,8 +102,10 @@ async function runCase(page, dark, narrow) {
       dark ? 'rgb(27, 27, 27)' : 'rgb(250, 250, 250)')
     await screenshot('initial-html')
     releaseBoot()
-    if (page === 'files') await until(() => evaluate(`!!document.querySelector('[data-radius-page-loading="file"]')`), 'boot loading feedback')
-    assert.equal(await evaluate(`document.querySelector('#app')?.childElementCount ?? 0`), page === 'files' ? 1 : 0)
+    const loadingKind = page === 'files' ? 'file' : 'chat'
+    await until(() => evaluate(`!!document.querySelector('[data-radius-page-loading="${loadingKind}"]')`), 'boot loading feedback')
+    assert.equal(await evaluate(`document.querySelector('#app')?.childElementCount ?? 0`), 1)
+    assert.equal(await evaluate(`document.querySelectorAll('#app [contenteditable=true]').length`), 0)
     await screenshot('boot')
     releaseMain()
     await loaded

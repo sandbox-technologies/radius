@@ -414,6 +414,25 @@ test('concurrent web links reuse the split created by the first click', async ()
   assert.deepEqual(loadedUrls, [{ tabId: 202, url: 'https://example.com/docs' }])
 })
 
+test('a split that started loading before registration keeps only its exact initial commit', async () => {
+  for (const initial of ['about:blank', 'https://example.com/first']) {
+    const { deps, handles, state, calls, loadedUrls } = createTabRoutingHarness({ companion: true, companionUrl: initial })
+    const handle = handles.get(202)!
+    const original = deps.splitTabWithUrl
+    const url = 'https://example.com/first'
+    deps.splitTabWithUrl = async () => { handle.start(url); return 202 }
+    await openTarget({ kind: 'web', url }, deps, state)
+    deps.splitTabWithUrl = original
+    handle.commit(url)
+    const next = 'https://example.com/second'
+    assert.equal(await openTarget({ kind: 'web', url: next }, deps, state), 202)
+    assert.deepEqual(loadedUrls, [{ tabId: 202, url: next }])
+    assert.equal(calls.split.length, 0)
+    handle.commit('https://example.com/manual')
+    assert.equal(await openTarget({ kind: 'web', url }, deps, state), 303)
+  }
+})
+
 test('web links reuse the pane after delayed commits and server redirects', async () => {
   const initialUrl = 'https://example.com/redirect'
   const { calls, deps, handles, state } = createTabRoutingHarness({

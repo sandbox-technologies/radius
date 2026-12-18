@@ -87,8 +87,10 @@ function trackCompanion(
   handle: ChatLinkWebContents,
   initialUrl: string,
 ): void {
-  // The native split seeds its resolved destination before navigation begins.
-  const createdUrl = routedUrlKey(handle.url, initialUrl)
+  // The split reply can arrive between navigation start and commit, while
+  // the renderer handle still reports the bootstrap blank document.
+  const createdUrl = routedUrlKey(handle.url === 'about:blank' ? undefined : handle.url, initialUrl)
+  let awaitingInitialCommit = createdUrl === routedUrlKey(initialUrl, initialUrl)
   const companion: ChatLinkCompanionOwnership = {
     tabId,
     handle,
@@ -104,6 +106,7 @@ function trackCompanion(
   handle.addEventListener('did-start-navigation', (event: ChatLinkNavigationEvent) => {
     if (event.isMainFrame !== true || !event.url) return
     const url = routedUrlKey(event.url, event.url)
+    awaitingInitialCommit = false
     const expectedIndex = companion.expectedStarts.indexOf(url)
     if (expectedIndex === -1) {
       forget()
@@ -117,6 +120,12 @@ function trackCompanion(
   const commit = (event: ChatLinkNavigationEvent) => {
     if (event.isMainFrame !== true || !event.url) return
     const started = companion.startedNavigation
+    if (awaitingInitialCommit && !started && event.type === 'did-navigate' &&
+        routedUrlKey(event.url, event.url) === createdUrl && companion.expectedStarts.length === 1) {
+      awaitingInitialCommit = false
+      companion.expectedStarts.length = 0
+      return
+    }
     if (!started || started.sameDocument !== (event.type === 'did-navigate-in-page')) {
       forget()
       return

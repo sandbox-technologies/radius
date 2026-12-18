@@ -24,7 +24,8 @@ import type { ChatBootRuntime } from './chat-boot-runtime'
 
 import { installRadiusCoreSurfaceBrowserShellShim } from '@renderer/features/radius-core-surfaces/browser-shell-shim'
 import { chatBootstrapSnapshot } from './bootstrap-snapshot'
-import './page-context-bootstrap'
+import { chatPageContextBootstrap } from './page-context-bootstrap'
+import { internalPageLoadingMarkup } from '../shared/loading-placeholder'
 import { bindConversation } from './conversation-store'
 import { captureInitialInput } from './initial-input'
 
@@ -134,6 +135,12 @@ if (anyUrlPresentationSeed || initialComposerFocus) {
 const isSubagentPage = parseSubagentPageUrl(window.location.href) !== null
 const benchmark = new URLSearchParams(window.location.search)
 if (!isSubagentPage && benchmark.get('benchmark') !== 'render' && benchmark.get('chatRenderBenchmark') !== '1') {
+  // The first React commit replaces this data-free loading state. Keep the
+  // native early-input buffer separate so replacing #app cannot discard it.
+  const root = document.getElementById('app')
+  if (bootChatId && !chatPageContextBootstrap.read().fresh && root && !root.hasChildNodes()) {
+    root.innerHTML = internalPageLoadingMarkup('chat')
+  }
   captureInitialInput(initialComposerFocus)
 }
 installRadiusCoreSurfaceBrowserShellShim()
