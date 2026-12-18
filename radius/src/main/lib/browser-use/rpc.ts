@@ -5,12 +5,8 @@ import { BROWSER_RUN_TIMEOUT_MS } from '../../features/browser-harness/operation
 import { browserHarnessToolResult } from './redaction.ts'
 import type { ToolResult } from './types.ts'
 
-// HTTP JSON-RPC transport to the main process's browser-harness RPC server, for tool
-// definitions that execute OUTSIDE the Electron main process (the pi child process and
-// the external agent-harness worker hosting codex/cursor). In-process consumers call
-// browserHarnessService directly; out-of-process consumers must use this — importing
-// the service pulls in electron, which does not exist in a plain Node process.
-// Pure node: this module is bundled into the pi runtime extension.
+// Browser tools run in Node. The endpoint stays with radiusd across desktop
+// restarts and forwards calls to the currently connected Electron process.
 
 export interface BrowserHarnessRpcEndpoint {
   url: string

@@ -1,9 +1,8 @@
 import { projectAcpSessions, closeAllAcpSessions } from '../lib/acp/runner'
 import { isPathWithinWorkspace } from '../lib/workspace-activity-guard'
 import { getClaudeCodeSessionStore } from '../lib/claude-code/session-map'
-import { getCodexBridgeThreadStore } from '../lib/codex/thread-map'
+import { getCodexBridgeThreadStore, setInitialCodexLocation } from '../lib/codex/thread-map'
 import { CodexInspectorAttachments } from '../lib/codex/inspector-attachments'
-import { setInitialCodexLocation } from '../lib/codex/thread-map'
 import { chatTurnService as turns } from '../lib/chat/chat-turn-service'
 import { replyToChatPermission } from '../lib/chat/chat-permission-reply'
 import { claudeSessionRuntime } from '../lib/claude-code/session-runtime'
@@ -40,8 +39,6 @@ async function subagents(request: BrowserShellChatSubagentsGetRequest) {
       const { CodexAppServerClient } = await import('../lib/codex/app-server-client.ts')
       const { readExistingSubagent } = await import('../lib/codex/subagent-tracker.ts')
       const client = new CodexAppServerClient()
-      // Initialization/read promises report failures through the IPC response.
-      client.on('error', () => {})
       try {
         await client.initialize()
         return await readExistingSubagent(client, parentId, threadId)
