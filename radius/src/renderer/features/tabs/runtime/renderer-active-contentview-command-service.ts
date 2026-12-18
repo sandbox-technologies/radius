@@ -14,7 +14,7 @@ export interface ActiveContentViewCommandHandlers {
   handlePageMessage: (channel: string, payload: unknown) => boolean
   observeStateUrl: (
     rawUrl: string,
-    options: { source: 'navigation' },
+    options?: { source: 'navigation' | 'state' },
   ) => boolean
 }
 

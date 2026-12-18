@@ -1,3 +1,4 @@
+import { onWindowClosed } from '../../src/main/browser-runtime/window-lifetime.ts'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { readFileSync } from 'node:fs'
@@ -42,6 +43,7 @@ function surfaceFixture(enabled = true) {
   const coordinated: Window[] = []
   let reject = false
   const context = vm.createContext({
+    onWindowClosed,
     stableProfileWindowEnabled: enabled, appQuitRequested: false, updateRestartWindowCloseGuarded: false, console,
     getWindowContext: (window: Window) => ({ mode: window.mode }),
     profileSpaceHost: (window: Window) => ownership.get(window) ?? window,

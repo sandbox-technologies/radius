@@ -176,6 +176,14 @@ export function ensureAgentChatSchema(db: AgentChatDatabase): void {
     CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_chat_turns_request_id ON turns(request_id);
     CREATE INDEX IF NOT EXISTS idx_agent_chat_turns_chronological ON turns(conversation_id, created_at DESC, id DESC);
 
+    CREATE TABLE IF NOT EXISTS chat_retry_cleanup (
+      cleanup_id TEXT PRIMARY KEY,
+      root_hash TEXT NOT NULL,
+      conversation_id TEXT NOT NULL,
+      removed_json TEXT NOT NULL,
+      children_json TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS events (
       turn_id TEXT NOT NULL,
       seq INTEGER NOT NULL,

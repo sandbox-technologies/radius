@@ -507,3 +507,21 @@ test('a conversation rename refreshes only its open document and never reinstall
   assert.deepEqual(harness.refreshed, [1, 2, 2])
   assert.equal(harness.installed.length, 2)
 })
+
+test('undo replacing a holder with the same native id rebinds only that command listener', () => {
+  const harness = createHarness()
+  const owner = {}
+  const input = bridgeInput()
+  harness.service.update(owner, input)
+  harness.refreshed.length = 0
+  const restored = fakeWebContents(2, 'radius://chat/?id=conversation-tab')
+  const next = { ...input, getWebContentsById: (id: number | null | undefined) =>
+    id === 2 ? restored : input.getWebContentsById(id) }
+  harness.service.update(owner, next)
+  harness.service.update(owner, next)
+  assert.deepEqual(harness.installed.map(probe => [probe.webContentsId, probe.cleaned]),
+    [[1, false], [2, true], [2, false]])
+  assert.equal(harness.installed[2].getTab()?.tabId, 2)
+  assert.deepEqual(harness.refreshed, [1, 2])
+  harness.service.release(owner)
+})

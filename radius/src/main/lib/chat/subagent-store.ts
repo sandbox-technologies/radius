@@ -340,8 +340,11 @@ export class SubagentStore {
     return { ...result, detail, agents: [...result.agents.filter(agent => agent.threadId !== threadId), summary] }
   }
 
-  deleteRun(conversationId: string, requestIds: ReadonlySet<string>, childThreadIds: ReadonlySet<string> = new Set()): void {
+  deleteRun(conversationId: string, requestIds: ReadonlySet<string>, childThreadIds: ReadonlySet<string> = new Set(), strict = false): void {
     if (!requestIds.size) return
+    const handleError = (error: unknown) => {
+      if (strict && (error as NodeJS.ErrnoException)?.code !== 'ENOENT') throw error
+    }
     this.invalidate(conversationId, [...[...requestIds].map(hash), ...[...childThreadIds].map(id => `child-${hash(id)}`)])
     try {
       for (const name of readdirSync(this.dir(conversationId))) {
@@ -349,7 +352,7 @@ export class SubagentStore {
           const file = path.join(this.dir(conversationId), name)
           try {
             if (requestIds.has(JSON.parse(readFileSync(file, 'utf8')).parentRequestId)) rmSync(file, { force: true })
-          } catch { /* Best-effort retention cleanup. */ }
+          } catch (error) { handleError(error) }
           continue
         }
         if (!captureName.test(name) && !messageCaptureName.test(name)) continue
@@ -358,12 +361,12 @@ export class SubagentStore {
           const saved = JSON.parse(readFileSync(file, 'utf8')) as StoredChild
           if (requestIds.has(saved.parentRequestId)) {
             this.invalidate(conversationId, [`child-${hash(saved.detail.threadId)}`])
-            rmSync(file, { force: true })
             rmSync(`${file}.summary`, { force: true })
+            rmSync(file, { force: true })
           }
-        } catch { /* Best-effort retention cleanup. */ }
+        } catch (error) { handleError(error) }
       }
-    } catch { /* No captured children. */ }
+    } catch (error) { handleError(error) }
   }
 
   deleteConversation(conversationId: string): void {

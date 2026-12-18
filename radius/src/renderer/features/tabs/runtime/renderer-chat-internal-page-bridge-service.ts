@@ -117,6 +117,7 @@ export class RendererChatInternalPageBridgeService {
       .join('\u0001')
     const refreshAll = (
       nextDesiredSignature !== this.desiredSignature
+      || desired.some(({ webContents }) => this.installed.get(webContents.id)?.webContents !== webContents)
       || input.runtimeSelectionRevision !== this.runtimeSelectionRevision
       || browserTabsSnapshotSignature !== this.browserTabsSnapshotSignature
     )

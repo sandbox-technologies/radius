@@ -72,11 +72,9 @@ function activeViewportLeaves(
     ))
     return slot ? flattenSplitLeaves(slot.root) : []
   }
-  const activeSlot = (
-    state.splitLayout.activeSlotId
-      ? state.splitLayout.slots.find((slot) => slot.id === state.splitLayout.activeSlotId) ?? null
-      : null
-  ) ?? state.splitLayout.slots[0] ?? null
+  const { activeSlotId, slots } = state.splitLayout
+  const remembered = activeSlotId ? slots.find(slot => slot.id === activeSlotId) : undefined
+  const activeSlot = remembered ?? slots[0]
   return activeSlot ? flattenSplitLeaves(activeSlot.root) : []
 }
 
@@ -271,7 +269,7 @@ export class NativeBrowserShellViewportGeometryController {
     const expectedVisibleIds = fullscreenWebContentsId !== null
       ? [fullscreenWebContentsId]
       : state.browserContentHidden || (geometry.spaceCreationActive === true
-        && !state.contentFullscreen && state.spaceCreation.profiles.length > 0)
+        && !state.contentFullscreen && (state.spaceCreation?.profiles.length ?? 0) > 0)
         ? []
         : expectedManagedIds
     if (

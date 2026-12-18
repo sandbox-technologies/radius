@@ -16,7 +16,7 @@ export type ChatRecovery = ReturnType<typeof useChatRecovery>
 
 export function useChatRecovery({ bridge, composerState, selection, history, submission }: {
   bridge: ChatPageBridge
-  composerState: Pick<ChatComposerState, 'startSubmitPendingRef' | 'setIsStartSubmitPending' | 'setDismissedErrorMessage' | 'setRecoveryRetryError'>
+  composerState: Pick<ChatComposerState, 'startSubmitPendingRef' | 'setIsStartSubmitPending' | 'setDismissedErrorMessage' | 'setRecoveryRetryError' | 'recoveryRetryError'>
   selection: Pick<ChatRuntimeSelection, 'runtime' | 'runtimeSelectionAuthoritative' | 'applyOptimisticRuntimePatch'>
   history: Pick<ChatHistory, 'isStreaming' | 'userMessageEntries' | 'surfaceAgentRuns'>
   submission: Pick<ChatSubmission, 'submitText'>
@@ -28,7 +28,7 @@ export function useChatRecovery({ bridge, composerState, selection, history, sub
   } = bridge
   const {
     startSubmitPendingRef, setIsStartSubmitPending, setDismissedErrorMessage,
-    setRecoveryRetryError,
+    recoveryRetryError, setRecoveryRetryError,
   } = composerState
   const { runtime, runtimeSelectionAuthoritative, applyOptimisticRuntimePatch } = selection
   const { isStreaming, userMessageEntries, surfaceAgentRuns } = history
@@ -51,6 +51,10 @@ export function useChatRecovery({ bridge, composerState, selection, history, sub
           setIsStartSubmitPending(false)
         }
       })()
+      return
+    }
+    if (recoveryRetryError?.chatId === resolvedChatId && recoveryRetryError?.retrySend) {
+      if (!isStreaming) recoveryRetryError.retrySend()
       return
     }
     const recoveryInput = getCodexImageLimitRecoveryInput(runtime.provider, bridge.surfaceTurns.lastTurnEnd?.message)
@@ -126,6 +130,7 @@ export function useChatRecovery({ bridge, composerState, selection, history, sub
     post,
     postChatCommand,
     recoveryInFlightRef,
+    recoveryRetryError,
     resolvedChatId,
     runtime,
     runtimeSelectionAuthoritative,

@@ -35,26 +35,24 @@ function activeLeaves(state: NativeBrowserShellState): Array<{
   cellId: string
   tabId: number
 }> {
-  const activeSlot = (
-    state.splitLayout.activeSlotId
-      ? state.splitLayout.slots.find((slot) => slot.id === state.splitLayout.activeSlotId) ?? null
-      : null
-  ) ?? state.splitLayout.slots.find((slot) => (
-    state.activeTabId !== null
-    && flattenLeaves(slot.root).some((leaf) => leaf.tabId === state.activeTabId)
-  )) ?? null
-  return activeSlot ? flattenLeaves(activeSlot.root) : []
+  // Match the viewport controller: saved slot and cell focus can lag activation.
+  const { activeSlotId, slots } = state.splitLayout
+  if (state.activeTabId !== null) {
+    for (const slot of slots) {
+      const leaves = flattenLeaves(slot.root)
+      if (leaves.some(leaf => leaf.tabId === state.activeTabId)) return leaves
+    }
+    return []
+  }
+  const remembered = activeSlotId ? slots.find(slot => slot.id === activeSlotId) : undefined
+  return remembered ? flattenLeaves(remembered.root) : []
 }
 
 function focusedLeaf(state: NativeBrowserShellState): {
   cellId: string
   tabId: number
 } | null {
-  const leaves = activeLeaves(state)
-  const leaf = state.splitLayout.focusedCellId
-    ? leaves.find((candidate) => candidate.cellId === state.splitLayout.focusedCellId) ?? null
-    : leaves.find((candidate) => candidate.tabId === state.activeTabId) ?? null
-  return leaf?.tabId === state.activeTabId ? leaf : null
+  return activeLeaves(state).find(leaf => leaf.tabId === state.activeTabId) ?? null
 }
 
 /**

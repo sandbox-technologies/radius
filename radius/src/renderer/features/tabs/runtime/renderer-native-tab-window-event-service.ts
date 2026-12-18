@@ -23,6 +23,10 @@ export interface RendererNativeTabCloseProjectionOptions {
 }
 
 export interface RendererNativeTabWindowStatePort {
+  canAcceptSnapshot: (
+    snapshot: BrowserShellElectronWebContentsCurrentWindowSnapshot,
+    workspace: { nativeRevision: number; nativeLayoutRevision: number; orderedTabIds: readonly number[] },
+  ) => boolean
   getAcceptedNativeGroupIds: () => readonly number[] | null
   subscribeAcceptedNativeGroups: (listener: () => void) => () => void
   getAcceptedRevision: () => number
@@ -38,8 +42,8 @@ export interface RendererNativeTabWindowStatePort {
   ) => RendererAcceptedNativeTabProjection | null
   acceptCreateProjection: (
     ids: readonly number[],
-    states: readonly WebContentsObservedState[],
-    revision: number,
+    states: readonly (WebContentsObservedState & { id: number })[],
+    revision: number | null,
   ) => RendererAcceptedNativeTabProjection | null
   acceptPromotedOrder: (
     ids: readonly number[],
@@ -222,6 +226,20 @@ export class RendererNativeTabWindowEventService {
     if (current) return current
     const ownsState = () => this.owner === owner
     const port: RendererNativeTabWindowStatePort = {
+      canAcceptSnapshot: (snapshot, workspace) => {
+        // acceptCompleteSnapshot returns the current projection even on a
+        // rejected update. Check before changing handles or folding raw IDs.
+        if (!ownsState() || snapshot.revision < Math.max(this.acceptedRevision,
+          this.projectionRevision, workspace.nativeRevision)) return false
+        if (snapshot.revision === workspace.nativeRevision &&
+            snapshot.layoutRevision < workspace.nativeLayoutRevision) return false
+        const useProjection = this.projectionKnown && this.projectionRevision >= workspace.nativeRevision
+        const ids = useProjection ? this.projectionIds : workspace.orderedTabIds
+        const revision = useProjection ? this.projectionRevision : workspace.nativeRevision
+        if (!useProjection && !revision && !ids.length) return snapshot.membershipComplete === true
+        return (snapshot.revision > revision && snapshot.membershipComplete === true)
+          || orderedIdsEqual(snapshot.ids, ids)
+      },
       getAcceptedNativeGroupIds: () => ownsState() ? this.acceptedNativeGroupIds : null,
       subscribeAcceptedNativeGroups: (listener) => {
         const notify = () => { if (ownsState()) listener() }
@@ -349,10 +367,18 @@ export class RendererNativeTabWindowEventService {
 
   private acceptCreateProjection(
     ids: readonly number[],
-    states: readonly WebContentsObservedState[],
-    revision: number,
-  ): RendererAcceptedNativeTabProjection {
-    if (
+    states: readonly (WebContentsObservedState & { id: number })[],
+    revision: number | null,
+  ): RendererAcceptedNativeTabProjection | null {
+    if (revision === null) {
+      // Electron sends compact creates before its revisioned snapshot. Only
+      // admit a pure insertion, never invent an order or advance the clock.
+      const added = new Set(states.map(state => state.id))
+      if (!added.size || added.size !== states.length || new Set(ids).size !== ids.length
+        || ids.some(id => !Number.isSafeInteger(id) || id <= 0)
+        || ids.length !== this.projectionIds.length + added.size
+        || !orderedIdsEqual(ids.filter(id => !added.has(id)), this.projectionIds)) return null
+    } else if (
       this.projectionKnown &&
       (
         !Number.isFinite(revision) ||
@@ -367,7 +393,7 @@ export class RendererNativeTabWindowEventService {
     }
     this.projectionKnown = true
     this.projectionIds = [...ids]
-    this.projectionRevision = Number.isFinite(revision)
+    this.projectionRevision = revision !== null && Number.isFinite(revision)
       ? revision
       : this.projectionRevision
     const nextStates = new Map(this.projectionStatesById)

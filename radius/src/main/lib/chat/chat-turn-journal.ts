@@ -1,7 +1,7 @@
 import { conversationCommitted } from './conversation-changes.ts'
 import { legacyBoundary, legacyTurnStats } from '../../radiusd/legacy-window'
 import { InspectorJournalQueries } from './inspector-journal-queries'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { ChatVisualizationStore } from './chat-visualization-store.ts'
 
@@ -104,7 +104,7 @@ export function summarizeFileChange(
 }
 
 export interface ChatTurnJournal {
-  createTurn(record: ChatTurnRecord): void
+  createTurn(record: ChatTurnRecord, replacementStart?: CanonicalRadiusAgentEvent): void
   completeTurn(turnId: string, status: ChatTurnStatus, error?: string, completedAt?: number, reportedRunId?: string): void
   appendEvents(events: CanonicalRadiusAgentEvent[]): void
   flushTurn(turnId: string): void
@@ -687,6 +687,7 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
   private readonly blobStore: ChatBlobStore
   private readonly commandOutputStore: CodexCommandOutputStore
   private readonly subagentStore: SubagentStore
+  private readonly cleanupRoot: string
 
   constructor(db: AgentChatDatabase, blobDir: string = radiusBrowserStatePath('chat-blobs')) {
     this.db = db
@@ -694,6 +695,8 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
     this.commandOutputStore = new CodexCommandOutputStore(path.join(path.dirname(blobDir), 'codex-command-output'))
     this.subagentStore = new SubagentStore(path.join(path.dirname(blobDir), 'codex-subagents'))
     ensureAgentChatSchema(this.db)
+    this.cleanupRoot = createHash('sha256').update(path.resolve(blobDir)).digest('hex')
+    this.finishRetryCleanup()
     this.visualizations = new ChatVisualizationStore(this.db)
 
     this.inspectorQueries = new InspectorJournalQueries(this.db)
@@ -908,12 +911,14 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
     ) as typeof rebuildFileChanges
   }
 
-  createTurn(record: ChatTurnRecord): void {
-    const index = Math.max(0, Math.floor(record.activeTurnIndex))
-    const boundary = legacyBoundary(this.db, record.conversationId, index)
-    if (typeof record.replaceFromTurnIndex === 'number' && Number.isFinite(record.replaceFromTurnIndex)) {
-      this.pruneConversationFromTurnIndex(record.conversationId, Math.max(0, Math.floor(record.replaceFromTurnIndex)))
+  createTurn(record: ChatTurnRecord, replacementStart?: CanonicalRadiusAgentEvent): void {
+    if (replacementStart && (!Number.isFinite(record.replaceFromTurnIndex)
+      || replacementStart.turnId !== record.id || replacementStart.conversationId !== record.conversationId
+      || replacementStart.kind !== 'turn.started' || replacementStart.seq !== 1
+      || replacementStart.payload.requestId !== record.requestId)) {
+      throw new Error('Invalid replacement start')
     }
+    const index = Math.max(0, Math.floor(record.activeTurnIndex))
     const insert = () => this.insertTurn.run(
       record.id,
       record.conversationId,
@@ -926,6 +931,40 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
       record.error ?? null,
       record.remoteHost ?? null,
     )
+    if (typeof record.replaceFromTurnIndex === 'number' && Number.isFinite(record.replaceFromTurnIndex)) {
+      const from = Math.max(0, Math.floor(record.replaceFromTurnIndex))
+      // The batch writer owns its own transaction. Flush before taking the
+      // replacement lock so rollback cannot discard the pending old transcript.
+      this.flushAll()
+      const cleanupId = this.db.transaction(() => {
+        if (this.selectTurn.get(record.id)) throw new Error('Replacement turn already exists')
+        const boundary = legacyBoundary(this.db, record.conversationId, index)
+        const deletion = this.pruneConversationFromTurnIndex(record.conversationId, from)
+        insert()
+        if (!this.selectTurn.get(record.id)) throw new Error('Replacement turn not inserted')
+        if (replacementStart) {
+          // insertOneEvent returns whether the file index changed, not whether
+          // the event was written. Verify the exact row even for INSERT OR IGNORE.
+          this.insertOneEvent(replacementStart)
+          if (!this.db.prepare(`
+            SELECT 1 FROM events WHERE turn_id = ? AND seq = 1 AND event_id = ? AND kind = 'turn.started'
+          `).get(record.id, replacementStart.eventId)) throw new Error('Replacement start not inserted')
+        }
+        boundary?.()
+        if (!deletion.rows.length) return
+        // Files cannot participate in SQLite rollback. Commit only identifiers,
+        // never transcripts or filesystem paths, with the replacement.
+        const id = randomUUID()
+        this.db.prepare(`INSERT INTO chat_retry_cleanup
+          (cleanup_id, root_hash, conversation_id, removed_json, children_json) VALUES (?, ?, ?, ?, ?)`)
+          .run(id, this.cleanupRoot, record.conversationId, JSON.stringify(deletion.rows), JSON.stringify([...deletion.children]))
+        return id
+      })()
+      if (cleanupId) this.finishRetryCleanup(cleanupId)
+      if (cleanupId || replacementStart) conversationCommitted(record.conversationId)
+      return
+    }
+    const boundary = legacyBoundary(this.db, record.conversationId, index)
     if (boundary) {
       this.db.transaction(() => {
         insert()
@@ -1414,26 +1453,47 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
     return rows.flatMap((row) => typeof row.thread_id === 'string' && row.thread_id ? [row.thread_id] : [])
   }
 
-  private pruneConversationFromTurnIndex(conversationId: string, replaceFromTurnIndex: number): void {
-    this.flushAll()
+  // Run synchronously before notifying listeners, and replay interrupted work
+  // when reopening this exact database and sidecar root. Operations are idempotent.
+  private finishRetryCleanup(id?: string): void {
+    let jobs: Array<{ cleanup_id: string; conversation_id: string; removed_json: string; children_json: string }>
+    try {
+      const select = 'SELECT cleanup_id, conversation_id, removed_json, children_json FROM chat_retry_cleanup WHERE root_hash = ?'
+      jobs = (id ? this.db.prepare(select + ' AND cleanup_id = ?').all(this.cleanupRoot, id)
+        : this.db.prepare(select).all(this.cleanupRoot)) as typeof jobs
+    } catch {
+      console.warn('[chat-turn-journal] Retry cleanup lookup deferred until reopen')
+      return
+    }
+    for (const job of jobs) {
+      try {
+        const removed = JSON.parse(job.removed_json) as Array<{ id: string; request_id: string }>
+        this.subagentStore.deleteRun(job.conversation_id, new Set(removed.map(row => row.request_id)),
+          new Set<string>(JSON.parse(job.children_json)), true)
+        for (const row of removed) {
+          this.blobStore.deleteTurn(row.id, true)
+          this.commandOutputStore.deleteTurn(job.conversation_id, row.id, true)
+        }
+        this.db.prepare('DELETE FROM chat_retry_cleanup WHERE cleanup_id = ?').run(job.cleanup_id)
+      } catch {
+        console.warn('[chat-turn-journal] Retry cleanup deferred until reopen')
+      }
+    }
+  }
+
+  private pruneConversationFromTurnIndex(conversationId: string, replaceFromTurnIndex: number) {
     const removed = this.selectReplacedTurns.all(conversationId, replaceFromTurnIndex) as Array<{ id: string; request_id: string }>
     const deletedChildren = new Set<string>()
     for (const row of removed) {
       for (const threadId of this.subagentThreadIdsForTurn(row.id)) deletedChildren.add(threadId)
     }
-    // Retain child identities even when their history was never captured. Mark
-    // them before removing receipts so a native-history fallback cannot revive
-    // the removed child, while earlier unrelated children remain readable.
-    this.subagentStore.deleteRun(conversationId, new Set(removed.map(row => row.request_id)), deletedChildren)
     for (const row of removed) {
       this.deleteEventsForTurn.run(row.id)
       this.deleteFileChangesForTurn.run(row.id)
       this.deleteSubagentThreadsForTurn.run(row.id)
       this.deleteTurn.run(row.id)
-      this.blobStore.deleteTurn(row.id)
-      this.commandOutputStore.deleteTurn(conversationId, row.id)
     }
-    if (removed.length) conversationCommitted(conversationId)
+    return { rows: removed, children: deletedChildren }
   }
 }
 

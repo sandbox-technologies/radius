@@ -273,8 +273,8 @@ export interface RendererNativeTabRuntimeStatePort {
   ) => RendererAcceptedNativeTabProjection | null
   acceptCreateProjection: (
     ids: readonly number[],
-    states: readonly WebContentsObservedState[],
-    revision: number,
+    states: readonly (WebContentsObservedState & { id: number })[],
+    revision: number | null,
   ) => RendererAcceptedNativeTabProjection | null
   acceptPromotedOrder: (
     ids: readonly number[],
@@ -629,7 +629,11 @@ export class RendererTabContentRuntimeService {
           >,
         })
       },
-      acceptCompleteSnapshot: windowEvents.acceptCompleteSnapshot,
+      acceptCompleteSnapshot: snapshot => {
+        const binding = this.currentBinding(owner)
+        if (!binding || !windowEvents.canAcceptSnapshot(snapshot, binding.workspaceModel.getLatest())) return null
+        return windowEvents.acceptCompleteSnapshot(snapshot)
+      },
       acceptCreateProjection: windowEvents.acceptCreateProjection,
       acceptPromotedOrder: windowEvents.acceptPromotedOrder,
       acceptCloseProjection: windowEvents.acceptCloseProjection,
@@ -667,6 +671,7 @@ export class RendererTabContentRuntimeService {
       reconcileHandles: (input) => {
         const binding = this.currentBinding(owner)
         if (!binding) return null
+        if (input.nativeSnapshot && !windowEvents.canAcceptSnapshot(input.nativeSnapshot, binding.workspaceModel.getLatest())) return null
         return reconcileNativeTabHandles(binding.tabManager, {
           ...input,
           isClosing: this.tabClose.isClosing,
@@ -674,17 +679,18 @@ export class RendererTabContentRuntimeService {
       },
       foldAcceptedSnapshot: (snapshot, activeTabId, containers = {}) => {
         const binding = this.currentBinding(owner)
-        if (!binding || !windowEvents.acceptCompleteSnapshot(snapshot)) return false
-        windowEvents.noteAcceptedRevision(snapshot.revision)
-        this.nativeLayoutReconciliation.noteAcceptedRevision(snapshot.layoutRevision)
-        windowEvents.noteFoldedSnapshotRevision(snapshot.revision)
-        binding.workspaceModel.foldNativeCommit({
+        if (!binding || !windowEvents.canAcceptSnapshot(snapshot, binding.workspaceModel.getLatest())) return false
+        if (!binding.workspaceModel.foldNativeCommit({
           revision: snapshot.revision,
           layoutRevision: snapshot.layoutRevision,
           ids: snapshot.ids,
           statesById: new Map(snapshot.states.map((state) => [state.id, state])),
           activeTabId,
-        }, containers)
+        }, containers)) return false
+        if (!windowEvents.acceptCompleteSnapshot(snapshot)) return false
+        windowEvents.noteAcceptedRevision(snapshot.revision)
+        this.nativeLayoutReconciliation.noteAcceptedRevision(snapshot.layoutRevision)
+        windowEvents.noteFoldedSnapshotRevision(snapshot.revision)
         return true
       },
     }

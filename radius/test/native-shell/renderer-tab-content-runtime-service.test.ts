@@ -1,3 +1,4 @@
+import { TabWorkspaceModel } from '../../src/renderer/features/tabs/workspace/tab-workspace-model.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { startWindowSession } from '../../src/renderer/browser-runtime/window-session'
@@ -658,6 +659,89 @@ test('stale runtime cleanup cannot release the current adapter', async () => {
 
   assert.equal(service.release(oldOwner), false)
   assert.equal(await source.getSnapshot().addTab(), 2)
+})
+
+test('late snapshots cannot undo a compact create before its canonical snapshot', () => {
+  const service = new RendererTabContentRuntimeService(
+    new NativeBrowserShellTabsBridgeStore(),
+    new RendererProjectCommandService(),
+    new RendererTabProductService(),
+  )
+  const firstOwner = {}
+  const source = new NativeBrowserShellTabsSource(sourceSnapshot())
+  const nativeTabWindowEvents = {
+    enabled: true,
+    onSnapshotReconcile: () => {},
+    onWindowChanged: () => {},
+    prepareSnapshotReconcile: () => false,
+    revalidateSnapshot: () => false,
+  }
+  const binding = (
+    model: RendererTabContentRuntimeBinding['workspaceModel'],
+  ): RendererTabContentRuntimeBinding => ({
+    canCreateTabs: true,
+    closeLifecycle: closeLifecycle(),
+    nativeTabWindowEvents,
+    nativeLayoutReconciliation: {
+      enabled: false,
+      getCurrentLayout: () => model.getLatest().splits,
+      getWorkspaceLayoutRevision: () => model.getLatest().nativeLayoutRevision,
+      applyLayout() {},
+      reconcileWindow() {},
+    },
+    recentlyClosed: recentlyClosed(),
+    sidebarDragLifecycle: sidebarDragLifecycle(),
+    source,
+    sourceSnapshot: source.getSnapshot(),
+    splitLifecycle: splitLifecycle(),
+    tabManager: tabManager(),
+    tabSessionRestore: tabSessionRestore(),
+    tearOutAdoptionLifecycle: tearOutAdoptionLifecycle(),
+    tearOutLifecycle: tearOutLifecycle(),
+    workspaceModel: model,
+  })
+
+  const model = new TabWorkspaceModel()
+  service.update(firstOwner, binding(model))
+  const port = service.nativeTabWindowStateForOwner(firstOwner)
+  const before = nativeWindowSnapshot(4, [4, 5])
+  assert.equal(port.foldAcceptedSnapshot(before, 4), true)
+  const created = port.acceptCreateProjection([4, 6, 5], [{ ...before.states[0], id: 6 }], null)
+  assert.ok(created)
+  assert.equal(model.foldNativeCommit({ revision: 4, layoutRevision: 4,
+    ids: created.ids, statesById: created.statesById, activeTabId: 6 }), true)
+  const folded = port.foldAcceptedSnapshot(before, 4)
+  assert.deepEqual(model.getLatest().orderedTabIds, [4, 6, 5])
+  assert.equal(model.getLatest().activeTabId, 6)
+  assert.equal(folded, false)
+  assert.equal(port.acceptCompleteSnapshot(before), null)
+  assert.equal(port.reconcileHandles({
+    nativeSnapshot: before,
+    currentActiveTabId: 6,
+    currentGroups: [],
+    currentLayout: model.getLatest().splits,
+    tearOutInFlightTabIds: new Set<number>(),
+    namespace: {
+      fromIds: () => assert.fail('stale snapshot reached native handles'),
+      getAll: () => assert.fail('stale snapshot requested all handles'),
+      getTabGroups: () => assert.fail('stale snapshot requested groups'),
+      getTabLayoutSnapshot: () => assert.fail('stale snapshot requested layout'),
+    },
+  }), null)
+  assert.equal(port.foldAcceptedSnapshot(nativeWindowSnapshot(3), 3), false)
+  assert.equal(port.foldAcceptedSnapshot({ ...nativeWindowSnapshot(5, [4, 5]), membershipComplete: false }, 4), false)
+  assert.equal(port.getFoldedSnapshotRevision(), 4)
+  const canonical = nativeWindowSnapshot(5, [6, 4, 5])
+  assert.equal(port.foldAcceptedSnapshot(canonical, 6), true)
+  assert.equal(port.foldAcceptedSnapshot({ ...canonical, layoutRevision: 4 }, 6), false)
+  assert.equal(port.getFoldedSnapshotRevision(), 5)
+  assert.deepEqual(model.getLatest().orderedTabIds, [6, 4, 5])
+  service.update(firstOwner, binding(workspaceModel({ foldNativeCommit: () => false })))
+  assert.equal(port.foldAcceptedSnapshot(nativeWindowSnapshot(8), 8), false)
+  assert.equal(port.getFoldedSnapshotRevision(), 5)
+  assert.equal(port.getAcceptedTabRevision(), 5)
+  assert.equal(port.getAcceptedLayoutRevision(), 5)
+  service.release(firstOwner)
 })
 
 test('runtime native-window state port folds snapshots and fences replaced owners', () => {

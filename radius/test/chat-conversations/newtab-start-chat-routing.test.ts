@@ -284,7 +284,7 @@ test('Radius Core chat page owns the newtab UI and conversation chats', () => {
   assert.match(chatPageSource, /sessionLifecycle=\{isStartTransitioning \? \{/)
   assert.match(
     chatPageSource,
-    /const surfaceMessagesContent = \([\s\S]*\{messagesContent\}\s*\{startScreenContent\}/,
+    /const surfaceMessagesContent = \(\s*<>\s*\{messagesContent\}[^]*?\{startScreenContent\}\s*<\/>/,
     'the transcript should stay mounted behind the start overlay instead of being inserted after send',
   )
   assert.doesNotMatch(chatPageSource, /surfaceMessagesContent = isStartSurface/)
@@ -394,7 +394,7 @@ test('chat internal-page bridge exposes one snapshot stream and one command lane
   assert.match(turnHydrationSource, /agent\?\.onConversation/)
   assert.match(bridgeSource, /submitPageMessage\(session\.context/)
   assert.match(bridgeSource, /replacesMessageId: command\.resubmit\?\.messageId/)
-  assert.match(bridgeSource, /then\(\(\) => settleResubmitResult\(\{ ok: true \}\)/)
+  assert.match(bridgeSource, /then\(\(\) => settleSendResult\(\{ ok: true \}\)/)
   assert.deepEqual(toChatPageCommand({ type: 'generate-title', chatId: 'c', userMessage: ' First ' }),
     { type: 'generate-title', chatId: 'c', userMessage: 'First' })
   assert.equal(toChatPageCommand({ type: 'generate-title', chatId: 'c', userMessage: ' ' }), null)
@@ -453,8 +453,8 @@ test('chat internal-page bridge exposes one snapshot stream and one command lane
   assert.match(chatPageSource, /pendingUserMessages/)
   assert.match(chatPageSource, /internal-page:resubmit-requested/)
   assert.match(chatPageSource, /const resubmitAttachments = resolveResubmitAttachments\(payload\)/)
-  assert.match(chatPageSource, /chatCommandResultWaiter\.wait\(clientMessageId, \{ operation: 'resubmit', conversationId: resolvedChatId \}\)/)
-  assert.match(chatPageSource, /const commandResult = await commandResultPromise/)
+  assert.match(chatPageSource, /chatCommandResultWaiter\.wait\(clientMessageId, \{\s*operation: options\.resubmit \? 'resubmit' : 'send', conversationId: resolvedChatId,\s*\}\)/)
+  assert.match(chatPageSource, /const result = await receipt/)
   assert.match(
     chatPageSource,
     /const submitted = await submitTextRef\.current\(payload\.combinedMessage,[\s\S]*attachments: resubmitAttachments,[\s\S]*includeComposerAttachments: false,[\s\S]*clearComposerOnSend: false,[\s\S]*messageIndex: payload\.messageIndex/,

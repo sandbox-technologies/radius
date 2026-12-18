@@ -501,11 +501,8 @@ type SplitPaneToolbarSanitizeOptions = {
 }
 
 function activeSplitPaneLeaves(options: SplitPaneToolbarSanitizeOptions) {
-  const activeSlot = (
-    options.activeSlotId
-      ? options.slots.find((slot) => slot.id === options.activeSlotId) ?? null
-      : null
-  ) ?? options.slots.find((slot) => (
+  const remembered = options.activeSlotId ? options.slots.find(slot => slot.id === options.activeSlotId) : undefined
+  const activeSlot = remembered ?? options.slots.find((slot) => (
     options.activeTabId !== null &&
     flattenTabSlotLeaves(slot.root).some((leaf) => leaf.tabId === options.activeTabId)
   )) ?? options.slots[0] ?? null
@@ -885,11 +882,8 @@ function sanitizeShellState(value: unknown, rows?: WeakMap<object, ShellTab>): N
   const focusedCellId = input.splitLayout?.focusedCellId == null
     ? null
     : identifier(input.splitLayout.focusedCellId)
-  const activeSlot = (
-    activeSlotId
-      ? slots.find((slot) => slot.id === activeSlotId) ?? null
-      : null
-  ) ?? slots.find((slot) => (
+  const remembered = activeSlotId ? slots.find(slot => slot.id === activeSlotId) : undefined
+  const activeSlot = remembered ?? slots.find((slot) => (
     activeTabId !== null && flattenTabSlotLeaves(slot.root).some((leaf) => leaf.tabId === activeTabId)
   )) ?? slots[0] ?? null
   const activeSlotTabIds = new Set(

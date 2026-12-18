@@ -279,6 +279,14 @@ test('native Space drafts hide all retained panes and cancel restores their exac
   }
 })
 
+test('missing Space creation state does not authorize hiding visible split panes', () => {
+  const { state, geometry } = splitFixture()
+  delete state.spaceCreation
+  const controller = new NativeBrowserShellViewportGeometryController({ setBrowserTabViewports: () => true })
+  assert.equal(controller.receive({ ...geometry, spaceCreationActive: true, visibleViewportTargetWebContentsIds: [] }, state), 'pending')
+  assert.equal(controller.receive({ ...geometry, sequence: 5 }, state), 'applied')
+})
+
 test('draft visibility cannot bypass missing profiles or native viewport membership', () => {
   const { state, geometry } = manyPanes([2, 3])
   const controller = new NativeBrowserShellViewportGeometryController({ setBrowserTabViewports: () => true })
@@ -365,6 +373,10 @@ test('viewport binding and focus readiness follow the native active pane, not re
   }, receipt => { ready.push(receipt) })
   assert.equal(controller.receive(geometry, staleState), 'applied')
   assert.equal(ready[0]?.focusedCellId, 'cell-3')
+  assert.deepEqual(resolveNativeBrowserShellViewportRect(staleState, geometry, 3), geometry.splitViewports[1].viewportRect)
+  assert.equal(resolveNativeBrowserShellViewportRect(staleState, geometry, 2), null)
+  assert.equal(resolveNativeBrowserShellPreviewVisibility(staleState, geometry, 2), true)
+  assert.equal(resolveNativeBrowserShellPreviewVisibility(staleState, geometry, 9), false)
 })
 
 test('find geometry resolves the exact visible AppKit split viewport', () => {

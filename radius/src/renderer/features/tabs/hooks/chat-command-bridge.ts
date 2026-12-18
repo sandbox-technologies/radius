@@ -809,7 +809,7 @@ export function installChatCommandBridge(
     source: 'page' | 'host' | 'host-fallback' = 'host',
   ) => {
     const activeTab = getTab()
-    if (!activeTab) return
+    if (disposed || !activeTab) return
     const firstPageReady = source === 'page' && !pageReadyForDocument
     if (source === 'page') {
       pageReadyForDocument = true
@@ -1120,10 +1120,11 @@ export function installChatCommandBridge(
 
   const handleSendCommand = (command: Extract<ChatPageCommand, { type: 'send' }>) => {
     const { beginConversationTurn, updateConversationInputState, clearPendingSeedForBrowserTab } = getDeps()
-    let resubmitResultSettled = false
-    const settleResubmitResult = (result: Omit<ChatPageCommandResult, 'clientMessageId'>): void => {
-      if (resubmitResultSettled || (!command.resubmit && !command.preserveDraft) || !command.clientMessageId) return
-      resubmitResultSettled = true
+    let sendResultSettled = false
+    const settleSendResult = (result: Omit<ChatPageCommandResult, 'clientMessageId'>): void => {
+      if (sendResultSettled || !command.clientMessageId) return
+      sendResultSettled = true
+      if (!result.ok) handledClientMessageIds.delete(command.clientMessageId)
       fanOutInternalPageMessage(wc, 'chat:command-result', {
         clientMessageId: command.clientMessageId,
         ...result,
@@ -1140,7 +1141,7 @@ export function installChatCommandBridge(
         chatId: command.chatId,
         clientMessageId: command.clientMessageId ?? null,
       })
-      settleResubmitResult({ ok: false, error: 'No chat session is available for this message.' })
+      settleSendResult({ ok: false, error: 'No chat session is available for this message.' })
       return
     }
     const trimmed = command.text.trim()
@@ -1149,7 +1150,7 @@ export function installChatCommandBridge(
         chatId: command.chatId,
         clientMessageId: command.clientMessageId ?? null,
       })
-      settleResubmitResult({ ok: false, error: 'The edited message is empty.' })
+      settleSendResult({ ok: false, error: 'The message is empty.' })
       return
     }
 
@@ -1161,11 +1162,10 @@ export function installChatCommandBridge(
     void submitPageMessage(session.context, {
       ...command, runtime: session.context.runtime, text: trimmed, displayText: trimmed,
     }, { replacesMessageId: command.resubmit?.messageId, codexContextRecovery: command.codexContextRecovery })
-      .then(() => settleResubmitResult({ ok: true }))
+      .then(() => settleSendResult({ ok: true }))
       .catch(error => {
         const result = { ok: false, error: error instanceof Error ? error.message : String(error) }
-        if (command.preserveDraft || command.resubmit) settleResubmitResult(result)
-        else fanOutInternalPageMessage(wc, 'chat:command-result', { ...result, clientMessageId: command.clientMessageId })
+        settleSendResult(result)
       })
   }
 
@@ -1520,6 +1520,7 @@ export function installChatCommandBridge(
   }
 
   const handleCommandPayload = (rawPayload: unknown) => {
+    if (disposed) return
     const command = toChatPageCommand(rawPayload)
     logChatSendDebug('chat-bridge:command-payload', summarizeChatPageCommand(command))
     if (!command) return
@@ -1539,10 +1540,10 @@ export function installChatCommandBridge(
   let chatCommandListenerCleanup: (() => void) | null = null
   const attachChatCommandListener = (): boolean => {
     if (chatCommandListenerCleanup) return true
-    const onMessage = wc.internalPages?.onMessage
-    if (typeof onMessage !== 'function') return false
+    const pages = wc.internalPages
+    if (typeof pages?.onMessage !== 'function') return false
     if (!chatCommandListenerCleanup) {
-      chatCommandListenerCleanup = onMessage('chat:command', handleCommandPayload)
+      chatCommandListenerCleanup = pages.onMessage('chat:command', handleCommandPayload)
       logChatSendDebug('chat-bridge:command-listener-attached', {
         browserTabId: getTab()?.tabId ?? -1,
         webContentsId: wc.id,

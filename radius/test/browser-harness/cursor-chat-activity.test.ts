@@ -1,3 +1,4 @@
+import * as windowLifetime from '../../src/main/browser-runtime/window-lifetime.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
@@ -32,6 +33,7 @@ function fixture() {
   const shown: BrowserHarnessCursorNativeMoveRequest[] = []
   const hidden: string[] = []
   const dependencies: Record<string, unknown> = {
+    '../../../browser-runtime/window-lifetime': windowLifetime,
     electron: { webContents: { fromId: () => target } },
     '@shared/browser-harness/cursor-contracts': contracts,
     '@shared/ui-motion': motion,
@@ -60,12 +62,19 @@ function fixture() {
   const exports = {} as { ChatFanOut: new () => { persist(active: unknown, events: CanonicalRadiusAgentEvent[]): void } }
   const noOp = () => {}
   vm.runInNewContext(fanOutSource, { exports,
-    emitHostEffect: (effect: { type: string; label: string }) => {
-      if (effect.type === 'cursor') cursor.setBrowserHarnessCursorLabel(lease, effect.label)
-    },
     noteTurnActivity: noOp, turnStallContext: noOp, reportTurnStall: noOp,
   })
-  const broadcast = Object.assign(new exports.ChatFanOut(), { journal: { appendEvents: noOp } })
+  const broadcast = Object.assign(new exports.ChatFanOut(), {
+    journal: { appendEvents: noOp },
+    host: {
+      hasDesktop: () => true,
+      emitHostEffect(effect: { type: string; turnId: string; label: string }) {
+        if (effect.type !== 'cursor') return
+        assert.equal(effect.turnId, lease.turnId)
+        cursor.setBrowserHarnessCursorLabel(lease, effect.label)
+      },
+    },
+  })
   cursor.registerBrowserHarnessCursorTurn(lease, host as never)
   const active = { controlLease: lease, turnId: lease.turnId, host: { privateBrowsing: true } }
   let seq = 0
@@ -88,6 +97,8 @@ test('chat fan-out holds the last task through assistant messages until the next
   assert.equal(f.shown.length, 0, 'A label alone does not create a cursor')
   f.move()
   assert.equal(f.last.label, title, 'The first browser input retains the preceding tool title')
+  f.emit('tool.started', { args: { title: 'Other tab' } }, 'foreign-turn')
+  assert.equal(f.last.label, title, 'A foreign tool must not replace this task label')
   assert.equal(f.last.accentColor, '#7DAFEF')
   const count = f.shown.length
   for (const [kind, payload] of [

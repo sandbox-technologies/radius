@@ -47,6 +47,10 @@ export class WindowTabMetadataService {
     if (Object.keys(value).some(key => !allowed.includes(key))
       || !Number.isSafeInteger(value.tabId) || Number(value.tabId) <= 0) throw Error('Invalid tab metadata command')
     const context = this.port.read(Number(value.tabId))
+    if (!context && command === 'sync-context') {
+      // Native close can race an in-flight sync based on an earlier snapshot.
+      return { tabId: value.tabId, accepted: false, reason: 'context-changed' }
+    }
     if (!context || context.tab.id !== value.tabId) throw Error('The tab is no longer owned')
     const { tab, revision } = context
     if (value.expectedRevision !== undefined && (!Number.isSafeInteger(value.expectedRevision) || value.expectedRevision !== revision)) throw Error('The tab metadata command is stale')

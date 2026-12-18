@@ -1,56 +1,70 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
+import { openAgentChatDatabase } from '../../src/main/lib/chat/chat-sqlite.ts'
+import { openChatTurnJournal } from '../../src/main/lib/chat/chat-turn-journal.ts'
+import { observeConversationCommits } from '../../src/main/lib/chat/conversation-changes.ts'
+import { ConversationService } from '../../src/main/radiusd/conversation-service.ts'
+import { decodeConversation } from '../../src/shared/chat/conversation.ts'
 import vm from 'node:vm'
 import ts from 'typescript'
 
-// Execute the real main-process fan-out, independent of Electron UI startup.
-// The journal boundary is observable, not moved into a renderer notification API.
+
 const source = ts.createSourceFile('chat-turn-service.ts', readFileSync(new URL(
   '../../src/main/lib/chat/chat-turn-service.ts', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true)
 const service = source.statements.find(node => ts.isClassDeclaration(node) && node.name?.text === 'ChatTurnService') as ts.ClassDeclaration
-const methods = ['persistAndBroadcast', 'broadcastToSubscribers'].map(name => {
-  const member = service.members.find(node => node.name?.getText(source) === name)
-  assert(member)
-  return member.getText(source)
-})
-const compiled = ts.transpileModule(`class Service { ${methods.join('\n')} }; exports.Service = Service`, {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+const persist = service.members.find(node => node.name?.getText(source) === 'persist')!
+const compiled = ts.transpileModule('class Service {' + persist.getText(source) + '} new Service()', {
+  compilerOptions: { target: ts.ScriptTarget.ES2022 },
 }).outputText
 
-for (const retiredSubscriber of [false, true]) {
-  test(`main journals background task events without a live UI (retired subscriber: ${retiredSubscriber})`, () => {
-    const persisted: unknown[] = [], order: string[] = []
-    const exports = {} as { Service: new () => { persistAndBroadcast(active: unknown, events: unknown[]): void } }
-    vm.runInNewContext(compiled, {
-      exports, updateBrowserHarnessCursorEvents() {}, noteTurnActivity() {}, turnStallContext() {}, reportTurnStallToSentry() {},
-      eventForRenderers: (event: unknown) => event,
-      chatTurnEventsChannel: (id: string) => `events:${id}`, logChatSendDebug() {},
-      chatTurnTelemetryRecorder: { recordEvents() {} }, chatTurnSentryRecorder: { record() {} },
+for (const retired of [false, true]) {
+  test(`daemon persists background completion without UI (retired subscriber: ${retired})`, async t => {
+    const root = mkdtempSync(join(tmpdir(), 'background-owner-'))
+    const dbPath = join(root, 'chat.sqlite')
+    const db = openAgentChatDatabase({ dbPath })
+    const journal = openChatTurnJournal({ db, blobDir: join(root, 'blobs') })
+    const reader = openAgentChatDatabase({ dbPath })
+    t.after(() => {
+      reader.close?.()
+      db.close?.()
+      rmSync(root, { recursive: true, force: true })
     })
-    const owner = Object.assign(new exports.Service(), {
-      journal: { fileBackEventImages: (event: unknown) => event, appendEvents(events: unknown[]) {
-        persisted.push(...events); order.push('journal')
-      } },
-    })
-    const subscribers = new Map<unknown, unknown>()
-    if (retiredSubscriber) subscribers.set({ isDestroyed: () => true, send() { throw new Error('Retired UI cannot receive') } }, {})
-    const active = { turnId: 'turn', subscribers, deliveredPayloadCount: 0 }
-    const completion = { kind: 'task.completed', seq: 1, payload: { title: 'Background work finished' } }
-    owner.persistAndBroadcast(active, [completion])
-    assert.deepEqual(persisted, [completion])
-    assert.equal(active.deliveredPayloadCount, 0)
-    assert.equal(subscribers.size, 0)
-
-    const received: unknown[] = []
-    subscribers.set({ isDestroyed: () => false, send(_channel: string, payload: unknown) {
-      order.push('send'); received.push(payload)
-    } }, {})
-    const next = { kind: 'message.delta', seq: 2, payload: { text: 'Follow-up' } }
-    owner.persistAndBroadcast(active, [next])
-    assert.deepEqual(persisted, [completion, next], 'history remains available after UI reattachment')
-    assert.deepEqual(order, ['journal', 'journal', 'send'], 'persist before delivery')
-    assert.equal(received.length, 1, 'reattachment does not replay a duplicate live alert')
-    assert.equal(active.deliveredPayloadCount, 1)
+    const owner = vm.runInNewContext(compiled, { noteTurnActivity() {}, turnStallContext: () => ({}) })
+    owner.journal = journal
+    const active = { conversationId: 'chat', turnId: 'turn', host: { privateBrowsing: true } }
+    journal.createTurn({ id: 'turn', conversationId: 'chat', requestId: 'run', status: 'running',
+      activeTurnIndex: 0, createdAt: 1, model: 'local' })
+    const send = (seq: number, kind: string, payload: object) => owner.persist(active, [{
+      protocol: 'radius.agent.event', version: 1, eventId: 'e' + seq, conversationId: 'chat',
+      turnId: 'turn', runId: 'run', source: 'pi', seq, createdAt: seq, kind, payload,
+    }])
+    const durable = () => reader.prepare('SELECT kind FROM events ORDER BY seq').all().map(r => (r as { kind: string }).kind)
+    if (retired) {
+      const off = observeConversationCommits('chat', () => assert.fail('retired UI notified'))
+      off()
+    }
+    send(1, 'task.completed', { title: 'Background work finished' })
+    journal.flushAll()
+    await Promise.resolve()
+    assert.deepEqual(durable(), ['task.completed'])
+    const view = new ConversationService(reader)
+    const sub = { conversationId: 'chat', limit: 8, revisions: new Map<string, string>() }
+    const running = new Set(['turn'])
+    assert.deepEqual(view.read(sub, running)?.order, ['turn'])
+    const receipts: string[][] = []
+    const off = observeConversationCommits('chat', () => receipts.push(durable()))
+    t.after(off)
+    send(2, 'message.delta', { itemId: 'reply', text: 'Follow-up' })
+    assert.deepEqual(receipts, [])
+    journal.flushAll()
+    await Promise.resolve()
+    assert.deepEqual(receipts, [['task.completed', 'message.delta']])
+    const next = decodeConversation(view.read(sub, running)!)
+    assert.equal(next.changed.length, 1)
+    assert.equal(next.changed[0].seq, 2)
+    assert.equal(view.read(sub, running), undefined)
   })
 }

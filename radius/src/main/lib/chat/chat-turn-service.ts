@@ -463,6 +463,10 @@ export class ChatTurnService {
     request: BrowserShellChatTurnStartRequest,
     host: TurnContext,
   ): Promise<BrowserShellChatTurnStartResponse> {
+    // A committed edit already removed its target. Replay the original
+    // receipt before resolving that target again after a lost acknowledgement.
+    const prior = this.journal.getTurnForRequest(request.conversationId, request.requestId)
+    if (prior) return { ok: true, requestId: request.requestId, turnId: prior.id, activeTurnIndex: prior.activeTurnIndex }
     if (request.request.replacesMessageId) {
       const target = providerHistory(database, request.conversationId).find(message =>
         message.role === 'user' && (message.id === request.request.replacesMessageId ||
@@ -471,8 +475,6 @@ export class ChatTurnService {
       request.request.activeTurnIndex = target.metadata.activeTurnIndex
       request.request.restartPolicy = 'replace-active'
     }
-    const prior = this.journal.getTurnForRequest(request.conversationId, request.requestId)
-    if (prior) return { ok: true, requestId: request.requestId, turnId: prior.id, activeTurnIndex: prior.activeTurnIndex }
     const consumedPlanContinuation = this.planContinuationRuntimeGate.consume(request)
     if (consumedPlanContinuation.continuation) {
       const continuedRequest = consumedPlanContinuation.request
@@ -606,6 +608,33 @@ export class ChatTurnService {
     }
     request = stampTurnOnLatestUserMessage(request, turnId, activeTurnIndex)
     const remoteHost = remoteHostForTurn(source, request.conversationId, cwd)
+    const transcript = transcriptCapabilitiesForSource(source)
+    const userMessage = (request.request.historyMessages ?? request.request.messages ?? [])
+      .findLast(m => m.role === 'user' && m.metadata?.delivery !== 'steer')
+    const startPayload = {
+      requestId: request.requestId,
+      model: modelId,
+      userMessage,
+      provider: source,
+      ...(transcript ? { transcript } : {}),
+    }
+    // A retry removes saved output. Admit its first event in the same commit,
+    // before starting any heartbeat, worktree capture, host effect or provider.
+    const replacementStart = replaceActive ? createCanonicalRadiusAgentEvent({
+      conversationId: request.conversationId, turnId, seq: 1, kind: 'turn.started',
+      source, runId, payload: startPayload,
+    }) : undefined
+    this.journal.createTurn({
+      remoteHost,
+      id: turnId,
+      conversationId: request.conversationId,
+      requestId: request.requestId,
+      status: 'running',
+      model: modelId,
+      activeTurnIndex,
+      ...(replaceActive ? { replaceFromTurnIndex: activeTurnIndex } : {}),
+      createdAt: now,
+    }, replacementStart)
     const active: ActiveTurn = {
       requestId: request.requestId,
       conversationId: request.conversationId,
@@ -615,7 +644,7 @@ export class ChatTurnService {
       source,
       startedAt: now,
       host,
-      nextSeq: 1,
+      nextSeq: replacementStart ? 2 : 1,
       emittedTerminalEventKinds: new Set(),
       cwd,
       request,
@@ -640,19 +669,6 @@ export class ChatTurnService {
     }
     active.heartbeat.unref()
 
-    this.journal.createTurn({
-      remoteHost,
-      id: turnId,
-      conversationId: request.conversationId,
-      requestId: request.requestId,
-      status: 'running',
-      model: modelId,
-      activeTurnIndex,
-      ...(request.request.restartPolicy === 'replace-active'
-        ? { replaceFromTurnIndex: activeTurnIndex }
-        : {}),
-      createdAt: now,
-    })
     this.activeByRequestId.set(request.requestId, active)
     this.activeByTurnId.set(turnId, active)
     this.begin(active, 'user')
@@ -668,16 +684,8 @@ export class ChatTurnService {
       requestedModel: request.context.runtime.model,
     })
 
-    const transcript = transcriptCapabilitiesForSource(source)
-    const userMessage = (request.request.historyMessages ?? request.request.messages ?? [])
-      .findLast(m => m.role === 'user' && m.metadata?.delivery !== 'steer')
-    this.appendServiceEvent(active, 'turn.started', {
-      requestId: request.requestId,
-      model: modelId,
-      userMessage,
-      provider: source,
-      ...(transcript ? { transcript } : {}),
-    })
+    if (replacementStart) this.persist(active, [replacementStart], true)
+    else this.appendServiceEvent(active, 'turn.started', startPayload)
 
     this.launch(active)
     // Persist the actual selection and name at admission, including when the
@@ -1847,7 +1855,7 @@ export class ChatTurnService {
     return { ok: true, turnId: null }
   }
 
-  private persist(active: ActiveTurn, events: CanonicalRadiusAgentEvent[]): void {
+  private persist(active: ActiveTurn, events: CanonicalRadiusAgentEvent[], alreadyJournaled = false): void {
     if (events.length === 0) return
     if (events.some(event => (event.payload.tool as { kind?: string })?.kind === 'compaction')) {
       this.host?.emitHostEffect({ type: 'compacted', requestId: active.requestId })
@@ -1866,7 +1874,7 @@ export class ChatTurnService {
       }
       noteTurnActivity(active.stall, event as { kind: string; seq?: number; status?: string; payload?: Record<string, unknown> }, turnStallContext(active, !!this.host?.hasDesktop()), this.reportTurnStall)
     }
-    this.journal.appendEvents(events)
+    if (!alreadyJournaled) this.journal.appendEvents(events)
     if (active.metrics) collectTurnMetrics(active.metrics, events)
   }
 
