@@ -125,7 +125,8 @@ final class RadiusNativeGroupHeaderView: NSView {
     self.dark = dark
     leading.isHidden = next.section
     if previous?.section != next.section {
-      label.font = .systemFont(ofSize: next.section ? 11 : 13, weight: next.section ? .medium : .semibold)
+      label.lineHeight = next.section ? 14 : 18
+      label.font = .systemFont(ofSize: next.section ? 12 : 13, weight: next.section ? .medium : .semibold)
     }
     if previous?.displayTitle != next.displayTitle || previous?.section != next.section {
       label.stringValue = next.displayTitle
@@ -157,7 +158,7 @@ final class RadiusNativeGroupHeaderView: NSView {
     projectMenu.contentTintColor = NSColor(cgColor: RadiusNativeGroupHeaderPalette.foreground(dark: dark).withAlpha(0.75).chromeCGColor)
     projectMenu.setAccessibilityLabel(next.projectMenuLabel)
     projectMenu.setAccessibilityIdentifier("radius.native-shell.group.\(next.groupID).project-menu")
-    disclosure.setAccessibilityLabel(next.toggleLabel)
+    disclosure.setGlyph(.chevronDown, size: next.section ? 12 : 15, stroke: next.section ? 2 : 2.3, label: next.toggleLabel)
     disclosure.setAccessibilityExpanded(!next.collapsed)
     disclosure.setAccessibilityValue(next.collapsed ? 0 : 1)
     disclosure.toolTip = next.toggleLabel

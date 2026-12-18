@@ -661,7 +661,8 @@ private final class RadiusNativeSidebarChromeRowView: RadiusNativeInteractiveVie
     case .projectsBoundary:
       setAccessibilityElement(false)
     case .defaultGroupHeader:
-      titleLabel.font = .systemFont(ofSize: 11, weight: .medium)
+      titleLabel.lineHeight = 14
+      titleLabel.font = .systemFont(ofSize: 12, weight: .medium)
       titleLabel.textColor = .secondaryLabelColor
       titleLabel.lineBreakMode = .byTruncatingTail
       setAccessibilityElement(true)

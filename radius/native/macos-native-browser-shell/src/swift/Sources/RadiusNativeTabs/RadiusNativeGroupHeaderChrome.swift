@@ -117,8 +117,8 @@ struct RadiusNativeGroupHeaderChrome: Equatable, Sendable {
   var leadingSize: CGFloat { project ? 16 : 17 }
   var leadingStroke: CGFloat { project ? 1.9 : 2.4 }
   var trailingGlyph: RadiusNativeTabChromeGlyph { section ? .circlePlus : project ? .squarePen : .groupClose }
-  var trailingSize: CGFloat { project ? 14 : 16 }
-  var trailingStroke: CGFloat { project ? 2.1 : 2.4 }
+  var trailingSize: CGFloat { section || project ? 14 : 16 }
+  var trailingStroke: CGFloat { section ? 2 : project ? 2.1 : 2.4 }
   var trailingCommand: RadiusNativeGroupCommand { section || project ? .newTabInGroup : .closeGroup }
   var toggleLabel: String { collapsed ? "Expand tab group" : "Collapse tab group" }
   var trailingLabel: String { section ? "New chat in \(title)" : project ? "New tab in project group" : "Close tab group" }
