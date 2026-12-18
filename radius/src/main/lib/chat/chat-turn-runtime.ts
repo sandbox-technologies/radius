@@ -1,4 +1,3 @@
-import { captureProcessHealthDiagnostic } from '../observability/process-health-sentry-adapter'
 import { getNativeSettingsPreferences } from '@main/features/settings/settings-preferences-store'
 import { shouldRecordChatTelemetry } from '../observability/chat-telemetry/config'
 import { chatTurnTelemetryRecorder } from '../observability/chat-telemetry/chat-turn-recorder'
@@ -98,7 +97,6 @@ export function onEffect(effect: HostEffect) {
     }
     return
   }
-  if (effect.type === 'health') return captureProcessHealthDiagnostic(effect.diagnostic)
   if (effect.type === 'stall') return reportTurnStallToSentry(effect.report)
   if (effect.type === 'cursor') {
     setBrowserHarnessCursorLabel(controls.get(effect.turnId)?.context.controlLease, effect.label)

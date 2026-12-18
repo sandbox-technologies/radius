@@ -1,4 +1,3 @@
-import { radiusAgentHostManager } from '../lib/agent-runtime/host/agent-host-manager'
 import { getClaudeCodeSessionStore } from '../lib/claude-code/session-map'
 import { getCodexBridgeThreadStore } from '../lib/codex/thread-map'
 import { CodexInspectorAttachments } from '../lib/codex/inspector-attachments'
@@ -118,11 +117,6 @@ claudeSessionRuntime.subscribeBackgroundTasks((payload) => {
 export { turns }
 const attachments = new CodexInspectorAttachments()
 export const commands = {
-  resetIdlePiSessions: () => radiusAgentHostManager.resetIdlePiSessions(),
-  async generatePiChatTitle(options: Parameters<typeof import('../lib/pi/pi-runner').generatePiChatTitle>[0]) {
-    const { generatePiChatTitle } = await import('../lib/pi/pi-runner')
-    return generatePiChatTitle(options)
-  },
   claudeLocation: (id: string) => getClaudeCodeSessionStore().getLocation(id),
   codexThread(id: string) {
     const threads = getCodexBridgeThreadStore()

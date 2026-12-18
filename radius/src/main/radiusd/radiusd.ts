@@ -25,7 +25,6 @@ async function dispatch({ method, args }: Extract<Request, { op: 'command' }>) {
   }
   // Reads during document startup must not start every provider extension.
   if (!execution) {
-    if (method === 'resetIdlePiSessions') return
     if (method === 'backgroundTasks') return []
     if (method === 'activeTurnForConversation') return { ok: true, turnId: null }
     if (method === 'subagents') {

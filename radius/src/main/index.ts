@@ -924,7 +924,6 @@ import { registerChatVisualizationHandlers } from '@main/lib/chat/chat-visualiza
 import { registerChatInspectorHandlers } from '@main/lib/chat/chat-inspector-ipc'
 import { call } from './radiusd/desktop'
 import { createBrowserShellFilePreviewUrl } from '@main/lib/files/file-preview-stream'
-import { resetIdlePiSessions } from '@main/lib/pi/pi-runtime-lifecycle'
 import { registerDisplayMediaForAllProfiles } from '@main/features/profiles/session/display-media'
 import { registerWebAuthnAccountSelectionForAllProfiles } from '@main/features/profiles/session/webauthn-accounts'
 import { registerDevToolsHandlers } from '@main/features/devtools/devtools'
@@ -1101,7 +1100,7 @@ import {
   SETTINGS_PREFERENCES_UPDATED_EVENT,
 } from '@shared/settings/channels'
 import { agentPermissionSettingFromPermissionMode } from '@shared/chat/agent-permission-settings'
-import { isPiCodexIntelligenceLevel } from '@shared/pi/codex-runtime-settings'
+import { isRuntimeIntelligenceLevel } from '@shared/agent-runtime/model-controls'
 import {
   getNativeSettingsPreferences,
   type NativeSettingsPreferences,
@@ -2857,9 +2856,7 @@ function handleSettingsPreferenceSideEffects(updates: Partial<NativeSettingsPref
     registerExtensionWindowCreateHandlers()
     broadcastProfilesUpdated()
   }
-  if ('addCoAuthorTrailer' in updates) {
-    resetIdlePiSessions()
-  }
+
 }
 
 function broadcastKeybindingsUpdated(): void {
@@ -3222,7 +3219,6 @@ function finishNativeNuxHarnessConnection(harnessSetup: NativeNuxHarnessSetup): 
   } else {
     broadcastSettingsPreferencesUpdated()
   }
-  resetIdlePiSessions()
   emitAgentAuthChanged()
 
   const bridge = createMacNativeSettingsBridge()
@@ -7678,7 +7674,7 @@ function registerSettingsHandlers(): void {
   })
 
   ipcMain.handle(SETTINGS_SET_DEFAULT_CHAT_EFFORT_CHANNEL, (_event, effort) => {
-    if (isPiCodexIntelligenceLevel(effort)) setNativeDefaultChatEffort(effort)
+    if (isRuntimeIntelligenceLevel(effort)) setNativeDefaultChatEffort(effort)
     return getSettingsPreferencesPayload()
   })
 

@@ -1,6 +1,4 @@
-import { call } from '../../radiusd/desktop'
 import { ipcMain, net } from 'electron'
-import { randomUUID } from 'node:crypto'
 
 import {
   CHAT_TITLE_GENERATE_CHANNEL,
@@ -87,20 +85,9 @@ async function generateChatTitle(request: GenerateChatTitleRequest): Promise<Gen
     // even when auth, network, or the backend is temporarily unavailable.
   }
 
-  const requestId = `pi-title-${randomUUID()}`
-  try {
-    const rawTitle = await call('generatePiChatTitle', {
-      requestId,
-      conversationId: context.identity.conversationId,
-      cwd: context.identity.projectPath?.trim() || context.identity.cwdPath?.trim() || process.cwd(),
-      context,
-      userMessage: truncatedMessage,
-    })
-    const title = rawTitle ? cleanTitle(rawTitle, request.maxLength ?? 50) : null
-    return { title }
-  } catch (error) {
-    return { title: null, error: error instanceof Error ? error.message : String(error) }
-  }
+  // The renderer already tried the on-device Prompt API. Keep naming local
+  // when the optional hosted service cannot supply a title.
+  return { title: cleanTitle(truncatedMessage.split(/\s+/).slice(0, 6).join(' '), request.maxLength ?? 50) }
 }
 
 export function registerChatTitleHandlers(): void {

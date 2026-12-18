@@ -1,7 +1,7 @@
 // Run from radius/ after the production build, with the pinned native CLIs in RADIUS_AGENT_RUNTIME_ROOT.
 // Real desktop, private profile and loopback-only provider responses. No account credentials.
 const fs = require('node:fs'),
-  { spawn, execFileSync } = require('node:child_process'),
+  { spawn } = require('node:child_process'),
   http = require('node:http'),
   net = require('node:net'),
   assert = require('node:assert/strict')
@@ -451,17 +451,6 @@ server.listen(0, '127.0.0.1', async () => {
   }, 180000)
   try {
     const env = config()
-    // The lazy Pi runner and command table must both load under Node even
-    // when the first test turn happens to use another provider.
-    execFileSync(process.execPath, ['--input-type=module', '-e', `
-      import { readdirSync } from 'node:fs'
-      for (const name of ['commands', 'pi-runner']) {
-        const file = readdirSync('out/main/chunks').find(file => file.startsWith(name + '-') && file.endsWith('.js'))
-        if (!file) throw Error('Missing provider chunk ' + name)
-        await import('./out/main/chunks/' + file)
-      }
-      process.exit(0)
-    `], { env: { ...env, RADIUSD_APP_PATH: process.cwd(), RADIUSD_DATABASE: ':memory:' }, timeout: 15000 })
     app = await openApp(env)
     await providers(env)
     await tabs()

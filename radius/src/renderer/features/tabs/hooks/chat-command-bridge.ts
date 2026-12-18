@@ -23,8 +23,8 @@ import type {
   BrowserShellRuntimeSelection,
 } from '@shared/chat/contracts'
 import {
-  type PiCodexIntelligenceLevel,
-} from '@shared/pi/codex-runtime-settings'
+  type RuntimeIntelligenceLevel,
+} from '@shared/agent-runtime/model-controls'
 import {
   normalizeBrowserShellRuntimeProvider,
   resolveBrowserShellRuntimeSelection,
@@ -334,7 +334,7 @@ export interface ChatCommandBridgeDeps {
   updateConversationLabel: ChatHost['updateConversationLabel']
   updateConversationInputState: ChatHost['updateConversationInputState']
   setPopoverPreviewTabId: (tabId: number | null) => void
-  setDefaultChatEffort: (effort: PiCodexIntelligenceLevel) => Promise<unknown>
+  setDefaultChatEffort: (effort: RuntimeIntelligenceLevel) => Promise<unknown>
   setDefaultChatPermissions: (permissionMode: BrowserShellPermissionMode) => Promise<unknown>
   clearPendingSeedForBrowserTab: ChatHost['clearPendingSeedForBrowserTab']
   pendingSeedByBrowserTabId: ChatHost['pendingSeedByBrowserTabId']
