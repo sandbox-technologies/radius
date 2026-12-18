@@ -494,10 +494,9 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
       continue
     }
 
-    // Only an explicit provider final-answer phase can settle live work.
-    // isFinal means this text segment completed, which is also true for
-    // commentary. Untagged messages retain the completed-turn fallback.
-    const isFinalAssistantText =
+    // Show trailing untagged prose (e.g. Claude Code) in the answer slot
+    // immediately. Only an explicit final_answer can settle live work.
+    const isAnswerText =
       agentItem.kind === 'assistant' &&
       !agentItem.asyncQuestions?.length &&
       agentItem.delivery !== 'async' &&
@@ -505,9 +504,10 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
       (agentItem.isFinal || originalIdx === lastAssistantTextIndex) &&
       !hasLaterRenderableWorkItem(item.entry.items, originalIdx) &&
       (!(isStreaming && isLastAgentRun) ||
-        (agentItem.phase === 'final_answer' && originalIdx === lastAssistantTextIndex))
+        (originalIdx === lastAssistantTextIndex && (agentItem.phase === 'final_answer' ||
+          (agentItem.phase == null && renderedEntries.some(entry => entry.isWorkItem)))))
     const isWorkItem =
-      !isFinalAssistantText &&
+      !isAnswerText &&
       !(agentItem.kind === 'assistant' && agentItem.phase === 'partial_answer'
         && agentItem.delivery !== 'async' && !agentItem.asyncQuestions?.length
         && agentItem.text.trim().length > 0) &&
@@ -547,7 +547,7 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
   const workEntries = renderedEntries.filter((entry) => entry.isWorkItem && !isSteeringTranscriptStatusItem(entry.agentItem))
   const finalEntries = renderedEntries.filter((entry) => !entry.isWorkItem)
   const finalAgentResponseParts: string[] = []
-  let finalAnswerStartedAtMs: number | undefined
+  let finalAnswer: Extract<AgentEventItem, { kind: 'assistant' }> | undefined
   let hasFinalText = false
   for (const entry of finalEntries) {
     if (entry.agentItem.kind !== 'assistant' || entry.agentItem.asyncQuestions?.length || entry.agentItem.delivery === 'async') continue
@@ -556,10 +556,10 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
       finalAgentResponseParts.push(responsePart)
       // A visible partial answer contributes to copy/review, but must not stop
       // the live work timer or collapse the following tool activity.
-      if (entry.agentItem.phase !== 'partial_answer' || !(isStreaming && isLastAgentRun)) {
+      if (entry.agentItem.phase === 'final_answer' || !(isStreaming && isLastAgentRun)) {
         hasFinalText = true
         if (entry.agentItem.phase !== 'partial_answer') {
-          finalAnswerStartedAtMs = entry.agentItem.startedAtMs ?? finalAnswerStartedAtMs
+          finalAnswer = entry.agentItem
         }
       }
     }
@@ -637,6 +637,7 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
     | { kind: 'pinned'; key: string; node: React.ReactNode }
     | { kind: 'boundary'; entry: (typeof renderedEntries)[number] }
   const pendingSegments: PendingWorkSegment[] = []
+  let hasActiveWorkBlock = false
   let workBlockIndex = 0
   let nextIntraTurnUserEntryIndex = 0
   let lastRenderedContentKind: 'agent' | 'intra-turn-user' | null = null
@@ -672,6 +673,8 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
     const blockHasLiveToolChild = workEntriesInBlock.some((entry) => workItemHasLiveTool(entry.agentItem))
     const isActiveWorkBlock = isStreaming && isLastAgentRun &&
       ((containsLastWorkEntry && !hasFinalText) || blockHasLiveToolChild)
+
+    hasActiveWorkBlock ||= isActiveWorkBlock
 
     // Coalesce consecutive work entries into one collapsible body; pinned
     // transition content breaks the body run but keeps one shared header/toggle.
@@ -717,7 +720,7 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
       >
         <WorkedActivityDisclosure
           workItems={workEntriesInBlock.map((entry) => entry.agentItem)}
-          finalAnswerStartedAtMs={containsLastWorkEntry ? finalAnswerStartedAtMs : undefined}
+          finalAnswer={containsLastWorkEntry ? finalAnswer : undefined}
           isActive={isActiveWorkBlock}
           defaultOpen={isActiveWorkBlock}
           hasError={hasErrorWorkItem}
@@ -844,7 +847,8 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
 
   const hasPendingQuestion = workEntries.some(({ agentItem }) =>
     agentItem.kind === 'tool' && agentItem.status === 'pending' && isQuestionTool(agentItem))
-  const showPlanningDuringGap = isLastAgentRun && (isAwaitingAgentEvent || isCompacting) && !hasCompactionBoundary && !hasPendingQuestion
+  const showPlanningDuringGap = isLastAgentRun && !hasCompactionBoundary && !hasPendingQuestion
+    && (isCompacting || (isAwaitingAgentEvent && !hasActiveWorkBlock))
 
   return (
     <AgentRunContent
@@ -860,6 +864,7 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
       <PlanningTransition
         hasContent={renderedItems.length > 0}
         isAwaitingMore={showPlanningDuringGap}
+        hasLiveActivity={hasActiveWorkBlock}
         planningShellClassName={workShellClassName}
         planningShellStyle={dimmedStyle}
       >

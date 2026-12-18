@@ -1120,6 +1120,18 @@ describe('ChatScrollableTranscript assistant actions', () => {
       vi.stubGlobal('cancelAnimationFrame', (id: number) => window.clearTimeout(id))
     })
 
+    it('keeps untagged prose outside work without prematurely settling the timer', async () => {
+      const prose = { ...answer, phase: undefined }
+      await render([work, prose])
+      const node = container.querySelector('[data-answer-streaming="true"]')!
+      expect(node.closest('[data-streaming-style-part="worked-disclosure"]')).toBeNull()
+      await act(async () => { vi.advanceTimersByTime(1000) })
+      expect(container.textContent).toContain('Working for 6m 15s')
+      await render([work, { ...prose, isFinal: true }], false)
+      expect(container.textContent).toContain('Worked for 6m 15s')
+      expect(container.querySelector('[data-answer-streaming="false"]')).toBe(node)
+    })
+
     it('settles at the first final-answer text and stays stable through hooks and completion', async () => {
       await render([work])
       expect(container.textContent).toContain('Working for 6m 14s')
@@ -1306,6 +1318,7 @@ describe('ChatScrollableTranscript assistant actions', () => {
     { phase: 'hide while collapse is pending' },
     { phase: 'hide while collapse is exiting' },
   ])('settles the completed work drawer before return ($phase)', async ({ phase }) => {
+    vi.useFakeTimers()
     let visibility: DocumentVisibilityState = 'visible'
     const frames = new Map<number, FrameRequestCallback>()
     let nextFrame = 0
@@ -1362,8 +1375,9 @@ describe('ChatScrollableTranscript assistant actions', () => {
       expect(disclosureBodies().length).toBeGreaterThan(0)
 
       if (phase === 'hide while collapse is exiting') {
-        await act(async () => { runFrame() })
-        await act(async () => { runFrame() })
+        await act(async () => { vi.advanceTimersByTime(399) })
+        expect(disclosureButton()?.getAttribute('aria-expanded')).toBe('true')
+        await act(async () => { vi.advanceTimersByTime(1) })
         expect(disclosureButton()?.getAttribute('aria-expanded')).toBe('false')
         expect(disclosureBodies().length).toBeGreaterThan(0)
       }
@@ -1375,6 +1389,13 @@ describe('ChatScrollableTranscript assistant actions', () => {
     }
 
     expect(disclosureButton()?.getAttribute('aria-expanded')).toBe('false')
+    expect(disclosureBodies()).toHaveLength(0)
+    visibility = 'visible'
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+      vi.advanceTimersByTime(1000)
+      runFrame()
+    })
     expect(disclosureBodies()).toHaveLength(0)
   })
 
@@ -1562,6 +1583,7 @@ describe('ChatScrollableTranscript assistant actions', () => {
   })
 
   it('keeps the same summary and one fixed-height activity line between tools', async () => {
+    vi.useFakeTimers()
     const command = (key: string, status: 'completed' | 'streaming') => ({
       kind: 'tool' as const, key, callId: key, runId: 'mixed', label: key, status,
       toolName: 'CodexCommandExec',
@@ -1571,38 +1593,57 @@ describe('ChatScrollableTranscript assistant actions', () => {
     const done = command('printf hello', 'completed')
     const thinking = { kind: 'thinking-segment' as const, key: 'thought', text: 'private reasoning' }
     type Group = Extract<AgentEventItem, { kind: 'interleaved-explore' }>
-    const render = async (items: Group['items']) => {
-      const group: Group = { kind: 'interleaved-explore', key: 'work', runId: 'mixed', isActive: true, items }
+    const render = async (items: Group['items'], active = true) => {
+      const group: Group = { kind: 'interleaved-explore', key: 'work', runId: 'mixed', isActive: active, items }
       await act(async () => root.render(
         <ChatScrollableTranscript
           userMessageEntries={[userEntry('user', 0, Date.now())]}
           agentRunEntries={[{ key: 'mixed', runId: 'mixed', turnIndex: 0, items: [group] }]}
           renderUserMessage={entry => <p>{entry.text}</p>}
           renderAgentItem={item => item.kind === 'interleaved-explore'
-            ? <SharedInterleavedExploreView item={item} isStreaming /> : <p>{item.kind}</p>}
-          isStreaming
+            ? <SharedInterleavedExploreView item={item} isStreaming={active} /> : <p>{item.kind}</p>}
+          isStreaming={active} isAwaitingAgentEvent={active}
           visualStyle="inline-start"
         />,
       ))
       expect(container.querySelectorAll('[data-agent-event-kind]')).toHaveLength(1)
       const rows = container.querySelectorAll('[data-streaming-style-part="interleaved-button"], [data-streaming-style-part="interleaved-activity"]')
-      expect(rows).toHaveLength(2)
-      expect(rows[1].classList.contains('h-6')).toBe(true)
+      expect(rows).toHaveLength(active ? 2 : 1)
+      if (active) expect(rows[1].classList.contains('h-6')).toBe(true)
       expect(container.textContent).not.toContain('private reasoning')
       return rows
     }
     const [summary, activity] = await render([done])
-    for (const [items, title, count] of [
-      [[done, thinking], 'Thinking', 'Ran 1 command'],
-      [[done, thinking, command('printf world', 'streaming')], 'Running printf world', 'Ran 1 command'],
-      [[done, thinking, command('printf world', 'completed'), { ...thinking, key: 'next' }], 'Thinking', 'Ran 2 commands'],
-    ] as [Group['items'], string, string][]) {
-      const rows = await render(items)
-      expect(rows[0]).toBe(summary)
-      expect(rows[1]).toBe(activity)
-      expect(summary.textContent).toBe(count)
-      expect(activity.textContent).toBe(title)
-    }
+    expect(container.textContent?.match(/Thinking/g)).toHaveLength(1)
+    const tick = async (ms: number) => act(async () => { vi.advanceTimersByTime(ms) })
+    const running = command('printf world', 'streaming')
+    const completed = command('printf world', 'completed')
+    await render([done, thinking, running])
+    await tick(249)
+    expect(activity.textContent).toBe('Thinking')
+    await tick(1)
+    expect(activity.textContent).toBe('Running printf world')
+    await render([done, thinking, completed])
+    await tick(75)
+    const next = command('pwd', 'streaming')
+    const rows = await render([done, thinking, completed, next])
+    expect(rows[0]).toBe(summary)
+    expect(rows[1]).toBe(activity)
+    expect(summary.textContent).toBe('Ran 2 commands')
+    await tick(174)
+    expect(activity.textContent).toBe('Running printf world')
+    await tick(1)
+    expect(activity.textContent).toBe('Listing files')
+    const allDone = [done, thinking, completed, command('pwd', 'completed')]
+    await render(allDone)
+    await tick(249)
+    expect(activity.textContent).toBe('Listing files')
+    await tick(1)
+    expect(activity.textContent).toBe('Thinking')
+    expect(container.textContent?.match(/Thinking/g)).toHaveLength(1)
+    await render(allDone, false)
+    expect(container.textContent).not.toContain('Thinking')
+    expect(activity.isConnected).toBe(false)
   })
 
   it('settles the stable row of an interleaved group received while suspended', async () => {
@@ -2229,23 +2270,8 @@ describe('ChatScrollableTranscript assistant actions', () => {
       expect(row.style.height).toBe('500px')
 
       if (initiallyActive) {
-        let frames: FrameRequestCallback[] = []
-        const frameSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
-          frames.push(callback)
-          return frames.length
-        })
-        try {
-          await act(async () => { renderTranscript(false) })
-          for (let frameIndex = 0; frameIndex < 2; frameIndex += 1) {
-            await act(async () => {
-              const currentFrames = frames
-              frames = []
-              currentFrames.forEach((callback) => callback(frameIndex * 16))
-            })
-          }
-        } finally {
-          frameSpy.mockRestore()
-        }
+        await act(async () => { renderTranscript(false) })
+        await act(async () => { vi.advanceTimersByTime(400) })
       } else {
         await act(async () => { disclosureButton?.click() })
       }

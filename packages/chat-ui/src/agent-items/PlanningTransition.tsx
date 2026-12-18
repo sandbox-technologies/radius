@@ -34,6 +34,7 @@ interface PlanningTransitionProps {
   hasContent: boolean
   /** Whether we're in a gap waiting for more content */
   isAwaitingMore?: boolean
+  hasLiveActivity?: boolean
   /** Shell class for the pending view. Match this to the first content shell to avoid vertical jumps. */
   planningShellClassName?: string
   planningShellStyle?: React.CSSProperties
@@ -43,6 +44,7 @@ export const PlanningTransition: React.FC<PlanningTransitionProps> = ({
   children,
   hasContent,
   isAwaitingMore = false,
+  hasLiveActivity = false,
   planningShellClassName,
   planningShellStyle,
 }) => {
@@ -125,7 +127,7 @@ export const PlanningTransition: React.FC<PlanningTransitionProps> = ({
   }, [clearTransitionTimeout, hasContent, planningVisibleAtRest, scheduleTransitionTimeout])
 
   // Presence is derived: the at-rest target, plus the brief exit-linger.
-  const showPlanning = planningVisibleAtRest || exiting
+  const showPlanning = planningVisibleAtRest || (exiting && !hasLiveActivity)
 
   if (hadContentOnMount.current && !showPlanning && !isAwaitingMore) {
     return <>{children}</>

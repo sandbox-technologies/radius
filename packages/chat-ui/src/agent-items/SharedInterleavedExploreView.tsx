@@ -8,6 +8,7 @@ import type {
   InterleavedItem,
   ToolItem,
 } from '@inspector/chat-core'
+import { isDocumentHidden } from '../helpers/isDocumentHidden'
 import { ChatPathIcon } from '../components/ChatPathIcon'
 import { CappedPre } from '../tools/CappedPre'
 import { CommandOutputArchive } from '../tools/CommandOutputArchive'
@@ -1515,6 +1516,38 @@ export interface SharedInterleavedExploreViewProps {
   renderTool?: InterleavedToolRenderer
 }
 
+const LIVE_ACTIVITY_DWELL_MS = 250
+
+// Keep one stable slot. A tool may replace another after the minimum
+// dwell, but a gap must itself last long enough to warrant "Thinking".
+function LiveActivity({ label }: { label: string | null }) {
+  const [shown, setShown] = React.useState(label)
+  const changedAt = React.useRef(0)
+  React.useLayoutEffect(() => {
+    changedAt.current = performance.now()
+  }, [shown])
+  React.useLayoutEffect(() => {
+    if (label === shown) return
+    const delay = LIVE_ACTIVITY_DWELL_MS - (label === null ? 0 : performance.now() - changedAt.current)
+    if (delay <= 0 || isDocumentHidden()) {
+      setShown(label)
+      return
+    }
+    const settle = () => setShown(label)
+    const timer = window.setTimeout(settle, delay)
+    document.addEventListener('visibilitychange', settle)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', settle)
+    }
+  }, [label, shown])
+  return (
+    <span data-streaming-style-part={shown ? 'interleaved-running' : 'thinking-shimmer'} className="shimmer-text min-w-0 truncate font-normal">
+      {shown ?? 'Thinking'}
+    </span>
+  )
+}
+
 export function SharedInterleavedExploreView({
   item,
   isStreaming,
@@ -1751,9 +1784,7 @@ export function SharedInterleavedExploreView({
 
       {showActivity && (
         <div data-streaming-style-part="interleaved-activity" className="flex h-6 min-w-0 items-center text-[15px] leading-6 text-neutral-500">
-          <span data-streaming-style-part={running ? 'interleaved-running' : 'thinking-shimmer'} className="shimmer-text min-w-0 truncate font-normal">
-            {running ? detailTitle(running, true) : 'Thinking'}
-          </span>
+          <LiveActivity label={running ? detailTitle(running, true) : null} />
         </div>
       )}
 
