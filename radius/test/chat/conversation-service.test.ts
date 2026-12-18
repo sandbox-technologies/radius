@@ -13,6 +13,7 @@ import { providerHistory } from '../../src/main/lib/chat/provider-history.ts'
 import { defaultAgentChatDbPath, openAgentChatDatabase, ensureAgentChatSchema } from '../../src/main/lib/chat/chat-sqlite.ts'
 import { decodeConversation, CONVERSATION_ATTACH, CONVERSATION_DETACH, conversationChannel } from '../../src/shared/chat/conversation.ts'
 import { ConversationService } from '../../src/main/radiusd/conversation-service.ts'
+import { conversationCommitted, observeConversationCommits } from '../../src/main/lib/chat/conversation-changes.ts'
 import { chatStorage } from '../../src/main/lib/chat/chat-storage-runtime.ts'
 import { ConversationStore } from '../../src/renderer/internal-pages/chat/conversation-store.ts'
 import type { ConversationUpdate } from '../../src/shared/chat/conversation.ts'
@@ -59,6 +60,100 @@ function fixture(path = ':memory:') {
   }
   return { db, sub, service, active, begin, finish, event }
 }
+
+test('commit routing coalesces by conversation and resolves current listeners at delivery', async () => {
+  const seen: string[] = []
+  const old = observeConversationCommits('a', () => seen.push('old'))
+  const other = observeConversationCommits('b', () => seen.push('b'))
+  conversationCommitted('a')
+  conversationCommitted('a')
+  old()
+  const first = observeConversationCommits('a', () => seen.push('first'))
+  const second = observeConversationCommits('a', () => seen.push('second'))
+  old()
+  await Promise.resolve()
+  assert.deepEqual(seen, ['first', 'second'])
+  conversationCommitted('b')
+  conversationCommitted('a')
+  first()
+  await Promise.resolve()
+  assert.deepEqual(seen, ['first', 'second', 'b', 'second'])
+  conversationCommitted('a')
+  second()
+  other()
+  await Promise.resolve()
+  assert.equal(seen.length, 4)
+})
+
+test('ordinary updates skip unrelated cursors; a delayed window shift retains a sibling’s page until release', () => {
+  const { db, begin, finish, sub, active } = fixture()
+  const prepare = db.prepare.bind(db)
+  let reads = 0
+  db.prepare = (sql, options) => {
+    const statement = prepare(sql, options)
+    if (sql.startsWith('SELECT payload_json, seq FROM events')) {
+      const iterate = statement.iterate!.bind(statement)
+      statement.iterate = (...args) => { reads++; return iterate(...args) }
+    }
+    return statement
+  }
+  const service = new ConversationService(db)
+  const a = sub(1), b = sub(1)
+  begin('one', 0)
+  service.read(a, active)
+  service.read(b, active)
+  const before = a.revisions
+  finish('one')
+  service.read(a, active)
+  service.retainAfterUpdate(before, a, { [Symbol.iterator]() { throw Error('global cursor scan') } })
+  const cursor = a.revisions
+  begin('two', 1)
+  finish('two')
+  service.read(a, active)
+  let passes = 0
+  function* attached() { passes++; yield a; yield b }
+  service.retainAfterUpdate(cursor, a, attached())
+  assert.equal(passes, 1)
+  assert.deepEqual([...a.revisions.keys()], ['two'])
+  assert.deepEqual([...b.revisions.keys()], ['one'])
+  // Count cache misses without reading private service state.
+  db.exec("DELETE FROM turns WHERE id = 'two'")
+  reads = 0
+  const restored = service.read(sub(1), active)!
+  assert.deepEqual(restored.order, ['one'])
+  assert.equal(reads, 0)
+  service.retain([])
+  assert.deepEqual(service.read(sub(1), active), restored)
+  assert.equal(reads, 1)
+  db.close()
+})
+
+test('superseded navigation never enters SQLite; visible reads stay synchronous', async () => {
+  const { db, begin, finish, sub, active } = fixture()
+  begin('one', 0)
+  finish('one')
+  let transactions = 0
+  const exec = db.exec.bind(db)
+  db.exec = sql => { if (sql === 'BEGIN') transactions++; return exec(sql) }
+  const service = new ConversationService(db)
+  const pending = sub()
+  const errors: Error[] = []
+  const cancel = service.schedulePrewarm(pending, () => active, e => errors.push(e))
+  cancel()
+  cancel()
+  service.schedulePrewarm(sub(), () => undefined, e => errors.push(e))
+  const current = sub()
+  service.schedulePrewarm(current, () => active, e => errors.push(e))
+  assert.equal(transactions, 0)
+  const attached = service.read(sub(), active)
+  assert.deepEqual(attached?.order, ['one'])
+  assert.equal(transactions, 1)
+  await new Promise<void>(resolve => setImmediate(resolve))
+  assert.equal(transactions, 2)
+  assert.equal(current.revisions.size, 0)
+  assert.deepEqual(errors, [])
+  db.close()
+})
 
 test('radiusd reads payloads incrementally and shares a decoded revision across subscribers', () => {
   const { db, active, begin, sub, event } = fixture()

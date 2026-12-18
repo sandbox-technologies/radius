@@ -109,11 +109,13 @@ function idle() {
 const server = createServer((socket) => {
   clearTimeout(shutdown)
   let accepted = false
-  const subscriptions = new Map<string, Subscription>()
+  const subscriptions = new Map<string, Subscription & { unsubscribe?: () => void }>()
   const pending = new Set<string>()
   function detach(key: string) {
     const sub = subscriptions.get(key)
-    if (sub) observers.delete(sub)
+    if (!sub) return
+    sub.unsubscribe?.()
+    observers.delete(sub)
     subscriptions.delete(key)
     pending.delete(key)
     service.retain(observers)
@@ -132,6 +134,7 @@ const server = createServer((socket) => {
     if (!sub.initial && !sub.limit) return
     sub.activeId = target?.turnId
     sub.queue = queue
+    const before = sub.revisions
     const update = sub.limit
       ? service.read(sub, new Set(active.map((turn) => turn.turnId)))
       : {
@@ -141,6 +144,7 @@ const server = createServer((socket) => {
           hasEarlier: false,
         }
     if (update) {
+      service.retainAfterUpdate(before, sub, observers)
       sub.initial = false
       const queued = queue?.flatMap(({ request }) => request.queue ?? []) ?? []
       send(socket, {
@@ -150,14 +154,6 @@ const server = createServer((socket) => {
       })
     }
   }
-  const unsubscribe = observeConversationCommits((id) => {
-    try {
-      for (const [key, sub] of subscriptions) if (sub.conversationId === id) publish(key)
-      service.retain(observers)
-    } catch (error) {
-      socket.destroy(error as Error)
-    }
-  })
   function drain() {
     try {
       for (const key of pending) {
@@ -178,9 +174,11 @@ const server = createServer((socket) => {
     socket.off('error', onError)
     socket.off('drain', drain)
     if (accepted) clients--
-    unsubscribe()
     detachDesktop(socket)
-    for (const sub of subscriptions.values()) observers.delete(sub)
+    for (const sub of subscriptions.values()) {
+      sub.unsubscribe?.()
+      observers.delete(sub)
+    }
     subscriptions.clear()
     pending.clear()
     service.retain(observers)
@@ -215,8 +213,9 @@ const server = createServer((socket) => {
         if (!id || !Number.isSafeInteger(limit) || limit < 0) throw new Error('Invalid conversation window')
         pending.delete(key)
         const old = subscriptions.get(key)
+        old?.unsubscribe?.()
         if (old) observers.delete(old)
-        const sub = {
+        const sub: Subscription & { unsubscribe?: () => void } = {
           opening: message.opening,
           conversationId: id,
           limit: limit && Math.max(CONVERSATION_PAGE_SIZE, limit),
@@ -227,11 +226,20 @@ const server = createServer((socket) => {
         subscriptions.set(key, sub)
         observers.add(sub)
         if (message.opening) {
-          // Begin the very same read at navigation. No payload crosses the
-          // socket until the authorized page registers its revision cursor.
-          const active = execution?.turns.runningTurns(id) ?? []
-          service.prewarm(sub, new Set(active.map(turn => turn.turnId)))
-        } else publish(key)
+          sub.unsubscribe = service.schedulePrewarm(sub, () => {
+            if (socket.destroyed || subscriptions.get(key) !== sub) return
+            return new Set(execution?.turns.runningTurns(id).map(turn => turn.turnId))
+          }, error => socket.destroy(error))
+        } else {
+          sub.unsubscribe = observeConversationCommits(id, () => {
+            try {
+              publish(key)
+            } catch (error) {
+              socket.destroy(error as Error)
+            }
+          })
+          publish(key)
+        }
         service.retain(observers)
         break
       }

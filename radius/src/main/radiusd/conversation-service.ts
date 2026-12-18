@@ -64,7 +64,7 @@ function reduce(
   // A retraction can request a replay, but only through the current cursor.
   const apply = (isStreaming: boolean) => reducer.apply(events, {
     isStreaming,
-    readJournal: () => readJournal(events.at(-1)!.seq),
+    readJournal: () => readJournal(events.at(-1)?.seq ?? row.seq),
   })
   for (const { json, seq } of payloads) {
     const size = Buffer.byteLength(json)
@@ -180,6 +180,20 @@ export class ConversationService {
     this.window(sub, active, true)
   }
 
+  // Let the socket finish draining already-arrived navigation commands.
+  // A superseding attach/detach can cancel before any SQLite work begins.
+  schedulePrewarm(sub: Subscription, active: () => ReadonlySet<string> | undefined, fail: (error: Error) => void) {
+    const task = setImmediate(() => {
+      try {
+        const current = active()
+        if (current) this.prewarm(sub, current)
+      } catch (error) {
+        fail(error as Error)
+      }
+    })
+    return () => clearImmediate(task)
+  }
+
   private window(sub: Subscription, active: ReadonlySet<string>, opening: boolean): ConversationFrame | undefined {
     this.db.exec('BEGIN')
     try {
@@ -250,7 +264,10 @@ export class ConversationService {
           if (sub.itemPatches && !sub.initial && entry.patch && entry.patch.base === known && !patch) {
             patch = entry.patch.encoded
           } else {
-            entry.encoded ??= JSON.stringify(entry.live!.turn)
+            if (!entry.encoded) {
+              if (!entry.live) throw new Error('Missing cached conversation turn')
+              entry.encoded = JSON.stringify(entry.live.turn)
+            }
             changed.push(entry.encoded)
           }
           changedTurnId = row.id
@@ -293,6 +310,18 @@ export class ConversationService {
       else {
         const row = raw as { payload_json: string; seq: number }
         yield { json: row.payload_json, seq: row.seq }
+      }
+    }
+  }
+
+  // A suffix update can replace cached data but cannot orphan any turn.
+  // Only reconcile all observers when a window actually releases rows.
+  retainAfterUpdate(before: ReadonlyMap<string, string>, sub: Subscription, observers: Iterable<Subscription>): void {
+    if (before === sub.revisions) return
+    for (const id of before.keys()) {
+      if (!sub.revisions.has(id)) {
+        this.retain(observers)
+        return
       }
     }
   }
