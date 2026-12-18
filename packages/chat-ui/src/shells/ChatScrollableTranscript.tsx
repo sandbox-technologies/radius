@@ -969,6 +969,10 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
     && Math.abs(anchorTop - virtualRangeScrollTop) > overscan
     && (
       !virtualAnchorCorrectionGuardRef.current
+      // A second render can land after the layout effect corrected scrollTop
+      // but before the next frame syncs virtualViewport. Keeping that window
+      // mounted needs no scroll write, so it isn't a repeated correction.
+      || Math.abs(anchorTop - prevScrollTopRef.current) <= 0.5
       || virtualAnchorCorrectionGuardRef.current.wouldApply({
         currentScrollTop: prevScrollTopRef.current,
         target: anchorTop,
