@@ -20,7 +20,7 @@ import {
   resolveSourceProjectPathForWorkspace,
   updateRadiusWorktreeSetupStatus,
 } from './worktree-service'
-import { assertWorkspaceActivityAllowed } from './workspace-activity-guard'
+import { assertWorkspaceActivityAllowed } from '../../lib/workspace-activity-guard'
 import { spawnWorktreeProcess, terminateSetupProcessTree } from './worktree-setup-process-tree'
 
 const MAX_SETUP_OUTPUT_CHARS = 1_000_000

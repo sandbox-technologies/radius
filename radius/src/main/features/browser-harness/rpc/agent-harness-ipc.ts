@@ -114,7 +114,7 @@ export function registerAgentHarnessIpcHandlers(): void {
         void import('@main/lib/codex/recovery-images.ts')
           .then(({ CodexRecoveryImageStore }) => new CodexRecoveryImageStore().deleteConversation(payload.conversationId))
           .catch(() => {})
-        void import('@main/radiusd/desktop')
+        void import('@main/lib/chat/radiusd-client')
           .then(({ call }) => call('stopSession', payload.conversationId, reason))
           .catch(() => {})
       }

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { setImmediate } from 'node:timers/promises'
-import { TurnQueue } from '../../src/main/radiusd/turn-queue'
-import type { TurnContext } from '../../src/main/radiusd/host'
+import { TurnQueue } from '../../src/main/lib/chat/turn-queue'
+import type { TurnContext } from '../../src/main/lib/chat/turn-host'
 import type { BrowserShellChatTurnStartRequest } from '../../src/shared/chat/contracts'
 
 function request(requestId: string, conversationId = 'a') {

@@ -1,10 +1,9 @@
 import { serialize, deserialize } from 'node:v8'
 import type { Socket } from 'node:net'
 import type { ConversationFrame } from '@shared/chat/conversation'
-import type { HostEffect } from './host'
-import type { ChatStorage } from '../lib/chat/chat-storage-contracts'
+import type { HostEffect } from '../lib/chat/turn-host'
+import type { BrowserHarnessRpcPayload } from '../features/browser-harness/rpc/browser-harness-rpc-core'
 
-export type Commands = typeof import('./commands').commands & ChatStorage
 declare const __RADIUS_BUILD__: string
 export const hello = {
   op: 'hello',
@@ -18,11 +17,11 @@ export type Request =
   | { op: 'desktop' }
   | { op: 'browserReply'; id: number; value?: unknown; error?: string }
   | { op: 'detach'; key: string }
-  | { op: 'command'; id: number; method: keyof Commands; args: unknown[] }
+  | { op: 'command'; id: number; method: string; args: unknown[] }
 
 export type Response =
   | { hello: 'accepted' | 'replacing' | 'incompatible'; protocol: number; build: string }
-  | { browser: import('../features/browser-harness/rpc/browser-harness-rpc-core').BrowserHarnessRpcPayload; id: number }
+  | { browser: BrowserHarnessRpcPayload; id: number }
   | { key: string; known: [string, string][]; update: ConversationFrame } | { effect: HostEffect } | { id: number; value?: unknown; error?: string }
 
 // Both ends use the same bundled Node runtime. Frame commands and opaque

@@ -1,6 +1,6 @@
 import type { ClaudeCodeSessionManager } from './session-manager'
 import type { BrowserShellChatBackgroundTasksSnapshot } from '@shared/chat/contracts'
-import { isPathWithinWorkspace } from '@main/features/worktrees/workspace-activity-guard'
+import { isPathWithinWorkspace } from '@main/lib/workspace-activity-guard'
 
 export type ClaudeSessionService = Pick<ClaudeCodeSessionManager,
   'startTurn' | 'interruptTurn' | 'steerTurn' | 'stopSession' | 'closeAll' |

@@ -1,6 +1,6 @@
-import { acquireBackgroundRendering } from '../features/browser-harness/session/background-rendering'
-import { onContentsDestroyed } from '../browser-runtime/window-lifetime'
-import { runtimeHost } from '../runtime-host'
+import { acquireBackgroundRendering } from '../../features/browser-harness/session/background-rendering'
+import { onContentsDestroyed } from '../../browser-runtime/window-lifetime'
+import { runtimeHost } from '../../runtime-host'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, unlinkSync } from 'node:fs'
@@ -9,10 +9,14 @@ import { join } from 'node:path'
 import type { App, IpcMain, WebContents } from 'electron'
 import { parseChatPageUrl, parseSubagentPageUrl } from '@shared/chat/chat-url'
 import { CONVERSATION_PAGE_SIZE, CONVERSATION_ATTACH, CONVERSATION_DETACH, conversationChannel } from '@shared/chat/conversation'
-import type { HostEffect } from './host'
-import { defaultAgentChatDbPath } from '../lib/chat/chat-sqlite'
-import { radiusBrowserStatePath } from '../lib/persistence/radius-browser-state'
-import { hello, receive, send, type Commands, type Request, type Response } from './protocol'
+import type { HostEffect } from './turn-host'
+import { defaultAgentChatDbPath } from './chat-sqlite'
+import { radiusBrowserStatePath } from '../persistence/radius-browser-state'
+import { hello, receive, send, type Request, type Response } from '../../radiusd/protocol'
+import type { commands } from '../../radiusd/commands'
+import type { ChatStorage } from './chat-storage-contracts'
+
+type Commands = typeof commands & ChatStorage
 
 interface Observer {
   sender: WebContents
@@ -147,7 +151,7 @@ function connect() {
         if (socket !== client) return client.destroy()
         if ('browser' in message) {
           const id = message.id
-          void import('../features/browser-harness/rpc/browser-harness-rpc-server')
+          void import('../../features/browser-harness/rpc/browser-harness-rpc-server')
             .then(({ handleBrowserHarnessRpc }) => handleBrowserHarnessRpc(message.browser))
             .then(value => {
               if (!client.destroyed) send(client, { op: 'browserReply', id, value })

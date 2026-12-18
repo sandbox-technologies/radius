@@ -91,14 +91,14 @@ import {
   setKeybindingConflictPolicy,
   setKeybindingOverride,
 } from '@main/lib/keybindings/keybindings-store'
+import { ensureAgentHarnessUserExtensionRoot } from '@main/lib/agent-runtime/extensions/service.ts'
 import {
   clearRuntimeManagedAgentSettings,
-  ensureAgentHarnessUserExtensionRoot,
   executeRuntimeManagedAgentSettingsAction,
   getAgentHarnessSetupLane,
   getRuntimeManagedAgentAuthStatus,
   submitRuntimeManagedAgentSettings,
-} from '@main/lib/agent-runtime/extensions/service.ts'
+} from '@main/lib/agent-runtime/extensions/settings.ts'
 import type { BrowserShellAgentHarnessConnectResponse } from '@shared/agent-auth/contracts'
 import type { BrowserShellRuntimeProvider } from '@shared/chat/contracts'
 import { getProfileRegistry } from '@main/features/profiles/registry/profile-registry'

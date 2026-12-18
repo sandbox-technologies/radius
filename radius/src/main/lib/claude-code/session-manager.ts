@@ -108,7 +108,7 @@ import {
 import {
   blockedWorkspaceActivity,
   isPathWithinWorkspace,
-} from '@main/features/worktrees/workspace-activity-guard'
+} from '@main/lib/workspace-activity-guard'
 
 interface StartTurnOptions {
   requestId: string

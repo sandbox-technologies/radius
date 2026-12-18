@@ -49,8 +49,8 @@ const defaultDependencies: ChatResumeAdvisorDependencies = {
     const { getRuntimeManagedAgentExtensionForProvider } = await import('@main/lib/agent-runtime/extensions/service.ts')
     return getRuntimeManagedAgentExtensionForProvider(provider)?.resume ?? null
   },
-  getConversation: async id => (await import('../../radiusd/desktop')).call('lookupConversation', id),
-  estimateTranscriptChars: async input => (await import('../../radiusd/desktop')).call('estimateTranscriptChars', input),
+  getConversation: async id => (await import('./radiusd-client')).call('lookupConversation', id),
+  estimateTranscriptChars: async input => (await import('./radiusd-client')).call('estimateTranscriptChars', input),
   isWarningDismissed: async (provider) => {
     const { getNativeSettingsPreferences } = await import('@main/features/settings/settings-preferences-store')
     return getNativeSettingsPreferences().staleResumeWarningDismissedProviders.includes(provider)

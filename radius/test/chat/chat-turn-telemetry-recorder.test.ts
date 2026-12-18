@@ -10,10 +10,12 @@ import {
 
 import {
   ChatTurnTelemetryRecorder,
+} from '../../src/main/lib/observability/chat-telemetry/chat-turn-recorder.ts'
+import {
   createTurnMetrics,
   collectTurnMetrics,
   type ChatTurnTelemetryStart,
-} from '../../src/main/lib/observability/chat-telemetry/chat-turn-recorder.ts'
+} from '../../src/main/lib/observability/chat-telemetry/turn-metrics.ts'
 import {
   accessTokenUserId,
   type ChatTelemetrySender,

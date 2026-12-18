@@ -1,3 +1,4 @@
+import { reportHarnessEvent } from '../agent-runtime/harness-events'
 import { getNativeSettingsPreferences } from '@main/features/settings/settings-preferences-store'
 import { shouldRecordChatTelemetry } from '../observability/chat-telemetry/config'
 import { chatTurnTelemetryRecorder } from '../observability/chat-telemetry/chat-turn-recorder'
@@ -6,8 +7,8 @@ import { app, BrowserWindow, type WebContents } from 'electron'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { decodeTabId, encodeTabId, encodeWindowId } from '@sandbox-technologies/radius-cli/protocol'
-import { call } from '../../radiusd/desktop'
-import type { HostEffect } from '../../radiusd/host'
+import { call } from './radiusd-client'
+import type { HostEffect } from './turn-host'
 import type {
   BrowserShellChatTurnStartRequest,
   BrowserShellChatTurnControlAttachRequest,
@@ -15,7 +16,7 @@ import type {
 } from '@shared/chat/contracts'
 import { resolveRuntimeCwd } from './chat-turn-cwd'
 import { harnessProviderForRuntimeModel } from './plan-continuation-runtime'
-import { blockedWorkspaceActivity, isPathWithinWorkspace } from '@main/features/worktrees/workspace-activity-guard'
+import { blockedWorkspaceActivity, isPathWithinWorkspace } from '@main/lib/workspace-activity-guard'
 import {
   getProjectSettingsEnvironment,
   getProjectSettingsSnapshot,
@@ -23,7 +24,7 @@ import {
 import { resolveSourceProjectPathForWorkspace } from '@main/features/worktrees/worktree-service'
 import { radiusAutomationEnvironment } from '@main/features/automation/automation-server'
 import { isPrivateBrowsingProfileId } from '@main/features/private-browsing/private-browsing'
-import { getRuntimeManagedAgentSecretValuesForTurn } from '../agent-runtime/extensions/service'
+import { getRuntimeManagedAgentSecretValuesForTurn } from '../agent-runtime/extensions/settings'
 import { attachTabContextForTurn, type TurnTabContext } from '../content-fetch/resolve-tab-attachments'
 import { loadRadiusProductSkillRuntimeContext, resolveSkillMentionPaths } from '../skills/skills-service'
 import {
@@ -81,6 +82,7 @@ type Started = Extract<HostEffect, { type: 'started' }>
 const controls = new Map<string, Started & { heartbeat: NodeJS.Timeout; attachments: Map<string, WebContents> }>()
 
 export function onEffect(effect: HostEffect) {
+  if (effect.type === 'worker') return reportHarnessEvent(effect.event)
   if (effect.type === 'measure') {
     const { start, requestId, trace } = effect
     chatTurnSentryRecorder.start({ ...start, requestId, trace, model: start.modelId })

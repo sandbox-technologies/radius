@@ -33,7 +33,7 @@ import { activeProfileSpaceWindow } from '@main/features/profiles/window-manager
 import { AutomationSpaces, type AutomationSpacesHost } from './automation-spaces'
 import { guardAutomationSocket } from '@main/features/automation/automation-socket-guard'
 
-import { call } from '@main/radiusd/desktop'
+import { call } from '@main/lib/chat/radiusd-client'
 
 import {
   AGENT_FOREGROUND_FOCUS_ERROR,

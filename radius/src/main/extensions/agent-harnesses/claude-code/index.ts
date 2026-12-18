@@ -1,3 +1,4 @@
+import { reportHarnessEvent } from '@main/lib/agent-runtime/harness-events'
 import { randomUUID } from 'node:crypto'
 import type { BrowserShellChatStartRequest } from '@shared/chat/contracts'
 import {
@@ -224,12 +225,7 @@ const defaultDependencies: ClaudeCodeRuntimeExtensionDependencies = {
       }
     } catch (error) {
       if (!signal?.aborted && !(error instanceof Error && error.name === 'AbortError')) {
-        try {
-          const { reportClaudeLoginFailureToSentry } = await import('../../../lib/observability/cli-login-failure-sentry.ts')
-          reportClaudeLoginFailureToSentry(error, { attemptId, phase, durationMs: Date.now() - startedAt })
-        } catch {
-          // Diagnostics must not replace the original login failure.
-        }
+        reportHarnessEvent({ type: 'login', error, context: { attemptId, phase, durationMs: Date.now() - startedAt } })
       }
       throw error
     }

@@ -1,30 +1,7 @@
-import type { ChatTurnTelemetryStart, ChatTurnTelemetryEnd, TurnMetrics } from '../lib/observability/chat-telemetry/chat-turn-recorder'
-import type { RadiusAgentHostBrowserHarnessContext } from '@shared/agent-runtime/agent-host-contracts'
+import type { HostEffect } from '../lib/chat/turn-host'
 import { BrowserHarnessRpcServer, type BrowserHarnessRpcPayload } from '../features/browser-harness/rpc/browser-harness-rpc-core'
 import type { Socket } from 'node:net'
 import { send, type Request } from './protocol'
-import type { RadiusProductSkillRuntimeContext } from '../lib/skills/skills-service'
-
-/** Desktop capabilities captured at admission. Never persisted with the turn. */
-export interface TurnContext {
-  cwd: string
-  environment: Record<string, string>
-  secretValues: Record<string, string>
-  radiusProductSkills?: RadiusProductSkillRuntimeContext
-  privateBrowsing: boolean
-  shareTelemetry?: boolean
-}
-
-export type HostEffect =
-  | { type: 'daemon-error'; operation: string; code: string }
-  | { type: 'started'; conversationId: string; provider: string; context: RadiusAgentHostBrowserHarnessContext }
-  | { type: 'measure'; start: ChatTurnTelemetryStart; requestId: string; trace?: import('@inspector/observability').TraceCarrier; share: boolean }
-  | { type: 'finish'; turnId: string; end: ChatTurnTelemetryEnd; metrics?: TurnMetrics }
-  | { type: 'ended'; requestId: string; ok: boolean }
-  | { type: 'stall'; report: import('../lib/observability/agent-turn-stall-monitor').TurnStallReport }
-  | { type: 'cursor'; turnId: string; label: string }
-  | { type: 'compacted'; requestId: string }
-  | { type: 'notify'; channel: string; payload: unknown }
 
 // Provider workers keep their HTTP endpoint across Electron restarts. Only
 // the current desktop may execute calls. Never retry a browser side effect.

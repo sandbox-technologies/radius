@@ -12,7 +12,7 @@ import { setTabSwitcherCloudVmKeyboardCapture } from '@main/features/tabs/tab-sw
 import { setApplicationMenuAcceleratorsSuspended } from '@main/lib/application-menu'
 import { getRadiusBrowserBuildMetadata } from '@main/lib/build-metadata'
 import { setCloudVmKeyboardCapture } from '@main/lib/browser-shortcuts'
-import { call } from '@main/radiusd/desktop'
+import { call } from '@main/lib/chat/radiusd-client'
 import { lookupMovedLocalCwdForChat } from '@main/lib/chat/chat-cwd'
 import type { CloudEnvironmentMaterializedBundle } from '@inspector/contracts/cloud-agents'
 import { createCloudAgentsClient, cloudAgentsBaseUrl, type CloudAgentsClient } from '@main/lib/cloud-agents/client'

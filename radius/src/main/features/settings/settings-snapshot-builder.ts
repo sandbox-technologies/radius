@@ -101,11 +101,8 @@ import {
   type AgentHarnessSettingsSetupLane,
   type AgentHarnessSettingsConfig,
 } from '@shared/agent-runtime/harness-settings-catalog.ts'
-import {
-  getRuntimeManagedAgentSettingsStatus,
-  listAgentHarnessSettingsConfigSources,
-  listRuntimeManagedAgentRuntimeCatalogs,
-} from '@main/lib/agent-runtime/extensions/service.ts'
+import { listAgentHarnessSettingsConfigSources, listRuntimeManagedAgentRuntimeCatalogs } from '@main/lib/agent-runtime/extensions/service.ts'
+import { getRuntimeManagedAgentSettingsStatus } from '@main/lib/agent-runtime/extensions/settings.ts'
 
 type ElectronContentBlockingPrefs = {
   enabled: boolean

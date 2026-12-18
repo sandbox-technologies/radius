@@ -1,4 +1,4 @@
-import { call } from '../../radiusd/desktop'
+import { call } from './radiusd-client'
 import type { ChatStorage } from './chat-storage-contracts'
 
 export const chatStorage: ChatStorage = {
