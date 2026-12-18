@@ -15,6 +15,8 @@ import { exitBrowserShellComposerSuggestions } from '@renderer/features/chat/inp
 import { isBrowserShellSkillSuggestionSendBlocked } from '@renderer/features/chat/input/browser-shell-skill-suggestion'
 import { browserTabMentionPluginKey } from '@renderer/features/chat/input/browser-shell-tab-mention-suggestion'
 import { takeInitialInput } from './initial-input'
+import { chatCreationSeed } from './creation-bootstrap'
+import { scheduleChatCreationReady } from './creation-ready'
 import {
   type BrowserShellRichEditorHandle, editorHtmlFromText, type BrowserShellTabMentionEditorHandle,
 } from './chat-editor-content'
@@ -168,7 +170,9 @@ export function useChatComposer({
     unbindPageFocusRef.current = unbind
     adoptInitialInput()
     if (!isTerminalOpen) pageFocus.flush()
+    const cancelReady = editor ? scheduleChatCreationReady(chatCreationSeed?.generation) : undefined
     return () => {
+      cancelReady?.()
       unbindSelection()
       if (unbindPageFocusRef.current === unbind) {
         unbind()
