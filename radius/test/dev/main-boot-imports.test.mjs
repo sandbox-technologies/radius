@@ -30,7 +30,7 @@ test('main boot cannot statically import agent, SDK/catalog, Git or browser-impo
     assert(!file.endsWith('/main/lib/codex/codex-bridge-runner.ts'), graph.format(chain))
     assert(!file.endsWith('/browser-harness/rpc/browser-harness-rpc-server.ts'), graph.format(chain))
     assert(!file.endsWith('/browser-harness/rpc/browser-harness-service.ts'), graph.format(chain))
-    assert(!file.endsWith('/shared/pi/codex-models.ts'), graph.format(chain))
+    assert(!file.endsWith('/main/radiusd/commands.ts'), graph.format(chain))
     for (const implementation of ['project-git-ipc.ts', 'project-git.ts', 'branch-diff.ts', 'turn-diff.ts']) {
       assert(!file.endsWith('/main/lib/project-git/' + implementation), graph.format(chain))
     }
@@ -41,5 +41,15 @@ test('main boot cannot statically import agent, SDK/catalog, Git or browser-impo
   for (const [name, chain] of graph.external) {
     assert(!['ws', 'isomorphic-git', '@earendil-works/pi-ai/models', '@anthropic-ai/claude-agent-sdk',
       '@workos-inc/node', '@sentry/electron/main'].includes(name), graph.format(chain) + ' -> ' + name)
+  }
+})
+
+test('resolving a restored tab icon requires no model catalogs', () => {
+  const graph = runtimeImportGraph(root + 'src/shared/chat/runtime-model-icon.ts', root + 'tsconfig.node.json')
+  for (const [file, chain] of graph.files) {
+    assert(!file.endsWith('-model-catalog.ts'), graph.format(chain))
+  }
+  for (const [name, chain] of graph.external) {
+    assert(!name.endsWith('/models'), graph.format(chain))
   }
 })
