@@ -5,6 +5,37 @@ import { DatabaseSync } from 'node:sqlite'
 import { performance } from 'node:perf_hooks'
 import { clearTimeout, setImmediate, setTimeout } from 'node:timers'
 
+const stable = value => JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item)
+  ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item)
+
+// An independent read-only snapshot must not see the writer's pending rows.
+// Only the small expected digests survive the release of each test producer.
+export function verifyPersistedTurns(databasePath, expected) {
+  const reader = new DatabaseSync(databasePath, { readOnly: true })
+  try {
+    reader.exec('BEGIN')
+    const select = reader.prepare('SELECT seq, payload_json FROM events WHERE turn_id = ? ORDER BY seq')
+    const verified = expected.map(({ conversationId, events, sha256 }) => {
+      const id = conversationId + '-live'
+      const hash = createHash('sha256')
+      let count = 0
+      for (const row of select.iterate(id)) {
+        const event = JSON.parse(row.payload_json)
+        if (row.seq !== ++count || event.seq !== row.seq || event.turnId !== id || event.conversationId !== conversationId)
+          throw Error('Sequence or conversation mismatch')
+        hash.update(stable(event) + '\n')
+      }
+      const actual = hash.digest('hex')
+      if (actual !== sha256 || count !== events) throw Error('Persisted output differs')
+      return { conversationId, events: count, sha256: actual }
+    })
+    reader.exec('COMMIT')
+    return verified
+  } finally {
+    reader.close()
+  }
+}
+
 export function daemonReplay(config, journal, databasePath) {
   const turns = new Map(), ids = new Set(config.conversationIds)
   const activeIds = new Set(config.activeConversationIds ?? config.conversationIds)
@@ -18,8 +49,6 @@ export function daemonReplay(config, journal, databasePath) {
   let timer, tick = 0, startedAt, finishedAt
   const lag = []
   const cleanup = () => { clearTimeout(timer); journal.flushAll() }
-  const stable = value => JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item)
-    ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item)
   const canonical = (turn, kind, payload = {}) => ({ protocol: 'radius.agent.event', version: 1,
     eventId: `${turn.id}:${++turn.seq}`, conversationId: turn.conversationId, turnId: turn.id,
     runId: turn.requestId, seq: turn.seq, createdAt: 1800000000000 + turn.seq, kind, source: 'pi', payload })
@@ -128,31 +157,12 @@ export function daemonReplay(config, journal, databasePath) {
     },
     verify() {
       if (!finishedAt) throw Error('Replay not finished')
-      // Use a separate read-only snapshot. The writer's normal read API can
-      // merge pending memory rows, which must never satisfy a durability gate.
-      const reader = new DatabaseSync(databasePath, { readOnly: true })
       const started = performance.now()
-      try {
-        reader.exec('BEGIN')
-        const select = reader.prepare('SELECT seq, payload_json FROM events WHERE turn_id = ? ORDER BY seq')
-        const verified = [...turns.values()].map(turn => {
-          const hash = createHash('sha256')
-          let count = 0
-          for (const row of select.iterate(turn.id)) {
-            const event = JSON.parse(row.payload_json)
-            if (row.seq !== ++count || event.seq !== row.seq || event.turnId !== turn.id) throw Error('Sequence loss')
-            hash.update(stable(event) + '\n')
-          }
-          const actual = hash.digest('hex')
-          if (actual !== turn.digest.copy().digest('hex') || count !== turn.seq) throw Error('Persisted output differs')
-          return { conversationId: turn.conversationId, events: count, sha256: actual }
-        })
-        reader.exec('COMMIT')
-        return { ...this.state(), producerScheduleLatenessMs: lag, turns: verified,
-          verificationSource: 'independent-read-only-sqlite', verifyMs: performance.now() - started }
-      } finally {
-        reader.close()
-      }
+      const verified = verifyPersistedTurns(databasePath, [...turns.values()].map(turn => ({
+        conversationId: turn.conversationId, events: turn.seq, sha256: turn.digest.copy().digest('hex'),
+      })))
+      return { ...this.state(), producerScheduleLatenessMs: lag, turns: verified,
+        verificationSource: 'independent-read-only-sqlite', verifyMs: performance.now() - started }
     },
     cleanup,
   }

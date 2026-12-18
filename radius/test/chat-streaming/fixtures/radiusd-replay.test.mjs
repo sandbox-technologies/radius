@@ -12,7 +12,8 @@ import { URL } from 'node:url'
 import test from 'node:test'
 import { advanceCursor, receive, send } from '../../../src/main/radiusd/protocol.ts'
 import { applyItemPatch, turnRevision } from '../../../src/shared/chat/conversation.ts'
-import { packagedHeavyChatConfig } from './packaged-heavy-chat-probe.mjs'
+import { packagedChatCycleConfig, packagedHeavyChatConfig } from './packaged-heavy-chat-probe.mjs'
+import { verifyPersistedTurns } from './radiusd-replay.mjs'
 
 async function launch(t) {
   const home = await mkdtemp(join(tmpdir(), 'radius-replay-'))
@@ -50,7 +51,7 @@ async function launch(t) {
     assert.equal(msg.id, id)
     return msg.value
   }
-  return { call, connect, hello, child }
+  return { call, connect, hello, child, database: join(home, 'state', 'agent-chat.sqlite') }
 }
 
 // The writer can coalesce multiple ticks per transaction. Check the exact
@@ -88,8 +89,21 @@ test('prefix checks reject a duplicate tool chunk, a stale answer and a prematur
   assert.throws(() => checkPrefix(turn, 0, 120), /assistant mismatch/)
 })
 
+test('close-cycle producer rejects skips, shortened clocks, duplicate starts and unverified release', async t => {
+  const { call, child } = await launch(t)
+  const first = packagedChatCycleConfig(0)
+  await assert.rejects(call('init', packagedChatCycleConfig(1)), /AssertionError/)
+  await assert.rejects(call('init', { ...first, durationSeconds: 1 }), /AssertionError/)
+  assert.equal((await call('init', first)).pid, child.pid)
+  await assert.rejects(call('releaseCycle', 0), /AssertionError/)
+  await assert.rejects(call('verifyClosedCycles'), /AssertionError/)
+  await assert.rejects(call('init', first), /AssertionError/)
+  assert.equal((await call('state')).count, 0)
+  await call('cleanup')
+})
+
 test('compiled radiusd delivers a real live socket frame and exact durable replay', { timeout: 60000 }, async t => {
-  const { call, connect, hello, child } = await launch(t)
+  const { call, connect, hello, child, database } = await launch(t)
   const base = packagedHeavyChatConfig(true, true)
   const durationSeconds = process.env.RADIUS_REPLAY_LONG_SAMPLE === '1' ? 10 : 2
   const config = { ...base, durationSeconds }
@@ -193,6 +207,11 @@ test('compiled radiusd delivers a real live socket frame and exact durable repla
   const verified = await call('verify')
   assert.equal(verified.verificationSource, 'independent-read-only-sqlite')
   assert.deepEqual(verified.turns.map(turn => turn.conversationId), names)
+  assert.deepEqual(verifyPersistedTurns(database, verified.turns), verified.turns)
+  const first = verified.turns[0]
+  assert.throws(() => verifyPersistedTurns(database, [{ ...first, sha256: '0'.repeat(64) }]), /Persisted output differs/)
+  assert.throws(() => verifyPersistedTurns(database, [{ ...first, events: first.events - 1 }]), /Persisted output differs/)
+  assert.throws(() => verifyPersistedTurns(database, [{ ...first, conversationId: names[1] }]), /Persisted output differs/)
   assert.deepEqual(await call('verifyHistory', names[0]),
     Array.from({ length:625 }, (_,i)=>names[0]+'-history-'+i))
   await assert.rejects(call('verifyHistory', 'heavy-fixture-999'), /Foreign conversation/)

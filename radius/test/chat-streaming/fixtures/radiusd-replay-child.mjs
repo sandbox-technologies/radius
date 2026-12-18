@@ -6,7 +6,8 @@ import { readdirSync, existsSync } from 'node:fs'
 import { resolve, join, basename } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import process from 'node:process'
-import { daemonReplay } from './radiusd-replay.mjs'
+import { daemonReplay, verifyPersistedTurns } from './radiusd-replay.mjs'
+import { packagedChatCycleConfig } from './packaged-heavy-chat-probe.mjs'
 import { createConnection } from 'node:net'
 import { once } from 'node:events'
 import { serialize, deserialize } from 'node:v8'
@@ -61,18 +62,44 @@ process.argv[4] = JSON.stringify({
 })
 await import(pathToFileURL(join(main, 'radiusd.js')).href)
 let replay
+let nextCycle = 0
+let restoreRunningTurns
+const verifiedCycles = []
 process.on('message', async ({ id, action, arg }) => {
   try {
     let value
     if (action === 'init') {
       assert.ok(!replay)
-      assert.ok(arg.conversationIds.every(name => /^heavy-fixture-\d+$/.test(name)))
+      if (arg.cycle !== undefined) {
+        const config = { ...arg }
+        delete config.hello
+        assert.deepEqual(config, packagedChatCycleConfig(nextCycle))
+      } else {
+        assert.equal(nextCycle, 0)
+        assert.ok(arg.conversationIds.every(name => /^heavy-fixture-\d+$/.test(name)))
+      }
       const { turns } = await import(pathToFileURL(join(chunks, files[0])).href)
       replay = daemonReplay(arg, turns.journal, db)
-      const running = turns.runningTurns.bind(turns)
-      turns.runningTurns = key => arg.conversationIds.includes(key) ? replay.runningTurns(key) : running(key)
+      const running = turns.runningTurns
+      turns.runningTurns = key => arg.conversationIds.includes(key) ? replay.runningTurns(key) : running.call(turns, key)
+      if (arg.cycle !== undefined) restoreRunningTurns = () => { turns.runningTurns = running }
       if (process.versions.electron) await activate(arg)
       value = { pid: process.pid, runtime: process.versions.node, electron: process.versions.electron }
+    } else if (action === 'releaseCycle') {
+      // Release the test producer, never the desktop, daemon or journal.
+      assert.equal(arg, nextCycle)
+      assert.ok(restoreRunningTurns && verifiedCycles[nextCycle] && replay.state().finishedAt && !replay.state().active)
+      replay.cleanup()
+      restoreRunningTurns()
+      restoreRunningTurns = undefined
+      replay = undefined
+      value = { pid: process.pid, cycle: nextCycle++ }
+    } else if (action === 'verifyClosedCycles') {
+      assert.equal(nextCycle, 3)
+      assert.ok(!replay && !restoreRunningTurns)
+      const archived = verifyPersistedTurns(db, verifiedCycles.flat())
+      assert.equal(archived.length, 24)
+      value = { pid: process.pid, turns: archived }
     } else if (action === 'queueFixture') {
       const { turns } = await import(pathToFileURL(join(chunks, files[0])).href)
       const conversationId = 'heavy-fixture-0'
@@ -94,6 +121,13 @@ process.on('message', async ({ id, action, arg }) => {
     } else {
       assert.ok(['seed', 'attach', 'start', 'state', 'verify', 'verifyHistory', 'cleanup'].includes(action))
       value = await replay[action](arg)
+      if (action === 'verify' && restoreRunningTurns) {
+        const config = packagedChatCycleConfig(nextCycle)
+        assert.deepEqual(value.turns.map(turn => turn.conversationId), config.conversationIds)
+        const ticks = config.hz * config.durationSeconds
+        assert.ok(value.turns.every(turn => turn.events === ticks + Math.ceil(ticks / 64) + 4))
+        verifiedCycles[nextCycle] = value.turns
+      }
     }
     process.send({ id, value })
   } catch (error) { process.send({ id, error: String(error.stack) }) }

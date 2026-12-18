@@ -1,4 +1,5 @@
 import { performance } from 'node:perf_hooks'
+import { Buffer } from 'node:buffer'
 import { clearTimeout, setTimeout } from 'node:timers'
 import assert from 'node:assert/strict'
 import { fork } from 'node:child_process'
@@ -46,7 +47,8 @@ export async function launch(root, env) {
     if (!child.connected) throw Error('radiusd disconnected')
     const next = ++id
     return new Promise((resolve,reject)=>{
-      const timer=setTimeout(()=>{requests.delete(next);reject(Error('radiusd fixture deadline '+action))},action==='verify'?120000:30000)
+      const journalCheck = action === 'verify' || action === 'verifyClosedCycles'
+      const timer=setTimeout(()=>{requests.delete(next);reject(Error('radiusd fixture deadline '+action))},journalCheck?120000:30000)
       requests.set(next,{resolve,reject,timer})
       child.send({id:next,action,arg})
     })

@@ -352,6 +352,32 @@ export function hasClosedChatPagesSettled(cycles) {
     cycle.closeSettlement?.allObservedPagesDestroyed === true)
 }
 
+// Keep one app, database and daemon alive. The independent final read runs
+// only after all three idle windows, never inside a memory measurement.
+export async function exercisePackagedChatCloseCycles({ daemon, evaluate, until, pause, report, save, sample }) {
+  assert(daemon && report.manifest.chatCloseCycles && report.manifest.commonOsMemory)
+  report.comparisonOnly = true
+  const cycles = report.chatCloseCycles = []
+  for (const closeCycle of [0, 1, 2]) {
+    await exercisePackagedHeavyChat({ daemon, evaluate, until, pause, report, save, sample, closeCycle })
+    const current = report.heavyChat
+    assert(current.passed && current.closeSettlement)
+    assert.equal(current.releasedProducer.cycle, closeCycle)
+    if (cycles.length) assert.equal(current.runtime.pid, cycles[0].runtime.pid)
+    cycles.push(current)
+    save()
+  }
+  const archive = await daemon.call('verifyClosedCycles')
+  assert.equal(archive.pid, cycles[0].runtime.pid)
+  assert.equal(new Set(cycles.flatMap(c => c.config.conversationIds)).size, 24)
+  assert.deepEqual(archive.turns, cycles.flatMap(c => c.replay.turns))
+  report.closedReplay = archive
+  report.closeSettlementFunctionalPass = hasClosedChatPagesSettled(cycles)
+  report.closeObservationCompleted = true
+  report.comparisonCompleted = true
+  save()
+}
+
 /** Early diagnostic exits must never be promoted into workload acceptance. */
 export function isHeavyChatAcceptance(report) {
   return report.heavyChat?.passed === true && report.heavyChat?.diagnosticOnly !== true &&
@@ -431,7 +457,6 @@ export async function exercisePackagedHeavyChat({ daemon, evaluate, until, pause
     assert.deepEqual(result.replay.turns.map(turn => turn.conversationId).sort(), [...activeConversationIds].sort(), 'Replay must contain exactly the configured active conversations')
   }
   if (daemon) {
-    assert.equal(closeCycle, undefined, 'Close-cycle control requires a legacy package')
     result.scope = 'Packaged radiusd, synthetic provider, actual SQLite journal, socket, UI and tab activation. Not physical input.'
   }
   if (longChatOnly) {
@@ -617,11 +642,15 @@ export async function exercisePackagedHeavyChat({ daemon, evaluate, until, pause
     if (closeCycle !== undefined) {
       // Release only the test producer's handlers/references. Do not evict the
       // real journal, clear product stores, request GC, or destroy renderers.
-      await main('globalThis.__heavyRuntime.cleanup();delete globalThis.__heavyRuntime;return true;')
+      if (daemon) {
+        const release = await daemon.call('releaseCycle', closeCycle)
+        assert.deepEqual(release, { cycle: closeCycle, pid: result.runtime.pid })
+        result.releasedProducer = release
+      } else await main('globalThis.__heavyRuntime.cleanup();delete globalThis.__heavyRuntime;return true;')
       await sample(`close-cycle-${closeCycle}-before-close`)
       const ids = tabs.map(tab => tab.tabId), pageIds = tabs.map(tab => tab.pageId)
       await host(`window.__browserShellBenchmark.closeTabs(${JSON.stringify(ids)})`)
-      await host('delete window.__heavyHost;true')
+      if (!daemon) await host('delete window.__heavyHost;true')
       result.closeSettlement = await until('normal product close removes all replay tabs from the native model', () => main(`
         const ids=${JSON.stringify(ids)},pageIds=${JSON.stringify(pageIds)},remaining=w.getBrowserTabs().map(tab=>tab.id);
         if(ids.some(id=>remaining.includes(id)))return false;
@@ -691,8 +720,9 @@ export async function exercisePackagedHeavyChat({ daemon, evaluate, until, pause
     await allocationProbe?.cleanup()
     await browserLoad?.cleanup()
     for (const id of attachedDebuggers) await main(`const d=e.webContents.fromId(${id})?.debugger;if(d?.isAttached())d.detach();return true;`).catch(() => {})
-    if (daemon) await daemon.call('cleanup').catch(() => {})
-    else await main('globalThis.__heavyRuntime?.cleanup();return true;').catch(() => {})
+    if (daemon) {
+      if (!result.releasedProducer) await daemon.call('cleanup').catch(() => {})
+    } else await main('globalThis.__heavyRuntime?.cleanup();return true;').catch(() => {})
     save()
   }
 }
