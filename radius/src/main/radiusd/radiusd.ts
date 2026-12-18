@@ -30,7 +30,8 @@ function report(operation: string, error: unknown) {
   } catch { /* Reporting must never prevent teardown. */ }
   emitHostEffect(effect)
 }
-process.on('uncaughtExceptionMonitor', error => report('uncaughtException', error))
+const onUncaught = (error: Error) => report('uncaughtException', error)
+process.on('uncaughtExceptionMonitor', onUncaught)
 
 function lazy<T>(load: () => Promise<T>) {
   let result: Promise<T> | undefined
@@ -82,6 +83,7 @@ function close() {
       } finally {
         browserRpc.close()
         closeAgentChatDatabase()
+        process.off('uncaughtExceptionMonitor', onUncaught)
         process.disconnect?.()
       }
     })()
@@ -156,7 +158,7 @@ const server = createServer((socket) => {
       socket.destroy(error as Error)
     }
   })
-  socket.on('drain', () => {
+  function drain() {
     try {
       for (const key of pending) {
         if (socket.writableNeedDrain) break
@@ -166,13 +168,22 @@ const server = createServer((socket) => {
     } catch (error) {
       socket.destroy(error as Error)
     }
-  })
-  socket.on('error', () => socket.destroy())
-  socket.on('close', () => {
+  }
+  const handshake = setTimeout(() => socket.destroy(), 5000)
+  const onError = () => socket.destroy()
+  socket.on('drain', drain)
+  socket.once('error', onError)
+  socket.once('close', () => {
+    clearTimeout(handshake)
+    socket.off('error', onError)
+    socket.off('drain', drain)
     if (accepted) clients--
     unsubscribe()
     detachDesktop(socket)
-    for (const key of subscriptions.keys()) detach(key)
+    for (const sub of subscriptions.values()) observers.delete(sub)
+    subscriptions.clear()
+    pending.clear()
+    service.retain(observers)
     idle()
   })
   receive<Request>(socket, (message) => {
@@ -186,6 +197,7 @@ const server = createServer((socket) => {
       })
       if (replace) close()
       if (replace || !compatible) return void socket.end()
+      clearTimeout(handshake)
       accepted = true
       clients++
       return
@@ -193,8 +205,7 @@ const server = createServer((socket) => {
     switch (message.op) {
       case 'desktop':
         if (message.preferences) setClaudePreferences(message.preferences)
-        bindDesktop(socket)
-        execution?.turns.announceActiveTurns()
+        if (bindDesktop(socket)) execution?.turns.announceActiveTurns()
         break
       case 'browserReply':
         acceptBrowserReply(socket, message)
@@ -243,7 +254,7 @@ const server = createServer((socket) => {
     }
   })
 })
-server.on('error', (err) => {
+server.once('error', (err) => {
   if ((err as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw err
 })
 server.listen(socketPath, () => {

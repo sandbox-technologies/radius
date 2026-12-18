@@ -12,9 +12,10 @@ type BrowserReply = Extract<Request, { op: 'browserReply' }>
 const unavailable = 'Browser unavailable. Reopen Radius to use browser tools.'
 
 export function bindDesktop(socket: Socket | undefined) {
-  if (desktop === socket) return
+  if (desktop === socket) return false
   desktop = socket
   for (const id of pending.keys()) acceptBrowserReply(socket, { op: 'browserReply', id, error: unavailable })
+  return true
 }
 
 export function detachDesktop(socket: Socket) {

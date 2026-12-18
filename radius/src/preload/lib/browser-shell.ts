@@ -428,7 +428,8 @@ import {
   CHAT_TURN_CONTROL_DETACH_CHANNEL,
   CHAT_TURN_ACTIVE_FOR_CONVERSATION_CHANNEL,
   CHAT_TURN_RESUME_ADVICE_CHANNEL,
-  CHAT_BACKGROUND_TASKS_CHANGED_EVENT,
+  CHAT_CONVERSATION_CHANGED_EVENT,
+  type ChatConversationChange,
   CHAT_SUBAGENTS_GET_CHANNEL,
   CHAT_SUBAGENT_MESSAGE_SEND_CHANNEL,
   type SendSubagentMessage,
@@ -437,7 +438,6 @@ import {
   CHAT_BACKGROUND_TASKS_GET_CHANNEL,
   CHAT_BACKGROUND_TASK_STOP_CHANNEL,
   CHAT_TURN_RESUME_WARNING_DISMISS_CHANNEL,
-  CHAT_CONVERSATION_TITLE_UPDATED_EVENT,
   CHAT_TURN_START_CHANNEL,
   CHAT_QUEUE_CHANNEL,
   CHAT_TURN_STEER_CHANNEL,
@@ -3076,23 +3076,23 @@ export const browserShell = {
   onChatConversationTitleUpdated: (
     callback: (payload: BrowserShellChatConversationTitleUpdatedPayload) => void,
   ) => {
-    const handler = (_event: IpcRendererEvent, payload: BrowserShellChatConversationTitleUpdatedPayload) => {
-      callback(payload)
+    const handler = (_event: IpcRendererEvent, change: ChatConversationChange) => {
+      if (change.kind === 'title') callback(change.payload)
     }
-    ipcRenderer.on(CHAT_CONVERSATION_TITLE_UPDATED_EVENT, handler)
+    ipcRenderer.on(CHAT_CONVERSATION_CHANGED_EVENT, handler)
     return () => {
-      ipcRenderer.removeListener(CHAT_CONVERSATION_TITLE_UPDATED_EVENT, handler)
+      ipcRenderer.removeListener(CHAT_CONVERSATION_CHANGED_EVENT, handler)
     }
   },
   onChatBackgroundTasksChanged: (
     callback: (payload: BrowserShellChatBackgroundTasksSnapshot) => void,
   ) => {
-    const handler = (_event: IpcRendererEvent, payload: BrowserShellChatBackgroundTasksSnapshot) => {
-      callback(payload)
+    const handler = (_event: IpcRendererEvent, change: ChatConversationChange) => {
+      if (change.kind === 'background-tasks') callback(change.payload)
     }
-    ipcRenderer.on(CHAT_BACKGROUND_TASKS_CHANGED_EVENT, handler)
+    ipcRenderer.on(CHAT_CONVERSATION_CHANGED_EVENT, handler)
     return () => {
-      ipcRenderer.removeListener(CHAT_BACKGROUND_TASKS_CHANGED_EVENT, handler)
+      ipcRenderer.removeListener(CHAT_CONVERSATION_CHANGED_EVENT, handler)
     }
   },
 

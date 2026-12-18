@@ -11,7 +11,6 @@ import { respondToRuntimeManagedAgentPlan } from '../lib/agent-runtime/extension
 import { setHarnessReporter } from '../lib/agent-runtime/harness-events'
 import { emitHostEffect, hasDesktop, browserRpc } from './host'
 import {
-  CHAT_BACKGROUND_TASKS_CHANGED_EVENT,
   type BrowserShellChatSubagentsGetRequest,
   type BrowserShellSubagentMessageRequest,
   type BrowserShellPlanReplyPayload,
@@ -118,13 +117,14 @@ setHarnessReporter(event => {
   if (event.type !== 'login') emitHostEffect({ type: 'worker', event })
 })
 
-claudeSessionRuntime.subscribeBackgroundTasks((payload) => {
-  emitHostEffect({ type: 'notify', channel: CHAT_BACKGROUND_TASKS_CHANGED_EVENT, payload })
+const unsubscribeBackgroundTasks = claudeSessionRuntime.subscribeBackgroundTasks((payload) => {
+  emitHostEffect({ type: 'conversation', change: { kind: 'background-tasks', payload } })
 })
 
 export { turns }
 
 export async function shutdown() {
+  unsubscribeBackgroundTasks()
   await Promise.all([claudeSessionRuntime.closeAll(), closeAllAcpSessions()])
 }
 

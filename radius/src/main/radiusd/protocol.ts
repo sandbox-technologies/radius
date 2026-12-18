@@ -8,7 +8,7 @@ import type { BrowserHarnessRpcPayload } from '../features/browser-harness/rpc/b
 declare const __RADIUS_BUILD__: string
 export const hello = {
   op: 'hello',
-  protocol: 1,
+  protocol: 2,
   build: typeof __RADIUS_BUILD__ === 'string' ? __RADIUS_BUILD__ : 'development',
 } as const
 
@@ -30,7 +30,7 @@ export type Response =
 const MAX_FRAME = 256 * 1024 * 1024
 export function receive<T>(socket: Socket, accept: (msg: T) => void): void {
   let size = 0
-  socket.on('readable', () => {
+  function readFrames() {
     try {
       while (!socket.destroyed) {
         if (!size) {
@@ -48,7 +48,9 @@ export function receive<T>(socket: Socket, accept: (msg: T) => void): void {
     } catch (error) {
       socket.destroy(error as Error)
     }
-  })
+  }
+  socket.on('readable', readFrames)
+  socket.once('close', () => socket.off('readable', readFrames))
 }
 
 export function send(socket: Socket, msg: Request | Response) {

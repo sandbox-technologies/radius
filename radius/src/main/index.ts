@@ -9055,13 +9055,14 @@ app.whenReady().then(async () => {
   )
   ipcMain.handle(CHAT_QUEUE_CHANNEL, (_event, command: import('@shared/chat/contracts').QueueCommand) => call('updateQueue', command))
   setClaudePreferences(claudeSessionPreferences())
-  registerConversations(ipcMain, {
+  const disposeConversations = registerConversations(ipcMain, {
     app, onEffect, preferences: claudeSessionPreferences,
     async handleBrowserRpc(payload) {
       const { handleBrowserHarnessRpc } = await import('./features/browser-harness/rpc/browser-harness-rpc-server')
       return handleBrowserHarnessRpc(payload)
     },
   })
+  onAppQuit(app, disposeConversations)
   ipcMain.handle(CHAT_TURN_CONTROL_ATTACH_CHANNEL, (event, request: BrowserShellChatTurnControlAttachRequest) =>
     chatTurnService.attachBrowserControl(request, event.sender))
   ipcMain.on(CHAT_TURN_CONTROL_DETACH_CHANNEL, (event, request: BrowserShellChatTurnControlDetachRequest) =>

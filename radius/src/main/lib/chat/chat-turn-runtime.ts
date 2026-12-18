@@ -1,3 +1,4 @@
+import { CHAT_CONVERSATION_CHANGED_EVENT } from '@shared/chat/contracts'
 import { reportHarnessEvent } from '../agent-runtime/harness-events'
 import { getNativeSettingsPreferences } from '@main/features/settings/settings-preferences-store'
 import { shouldRecordChatTelemetry } from '../observability/chat-telemetry/config'
@@ -94,9 +95,11 @@ export function onEffect(effect: HostEffect) {
     if (effect.metrics) void chatTurnTelemetryRecorder.finishTurn(effect.turnId, effect.end, effect.metrics)
     return
   }
-  if (effect.type === 'notify') {
+  if (effect.type === 'conversation' || effect.type === 'notify') {
     for (const window of BrowserWindow.getAllWindows()) {
-      if (!window.webContents.isDestroyed()) window.webContents.send(effect.channel, effect.payload)
+      if (window.webContents.isDestroyed()) continue
+      if (effect.type === 'conversation') window.webContents.send(CHAT_CONVERSATION_CHANGED_EVENT, effect.change)
+      else window.webContents.send(effect.channel, effect.payload)
     }
     return
   }

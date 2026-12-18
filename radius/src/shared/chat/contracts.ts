@@ -40,7 +40,10 @@ export const CHAT_TURN_CONTROL_DETACH_CHANNEL = 'browser-shell:chat.turn.control
 export const CHAT_TURN_ACTIVE_FOR_CONVERSATION_CHANNEL = 'browser-shell:chat.turn.active-for-conversation'
 export const CHAT_TURN_RESUME_ADVICE_CHANNEL = 'browser-shell:chat.turn.resume-advice'
 export const CHAT_TURN_RESUME_WARNING_DISMISS_CHANNEL = 'browser-shell:chat.turn.resume-warning-dismiss'
-export const CHAT_CONVERSATION_TITLE_UPDATED_EVENT = 'browser-shell:chat.conversation.title-updated'
+export const CHAT_CONVERSATION_CHANGED_EVENT = 'browser-shell:chat.conversation.changed'
+export type ChatConversationChange =
+  | { kind: 'title'; payload: BrowserShellChatConversationTitleUpdatedPayload }
+  | { kind: 'background-tasks'; payload: BrowserShellChatBackgroundTasksSnapshot }
 export const CHAT_SUBAGENTS_GET_CHANNEL = 'browser-shell:chat.codex-subagents.get'
 export const CHAT_SUBAGENT_MESSAGE_SEND_CHANNEL = 'browser-shell:chat.subagent-message.send'
 export type { SendSubagentMessage } from '@inspector/chat-core'
@@ -49,7 +52,6 @@ export type { SubagentsResponse, SubagentSummary, SubagentDetail } from '@inspec
 export type BrowserShellChatSubagentsGetRequest = { conversationId: string; threadId?: string }
 
 export const CHAT_BACKGROUND_TASKS_GET_CHANNEL = 'browser-shell:chat.background-tasks.get'
-export const CHAT_BACKGROUND_TASKS_CHANGED_EVENT = 'browser-shell:chat.background-tasks.changed'
 export const CHAT_BACKGROUND_TASK_STOP_CHANNEL = 'browser-shell:chat.background-task.stop'
 
 export const CHAT_QUEUE_CHANNEL = 'browser-shell:chat.queue'

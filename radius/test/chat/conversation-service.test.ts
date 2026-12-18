@@ -192,7 +192,7 @@ test('the desktop bridge delivers committed turns through the server to multiple
   })
   const [ready] = await once(daemon, 'message')
   assert.deepEqual(ready, { ready: true, hello })
-  registerConversations(ipc as never)
+  const dispose = registerConversations(ipc as never)
   const next = async (key: string) => (await once(sender, conversationChannel(key)))[0] as ConversationUpdate
   const attach = (key: string, limit = 8) => {
     const result = next(key)
@@ -209,6 +209,10 @@ test('the desktop bridge delivers committed turns through the server to multiple
   ipc.emit(CONVERSATION_DETACH, { sender }, 'page')
   ipc.emit(CONVERSATION_DETACH, { sender }, 'dock')
   assert.deepEqual(await attach('restored'), snapshot)
+  dispose()
+  assert.equal(ipc.listenerCount(CONVERSATION_ATTACH), 0)
+  assert.equal(ipc.listenerCount(CONVERSATION_DETACH), 0)
+  assert.equal(sender.listenerCount('destroyed'), 0)
 })
 
 test('provider history follows edits, steering, retractions and the final visible segment from the journal', () => {

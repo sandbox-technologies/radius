@@ -20,7 +20,6 @@ import {
 } from '@inspector/chat-core'
 import {
   CHAT_AUTH_FALLBACK_EVENT,
-  CHAT_CONVERSATION_TITLE_UPDATED_EVENT,
   type BrowserShellChatAuthFallbackPayload,
   type BrowserShellChatConversationTitleReplacePolicy,
   type BrowserShellChatConversationTitleSource,
@@ -829,7 +828,7 @@ export class ChatTurnService {
       harnessId,
       requestId: active.requestId,
     }
-    this.host?.emitHostEffect({ type: 'notify', channel: CHAT_CONVERSATION_TITLE_UPDATED_EVENT, payload })
+    this.host?.emitHostEffect({ type: 'conversation', change: { kind: 'title', payload } })
   }
 
   browserEndpoint(requestId: string) {

@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, unlinkSync } from 'node:fs'
 import { createConnection, type Socket } from 'node:net'
 import { join } from 'node:path'
-import type { App, IpcMain, WebContents } from 'electron'
+import type { App, IpcMain, IpcMainEvent, WebContents } from 'electron'
 import { parseChatPageUrl, parseSubagentPageUrl } from '@shared/chat/chat-url'
 import { CONVERSATION_PAGE_SIZE, CONVERSATION_ATTACH, CONVERSATION_DETACH, conversationChannel } from '@shared/chat/conversation'
 import type { HostEffect } from './turn-host'
@@ -120,7 +120,8 @@ function renderConversation(id: string, streaming: boolean) {
 }
 
 let socket: Socket | undefined
-let connecting = false
+let connecting: Socket | undefined
+let retry: NodeJS.Timeout | undefined
 let attempt = 0
 
 function attach(key: string, { id, limit, known, opening }: Observer) {
@@ -128,17 +129,17 @@ function attach(key: string, { id, limit, known, opening }: Observer) {
 }
 
 function connect() {
-  if (socket || connecting || (!observers.size && !pending.size)) return
-  connecting = true
+  if (socket || connecting || retry || (!observers.size && !pending.size)) return
   const path = conversationSocketPath()
   try {
     const client = createConnection(path)
+    connecting = client
     let handshakeTimeout = false
-    client.once('connect', () => {
-      client.setTimeout(5000, () => {
-        handshakeTimeout = true
-        client.destroy()
-      })
+    const handshake = setTimeout(() => {
+      handshakeTimeout = true
+      client.destroy()
+    }, 5000)
+    const onConnect = () => {
       send(client, hello)
       receive<Response>(client, (message) => {
         if ('hello' in message) {
@@ -151,9 +152,9 @@ function connect() {
             client.destroy()
             return
           }
-          client.setTimeout(0)
+          clearTimeout(handshake)
           socket = client
-          connecting = false
+          connecting = undefined
           attempt = 0
           updateDaemonPreferences()
           for (const [key, observer] of observers) attach(key, observer)
@@ -189,8 +190,8 @@ function connect() {
           observer.sender.send(conversationChannel(observer.token), update)
         }
       })
-    })
-    client.on('error', (error: NodeJS.ErrnoException) => {
+    }
+    const onError = (error: NodeJS.ErrnoException) => {
       // Only remove an abandoned socket. A live server wins concurrent starts.
       if (error.code === 'ECONNREFUSED' && process.platform !== 'win32' && !socket) {
         try {
@@ -199,23 +200,31 @@ function connect() {
           /* another launch cleaned it */
         }
       }
-    })
+    }
+    client.once('connect', onConnect)
+    client.once('error', onError)
     client.once('close', () => {
+      clearTimeout(handshake)
+      client.off('connect', onConnect)
+      client.off('error', onError)
+      if (client !== socket && client !== connecting) return
+      connecting = undefined
+      socket = undefined
+      for (const page of pages.values()) {
+        page.release?.()
+        page.release = undefined
+      }
       // A lost acknowledgement cannot safely replay a side-effecting command.
       for (const [id, entry] of pending)
         if (entry.sent) {
           pending.delete(id)
           entry.reject(Error('Lost radiusd connection'))
         }
-      socket = undefined
       if (handshakeTimeout) {
         // A pre-handshake server only exits after a minute without clients.
         // Repeated probes would keep it alive, and unlinking it risks two writers.
         desktop?.onEffect({ type: 'daemon-error', operation: 'handshake', code: 'ETIMEDOUT' })
-        setTimeout(() => {
-          connecting = false
-          connect()
-        }, 61_000).unref()
+        scheduleRetry(61_000)
       } else reconnect(path)
     })
   } catch {
@@ -252,8 +261,15 @@ function reconnect(path: string) {
       reportLaunchError('configuration')
     }
   }
-  connecting = false
-  if (observers.size || pending.size) setTimeout(() => connect(), Math.min(1000, 25 * attempt)).unref()
+  scheduleRetry(Math.min(1000, 25 * attempt))
+}
+
+function scheduleRetry(delay: number) {
+  if (!observers.size && !pending.size) return
+  retry = setTimeout(() => {
+    retry = undefined
+    connect()
+  }, delay).unref()
 }
 
 export function registerConversations(
@@ -268,15 +284,26 @@ export function registerConversations(
   // Navigation starts before the chat document, its JavaScript and the
   // surface bridge exist. A pending document owns only a server cursor. It
   // cannot receive data and relinquishes the cursor on attach or navigation.
-  options?.app?.on('web-contents-created', (_, contents) => {
+  const cleanups = new Set<() => void>()
+  function track(contents: WebContents, release: () => void) {
+    const remove = onContentsDestroyed(contents, () => {
+      cleanups.delete(dispose)
+      release()
+    })
+    function dispose() {
+      remove()
+      release()
+    }
+    cleanups.add(dispose)
+  }
+  function onCreated(_event: Electron.Event, contents: WebContents) {
     const key = 'opening/' + contents.id
     function releasePage() {
       pages.get(contents)?.release?.()
       pages.delete(contents)
       detach(key)
     }
-    onContentsDestroyed(contents, releasePage)
-    contents.on('did-start-navigation', (_event, url, inPlace, mainFrame) => {
+    function navigate(_event: Electron.Event, url: string, inPlace: boolean, mainFrame: boolean) {
       if (!mainFrame) return
       const id = parseChatPageUrl(url)
       if (inPlace && pages.get(contents)?.id === id) return
@@ -288,35 +315,59 @@ export function registerConversations(
       observers.set(key, observer)
       if (socket) attach(key, observer)
       else connect()
+    }
+    contents.on('did-start-navigation', navigate)
+    track(contents, () => {
+      contents.off('did-start-navigation', navigate)
+      releasePage()
     })
-  })
+  }
   const senders = new WeakSet<WebContents>()
-  ipc.on(
-    CONVERSATION_ATTACH,
-    ({ sender }, token: string, id: string, limit: number, known: [string, string][] = []) => {
-      if (
-        typeof token !== 'string' ||
-        typeof id !== 'string' ||
-        !id.trim() ||
-        !Number.isSafeInteger(limit) ||
-        limit < 0
-      )
-        return
-      if (!senders.has(sender)) {
-        senders.add(sender)
-        onContentsDestroyed(sender, () => {
-          for (const [key, observer] of observers) if (observer.sender === sender) detach(key)
-        })
-      }
-      const key = sender.id + '/' + token
-      const observer = { sender, token, id, limit, known }
-      observers.set(key, observer)
-      if (socket) attach(key, observer)
-      else connect()
-      for (const [opening, pending] of observers) {
-        if (pending.opening && pending.id === id) detach(opening)
-      }
-    },
-  )
-  ipc.on(CONVERSATION_DETACH, ({ sender }, token: string) => detach(sender.id + '/' + token))
+  function onAttach({ sender }: IpcMainEvent, token: string, id: string, limit: number, known: [string, string][] = []) {
+    if (
+      typeof token !== 'string' ||
+      typeof id !== 'string' ||
+      !id.trim() ||
+      !Number.isSafeInteger(limit) ||
+      limit < 0
+    )
+      return
+    if (!senders.has(sender)) {
+      senders.add(sender)
+      track(sender, () => {
+        for (const [key, observer] of observers) if (observer.sender === sender) detach(key)
+      })
+    }
+    const key = sender.id + '/' + token
+    const observer = { sender, token, id, limit, known }
+    observers.set(key, observer)
+    if (socket) attach(key, observer)
+    else connect()
+    for (const [opening, pending] of observers) {
+      if (pending.opening && pending.id === id) detach(opening)
+    }
+  }
+  function onDetach({ sender }: IpcMainEvent, token: string) {
+    detach(sender.id + '/' + token)
+  }
+  options?.app.on('web-contents-created', onCreated)
+  ipc.on(CONVERSATION_ATTACH, onAttach)
+  ipc.on(CONVERSATION_DETACH, onDetach)
+  return () => {
+    options?.app.off('web-contents-created', onCreated)
+    ipc.off(CONVERSATION_ATTACH, onAttach)
+    ipc.off(CONVERSATION_DETACH, onDetach)
+    desktop = undefined
+    clearTimeout(retry)
+    retry = undefined
+    attempt = 0
+    socket?.destroy()
+    connecting?.destroy()
+    socket = connecting = undefined
+    for (const entry of pending.values()) entry.reject(Error('Radius desktop closed'))
+    pending.clear()
+    for (const dispose of cleanups) dispose()
+    cleanups.clear()
+    observers.clear()
+  }
 }
