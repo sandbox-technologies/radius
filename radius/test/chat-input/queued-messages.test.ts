@@ -43,8 +43,9 @@ test('Radius connects both streaming actions and the configured Enter preference
   // Check the page supplies the user setting and connects both actions.
   const composer = readChatPageSource('use-chat-composer.tsx')
   assert.match(composer, /enterDuringTurn: newtabGlobalSnapshot\.enterDuringTurn/)
-  assert.match(composer, /onQueueWithContent:[\s\S]*?void queueContent\(content\)/)
-  assert.match(composer, /onSteerWithContent:[\s\S]*?void steerContent\(content\)/)
+  assert.match(composer, /actions\.current = \{ submitContent, queueContent, steerContent \}/)
+  assert.match(composer, /onQueueWithContent:[^{}]*\{\s*void actions\.current\.queueContent\(content\)/)
+  assert.match(composer, /onSteerWithContent:[^{}]*\{\s*void actions\.current\.steerContent\(content\)/)
   assert.match(queuedPanelSource, /Edit message/)
   assert.match(queuedPanelSource, /queueFeature\?\.onTurnOffQueueing\?\.\(\)/)
 })

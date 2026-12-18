@@ -2728,7 +2728,8 @@ export const browserShell = {
   chatTurnStart: (request: BrowserShellChatTurnStartRequest) => {
     return ipcRenderer.invoke(CHAT_TURN_START_CHANNEL, request) as Promise<BrowserShellChatTurnStartResponse>
   },
-  chatQueue: (command: import('@shared/chat/contracts').QueueCommand) => ipcRenderer.invoke(CHAT_QUEUE_CHANNEL, command),
+  chatQueue: (command: import('@shared/chat/contracts').QueueCommand): Promise<void> =>
+    ipcRenderer.invoke(CHAT_QUEUE_CHANNEL, command),
   chatTurnControlAttach: (request: BrowserShellChatTurnControlAttachRequest) => {
     return ipcRenderer.invoke(
       CHAT_TURN_CONTROL_ATTACH_CHANNEL,
