@@ -61,6 +61,28 @@ it('leaves completed thinking paragraphs alone when the last block grows', async
   }
 })
 
+it('keeps long streaming code and glued closing prose correct through edits and settlement', async () => {
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  const block = 'Here is code:```ts\n' + 'const n = 1\n'.repeat(64)
+  const render = (text: string, isStreaming = true) => act(async () => root.render(
+    <MarkdownMessage text={text} isStreaming={isStreaming} />,
+  ))
+  try {
+    await render(block)
+    expect(container.querySelector('code')?.textContent).toContain('const n = 1')
+    const edited = block.replaceAll('n = 1', 'n = 9') + '```Then more'
+    for (const streaming of [true, false]) {
+      await render(edited, streaming)
+      expect(container.querySelector('code')?.textContent).toContain('const n = 9')
+      expect(container.querySelector('code')?.textContent).not.toContain('Then more')
+      expect(container.querySelector('p:last-child')?.textContent).toBe('Then more')
+    }
+  } finally {
+    await act(async () => root.unmount())
+  }
+})
+
 it('shows same-length replacements with the default assistant paragraph', async () => {
   const container = document.createElement('div')
   const root = createRoot(container)

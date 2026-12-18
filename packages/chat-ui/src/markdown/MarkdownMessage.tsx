@@ -7,7 +7,7 @@ import { VisualizationMarkdown } from '../visualization/VisualizationMarkdown'
 import { AssistantParagraph } from './AssistantParagraph'
 import { cn } from '@inspector/ui'
 import { rehypeStreamingTokens } from './rehypeStreamingTokens'
-import { normalizeCodeFences } from './normalizeCodeFences'
+import { createStreamingFenceNormalizer, normalizeCodeFences } from './normalizeCodeFences'
 import { MarkdownImage } from './MarkdownImage'
 import { remarkFileCitations } from './remarkFileCitations'
 
@@ -156,7 +156,8 @@ export function MarkdownBody({
   containerRef?: React.RefObject<HTMLDivElement | null>
   visualizationSourceId?: string
 }) {
-  const normalizedText = React.useMemo(() => normalizeCodeFences(text), [text])
+  const normalize = React.useMemo(() => isStreaming ? createStreamingFenceNormalizer() : normalizeCodeFences, [isStreaming])
+  const normalizedText = React.useMemo(() => normalize(text), [normalize, text])
   const renderMarkdown = (markdown: string) => (
     <Streamdown
       mode="streaming"
