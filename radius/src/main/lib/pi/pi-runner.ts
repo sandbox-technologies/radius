@@ -49,7 +49,6 @@ import {
   ensurePiProviderModelsConfig,
   hasPiProviderAuth,
 } from './pi-auth'
-import { isPiAuthError } from './pi-event-normalizer'
 import { buildPiPrompt } from './pi-prompt'
 
 function parseRuntimeModelForCurrentDefault(value?: string | null): ParsedPiRuntimeModel {
@@ -77,7 +76,6 @@ interface RunOptions {
 export interface PiChatSink {
   emitEvent(event: AgentEvent, modelId: string): void
   end(payload: BrowserShellChatEndPayload): void
-  authFallback(message: string): void
 }
 
 export type GeneratePiChatTitleOptions = {
@@ -207,7 +205,6 @@ export async function runPiChat(opts: RunOptions): Promise<void> {
       resetIdleSessions()
       if (selectedModel.modelId === PI_AZURE_OPENAI_CONFIGURE_MODEL_ID) {
         const message = 'Configure an Azure OpenAI deployment in Settings > Agents before starting the selected agent harness.'
-        sink.authFallback(message)
         sink.end({
           ok: false,
           reason: 'error',
@@ -220,7 +217,6 @@ export async function runPiChat(opts: RunOptions): Promise<void> {
     if (!await hasPiProviderAuth(selectedModel.provider)) {
       const provider = getPiInferenceProviderDefinition(selectedModel.provider)
       const message = `Connect ${provider.label} in Settings > Agents before starting the selected agent harness.`
-      sink.authFallback(message)
       sink.end({
         ok: false,
         reason: 'error',
@@ -277,9 +273,6 @@ export async function runPiChat(opts: RunOptions): Promise<void> {
 
         sink.emitEvent(event, eventModelId)
       },
-      onAuthFallback: (message) => {
-        sink.authFallback(message)
-      },
     })
 
     sink.end(end)
@@ -287,9 +280,6 @@ export async function runPiChat(opts: RunOptions): Promise<void> {
     const isAbort = run.aborted === true
     const message = err instanceof Error ? err.message : String(err)
     if (!isAbort) {
-      if (isPiAuthError(message)) {
-        sink.authFallback(message)
-      }
       sink.emitEvent({
         type: 'error',
         runId,

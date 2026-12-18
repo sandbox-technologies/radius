@@ -410,7 +410,6 @@ import {
 } from '@shared/downloads/contracts'
 import type { DownloadRecord } from '@shared/downloads/types'
 import {
-  CHAT_AUTH_FALLBACK_EVENT,
   BROWSER_SHELL_CLIPBOARD_READ_TEXT_CHANNEL,
   BROWSER_SHELL_CLIPBOARD_WRITE_TEXT_CHANNEL,
   BROWSER_SHELL_SAVE_TEXT_FILE_CHANNEL,
@@ -447,7 +446,6 @@ import {
   chatConversationTurnStartedChannel,
   chatTurnEndChannel,
   chatTurnEventsChannel,
-  type BrowserShellChatAuthFallbackPayload,
   type BrowserShellChatConversationTitleUpdatedPayload,
   type BrowserShellChatEndPayload,
   type BrowserShellChatTurnStartedPayload,
@@ -3066,15 +3064,6 @@ export const browserShell = {
   },
   chatPlanReply: (payload: BrowserShellPlanReplyPayload) => {
     return ipcRenderer.invoke(CHAT_PLAN_REPLY_CHANNEL, payload) as Promise<BrowserShellPlanReplyResponse>
-  },
-  onChatAuthFallback: (callback: (payload: BrowserShellChatAuthFallbackPayload) => void) => {
-    const handler = (_event: IpcRendererEvent, payload: BrowserShellChatAuthFallbackPayload) => {
-      callback(payload)
-    }
-    ipcRenderer.on(CHAT_AUTH_FALLBACK_EVENT, handler)
-    return () => {
-      ipcRenderer.removeListener(CHAT_AUTH_FALLBACK_EVENT, handler)
-    }
   },
   skills: {
     load: () => {
