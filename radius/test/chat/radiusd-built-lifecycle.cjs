@@ -422,10 +422,32 @@ async function providers(env) {
       assert.equal(db.prepare("SELECT count(*) AS n FROM events WHERE turn_id=? AND kind='turn.error'").get(c.turnId).n, 0)
     } finally { db.close() }
     before = requests
-    const d = await send(p, id, 'stop')
+    await send(p, id, 'stop')
     await wait(() => requests > before)
-    await invoke('chatTurnCancel', { turnId: d.turnId, requestId: d.requestId })
-    assert.equal((await until((t) => !t.active)).states.at(-1), 'cancelled')
+    const restoredPage = (await app.windows()).find(w => !w[2] && decodeURIComponent(w[1]).includes(id))[0]
+    const stoppedAt = Date.now()
+    await wait(() => app.run(restoredPage, `(() => {
+      const button = document.querySelector('button[aria-label="Stop run"]')
+      if (!button || button.disabled) return false
+      const scroll = document.querySelector('[data-streaming-style-part="chat-scroll-container"]')
+      scroll.dispatchEvent(new WheelEvent('wheel', { deltaY: -400 }))
+      scroll.scrollTop = 0
+      button.click()
+      return true
+    })()`))
+    const cancelled = await until((t) => !t.active)
+    assert.equal(cancelled.states.at(-1), 'cancelled')
+    assert.match(cancelled.transcript, /You stopped/)
+    const gap = await wait(() => app.run(restoredPage, `(() => {
+      const notice = [...document.querySelectorAll('output')].find(el => el.innerText.includes('You stopped'))
+      const scroll = document.querySelector('[data-streaming-style-part="chat-scroll-container"]')
+      if (!notice || !scroll) return false
+      const rect = notice.getBoundingClientRect()
+      const bounds = scroll.getBoundingClientRect()
+      const gap = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight
+      return rect.height > 0 && rect.top >= bounds.top && rect.bottom <= bounds.bottom && gap <= 4 && { gap }
+    })()`))
+    console.log('stop visible', p, Date.now() - stoppedAt, gap)
     console.log('cancelled', (await until((t) => !t.active)).states)
     delay = 50
     for (let i = 6; i <= 9; i++) {
