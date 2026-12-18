@@ -908,8 +908,8 @@ import { parseMacOSMajorVersion } from '@shared/platform/macos-version'
 
 function decodeBase64UrlPayload(encoded: string): string {
   const normalized = encoded.replace(/-/g, '+').replace(/_/g, '/')
-  const paddingLength = (4 - (normalized.length % 4)) % 4
-  return Buffer.from(`${normalized}${'='.repeat(paddingLength)}`, 'base64').toString('utf8')
+  // This preload runs in Chromium's sandbox without Node globals.
+  return new TextDecoder().decode(Uint8Array.from(atob(normalized), char => char.charCodeAt(0)))
 }
 
 function readInitialTabSessionArgument(): BrowserShellTabSessionSnapshot | null {
