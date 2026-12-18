@@ -28,16 +28,19 @@ export function observeConversation(
   known: [string, string][],
   receive: (update: ConversationFrame) => void,
 ) {
+  // The host owns queue chips. Never borrow another observer's queue as a base.
+  let queued: ConversationFrame['queued']
   return window.browserShell.onConversation(id, limit, known, (update) => {
     if (update.conversationId !== id) return
+    if (!update.queueUnchanged) queued = update.queued
     receive(update)
     const before = targets.get(id)
-    const { active, queued, order } = update
+    const { active, order } = update
     if (
       before &&
       before.active?.turnId === active?.turnId &&
       before.count === order.length &&
-      JSON.stringify(before.queued) === JSON.stringify(queued)
+      (before.queued === queued || JSON.stringify(before.queued) === JSON.stringify(queued))
     )
       return
     targets.set(id, { active, count: order.length, queued })

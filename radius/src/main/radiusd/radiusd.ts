@@ -133,6 +133,9 @@ const server = createServer((socket) => {
     const queue = execution?.turns.queue.snapshot(sub.conversationId)
     if (sub.activeId !== target?.turnId || sub.queue !== queue) sub.initial = true
     if (!sub.initial && !sub.limit) return
+    // TurnQueue replaces its snapshot on every edit, including steer errors.
+    // Capture before read() consumes initial. Reattaches must always get a base.
+    const reuseQueue = sub.queueDeltas && !sub.initial && target && queue?.length
     sub.activeId = target?.turnId
     sub.queue = queue
     const before = sub.revisions
@@ -147,11 +150,13 @@ const server = createServer((socket) => {
     if (update) {
       service.retainAfterUpdate(before, sub, observers)
       sub.initial = false
-      const queued = queue?.flatMap(({ request }) => request.queue ?? []) ?? []
+      const queueUpdate = reuseQueue
+        ? { queueUnchanged: true as const }
+        : { queued: queue?.flatMap(({ request }) => request.queue ?? []) ?? [] }
       send(socket, {
         key,
         known: [...sub.revisions],
-        update: { ...update, active: target, queued },
+        update: { ...update, active: target, ...queueUpdate },
       }, compressSnapshots)
     }
   }
@@ -223,6 +228,7 @@ const server = createServer((socket) => {
           limit: limit && Math.max(CONVERSATION_PAGE_SIZE, limit),
           revisions: new Map(message.known),
           itemPatches: message.itemPatches,
+          queueDeltas: message.queueDeltas === true,
           initial: true,
         }
         subscriptions.set(key, sub)

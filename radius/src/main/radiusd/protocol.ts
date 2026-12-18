@@ -16,7 +16,7 @@ export const hello = {
 
 export type Request =
   | { op: 'hello'; protocol: number; build: string; zstd?: boolean }
-  | { op: 'attach'; opening?: boolean; itemPatches?: boolean; key: string; id: string; limit: number; known?: [string, string][] }
+  | { op: 'attach'; opening?: boolean; itemPatches?: boolean; queueDeltas?: boolean; key: string; id: string; limit: number; known?: [string, string][] }
   | { op: 'desktop'; preferences: ClaudePreferences }
   | { op: 'browserReply'; id: number; value?: unknown; error?: string }
   | { op: 'detach'; key: string }

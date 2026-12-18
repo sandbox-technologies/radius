@@ -73,6 +73,21 @@ process.on('message', async ({ id, action, arg }) => {
       turns.runningTurns = key => arg.conversationIds.includes(key) ? replay.runningTurns(key) : running(key)
       if (process.versions.electron) await activate(arg)
       value = { pid: process.pid, runtime: process.versions.node, electron: process.versions.electron }
+    } else if (action === 'queueFixture') {
+      const { turns } = await import(pathToFileURL(join(chunks, files[0])).href)
+      const conversationId = 'heavy-fixture-0'
+      if (arg === 'clear') {
+        await turns.queue.update({ conversationId, action: 'clear' })
+      } else {
+        assert.equal(arg, 'add')
+        // Queue only behind the synthetic turn. Never submit to a provider.
+        assert.equal(replay.runningTurns(conversationId).length, 1)
+        assert.equal(turns.runningTurns(conversationId).length, 1)
+        const queue = { id: 'follow', text: 'Next', inputText: 'Next', html: '<p>Next</p>',
+          imageAttachments: [], quoteAttachments: [] }
+        turns.queue.add({ conversationId, requestId: queue.id, queue }, {})
+      }
+      value = turns.queue.snapshot(conversationId)?.length ?? 0
     } else if (action === 'metrics') {
       value = { pid: process.pid, cpuMicros: process.cpuUsage(), rssBytes: process.memoryUsage.rss(),
         peakRssKiB: process.resourceUsage().maxRSS }

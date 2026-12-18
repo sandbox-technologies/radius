@@ -39,7 +39,8 @@ function output(row: RowItem) {
 }
 
 function withOutput(row: RowItem, streamingOutput: string): RowItem {
-  const tool = singleTool(row)!
+  const tool = singleTool(row)
+  if (!tool) throw Error('A streaming output suffix requires one tool item')
   const next = { ...tool, payload: { ...tool.payload as object, streamingOutput } }
   return row.kind === 'interleaved-explore' ? { ...row, items: [next] } : next
 }
@@ -121,6 +122,8 @@ export const CONVERSATION_PAGE_SIZE = 8
 // Keep the transcript opaque through Electron, preload and the surface bridge.
 // Only the receiving document consumes the rows. The host uses routing fields.
 export type ConversationFrame = Omit<ConversationUpdate, 'changed' | 'itemPatches'> & {
+  /** Negotiated per subscription. Reuse its last host queue; [] explicitly clears it. */
+  queueUnchanged?: true
   itemPatches?: string[]
   changed: string[]
   /** A single opaque full replacement, not a delta. Absent for multi-row frames. */

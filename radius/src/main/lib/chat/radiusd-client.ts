@@ -120,7 +120,7 @@ function cancelIdleRetry() {
 }
 
 function attach(key: string, { id, limit, known, opening }: Observer) {
-  if (socket) send(socket, { op: 'attach', key, id, limit, known, itemPatches: true, opening })
+  if (socket) send(socket, { op: 'attach', key, id, limit, known, itemPatches: true, queueDeltas: true, opening })
 }
 
 function connect() {

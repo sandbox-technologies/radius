@@ -143,6 +143,7 @@ export interface Subscription {
   /** Set only after reading a full canonical page with a known older row. */
   appendHead?: string
   queue?: object
+  queueDeltas?: boolean
   revisions: Map<string, string>
 }
 

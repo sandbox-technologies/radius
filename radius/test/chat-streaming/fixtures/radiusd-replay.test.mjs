@@ -206,6 +206,67 @@ test('compiled radiusd delivers a real live socket frame and exact durable repla
   await call('cleanup')
 })
 
+test('queue snapshots are reused only by opted-in subscribers and reset on fresh attach and clear', { timeout: 15000 }, async t => {
+  const { call, connect, hello } = await launch(t)
+  const id = 'heavy-fixture-0'
+  await call('init', { conversationIds: [id], historyTurnsPerConversation: 12, hz: 60, durationSeconds: 1 })
+  await call('seed', id)
+  const client = await connect()
+  const ready = Promise.withResolvers(), initial = Promise.withResolvers()
+  const finished = Promise.withResolvers(), cleared = Promise.withResolvers()
+  const seen = new Set(), ended = new Set(), empty = new Set()
+  const count = { reuse: 0, legacy: 0 }
+  const attach = key => send(client, { op: 'attach', key, id, limit: 8, itemPatches: true,
+    ...(key === 'legacy' ? {} : { queueDeltas: true }) })
+  receive(client, msg => {
+    if (msg.hello) return assert.equal(msg.hello, 'accepted')
+    if (msg.error) throw Error(msg.error)
+    if (msg.id === 1) return ready.resolve()
+    const { key, update } = msg
+    assert.equal(update.conversationId, id)
+    if (!seen.has(key)) {
+      assert.equal(update.queued[0].html, '<p>Next</p>')
+      assert.equal(update.queueUnchanged, undefined)
+      seen.add(key)
+      if (seen.size === 2) initial.resolve()
+    } else if (update.active) {
+      if (key === 'legacy') {
+        assert.equal(update.queued[0].id, 'follow')
+        assert.equal(update.queueUnchanged, undefined)
+        count.legacy++
+      } else {
+        assert.equal(update.queueUnchanged, true)
+        assert.equal(update.queued, undefined)
+        if (++count.reuse === 1) attach('reattached')
+      }
+    } else if (update.queued?.length === 0) {
+      assert(ended.has(key))
+      empty.add(key)
+      if (empty.size === 3) cleared.resolve()
+    } else {
+      assert.equal(update.queued[0].id, 'follow')
+      ended.add(key)
+      if (ended.size === 3) finished.resolve()
+    }
+  })
+  send(client, hello)
+  send(client, { op: 'command', method: 'readConversationJournal', args: [id, null, 1], id: 1 })
+  await ready.promise
+  await call('attach', id)
+  assert.equal(await call('queueFixture', 'add'), 1)
+  attach('opted')
+  attach('legacy')
+  await initial.promise
+  await call('start')
+  await finished.promise
+  assert(count.reuse > 1 && count.legacy > 1)
+  assert.equal(await call('queueFixture', 'clear'), 0)
+  await cleared.promise
+  t.diagnostic(JSON.stringify(count))
+  await call('verify')
+  await call('cleanup')
+})
+
 async function stalledSocket(t, zstd) {
   const { call, connect, hello } = await launch(t)
   const [a, b] = packagedHeavyChatConfig(true, true).conversationIds
