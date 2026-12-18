@@ -590,7 +590,6 @@ function uniqueBrowserActivityTarget(model: WorkModel): BrowserToolTargetInfo | 
 function buildWorkModel(items: InterleavedItem[]): WorkModel {
   const tools = items.filter((item): item is ToolItem => item.kind === 'tool' && isToolVisible(item))
   const details: WorkDetail[] = []
-  const counts: WorkSummaryCounts = { ...EMPTY_COUNTS }
 
   for (const tool of tools) {
     if (isSubagentItem(tool.tool, tool.toolName)) continue
@@ -599,6 +598,14 @@ function buildWorkModel(items: InterleavedItem[]): WorkModel {
       isRunning: tool.status === 'started' || tool.status === 'streaming',
     }
     details.push(detail)
+  }
+
+  return { tools, counts: countWork(details), details }
+}
+
+function countWork(details: WorkDetail[]): WorkSummaryCounts {
+  const counts: WorkSummaryCounts = { ...EMPTY_COUNTS }
+  for (const detail of details) {
     const isRunning = detail.isRunning === true
     if (isBrowserHarnessDetail(detail)) isRunning ? counts.runningBrowser += 1 : counts.browser += 1
     else if (detail.isHook) isRunning ? counts.runningHooks += 1 : counts.hooks += 1
@@ -616,7 +623,7 @@ function buildWorkModel(items: InterleavedItem[]): WorkModel {
     else isRunning ? counts.runningOther += 1 : counts.other += 1
   }
 
-  return { tools, counts, details }
+  return counts
 }
 
 function pushSummaryPart(parts: string[], verb: WorkVerb, count: number, noun: string, pluralValue?: string, active = false) {
@@ -796,11 +803,6 @@ function hasOnlyRedundantSingleDetail(model: WorkModel, title: string, active: b
   if (typeof detail.plus === 'number' || typeof detail.minus === 'number') return false
 
   return normalizeDisplayText(detailTitle(detail, active)) === normalizeDisplayText(title)
-}
-
-function isDetailActive(detail: WorkDetail, isActiveBatch: boolean, isLatestDetail: boolean): boolean {
-  if (isFileChangeDetail(detail)) return detail.isRunning === true
-  return detail.isRunning === true || (isActiveBatch && isLatestDetail)
 }
 
 function isDisclosureKey(event: React.KeyboardEvent): boolean {
@@ -1546,7 +1548,18 @@ export function SharedInterleavedExploreView({
     if (targets.length > 0) preloadBrowserActivityIcons(targets)
   }, [preloadBrowserActivityIcons, workModel])
   const taskDescription = React.useMemo(() => extractTaskDescription(items), [items])
-  const toolSummary = React.useMemo(() => generateWorkSummary(workModel), [workModel])
+  // Count settled work independently of the live label. A lone running
+  // tool still uses its original compact header until there is history.
+  const completed = React.useMemo(() => isActive
+    ? workModel.details.filter(detail => !detail.isRunning)
+    : workModel.details, [isActive, workModel])
+  const showActivity = isActive && completed.length > 0
+  const running = showActivity ? workModel.details.findLast(detail => detail.isRunning) : undefined
+  const toolSummary = React.useMemo(() => generateWorkSummary(
+    showActivity && completed.length !== workModel.details.length
+      ? { ...workModel, details: completed, counts: countWork(completed) }
+      : workModel,
+  ), [completed, showActivity, workModel])
 
   const summary = React.useMemo(() => {
     return toolSummary || taskDescription || ''
@@ -1574,20 +1587,20 @@ export function SharedInterleavedExploreView({
     if (hasTools && singleFileChangeDetail) {
       return detailTitle(
         singleFileChangeDetail,
-        isDetailActive(singleFileChangeDetail, isActive, true),
+        singleFileChangeDetail.isRunning === true,
       )
     }
-    if (hasTools && isActive && latestDetail) {
+    if (hasTools && isActive && !showActivity && latestDetail) {
       if (latestDetail.verb === 'created') return summary
-      return detailTitle(latestDetail, isDetailActive(latestDetail, isActive, true))
+      return detailTitle(latestDetail, true)
     }
     if (hasTools) return summary
     if (isActive) return 'Thinking'
     if (startedAtMs && completedAtMs) return getThoughtTitle(completedAtMs - startedAtMs, summary)
     return 'Thought'
-  }, [hasTools, singleFileChangeDetail, isActive, latestDetail, startedAtMs, completedAtMs, summary])
+  }, [hasTools, singleFileChangeDetail, isActive, showActivity, latestDetail, startedAtMs, completedAtMs, summary])
 
-  const compactActiveFileChange = isActive && isFileChangeDetail(latestDetail)
+  const compactActiveFileChange = isActive && !showActivity && isFileChangeDetail(latestDetail)
   const ActivityIcon = activityIconForWorkModel(workModel, latestDetail, isActive)
   const isBrowserActivity = Boolean(latestDetail && isBrowserHarnessDetail(latestDetail))
   const browserActivityTarget = isBrowserActivity
@@ -1675,7 +1688,7 @@ export function SharedInterleavedExploreView({
       : 'cursor-default',
   )
   const fileChangeTitleIsRunning = fileChangeTitleDetail
-    ? isDetailActive(fileChangeTitleDetail, isActive, true)
+    ? fileChangeTitleDetail.isRunning === true
     : false
   const displayedTitlePrefix = titlePrefix
   const summaryTitleContent = isFileChangeDetail(fileChangeTitleDetail) ? (
@@ -1702,7 +1715,7 @@ export function SharedInterleavedExploreView({
       <span
         data-streaming-style-part="interleaved-header"
         className="flex min-w-0 max-w-full items-center gap-1.5 overflow-hidden text-sm leading-5"
-        style={isActive && (!fileChangeTitleDetail || fileChangeTitleIsRunning) ? shimmerTextStyles : undefined}
+        style={isActive && !showActivity && (!fileChangeTitleDetail || fileChangeTitleIsRunning) ? shimmerTextStyles : undefined}
         title={[displayedTitlePrefix, durationText].filter(Boolean).join(' ')}
       >
         {summaryTitleContent}
@@ -1733,6 +1746,14 @@ export function SharedInterleavedExploreView({
           className={summaryClassName}
         >
           {summaryContent}
+        </div>
+      )}
+
+      {showActivity && (
+        <div data-streaming-style-part="interleaved-activity" className="flex h-6 min-w-0 items-center text-[15px] leading-6 text-neutral-500">
+          <span data-streaming-style-part={running ? 'interleaved-running' : 'thinking-shimmer'} className="shimmer-text min-w-0 truncate font-normal">
+            {running ? detailTitle(running, true) : 'Thinking'}
+          </span>
         </div>
       )}
 

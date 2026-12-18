@@ -16,7 +16,6 @@ import type { ChatTranscriptUserEntry } from '../contexts/ChatTranscriptUserEntr
 import { computePlanningStatusOverride } from '../helpers/computePlanningStatusOverride'
 import type { SessionLifecycleLike } from '../UserMessage/UserMessage.types'
 import { setUserMessageEditingState } from './chatEditingStateCache'
-import { expandInterleavedWorkInArrivalOrder } from './interleavedWorkOrder'
 import { useChatRowLayout } from './useChatRowLayout'
 import { createTranscriptDisplayTurns } from './transcriptDisplayTurn'
 import {
@@ -399,7 +398,6 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
   const itemAnimations = useAgentItemAnimationState(
     agentRunEntries,
     Boolean(suspendAgentContent),
-    expandInterleavedWorkInArrivalOrder,
   )
   const prevUserMessageCountRef = React.useRef<number>(0)
   const firstUserMessageEntranceKeyRef = React.useRef<string | null>(null)

@@ -1,6 +1,8 @@
+import { filePatchFromPayload } from '@inspector/chat-core'
 import { describe, expect, it } from 'vitest'
 
 import { singleFileSuccess } from '../../helpers/toolViewUtils'
+import { filePatchFromPayload } from '@inspector/chat-core'
 import { describeFileChange } from '../fileChangeModel'
 
 describe('describeFileChange', () => {
@@ -19,7 +21,7 @@ describe('describeFileChange', () => {
         path: 'index.html',
         kind: 'modify',
         newFile: true,
-        diffString: '@@ -1 +1 @@\n-old\n+new',
+        patch: '@@ -1 +1 @@\n-old\n+new',
       },
     })).toMatchObject({
       verb: 'edited',
@@ -38,7 +40,9 @@ describe('describeFileChange', () => {
 
     expect(describeFileChange({
       args: { path: 'src/old.ts' },
-      success: { beforeFullFileContent: 'export const removed = true' },
+      success: {
+        files: [filePatchFromPayload({ path: 'src/old.ts', beforeFullFileContent: 'export const removed = true' })],
+      },
     }).verb).toBe('deleted')
   })
 
