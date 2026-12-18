@@ -121,7 +121,7 @@ const server = createServer((socket) => {
     pending.delete(key)
     service.retain(observers)
   }
-  function publish(key: string) {
+  function publish(key: string, appendedTurn?: string) {
     const sub = subscriptions.get(key)
     if (!sub || sub.opening || socket.destroyed) return
     if (socket.writableNeedDrain) {
@@ -137,7 +137,7 @@ const server = createServer((socket) => {
     sub.queue = queue
     const before = sub.revisions
     const update = sub.limit
-      ? service.read(sub, new Set(active.map((turn) => turn.turnId)))
+      ? service.read(sub, new Set(active.map((turn) => turn.turnId)), pending.has(key) ? undefined : appendedTurn)
       : {
           conversationId: sub.conversationId,
           changed: [],
@@ -233,9 +233,9 @@ const server = createServer((socket) => {
             return new Set(execution?.turns.runningTurns(id).map(turn => turn.turnId))
           }, error => socket.destroy(error))
         } else {
-          sub.unsubscribe = observeConversationCommits(id, () => {
+          sub.unsubscribe = observeConversationCommits(id, appendedTurn => {
             try {
-              publish(key)
+              publish(key, appendedTurn)
             } catch (error) {
               socket.destroy(error as Error)
             }

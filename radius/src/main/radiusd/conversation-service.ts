@@ -140,6 +140,8 @@ export interface Subscription {
   limit: number
   initial?: boolean
   activeId?: string
+  /** Set only after reading a full canonical page with a known older row. */
+  appendHead?: string
   queue?: object
   revisions: Map<string, string>
 }
@@ -169,8 +171,8 @@ export class ConversationService {
     this.after = db.prepare('SELECT payload_json, seq FROM events WHERE turn_id = ? AND seq > ? ORDER BY seq', { preferArrayRows: true })
   }
 
-  read(sub: Subscription, active: ReadonlySet<string>): ConversationFrame | undefined {
-    return this.window(sub, active, false)
+  read(sub: Subscription, active: ReadonlySet<string>, appendedTurn?: string): ConversationFrame | undefined {
+    return this.window(sub, active, false, appendedTurn)
   }
 
   /** Navigation may speculate, but never publish a partial page or consume
@@ -194,13 +196,25 @@ export class ConversationService {
     return () => clearImmediate(task)
   }
 
-  private window(sub: Subscription, active: ReadonlySet<string>, opening: boolean): ConversationFrame | undefined {
+  private appendedRow(sub: Subscription, active: ReadonlySet<string>, id: string): Row | undefined {
+    if (sub.initial || sub.appendHead !== id || sub.revisions.size !== sub.limit ||
+        active.size !== 1 || !active.has(id)) return
+    const entry = this.turns.get(id)
+    if (!entry?.live || entry.sparseCount !== undefined) return
+    // Recheck ordering and status in this snapshot; never trust the notification alone.
+    const row = this.list.get(sub.conversationId, 1) as Row | undefined
+    if (row?.id === id && row.status === 'running' && row.idx === entry.live.turn.index &&
+        row.seq >= entry.live.seq && sub.revisions.get(id) !== turnRevision(row)) return row
+  }
+
+  private window(sub: Subscription, active: ReadonlySet<string>, opening: boolean, appendedTurn?: string): ConversationFrame | undefined {
     this.db.exec('BEGIN')
     try {
       let remainingEvents = 20_000
       let remainingBytes = 64 * 1024 * 1024
-      const rows = this.list.all(sub.conversationId, sub.limit + 1) as Row[]
-      const cache = this.legacy ? this.legacyGroups.get(sub.conversationId) ?? {} : undefined
+      const head = appendedTurn && this.appendedRow(sub, active, appendedTurn)
+      const rows = head ? [head] : this.list.all(sub.conversationId, sub.limit + 1) as Row[]
+      const cache = this.legacy && !head ? this.legacyGroups.get(sub.conversationId) ?? {} : undefined
       const legacy = !opening && cache && rows.length <= sub.limit
         ? legacyWindow(this.db, sub.conversationId, sub.limit - rows.length, sub.revisions, { cache })
         : undefined
@@ -275,16 +289,27 @@ export class ConversationService {
       }
       this.db.exec('COMMIT')
       if (opening) return
+      // An append cannot release a row. Keep insertion order and advance the
+      // one cursor only after commit, including when returning an item patch.
+      if (head) {
+        for (const [id, revision] of revisions) sub.revisions.set(id, revision)
+        if (head.sparseCount !== undefined || !this.turns.has(head.id)) sub.appendHead = undefined
+      } else {
+        sub.appendHead = rows.length > sub.limit && revisions.size === sub.limit &&
+          rows[0].status === 'running' && active.size === 1 && active.has(rows[0].id) &&
+          page.every(row => row.sparseCount === undefined && revisions.get(row.id) !== 'unreadable')
+          ? rows[0].id : undefined
+      }
       if (!sub.initial && !changed.length && !patch && revisions.size === sub.revisions.size && sub.revisions.size > 0) return
       sub.initial = false
-      sub.revisions = revisions
+      if (!head) sub.revisions = revisions
       return {
         conversationId: sub.conversationId,
         changed,
         ...(patch ? { itemPatches: [patch] } : {}),
         ...(changed.length + Number(!!patch) === 1 && changedTurnId ? { changedTurnId } : {}),
-        order: [...revisions.keys()],
-        hasEarlier: legacy?.hasEarlier ?? rows.length > sub.limit,
+        order: [...sub.revisions.keys()],
+        hasEarlier: !!head || (legacy?.hasEarlier ?? rows.length > sub.limit),
       }
     } catch (error) {
       // An in-place incremental reducer may already have consumed a batch.

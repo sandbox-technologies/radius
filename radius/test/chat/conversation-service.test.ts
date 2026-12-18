@@ -85,6 +85,58 @@ test('commit routing coalesces by conversation and resolves current listeners at
   assert.equal(seen.length, 4)
 })
 
+test('only a single-turn commit can carry an append hint', async t => {
+  const seen: (string | undefined)[] = []
+  t.after(observeConversationCommits('hint', id => { seen.push(id) }))
+  for (const batch of [['a', 'a'], ['a', 'b', 'a'], [undefined, 'a'], ['b', undefined], ['c']]) {
+    for (const turn of batch) conversationCommitted('hint', turn)
+    await Promise.resolve()
+  }
+  assert.deepEqual(seen, ['a', undefined, undefined, undefined, 'c'])
+})
+
+test('single-head appends match full reads across observers, gaps, page changes and terminal updates', t => {
+  const { db, active, begin, sub, event, finish } = fixture()
+  t.after(() => db.close())
+  for (const [i, id] of ['old', 'prior'].entries()) { begin(id, i); finish(id) }
+  begin('head', 2)
+  const fast = new ConversationService(db)
+  const full = new ConversationService(db)
+  const watches = [true, false].map(itemPatches => ({ ...sub(2), itemPatches }))
+  const refs = watches.map(w => ({ ...sub(2), itemPatches: w.itemPatches }))
+  function compare(hint?: string) {
+    for (const [i, watch] of watches.entries()) {
+      const expected = full.read(refs[i], active)
+      assert.deepEqual(fast.read(watch, active, hint), expected)
+      assert.deepEqual([...watch.revisions], [...refs[i].revisions])
+    }
+  }
+  compare()
+  const first = watches[0].revisions
+  const append = (seq: number) => event('head', seq, 'message.delta', { itemId: 'head', text: String(seq) })
+  append(3)
+  compare('head')
+  assert.equal(watches[0].revisions, first, 'ordinary append preserves the page cursor')
+  append(5)
+  compare('head')
+  append(4)
+  compare('head')
+  assert.notEqual(watches[0].revisions, first, 'gap recovery reconciles the page')
+  append(6)
+  for (const w of [...watches, ...refs]) w.limit = 3
+  compare('head')
+  for (const w of [...watches, ...refs]) w.limit = 2
+  append(7)
+  compare()
+  begin('newer', 3)
+  finish('newer')
+  append(8)
+  compare('head')
+  assert.deepEqual([...watches[0].revisions.keys()], ['head', 'newer'])
+  finish('head', 9)
+  compare()
+})
+
 test('ordinary updates skip unrelated cursors; a delayed window shift retains a sibling’s page until release', () => {
   const { db, begin, finish, sub, active } = fixture()
   const prepare = db.prepare.bind(db)

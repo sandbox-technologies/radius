@@ -1402,7 +1402,7 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
   private writeBatch(events: CanonicalRadiusAgentEvent[]): void {
     if (events.length === 0) return
     this.appendTransaction(events)
-    for (const event of events) conversationCommitted(event.conversationId)
+    for (const event of events) conversationCommitted(event.conversationId, event.turnId)
   }
 
   private subagentThreadIdsForTurn(turnId: string): string[] {

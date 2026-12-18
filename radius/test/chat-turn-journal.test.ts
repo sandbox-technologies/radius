@@ -11,6 +11,7 @@ import { remoteProjectPath } from '../src/main/lib/remote-macs/remote-project.ts
 import { readInspectorChanges } from '../src/main/lib/chat/inspector-changes.ts'
 import { projectSubagentTurns } from '../src/main/lib/codex/subagent-tracker.ts'
 import { ConversationService } from '../src/main/radiusd/conversation-service.ts'
+import { observeConversationCommits } from '../src/main/lib/chat/conversation-changes.ts'
 import { CodexSubagentStore } from '../src/main/lib/codex/subagent-store.ts'
 
 import type { CanonicalRadiusAgentEvent, RadiusAgentEventKind } from '@inspector/chat-core'
@@ -49,6 +50,34 @@ async function withJournal(
     await rm(dir, { recursive: true, force: true })
   }
 }
+
+test('journal hints signal durable single-turn appends but never terminal or mixed commits', async () => {
+  await withJournal(async (journal, db) => {
+    for (const id of ['prior', 'turn-1']) {
+      journal.createTurn({ id, conversationId: 'conversation-1', requestId: id,
+        status: 'running', model: 'test', activeTurnIndex: id === 'prior' ? 0 : 1, createdAt: 1 })
+    }
+    const seen: (string | undefined)[] = []
+    const off = observeConversationCommits('conversation-1', id => { seen.push(id) })
+    try {
+      journal.appendEvents([event(1, 'turn.started'), event(2, 'message.delta', { itemId: 'a', text: 'A' })])
+      journal.flushAll()
+      await Promise.resolve()
+      assert.deepEqual(seen, ['turn-1'])
+      assert.equal(db.prepare("SELECT seq FROM events WHERE turn_id = 'turn-1'").all().length, 2)
+      journal.appendEvents([{ ...event(1, 'turn.started'), turnId: 'prior', eventId: 'prior:1' },
+        event(3, 'message.delta', { itemId: 'a', text: 'B' })])
+      journal.flushAll()
+      await Promise.resolve()
+      journal.appendEvents([event(4, 'turn.completed')])
+      journal.completeTurn('turn-1', 'completed')
+      await Promise.resolve()
+      assert.deepEqual(seen, ['turn-1', undefined, undefined])
+    } finally {
+      off()
+    }
+  })
+})
 
 test('replacing a parent turn removes its captured subagent history', async () => {
   await withJournal((journal, _db, dir) => {
