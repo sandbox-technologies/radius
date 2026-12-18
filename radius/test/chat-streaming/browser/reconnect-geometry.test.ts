@@ -71,19 +71,10 @@ test('reconnect rows match their deterministic geometry', { timeout: 120_000 }, 
   const report = stdout.split('\n').find((line) => line.startsWith(marker))
   assert.ok(report, `Missing browser measurements: ${stdout}`)
   const measurements = JSON.parse(report.slice(marker.length))
-  assert.equal(measurements.length, 6)
+  assert.equal(measurements.length, 4)
   for (const measurement of measurements) {
     await t.test(`${measurement.mode}, ${measurement.width}px`, () => {
       assert.deepEqual(measurement.expectedHeights, [28, 28, 28, 28])
-      if (measurement.mode === 'pending') {
-        assert.equal(measurement.title, null)
-        assert.equal(measurement.expanded, undefined)
-        assert.deepEqual(measurement.rowHeights, [])
-        assert.deepEqual(measurement.skeletonHeights, [measurement.expectedContentHeight],
-          'One placeholder reserves the full response without duplicating reconnect notices')
-        return
-      }
-      assert.deepEqual(measurement.skeletonHeights, [])
       if (measurement.mode === 'active') {
         assert.match(measurement.title, /^Working for /)
         assert.equal(measurement.expanded, undefined, 'The active status is static')

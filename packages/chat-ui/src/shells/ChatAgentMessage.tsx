@@ -1,22 +1,20 @@
 import * as React from 'react'
 import clsx from 'clsx'
 import { Redo2 } from 'lucide-react'
-import type { AgentEventItem, AgentRunEntry, ChatTurnRenderManifest, ToolItem } from '@inspector/chat-core'
+import type { AgentEventItem, AgentRunEntry, ToolItem } from '@inspector/chat-core'
 import { ContextCompactionDivider } from '../agent-items/ContextCompactionDivider'
 import { AgentEventPayloadWrapper } from '../agent-items/AgentEventPayloadWrapper'
-import { ProjectionTextSkeleton } from '../components/ProjectionTextSkeleton'
 import { extractPlanDocumentPayload } from '../tools/PlanDocument/payload'
 import { isCompactionTool, isQuestionTool } from '../tools/helpers'
 import { useAsyncQuestionControls } from '../tools/AsyncQuestionChip'
 import { isQuestionAnswerSteering } from './chatTurnSteeringPresentation'
 import { CopyAgentResponseButton } from './CopyAgentResponseButton'
 import { PlanningTransition } from '../agent-items/PlanningTransition'
-import { CHAT_TURN_LAYOUT_PLAN_VERSION, type ChatTurnLayoutPlan } from './chatTurnDeterministicLayout'
 import { AgentStreamingContext } from '../contexts/AgentStreamingContext'
 import { ChatVirtualRowGeometryContext } from '../contexts/ChatVirtualRowGeometryContext'
 import type { ChatTranscriptUserEntry } from '../contexts/ChatTranscriptUserEntry'
 import { expandInterleavedWorkInArrivalOrder } from './interleavedWorkOrder'
-import { CHAT_AGENT_RUN_ACTIONS_HEIGHT_PX, estimateChatTurnRenderManifestHeight } from './chatTurnVirtualization'
+import { CHAT_AGENT_RUN_ACTIONS_HEIGHT_PX } from './chatTurnVirtualization'
 import {
   collectChatFileChanges,
   fileChangeSummaryDebugDetails,
@@ -253,45 +251,6 @@ function hasLaterRenderableWorkItem(
   }
 
   return false
-}
-
-function ProjectionPendingSkeletonBlock({
-  minHeight,
-  compact = false,
-}: {
-  minHeight: number
-  compact?: boolean
-}) {
-  return (
-    <div
-      data-chat-projection-pending-block="true"
-      aria-hidden="true"
-      className="relative animate-pulse overflow-hidden"
-      style={{ height: minHeight, minHeight }}
-    >
-      <ProjectionTextSkeleton minHeight={minHeight} compact={compact} />
-    </div>
-  )
-}
-
-function projectionPendingManifest(item: AgentRunEntry): ChatTurnRenderManifest | null {
-  const pending = item.items.find((candidate) => (
-    candidate.kind === 'system' && candidate.details?.projectionPending === true
-  ))
-  const manifest = pending?.kind === 'system'
-    ? pending.details?.projectionPendingRenderManifest as ChatTurnRenderManifest | undefined
-    : undefined
-  return manifest?.version === 2 && Array.isArray(manifest.orderedBlocks) ? manifest : null
-}
-
-function projectionPendingLayoutPlan(item: AgentRunEntry): ChatTurnLayoutPlan | null {
-  const pending = item.items.find((candidate) => (
-    candidate.kind === 'system' && candidate.details?.projectionPending === true
-  ))
-  const layoutPlan = pending?.kind === 'system'
-    ? pending.details?.projectionPendingLayoutPlan as ChatTurnLayoutPlan | undefined
-    : undefined
-  return layoutPlan?.version === CHAT_TURN_LAYOUT_PLAN_VERSION ? layoutPlan : null
 }
 
 // ----------------------------------------------------------------------------
@@ -882,79 +841,6 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
   }
   if (fileChangeSummary) {
     renderedItems.push(fileChangeSummary)
-    lastRenderedContentKind = 'agent'
-  }
-
-  const pendingManifest = projectionPendingManifest(item.entry)
-  const pendingLayoutPlan = projectionPendingLayoutPlan(item.entry)
-  if (pendingManifest) {
-    // A prepared response has one geometry owner. Do not reconstruct Worked,
-    // reconnect, or file-card UI during loading: its wrappers/minimum heights
-    // create a second layout that can disagree with the prepared reservation.
-    const pendingItems: React.ReactNode[] = []
-    const usedSteerOrdinals = new Set<number>()
-    let nextPendingSteerOrdinal = 0
-    const contentHeight = Math.max(0, pendingLayoutPlan
-      ? pendingLayoutPlan.height - (pendingLayoutPlan.includeAgentRunActions ? CHAT_AGENT_RUN_ACTIONS_HEIGHT_PX : 0)
-      : estimateChatTurnRenderManifestHeight(pendingManifest, 72, { includeAgentRunActions: false }) ?? 56)
-    let skeletonStart = 0
-    let blockTop = 0
-    const appendSkeletonThrough = (offset: number) => {
-      const end = Math.min(contentHeight, Math.max(skeletonStart, offset))
-      if (end > skeletonStart) {
-        pendingItems.push(<ProjectionPendingSkeletonBlock key={`skeleton-${pendingItems.length}`}
-          minHeight={end - skeletonStart} compact={end - skeletonStart <= 64} />)
-      }
-      skeletonStart = end
-    }
-    pendingManifest.orderedBlocks.forEach((blockRef, orderedIndex) => {
-      const layoutBlock = pendingLayoutPlan?.blocks[orderedIndex]
-      if (blockRef.kind === 'work') {
-        const block = pendingManifest.workBlocks[blockRef.blockIndex]
-        let segmentTop = blockTop + 24
-        const workCount = block?.segments.filter((segment) => segment.kind === 'work').length ?? 0
-        block?.segments.forEach((segment, segmentIndex) => {
-          if (segment.kind === 'steering') {
-            // A pending continuation can start after hydrated parent steers.
-            // Keep their bubbles before this run's skeleton and reply instead
-            // of moving them to the unmatched-reply tail below.
-            while (nextPendingSteerOrdinal < Math.min(segment.steerOrdinal, intraTurnUserEntries.length)) {
-              const preceding = intraTurnUserEntries[nextPendingSteerOrdinal]
-              if (preceding) pendingItems.push(renderIntraTurnUserEntry(preceding))
-              usedSteerOrdinals.add(nextPendingSteerOrdinal++)
-            }
-            const bubble = intraTurnUserEntries[segment.steerOrdinal]
-            if (bubble && !usedSteerOrdinals.has(segment.steerOrdinal)) {
-              appendSkeletonThrough(segmentTop)
-              usedSteerOrdinals.add(segment.steerOrdinal)
-              pendingItems.push(renderIntraTurnUserEntry(bubble))
-            }
-            nextPendingSteerOrdinal = Math.max(nextPendingSteerOrdinal, segment.steerOrdinal + 1)
-          }
-          if (segment.kind === 'work') {
-            if (block.hasError) segmentTop += (8 + (layoutBlock?.workBodyHeight ?? 0)) / Math.max(1, workCount)
-          } else {
-            segmentTop += layoutBlock?.workSegmentHeights?.[segmentIndex] ?? 28
-          }
-        })
-      }
-      blockTop += layoutBlock?.height ?? 0
-    })
-    appendSkeletonThrough(contentHeight)
-    intraTurnUserEntries.forEach((entry, steerOrdinal) => {
-      if (!usedSteerOrdinals.has(steerOrdinal)) pendingItems.push(renderIntraTurnUserEntry(entry, true))
-    })
-    // Contain the absolute sr-only label in its row so it cannot add overflow
-    // to the outer transcript wrapper and create a second scrollbar.
-    renderedItems.splice(0, renderedItems.length,
-      <div key="projection-pending" data-chat-projection-pending="true" role="status"
-        aria-label="Loading earlier response…"
-        className={clsx('relative', visualStyle === 'inline-start' ? 'pl-3.5 pr-2' : 'px-2', dimmedClasses)}
-        style={dimmedStyle}>
-        {pendingItems}
-        <span className="sr-only">Loading earlier response…</span>
-      </div>,
-    )
     lastRenderedContentKind = 'agent'
   }
 

@@ -8,9 +8,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@lobehub/icons', () => ({ Claude: () => null }))
 
 import {
-  buildChatTurnRenderManifest,
-  buildChatTurnRenderManifestFromSource,
-  buildChatTurnRestorationSource,
   createCanonicalRadiusAgentEvent,
   RadiusAgentEventReducer,
   type AgentEventItem,
@@ -20,13 +17,11 @@ import {
 import { FileChangesSummaryCard } from '../ChatFileChangesSummary'
 import { SystemNoticeView } from '../../components/SystemNoticeView'
 import { UserMessage } from '../../UserMessage/UserMessage'
-import { CHAT_TURN_LAYOUT_PLAN_VERSION, getCachedChatTurnLayoutPlanFromSource, getCachedChatUserMessageHeight } from '../chatTurnDeterministicLayout'
 import { SharedInterleavedExploreView } from '../../agent-items/SharedInterleavedExploreView'
 import { SharedAgentItemRenderer } from '../../agent-items/SharedAgentItemRenderer'
 import { ToolHostProvider } from '../../tools/ToolHostContext'
 import { AsyncQuestionProvider } from '../../tools/AsyncQuestionChip'
 import {
-  agentItemMeasurementIdentity,
   ChatScrollableTranscript,
   collectChatFileChanges,
 } from '../ChatScrollableTranscript'
@@ -607,40 +602,6 @@ function mockTurnGroupLayout({
   }
 }
 
-describe('ChatScrollableTranscript virtual measurement identity', () => {
-  it('invalidates a pending row measurement when its deterministic layout arrives', () => {
-    const pending = (height?: number): AgentEventItem => ({
-      kind: 'system',
-      key: 'pending',
-      runId: 'run',
-      level: 'info',
-      message: 'Loading earlier response',
-      display: 'status',
-      details: {
-        projectionPending: true,
-        ...(height === undefined
-          ? {}
-          : {
-              projectionPendingLayoutPlan: {
-                version: CHAT_TURN_LAYOUT_PLAN_VERSION,
-                width: 768,
-                includeAgentRunActions: true,
-                height,
-                blocks: [],
-              },
-            }),
-      },
-    })
-
-    expect(agentItemMeasurementIdentity(pending())).not.toBe(
-      agentItemMeasurementIdentity(pending(1_118)),
-    )
-    expect(agentItemMeasurementIdentity(pending(1_118))).not.toBe(
-      agentItemMeasurementIdentity(pending(1_936)),
-    )
-  })
-})
-
 describe('ChatScrollableTranscript assistant actions', () => {
   let container: HTMLDivElement
   let root: Root
@@ -842,117 +803,6 @@ describe('ChatScrollableTranscript assistant actions', () => {
     expect(target.querySelector('[contenteditable="true"]')?.textContent).toContain('Prompt 0')
     expect(container.querySelector('[data-message-key="user-unrelated"] [contenteditable="true"]')).toBeNull()
     expect(container.querySelectorAll('[contenteditable="true"]')).toHaveLength(1)
-  })
-
-  it.each([false, true])('keeps reserved geometry independent of system notice rendering (actions suppressed: %s)', async (suppressActions) => {
-    const pending: AgentRunEntry = { ...assistantRun('fallback', 0), items: [{
-      kind: 'system', key: 'pending', level: 'info', display: 'status', message: 'Loading earlier response…',
-      details: { projectionPending: true, projectionPendingLineCount: 6 },
-    }] }
-    await act(async () => {
-      root.render(<ChatScrollableTranscript userMessageEntries={[userEntry('u', 0, 0)]}
-        agentRunEntries={[pending]} renderUserMessage={(entry) => <div>{entry.text}</div>}
-        renderAgentItem={(item) => item.kind === 'system' ? <SystemNoticeView item={item} /> : null}
-        suppressAgentRunCopyButton={suppressActions} visualStyle="inline-start" virtualizeTurnGroups={{}} />)
-    })
-    expect(container.querySelector('[data-chat-projection-pending]')).toBeNull()
-    const reserved = Number.parseFloat(container.querySelector<HTMLElement>('[data-chat-virtual-row]')!.style.height)
-    expect(reserved).toBe(getCachedChatUserMessageHeight(userEntry('u', 0, 0), 760) + 156 + 4 + (suppressActions ? 0 : 40))
-  })
-
-  it.each([true, false])('keeps legacy answer geometry stable through hydration (source retained: %s)', async (retainSource) => {
-    const run = steeringBoundaryRun('legacy-answer', 0)
-    run.items = run.items.filter((item) => item.kind === 'assistant' || (item.kind === 'system' && item.presentation === 'steering'))
-    const source = buildChatTurnRestorationSource([run])!
-    const pending: AgentRunEntry = { ...run, items: [{
-      kind: 'system', key: 'pending', level: 'info', display: 'status', message: 'Loading',
-      details: {
-        projectionPending: true,
-        projectionPendingRenderManifest: buildChatTurnRenderManifest([run]),
-        projectionPendingLayoutPlan: getCachedChatTurnLayoutPlanFromSource(source, 760),
-        ...(retainSource ? { projectionPendingRenderSource: source } : {}),
-      },
-    }] }
-    const entries = [userEntry('user', 0, 0), {
-      ...userEntry('answer', 0, 1), messageIndex: 1, text: 'Format? Markdown', delivery: 'steer',
-      questionReplies: [{ questionItemId: 'format', question: 'Format?', answer: 'Markdown' }],
-    }]
-    const render = (entry: AgentRunEntry) => <ChatScrollableTranscript
-      userMessageEntries={entries} agentRunEntries={[entry]}
-      renderUserMessage={(entry) => <div>{entry.text}</div>}
-      renderAgentItem={(item) => <SharedAgentItemRenderer item={item} />}
-      visualStyle="inline-start" virtualizeTurnGroups={{}} />
-    await act(async () => root.render(render(pending)))
-    const pendingHeight = container.querySelector<HTMLElement>('[data-chat-virtual-row]')!.style.height
-    expect(container.textContent).toContain('Format? Markdown')
-    await act(async () => root.render(render(run)))
-    expect(container.querySelector<HTMLElement>('[data-chat-virtual-row]')!.style.height).toBe(pendingHeight)
-    expect(container.textContent).toContain('Format? Markdown')
-    expect(container.textContent).not.toContain('Steered conversation')
-    expect(container.querySelector('[data-streaming-style-part="worked-disclosure"]')).toBeNull()
-  })
-
-  it('uses one prepared skeleton for work, reconnects, the answer, and edited files', async () => {
-    const rich = reconnectingWorkRun('restored', 0, false)
-    const source = buildChatTurnRestorationSource([rich])!
-    source.fileSummaryCounts = [6]
-    source.orderedBlocks.push({ kind: 'file-summary', blockIndex: 0 })
-    const manifest = buildChatTurnRenderManifestFromSource(source)
-    const pending: AgentRunEntry = { ...rich, items: [{
-      kind: 'system', key: 'pending', level: 'info', display: 'status', message: 'Loading earlier response…',
-      details: { projectionPending: true, projectionPendingRenderSource: source, projectionPendingRenderManifest: manifest },
-    }] }
-    await act(async () => {
-      root.render(<ChatScrollableTranscript userMessageEntries={[userEntry('u', 0, 0)]}
-        agentRunEntries={[pending]} renderUserMessage={(entry) => <div>{entry.text}</div>}
-        renderAgentItem={(item) => item.kind === 'system' ? <SystemNoticeView item={item} /> : null}
-        visualStyle="inline-start" virtualizeTurnGroups={{}} />)
-    })
-    const plan = getCachedChatTurnLayoutPlanFromSource(source, 760)
-    const expectedHeights = [plan.height - 40]
-    const blocks = Array.from(container.querySelectorAll<HTMLElement>('[data-chat-projection-pending-block]'))
-    expect(blocks.map((block) => Number.parseFloat(block.style.minHeight))).toEqual(expectedHeights)
-    expect(container.querySelector('[data-streaming-style-part="worked-disclosure"]')).toBeNull()
-    expect(container.textContent).not.toContain('Reconnecting')
-    expect(container.textContent).not.toContain('Worked')
-    expect(container.querySelector('[data-chat-projection-pending="true"]')).not.toBeNull()
-  })
-
-  it('keeps restored messages visible while an individual response is pending', async () => {
-    const onVisibleTurnIndexesChange = vi.fn()
-    const pendingRun: AgentRunEntry = {
-      ...assistantRun('pending', 1),
-      items: [{
-        kind: 'system', key: 'pending-status', level: 'info',
-        display: 'status', message: 'Loading earlier response…',
-        details: { projectionPending: true, projectionPendingCharacterCount: 1800 },
-      }],
-    }
-    const render = (pending: boolean) => (
-      <ChatScrollableTranscript
-        userMessageEntries={[userEntry('user-0', 0, 1), userEntry('user-1', 1, 2)]}
-        agentRunEntries={[assistantRun('ready', 0), pending ? pendingRun : assistantRun('loaded', 1)]}
-        renderUserMessage={(entry) => <div>{entry.text}</div>}
-        renderAgentItem={(item) => item.kind === 'system' ? <SystemNoticeView item={item} /> : renderAgentItem(item)}
-        visualStyle="inline-start"
-        virtualizeTurnGroups={{ onVisibleTurnIndexesChange }}
-      />
-    )
-    await act(async () => root.render(render(true)))
-    const scroll = container.querySelector<HTMLElement>('[data-streaming-style-part="chat-scroll-container"]')!
-    expect(scroll.style.visibility).not.toBe('hidden')
-    expect(scroll.hasAttribute('aria-hidden')).toBe(false)
-    expect(scroll.textContent).toContain('Prompt 1')
-    expect(scroll.textContent).toContain('Reply 0')
-    expect(scroll.textContent).toContain('Loading earlier response…')
-    expect(onVisibleTurnIndexesChange).toHaveBeenCalled()
-    expect(container.querySelector('[aria-label="Loading conversation…"]')).toBeNull()
-
-    await act(async () => root.render(render(false)))
-    expect(scroll.style.visibility).not.toBe('hidden')
-    expect(scroll.textContent).toContain('Reply 0')
-    expect(scroll.textContent).toContain('Reply 1')
-    expect(scroll.textContent).not.toContain('Loading earlier response…')
   })
 
   it('keeps the latest copy button visible while older assistant actions reveal on hover', async () => {
@@ -1211,12 +1061,6 @@ describe('ChatScrollableTranscript assistant actions', () => {
     expect(container.textContent).not.toContain('Steered conversation')
     expect(container.querySelector('[data-streaming-style-part="worked-disclosure"]')).toBeNull()
     expect(container.textContent!.indexOf('Ordered reply')).toBeLessThan(container.textContent!.indexOf('Reply after steer'))
-    await act(async () => root.render(render({ ...run, items: [{
-      kind: 'system', key: 'pending', runId: run.runId, level: 'info', message: 'Loading', display: 'status',
-      details: { projectionPending: true, projectionPendingRenderManifest: buildChatTurnRenderManifest([run]) },
-    }] })))
-    expect(container.textContent).toContain('Ordered reply')
-    expect(container.querySelector('[data-streaming-style-part="worked-disclosure"]')).toBeNull()
   })
 
   it.each([
@@ -1274,90 +1118,6 @@ describe('ChatScrollableTranscript assistant actions', () => {
     />))
     expect(container.textContent).toContain('Asking question')
     expect(container.textContent).not.toContain('Thinking')
-  })
-
-  it('preserves steering bubbles between pending skeletons without showing work controls', async () => {
-    const richRun: AgentRunEntry = {
-      key: 'rich-run',
-      turnIndex: 0,
-      runId: 'rich-run',
-      items: [
-        {
-          kind: 'thinking',
-          key: 'thinking',
-          runId: 'rich-run',
-          text: 'Working',
-          isComplete: true,
-          startedAtMs: 1_000,
-          completedAtMs: 5_000,
-        },
-        {
-          kind: 'system',
-          key: 'steering',
-          runId: 'rich-run',
-          level: 'info',
-          message: 'Steered conversation',
-          display: 'status',
-          presentation: 'steering',
-        },
-        {
-          kind: 'assistant',
-          key: 'answer',
-          runId: 'rich-run',
-          segmentId: 'answer',
-          text: 'Final answer',
-          isFinal: true,
-        },
-      ],
-    }
-    const manifest = buildChatTurnRenderManifest([richRun])
-    const pendingRun: AgentRunEntry = {
-      key: 'pending-run',
-      turnIndex: 0,
-      runId: 'pending-run',
-      items: [{
-        kind: 'system',
-        key: 'pending',
-        runId: 'pending-run',
-        level: 'info',
-        message: 'Loading earlier response…',
-        display: 'status',
-        details: {
-          projectionPending: true,
-          projectionPendingRenderManifest: manifest,
-        },
-      }],
-    }
-
-    await act(async () => {
-      root.render(
-        <ChatScrollableTranscript
-          userMessageEntries={[
-            userEntry('user-1', 0, 1_000),
-            {
-              ...userEntry('steer-1', 0, 2_000),
-              messageIndex: 1,
-              text: 'Please steer this turn',
-              delivery: 'steer',
-            },
-          ]}
-          agentRunEntries={[pendingRun]}
-          renderUserMessage={(entry) => <div>{entry.text}</div>}
-          renderAgentItem={(item) => item.kind === 'system' ? <span>{item.message}</span> : null}
-          visualStyle="inline-start"
-          suppressEmptyState
-        />,
-      )
-    })
-
-    expect(container.querySelector('[data-streaming-style-part="worked-disclosure"]')).toBeNull()
-    expect(container.textContent).not.toContain('Worked for')
-    expect(container.textContent).not.toContain('Steered conversation')
-    const bubble = container.querySelector('[data-message-key="user-steer-1"]')!
-    expect(bubble.textContent).toBe('Please steer this turn')
-    expect(bubble.previousElementSibling?.getAttribute('data-chat-projection-pending-block')).toBe('true')
-    expect(bubble.nextElementSibling?.getAttribute('data-chat-projection-pending-block')).toBe('true')
-    expect(container.querySelector('[data-chat-projection-pending="true"]')).not.toBeNull()
   })
 
   describe('final-answer work timing', () => {

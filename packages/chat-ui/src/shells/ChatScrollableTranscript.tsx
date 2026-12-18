@@ -35,8 +35,7 @@ import { type ChatVirtualRowMeasureOptions, ChatVirtualMeasuredRow } from './Cha
 import {
   type TurnGroup,
   MIN_MEASURED_TURN_GROUP_HEIGHT_PX,
-  estimateAgentItemHeight,
-  estimateProjectionPlaceholderHeight,
+  estimateAgentHeight,
   estimateTurnGroupHeight,
   turnGroupMeasurementIdentity,
   prepareTurnGroup,
@@ -847,11 +846,10 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
       }
     }
 
-    return groups.map(group => prepareTurnGroup(group, virtualViewport.width, !suppressAgentRunCopyButton))
+    return groups.map(group => prepareTurnGroup(group))
   }, [
     topLevel, steering, hiddenTurnGroupCount, userMessageEntries, groupedRuns, liveTurnIndex, liveTurnId,
     placeholderTurnIndex,
-    fontMetricsVersion, virtualViewport.width, suppressAgentRunCopyButton,
   ])
 
   const lastGroup = React.useMemo(() => {
@@ -859,8 +857,8 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
     if (!group || !live) return group
     return prepareTurnGroup({
       ...group, agentItem: { kind: 'agent', entry: live },
-    }, virtualViewport.width, !suppressAgentRunCopyButton)
-  }, [renderedTurnGroups, live, virtualViewport.width, suppressAgentRunCopyButton])
+    })
+  }, [renderedTurnGroups, live])
 
   const modelChangeEventsByUserKey = React.useMemo(() => {
     const eventsByUserKey = new Map<string, ChatTranscriptModelChangeEvent>()
@@ -885,18 +883,6 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
     )
       ? turnGroupMeasuredHeightByUserKeyRef.current.get(group.userEntry.key)
       : undefined
-    const pendingProjection = group.agentItem?.entry.items.some((item) => (
-      item.kind === 'system' && item.details?.projectionPending === true
-    )) === true
-    const needsAgentPlaceholderGeometry = pendingProjection
-      || suspendAgentContent !== undefined
-    const fallbackItem = group.agentItem?.entry.items.find((item) => item.kind === 'system'
-      && item.details?.projectionPending === true
-      && !item.details.projectionPendingRenderManifest
-      && !item.details.projectionPendingLayoutPlan)
-    const fallbackContentHeight = fallbackItem
-      ? estimateAgentItemHeight(fallbackItem, Math.max(32, Math.floor((Math.max(320, virtualViewport.width || 760) - 48) / 8)), false) - 4
-      : undefined
     const deterministicHeight = measuredTurnHeight === undefined
       ? isStreamingTail && previousMeasurement
         ? previousMeasurement.estimatedHeight
@@ -912,9 +898,8 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
       estimatedHeight: deterministicHeight,
       dividerHeight: hasModelChangeDivider ? 52 : 0,
       measurementIdentity,
-      projectionPlaceholderContentHeight: fallbackContentHeight,
-      projectionPlaceholderHeight: needsAgentPlaceholderGeometry
-        ? estimateProjectionPlaceholderHeight(
+      suspendedAgentHeight: suspendAgentContent
+        ? estimateAgentHeight(
             group,
             virtualViewport.width,
             !suppressAgentRunCopyButton,
@@ -1915,9 +1900,9 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
                                 group.userEntry.key,
                               )}
                               suspended={Boolean(suspendAgentContent)}
-                              placeholderMinHeight={virtualRow?.projectionPlaceholderHeight === undefined
+                              placeholderMinHeight={virtualRow?.suspendedAgentHeight === undefined
                                 ? suspendedAgentPlaceholderMinHeight
-                                : Math.ceil(virtualRow.projectionPlaceholderHeight) + 'px'}
+                                : Math.ceil(virtualRow.suspendedAgentHeight) + 'px'}
                               animateUserMessageEntrance={group.userEntry.key === firstUserMessageEntranceKey}
                               onUndoFileChanges={onUndoFileChanges}
                               onReviewFileChanges={onReviewFileChanges}
@@ -1934,12 +1919,6 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
                             key={`turn-${group.userEntry.key}`}
                             rowKey={group.userEntry.key}
                             reservedHeight={virtualRowOffsets.height(renderedIndex)}
-                            projectionPlaceholderHeight={
-                              virtualRow?.projectionPlaceholderHeight
-                            }
-                            projectionPlaceholderContentHeight={
-                              virtualRow?.projectionPlaceholderContentHeight
-                            }
                             measurementIdentity={
                               virtualRow?.measurementIdentity
                               ?? group.userEntry.key
