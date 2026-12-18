@@ -154,9 +154,7 @@ export interface ChatScrollableTranscriptProps<TUser extends ChatTranscriptUserE
 // Internal types
 // ----------------------------------------------------------------------------
 
-type TranscriptScrollAnchor =
-  | { kind: 'bottom' }
-  | { kind: 'turn'; key: string; offsetTop: number }
+type TranscriptScrollAnchor = ChatReadingPosition
 
 interface TranscriptLayoutContinuityState {
   renderWindowTurnCount: number | null
@@ -319,11 +317,19 @@ function readTranscriptScrollAnchor(container: HTMLElement): TranscriptScrollAnc
       continue
     }
 
-    return {
-      kind: 'turn',
-      key,
-      offsetTop: elementRect.top - containerRect.top,
+    const turn: TranscriptScrollAnchor = { kind: 'turn', key, offsetTop: elementRect.top - containerRect.top }
+    // Skipped answer segments can have different estimated heights on reload.
+    // Hit-test just the visible segment, never measure all skipped siblings.
+    if (element.querySelector('[data-chat-large-answer-part]')) {
+      const part = container.ownerDocument.elementFromPoint?.(
+        containerRect.left + container.clientWidth / 2, containerRect.top + container.clientHeight / 2,
+      )?.closest<HTMLElement>('[data-chat-large-answer-part]')
+      const partKey = part?.dataset.chatAgentItemKey
+      if (part && partKey && partKey.length <= 2048 && element.contains(part)) {
+        turn.part = { key: partKey, offsetTop: part.getBoundingClientRect().top - containerRect.top }
+      }
     }
+    return turn
   }
 
   return closestBeforeViewport
@@ -352,6 +358,17 @@ function restoreTranscriptScrollAnchor(
     return false
   }
 
+  if (anchor.part) {
+    const { key, offsetTop } = anchor.part
+    const part = typeof CSS !== 'undefined' && CSS.escape
+      ? element.querySelector<HTMLElement>(`[data-chat-large-answer-part][data-chat-agent-item-key="${CSS.escape(key)}"]`)
+      : Array.from(element.querySelectorAll<HTMLElement>('[data-chat-large-answer-part]'))
+        .find(node => node.dataset.chatAgentItemKey === key)
+    if (part) {
+      container.scrollTop = getTurnGroupElementTop(container, part) - offsetTop
+      return true
+    }
+  }
   container.scrollTop = getTurnGroupElementTop(container, element) - anchor.offsetTop
   return true
 }
@@ -1234,7 +1251,7 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
       // The cold anchor remains authoritative as estimated rows hydrate. A
       // real wheel, pointer or scroll gesture cancels it through the existing
       // user-intent path, so late measurements never pull the reader back.
-      container.scrollTop = coldReadingTop
+      if (!cold.part) container.scrollTop = coldReadingTop
       restoreTranscriptScrollAnchor(container, cold)
       recordScrollPosition(container)
       syncVirtualViewport(container)
@@ -1305,16 +1322,6 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
       resetVirtualAnchorCorrectionGuard()
     }
     previousVirtualLayoutRef.current = { offsets: virtualRowOffsets, rowKeys: virtualRowKeys }
-    // Capture after the new virtual range commits, not from the old mounted
-    // rows during a large scrollbar jump. The saved key must be the row the
-    // reader actually sees, not a distant overscan row plus a huge offset.
-    if (readingPositionDirtyRef.current && !coldReadingPositionRef.current && publishReadingPositionRef.current) {
-      const anchor = readTranscriptScrollAnchor(container)
-      if (anchor) {
-        readingPositionDirtyRef.current = false
-        publishReadingPositionRef.current(anchor)
-      }
-    }
   }, [
     cancelVirtualAnchorSettle,
     pinToBottom,
@@ -1332,6 +1339,19 @@ export function ChatScrollableTranscript<TUser extends ChatTranscriptUserEntry =
     virtualTotalHeight,
     coldReadingTop,
   ])
+
+  // Save after the frame-coalesced viewport commit, even when scrolling
+  // within one tall row leaves all layout and range dependencies unchanged.
+  React.useLayoutEffect(() => {
+    const container = scrollContainerRef.current
+    if (!virtualizeTurnGroupsEnabled || !container || !readingPositionDirtyRef.current ||
+        coldReadingPositionRef.current || !publishReadingPositionRef.current) return
+    const anchor = readTranscriptScrollAnchor(container)
+    if (anchor) {
+      readingPositionDirtyRef.current = false
+      publishReadingPositionRef.current(anchor)
+    }
+  }, [virtualizeTurnGroupsEnabled, virtualViewport.scrollTop, virtualRowOffsets, virtualRowKeys])
 
   const suspendedAgentPlaceholderMinHeight =
     suspendAgentContent?.placeholderMinHeight ?? DEFAULT_SUSPENDED_AGENT_PLACEHOLDER_MIN_HEIGHT

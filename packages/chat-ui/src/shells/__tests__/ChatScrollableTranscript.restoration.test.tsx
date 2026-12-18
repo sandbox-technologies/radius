@@ -21,6 +21,10 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(640)
   vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(6000)
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (this.dataset.chatLargeAnswerPart) {
+      const top = Number(this.dataset.partTop) - (viewport()?.scrollTop ?? 0)
+      return { top, bottom: top + 1000, left: 0, right: 640, width: 640, height: 1000, x: 0, y: top, toJSON() {} }
+    }
     const key = this.dataset.messageKey
     const index = key?.startsWith('user-entry-') ? Number(key.slice('user-entry-'.length)) : null
     const top = index === null ? 0 : index * 100 - (viewport()?.scrollTop ?? 0)
@@ -42,6 +46,27 @@ async function render(rows = entries) {
   await act(async () => { vi.advanceTimersByTime(32) })
 }
 
+it('keeps only bounded segment metadata and falls back to the original turn', () => {
+  const part = { key: 'assistant-841', offsetTop: -728.25 }
+  expect(normalizeChatReadingPosition({ ...initial, part: { ...part, text: 'not stored' } })).toEqual({ ...initial, part })
+  for (const invalid of [null, {}, { ...part, key: 'x'.repeat(2049) }, { ...part, offsetTop: Infinity }]) {
+    expect(normalizeChatReadingPosition({ ...initial, part: invalid })).toEqual(initial)
+  }
+})
+
+it.each([true, false])('restores a segment only inside its original turn (present: %s)', async present => {
+  const part = { key: 'assistant-841', offsetTop: -72 }
+  await act(async () => root.render(<ChatScrollableTranscript
+    userMessageEntries={entries} agentRunEntries={[]}
+    renderUserMessage={entry => entry.key === 'entry-11' || (present && entry.key === 'entry-12')
+      ? <p data-chat-large-answer-part="true" data-chat-agent-item-key={part.key}
+          data-part-top={entry.key === 'entry-11' ? 1100 : 1280}>{entry.text}</p>
+      : <p>{entry.text}</p>}
+    renderAgentItem={() => null} readingPosition={{ initial: { ...initial, part }, onChange }}
+    scrollToBottomOnMount suppressEmptyState />))
+  expect(viewport().scrollTop).toBe(present ? 1352 : 1225)
+})
+
 it('mounts and aligns a saved historical row instead of the tail after delayed history arrives', async () => {
   await render([])
   await render()
@@ -51,6 +76,23 @@ it('mounts and aligns a saved historical row instead of the tail after delayed h
   expect(viewport().scrollTop).toBe(1225)
   expect(container.querySelector('[data-message-key="user-entry-59"]')).toBeNull()
   expect(onChange.mock.calls.some(([value]) => value.kind === 'bottom')).toBe(false)
+})
+
+it('updates the saved offset when scrolling again within the same virtual rows', async () => {
+  await render()
+  const move = async (top: number) => {
+    await act(async () => {
+      viewport().dispatchEvent(new WheelEvent('wheel', { deltaY: 10, bubbles: true }))
+      viewport().scrollTop = top
+      viewport().dispatchEvent(new Event('scroll'))
+      vi.advanceTimersByTime(32)
+    })
+  }
+  await move(1235)
+  const first = onChange.mock.calls.at(-1)?.[0]
+  expect(first?.kind).toBe('turn')
+  await move(1245)
+  expect(onChange.mock.calls.at(-1)?.[0]).toEqual({ ...first, offsetTop: first.offsetTop - 10 })
 })
 
 it('user scrolling cancels cold restoration and persists the newly mounted reading anchor', async () => {
