@@ -14,16 +14,22 @@ import { receive, send } from '../../../src/main/radiusd/protocol.ts'
 import { applyItemPatch } from '../../../src/shared/chat/conversation.ts'
 import { packagedHeavyChatConfig } from './packaged-heavy-chat-probe.mjs'
 
-test('compiled radiusd delivers a real live socket frame and exact durable replay', { timeout: 60000 }, async t => {
+async function launch(t) {
   const home = await mkdtemp(join(tmpdir(), 'radius-replay-'))
   const socket = join(home, 'd.sock')
   const child = fork(new URL('./radiusd-replay-child.mjs', import.meta.url),
     [socket, join(home, 'state', 'agent-chat.sqlite'), resolve(import.meta.dirname, '../../../out/main')],
     { env: { ...process.env, RADIUS_HOME: home }, execArgv: [] })
-  let client
+  const clients = []
+  const connect = async () => {
+    const client = createConnection(socket)
+    clients.push(client)
+    await once(client, 'connect')
+    return client
+  }
   const exited = once(child, 'exit')
   t.after(async () => {
-    client?.destroy()
+    for (const client of clients) client.destroy()
     if (child.exitCode === null && child.signalCode === null) child.kill()
     await exited
     await rm(home, { recursive: true, force: true })
@@ -44,6 +50,11 @@ test('compiled radiusd delivers a real live socket frame and exact durable repla
     assert.equal(msg.id, id)
     return msg.value
   }
+  return { call, connect, hello, child }
+}
+
+test('compiled radiusd delivers a real live socket frame and exact durable replay', { timeout: 60000 }, async t => {
+  const { call, connect, hello, child } = await launch(t)
   const base = packagedHeavyChatConfig(true, true)
   const durationSeconds = process.env.RADIUS_REPLAY_LONG_SAMPLE === '1' ? 10 : 2
   const config = { ...base, durationSeconds }
@@ -51,8 +62,7 @@ test('compiled radiusd delivers a real live socket frame and exact durable repla
   const names = base.conversationIds
   assert.equal((await call('init', config)).pid, child.pid)
   for (const name of names) assert.equal(await call('seed', name), 625)
-  client = createConnection(socket)
-  await once(client, 'connect')
+  const client = await connect()
   const active = new Set(), finished = new Set(), opened = new Set()
   const previous = new Map()
   const traffic = { history: 0, liveFull: 0, terminal: 0, patches: 0 }
@@ -147,5 +157,68 @@ test('compiled radiusd delivers a real live socket frame and exact durable repla
   t.diagnostic(JSON.stringify({ scope: 'compiled-daemon-socket-only', durationSeconds, history: 5000, active: active.size,
     liveHashes: names.map(name => liveHashes.get(name).digest('hex')),
     completed: finished.size, frames, patches, traffic, itemBytes, changedRowBytes: bytes, before, after, verified: verified.turns }))
+  await call('cleanup')
+})
+
+test('a stalled socket drains only current keys and cannot delay a second desktop', { timeout: 30000 }, async t => {
+  const { call, connect, hello } = await launch(t)
+  const [a, b] = packagedHeavyChatConfig(true, true).conversationIds
+  await call('init', { conversationIds: [a, b], historyTurnsPerConversation: 625, hz: 60, durationSeconds: 1 })
+  for (const id of [a, b]) assert.equal(await call('seed', id), 625)
+  const fast = await connect()
+  const slow = await connect()
+  const initialized = Promise.withResolvers()
+  const observed = Promise.withResolvers()
+  receive(fast, msg => {
+    if (msg.hello) assert.equal(msg.hello, 'accepted')
+    else if (msg.id === 1) {
+      assert.ok(!msg.error)
+      initialized.resolve()
+    } else {
+      assert.equal(msg.key, 'reused')
+      assert.equal(msg.update.conversationId, a)
+      if (msg.update.changed.some(row => JSON.parse(row).status === 'completed' && JSON.parse(row).id === a + '-live')) {
+        observed.resolve()
+      }
+    }
+  })
+  send(fast, hello)
+  send(fast, { op: 'command', method: 'readConversationJournal', args: [a, null, 1], id: 1 })
+  await initialized.promise
+  const attach = (socket, key, id, limit = 8) => send(socket, { op: 'attach', key, id, limit })
+  attach(fast, 'reused', a)
+  // Leave the second connection unread through the terminal commits. Its
+  // initial 625-turn response is larger than the local socket buffers.
+  send(slow, hello)
+  attach(slow, 'bulk', a, 625)
+  attach(slow, 'removed', a)
+  send(slow, { op: 'detach', key: 'removed' })
+  attach(slow, 'reused', a)
+  attach(slow, 'reused', b)
+  for (const id of [a, b]) await call('attach', id)
+  await call('start')
+  await observed.promise
+  const verified = await call('verify')
+  assert.equal(verified.turns.length, 2)
+  const drained = Promise.withResolvers()
+  const complete = new Set()
+  let bulk = false
+  receive(slow, msg => {
+    if (msg.hello) return
+    assert.ok(['bulk', 'reused'].includes(msg.key))
+    const id = msg.key === 'bulk' ? a : b
+    assert.equal(msg.update.conversationId, id)
+    if (msg.key === 'bulk' && !bulk) {
+      assert.equal(msg.update.order.length, 625)
+      bulk = true
+    }
+    for (const raw of msg.update.changed) {
+      const row = JSON.parse(raw)
+      if (row.id === id + '-live' && row.status === 'completed') complete.add(id)
+    }
+    if (complete.size === 2) drained.resolve()
+  })
+  await drained.promise
+  assert.ok(bulk)
   await call('cleanup')
 })
