@@ -1,3 +1,4 @@
+import { runtimeHost } from '../../runtime-host'
 import {
   openSqliteDatabase,
   type SqliteDatabaseLike,
@@ -9,7 +10,7 @@ export type AgentChatDatabase = SqliteDatabaseLike
 export type { StatementLike }
 
 export function defaultAgentChatDbPath(): string {
-  return radiusBrowserStatePath('agent-chat.sqlite')
+  return runtimeHost().databasePath ?? radiusBrowserStatePath('agent-chat.sqlite')
 }
 
 export function openAgentChatDatabase(options: {

@@ -64,6 +64,12 @@ if (browserShellUserDataDir) {
   app.setPath('userData', join(app.getPath('appData'), 'Radius'))
 }
 
+initializeRuntimeHost({
+  root: app.getAppPath(), packaged: app.isPackaged, resources: process.resourcesPath,
+  userDataPath: app.getPath('userData'),
+  nodeExecutable: (process as NodeJS.Process & { helperExecPath?: string }).helperExecPath || process.execPath,
+})
+
 const RADIUS_ENABLED_CHROMIUM_FEATURES = [
   'ExperimentalOmniboxLabs',
   'AIPromptAPI',
@@ -919,6 +925,7 @@ import {
   type ChatConversationOpenFromHistoryRequest,
 } from '@shared/chat/history-contracts'
 import { registerConversations } from './radiusd/desktop'
+import { initializeRuntimeHost } from './runtime-host'
 import { chatTurnService, onEffect } from '@main/lib/chat/chat-turn-runtime'
 import { registerChatVisualizationHandlers } from '@main/lib/chat/chat-visualization-ipc'
 import { registerChatInspectorHandlers } from '@main/lib/chat/chat-inspector-ipc'
@@ -9006,7 +9013,7 @@ app.whenReady().then(async () => {
     },
   )
   ipcMain.handle(CHAT_QUEUE_CHANNEL, (_event, command: import('@shared/chat/contracts').QueueCommand) => call('updateQueue', command))
-  registerConversations(ipcMain, { app, onEffect, userDataPath: app.getPath('userData'), appPath: app.getAppPath(), packaged: app.isPackaged })
+  registerConversations(ipcMain, { app, onEffect })
   ipcMain.handle(CHAT_TURN_CONTROL_ATTACH_CHANNEL, (event, request: BrowserShellChatTurnControlAttachRequest) =>
     chatTurnService.attachBrowserControl(request, event.sender))
   ipcMain.on(CHAT_TURN_CONTROL_DETACH_CHANNEL, (event, request: BrowserShellChatTurnControlDetachRequest) =>

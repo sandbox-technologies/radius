@@ -1,6 +1,6 @@
 import { mkdir, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import * as electron from 'electron'
+import { runtimeHost } from '../../runtime-host'
 
 import { runAcpLogin } from '@main/lib/agent-runtime/acp-login.ts'
 import type { RuntimeAgentSettingsStatus } from '@main/lib/agent-runtime/extensions/types.ts'
@@ -18,7 +18,7 @@ const PROJECT_AUTH_VARIABLES = [
 ]
 
 function profileDirectory(): string {
-  return join(process.env.RADIUS_USER_DATA_PATH ?? electron.app.getPath('userData'), 'antigravity')
+  return join(runtimeHost().userDataPath, 'antigravity')
 }
 
 function verifiedSignInPath(): string {

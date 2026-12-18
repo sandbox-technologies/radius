@@ -1,3 +1,4 @@
+import { initializeRuntimeHost, runtimeHost } from '../runtime-host'
 import { createServer } from 'node:net'
 import { CONVERSATION_PAGE_SIZE } from '@shared/chat/conversation'
 import { ConversationService, type Subscription } from './conversation-service'
@@ -9,8 +10,8 @@ import { receive, send, type Request } from './protocol'
 
 process.title = 'radiusd'
 process.umask(0o077)
-const [, , socketPath, databasePath] = process.argv
-process.env.RADIUSD_DATABASE = databasePath
+const [, , socketPath, databasePath, config] = process.argv
+initializeRuntimeHost({ ...(config ? JSON.parse(config) : runtimeHost()), databasePath })
 const observers = new Set<Subscription>()
 let service: ConversationService
 let storage: Promise<ChatStorage> | undefined

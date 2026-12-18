@@ -1,3 +1,4 @@
+import { runtimeHost } from '../../../runtime-host'
 import { firstTurnPhaseTimer } from '@main/lib/agent-runtime/first-turn-timing.ts'
 import { parseHarnessDiagnosticLine } from '@main/lib/agent-runtime/harness-diagnostics.ts'
 import { buildHarnessDiagnosticBreadcrumb } from '@main/lib/agent-runtime/harness-diagnostics-sentry.ts'
@@ -388,20 +389,10 @@ export class ExternalAgentHarnessProcessManager {
     let runtime: NodeRuntimeCommand | undefined
     let hostEnv: RadiusHarnessHostEnv = {}
     if (rawCommand === 'radius-agent-harness-worker') {
-      const [{ getHarnessNodeRuntimeCommand }, { radiusCliEnvironment }] = await Promise.all([
-        import('@main/lib/agent-runtime/node-runtime'),
-        import('@main/features/cli/radius-cli-paths'),
-      ])
-      runtime = getHarnessNodeRuntimeCommand()
-      const electron = await import('electron')
-      const app = electron.app
-      hostEnv = {
-        cliEnvironment: radiusCliEnvironment(process.env.PATH ?? ''),
-      }
-      if (app) {
-        if (!app.isReady()) await app.whenReady()
-        hostEnv.userDataPath = app.getPath('userData')
-      }
+      const { radiusCliEnvironment } = await import('@main/features/cli/radius-cli-paths')
+      const host = runtimeHost()
+      runtime = { command: host.nodeExecutable, env: { ELECTRON_RUN_AS_NODE: '1' } }
+      hostEnv = { cliEnvironment: radiusCliEnvironment(), userDataPath: host.userDataPath }
     }
     const command = resolveExternalProcessCommand(this.descriptor, activation, runtime, hostEnv)
     mark('command-resolved')

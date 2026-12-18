@@ -1,3 +1,4 @@
+import { runtimeHost } from '../../runtime-host'
 import { randomUUID } from 'node:crypto'
 import { existsSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -1619,7 +1620,7 @@ export class ClaudeCodeSessionManager {
         if (this.cancelledMoves.has(conversationId)) return
         if (to === null && toLocalCwd) {
           this.localCwdOverrides.set(conversationId, nextLocalCwd)
-          if (process.versions.electron || process.env.RADIUSD_DATABASE) {
+          if (runtimeHost().databasePath) {
             try {
               const {
                 lookupMovedLocalCwdForChat,
@@ -1894,7 +1895,7 @@ export class ClaudeCodeSessionManager {
       if (localCwdChanged) {
         if (prevLocalOverride !== undefined) this.localCwdOverrides.set(conversationId, prevLocalOverride)
         else this.localCwdOverrides.delete(conversationId)
-        if (process.versions.electron || process.env.RADIUSD_DATABASE) {
+        if (runtimeHost().databasePath) {
           try {
             const { setCwdForChat, setMovedLocalCwdForChat } = await import('@main/lib/chat/chat-cwd.ts')
             const chatKey = extras?.chatId ?? base.sessionId

@@ -1,3 +1,4 @@
+import { runtimeHost } from '../../runtime-host'
 import { createTurnMetrics, collectTurnMetrics, type TurnMetrics } from '../observability/chat-telemetry/chat-turn-recorder'
 import { recordBrowserTraceEvents, finishBrowserTraceForTurn } from '@main/features/browser-harness/consolidation'
 import { discardBrowserTraceForTurn } from '@main/features/browser-harness/consolidation/trace-recorder'
@@ -1797,10 +1798,10 @@ export class ChatTurnService {
     this.journal.completeTurn(active.turnId, status, endPayload.message, completedAt, endPayload.reportedRunId)
     emitHostEffect({ type: 'finish', turnId: active.turnId, metrics: active.metrics,
       end: { status, completedAt, message: endPayload.message, usedModelId: active.modelId } })
-    if (!active.host.privateBrowsing && process.env.RADIUS_USER_DATA_PATH) {
+    if (!active.host.privateBrowsing) {
       finishBrowserTraceForTurn(active.turnId, {
         turnId: active.turnId, conversationId: active.conversationId, profileId: active.request.context.identity.profileId,
-      }, { userDataPath: process.env.RADIUS_USER_DATA_PATH, status, goal: latestUserTextFromRequest(active.request) })
+      }, { userDataPath: runtimeHost().userDataPath, status, goal: latestUserTextFromRequest(active.request) })
     }
     try {
       if (this.journal.getFileChangeSummariesForTurn(active.turnId, active.cwd).length) {
@@ -1941,6 +1942,6 @@ export class ChatTurnService {
   }
 }
 
-const database = openAgentChatDatabase({ dbPath: process.env.RADIUSD_DATABASE })
+const database = openAgentChatDatabase()
 const history = new SqliteChatHistoryStore(database)
 export const chatTurnService = new ChatTurnService(openChatTurnJournal({ db: database }))

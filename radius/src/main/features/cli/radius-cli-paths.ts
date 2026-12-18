@@ -1,20 +1,9 @@
-import * as electron from 'electron'
+import { runtimeHost } from '../../runtime-host'
 import { join, resolve } from 'node:path'
 import { prependExecutableDirectory } from './radius-cli-path-utils.ts'
 
-// A detached worker uses the installation it was launched from.
-export function runtimeInstallation() {
-  if (process.env.RADIUSD_APP_PATH) return {
-    root: process.env.RADIUSD_APP_PATH,
-    packaged: process.env.RADIUSD_PACKAGED === '1',
-    resources: process.env.RADIUSD_RESOURCES,
-  }
-  const app = Reflect.get(electron, 'app') as Electron.App
-  return { root: app.getAppPath(), packaged: app.isPackaged, resources: process.resourcesPath }
-}
-
 export function resolveBundledRadiusCliDirectory(): string {
-  const { root, packaged, resources: resourcesPath } = runtimeInstallation()
+  const { root, packaged, resources: resourcesPath } = runtimeHost()
   if (packaged) {
     if (!resourcesPath) throw new Error('Electron resourcesPath is unavailable.')
     return join(resourcesPath, 'cli')
@@ -27,7 +16,7 @@ export function resolveBundledRadiusCliLauncherPath(): string {
 }
 
 export function resolveBundledRadiusCliMetadataPath(): string {
-  return runtimeInstallation().packaged
+  return runtimeHost().packaged
     ? join(resolveBundledRadiusCliDirectory(), 'metadata.json')
     : resolve(resolveBundledRadiusCliDirectory(), '..', 'package.json')
 }

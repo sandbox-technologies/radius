@@ -1,3 +1,4 @@
+import { runtimeHost } from '../runtime-host'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, unlinkSync } from 'node:fs'
@@ -45,9 +46,6 @@ interface Pending {
 const pending = new Map<number, Pending>()
 let serial = 0
 let desktop: ((effect: HostEffect) => void) | undefined
-let userDataPath: string | undefined
-let appPath: string | undefined
-let packaged = false
 export function call<K extends keyof Commands>(
   method: K,
   ...args: Parameters<Commands[K]>
@@ -167,20 +165,15 @@ function reconnect(path: string) {
   if ((observers.size || pending.size) && attempt++ % 10 === 0) {
     try {
       // Electron's own Node runtime can import bundled ESM inside app.asar.
-      const helper = (process as NodeJS.Process & { helperExecPath?: string }).helperExecPath
-      const command = helper && existsSync(helper) ? helper : process.execPath
+      const host = runtimeHost()
       const entry = [join(__dirname, 'radiusd.js'), join(__dirname, '..', 'radiusd.js')].find(existsSync)
       if (!entry) throw new Error('Missing radiusd entry')
-      const child = spawn(command, [entry, path, defaultAgentChatDbPath()], {
+      const child = spawn(host.nodeExecutable, [entry, path, defaultAgentChatDbPath(), JSON.stringify(host)], {
         detached: true,
         stdio: 'ignore',
         env: {
           ...process.env,
           ELECTRON_RUN_AS_NODE: '1',
-          RADIUS_USER_DATA_PATH: userDataPath,
-          RADIUSD_APP_PATH: appPath,
-          RADIUSD_PACKAGED: packaged ? '1' : '0',
-          RADIUSD_RESOURCES: process.resourcesPath,
         },
       })
       child.on('error', () => console.warn('[radiusd] Launch failed'))
@@ -198,16 +191,10 @@ export function registerConversations(
   options?: {
     app: App
     onEffect(effect: HostEffect): void
-    userDataPath: string
-    appPath: string
-    packaged: boolean
   },
 ) {
   desktop = options?.onEffect
   if (desktop && socket) send(socket, { op: 'desktop' })
-  userDataPath = options?.userDataPath
-  appPath = options?.appPath
-  packaged = options?.packaged ?? false
   function detach(key: string) {
     if (observers.delete(key) && socket) send(socket, { op: 'detach', key })
   }
