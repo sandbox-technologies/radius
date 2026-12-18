@@ -1,3 +1,4 @@
+import { onContentsDestroyed } from '../browser-runtime/window-lifetime'
 import { runtimeHost } from '../runtime-host'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -220,7 +221,7 @@ export function registerConversations(
   // cannot receive data and relinquishes the cursor on attach or navigation.
   options?.app?.on('web-contents-created', (_, contents) => {
     const key = 'opening/' + contents.id
-    contents.once('destroyed', () => detach(key))
+    onContentsDestroyed(contents, () => detach(key))
     contents.on('did-start-navigation', (_event, url, inPlace, mainFrame) => {
       if (!mainFrame || inPlace) return
       const id = parseChatPageUrl(url)
@@ -245,7 +246,7 @@ export function registerConversations(
         return
       if (!senders.has(sender)) {
         senders.add(sender)
-        sender.once('destroyed', () => {
+        onContentsDestroyed(sender, () => {
           for (const [key, observer] of observers) if (observer.sender === sender) detach(key)
         })
       }

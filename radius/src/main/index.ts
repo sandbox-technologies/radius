@@ -1,3 +1,4 @@
+import { onAppQuit, onContentsDestroyed } from './browser-runtime/window-lifetime'
 // Must be the first import: installs `error` listeners on stdout/stderr
 // before anything else can log, so a Ctrl+C teardown that closes the
 // parent pipe doesn't surface as an EPIPE uncaught exception popup.
@@ -2234,7 +2235,7 @@ function setBrowserTabShortcutFocusState(
   browserTabShortcutFocusByWindowId.set(window.id, current)
   if (browserTabShortcutFocusCleanupWindowIds.has(window.id)) return
   browserTabShortcutFocusCleanupWindowIds.add(window.id)
-  window.once('closed', () => {
+  onWindowClosed(window, () => {
     browserTabShortcutFocusCleanupWindowIds.delete(window.id)
     browserTabShortcutFocusByWindowId.delete(window.id)
   })
@@ -2307,7 +2308,7 @@ function ensureWarmNewtabRendererStateCleanup(sender: WebContents): void {
   }
   // A destroyed or reloading shell has no keeper listening anymore; a stale
   // ready state or presentation seed must not survive that renderer.
-  sender.once('destroyed', () => {
+  onContentsDestroyed(sender, () => {
     warmNewtabCleanupInstalledShellWebContentsIds.delete(sender.id)
     clear()
   })
@@ -2703,7 +2704,7 @@ function scheduleNativeBlankBrowserTabShortcut(window: BrowserWindow): void {
 
   if (!pendingNewTabShortcutBurstCleanupWindowIds.has(window.id)) {
     pendingNewTabShortcutBurstCleanupWindowIds.add(window.id)
-    window.once('closed', () => {
+    onWindowClosed(window, () => {
       const closingPending = pendingNewTabShortcutBurstsByWindowId.get(window.id)
       if (closingPending) clearTimeout(closingPending.settleTimer)
       pendingNewTabShortcutBurstsByWindowId.delete(window.id)
@@ -4676,7 +4677,7 @@ async function playStartupNativeNux(
         () => appQuitRequested || updateRestartWindowCloseGuarded,
         error => console.error('[nux] Presentation close failed', error))
       externalLinkWindowHistory.observe(host)
-      host.once('closed', () => {
+      onWindowClosed(host, () => {
         forgetProfileSpacePresentation(host.id)
         if (!settled) { nativeNuxAnalytics.finish(false); finish(false) }
       })
@@ -5703,7 +5704,7 @@ function ensureBrowserPresentationSurface(window: BrowserWindow): void {
     error => console.error('[spaces] Presentation close failed', error))
   externalLinkWindowHistory.observe(host)
   host.on('focus', () => profileSpaces.schedulePrewarm(activeProfileSpaceWindow(host)))
-  host.once('closed', () => { forgetProfileSpacePresentation(host.id) })
+  onWindowClosed(host, () => { forgetProfileSpacePresentation(host.id) })
 }
 
 function createAndRegisterManagedWindow(options: CreateManagedWindowOptions = {}): BrowserWindow {
@@ -8855,7 +8856,7 @@ app.whenReady().then(async () => {
   registerChatStorageHistoryHandlers(chatStorage, refreshApplicationMenuDebounced)
   registerChatTitleHandlers()
   const disposeTabGroupMetadata = registerTabGroupMetadataHandlers()
-  app.once('will-quit', disposeTabGroupMetadata)
+  onAppQuit(app, disposeTabGroupMetadata)
   const completeStartupTabRestore = registerLiveBrowserTabIdsHandler(() => (
     profileRegistry.listProfiles().flatMap(profile => readPersistedBrowserTabIds(profile.id))
   ))
@@ -8866,7 +8867,7 @@ app.whenReady().then(async () => {
   registerProjectSettingsHandlers()
   registerWorktreeHandlers({ openUrlInTab: sendOpenUrlInTab })
   registerWorktreeNotifications()
-  app.once('will-quit', stopWorktreeIpc)
+  onAppQuit(app, stopWorktreeIpc)
   registerWorktreeTabGuards({ closeManagedWindow: (window, request) => {
     if (!browserWindowRuntimes.has(window.id)) return null
     return import('./browser-runtime/window-worktree-close').then(({ closeNativeWorktreeTabs }) =>
@@ -8880,8 +8881,8 @@ app.whenReady().then(async () => {
   registerTerminalHandlers()
   registerBrowserHarnessFeature((request) => chatTurnService.cancelTurn(request))
   registerCloudVmHandlers()
-  app.once('will-quit', stopCloudVmRuntime)
-  app.once('will-quit', stopAmikaAccess)
+  onAppQuit(app, stopCloudVmRuntime)
+  onAppQuit(app, stopAmikaAccess)
   startupDebug('main:feature-ipc-registered')
   installContentFetchIpcBridge()
   // Current attached-page reads use the separate memory-only tab cache. The
@@ -8949,7 +8950,7 @@ app.whenReady().then(async () => {
     (event): Promise<BrowserShellPickProjectDirectoryResponse> => pickProjectDirectory(event.sender),
   )
   registerAddProjectHandlers()
-  app.once('will-quit', stopAddProjectIpc)
+  onAppQuit(app, stopAddProjectIpc)
   ipcMain.handle(
     CHAT_PICK_FILES_CHANNEL,
     async (event): Promise<BrowserShellPickFilesResponse> => {

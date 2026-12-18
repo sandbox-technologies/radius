@@ -1,3 +1,4 @@
+import { onWindowClosed, onContentsDestroyed } from '../browser-runtime/window-lifetime'
 import { traceClose } from './close-diagnostic-events'
 import { recordNativeCloseDiagnostic } from './native-close-diagnostics'
 import type { BrowserWindow } from 'electron'
@@ -104,10 +105,10 @@ export function observeWindowCloseDiagnostics(
   contents.on('unresponsive', unresponsive)
   contents.on('responsive', responsive)
   contents.on('render-process-gone', gone)
-  contents.on('destroyed', destroyed)
+  const detach = onContentsDestroyed(contents, destroyed)
   window.on('unresponsive', () => log('window-unresponsive', { policy: 'observe-only' }))
   window.on('responsive', () => log('window-responsive'))
-  window.once('closed', () => {
+  onWindowClosed(window, () => {
     nativeEvents.removeListener('window-close-diagnostic', nativeTrace)
     finish('closed')
     closed = true
@@ -118,7 +119,7 @@ export function observeWindowCloseDiagnostics(
     contents.removeListener('unresponsive', unresponsive)
     contents.removeListener('responsive', responsive)
     contents.removeListener('render-process-gone', gone)
-    contents.removeListener('destroyed', destroyed)
+    detach()
   })
   log('observing')
 }

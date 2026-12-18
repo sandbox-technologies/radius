@@ -462,6 +462,8 @@ server.listen(0, '127.0.0.1', async () => {
     app = await openApp(env)
     await providers(env)
     await tabs()
+    await quit()
+    assert.doesNotMatch(fs.readFileSync(root + '/main.log', 'utf8'), /MaxListenersExceededWarning/)
     console.log('PASS: providers, commands, reconnect, restart and activation')
   } catch (error) {
     console.error(error)
