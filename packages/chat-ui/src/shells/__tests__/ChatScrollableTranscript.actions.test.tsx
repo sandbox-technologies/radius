@@ -313,7 +313,7 @@ function assistantRunWithPiEditFileList(key: string, turnIndex: number, fileCoun
   }
 }
 
-function assistantRunWithTrailingWorktreeDiff(key: string, turnIndex: number): AgentRunEntry {
+function assistantRunWithWorktreeDelta(key: string, turnIndex: number): AgentRunEntry {
   const projectPath = '/Users/test/.radius/worktrees/example/inspector-monorepo'
   const absoluteFilePath = `${projectPath}/test.md`
   return {
@@ -368,44 +368,12 @@ function assistantRunWithTrailingWorktreeDiff(key: string, turnIndex: number): A
         text: 'Deleted test.md.',
         isFinal: true,
       },
-      {
-        kind: 'interleaved-explore',
-        key: `${key}-worktree-diff`,
-        runId: key,
-        isActive: false,
-        items: [
-          {
-            kind: 'tool',
-            key: `${key}-worktree-diff-tool`,
-            runId: key,
-            callId: `${key}-worktree-diff-call`,
-            label: 'Edited 1 file',
-            status: 'completed',
-            toolName: 'TurnWorktreeDiff',
-            tool: { kind: 'edit', protocol: 'native', isExploreLike: false },
-            payload: {
-              projectPath,
-              args: {},
-              result: {
-                success: {
-                  snapshotScope: 'turn',
-                  files: [
-                    {
-                      path: 'test.md',
-                      kind: 'delete',
-                      linesAdded: 0,
-                      linesRemoved: 3,
-                      patch: '@@ -1,3 +0,0 @@\n-# Test\n-\n-This is a test Markdown file.',
-                      isBinary: false,
-                    },
-                  ],
-                },
-              },
-            },
-          },
-        ],
-      },
     ],
+    fileDeltaRoot: projectPath,
+    fileDeltas: [{
+      path: 'test.md', kind: 'delete', linesAdded: 0, linesRemoved: 3,
+      patch: '@@ -1,3 +0,0 @@\n-# Test\n-\n-This is a test Markdown file.',
+    }],
   }
 }
 
@@ -1168,13 +1136,9 @@ describe('ChatScrollableTranscript assistant actions', () => {
       expect(button.getAttribute('aria-expanded')).toBe('false')
       await act(async () => button.click())
       expect(button.getAttribute('aria-expanded')).toBe('true')
-      await render([work, { ...answer, isFinal: true }, {
-        kind: 'tool', key: 'diff', runId: 'run-1', callId: 'diff', toolName: 'TurnWorktreeDiff',
-        label: 'Final diff', status: 'completed', startedAtMs: Date.now(), completedAtMs: Date.now(),
-      }], false)
+      await render([work, { ...answer, isFinal: true }], false)
       expect(container.textContent).toContain('Worked for 6m 14s')
       expect(container.querySelector('[data-answer-streaming="false"]')).not.toBeNull()
-      expect(container.textContent).not.toContain('Final diff')
     })
 
     it.each([
@@ -1254,14 +1218,10 @@ describe('ChatScrollableTranscript assistant actions', () => {
       expect(container.textContent).toContain('Worked for 6m 16s')
     })
 
-    it.each(['explore', 'thinking'] as const)('uses nested tool timing in %s without counting finalization snapshots', async (kind) => {
+    it.each(['explore', 'thinking'] as const)('uses nested tool timing in %s', async (kind) => {
       const child = { ...work, completedAtMs: answerAtMs + 2_000 }
-      const snapshot = {
-        ...work, key: 'diff', callId: 'diff', toolName: 'TurnWorktreeDiff',
-        startedAtMs: answerAtMs + 20_000, completedAtMs: answerAtMs + 21_000,
-      }
       const group: AgentEventItem = {
-        kind: 'explore', key: 'group', runId: 'run-1', items: [child, snapshot], optimisticActive: false,
+        kind: 'explore', key: 'group', runId: 'run-1', items: [child], optimisticActive: false,
       }
       const wrapped: AgentEventItem = kind === 'explore' ? group : {
         kind: 'thinking', key: 'thinking', runId: 'run-1', text: 'Checking source', isComplete: true,
@@ -3285,7 +3245,7 @@ describe('ChatScrollableTranscript assistant actions', () => {
     expect(container.textContent).not.toContain('+0-0')
   })
 
-  it('keeps the final reply visible when TurnWorktreeDiff arrives after it', async () => {
+  it('keeps the final reply visible when a worktree delta arrives after it', async () => {
     await act(async () => {
       root.render(
         <ChatScrollableTranscript
@@ -3293,7 +3253,7 @@ describe('ChatScrollableTranscript assistant actions', () => {
             userEntry('user-1', 0, Date.UTC(2026, 6, 22, 18, 7)),
           ]}
           agentRunEntries={[
-            assistantRunWithTrailingWorktreeDiff('run-1', 0),
+            assistantRunWithWorktreeDelta('run-1', 0),
           ]}
           renderUserMessage={(entry) => <div>{entry.text}</div>}
           renderAgentItem={renderAgentItem}
@@ -3356,7 +3316,7 @@ describe('ChatScrollableTranscript assistant actions', () => {
         payload: { projectPath: '/tmp/project', args: { path: 'removed.ts' } },
       },
     ]
-    const changes = [
+    const changes: AgentRunEntry['fileDeltas'] = [
       { path: 'conflict.md', kind: 'modify', linesAdded: 3, linesRemoved: 11, patch: '@@ -1,11 +1,3 @@' },
       { path: 'tests/direct.test.ts', kind: 'modify', linesAdded: 13, linesRemoved: 5, patch: '@@ -1,5 +1,13 @@' },
     ]
@@ -3371,38 +3331,16 @@ describe('ChatScrollableTranscript assistant actions', () => {
   })
 
   it('rejects absolute turn snapshot files outside the declared project', () => {
-    const items: AgentEventItem[] = [
-      {
-        kind: 'tool',
-        key: 'final-turn-snapshot',
-        runId: 'run-1',
-        callId: 'turn-worktree:turn-1',
-        label: 'Edited 2 files',
-        status: 'completed',
-        toolName: 'TurnWorktreeDiff',
-        tool: { kind: 'edit', protocol: 'native', isExploreLike: false },
-        payload: {
-          projectPath: '/tmp/project',
-          args: {},
-          result: {
-            success: {
-              snapshotScope: 'turn',
-              files: [
-                { path: '/tmp/project/src/inside.ts', linesAdded: 2, linesRemoved: 0 },
-                { path: '/Users/test/.agents/skills/ATTEMPTS.md', linesAdded: 32, linesRemoved: 0 },
-              ],
-            },
-          },
-        },
-      },
-    ]
-
-    expect(collectChatFileChanges(items).map((file) => file.path)).toEqual(['src/inside.ts'])
+    const files = collectChatFileChanges([], [
+      { path: '/tmp/project/src/inside.ts', kind: 'modify', linesAdded: 2, linesRemoved: 0 },
+      { path: '/Users/test/.agents/skills/ATTEMPTS.md', kind: 'modify', linesAdded: 32, linesRemoved: 0 },
+    ], '/tmp/project')
+    expect(files.map(file => file.path)).toEqual(['src/inside.ts'])
   })
 
   it('refreshes the last turn card after an authoritative snapshot mutates in place', async () => {
-    const snapshotFiles = [
-      { path: 'src/first.ts', linesAdded: 2, linesRemoved: 0 },
+    const snapshotFiles: AgentRunEntry['fileDeltas'] = [
+      { path: 'src/first.ts', kind: 'modify', linesAdded: 2, linesRemoved: 0 },
     ]
     const run: AgentRunEntry = {
       key: 'run-1',
@@ -3418,27 +3356,9 @@ describe('ChatScrollableTranscript assistant actions', () => {
           text: 'Finished.',
           isFinal: true,
         },
-        {
-          kind: 'tool',
-          key: 'final-turn-snapshot',
-          runId: 'run-1',
-          callId: 'turn-worktree:turn-1',
-          label: 'Edited files',
-          status: 'completed',
-          toolName: 'TurnWorktreeDiff',
-          tool: { kind: 'edit', protocol: 'native', isExploreLike: false },
-          payload: {
-            projectPath: '/tmp/project',
-            args: {},
-            result: {
-              success: {
-                snapshotScope: 'turn',
-                files: snapshotFiles,
-              },
-            },
-          },
-        },
       ],
+      fileDeltaRoot: '/tmp/project',
+      fileDeltas: snapshotFiles,
     }
     const renderTranscript = () => (
       <ChatScrollableTranscript
@@ -3458,7 +3378,7 @@ describe('ChatScrollableTranscript assistant actions', () => {
       (element) => element.getAttribute('aria-label'),
     ).slice(0, 2)).toEqual(['2', '0'])
 
-    snapshotFiles.push({ path: 'src/second.ts', linesAdded: 3, linesRemoved: 1 })
+    snapshotFiles.push({ path: 'src/second.ts', kind: 'modify', linesAdded: 3, linesRemoved: 1 })
     await act(async () => root.render(renderTranscript()))
 
     expect(container.textContent).toContain('Edited 2 files')

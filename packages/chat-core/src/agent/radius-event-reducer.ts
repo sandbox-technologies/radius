@@ -69,7 +69,7 @@ export class RadiusAgentEventReducer {
   private last?: Pick<CanonicalRadiusAgentEvent, 'conversationId' | 'turnId' | 'createdAt' | 'seq'>
   private readonly planProgressByTurnId = new Map<string, RadiusReducedPlanProgress>()
   // A turn snapshot replaces all item changes, even when it is empty.
-  private readonly changes = new Map<string, { scope: 'turn' | 'item'; files: Map<string, RadiusReducedFileChange> }>()
+  private readonly changes = new Map<string, { scope: 'turn' | 'item'; root?: string; files: Map<string, RadiusReducedFileChange> }>()
 
   getState(): RadiusAgentEventReducerState {
     return this.state
@@ -158,6 +158,7 @@ export class RadiusAgentEventReducer {
         if (changes?.scope !== 'turn') return run
         return {
           ...run,
+          fileDeltaRoot: changes.root,
           fileDeltas: Array.from(changes.files.values(), fileDelta),
         }
       }),
@@ -175,6 +176,7 @@ export class RadiusAgentEventReducer {
       turn = { scope, files: new Map() }
       this.changes.set(event.turnId, turn)
     }
+    if (typeof event.payload.projectPath === 'string') turn.root = event.payload.projectPath
     const owner = scope === 'turn' ? '' : stringValue(event.payload.toolId, event.parentId ?? event.eventId)
     if (Array.isArray(event.payload.snapshotPaths)) {
       const retained = new Set(event.payload.snapshotPaths)

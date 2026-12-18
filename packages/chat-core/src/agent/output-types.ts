@@ -251,8 +251,8 @@ export type AgentEventItem =
  */
 export type AgentRunEntry = {
   fileDeltas?: FileDelta[]
-  /** File edits reported by a local child, retaining its execution paths. */
-  changedFiles?: Array<{ path: string; additions: number; deletions: number; kind?: string; patch?: string }>
+  /** Worktree that owns relative deltas. Child captures carry absolute paths. */
+  fileDeltaRoot?: string
   key: string
   turnIndex: number
   runId: string

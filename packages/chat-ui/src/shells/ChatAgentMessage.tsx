@@ -20,7 +20,6 @@ import {
   fileChangeSummaryDebugDetails,
   FileChangesSummaryCard,
   isReviewDebugEnabled,
-  isTurnWorktreeDiffSnapshotSurface,
   logChatReviewDiffTranscript,
   type ChatFileChangeSummaryActionContext,
   type ChatFileChangeSummaryFile,
@@ -129,7 +128,6 @@ const AgentRunContent: React.FC<{
 }
 
 function hasRenderableAgentItemSurface(item: AgentEventItem): boolean {
-  if (isTurnWorktreeDiffSnapshotSurface(item)) return false
 
   switch (item.kind) {
     case 'assistant':
@@ -588,8 +586,8 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
     (entry) => isContextCompactionItem(entry.agentItem) || isCompactionToolItem(entry.agentItem),
   )
   const fileChanges = React.useMemo(
-    () => lastRunFileChanges ?? collectChatFileChanges(item.entry.items, item.entry.fileDeltas),
-    [lastRunFileChanges, item.entry.items, item.entry.fileDeltas],
+    () => lastRunFileChanges ?? collectChatFileChanges(item.entry.items, item.entry.fileDeltas, item.entry.fileDeltaRoot),
+    [lastRunFileChanges, item.entry.items, item.entry.fileDeltas, item.entry.fileDeltaRoot],
   )
   const reviewSummaryAvailable = hasFinalText && fileChanges.length > 0
 

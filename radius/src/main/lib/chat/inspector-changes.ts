@@ -33,7 +33,7 @@ function readChildReceipts(id: string, children: SubagentStore, version: string)
         if (!path.isAbsolute(file.path)) continue
         receipts.push({ target: file.path, owner, followup: followups.has(run.turnId ?? run.key), projectPath: path.dirname(file.path), path: path.basename(file.path),
           turnId: childReviewTurnId(child.threadId, run.turnId ?? run.key), label: `${child.name} · Turn ${run.turnIndex + 1}`,
-          additions: file.additions, deletions: file.deletions })
+          additions: file.linesAdded, deletions: file.linesRemoved })
       }
     }
   })

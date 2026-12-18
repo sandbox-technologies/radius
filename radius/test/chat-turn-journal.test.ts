@@ -1285,7 +1285,7 @@ test('overview follows parent and child edits outside a dirty starting checkout'
     const child = children.read('conversation-1', 'child').detail!
     children.write('conversation-1', 'parent', { ...child, runs: [...child.runs, {
       key: 'later-edit', turnId: 'later-edit', runId: 'later-edit', turnIndex: 1, items: [],
-      changedFiles: [{ path: logo, additions: 2, deletions: 1, kind: 'modify' }],
+      fileDeltas: [{ path: logo, linesAdded: 2, linesRemoved: 1, kind: 'modify' }],
     }] }, false, { clientMessageId: 'later-input', baseRunCount: 1 })
     const followup = await readInspectorChanges('conversation-1', journal, [], children, { folders: [], files: [], reviewPath: logo })
     assert.deepEqual(followup.fileReviews?.map(review => review.additions), [5, 2])

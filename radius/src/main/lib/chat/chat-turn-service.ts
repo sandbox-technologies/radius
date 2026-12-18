@@ -1692,6 +1692,7 @@ export class ChatTurnService {
       parentId: toolId,
       payload: {
         toolId,
+        projectPath: before.projectPath,
         ...(file ? { file } : { snapshotCleared: true }),
         ...(index === 0 ? snapshotMetadata : { snapshotScope: 'turn', snapshotSource: 'worktree-final' }),
       },
