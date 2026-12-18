@@ -53,6 +53,41 @@ async function launch(t) {
   return { call, connect, hello, child }
 }
 
+// The writer can coalesce multiple ticks per transaction. Check the exact
+// delivered prefix at its journal sequence, not a particular frame cadence.
+function checkPrefix(turn, index, ticks) {
+  const offset = turn.seq - 2 // turn.started and tool.started
+  const end = ticks + Math.ceil(ticks / 64) + 4
+  assert.ok(Number.isSafeInteger(turn.seq) && offset >= 0 && turn.seq <= end)
+  if (turn.status === 'completed') assert.equal(turn.seq, end)
+  const count = Math.min(ticks, Math.floor(offset / 65) * 64 + offset % 65)
+  const expected = { assistant: '', tool: '' }
+  for (let i = 1; i <= count; i++) {
+    expected[i % 4 ? 'assistant' : 'tool'] += ` H${index}Tick${i}End ` + 's'.repeat(240)
+  }
+  const items = turn.runs.flatMap(run => run.items)
+    .flatMap(item => item.kind === 'interleaved-explore' ? item.items : [item])
+  const assistant = items.filter(item => item.kind === 'assistant').map(item => item.text).join('')
+  const tool = items.filter(item => item.kind === 'tool').map(item => item.payload?.streamingOutput ?? '').join('')
+  for (const [kind, text] of Object.entries({ assistant, tool })) {
+    assert.ok(text === expected[kind], `${kind} mismatch at ${turn.id} seq ${turn.seq}: got ${text.length}, expected ${expected[kind].length}`)
+  }
+}
+
+test('prefix checks reject a duplicate tool chunk, a stale answer and a premature terminal', () => {
+  const delta = i => ` H0Tick${i}End ` + 's'.repeat(240)
+  const assistant = { kind: 'assistant', text: delta(1) + delta(2) + delta(3) }
+  const tool = { kind: 'tool', payload: { streamingOutput: delta(4) } }
+  const turn = { id: 'check', status: 'running', seq: 6, runs: [{ items: [assistant, tool] }] }
+  checkPrefix(turn, 0, 120)
+  assert.throws(() => checkPrefix({ ...turn, status: 'completed' }, 0, 120), assert.AssertionError)
+  tool.payload.streamingOutput += delta(4)
+  assert.throws(() => checkPrefix(turn, 0, 120), /tool mismatch/)
+  tool.payload.streamingOutput = delta(4)
+  assistant.text = delta(1) + delta(2) + delta(2)
+  assert.throws(() => checkPrefix(turn, 0, 120), /assistant mismatch/)
+})
+
 test('compiled radiusd delivers a real live socket frame and exact durable replay', { timeout: 60000 }, async t => {
   const { call, connect, hello, child } = await launch(t)
   const base = packagedHeavyChatConfig(true, true)
@@ -118,6 +153,8 @@ test('compiled radiusd delivers a real live socket frame and exact durable repla
     }
     const live = rows.find(row => row.id === name + '-live')
     if (!live) return
+    checkPrefix(live, names.indexOf(name), ticks)
+    assert.ok(live.seq >= (previous.get(name)?.seq ?? 0))
     liveHashes.get(name).update(JSON.stringify(live, (_key, value) =>
       value && typeof value === 'object' && !Array.isArray(value)
         ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value) + '\n')
