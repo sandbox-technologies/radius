@@ -8159,7 +8159,6 @@ app.whenReady().then(async () => {
     setup: browserShellWorktreeSetupService,
     terminal: terminalWorkspaceActivityOwner,
     chat: chatTurnService,
-    claude: { hasActiveProject: path => call('hasSession', path), stopProject: (path, reason) => call('stopSessions', path, reason) },
     projectGit: {
       hasActiveProjectGitChangeWatch,
       closeProjectGitChangeWatches,

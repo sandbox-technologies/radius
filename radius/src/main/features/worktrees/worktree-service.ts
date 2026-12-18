@@ -1608,7 +1608,6 @@ async function quiesceWorktreeActivity(
       owners.setup.hasActive(setupRequest) ? 'setup' : null,
       owners.terminal.hasActiveProject(projectPath) ? 'terminal' : null,
       await owners.chat.hasActiveProject(projectPath) ? 'agent' : null,
-      await owners.claude.hasActiveProject(projectPath) ? 'Claude session' : null,
       owners.projectGit.hasActiveProjectGitChangeWatch(projectPath) ? 'Git watcher' : null,
     ].filter((owner): owner is string => Boolean(owner))
     if (activeOwners.length > 0) {
@@ -1627,10 +1626,7 @@ async function quiesceWorktreeActivity(
       if (result.remainingCount > 0) throw new Error(`${result.remainingCount} terminal session(s) did not stop.`)
     }),
     () => owners.chat.stopProject(projectPath).then((result) => {
-      if (result.remainingCount > 0) throw new Error(`${result.remainingCount} agent turn(s) did not stop.`)
-    }),
-    () => owners.claude.stopProject(projectPath, 'worktree-deletion').then((result) => {
-      if (result.remainingCount > 0) throw new Error(`${result.remainingCount} Claude session(s) did not stop.`)
+      if (result.remainingCount > 0) throw new Error(`${result.remainingCount} agent session(s) did not stop.`)
     }),
     () => owners.projectGit.closeProjectGitChangeWatches(projectPath).then(() => undefined),
   ]
@@ -1666,7 +1662,6 @@ async function hasWorktreeActivity(record: BrowserShellWorkspaceRecord): Promise
     owners.setup.hasActive(setupRequest) ||
     owners.terminal.hasActiveProject(projectPath) ||
     await owners.chat.hasActiveProject(projectPath) ||
-    await owners.claude.hasActiveProject(projectPath) ||
     owners.projectGit.hasActiveProjectGitChangeWatch(projectPath)
 }
 

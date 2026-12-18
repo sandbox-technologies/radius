@@ -1,3 +1,5 @@
+import { projectAcpSessions, closeAllAcpSessions } from '../lib/acp/runner'
+import { isPathWithinWorkspace } from '../features/worktrees/workspace-activity-guard'
 import { getClaudeCodeSessionStore } from '../lib/claude-code/session-map'
 import { getCodexBridgeThreadStore } from '../lib/codex/thread-map'
 import { CodexInspectorAttachments } from '../lib/codex/inspector-attachments'
@@ -115,6 +117,15 @@ claudeSessionRuntime.subscribeBackgroundTasks((payload) => {
 })
 
 export { turns }
+
+export async function shutdown() {
+  await Promise.all([claudeSessionRuntime.closeAll(), closeAllAcpSessions()])
+}
+
+function acpSessions(path: string) {
+  return projectAcpSessions(cwd => isPathWithinWorkspace(cwd, path))
+}
+
 const attachments = new CodexInspectorAttachments()
 export const commands = {
   claudeLocation: (id: string) => getClaudeCodeSessionStore().getLocation(id),
@@ -142,8 +153,23 @@ export const commands = {
   cancelTurn: turns.cancelTurn.bind(turns),
   cancelConversation: turns.cancelConversation.bind(turns),
   activeTurnForConversation: turns.activeTurnForConversation.bind(turns),
-  hasActiveProject: turns.hasActiveProject.bind(turns),
-  stopProject: turns.stopProject.bind(turns),
+  hasActiveProject(path: string) {
+    return turns.hasActiveProject(path) || claudeSessionRuntime.hasActiveProject(path) || acpSessions(path).length > 0
+  },
+  async stopProject(path: string) {
+    // Cancel queued and in-flight work before closing reusable provider connections.
+    const work = await turns.stopProject(path)
+    const idle = acpSessions(path)
+    const [sessions] = await Promise.all([
+      claudeSessionRuntime.stopProject(path, 'worktree-deletion'),
+      Promise.allSettled(idle.map(session => session.close())),
+    ])
+    const left = acpSessions(path).length
+    return {
+      stoppedCount: work.stoppedCount + sessions.stoppedCount + idle.length - left,
+      remainingCount: work.remainingCount + sessions.remainingCount + left,
+    }
+  },
   readChatBlob: turns.readChatBlob.bind(turns),
   resolveAsyncQuestion: turns.resolveAsyncQuestion.bind(turns),
   readConversationJournal: turns.readConversationJournal.bind(turns),
@@ -157,8 +183,6 @@ export const commands = {
     claudeSessionRuntime.ifStarted((service) => service.stopBackgroundTask(id, task), 'unreachable' as const),
   setPermissionMode: (id: string, mode: BrowserShellPermissionMode) =>
     claudeSessionRuntime.ifStarted((service) => service.setLivePermissionMode(id, mode), false),
-  hasSession: (path: string) => claudeSessionRuntime.hasActiveProject(path),
-  stopSessions: (path: string, reason: string) => claudeSessionRuntime.stopProject(path, reason),
   stopSession: (id: string, reason: string) => claudeSessionRuntime.stopSession(id, reason),
   async replyToPlan(payload: BrowserShellPlanReplyPayload) {
     const response = await respondToRuntimeManagedAgentPlan(payload)
