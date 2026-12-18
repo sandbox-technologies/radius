@@ -9198,7 +9198,7 @@ final class RadiusNativeBrowserShellController: NSObject {
       }
       groupBackgroundExits.removeValue(forKey: groupId)
       background.configure(dark: renderState.dark, appearance: style.appearance,
-        showsContainer: previewingGroupBackground,
+        showsContainer: previewingGroupBackground && !metrics.sectionHeaders,
         cornerRadius: CGFloat(metrics.rowCornerRadius + metrics.groupBackgroundBottomPadding))
       motionCoordinator.setFrameEased(
         surface.frame, for: background, key: "group-background:\(groupId)",
