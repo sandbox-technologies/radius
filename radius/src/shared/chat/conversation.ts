@@ -45,14 +45,21 @@ function withOutput(row: RowItem, streamingOutput: string): RowItem {
 
 /** The optional third field is the exact UTF-16 prefix length in the base
  * revision. Edits, truncations and tool snapshots fall back to replacement. */
-export function itemChange(index: number, prior: RowItem, item: RowItem): ItemChange {
+export function itemChange(index: number, prior: RowItem, item: RowItem,
+  suffixOf?: (prior: unknown, next: unknown) => string | undefined): ItemChange {
   if (prior.key === item.key && prior.runId === item.runId) {
     if (item.kind === 'assistant' && prior.kind === 'assistant' && prior.text && item.text.startsWith(prior.text)) {
       return [index, { ...item, text: item.text.slice(prior.text.length) }, prior.text.length]
     }
-    if (item.kind === prior.kind && singleTool(item)?.key === singleTool(prior)?.key) {
+    const previousTool = singleTool(prior)
+    const tool = singleTool(item)
+    if (item.kind === prior.kind && previousTool && tool && previousTool.key === tool.key) {
       const prefix = output(prior)
       const next = output(item)
+      const suffix = suffixOf?.(previousTool.payload, tool.payload)
+      if (prefix && suffix !== undefined && next?.length === prefix.length + suffix.length) {
+        return [index, withOutput(item, suffix), prefix.length]
+      }
       if (prefix && next?.startsWith(prefix)) {
         return [index, withOutput(item, next.slice(prefix.length)), prefix.length]
       }

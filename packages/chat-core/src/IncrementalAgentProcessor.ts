@@ -10,6 +10,7 @@
  */
 
 import { assistantSegmentKey } from './agent/assistant-segment-key'
+import { appendedPayload } from './agent/tool-output-append'
 import type {
   AgentEvent,
   AgentThinkingEvent,
@@ -1106,10 +1107,10 @@ export class IncrementalAgentProcessor {
         }
         item.payload = merged
       } else {
-        item.payload = {
+        item.payload = appendedPayload(existingPayload, {
           ...existingPayload,
           streamingOutput: nextStreamingOutput,
-        }
+        }, evt.streamingOutput ?? '')
       }
       // Set status to streaming to show streaming content in UI
       if (item.status !== 'completed') {

@@ -13,6 +13,10 @@ import { ConversationService } from '../../src/main/radiusd/conversation-service
 import { chatStorage } from '../../src/main/lib/chat/chat-storage-runtime.ts'
 import { ConversationStore } from '../../src/renderer/internal-pages/chat/conversation-store.ts'
 import type { ConversationUpdate } from '../../src/shared/chat/conversation.ts'
+import * as appendModule from '../../../packages/chat-core/src/agent/tool-output-append.ts'
+import { unwrapModuleNamespace } from '../../src/main/lib/module-interop.ts'
+
+const { appendedPayload, appendedSuffix } = unwrapModuleNamespace(appendModule) as typeof appendModule
 
 function reader(db: ReturnType<typeof openAgentChatDatabase>) {
   const service = new ConversationService(db)
@@ -81,6 +85,48 @@ test('radiusd reads payloads incrementally and shares a decoded revision across 
   assert.equal(decoded, 3)
   assert.deepEqual(providerHistory(db, 'chat').at(-1)?.parts, [{ type: 'text', text: 'AB' }])
   assert.equal(decoded, 6)
+})
+
+test('append provenance is local to one exact payload transition and never serialized', () => {
+  const a = appendedPayload({}, { streamingOutput: 'A' }, 'A')
+  const b = appendedPayload(a, { streamingOutput: 'AB' }, 'B')
+  const c = appendedPayload(b, { streamingOutput: 'ABC' }, 'C')
+  assert.equal(appendedSuffix(a, b), 'B')
+  assert.equal(appendedSuffix(a, a), '')
+  assert.equal(appendedSuffix(a, c), undefined)
+  assert.equal(appendedSuffix(b, c), 'C')
+  assert.equal(appendedSuffix(b, { streamingOutput: 'ABD' }), undefined)
+  assert.equal(appendedSuffix(structuredClone(b), c), undefined)
+  assert.deepEqual(JSON.parse(JSON.stringify(b)), { streamingOutput: 'AB' })
+})
+
+test('large tool increments, coalesced writes and terminal snapshots match a cold read', () => {
+  const { db, active, begin, sub, event, finish } = fixture()
+  const service = new ConversationService(db)
+  const watch = { ...sub(), itemPatches: true }
+  let receive!: (value: ConversationUpdate) => void
+  const store = new ConversationStore('chat', (_, fn) => { receive = fn; return () => {} })
+  const off = store.subscribe(() => {})
+  const compare = () => {
+    const frame = service.read(watch, active)!
+    receive(decodeConversation(frame))
+    assert.deepEqual(store.getSnapshot().turns, reader(db).read(sub(), active)?.changed)
+    return frame
+  }
+  begin('one', 0)
+  event('one', 3, 'tool.started', { toolId: 'read', toolName: 'Read' })
+  event('one', 4, 'tool.output.delta', { toolId: 'read', text: '界'.repeat(100000) })
+  compare()
+  event('one', 5, 'tool.output.delta', { toolId: 'read', text: ' incremental' })
+  const single = compare()
+  assert.ok(single.itemPatches?.length && single.itemPatches[0].length < 2048)
+  event('one', 6, 'tool.output.delta', { toolId: 'read', text: ' more' })
+  event('one', 7, 'tool.output.delta', { toolId: 'read', text: ' batched' })
+  compare()
+  event('one', 8, 'tool.completed', { toolId: 'read', toolName: 'Read' })
+  finish('one', 9)
+  assert.equal(compare().itemPatches, undefined)
+  off()
 })
 
 test('cold decoding spans batches without publishing partial replies or replaying the suffix twice', () => {
