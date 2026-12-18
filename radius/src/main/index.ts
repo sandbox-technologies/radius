@@ -780,7 +780,6 @@ import {
   getReplayController,
   registerReplayIpc,
 } from '@main/lib/replay/replay-controller'
-import { installReplayRuntimeBindings } from '@main/lib/replay/replay-runtime-bindings'
 import { registerSkillsHandlers } from '@main/lib/skills/skills-ipc'
 import { installContentFetchIpcBridge } from '@main/lib/content-fetch/ipc-bridge'
 import { setTelemetrySink } from '@main/lib/content-fetch/telemetry'
@@ -8888,7 +8887,6 @@ app.whenReady().then(async () => {
   // Current attached-page reads use the separate memory-only tab cache. The
   // retired persistent cache has no production reader; do not open its SQLite
   // database at startup or begin persisting attached page text again.
-  installReplayRuntimeBindings()
   registerReplayIpc()
   // Rebuild the application menu whenever the replay state changes so
   // the Replay submenu reflects the current scenario / mode without
