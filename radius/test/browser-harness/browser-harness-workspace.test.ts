@@ -983,6 +983,10 @@ test('browser harness run VM exposes persistent Playwright-shaped workbench prim
     join(repoRoot, 'radius/src/main/lib/chat/chat-turn-service.ts'),
     'utf8',
   )
+  const chatTurnRuntimeSource = await readFile(
+    join(repoRoot, 'radius/src/main/lib/chat/chat-turn-runtime.ts'),
+    'utf8',
+  )
   const runtimeExtensionAggregate = await readRuntimeExtensionAggregate()
 
   assert.match(nativeSource, /runBrowserHarnessCode/)
@@ -1028,11 +1032,10 @@ test('browser harness run VM exposes persistent Playwright-shaped workbench prim
   assert.match(runtimeExtensionAggregate, /BrowserRunParams[\s\S]*?groupTitle/)
   assert.match(browserHarnessPrompt, /Tabs under agent control are released automatically when your turn ends/)
   assert.match(browserHarnessPrompt, /including newly opened task-group tabs/)
-  assert.match(chatTurnServiceSource, /releaseAgentControlledTabsAtTurnEnd\(active\)/)
-  assert.match(chatTurnServiceSource, /releaseAgentControlledTabsAtTurnEnd\(context\)/)
-  assert.match(chatTurnServiceSource, /radiusAutomationEnvironment/)
-  assert.match(chatTurnServiceSource, /access: 'agent'/)
-  assert.match(chatTurnServiceSource, /tabId: encodeTabId\(nativeTabId\)/)
+  assert.match(chatTurnRuntimeSource, /releaseAgentControlledTabsAtTurnEnd\(context\)/)
+  assert.match(chatTurnRuntimeSource, /radiusAutomationEnvironment/)
+  assert.match(chatTurnRuntimeSource, /access: 'agent'/)
+  assert.match(chatTurnRuntimeSource, /tabId: encodeTabId\(nativeTabId\)/)
   assert.match(browserHarnessPrompt, /Use tab\.radiuswright\.selectOption/)
   assert.match(browserHarnessPrompt, /avoid spending a turn narrating DOM-topology guesses/)
   assert.match(runtimeSource, /parseBrowserRunLocatorSelector/)

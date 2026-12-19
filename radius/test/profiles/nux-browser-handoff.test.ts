@@ -288,6 +288,7 @@ for (const mode of ['onboarding', 'reauth'] as const) for (const outcome of ['co
     const state = {
       exports: {} as { start: (mode: 'onboarding' | 'reauth') => Promise<boolean> },
       console: { warn: () => {} },
+      onWindowClosed: (w: EventEmitter, cb: () => void) => { w.once('closed', cb); return () => w.removeListener('closed', cb) },
       suppressBrowserPrompts,
       startupNativeNuxAuthOnly: false,
       isProfileSpacePresentationHost: () => true,

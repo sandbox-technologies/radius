@@ -5,6 +5,7 @@ import test from 'node:test'
 import vm from 'node:vm'
 import ts from 'typescript'
 import { resolveInitialBrowserWindowState } from '../../src/main/windows/window-session-state'
+import { onWindowClosed } from '../../src/main/browser-runtime/window-lifetime'
 
 function declaration(path: string, name: string) {
   const text = readFileSync(new URL(path, import.meta.url), 'utf8')
@@ -41,7 +42,7 @@ function surfaceFixture(enabled = true) {
   const coordinated: Window[] = []
   let reject = false
   const context = vm.createContext({
-    stableProfileWindowEnabled: enabled, appQuitRequested: false, updateRestartWindowCloseGuarded: false, console,
+    stableProfileWindowEnabled: enabled, appQuitRequested: false, updateRestartWindowCloseGuarded: false, console, onWindowClosed,
     getWindowContext: (window: Window) => ({ mode: window.mode }),
     profileSpaceHost: (window: Window) => ownership.get(window) ?? window,
     createPresentationWindow: (bounds: Window['bounds']) => {

@@ -12,6 +12,7 @@ import * as failureResponse from '../../src/shared/dialogs/failure-response.ts'
 import { FILE_VIEWER_DISCARD_CONFIRMATION_MESSAGE } from '../../src/shared/files/contracts.ts'
 import { trackNativeJavaScriptDialogPresentation } from '../../src/main/features/dialogs/native-javascript-dialog-presentation.ts'
 import * as javaScriptDialogRegistry from '../../src/main/features/dialogs/javascript-dialog-registry.ts'
+import * as windowLifetime from '../../src/main/browser-runtime/window-lifetime.ts'
 
 function createHarness() {
   const nativePayloads: WorktreeDeleteDialogPayload[] = []
@@ -73,6 +74,7 @@ function createHarness() {
       presentProfileSpaceClosePrompt: () => null,
       profileSpaceHost: <W,>(window: W) => window,
     },
+    '../../browser-runtime/window-lifetime': windowLifetime,
   }
   const source = readFileSync(resolve(import.meta.dirname, '../../src/main/features/dialogs/javascript-dialogs.ts'), 'utf8')
   const code = ts.transpileModule(source, {

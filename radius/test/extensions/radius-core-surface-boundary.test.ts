@@ -337,7 +337,7 @@ test('chat and newtab surfaces can enumerate workspace files for @ mentions', ()
   )
 
   for (const entryPath of [
-    'renderer/internal-pages/chat/main.tsx',
+    'renderer/internal-pages/chat/boot.ts',
     'renderer/internal-pages/newtab/main.tsx',
   ]) {
     const entrySource = readSource(resolve(sourceRoot, entryPath))

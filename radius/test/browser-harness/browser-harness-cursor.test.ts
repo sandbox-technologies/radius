@@ -59,7 +59,7 @@ test('browser harness cursor contracts use the expected IPC channels', () => {
 
 test('browser harness cursor coordinator scopes moves by explicit target id and strict ack identity', async () => {
   const coordinator = await source('radius/src/main/features/browser-harness/cursor/browser-harness-cursor.ts')
-  const chatTurnService = await source('radius/src/main/lib/chat/chat-turn-service.ts')
+  const chatTurnRuntime = await source('radius/src/main/lib/chat/chat-turn-runtime.ts')
 
   assert.match(coordinator, /const CURSOR_ACK_TIMEOUT_MS = 800/)
   assert.match(coordinator, /targetWebContentsId\?: number/)
@@ -82,10 +82,9 @@ test('browser harness cursor coordinator scopes moves by explicit target id and 
     /const cleanupWindow = [\s\S]*?if \(turn\.webContents\.isDestroyed\(\)\) continue[\s\S]*?BrowserWindow\.fromWebContents\(turn\.webContents\)/,
   )
 
-  assert.match(chatTurnService, /this\.activateBrowserControl\(active, webContents\)/)
-  assert.match(chatTurnService, /registerBrowserHarnessCursorTurn\(active\.controlLease, webContents\)/)
-  assert.match(chatTurnService, /hideBrowserHarnessCursorForLease\(active\.controlLease\)/)
-  assert.match(chatTurnService, /unregisterBrowserHarnessCursorTurn\(active\.controlLease\)/)
+  assert.match(chatTurnRuntime, /adoptBrowserHarnessControlLease\(lease, effect\.provider/)
+  assert.match(chatTurnRuntime, /registerBrowserHarnessCursorTurn\(lease, origin\.sender\)/)
+  assert.match(chatTurnRuntime, /unregisterBrowserHarnessCursorTurn\(lease\)/)
 })
 
 test('renderer cursor registry only moves the cursor for the mounted contentview matching the target tab', async () => {

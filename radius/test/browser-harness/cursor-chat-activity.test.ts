@@ -49,6 +49,10 @@ function fixture() {
         viewport: { x: 250, y: 80, width: 800, height: 600 }, accentColor: '#7DAFEF' }),
       subscribeNativeBrowserShellPresentation: () => () => {},
     },
+    '../../../browser-runtime/window-lifetime': {
+      onWindowClosed: (w: EventEmitter, cb: () => void) => { w.once('closed', cb); return () => w.removeListener('closed', cb) },
+      onContentsDestroyed: (wc: EventEmitter, cb: () => void) => { wc.once('destroyed', cb); return () => wc.removeListener('destroyed', cb) },
+    },
   }
   const cursor = {} as typeof import('../../src/main/features/browser-harness/cursor/browser-harness-cursor.ts')
   vm.runInNewContext(compile(cursorSource), { exports: cursor, clearTimeout,
@@ -59,13 +63,14 @@ function fixture() {
   })
   const exports = {} as { ChatFanOut: new () => { persist(active: unknown, events: CanonicalRadiusAgentEvent[]): void } }
   const noOp = () => {}
+  const emitHostEffect = (effect: { type: string; label: string }) => {
+    if (effect.type === 'cursor') cursor.setBrowserHarnessCursorLabel(lease, effect.label)
+  }
   vm.runInNewContext(fanOutSource, { exports,
-    emitHostEffect: (effect: { type: string; label: string }) => {
-      if (effect.type === 'cursor') cursor.setBrowserHarnessCursorLabel(lease, effect.label)
-    },
+    emitHostEffect,
     noteTurnActivity: noOp, turnStallContext: noOp, reportTurnStall: noOp,
   })
-  const broadcast = Object.assign(new exports.ChatFanOut(), { journal: { appendEvents: noOp } })
+  const broadcast = Object.assign(new exports.ChatFanOut(), { journal: { appendEvents: noOp }, host: { emitHostEffect, hasDesktop: () => true } })
   cursor.registerBrowserHarnessCursorTurn(lease, host as never)
   const active = { controlLease: lease, turnId: lease.turnId, host: { privateBrowsing: true } }
   let seq = 0
