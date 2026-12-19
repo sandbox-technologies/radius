@@ -79,7 +79,7 @@ for (const first of [1, 2]) test(`automatic packaged flow waits for both cold ho
       budget: { samples: 15, evaluations: 14, reclaimAttempts: 2 } }
   }
   const replies: unknown[] = ['function', undefined, true, { spaceId: 'source', windowId: 2 }, true, true,
-    { windowId: 2, tabId: 7, asset: 'renderer-chat-host-store-fixture.js', exportName: 's' }, undefined, true, undefined, true, before,
+    { windowId: 2, tabId: 7, asset: 'renderer-chat-host-store-fixture.js', exportName: 's' }, true, undefined, true, before,
     { spaceId: 'destination', windowId: 3 }, true, { registered: true }, snapshot([], true),
     { previous: previousBudget, current: { enabled: true, memoryLimitMB: 32 } },
     snapshot([first]), snapshot([1, 2]), snapshot([1, 2]), guest, undefined,
@@ -195,7 +195,7 @@ for (const automaticBudgetMB of [undefined, 32]) test(`packaged fixture stops at
   const protectedState = { state: { phase: 'ready', retirementBlocker: 'discard-policy',
     cannotDiscardReasons: ['Tab is recently visible', 'fixture additional protection'] }, resource: { hasPendingHostActivity: false } }
   const replies: unknown[] = ['function', undefined, true, { spaceId: 'source', windowId: 2 }, true, true,
-    { windowId: 2, tabId: 7, asset: 'renderer-chat-host-store-fixture.js', exportName: 's' }, undefined, true, undefined, true, before,
+    { windowId: 2, tabId: 7, asset: 'renderer-chat-host-store-fixture.js', exportName: 's' }, true, undefined, true, before,
     { spaceId: 'destination', windowId: 3 }, true, { registered: true }, protectedState]
   let calls = 0, requests = 0, nativeInput = 0
   const report: { productRetirement?: { passed: boolean; observations: unknown[] } } = {}
@@ -228,7 +228,7 @@ test('retirement diagnostic does not repeatedly retire a host that wakes after o
   const ready = { state: { phase: 'ready', retirementBlocker: 'discard-policy',
     cannotDiscardReasons: ['Tab is recently visible'] }, resource: { hasPendingHostActivity: false } }
   const replies: unknown[] = ['function', undefined, true, { spaceId: 'source', windowId: 2 }, true, true,
-    { windowId: 2, tabId: 7, asset: 'renderer-chat-host-store-fixture.js', exportName: 's' }, undefined, true, undefined, true, before,
+    { windowId: 2, tabId: 7, asset: 'renderer-chat-host-store-fixture.js', exportName: 's' }, true, undefined, true, before,
     { spaceId: 'destination', windowId: 3 }, true, { registered: true }, ready]
   let calls = 0, requests = 0, pauses = 0
   const report: { productRetirement?: { passed: boolean; admittedAt?: string } } = {}
@@ -257,7 +257,7 @@ test('product retirement rejects a transient checkpoint before issuing an explic
   const ready = { state: { phase: 'ready', retirementBlocker: 'discard-policy',
     cannotDiscardReasons: ['Tab is recently visible'] }, resource: { hasPendingHostActivity: false } }
   const replies: unknown[] = ['function', undefined, true, { spaceId: 'source', windowId: 2 }, true, true,
-    { windowId: 2, tabId: 7, asset: 'renderer-chat-host-store-fixture.js', exportName: 's' }, undefined, true, undefined, true, before,
+    { windowId: 2, tabId: 7, asset: 'renderer-chat-host-store-fixture.js', exportName: 's' }, true, undefined, true, before,
     { spaceId: 'destination', windowId: 3 }, true, { registered: true }, ready,
     { state: { phase: 'checkpointed', checkpointBytes: 100 } }, ready]
   let calls = 0, wakes = 0
