@@ -59,6 +59,12 @@ export interface AcpTurnOptions {
   allowLegacyModelVariants?: boolean
   allowUnadvertisedLoadSession?: boolean
   recoverStaleSession?: boolean
+  /**
+   * Harness manifest opted into Plan mode (`chatModes: [agent, plan]`). When
+   * false, a persisted `chatMode: 'plan'` never switches the ACP session into
+   * its plan mode.
+   */
+  allowPlanMode?: boolean
 }
 
 interface ActiveRun {
@@ -170,7 +176,7 @@ function parkAcpSession(
   key: string,
   peer: AcpSession,
   base: Pick<RuntimeAgentTurnStartInput, 'chatId' | 'cwd' | 'request'>,
-  options: Pick<AcpTurnOptions, 'provider' | 'label' | 'startAgentTurn'>,
+  options: Pick<AcpTurnOptions, 'provider' | 'label' | 'startAgentTurn' | 'allowPlanMode'>,
 ): void {
   peer.idle()
   if (!peer.sessionId) return
@@ -204,7 +210,8 @@ function parkAcpSession(
       browserHarnessControlLease: handle.controlLease,
       sink: handle.sink,
     }
-    const transcript = new AcpTranscript(input, handle.runId, { provider, label })
+    const planMode = options.allowPlanMode === true && base.request.context.runtime.chatMode === 'plan'
+    const transcript = new AcpTranscript(input, handle.runId, { provider, label, planMode })
     const permissions = new Map<string, PermissionReply>()
     let ended = false
     let steerPending = false
@@ -218,7 +225,7 @@ function parkAcpSession(
       clearTimeout(timer)
       peer.child.off('close', processClosed)
       for (const reply of permissions.values()) reply()
-      transcript.finish()
+      transcript.finish({ proposePlan: result.ok })
       activeRuns.delete(handle.requestId)
       release()
       if (result.ok && sessions.get(key) === peer) parkAcpSession(key, peer, base, options)
@@ -300,7 +307,8 @@ export async function runAcpTurn(input: RuntimeAgentTurnStartInput, options: Acp
   const { requestId, request, cwd, sink } = input
   const { provider, label, sessionTable = 'acp_sessions' } = options
   const runId = input.runId ?? requestId
-  const transcript = new AcpTranscript(input, runId, { provider, label })
+  const planMode = options.allowPlanMode === true && request.context.runtime.chatMode === 'plan'
+  const transcript = new AcpTranscript(input, runId, { provider, label, planMode })
   const permissions = new Map<string, PermissionReply>()
   const background = options.createBackgroundWork?.()
   const key = JSON.stringify([provider, defaultAgentChatDbPath(), request.conversationId, cwd])
@@ -445,7 +453,7 @@ export async function runAcpTurn(input: RuntimeAgentTurnStartInput, options: Acp
       sessionId,
       currentPeer.configuration,
       request.context.runtime.permissionMode,
-      request.context.runtime.chatMode,
+      planMode ? 'plan' : undefined,
     ))
     currentPeer.configuration = await currentPeer.call(applyAcpModel(acp, sessionId, currentPeer.configuration,
       request.context.runtime.model?.trim() || request.request.model?.trim(),
@@ -474,7 +482,12 @@ export async function runAcpTurn(input: RuntimeAgentTurnStartInput, options: Acp
       if (latestPrompt === current) break
     }
     streaming = false
-    transcript.finish()
+    const completedTurn = !aborted
+      && result.stopReason !== 'cancelled'
+      && result.stopReason !== 'max_tokens'
+      && result.stopReason !== 'max_turn_requests'
+      && result.stopReason !== 'refusal'
+    transcript.finish({ proposePlan: completedTurn })
     saveStoredAcpSession(db, sessionTable, provider, request.conversationId, cwd, sessionId, userMessageId)
     reusable = !aborted && result.stopReason !== 'cancelled'
     if (aborted || result.stopReason === 'cancelled') {
@@ -515,6 +528,7 @@ export async function runAcpTurn(input: RuntimeAgentTurnStartInput, options: Acp
           provider,
           label,
           startAgentTurn: options.startAgentTurn,
+          allowPlanMode: options.allowPlanMode,
         })
       } else {
         peer.idle()
