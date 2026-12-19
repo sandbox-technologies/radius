@@ -143,18 +143,17 @@ export const CodexReadTool: React.FC<{ item: ToolItem; payload: any }> = ({ item
 
   const args = payload?.args ?? {}
   const result = payload?.result?.success ?? {}
-  const streamingOutput = payload?.streamingOutput ?? ''
 
   const command = result?.command ?? args?.command ?? ''
 
-  // Completion can restore an early prefix omitted from output deltas.
-  const rawOutput = active ? streamingOutput : (result?.stdout ?? streamingOutput)
-  const output = filterSandboxNoise(rawOutput)
   const filePath = extractFileFromCommand(command)
   const isMemoryRead = isMemoryFilePath(filePath) || isMemoryFilePath(command)
   const fileName = isMemoryRead ? 'memory' : getFileName(filePath) || 'file'
   const lineRange = extractLineRange(command)
-  const lineCount = countLines(output)
+  // Never flatten and rescan growing output for a hidden count. Completion
+  // can restore an early prefix omitted from output deltas.
+  const lineCount = active || isMemoryRead || lineRange ? 0
+    : countLines(filterSandboxNoise(result.stdout ?? payload?.streamingOutput ?? ''))
 
   return (
     <ReadToolView
@@ -166,7 +165,7 @@ export const CodexReadTool: React.FC<{ item: ToolItem; payload: any }> = ({ item
           ? { startLine: lineRange.start, endLine: lineRange.end }
           : undefined
       }
-      meta={!isMemoryRead && !lineRange && !active && lineCount > 0 ? { totalLines: lineCount } : undefined}
+      meta={lineCount > 0 ? { totalLines: lineCount } : undefined}
       shimmerStyle={shimmerStyle}
       className={isMemoryRead ? 'flex min-w-0 items-center gap-1.5 text-sm leading-6 text-(--browser-chrome-icon)' : undefined}
     />

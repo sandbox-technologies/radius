@@ -10,6 +10,21 @@ import {
 } from '../index'
 
 describe('chat turn render manifest', () => {
+  it('advances past each work boundary and preserves adjacent answers after the last one', () => {
+    const text = (key: string) => ({
+      kind: 'assistant' as const, key, runId: 'r', segmentId: key, text: key, isFinal: true,
+    })
+    const tool = (key: string) => ({
+      kind: 'tool' as const, key, runId: 'r', callId: key, label: 'Read', toolName: 'Read', status: 'completed' as const,
+    })
+    const source = buildChatTurnRenderSource([{
+      key: 'r', runId: 'r', turnIndex: 0,
+      items: [text('a'), text('b'), tool('one'), text('c'), tool('two'), text('d'), text('e')],
+    }])
+    expect(source.finalAssistantBlocks).toEqual(['d', 'e'])
+    expect(source.orderedBlocks.map(block => block.kind)).toEqual(['work', 'final-assistant', 'final-assistant'])
+  })
+
   it('restores partial answers outside work in their original order', () => {
     const source = buildChatTurnRenderSource([{
       key: 'r', runId: 'r', turnIndex: 0, items: [
@@ -146,24 +161,8 @@ describe('chat turn render manifest', () => {
           level: 'info',
           message: 'Context automatically compacted',
         },
-        {
-          kind: 'tool',
-          key: 'diff',
-          runId: 'run-1',
-          callId: 'diff',
-          label: 'Turn diff',
-          toolName: 'TurnWorktreeDiff',
-          status: 'completed',
-          payload: {
-            result: {
-              success: {
-                snapshotScope: 'turn',
-                files: [{ path: 'a.ts' }, { path: 'b.ts' }, { path: 'c.ts' }],
-              },
-            },
-          },
-        },
       ],
+      fileDeltas: ['a.ts', 'b.ts', 'c.ts'].map(path => ({ path, kind: 'modify', linesAdded: 1, linesRemoved: 0 })),
     }
 
     const manifest = buildChatTurnRenderManifest([run])

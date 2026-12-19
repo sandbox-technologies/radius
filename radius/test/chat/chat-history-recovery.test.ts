@@ -6,8 +6,10 @@ import test from 'node:test'
 import type { CanonicalRadiusAgentEvent } from '@inspector/chat-core'
 import type { ChatMessage } from '@inspector/contracts'
 import { openAgentChatDatabase } from '../../src/main/lib/chat/chat-sqlite.ts'
+import { ConversationService } from '../../src/main/radiusd/conversation-service.ts'
+import { decodeConversation } from '../../src/shared/chat/conversation.ts'
 import { SqliteChatHistoryStore } from '../../src/main/lib/chat/chat-history-store.ts'
-import { recoverChatHistoryReplies } from '../../src/main/lib/chat/chat-history-recovery.ts'
+import { recoverChatHistoryReplies } from './legacy-recovery-reference.ts'
 import { openChatTurnJournal } from '../../src/main/lib/chat/chat-turn-journal.ts'
 import { buildHistoricalMessageAgentRuns } from '../../src/renderer/internal-pages/chat/historical-agent-runs.ts'
 
@@ -32,7 +34,19 @@ async function fixture(t: test.TestContext) {
       seq, createdAt: seq, source: 'codex', kind, payload }
     insert.run(turnId, seq, event.eventId, kind, seq, JSON.stringify(event))
   }
-  return { db, journal, store, request, turn, event }
+  function legacy(messages: ChatMessage[]) {
+    store.touch(request, 17)
+    db.exec(`CREATE TABLE chat_messages (
+      scope_hash TEXT, session_hash TEXT, ordinal INTEGER, message_id TEXT, role TEXT, message_json TEXT,
+      PRIMARY KEY(scope_hash, session_hash, ordinal))`)
+    const insert = db.prepare('INSERT INTO chat_messages SELECT scope_hash, session_hash, ?, ?, ?, ? FROM chat_sessions WHERE session_id = ?')
+    messages.forEach((m, i) => insert.run(i, m.id, m.role, JSON.stringify(m), conversationId))
+  }
+  function cold() {
+    const service = new ConversationService(db)
+    return decodeConversation(service.read({ conversationId, limit: 8, revisions: new Map() }, new Set())!).changed
+  }
+  return { db, journal, store, request, turn, event, legacy, cold }
 }
 
 test('cold SQLite load recovers a missing final reply from a turn exceeding the 64 MiB replay budget', async t => {
@@ -44,13 +58,16 @@ test('cold SQLite load recovers a missing final reply from a turn exceeding the 
     toolId: `tool-${seq}`, toolName: 'exec_command', result: { output: 'x'.repeat(1024 * 1024) },
   })
   f.event(66, 'message.completed', { itemId: 'answer', phase: 'final_answer', text: 'The complete recovered reply.' })
-  await f.store.save({ ...f.request, state: { messages: [user()] } })
+  const prompt = { ...user(), metadata: { activeTurnIndex: 0, turnId: 'turn' } }
+  f.legacy([prompt])
   const before = f.db.prepare('SELECT COUNT(*) AS count FROM chat_messages').get()
   const loaded = await f.store.load(f.request)
   assert.deepEqual(loaded.messages.map(message => message.role), ['user', 'assistant'])
   assert.equal((loaded.messages[1].parts as Array<{ text: string }>)[0].text, 'The complete recovered reply.')
   assert.deepEqual(f.db.prepare('SELECT COUNT(*) AS count FROM chat_messages').get(), before, 'read-time recovery does not rewrite storage')
-  assert.equal(f.journal.getStoredViewportProjection(conversationId, 0, 14), null)
+  const reference = recoverChatHistoryReplies(f.db, conversationId, [prompt])
+  assert.deepEqual(loaded.messages[1].parts, reference[1].parts)
+  assert.equal(f.db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'turn_viewport_projections'").get(), undefined)
   const runs = buildHistoricalMessageAgentRuns(loaded.messages as ChatMessage[], false)
   assert.equal(runs[0].turnId, 'turn')
   assert.equal(runs[0].items[0].kind === 'assistant' && runs[0].items[0].text, 'The complete recovered reply.')
@@ -69,11 +86,15 @@ test('recovered answer follows steering in its own turn and respects main-assign
   const runs = buildHistoricalMessageAgentRuns(loaded as ChatMessage[], false)
   assert.deepEqual(runs.map(run => run.turnIndex), [5, 8])
   assert.deepEqual(runs[0].items.map(item => item.kind), ['system', 'assistant'])
-  await f.store.save({ ...f.request, state: { messages } })
+  f.legacy([{ ...messages[0], metadata: { activeTurnIndex: 5, turnId: 'turn' } }, messages[1]])
   const restored = await f.store.load(f.request)
-  const recovered = restored.messages.find(message => message.id === 'assistant-request-turn') as ChatMessage | undefined
-  assert.equal((recovered?.metadata?.restoredTurnLayout as { turnId?: string } | undefined)?.turnId, 'turn',
-    'the recovered reply must receive the layout for its main-assigned index, not its position in compacted history')
+  assert.deepEqual(restored.messages.map(m => m.id), loaded.slice(0, 3).map(m => m.id))
+  const [turn] = f.cold()
+  assert.equal(turn.index, 5)
+  assert.deepEqual(turn.messages.map(m => m.id), ['user-5', 'steer'])
+  assert.equal(turn.runs[0].turnIndex, 5)
+  assert.equal(turn.runs[0].turnId, 'turn')
+  assert.ok(turn.runs[0].items.some(item => item.kind === 'assistant' && item.text === 'Recovered first answer'))
 })
 
 test('recovery excludes retracted messages and never resurrects an older replacement', async t => {
@@ -104,6 +125,72 @@ test('damaged and over-budget semantic history cannot break an otherwise readabl
     f.db.prepare('UPDATE events SET payload_json = ? WHERE turn_id = ?').run(invalid, 'turn')
     assert.equal(recoverChatHistoryReplies(f.db, conversationId, [user()]).length, 1)
   }
+})
+
+test('reply recovery skips preparation for settled messages and reads sparse replies in one snapshot', async t => {
+  const f = await fixture(t)
+  f.turn()
+  f.event(1, 'message.completed', { itemId: 'old', text: 'Original' })
+  f.event(13, 'tool.output.delta', { text: 'unrelated' })
+  f.event(24, 'message.completed', { itemId: 'new', text: 'Withdrawn' })
+  f.event(35, 'transcript.retracted', { targets: [{ kind: 'message', id: 'new' }] })
+  const prepare = f.db.prepare.bind(f.db)
+  const queries: string[] = []
+  f.db.prepare = (sql, options) => {
+    queries.push(sql)
+    return prepare(sql, options)
+  }
+  const recovered = recoverChatHistoryReplies(f.db, conversationId, [user()])
+  assert.deepEqual(recovered[1].parts, [{ type: 'text', text: 'Original' }])
+  assert.equal(queries.filter(sql => /FROM events/i.test(sql)).length, 1)
+  queries.length = 0
+  assert.equal(recoverChatHistoryReplies(f.db, conversationId, recovered), recovered)
+  assert.equal(queries.length, 0)
+})
+
+test('reply recovery sizes UTF-8 before reading JSON and never repairs part of a turn', async t => {
+  const f = await fixture(t)
+  f.turn()
+  f.event(1, 'message.completed', { itemId: 'a', text: 'First' })
+  f.event(2, 'message.completed', { itemId: 'b', text: '雪'.repeat(1_400_000) })
+  const messages = [user()]
+  const prepare = f.db.prepare.bind(f.db)
+  let transfers = 0
+  f.db.prepare = (sql, options) => {
+    const statement = prepare(sql, options)
+    if (/FROM events/i.test(sql)) {
+      const all = statement.all.bind(statement)
+      statement.all = (...args) => {
+        const rows = all(...args)
+        transfers += rows.length
+        return rows
+      }
+    }
+    return statement
+  }
+  assert.equal(recoverChatHistoryReplies(f.db, conversationId, messages), messages)
+  assert.equal(transfers, 0)
+  f.db.exec('DELETE FROM events WHERE seq = 2')
+  assert.deepEqual(recoverChatHistoryReplies(f.db, conversationId, messages)[1].parts, [{ type: 'text', text: 'First' }])
+  assert.equal(transfers, 1)
+})
+
+test('reply recovery rejects a whole over-count turn and keeps the budget for older messages', async t => {
+  const f = await fixture(t)
+  f.turn('older', 0)
+  f.turn('newer', 1)
+  f.event(1, 'message.completed', { itemId: 'a', text: 'Older' }, 'older')
+  f.db.transaction(() => {
+    for (let i = 1; i <= 4097; i++) {
+      f.event(i, 'message.completed', { itemId: String(i), text: 'Newer' }, 'newer')
+    }
+  })()
+  const messages = [user(), user(1)]
+  const over = recoverChatHistoryReplies(f.db, conversationId, messages)
+  assert.deepEqual(over.map(m => m.id), ['user-0', 'assistant-request-older', 'user-1'])
+  f.db.exec("DELETE FROM events WHERE turn_id = 'newer' AND seq = 4097")
+  const exact = recoverChatHistoryReplies(f.db, conversationId, messages)
+  assert.deepEqual(exact.map(m => m.id), ['user-0', 'user-1', 'assistant-request-newer'])
 })
 
 test('recovery fills an empty assistant placeholder once and puts the reply after steering', async t => {

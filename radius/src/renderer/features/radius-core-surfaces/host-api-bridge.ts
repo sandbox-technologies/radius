@@ -24,6 +24,7 @@ import { resolveInternalPageAlias } from '@shared/internal-pages/urls'
 import { parseChatPageUrl } from '@shared/chat/chat-url'
 
 import { isRadiusCoreHostApiPathAllowedForSurface } from './host-api-capabilities'
+import { createDetachedChatDelivery, type DetachedChatDelivery } from './detached-chat-delivery'
 import {
   invokeRadiusCoreBrowserShellPath,
   subscribeRadiusCoreBrowserShellPath,
@@ -129,6 +130,7 @@ interface RadiusCoreSurfaceAuthorization {
 }
 
 const surfaceScopeOverrides = new WeakMap<object, RadiusCoreSurfaceScope>()
+const chatDeliveries = new WeakMap<object, DetachedChatDelivery>()
 
 export function setRadiusCoreSurfaceChatConversationScope(
   wc: object,
@@ -136,10 +138,19 @@ export function setRadiusCoreSurfaceChatConversationScope(
 ): void {
   const id = chatConversationId?.trim() || null
   const existing = surfaceScopeOverrides.get(wc)
+  if (!id || (existing && existing.chatConversationId !== id)) chatDeliveries.get(wc)?.discard()
   surfaceScopeOverrides.set(wc, {
     ...existing,
     chatConversationId: id,
   })
+}
+
+function getChatConversationScope(wc: RadiusCoreSurfaceHostApiWebContents): string | null {
+  const override = surfaceScopeOverrides.get(wc)
+  // An explicit host revocation must beat the stale chat id still in the URL.
+  // Positive overrides keep the existing URL-first rule across navigation.
+  if (override?.chatConversationId === null) return null
+  return parseChatPageUrl(wc.url) ?? override?.chatConversationId ?? null
 }
 
 function errorMessage(error: unknown): string {
@@ -346,7 +357,7 @@ function getRadiusCoreSurfaceScope(
     }
   }
   return {
-    chatConversationId: parseChatPageUrl(wc.url) ?? surfaceScopeOverrides.get(wc)?.chatConversationId ?? null,
+    chatConversationId: getChatConversationScope(wc),
     surfaceId: typeof wc.id === 'number' && wc.id > 0 ? `radius-core:${wc.id}` : null,
     surfaceName: resolvedSurfaceName,
     webContentsId: typeof wc.id === 'number' && wc.id > 0 ? wc.id : undefined,
@@ -381,7 +392,7 @@ function getPlatformApiScope(
   surfaceName: RadiusCoreSurfaceName | null,
 ): Pick<ElectronContentViewPlatformApiContext, 'chatConversationId' | 'surfaceId' | 'surfaceName' | 'href'> {
   return {
-    chatConversationId: parseChatPageUrl(wc.url) ?? surfaceScopeOverrides.get(wc)?.chatConversationId ?? null,
+    chatConversationId: getChatConversationScope(wc),
     surfaceId: typeof wc.id === 'number' && wc.id > 0 ? `radius-core:${wc.id}` : null,
     surfaceName,
     href: wc.url ?? null,
@@ -409,9 +420,12 @@ function getPlatformApiContext(
 
 function installElectronContentViewPlatformApiBridge(
   wc: RadiusCoreSurfaceHostApiWebContents,
+  chatDelivery: DetachedChatDelivery,
 ): (() => void) | null {
   const install = wc.platformApis?.install
   if (typeof install !== 'function') return null
+
+  chatDeliveries.set(wc, chatDelivery)
 
   return install({
     namespace: 'corona',
@@ -446,6 +460,7 @@ function installElectronContentViewPlatformApiBridge(
       emit,
       getRadiusCoreSurfaceScope(wc, context.surfaceName),
       () => getRadiusCoreSurfaceScope(wc, context.surfaceName),
+      context.surfaceName === 'chat' ? chatDelivery : undefined,
     ),
     isContextCurrent: (context) => Boolean(
       context.surfaceName &&
@@ -744,7 +759,8 @@ function scheduleRadiusCoreInternalPageInfoRefresh(
 export function installRadiusCoreSurfaceHostApiBridge(
   wc: RadiusCoreSurfaceHostApiWebContents,
 ): () => void {
-  const electronPlatformApiCleanup = installElectronContentViewPlatformApiBridge(wc)
+  const chatDelivery = createDetachedChatDelivery(wc)
+  const electronPlatformApiCleanup = installElectronContentViewPlatformApiBridge(wc, chatDelivery)
   if (electronPlatformApiCleanup) {
     // The generic Electron adapter clears observers when its document becomes
     // unready. Publish that lifetime as well as reinstallation after transfer.
@@ -757,7 +773,7 @@ export function installRadiusCoreSurfaceHostApiBridge(
       if (disposed || typeof state.ready !== 'boolean') return
       const wasReady = ready
       ready = state.ready
-      if (ready === false && wasReady !== false) hostGeneration = crypto.randomUUID()
+      if (ready === false && wasReady === true) hostGeneration = crypto.randomUUID()
       if (ready !== false && wasReady === false) postReady()
     })
     postReady()
@@ -766,7 +782,11 @@ export function installRadiusCoreSurfaceHostApiBridge(
       disposed = true
       cleanupReady?.()
       cleanupState?.()
-      surfaceScopeOverrides.delete(wc)
+      chatDelivery.discard()
+      if (chatDeliveries.get(wc) === chatDelivery) {
+        chatDeliveries.delete(wc)
+        surfaceScopeOverrides.delete(wc)
+      }
       electronPlatformApiCleanup()
     }
   }

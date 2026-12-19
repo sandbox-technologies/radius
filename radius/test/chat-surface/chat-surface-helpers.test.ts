@@ -16,13 +16,11 @@ import {
   buildUserMessageEntryRecords,
   buildUserMessageEntries,
   canSteerActiveAgentRuns,
-  filterReplacedAgentRuns,
   findErrorRetryUserMessageEntry,
   findLatestCompletedPlanSurface,
   getLastRetryableUserMessageText,
   getLastUserText,
   getPropagatedProviderErrorMessage,
-  resolvePendingReplacementIndex,
   shouldOfferCompletedPlanReply,
   type UserMessageEntry,
 } from '../../src/renderer/features/chat/components/chat-surface.helpers.ts'
@@ -525,31 +523,30 @@ test('buildModelChangeEvents marks top-level user messages that switch models', 
   ])
 })
 
-test('buildProviderConnectionStatus keeps Pi provider auth and Codex harness setup independent', () => {
+test('buildProviderConnectionStatus keeps Claude provider auth and Codex harness setup independent', () => {
   assert.deepEqual(buildProviderConnectionStatus(null), {
-    pi: true,
     [CODEX_BRIDGE_PROVIDER_ID]: true,
     [CURSOR_AGENT_PROVIDER_ID]: true,
   })
 
   assert.deepEqual(
     buildProviderConnectionStatus({
-      pi: { connected: false },
+      'claude-code': { connected: false },
       [CODEX_BRIDGE_PROVIDER_ID]: { connected: true },
     } as never),
     {
-      pi: false,
+      'claude-code': false,
       [CODEX_BRIDGE_PROVIDER_ID]: true,
     },
   )
 
   assert.deepEqual(
     buildProviderConnectionStatus({
-      pi: { connected: true },
+      'claude-code': { connected: true },
       [CODEX_BRIDGE_PROVIDER_ID]: { connected: false },
     } as never),
     {
-      pi: true,
+      'claude-code': true,
       [CODEX_BRIDGE_PROVIDER_ID]: false,
     },
   )
@@ -948,45 +945,6 @@ test('getLastRetryableUserMessageText skips mid-turn steer messages', () => {
   assert.deepEqual(last, { index: 0, text: 'start turn' })
 })
 
-test('filterReplacedAgentRuns drops the superseded failed run during a streaming resubmit', () => {
-  const runs = [
-    { key: 'r0', runId: 'run-0', turnIndex: 0, turnId: 'turn-0', items: [] },
-    { key: 'r1', runId: 'run-1', turnIndex: 1, turnId: 'turn-failed', items: [] },
-  ] as never[]
-
-  // Streaming resubmit: replacement turn id not allocated yet (pending).
-  const pending = filterReplacedAgentRuns(runs, {
-    isStreaming: true,
-    activeTurnIndex: 1,
-    activeTurnId: null,
-  })
-  assert.deepEqual(pending.map((run) => run.turnId), ['turn-0'])
-
-  // Once the replacement turn streams, its run is kept and the failed one stays gone.
-  const withReplacement = filterReplacedAgentRuns(
-    [...runs, { key: 'r1b', runId: 'run-1b', turnIndex: 1, turnId: 'turn-replacement', items: [] } as never],
-    { isStreaming: true, activeTurnIndex: 1, activeTurnId: 'turn-replacement' },
-  )
-  assert.deepEqual(withReplacement.map((run) => run.turnId), ['turn-0', 'turn-replacement'])
-})
-
-test('filterReplacedAgentRuns keeps the resting failed run when not streaming', () => {
-  const runs = [
-    { key: 'r1', runId: 'run-1', turnIndex: 1, turnId: 'turn-failed', items: [] },
-  ] as never[]
-
-  // Not streaming: the failed card must remain even if a stale boundary leaks in.
-  assert.equal(
-    filterReplacedAgentRuns(runs, { isStreaming: false, activeTurnIndex: 1, activeTurnId: null }),
-    runs,
-  )
-  // No boundary: identity passthrough.
-  assert.equal(
-    filterReplacedAgentRuns(runs, { isStreaming: true, activeTurnIndex: null, activeTurnId: null }),
-    runs,
-  )
-})
-
 test('findErrorRetryUserMessageEntry retries the root message for a steered failed turn', () => {
   const entries: UserMessageEntry[] = [
     { key: 'u1', messageIndex: 0, turnIndex: 0, text: 'first', contentAsHTML: false, imageAttachments: [] },
@@ -997,57 +955,6 @@ test('findErrorRetryUserMessageEntry retries the root message for a steered fail
 
   assert.equal(findErrorRetryUserMessageEntry(entries, 3)?.messageIndex, 1)
 })
-
-test('resolvePendingReplacementIndex surfaces the boundary only for a pre-stream resubmit', () => {
-  // The intended window: a resubmit whose replacement turn does not exist yet.
-  assert.equal(
-    resolvePendingReplacementIndex({ kind: 'resubmit', phase: 'preflighting', activeTurnIndex: 3 }),
-    3,
-  )
-  assert.equal(
-    resolvePendingReplacementIndex({ kind: 'resubmit', phase: 'submitted', activeTurnIndex: 3 }),
-    3,
-  )
-})
-
-test('resolvePendingReplacementIndex never arms a boundary for an ordinary send', () => {
-  // Every send carries its own turn index on the lifecycle; none of its phases
-  // may translate that into a destructive replacement boundary.
-  for (const phase of ['preflighting', 'submitted', 'streaming', 'error', 'idle'] as const) {
-    assert.equal(
-      resolvePendingReplacementIndex({ kind: 'send', phase, activeTurnIndex: 5 }),
-      null,
-      `send/${phase} must not surface a boundary`,
-    )
-  }
-})
-
-test('resolvePendingReplacementIndex withholds the boundary once streaming (turn-end race)', () => {
-  // Regression: endTurn nulls the radius turn store's activeTurnId while the
-  // legacy lifecycle can still read 'streaming'. Surfacing the index in that
-  // window emitted {activeTurnId: null, activeTurnIndex: K}, which the surface
-  // interprets as "prune every run at/after K" — blanking the turn that had
-  // just streamed. Once streaming, the store owns id+index; the fallback must
-  // stay null.
-  assert.equal(
-    resolvePendingReplacementIndex({ kind: 'resubmit', phase: 'streaming', activeTurnIndex: 3 }),
-    null,
-  )
-})
-
-test('resolvePendingReplacementIndex keeps the failed-card and idle guards', () => {
-  assert.equal(
-    resolvePendingReplacementIndex({ kind: 'resubmit', phase: 'error', activeTurnIndex: 3 }),
-    null,
-  )
-  assert.equal(
-    resolvePendingReplacementIndex({ kind: null, phase: 'idle', activeTurnIndex: null }),
-    null,
-  )
-  assert.equal(resolvePendingReplacementIndex(null), null)
-  assert.equal(resolvePendingReplacementIndex(undefined), null)
-})
-
 
 test('structured question answers retain native IDs while display, copy and prompt history use readable text', () => {
   const replies = [{ questionItemId: asyncQuestionItemId('native-item', 0), question: 'Which format?', answer: '**Markdown**' }]

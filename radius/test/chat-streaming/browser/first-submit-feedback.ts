@@ -10,7 +10,7 @@ let request: NewtabStartChatPayload | undefined
 let accepted = false
 let live = false
 let finished = false
-let endListener: ((payload: unknown) => void) | undefined
+let conversationListener: ((payload: unknown) => void) | undefined
 const samples: Array<Record<string, unknown>> = []
 const posts: Array<{ channel: string; payload: unknown }> = []
 let submittedAt = 0
@@ -32,10 +32,18 @@ function snapshot() {
     surface: { project: { projectPath, projectLabel: 'New worktree', workspaceKind: 'worktree', workspaceId: 'new-worktree', worktreeStatus: 'ready' }, git: { projectPath, status: 'ready', currentBranch: 'new-worktree', defaultBranch: 'main', dirtyFileCount: 0, branches: [] } },
     ...(chatId ? { context: { identity: { conversationId: chatId, sessionId: 'feedback-session', scopeId: projectPath, cwdPath: projectPath, projectPath }, runtime } } : {}),
     session: { isStreaming: live, messageCount: accepted ? 1 : 0,
-      messages: accepted ? [{ id: 'user-first', role: 'user', content: request?.displayText ?? request?.prompt, createdAt: Date.now(), metadata: { clientMessageId: request?.clientMessageId } }] : [],
       activeTurnId: live ? 'feedback-turn' : null, activeTurnIndex: live ? 0 : null,
-      lastTurnEnd: finished ? { ok: true } : null, errorMessage: null },
+    },
   }
+}
+function publish() {
+  const id = 'feedback-turn'
+  const changed = live || finished ? [{
+    id, index: 0, seq: finished ? 2 : 1, status: live ? 'running' : 'completed', plans: [], runs: [],
+    messages: [{ role: 'user', id: 'user-first', metadata: { clientMessageId: request?.clientMessageId, activeTurnIndex: 0 },
+      parts: [{ type: 'text', text: request?.displayText ?? request?.prompt }] }],
+  }] : []
+  conversationListener?.({ conversationId: 'feedback-chat', order: changed.map(t => t.id), changed: changed.map(row => JSON.stringify(row)), hasEarlier: false })
 }
 function capture() {
   const editor = document.querySelector<HTMLElement>('[contenteditable="true"]')
@@ -89,6 +97,14 @@ window.contentViewPage = {
   offMessage(channel, listener) { listeners.get(channel)?.delete(listener) },
   postMessage(channel, payload) {
     posts.push({ channel, payload })
+    if (channel === 'radius-api:ready-request') queueMicrotask(() => emit('radius-api:ready', { ready: true, hostGeneration: 1 }))
+    if (channel === 'radius-api:subscribe') {
+      const { path, subscriptionId } = payload as { path: string; subscriptionId: string }
+      if (path === 'agent.conversation') {
+        conversationListener = value => emit('radius-api:event', { subscriptionId, payload: value })
+        queueMicrotask(publish)
+      }
+    }
     if (channel === 'newtab:start-chat') request = payload as NewtabStartChatPayload
     if (channel === 'chat:command' && (payload as { type?: string })?.type === 'ready') {
       queueMicrotask(() => {
@@ -98,16 +114,6 @@ window.contentViewPage = {
     }
   },
 }
-const browserWindow = window as Window & { chrome?: { corona?: unknown } }
-Object.assign(browserWindow.chrome ?? (browserWindow.chrome = {}), {
-  corona: { agent: {
-    onTurnEvents: () => () => {},
-    onTurnEnd: (_id: string, listener: (payload: unknown) => void) => { endListener = listener; return () => { endListener = undefined } },
-    hydrateConversation: async () => ({ ok: true, turns: [], hasEarlierTurns: false }),
-    activeTurnForConversation: async () => ({ ok: true, turnId: live ? 'feedback-turn' : null }),
-    resumeTurn: async () => ({ ok: true, events: [], running: live }),
-  } },
-})
 Object.assign(window, { feedbackTest: {
   capture, samples, posts,
   get request() { return request },
@@ -117,13 +123,13 @@ Object.assign(window, { feedbackTest: {
     emit('chat:snapshot', snapshot())
   },
   refresh() { emit('chat:snapshot', snapshot()) },
-  start() { live = true; emit('chat:snapshot', snapshot()) },
+  start() { live = true; publish(); emit('chat:snapshot', snapshot()) },
   finish() {
     live = false
     finished = true
-    endListener?.({ turnId: 'feedback-turn', ok: true })
+    publish()
     emit('chat:snapshot', snapshot())
   },
   stopSampling() { sampling = false },
 } })
-void import('../../../src/renderer/internal-pages/chat/main')
+void import('../../../src/renderer/internal-pages/chat/boot')

@@ -1,3 +1,4 @@
+import { runtimeHost } from '../runtime-host'
 import {
   openSqliteDatabase,
   type SqliteDatabaseLike,
@@ -9,7 +10,7 @@ export type AgentChatDatabase = SqliteDatabaseLike
 export type { StatementLike }
 
 export function defaultAgentChatDbPath(): string {
-  return radiusBrowserStatePath('agent-chat.sqlite')
+  return runtimeHost().databasePath ?? radiusBrowserStatePath('agent-chat.sqlite')
 }
 
 export function openAgentChatDatabase(options: {
@@ -17,10 +18,18 @@ export function openAgentChatDatabase(options: {
   db?: AgentChatDatabase
 } = {}): AgentChatDatabase {
   if (options.db) return openSqliteDatabase(options)
-  return openSqliteDatabase({
-    ...options,
-    dbPath: options.dbPath ?? defaultAgentChatDbPath(),
-  })
+  const dbPath = options.dbPath ?? defaultAgentChatDbPath()
+  if (dbPath === runtimeHost().databasePath) {
+    return profileDatabase ??= openSqliteDatabase({ dbPath })
+  }
+  return openSqliteDatabase({ dbPath })
+}
+
+let profileDatabase: AgentChatDatabase | undefined
+
+export function closeAgentChatDatabase() {
+  profileDatabase?.close?.()
+  profileDatabase = undefined
 }
 
 function hasColumn(db: AgentChatDatabase, table: string, column: string): boolean {
@@ -167,6 +176,14 @@ export function ensureAgentChatSchema(db: AgentChatDatabase): void {
     CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_chat_turns_request_id ON turns(request_id);
     CREATE INDEX IF NOT EXISTS idx_agent_chat_turns_chronological ON turns(conversation_id, created_at DESC, id DESC);
 
+    CREATE TABLE IF NOT EXISTS chat_retry_cleanup (
+      cleanup_id TEXT PRIMARY KEY,
+      root_hash TEXT NOT NULL,
+      conversation_id TEXT NOT NULL,
+      removed_json TEXT NOT NULL,
+      children_json TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS events (
       turn_id TEXT NOT NULL,
       seq INTEGER NOT NULL,
@@ -177,17 +194,8 @@ export function ensureAgentChatSchema(db: AgentChatDatabase): void {
       PRIMARY KEY (turn_id, seq),
       UNIQUE (turn_id, event_id)
     );
-    CREATE INDEX IF NOT EXISTS idx_agent_chat_events_turn_seq ON events(turn_id, seq);
-
-    CREATE TABLE IF NOT EXISTS turn_viewport_projections (
-      turn_id TEXT PRIMARY KEY,
-      schema_version INTEGER NOT NULL,
-      event_count INTEGER NOT NULL DEFAULT 0,
-      last_event_seq INTEGER NOT NULL DEFAULT 0,
-      projection_json TEXT NOT NULL,
-      created_at INTEGER NOT NULL,
-      FOREIGN KEY (turn_id) REFERENCES turns(id) ON DELETE CASCADE
-    );
+    -- The primary key already indexes ordered replay by (turn_id, seq).
+    -- Leave older builds' redundant indexes intact to avoid startup DDL churn.
 
     ${turnFileChangesTableDdl('turn_file_changes')}
 
@@ -203,20 +211,6 @@ export function ensureAgentChatSchema(db: AgentChatDatabase): void {
       PRIMARY KEY (scope_hash, session_hash)
     );
     CREATE INDEX IF NOT EXISTS idx_agent_chat_sessions_updated_at ON chat_sessions(updated_at);
-
-    CREATE TABLE IF NOT EXISTS chat_messages (
-      scope_hash TEXT NOT NULL,
-      session_hash TEXT NOT NULL,
-      ordinal INTEGER NOT NULL,
-      message_id TEXT,
-      role TEXT,
-      message_json TEXT NOT NULL,
-      PRIMARY KEY (scope_hash, session_hash, ordinal),
-      FOREIGN KEY (scope_hash, session_hash)
-        REFERENCES chat_sessions(scope_hash, session_hash)
-        ON DELETE CASCADE
-    );
-    CREATE INDEX IF NOT EXISTS idx_agent_chat_messages_session ON chat_messages(scope_hash, session_hash, ordinal);
 
     CREATE TABLE IF NOT EXISTS chat_conversations (
       conversation_id TEXT PRIMARY KEY,
@@ -365,15 +359,6 @@ export function ensureAgentChatSchema(db: AgentChatDatabase): void {
   }
   db.exec(`CREATE INDEX IF NOT EXISTS idx_agent_chat_turns_conversation_index
     ON turns(conversation_id, active_turn_index DESC, created_at DESC, id DESC)`)
-  if (!hasColumn(db, 'turn_viewport_projections', 'event_count')) {
-    db.exec('ALTER TABLE turn_viewport_projections ADD COLUMN event_count INTEGER NOT NULL DEFAULT 0')
-  }
-  if (!hasColumn(db, 'turn_viewport_projections', 'last_event_seq')) {
-    db.exec('ALTER TABLE turn_viewport_projections ADD COLUMN last_event_seq INTEGER NOT NULL DEFAULT 0')
-  }
-  if (!hasColumn(db, 'turn_viewport_projections', 'restoration_source_json')) {
-    db.exec('ALTER TABLE turn_viewport_projections ADD COLUMN restoration_source_json TEXT')
-  }
   // Databases created before memory_mode joined the base DDL got the column
   // from the (since-removed) memory pipeline's migration.
   if (!hasColumn(db, 'chat_sessions', 'memory_mode')) {

@@ -79,8 +79,12 @@ export class CodexCommandOutputStore {
     return null
   }
 
-  deleteTurn(conversationId: string, turnId: string): void {
-    try { rmSync(this.turnDir(conversationId, turnId), { recursive: true, force: true }) } catch { /* best effort */ }
+  deleteTurn(conversationId: string, turnId: string, strict = false): void {
+    try {
+      rmSync(this.turnDir(conversationId, turnId), { recursive: true, force: true })
+    } catch (error) {
+      if (strict) throw error
+    }
   }
 
   deleteConversation(conversationId: string): void {

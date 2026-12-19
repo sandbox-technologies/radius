@@ -1,3 +1,4 @@
+import { harness } from './image-limit-page-fixture.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -85,4 +86,41 @@ test('context recovery requires an explicit receipt and reports recovery-specifi
   const closing = waiter.wait('recovery-2', { operation: 'context-recovery' })
   waiter.dispose()
   assert.match((await closing).error!, /conversation recovery was accepted/)
+})
+
+test('a regular send settles from its own durable message or reports a lost command', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const waiter = new ChatCommandResultWaiter(1000)
+  const send = (id: string) => waiter.wait(id, { operation: 'send', conversationId: 'restored' })
+  const delivered = send('first')
+  const lost = send('second')
+  waiter.reconcile(new Set(['second']), 'old')
+  waiter.reconcile(new Set(['first']), 'restored')
+  t.mock.timers.tick(1000)
+  assert.equal((await delivered).ok, true)
+  assert.match((await lost).error!, /did not acknowledge your message/)
+  waiter.dispose()
+})
+
+test('a rejected follow-up can retry the same command without replaying a previous turn', async t => {
+  const h = harness()
+  t.after(() => h.waiter.dispose())
+  const command = { type: 'send' as const, chatId: 'chat', clientMessageId: 'follow-up', text: 'Continue here' }
+  h.sandbox.postChatCommand(command)
+  h.reject(new Error('Send failed'))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(h.receipts[0].ok, false)
+  h.sandbox.recoveryRetryError = {
+    chatId: 'chat', message: 'Send failed',
+    retrySend: () => h.sandbox.postChatCommand({ ...command, preserveDraft: true }),
+  }
+  h.sandbox.retry()
+  assert.equal(h.sends.length, 2)
+  assert.equal(h.firstRetries(), 0)
+  assert.equal(h.resubmits.length, 0)
+  assert.equal(h.draftClears(), 1)
+  h.accept()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(h.receipts[1].clientMessageId, command.clientMessageId)
+  assert.equal(h.receipts[1].ok, true)
 })

@@ -19,7 +19,7 @@ function isGenericChatLabel(label: string | null | undefined, userMessage: strin
 }
 
 function hasConfirmedMessages(snapshot: ChatPageSnapshot): boolean {
-  return (snapshot.session?.messageCount ?? snapshot.session?.messages?.length ?? 0) > 0
+  return (snapshot.session?.messageCount ?? 0) > 0
 }
 
 export function shouldRequestChatTitle(snapshot: ChatPageSnapshot | null, userMessage: string): boolean {

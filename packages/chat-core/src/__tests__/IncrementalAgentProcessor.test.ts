@@ -1020,6 +1020,7 @@ describe('IncrementalAgentProcessor', () => {
       expect(second.items[2].kind).toBe('interleaved-explore')
       if (second.items[2].kind === 'interleaved-explore' && initialLiveExplore.kind === 'interleaved-explore') {
         expect(second.items[2].items).not.toBe(initialLiveExplore.items)
+        expect(initialLiveExplore.items[0]).toMatchObject({ kind: 'thinking-segment', text: 'Plan ' })
         expect(second.items[2].items[0]).toMatchObject({ kind: 'thinking-segment', text: 'Plan more.' })
       }
 

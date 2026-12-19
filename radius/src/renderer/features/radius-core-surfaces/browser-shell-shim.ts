@@ -1,3 +1,4 @@
+import { decodeConversation, type ConversationFrame } from '@shared/chat/conversation'
 import type { ChatApplicationIconRequest } from '@shared/chat/application-icons'
 import { parseTerminalPopoutPageUrl } from '@shared/internal-pages/urls'
 import { nativeTerminalChannel } from '@shared/terminal/native-terminal-bridge'
@@ -343,7 +344,9 @@ function installCoronaBridgeClient(bridge = getBridge()): CoronaBridgeClient {
   const markHostReady = (payload: unknown) => {
     const message = toRecord(unwrapBridgePayload(payload))
     const generation = typeof message?.hostGeneration === 'string' ? message.hostGeneration : null
-    const replacedHost = hostReady && generation !== null && generation !== hostGeneration
+    // The native adapter can acknowledge readiness before the host sends
+    // its generation. Naming this first host does not replace it.
+    const replacedHost = hostGeneration !== null && generation !== null && generation !== hostGeneration
     if (generation !== null) hostGeneration = generation
     if (hostReady && !replacedHost) return
     hostReady = true
@@ -782,13 +785,8 @@ export function installRadiusCoreSurfaceBrowserShellShim(): void {
       return bridge.onMessage('chat:snapshot', callback)
     },
     start: (request: unknown) => requestOne(client, 'agent.start', request),
-    send: (request: unknown) => requestOne(client, 'agent.send', request),
     steer: (request: unknown) => requestOne(client, 'agent.steer', request),
     stop: (request: unknown) => requestOne(client, 'agent.stop', request),
-    resumeTurn: (request: unknown) => requestOne(client, 'agent.resumeTurn', request),
-    activeTurnForConversation: (request: unknown) =>
-      requestOne(client, 'agent.activeTurnForConversation', request),
-    hydrateConversation: (request: unknown) => requestOne(client, 'agent.hydrateConversation', request),
     resumeAdvice: (request: unknown) => requestOne(client, 'agent.resumeAdvice', request),
     dismissResumeWarning: (request: unknown) => requestOne(client, 'agent.dismissResumeWarning', request),
     connectAuth: (request: unknown) => requestOne(client, 'agent.connectAuth', request),
@@ -802,12 +800,11 @@ export function installRadiusCoreSurfaceBrowserShellShim(): void {
     resolveQuestion: (request: unknown) => requestOne(client, 'agent.resolveQuestion', request),
     resolveApplicationIcon: (request: ChatApplicationIconRequest) =>
       requestOne<string | null>(client, 'agent.resolveApplicationIcon', request),
-    onTurnEvents: (turnId: string, callback: (payload: unknown) => void) =>
-      client.subscribe('agent.turnEvents', [turnId], callback),
-    onTurnEnd: (turnId: string, callback: (payload: unknown) => void) =>
-      client.subscribe('agent.turnEnd', [turnId], callback),
-    onConversationTurnStarted: (callback: (payload: unknown) => void) =>
-      client.subscribe('agent.turnStarted', [], callback),
+    onConversation: (limit: number, callback: (payload: unknown) => void, known: [string, string][]) =>
+      client.subscribe('agent.conversation', [limit, known], value => {
+        const frame = value as ConversationFrame
+        if (Array.isArray(frame.changed)) callback(decodeConversation(frame))
+      }),
     onBackgroundTasksChanged: (callback: (payload: unknown) => void) =>
       client.subscribe('agent.backgroundTasksChanged', [], callback),
     onInspectorOpen: (callback: (payload: unknown) => void) => client.subscribe('agent.inspectorOpen', [], callback),

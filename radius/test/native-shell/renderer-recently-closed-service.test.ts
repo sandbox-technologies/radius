@@ -198,7 +198,7 @@ test('restore selects a tab entry, restores one native session, then removes the
   assert.equal(await service.restoreEntry({ id: 'closed-tab-1', type: 'tab' }), true)
   assert.deepEqual(events, ['list', 'restore', 'remove'])
   assert.deepEqual(restoredSnapshot, {
-    version: 2,
+    version: 3,
     tabs: [{
       id: 'tab-0',
       url: 'https://example.com/restored',

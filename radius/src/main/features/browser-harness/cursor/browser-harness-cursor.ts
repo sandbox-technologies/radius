@@ -1,3 +1,4 @@
+import { onContentsDestroyed, onWindowClosed } from '../../../browser-runtime/window-lifetime'
 import { app, BrowserWindow, ipcMain, webContents, systemPreferences, type WebContents } from 'electron'
 import type { CanonicalRadiusAgentEvent } from '@inspector/chat-core'
 
@@ -39,7 +40,7 @@ type ActiveCursorTurn = {
   pending: Map<number, PendingCursorMove>
   liveCursor?: LiveCursorController
   label?: string
-  onDestroyed: () => void
+  disposeDestroyed: () => void
 }
 
 type PendingCursorMove = {
@@ -130,7 +131,7 @@ export function registerBrowserHarnessCursorTurn(
   const existing = turnsByLeaseKey.get(key)
   if (existing) {
     existing.liveCursor?.hide()
-    existing.webContents.removeListener('destroyed', existing.onDestroyed)
+    existing.disposeDestroyed()
     rejectPendingForTurn(existing, 'turn-replaced')
   }
   const turn: ActiveCursorTurn = {
@@ -139,9 +140,8 @@ export function registerBrowserHarnessCursorTurn(
     token: lease.token,
     webContents,
     pending: new Map(),
-    onDestroyed: () => unregisterBrowserHarnessCursorTurn(lease),
+    disposeDestroyed: onContentsDestroyed(webContents, () => unregisterBrowserHarnessCursorTurn(lease)),
   }
-  webContents.once('destroyed', turn.onDestroyed)
   turnsByLeaseKey.set(key, turn)
   turnsByTurnId.set(lease.turnId, turn)
 }
@@ -156,7 +156,7 @@ export function unregisterBrowserHarnessCursorTurn(
   // Before the turn registry entry goes away: the end event needs its renderer.
   endAgentBrowserPreview(lease)
   turn.liveCursor?.hide()
-  turn.webContents.removeListener('destroyed', turn.onDestroyed)
+  turn.disposeDestroyed()
   hideBrowserHarnessCursorForLease(lease)
   rejectPendingForTurn(turn, 'turn-unregistered')
   turnsByLeaseKey.delete(key)
@@ -402,9 +402,9 @@ export function registerBrowserHarnessCursorHandlers(): void {
   }
 
   for (const window of BrowserWindow.getAllWindows()) {
-    window.once('closed', () => cleanupWindow(window))
+    onWindowClosed(window, () => cleanupWindow(window))
   }
   app.on('browser-window-created', (_event, window) => {
-    window.once('closed', () => cleanupWindow(window))
+    onWindowClosed(window, () => cleanupWindow(window))
   })
 }

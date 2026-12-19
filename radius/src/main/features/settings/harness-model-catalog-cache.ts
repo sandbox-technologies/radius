@@ -8,11 +8,8 @@ import {
   type AgentHarnessRuntimeProviderModelCatalog,
 } from '@shared/agent-runtime/harness-model-catalog'
 import { SETTINGS_PREFERENCES_UPDATED_EVENT } from '@shared/settings/channels'
-import {
-  getAgentHarnessSetupLane,
-  getRuntimeManagedAgentSecretValues,
-  listRuntimeManagedAgentExtensions,
-} from '@main/lib/agent-runtime/extensions/service.ts'
+import { listRuntimeManagedAgentExtensions } from '@main/lib/agent-runtime/extensions/service.ts'
+import { getAgentHarnessSetupLane, getRuntimeManagedAgentSecretValues } from '@main/lib/agent-runtime/extensions/settings.ts'
 
 import { getNativeSettingsPreferences, updateNativeSettingsPreferences } from './settings-preferences-store'
 import { getSettingsPreferencesPayload } from './settings-preferences-payload'

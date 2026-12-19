@@ -22,15 +22,13 @@ export async function readInspectorReviewStats(
 
   async function readTurnReview(turnId: string | null) {
     if (!turnId) return null
-    const [{ getChatTurnService }, { enumerateTurnDiff }] = await Promise.all([
-      import('./chat-turn-runtime'),
-      import('../project-git/turn-diff'),
-    ])
-    const turns = await getChatTurnService()
+    const { call } = await import('./radiusd-client')
+    const { enumerateTurnDiff } = await import('../project-git/turn-diff')
+    const data = await call('diff', turnId, projectPath, false)
     return enumerateTurnDiff(projectPath, conversationId, turnId, {
-      getConversationIdForTurn: turnId => turns.getConversationIdForTurn(turnId),
-      getFileChangesForTurn: (turnId, cwd) => turns.getFileChangesForTurn(turnId, cwd),
-      getFileChangeSummariesForTurn: (turnId, cwd) => turns.getFileChangeSummariesForTurn(turnId, cwd),
+      getConversationIdForTurn: () => data.conversationId,
+      getFileChangesForTurn: () => data.changes,
+      getFileChangeSummariesForTurn: () => data.summaries,
     })
   }
 }

@@ -1,18 +1,20 @@
+import { conversationCommitted } from './conversation-changes.ts'
+import { legacyBoundary, legacyTurnStats } from '../../radiusd/legacy-window'
 import { InspectorJournalQueries } from './inspector-journal-queries'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { ChatVisualizationStore } from './chat-visualization-store.ts'
 
 import type { CanonicalRadiusAgentEvent, NormalizedFilePatch } from '@inspector/chat-core'
 import { unwrapModuleNamespace } from '../module-interop.ts'
-// Namespace import + unwrap (mirrors pi-event-normalizer): chat-core value
+// Namespace import + unwrap: chat-core value
 // imports only link reliably via subpath + CJS default-interop unwrapping
 // under the node:test tsx loader.
 import * as canonicalRadiusEventsModule from '@inspector/chat-core/agent/canonical-radius-events'
 
 type CanonicalRadiusEventsModule = typeof import('@inspector/chat-core/agent/canonical-radius-events')
 
-const { filePatchFromPayload, filePatchesFromToolCompletion } =
+const { fileDelta, filePatchFromPayload, filePatchesFromToolCompletion } =
   unwrapModuleNamespace(canonicalRadiusEventsModule) as CanonicalRadiusEventsModule
 import type { BrowserShellChatEndPayload } from '@shared/chat/contracts'
 import {
@@ -27,7 +29,6 @@ import { CodexCommandOutputStore } from '../codex/command-output-store.ts'
 import { SubagentStore } from './subagent-store.ts'
 import { extractEventImageBlobs } from './chat-event-blobs.ts'
 import { radiusBrowserStatePath } from '../persistence/radius-browser-state.ts'
-import { restorationSourceJsonFromProjection } from './chat-turn-restoration-layout.ts'
 
 export type ChatTurnStatus = 'running' | 'completed' | 'failed' | 'cancelled'
 
@@ -52,42 +53,6 @@ export interface ChatTurnHydrationRecord extends ChatTurnRecord {
 
 export interface ChatTurnEventVisitRecord extends ChatTurnRecord {
   end?: BrowserShellChatEndPayload
-}
-
-export interface ChatTurnEventVisitResult {
-  turn: ChatTurnEventVisitRecord
-  /** Retry on a later viewport request instead of caching a missing projection. */
-  pendingWrites?: true
-  lastEventSeq: number
-  eventCount: number
-  payloadBytes: number
-  admitted: boolean
-  parseFailed: boolean
-}
-
-export interface ChatTurnStoredViewportProjection {
-  turn: ChatTurnEventVisitRecord
-  schemaVersion: number
-  projectionJson: string
-}
-
-export interface ChatTurnHydrationOptions {
-  recentTurnLimit?: number
-  beforeTurnIndex?: number
-  /** Select one exact transcript turn for viewport projection. */
-  turnIndex?: number
-  maxEventCount?: number
-  maxPayloadBytes?: number
-}
-
-export interface ChatTurnHydrationPage {
-  turns: ChatTurnHydrationRecord[]
-  totalTurns: number
-  hydratedEventCount: number
-  hydratedPayloadBytes: number
-  hasEarlierTurns: boolean
-  oldestHydratedTurnIndex?: number
-  omittedEventCount: number
 }
 
 export interface ChatTurnFileChangeRecord {
@@ -139,7 +104,7 @@ export function summarizeFileChange(
 }
 
 export interface ChatTurnJournal {
-  createTurn(record: ChatTurnRecord): void
+  createTurn(record: ChatTurnRecord, replacementStart?: CanonicalRadiusAgentEvent): void
   completeTurn(turnId: string, status: ChatTurnStatus, error?: string, completedAt?: number, reportedRunId?: string): void
   appendEvents(events: CanonicalRadiusAgentEvent[]): void
   flushTurn(turnId: string): void
@@ -147,55 +112,19 @@ export interface ChatTurnJournal {
   getEventsAfter(turnId: string, afterSeq: number): CanonicalRadiusAgentEvent[]
   /**
    * At most `limit` events after a cursor, stopping early once `maxBytes` of
-   * stored payload has been read (the first event is always returned). Only
+   * stored payload has been read. Allow an oversized first event for progress
+   * unless a previous turn already contributed to this conversation page. Only
    * the rows returned are read and parsed, however long the turn is. `more`
    * says whether the turn has events past the page.
    */
   readEventsAfter(
     turnId: string,
     afterSeq: number,
-    bounds: { limit: number; maxBytes: number },
+    bounds: { limit: number; maxBytes: number; allowOversizedFirst?: boolean },
   ): { events: CanonicalRadiusAgentEvent[]; bytes: number; more: boolean }
   /** A conversation's turns, oldest first, without loading their events. */
   listConversationTurns(conversationId: string): ChatTurnRecord[]
-  /**
-   * Hydrate a conversation's turns. With `recentTurnLimit` only the most-recent
-   * N turns' events are loaded (bounding renderer memory for long conversations);
-   * earlier turns are fetched on demand when the user reveals them.
-   */
-  getConversationTurns(
-    conversationId: string,
-    options?: ChatTurnHydrationOptions,
-  ): ChatTurnHydrationRecord[]
   getTurnForRequest(conversationId: string, requestId: string): ChatTurnHydrationRecord | null
-  /** Bounded page with migration metadata for lazy historical hydration. */
-  getConversationTurnsPage(
-    conversationId: string,
-    options?: ChatTurnHydrationOptions,
-  ): ChatTurnHydrationPage
-  /** Admit a complete turn before reading payloads. Yield between bounded
-   * batches and discard the projection if the visit reports a failure. */
-  visitConversationTurnEventBatches(
-    conversationId: string,
-    turnIndex: number,
-    options: Pick<ChatTurnHydrationOptions, 'maxEventCount' | 'maxPayloadBytes'>,
-    visitor: (batch: CanonicalRadiusAgentEvent[]) => void,
-  ): Promise<ChatTurnEventVisitResult | null>
-  /** Read a versioned derived projection without touching the canonical event rows. */
-  getStoredViewportProjection(
-    conversationId: string,
-    turnIndex: number,
-    schemaVersion: number,
-  ): ChatTurnStoredViewportProjection | null
-  /** Persist disposable derived data; canonical turns/events remain authoritative. */
-  storeViewportProjection(
-    turnId: string,
-    schemaVersion: number,
-    projectionJson: string,
-    expected?: Pick<ChatTurnEventVisitResult, 'eventCount' | 'lastEventSeq'>,
-  ): void
-  /** Total turn count for a conversation (for "N earlier turns" affordances). */
-  countConversationTurns(conversationId: string): number
   /** Highest active_turn_index issued in a conversation (user or agent turns), or null. */
   maxActiveTurnIndex(conversationId: string): number | null
   /** Highest active_turn_index of a user-originated (non agent-initiated) turn, or null. */
@@ -227,8 +156,6 @@ const JOURNAL_MAX_OBJECT_KEYS = 200
 const JOURNAL_MAX_ARRAY_ITEMS = 500
 const JOURNAL_MAX_STRING_CHARS = 200_000
 const JOURNAL_MAX_EVENT_JSON_CHARS = 1_000_000
-const VIEWPORT_EVENT_VISIT_YIELD_MAX_EVENTS = 32
-const VIEWPORT_EVENT_VISIT_YIELD_MAX_BYTES = 256 * 1024
 
 const FULL_FILE_CONTENT_KEYS = new Set([
   'beforeFullFileContent',
@@ -540,7 +467,7 @@ function minimalJournalEvent(event: CanonicalRadiusAgentEvent, reason: string): 
     createdAt: sqliteNumber(event.createdAt, Date.now()),
     kind: 'system.notice',
     status: 'failed',
-    source: sqliteText(event.source, 'pi') as CanonicalRadiusAgentEvent['source'],
+    source: sqliteText(event.source, 'unknown') as CanonicalRadiusAgentEvent['source'],
     runId: sqliteText(event.runId, 'unknown-run'),
     payload: {
       level: 'warn',
@@ -565,19 +492,37 @@ function eventForJournal(event: CanonicalRadiusAgentEvent): CanonicalRadiusAgent
     createdAt: sqliteNumber(event.createdAt, Date.now()),
     kind: typeof event.kind === 'string' ? event.kind : 'system.notice',
     ...(typeof event.status === 'string' ? { status: event.status } : {}),
-    source: sqliteText(event.source, 'pi') as CanonicalRadiusAgentEvent['source'],
+    source: sqliteText(event.source, 'unknown') as CanonicalRadiusAgentEvent['source'],
     runId: sqliteText(event.runId, 'unknown-run'),
     payload: journalPayload(event.payload),
   }
 
-  const payloadJson = JSON.stringify(journalEvent)
-  if (typeof payloadJson === 'string' && payloadJson.length <= JOURNAL_MAX_EVENT_JSON_CHARS) {
-    return journalEvent
+  // Store one delta, preserving absolute paths for worktree boundary checks.
+  const file = journalEvent.payload.file
+  if (journalEvent.kind === 'file.patch.updated' && isRecord(file)) {
+    const change = filePatchFromPayload(file)
+    if (change) journalEvent.payload.file = { ...fileDelta(change), path: change.sourcePath ?? change.path }
   }
-  return minimalJournalEvent(event, `serialized event length exceeded ${JOURNAL_MAX_EVENT_JSON_CHARS} chars`)
+  return journalEvent
 }
 
-function stringifyEventForJournal(event: CanonicalRadiusAgentEvent, sourceEvent = event): string {
+function encodeJournalEvent(storedEvent: CanonicalRadiusAgentEvent, sourceEvent: CanonicalRadiusAgentEvent) {
+  let journalEvent: CanonicalRadiusAgentEvent
+  try {
+    journalEvent = eventForJournal(storedEvent)
+    // Bind the exact sanitized JSON that passed the size check.
+    const payloadJson = JSON.stringify(journalEvent)
+    if (typeof payloadJson === 'string' && payloadJson.length <= JOURNAL_MAX_EVENT_JSON_CHARS) {
+      return { journalEvent, payloadJson }
+    }
+    journalEvent = minimalJournalEvent(storedEvent, `serialized event length exceeded ${JOURNAL_MAX_EVENT_JSON_CHARS} chars`)
+  } catch (error) {
+    journalEvent = minimalJournalEvent(sourceEvent, error instanceof Error ? error.message : String(error))
+  }
+  return { journalEvent, payloadJson: stringifyJournalNotice(journalEvent, sourceEvent) }
+}
+
+function stringifyJournalNotice(event: CanonicalRadiusAgentEvent, sourceEvent: CanonicalRadiusAgentEvent): string {
   try {
     const payload = JSON.stringify(event)
     if (typeof payload === 'string' && payload.length <= JOURNAL_MAX_EVENT_JSON_CHARS) return payload
@@ -704,10 +649,9 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
   private readonly deleteNonTurnFileChangesForCompleteSnapshot: StatementLike
   private readonly selectEventsAfter: StatementLike
   private readonly selectEventsAfterBounded: StatementLike
+  private readonly selectEventPageHeaders: StatementLike
+  private readonly selectEventConflict: StatementLike
   private readonly selectTurnPage: StatementLike
-  private readonly selectEarlierPage: StatementLike
-  private readonly selectExactPage: StatementLike
-  private readonly selectTurnCount: StatementLike
   private readonly selectTurnForRequest: StatementLike
   private readonly selectReplacedTurns: StatementLike
   private readonly selectMaxTurnIndexByConversation: StatementLike
@@ -715,14 +659,6 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
   private readonly selectUserTurnIndexCountByConversation: StatementLike
   private readonly selectFileChangeEventsForTurn: StatementLike
   private readonly selectSubagentIdsForTurn: StatementLike
-  private readonly selectTurnPayloadSize: StatementLike
-  private readonly selectTurnPayloads: StatementLike
-  private readonly selectEventHydrationMetadataForTurn: StatementLike
-  private readonly selectViewportEventBatch: StatementLike
-  private readonly selectViewportProjectionByTurn: StatementLike
-  private readonly selectEventIdentityForTurn: StatementLike
-  private readonly upsertViewportProjection: StatementLike
-  private readonly deleteViewportProjectionForTurn: StatementLike
   private readonly selectTurn: StatementLike
   private readonly selectTurnConversation: StatementLike
   private readonly deleteEventsForTurn: StatementLike
@@ -751,6 +687,7 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
   private readonly blobStore: ChatBlobStore
   private readonly commandOutputStore: CodexCommandOutputStore
   private readonly subagentStore: SubagentStore
+  private readonly cleanupRoot: string
 
   constructor(db: AgentChatDatabase, blobDir: string = radiusBrowserStatePath('chat-blobs')) {
     this.db = db
@@ -758,6 +695,8 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
     this.commandOutputStore = new CodexCommandOutputStore(path.join(path.dirname(blobDir), 'codex-command-output'))
     this.subagentStore = new SubagentStore(path.join(path.dirname(blobDir), 'codex-subagents'))
     ensureAgentChatSchema(this.db)
+    this.cleanupRoot = createHash('sha256').update(path.resolve(blobDir)).digest('hex')
+    this.finishRetryCleanup()
     this.visualizations = new ChatVisualizationStore(this.db)
 
     this.inspectorQueries = new InspectorJournalQueries(this.db)
@@ -835,20 +774,26 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
       SELECT payload_json FROM events
       WHERE turn_id = ? AND seq > ?
       ORDER BY seq ASC
-    `)
+    `, { preferArrayRows: true })
     this.selectEventsAfterBounded = this.db.prepare(`
       SELECT payload_json FROM events
       WHERE turn_id = ? AND seq > ?
       ORDER BY seq ASC
       LIMIT ?
+    `, { preferArrayRows: true })
+    this.selectEventPageHeaders = this.db.prepare(`
+      SELECT octet_length(payload_json) AS payload_bytes, seq
+      FROM events WHERE turn_id = ? AND seq > ? ORDER BY seq ASC LIMIT ?
+    `, { preferArrayRows: true })
+    this.selectEventConflict = this.db.prepare(`
+      SELECT 1 FROM events WHERE turn_id = ? AND seq = ?
+      UNION ALL SELECT 1 FROM events WHERE turn_id = ? AND event_id = ?
+      LIMIT 1
     `)
     const turns = `SELECT remote_host, id, conversation_id, request_id, status, model, active_turn_index, created_at, completed_at, error, reported_run_id
       FROM turns WHERE conversation_id = ?`
     const newest = 'ORDER BY created_at DESC, id DESC LIMIT ?'
     this.selectTurnPage = this.db.prepare(`${turns} ${newest}`)
-    this.selectEarlierPage = this.db.prepare(`${turns} AND active_turn_index < ? ${newest}`)
-    this.selectExactPage = this.db.prepare(`${turns} AND active_turn_index = ? ${newest}`)
-    this.selectTurnCount = this.db.prepare('SELECT COUNT(*) AS count FROM turns WHERE conversation_id = ?')
     this.selectTurnForRequest = this.db.prepare(`${turns} AND request_id = ?`)
     this.selectReplacedTurns = this.db.prepare(`
       SELECT id, request_id FROM turns WHERE conversation_id = ?
@@ -883,49 +828,6 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
     // aggregate event and byte budgets, so excluded history never enters a JS
     // string or JSON.parse in main. octet_length() is answered from the record
     // header; length(CAST(... AS BLOB)) would read every payload page.
-    this.selectTurnPayloadSize = this.db.prepare(`
-      SELECT COUNT(*) AS event_count, COALESCE(SUM(octet_length(payload_json)), 0) AS payload_bytes
-      FROM events WHERE turn_id = ?
-    `)
-    this.selectTurnPayloads = this.db.prepare(`
-      SELECT payload_json FROM events WHERE turn_id = ? ORDER BY seq ASC
-    `)
-    this.selectEventHydrationMetadataForTurn = this.db.prepare(`
-      SELECT seq, octet_length(payload_json) AS payload_bytes
-      FROM events
-      WHERE turn_id = ?
-      ORDER BY seq ASC
-    `)
-    this.selectViewportEventBatch = this.db.prepare(`
-      SELECT seq, payload_json FROM events
-      WHERE turn_id = ? AND seq BETWEEN ? AND ? ORDER BY seq ASC LIMIT ?
-    `)
-    this.selectViewportProjectionByTurn = this.db.prepare(`
-      SELECT schema_version, event_count, last_event_seq, projection_json
-      FROM turn_viewport_projections
-      WHERE turn_id = ? AND schema_version = ?
-    `)
-    this.selectEventIdentityForTurn = this.db.prepare(`
-      SELECT COUNT(*) AS event_count, COALESCE(MAX(seq), 0) AS last_event_seq
-      FROM events
-      WHERE turn_id = ?
-    `)
-    this.upsertViewportProjection = this.db.prepare(`
-      INSERT INTO turn_viewport_projections (
-        turn_id, schema_version, event_count, last_event_seq, projection_json, created_at, restoration_source_json
-      )
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(turn_id) DO UPDATE SET
-        schema_version = excluded.schema_version,
-        event_count = excluded.event_count,
-        last_event_seq = excluded.last_event_seq,
-        projection_json = excluded.projection_json,
-        created_at = excluded.created_at,
-        restoration_source_json = excluded.restoration_source_json
-    `)
-    this.deleteViewportProjectionForTurn = this.db.prepare(
-      'DELETE FROM turn_viewport_projections WHERE turn_id = ?',
-    )
     this.selectTurn = this.db.prepare(`
       SELECT status, error, created_at, completed_at, reported_run_id FROM turns WHERE id = ?
     `)
@@ -1009,22 +911,66 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
     ) as typeof rebuildFileChanges
   }
 
-  createTurn(record: ChatTurnRecord): void {
-    if (typeof record.replaceFromTurnIndex === 'number' && Number.isFinite(record.replaceFromTurnIndex)) {
-      this.pruneConversationFromTurnIndex(record.conversationId, Math.max(0, Math.floor(record.replaceFromTurnIndex)))
+  createTurn(record: ChatTurnRecord, replacementStart?: CanonicalRadiusAgentEvent): void {
+    if (replacementStart && (!Number.isFinite(record.replaceFromTurnIndex)
+      || replacementStart.turnId !== record.id || replacementStart.conversationId !== record.conversationId
+      || replacementStart.kind !== 'turn.started' || replacementStart.seq !== 1
+      || replacementStart.payload.requestId !== record.requestId)) {
+      throw new Error('Invalid replacement start')
     }
-    this.insertTurn.run(
+    const index = Math.max(0, Math.floor(record.activeTurnIndex))
+    const insert = () => this.insertTurn.run(
       record.id,
       record.conversationId,
       record.requestId,
       record.status,
       record.model,
-      Math.max(0, Math.floor(record.activeTurnIndex)),
+      index,
       record.createdAt,
       record.completedAt ?? null,
       record.error ?? null,
       record.remoteHost ?? null,
     )
+    if (typeof record.replaceFromTurnIndex === 'number' && Number.isFinite(record.replaceFromTurnIndex)) {
+      const from = Math.max(0, Math.floor(record.replaceFromTurnIndex))
+      // The batch writer owns its own transaction. Flush before taking the
+      // replacement lock so rollback cannot discard the pending old transcript.
+      this.flushAll()
+      const cleanupId = this.db.transaction(() => {
+        if (this.selectTurn.get(record.id)) throw new Error('Replacement turn already exists')
+        const boundary = legacyBoundary(this.db, record.conversationId, index)
+        const deletion = this.pruneConversationFromTurnIndex(record.conversationId, from)
+        insert()
+        if (!this.selectTurn.get(record.id)) throw new Error('Replacement turn not inserted')
+        if (replacementStart) {
+          // insertOneEvent returns whether the file index changed, not whether
+          // the event was written. Verify the exact row even for INSERT OR IGNORE.
+          this.insertOneEvent(replacementStart)
+          if (!this.db.prepare(`
+            SELECT 1 FROM events WHERE turn_id = ? AND seq = 1 AND event_id = ? AND kind = 'turn.started'
+          `).get(record.id, replacementStart.eventId)) throw new Error('Replacement start not inserted')
+        }
+        boundary?.()
+        if (!deletion.rows.length) return
+        // Files cannot participate in SQLite rollback. Commit only identifiers,
+        // never transcripts or filesystem paths, with the replacement.
+        const id = randomUUID()
+        this.db.prepare(`INSERT INTO chat_retry_cleanup
+          (cleanup_id, root_hash, conversation_id, removed_json, children_json) VALUES (?, ?, ?, ?, ?)`)
+          .run(id, this.cleanupRoot, record.conversationId, JSON.stringify(deletion.rows), JSON.stringify([...deletion.children]))
+        return id
+      })()
+      if (cleanupId) this.finishRetryCleanup(cleanupId)
+      if (cleanupId || replacementStart) conversationCommitted(record.conversationId)
+      return
+    }
+    const boundary = legacyBoundary(this.db, record.conversationId, index)
+    if (boundary) {
+      this.db.transaction(() => {
+        insert()
+        boundary()
+      })()
+    } else insert()
   }
 
   completeTurn(turnId: string, status: ChatTurnStatus, error?: string, completedAt = Date.now(), reportedRunId?: string): void {
@@ -1049,6 +995,8 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
   private writeEnd(turnId: string, end: Omit<TurnEndRow, 'created_at'>): void {
     this.completeTurnStmt.run(end.status, end.completed_at, end.error, end.reported_run_id, turnId)
     this.pendingEnds.delete(turnId)
+    const id = this.getTurnConversationId(turnId)
+    if (id) conversationCommitted(id)
   }
 
   private withPendingEnd(row: TurnRow): TurnRow {
@@ -1096,9 +1044,16 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
   }
 
   getEventsAfter(turnId: string, afterSeq: number): CanonicalRadiusAgentEvent[] {
-    const persisted = this.selectEventsAfter
-      .all(turnId, afterSeq)
-      .map((row) => JSON.parse(String((row as { payload_json: string }).payload_json)) as CanonicalRadiusAgentEvent)
+    // A full replay can be tens of thousands of rows. Decode each row in
+    // the same SQLite read snapshot without retaining a second, serialized
+    // copy of the turn alongside the decoded events. Injected stores may
+    // only implement all(). A parse error still aborts the entire replay.
+    const rows = this.selectEventsAfter.iterate?.(turnId, afterSeq) ?? this.selectEventsAfter.all(turnId, afterSeq)
+    const persisted: CanonicalRadiusAgentEvent[] = []
+    for (const row of rows) {
+      const payload = Array.isArray(row) ? row[0] : (row as { payload_json: string }).payload_json
+      persisted.push(JSON.parse(String(payload)) as CanonicalRadiusAgentEvent)
+    }
     // SQLite guarantees unique ids and sequences in order. Most reads
     // follow completion, with no in-memory tail to merge.
     if (!this.pendingEvents.length) return persisted
@@ -1116,62 +1071,90 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
   readEventsAfter(
     turnId: string,
     afterSeq: number,
-    bounds: { limit: number; maxBytes: number },
+    bounds: { limit: number; maxBytes: number; allowOversizedFirst?: boolean },
   ): { events: CanonicalRadiusAgentEvent[]; bytes: number; more: boolean } {
     const limit = Math.max(0, Math.floor(bounds.limit))
     if (limit === 0) return { events: [], bytes: 0, more: false }
-    // One row past the page answers "is there more" without reading the rest of the turn.
-    const rows = this.selectEventsAfterBounded.all(turnId, afterSeq, limit + 1) as Array<{ payload_json: string }>
-    const candidates: Array<{ event: CanonicalRadiusAgentEvent; bytes: number }> = []
-    const persistedIds = new Set<string>()
-    for (const row of rows) {
-      const payload = String(row.payload_json)
-      const event = JSON.parse(payload) as CanonicalRadiusAgentEvent
-      persistedIds.add(event.eventId)
-      candidates.push({ event, bytes: Buffer.byteLength(payload) })
-    }
-    if (rows.length <= limit && this.pendingEvents.length) {
-      for (const event of this.pendingEvents) {
-        if (event.turnId !== turnId || event.seq <= afterSeq || persistedIds.has(event.eventId)) continue
-        persistedIds.add(event.eventId)
-        candidates.push({ event, bytes: Buffer.byteLength(JSON.stringify(event)) })
+    // Size the page and read the admitted prefix from the same snapshot.
+    // A lookahead row may be a multi-MiB tool result; only read its header.
+    this.db.exec('SAVEPOINT chat_event_page')
+    try {
+      const args = [turnId, afterSeq, limit + 1]
+      const rows = this.selectEventPageHeaders.iterate?.(...args) ?? this.selectEventPageHeaders.all(...args)
+      const candidates: Array<{ seq: number; bytes: number } | CanonicalRadiusAgentEvent> = []
+      let persistedBytes = 0
+      for (const row of rows) {
+        const named = row as { seq: number; payload_bytes: number }
+        const size: number = Array.isArray(row) ? row[0] : named.payload_bytes
+        candidates.push({ seq: Array.isArray(row) ? row[1] : named.seq, bytes: size })
+        persistedBytes += size
+        if (persistedBytes > bounds.maxBytes && candidates.length > 1) break
       }
-      candidates.sort((a, b) => a.event.seq - b.event.seq)
+      // A queued gap fill can precede even a full page. Match INSERT OR
+      // IGNORE in arrival order, then page in sequence order. Both checks
+      // are index seeks; neither reads JSON outside the admitted prefix.
+      const last = candidates.at(-1)?.seq
+      const full = candidates.length > limit || (candidates.length > 1 && persistedBytes > bounds.maxBytes)
+      const inPage = (seq: number) => seq > afterSeq && (!full || last === undefined || seq < last)
+      if (this.pendingEvents.some(event => event.turnId === turnId && inPage(event.seq))) {
+        const ids = new Set<string>()
+        const sequences = new Set<number>()
+        // A prior queued event outside the page can still claim an ID.
+        for (const event of this.pendingEvents) {
+          if (event.turnId !== turnId) continue
+          if (ids.has(event.eventId) || sequences.has(event.seq)) continue
+          if (this.selectEventConflict.get(turnId, event.seq, turnId, event.eventId)) continue
+          ids.add(event.eventId)
+          sequences.add(event.seq)
+          if (inPage(event.seq)) candidates.push(event)
+        }
+        if (ids.size) candidates.sort((a, b) => a.seq - b.seq)
+      }
+      let bytes = 0
+      let count = 0
+      let persisted = 0
+      for (const item of candidates) {
+        if (count >= limit || (count > 0 && bytes >= bounds.maxBytes)) break
+        const size = 'eventId' in item ? Buffer.byteLength(JSON.stringify(item)) : item.bytes
+        if ((count > 0 || bounds.allowOversizedFirst === false) && bytes + size > bounds.maxBytes) break
+        bytes += size
+        count++
+        if (!('eventId' in item)) persisted++
+      }
+      const payloads = persisted
+        ? this.selectEventsAfterBounded.all(turnId, afterSeq, persisted)
+        : []
+      let index = 0
+      const events = candidates.slice(0, count).map(item => {
+        if ('eventId' in item) return item
+        const row = payloads[index++]
+        return JSON.parse(Array.isArray(row) ? row[0] : (row as { payload_json: string }).payload_json) as CanonicalRadiusAgentEvent
+      })
+      return { events, bytes, more: count < candidates.length }
+    } finally {
+      this.db.exec('RELEASE chat_event_page')
     }
-    const events: CanonicalRadiusAgentEvent[] = []
-    let bytes = 0
-    for (const candidate of candidates) {
-      if (events.length >= limit) break
-      if (events.length > 0 && bytes + candidate.bytes > bounds.maxBytes) break
-      events.push(candidate.event)
-      bytes += candidate.bytes
-    }
-    return { events, bytes, more: events.length < candidates.length }
   }
 
   /** Highest active_turn_index issued in a conversation (user or agent turns), or null. */
   maxActiveTurnIndex(conversationId: string): number | null {
     const row = this.selectMaxTurnIndexByConversation.get(conversationId) as { max_index?: unknown } | undefined
     const value = row?.max_index
-    return typeof value === 'number' && Number.isFinite(value) ? value : null
+    return typeof value === 'number' && Number.isFinite(value) ? value : legacyTurnStats(this.db, conversationId)?.last ?? null
   }
 
   maxUserActiveTurnIndex(conversationId: string): number | null {
     const row = this.selectMaxUserTurnIndexByConversation.get(conversationId) as { max_index?: unknown } | undefined
     const value = row?.max_index
-    return typeof value === 'number' && Number.isFinite(value) ? value : null
+    return typeof value === 'number' && Number.isFinite(value) ? value : legacyTurnStats(this.db, conversationId)?.last ?? null
   }
 
   countUserTurnIndexes(conversationId: string): number {
     const row = this.selectUserTurnIndexCountByConversation.get(conversationId) as { turn_count?: unknown } | undefined
     const value = row?.turn_count
-    return typeof value === 'number' && Number.isFinite(value) ? value : 0
+    return (typeof value === 'number' && Number.isFinite(value) ? value : 0) + (legacyTurnStats(this.db, conversationId)?.count ?? 0)
   }
 
-
-  countConversationTurns(conversationId: string): number {
-    return (this.selectTurnCount.get(conversationId) as { count: number }).count
-  }
 
   listConversationTurns(conversationId: string): ChatTurnRecord[] {
     return (this.selectTurnPage.all(conversationId, -1) as TurnRow[]).reverse().map(row => turnRecord(this.withPendingEnd(row)))
@@ -1183,247 +1166,10 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
     return { ...hydratedTurn(this.withPendingEnd(row)), events: this.getEventsAfter(row.id, -1) }
   }
 
-  getConversationTurns(
-    conversationId: string,
-    options: ChatTurnHydrationOptions = {},
-  ): ChatTurnHydrationRecord[] {
-    return this.getConversationTurnsPage(conversationId, options).turns
-  }
-
-  getConversationTurnsPage(
-    conversationId: string,
-    options: ChatTurnHydrationOptions = {},
-  ): ChatTurnHydrationPage {
-    const pendingTurnIds = this.tryFlush() ? undefined : new Set(this.pendingEvents.map(event => event.turnId))
-    // Keep admission and payload reads on the same SQLite snapshot. A writer
-    // appending a delta between them must not push the page over its budget.
-    // A read savepoint also works inside a caller's existing transaction.
-    this.db.exec('SAVEPOINT chat_hydration')
-    try {
-      return this.readConversationTurnsPage(conversationId, options, pendingTurnIds)
-    } finally {
-      this.db.exec('RELEASE chat_hydration')
-    }
-  }
-
-  private readConversationTurnsPage(
-    conversationId: string,
-    options: ChatTurnHydrationOptions,
-    pendingTurnIds?: ReadonlySet<string>,
-  ): ChatTurnHydrationPage {
-    // Fetch one extra row for the cursor. Exact indexes may have multiple
-    // requests, so the page honors the same ordering as the full history.
-    const exact = typeof options.turnIndex === 'number' && Number.isFinite(options.turnIndex)
-    const older = typeof options.beforeTurnIndex === 'number' && Number.isFinite(options.beforeTurnIndex)
-    const limit = options.recentTurnLimit && Number.isFinite(options.recentTurnLimit) && options.recentTurnLimit > 0
-      ? Math.ceil(options.recentTurnLimit) : Infinity
-    const fetchCount = Number.isSafeInteger(limit + 1) ? limit + 1 : -1
-    const rows = (exact ? this.selectExactPage.all(conversationId, options.turnIndex, fetchCount)
-      : older ? this.selectEarlierPage.all(conversationId, options.beforeTurnIndex, fetchCount)
-        : this.selectTurnPage.all(conversationId, fetchCount)) as TurnRow[]
-    const totalTurns = exact || older || rows.length > limit ? this.countConversationTurns(conversationId) : rows.length
-    const maxEventCount = typeof options.maxEventCount === 'number' && Number.isFinite(options.maxEventCount)
-      ? Math.max(0, Math.floor(options.maxEventCount))
-      : Number.POSITIVE_INFINITY
-    const maxPayloadBytes = typeof options.maxPayloadBytes === 'number' && Number.isFinite(options.maxPayloadBytes)
-      ? Math.max(0, Math.floor(options.maxPayloadBytes))
-      : Number.POSITIVE_INFINITY
-    let remainingEvents = maxEventCount
-    let remainingBytes = maxPayloadBytes
-    let hydratedEventCount = 0
-    let hydratedPayloadBytes = 0
-    let omittedEventCount = 0
-    let hasEarlierTurns = !exact && rows.length > limit
-    const turns: ChatTurnHydrationRecord[] = []
-
-    // Admit newest COMPLETE turns first so a fixed memory page always
-    // preserves the most relevant history. A partial event tail is not a
-    // renderable turn: it can omit turn.started/assistant segments, and a
-    // turn-index cursor has no way to fetch the omitted head later. Turns that
-    // exceed an entire page are therefore skipped (their finalized lightweight
-    // message projection remains available to the transcript); a turn that
-    // fits a fresh page but not the remaining page budget becomes the next
-    // page's boundary. Payload JSON is selected only after the whole turn is
-    // admitted.
-    for (let rowIndex = 0; rowIndex < Math.min(limit, rows.length); rowIndex++) {
-      if (remainingEvents <= 0 || remainingBytes <= 0) {
-        hasEarlierTurns = true
-        break
-      }
-      const record = this.withPendingEnd(rows[rowIndex])
-      const { event_count: turnEventCount, payload_bytes: turnPayloadBytes } =
-        this.selectTurnPayloadSize.get(record.id) as { event_count: number; payload_bytes: number }
-      // A terminal status can reach SQLite before its last event batch. The
-      // page treats every returned turn as complete, even an empty one.
-      const exceedsWholePageBudget = turnEventCount > maxEventCount || turnPayloadBytes > maxPayloadBytes
-      if (pendingTurnIds?.has(record.id) || exceedsWholePageBudget) {
-        omittedEventCount += turnEventCount
-        continue
-      }
-      if (turnEventCount > remainingEvents || turnPayloadBytes > remainingBytes) {
-        hasEarlierTurns = true
-        break
-      }
-
-      const payloads = this.selectTurnPayloads.all(record.id) as Array<{ payload_json: string }>
-      const events: CanonicalRadiusAgentEvent[] = []
-      for (const row of payloads) {
-        try {
-          events.push(JSON.parse(row.payload_json) as CanonicalRadiusAgentEvent)
-        } catch {
-          break
-        }
-      }
-      // A corrupt turn falls back to durable text and leaves the page budget
-      // available for older complete turns.
-      if (events.length !== turnEventCount) {
-        omittedEventCount += turnEventCount
-        continue
-      }
-      remainingEvents -= turnEventCount
-      remainingBytes -= turnPayloadBytes
-      hydratedEventCount += turnEventCount
-      hydratedPayloadBytes += turnPayloadBytes
-
-      turns.push({ ...hydratedTurn(record), events })
-    }
-
-    const oldestHydratedTurnIndex = turns.reduce<number | undefined>((oldest, turn) => (
-      oldest === undefined || turn.activeTurnIndex < oldest ? turn.activeTurnIndex : oldest
-    ), undefined)
-    return {
-      turns: turns.reverse(),
-      totalTurns,
-      hydratedEventCount,
-      hydratedPayloadBytes,
-      hasEarlierTurns,
-      ...(oldestHydratedTurnIndex !== undefined ? { oldestHydratedTurnIndex } : {}),
-      omittedEventCount,
-    }
-  }
-
-  async visitConversationTurnEventBatches(
-    conversationId: string,
-    turnIndex: number,
-    options: Pick<ChatTurnHydrationOptions, 'maxEventCount' | 'maxPayloadBytes'>,
-    visitor: (batch: CanonicalRadiusAgentEvent[]) => void,
-  ): Promise<ChatTurnEventVisitResult | null> {
-    const row = this.selectExactPage.get(conversationId, Math.max(0, Math.floor(turnIndex)), 1) as TurnRow | undefined
-    if (!row) return null
-
-    if (!this.tryFlush(row.id)) {
-      return {
-        turn: hydratedTurn(row), pendingWrites: true, admitted: false, parseFailed: false,
-        lastEventSeq: 0, eventCount: 0, payloadBytes: 0,
-      }
-    }
-    const metadata = this.selectEventHydrationMetadataForTurn.all(row.id) as Array<{
-      seq: number
-      payload_bytes: number
-    }>
-    const eventCount = metadata.length
-    const lastEventSeq = metadata.at(-1)?.seq ?? 0
-    const payloadBytes = metadata.reduce((total, event) => total + event.payload_bytes, 0)
-    const maxEventCount = typeof options.maxEventCount === 'number' && Number.isFinite(options.maxEventCount)
-      ? Math.max(0, Math.floor(options.maxEventCount))
-      : Number.POSITIVE_INFINITY
-    const maxPayloadBytes = typeof options.maxPayloadBytes === 'number' && Number.isFinite(options.maxPayloadBytes)
-      ? Math.max(0, Math.floor(options.maxPayloadBytes))
-      : Number.POSITIVE_INFINITY
-    const turn = hydratedTurn(row)
-    const admitted = eventCount <= maxEventCount && payloadBytes <= maxPayloadBytes
-    const result = { turn, eventCount, lastEventSeq, payloadBytes, admitted, parseFailed: false }
-    if (!admitted) return result
-    // Use the admitted sequence numbers, including gaps. A single large
-    // event gets its own batch. Never hold a SQLite cursor across a yield.
-    for (let start = 0; start < eventCount;) {
-      let stop = start + 1
-      let bytes = metadata[start].payload_bytes
-      while (stop < eventCount && stop - start < VIEWPORT_EVENT_VISIT_YIELD_MAX_EVENTS) {
-        const nextBytes = metadata[stop].payload_bytes
-        if (bytes + nextBytes > VIEWPORT_EVENT_VISIT_YIELD_MAX_BYTES) break
-        bytes += nextBytes
-        stop++
-      }
-      const rows = this.selectViewportEventBatch.all(
-        row.id, metadata[start].seq, metadata[stop - 1].seq, stop - start,
-      ) as Array<{ seq: number; payload_json: string }>
-      if (rows.length !== stop - start || rows.some((event, i) => event.seq !== metadata[start + i].seq)) {
-        return { ...result, parseFailed: true }
-      }
-      try {
-        visitor(rows.map(event => JSON.parse(event.payload_json) as CanonicalRadiusAgentEvent))
-      } catch {
-        return { ...result, parseFailed: true }
-      }
-      start = stop
-      if (start < eventCount) await new Promise<void>((resolve) => setImmediate(resolve))
-    }
-    return result
-  }
-
   getTurnConversationId(turnId: string): string | null {
     const row = this.selectTurnConversation.get(turnId) as { conversation_id?: string } | undefined
     const conversationId = row?.conversation_id
     return typeof conversationId === 'string' && conversationId.length > 0 ? conversationId : null
-  }
-
-  getStoredViewportProjection(
-    conversationId: string,
-    turnIndex: number,
-    schemaVersion: number,
-  ): ChatTurnStoredViewportProjection | null {
-    const row = this.selectExactPage.get(conversationId, Math.max(0, Math.floor(turnIndex)), 1) as TurnRow | undefined
-    if (!row || row.status === 'running') return null
-    if (!this.tryFlush(row.id)) return null
-    const projection = this.selectViewportProjectionByTurn.get(row.id, schemaVersion) as {
-      schema_version?: number
-      event_count?: number
-      last_event_seq?: number
-      projection_json?: string
-    } | undefined
-    const eventIdentity = this.selectEventIdentityForTurn.get(row.id) as {
-      event_count?: number
-      last_event_seq?: number
-    } | undefined
-    if (
-      projection?.schema_version !== schemaVersion
-      || typeof projection.projection_json !== 'string'
-      || projection.event_count !== eventIdentity?.event_count
-      || projection.last_event_seq !== eventIdentity?.last_event_seq
-    ) return null
-    return {
-      turn: hydratedTurn(row),
-      schemaVersion,
-      projectionJson: projection.projection_json,
-    }
-  }
-
-  storeViewportProjection(
-    turnId: string,
-    schemaVersion: number,
-    projectionJson: string,
-    expected?: Pick<ChatTurnEventVisitResult, 'eventCount' | 'lastEventSeq'>,
-  ): void {
-    if (!turnId || !Number.isFinite(schemaVersion) || !projectionJson) return
-    if (!this.tryFlush(turnId)) return
-    const eventIdentity = this.selectEventIdentityForTurn.get(turnId) as {
-      event_count?: number
-      last_event_seq?: number
-    } | undefined
-    // A late event can arrive during a batch yield or before deferred
-    // persistence. Never label the old projection with that newer revision.
-    if (expected && (expected.eventCount !== eventIdentity?.event_count ||
-      expected.lastEventSeq !== eventIdentity.last_event_seq)) return
-    this.upsertViewportProjection.run(
-      turnId,
-      Math.max(1, Math.floor(schemaVersion)),
-      Math.max(0, eventIdentity?.event_count ?? 0),
-      Math.max(0, eventIdentity?.last_event_seq ?? 0),
-      projectionJson,
-      Date.now(),
-      restorationSourceJsonFromProjection(projectionJson) ?? 'null',
-    )
   }
 
   getEndPayload(turnId: string): BrowserShellChatEndPayload | undefined {
@@ -1516,14 +1262,7 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
     // instead of being corrupted by the 200KB string truncation, and (c) come
     // back as small refs on hydrate so they never sit resident in the renderer.
     // Idempotent — at the live path this already ran in persistAndBroadcast.
-    const storedEvent = this.fileBackEventImages(event)
-    let journalEvent: CanonicalRadiusAgentEvent
-    try {
-      journalEvent = eventForJournal(storedEvent)
-    } catch (error) {
-      journalEvent = minimalJournalEvent(event, error instanceof Error ? error.message : String(error))
-    }
-    const payloadJson = stringifyEventForJournal(journalEvent, event)
+    const { journalEvent, payloadJson } = encodeJournalEvent(this.fileBackEventImages(event), event)
     // A canonical write failure must roll the transaction back. The
     // derived file-change index can be rebuilt from a committed event.
     const inserted = this.insertEvent.run(
@@ -1702,6 +1441,7 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
   private writeBatch(events: CanonicalRadiusAgentEvent[]): void {
     if (events.length === 0) return
     this.appendTransaction(events)
+    for (const event of events) conversationCommitted(event.conversationId, event.turnId)
   }
 
   private subagentThreadIdsForTurn(turnId: string): string[] {
@@ -1713,26 +1453,47 @@ export class SqliteChatTurnJournal implements ChatTurnJournal {
     return rows.flatMap((row) => typeof row.thread_id === 'string' && row.thread_id ? [row.thread_id] : [])
   }
 
-  private pruneConversationFromTurnIndex(conversationId: string, replaceFromTurnIndex: number): void {
-    this.flushAll()
+  // Run synchronously before notifying listeners, and replay interrupted work
+  // when reopening this exact database and sidecar root. Operations are idempotent.
+  private finishRetryCleanup(id?: string): void {
+    let jobs: Array<{ cleanup_id: string; conversation_id: string; removed_json: string; children_json: string }>
+    try {
+      const select = 'SELECT cleanup_id, conversation_id, removed_json, children_json FROM chat_retry_cleanup WHERE root_hash = ?'
+      jobs = (id ? this.db.prepare(select + ' AND cleanup_id = ?').all(this.cleanupRoot, id)
+        : this.db.prepare(select).all(this.cleanupRoot)) as typeof jobs
+    } catch {
+      console.warn('[chat-turn-journal] Retry cleanup lookup deferred until reopen')
+      return
+    }
+    for (const job of jobs) {
+      try {
+        const removed = JSON.parse(job.removed_json) as Array<{ id: string; request_id: string }>
+        this.subagentStore.deleteRun(job.conversation_id, new Set(removed.map(row => row.request_id)),
+          new Set<string>(JSON.parse(job.children_json)), true)
+        for (const row of removed) {
+          this.blobStore.deleteTurn(row.id, true)
+          this.commandOutputStore.deleteTurn(job.conversation_id, row.id, true)
+        }
+        this.db.prepare('DELETE FROM chat_retry_cleanup WHERE cleanup_id = ?').run(job.cleanup_id)
+      } catch {
+        console.warn('[chat-turn-journal] Retry cleanup deferred until reopen')
+      }
+    }
+  }
+
+  private pruneConversationFromTurnIndex(conversationId: string, replaceFromTurnIndex: number) {
     const removed = this.selectReplacedTurns.all(conversationId, replaceFromTurnIndex) as Array<{ id: string; request_id: string }>
     const deletedChildren = new Set<string>()
     for (const row of removed) {
       for (const threadId of this.subagentThreadIdsForTurn(row.id)) deletedChildren.add(threadId)
     }
-    // Retain child identities even when their history was never captured. Mark
-    // them before removing receipts so a native-history fallback cannot revive
-    // the removed child, while earlier unrelated children remain readable.
-    this.subagentStore.deleteRun(conversationId, new Set(removed.map(row => row.request_id)), deletedChildren)
     for (const row of removed) {
-      this.deleteViewportProjectionForTurn.run(row.id)
       this.deleteEventsForTurn.run(row.id)
       this.deleteFileChangesForTurn.run(row.id)
       this.deleteSubagentThreadsForTurn.run(row.id)
       this.deleteTurn.run(row.id)
-      this.blobStore.deleteTurn(row.id)
-      this.commandOutputStore.deleteTurn(conversationId, row.id)
     }
+    return { rows: removed, children: deletedChildren }
   }
 }
 

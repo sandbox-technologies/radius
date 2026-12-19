@@ -158,19 +158,19 @@ export type { UIMessageChunk }
 // Engine
 // ============================================================================
 
-export {
+export type {
   StreamingSessionServiceImpl,
-  type StreamingSessionState,
-  type StreamingSessionTtftMetrics,
-  type StreamingSession,
-  type StreamingSessionListener,
-  type StreamingSessionStatus,
-  type StreamingSessionLifecycle,
-  type StreamingSessionLifecyclePhase,
-  type SendMessageOptions,
-  type SendMessageWithPreflightOptions,
-  type StreamingSessionServiceOptions,
-  type MessageInput,
+  StreamingSessionState,
+  StreamingSessionTtftMetrics,
+  StreamingSession,
+  StreamingSessionListener,
+  StreamingSessionStatus,
+  StreamingSessionLifecycle,
+  StreamingSessionLifecyclePhase,
+  SendMessageOptions,
+  SendMessageWithPreflightOptions,
+  StreamingSessionServiceOptions,
+  MessageInput,
 } from './StreamingSessionService'
 
 export {
@@ -193,7 +193,7 @@ export * from './agent'
 // values, so modules that import the reducer value from this barrel (e.g. the
 // surface chat turn runtime) fail to load under the test runner without it.
 export { RadiusAgentEventReducer } from './agent/radius-event-reducer'
-export { withTurnFilePatchSnapshot } from './agent/file-patch-snapshot'
+export type { FileDelta } from './agent/output-types'
 export { collectAgentEvents } from './agent/collect-events'
 export { reconcileText } from './agent/reconcile-text'
 export {
@@ -265,7 +265,7 @@ export { groupInterleavedBatches, type GroupInterleavedOptions } from './agent/g
 // Context window subsystem
 // ============================================================================
 
-export * from './context'
+export type * from './context'
 
 // ============================================================================
 // Misc subsystems

@@ -85,38 +85,50 @@ async function runCase(page, dark, narrow) {
       // The static HTML knows nothing about the page; the generic transcript
       // skeleton only appears once the boot shell / React loading state owns
       // the canvas (asserted painted above).
-      assert.equal(await evaluate(`document.querySelector('#radius-initial-page-loading').querySelectorAll('svg, [style^="width:"]').length`), 0,
+      assert.equal(await evaluate(`document.querySelectorAll('#radius-initial-page-loading svg, #radius-initial-page-loading [style^="width:"]').length`), 0,
         'Static initial HTML must not carry a fabricated skeleton')
     }
     entry.stages.push(stage)
     writeFileSync(join(directory, 'progress.json'), JSON.stringify(report, null, 2))
   }
-  const kind = page === 'files' ? 'file' : 'chat'
   const query = page === 'files' ? '?path=%2Ffixture%2Fexample.ts' : '?id=chat%3Aloading-fixture'
   pendingFiles.set(page, { dark })
   try {
     win.showInactive()
     const loaded = win.loadURL(`radius://${page}/${query}`)
-    await until(() => evaluate(`!!document.querySelector('#radius-initial-page-loading')`), 'HTML loading feedback before boot JavaScript')
-    assert.equal(await evaluate(`!!document.getElementById('radius-chat-boot-shell')`), false)
-    assert.equal(await evaluate(`getComputedStyle(document.getElementById('radius-initial-page-loading')).backgroundColor`),
+    await until(() => evaluate(`!!document.querySelector('#app')`), 'HTML before boot JavaScript')
+    assert.equal(await evaluate(`!!document.getElementById('radius-initial-page-loading')`), page === 'files')
+    if (page === 'files') assert.equal(await evaluate(`getComputedStyle(document.getElementById('radius-initial-page-loading')).backgroundColor`),
       dark ? 'rgb(27, 27, 27)' : 'rgb(250, 250, 250)')
     await screenshot('initial-html')
     releaseBoot()
-    await until(() => evaluate(`!!document.querySelector('[data-radius-page-loading="${kind}"]')`), 'boot loading feedback')
-    assert.equal(await evaluate(`document.querySelector('#app')?.childElementCount ?? 0`), page === 'files' ? 1 : 0)
+    const loadingKind = page === 'files' ? 'file' : 'chat'
+    await until(() => evaluate(`!!document.querySelector('[data-radius-page-loading="${loadingKind}"]')`), 'boot loading feedback')
+    assert.equal(await evaluate(`document.querySelector('#app')?.childElementCount ?? 0`), 1)
+    assert.equal(await evaluate(`document.querySelectorAll('#app [contenteditable=true]').length`), 0)
     await screenshot('boot')
     releaseMain()
     await loaded
-    if (page === 'files') await until(() => evaluate(`!!document.querySelector('#app header')`), 'file viewer commit')
-    await until(() => evaluate(`!!document.querySelector('#app [data-radius-page-loading="${kind}"]')`), 'React loading feedback')
-    if (page === 'chat') await until(() => evaluate(`!document.getElementById('radius-chat-boot-shell')`), 'composer handoff')
-    assert.equal(await evaluate(`document.querySelectorAll('[data-radius-page-loading="${kind}"]').length`), 1)
-    await screenshot('hydrated-loading')
     if (page === 'chat') {
-      await evaluate(`window.__loadingTest.emit('chat:snapshot',{route:{chatId:'chat:loading-fixture',exists:true},session:{isStreaming:false,messages:[{id:'fixture-user',role:'user',parts:[{type:'text',text:'Restored transcript is ready'}]}]}})`)
+      await evaluate(`window.__loadingTest.emit('chat:snapshot',{route:{chatId:'chat:loading-fixture',exists:true},session:{isStreaming:false}})`)
+      await until(() => evaluate(`!!document.querySelector('#app .ProseMirror')`), 'composer mounted')
+      assert.equal(await evaluate(`document.querySelectorAll('[data-radius-page-loading="chat"]').length`), 1)
+      await evaluate(`window.__loadingTest.scroller = document.querySelector('[data-streaming-style-part="chat-scroll-container"]'); true`)
+      await screenshot('hydrated-loading')
+      await until(() => evaluate(`window.__loadingTest.requests.some(({payload})=>payload?.path==='agent.conversation')`), 'attached')
+      await evaluate(`window.__loadingTest.emit('radius-api:event',{
+        subscriptionId:window.__loadingTest.requests.find(({payload})=>payload?.path==='agent.conversation').payload.subscriptionId,
+        payload:{conversationId:'chat:loading-fixture',order:['turn'],hasEarlier:false,changed:[JSON.stringify({
+          id:'turn',seq:2,index:0,status:'completed',plans:[],runs:[],
+          messages:[{id:'fixture-user',role:'user',parts:[{type:'text',text:'Restored transcript is ready'}]}]
+        })]}})`)
       await until(() => evaluate(`document.querySelector('#app')?.textContent.includes('Restored transcript is ready')`), 'restored transcript')
+      assert.equal(await evaluate(`window.__loadingTest.scroller?.isConnected === true &&
+        window.__loadingTest.scroller === document.querySelector('[data-streaming-style-part="chat-scroll-container"]')`), true)
     } else {
+      await until(() => evaluate(`!!document.querySelector('#app header')`), 'file viewer commit')
+      await until(() => evaluate(`!!document.querySelector('#app [data-radius-page-loading="file"]')`), 'React loading feedback')
+      await screenshot('hydrated-loading')
       await until(() => evaluate('window.__loadingTest.fileRequests.length > 0'), 'file read requested')
       const result = dark ? {success:true,previewKind:'text',path:'/fixture/example.ts',content:'const restored = "File contents are ready";\n',sizeBytes:44,readBytes:44,truncated:false,mtimeMs:1} : {success:false,path:'/fixture/example.ts',error:'Fixture file unavailable'}
       await evaluate(`window.__loadingTest.fileRequests.forEach(request=>window.__loadingTest.emit('radius-api:response',{requestId:request.requestId,success:true,result:${JSON.stringify(result)}}))`)

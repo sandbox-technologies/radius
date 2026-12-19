@@ -2,7 +2,7 @@ import {
   buildRadiusCoreSurfaceUrl,
   mayHaveUrlScheme,
   parseRadiusCoreExtensionSurfaceUrl,
-} from '../radius-core-surfaces'
+} from '../radius-core-surfaces/urls'
 
 const CHAT_URL_PREFIX = 'radius://chat/'
 const CHAT_INITIAL_COMPOSER_FOCUS_QUERY_PARAM = 'radiusInitialComposerFocus'

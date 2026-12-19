@@ -1,3 +1,4 @@
+import { onAppQuit } from '../../browser-runtime/window-lifetime'
 import { getCloudExecutionBridge } from './cloud-execution-bridge'
 import { setLoadedCloudVmController } from './cloud-vm-runtime-state'
 import { randomBytes, randomUUID } from 'node:crypto'
@@ -11,8 +12,7 @@ import { setTabSwitcherCloudVmKeyboardCapture } from '@main/features/tabs/tab-sw
 import { setApplicationMenuAcceleratorsSuspended } from '@main/lib/application-menu'
 import { getRadiusBrowserBuildMetadata } from '@main/lib/build-metadata'
 import { setCloudVmKeyboardCapture } from '@main/lib/browser-shortcuts'
-import { claudeSessionRuntime } from '@main/lib/claude-code/session-runtime'
-import { getClaudeCodeSessionStore } from '@main/lib/claude-code/session-map'
+import { call } from '@main/lib/chat/radiusd-client'
 import { lookupMovedLocalCwdForChat } from '@main/lib/chat/chat-cwd'
 import type { CloudEnvironmentMaterializedBundle } from '@inspector/contracts/cloud-agents'
 import { createCloudAgentsClient, cloudAgentsBaseUrl, type CloudAgentsClient } from '@main/lib/cloud-agents/client'
@@ -25,7 +25,6 @@ import {
 } from '@main/lib/cloud-agents/cloud-env-service'
 import { backfillRemoteClaudeCredentialIfMissing } from '@main/lib/cloud-agents/credential-sync'
 import { CloudSyncCoordinator } from '@main/lib/cloud-agents/sync-coordinator'
-import { setInitialCodexLocation } from '@main/lib/codex/thread-map'
 import {
   CLOUD_VM_TARGET_PREFIX,
   claudeProjectFolder,
@@ -251,12 +250,12 @@ class CloudVmController {
 
 
   cloudHostCommand(vmId: string, commandLine: string): { program: string; args: string[] } {
-    return getCloudExecutionBridge().cloudHostCommand(vmId, commandLine)
+    return getCloudExecutionBridge(async () => this).cloudHostCommand(vmId, commandLine)
   }
 
   getStdioBridgeInfo(): { socketPath: string; tokenPath: string; launcherPath: string } | null {
     if (!this.isEnabled()) return null
-    return getCloudExecutionBridge().getStdioBridgeInfo()
+    return getCloudExecutionBridge(async () => this).getStdioBridgeInfo()
   }
 
   getCachedVms(): CloudVmSummary[] {
@@ -291,7 +290,7 @@ class CloudVmController {
   }
 
   spawnCloudScript(vmId: string, script: string, name: string, args: readonly string[]): ScriptChildHandle {
-    return getCloudExecutionBridge().spawnCloudScript(vmId, script, name, args)
+    return getCloudExecutionBridge(async () => this).spawnCloudScript(vmId, script, name, args)
   }
 
   getTransportForBridge(vmId: string): Promise<RemoteHostTransport> {
@@ -948,11 +947,7 @@ class CloudVmController {
     vmId?: string
   }): Promise<ConversationMachineState> {
     if (input.kind === 'local') {
-      const accepted = await claudeSessionRuntime.run(value => {
-        const claudeOk = value.setInitialRemoteLocation(input.conversationId, null)
-        const codexOk = setInitialCodexLocation(input.conversationId, null)
-        return claudeOk && codexOk
-      })
+      const accepted = await call('setInitialLocation', input.conversationId, null)
       if (!accepted) {
         return this.getConversationMachine(input.conversationId)
       }
@@ -976,15 +971,7 @@ class CloudVmController {
         cloudVmId: input.vmId,
       }
       const remoteHome = await this.resolveRemoteHome(host)
-      const accepted = await claudeSessionRuntime.run(value => {
-        const claudeOk = value.setInitialRemoteLocation(input.conversationId, { host: hostTarget, cwd: remoteHome })
-        const codexOk = setInitialCodexLocation(input.conversationId, hostTarget, remoteHome)
-        if (!claudeOk || !codexOk) {
-          if (claudeOk) value.setInitialRemoteLocation(input.conversationId, null)
-          if (codexOk) setInitialCodexLocation(input.conversationId, null)
-        }
-        return claudeOk && codexOk
-      })
+      const accepted = await call('setInitialLocation', input.conversationId, hostTarget, remoteHome)
       if (!accepted) {
         return this.getConversationMachine(input.conversationId)
       }
@@ -997,15 +984,7 @@ class CloudVmController {
       }
       const remoteHome = await this.resolveRemoteHome(host)
       const hostName = input.name
-      const accepted = await claudeSessionRuntime.run(value => {
-        const claudeOk = value.setInitialRemoteLocation(input.conversationId, { host: hostName, cwd: remoteHome })
-        const codexOk = setInitialCodexLocation(input.conversationId, hostName, remoteHome)
-        if (!claudeOk || !codexOk) {
-          if (claudeOk) value.setInitialRemoteLocation(input.conversationId, null)
-          if (codexOk) setInitialCodexLocation(input.conversationId, null)
-        }
-        return claudeOk && codexOk
-      })
+      const accepted = await call('setInitialLocation', input.conversationId, hostName, remoteHome)
       if (!accepted) {
         return this.getConversationMachine(input.conversationId)
       }
@@ -1024,7 +1003,7 @@ class CloudVmController {
         machineId: `home-${cleanHost.toLowerCase().replace(/[^a-z0-9-]/gu, '-')}`,
         machineName: cleanHost,
       })
-      app.once('will-quit', () => {
+      onAppQuit(app, () => {
         this.syncCoordinator?.close()
         this.syncCoordinator = null
       })
@@ -1120,17 +1099,16 @@ class CloudVmController {
     await coordinator.materializeSessionForResume(args)
   }
 
-  private resolveRemoteProjectPathForVm(
+  private async resolveRemoteProjectPathForVm(
     vmId: string,
     conversationId?: string,
     explicitRemotePath?: string,
-  ): string | undefined {
+  ): Promise<string | undefined> {
     const explicit = explicitRemotePath?.trim()
     if (explicit) return explicit
     if (!conversationId) return undefined
     // This is persisted harness metadata, not a reason to initialize the SDK.
-    const loaded = claudeSessionRuntime.peek()
-    const loc = loaded ? loaded.getRemoteLocation(conversationId) : getClaudeCodeSessionStore().getLocation(conversationId)
+    const loc = await call('claudeLocation', conversationId)
     if (!loc?.cwd) return undefined
     const targetPrefix = `${CLOUD_VM_TARGET_PREFIX}${vmId}`
     if (loc.host === targetPrefix || parseCloudVmTarget(loc.host) === vmId) {
@@ -1228,7 +1206,7 @@ class CloudVmController {
       throw new Error('Invalid CloudEnvSaveRequest')
     }
     const remoteProjectPath = request.vmId
-      ? this.resolveRemoteProjectPathForVm(request.vmId, request.conversationId, request.remoteProjectPath)
+      ? await this.resolveRemoteProjectPathForVm(request.vmId, request.conversationId, request.remoteProjectPath)
       : request.remoteProjectPath
     return await saveCloudEnvReview(
       { ...request, ...(remoteProjectPath ? { remoteProjectPath } : {}) },
@@ -1247,7 +1225,7 @@ class CloudVmController {
     ) {
       throw new Error('Invalid CloudEnvBindVmRequest')
     }
-    const remoteProjectPath = this.resolveRemoteProjectPathForVm(
+    const remoteProjectPath = await this.resolveRemoteProjectPathForVm(
       request.vmId,
       request.conversationId,
       request.remoteProjectPath,

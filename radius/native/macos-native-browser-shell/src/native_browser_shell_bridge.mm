@@ -25,7 +25,7 @@ void* RadiusNativeTabsCreateWithModelOwner(void* source_view,
   void* callback_context,
   RadiusNativeTabsGeometryCallback geometry_callback,
   void* geometry_callback_context);
-bool RadiusNativeTabsUpdate(void* controller, const char* state_json);
+bool RadiusNativeTabsUpdateV2(void* controller, const char* state_json);
 bool RadiusNativeTabsIsLowGraphicsMode();
 bool RadiusNativeTabsUpdatePanePreview(void* controller, const char* operation, const char* data_uri);
 bool RadiusNativeTabsSetPaneColorCaptureAllowed(void* controller, bool allowed);
@@ -171,8 +171,32 @@ struct JSONPayload {
   std::string json;
 };
 
+// AppKit emits intents and Electron runs their JS callbacks on the main
+// thread. A queued activation can otherwise lose the next key event to the
+// sidebar before libuv services the threadsafe function.
+struct IntentQueue {
+  napi_env env = nullptr;
+  napi_ref callback = nullptr;
+  size_t outstanding = 0;
+};
+
+// AppKit blocks may outlive the Node environment on shutdown. The hook is
+// removed before the owning shell releases its queue on normal close.
+void CloseIntentQueue(void* context) {
+  auto* queue = static_cast<IntentQueue*>(context);
+  queue->callback = nullptr;
+  queue->env = nullptr;
+}
+
+struct PendingIntent {
+  std::weak_ptr<IntentQueue> owner;
+  std::string json;
+  bool delivered = false;
+};
+
 struct ShellHandle {
   std::string shell_id;
+  std::shared_ptr<IntentQueue> intents = std::make_shared<IntentQueue>();
   napi_threadsafe_function intent_tsfn = nullptr;
   napi_threadsafe_function geometry_tsfn = nullptr;
   napi_env geometry_env = nullptr;
@@ -269,18 +293,73 @@ void InvokeJSONCallback(napi_env env,
   napi_call_function(env, undefined, js_callback, 1, &value, nullptr);
 }
 
+using IntentTicket = std::shared_ptr<PendingIntent>;
+
+void InvokeIntent(napi_env env, napi_value callback, void*, void* data) {
+  std::unique_ptr<IntentTicket> ticket(static_cast<IntentTicket*>(data));
+  if (!env || !callback) return;
+  auto& item = **ticket;
+  auto queue = item.owner.lock();
+  if (!queue || !queue->callback) return;
+  if (!item.delivered) {
+    item.delivered = true;
+    InvokeJSONCallback(env, callback, nullptr, new JSONPayload{std::move(item.json)});
+  }
+  --queue->outstanding;
+}
+
+// Never enter JS in mouseDown or during Swift layout. The ordinary FIFO owns
+// the ticket and remains the fallback if it runs first or the scope is busy.
+void TryEarlyActivation(std::weak_ptr<PendingIntent> pending) {
+  auto item = pending.lock();
+  if (!item || item->delivered) return;
+  auto queue = item->owner.lock();
+  if (!queue || !queue->callback) return;
+  napi_env env = queue->env;
+  napi_handle_scope scope;
+  if (napi_open_handle_scope(env, &scope) != napi_ok) return;
+  napi_value callback, global, arg;
+  if (napi_get_reference_value(env, queue->callback, &callback) == napi_ok &&
+      napi_get_global(env, &global) == napi_ok &&
+      napi_create_string_utf8(env, item->json.c_str(), item->json.size(), &arg) == napi_ok) {
+    item->delivered = true;
+    const auto status = napi_make_callback(env, nullptr, global, callback, 1, &arg, nullptr);
+    if (status == napi_pending_exception) {
+      // The callback ran. Report its error, never submit the selection twice.
+      napi_value exception;
+      if (napi_get_and_clear_last_exception(env, &exception) == napi_ok) {
+        napi_fatal_exception(env, exception);
+      }
+    } else if (status == napi_cannot_run_js || status == napi_invalid_arg) {
+      item->delivered = false;
+    }
+  }
+  napi_close_handle_scope(env, scope);
+}
+
 void EmitSwiftIntent(const char* json, void* context) {
   auto* shell = static_cast<ShellHandle*>(context);
   if (!shell || !shell->intent_tsfn || !json) return;
-  auto* payload = new JSONPayload{json};
-  if (napi_acquire_threadsafe_function(shell->intent_tsfn) != napi_ok) {
-    delete payload;
-    return;
-  }
+  if (napi_acquire_threadsafe_function(shell->intent_tsfn) != napi_ok) return;
+  auto queue = shell->intents;
+  auto item = std::make_shared<PendingIntent>(PendingIntent{queue, json});
+  auto* payload = new IntentTicket(item);
+  const bool first = queue->outstanding++ == 0;
   napi_status status = napi_call_threadsafe_function(
     shell->intent_tsfn, payload, napi_tsfn_nonblocking);
   napi_release_threadsafe_function(shell->intent_tsfn, napi_tsfn_release);
-  if (status != napi_ok) delete payload;
+  if (status != napi_ok) {
+    --queue->outstanding;
+    delete payload;
+  } else if (first && [NSThread isMainThread] &&
+             item->json.find("activate-tab") != std::string::npos) {
+    NSData* bytes = [NSData dataWithBytes:item->json.data() length:item->json.size()];
+    id command = [NSJSONSerialization JSONObjectWithData:bytes options:0 error:nil];
+    if (![command isKindOfClass:NSDictionary.class] ||
+        ![command[@"action"] isEqual:@"activate-tab"]) return;
+    std::weak_ptr<PendingIntent> pending = item;
+    dispatch_async(dispatch_get_main_queue(), ^{ TryEarlyActivation(pending); });
+  }
 }
 
 void EmitSwiftGeometry(const char* json, void* context) {
@@ -604,6 +683,11 @@ void ReleaseOmniboxCallbacks(ShellHandle* shell) {
 
 void DestroyShell(std::unique_ptr<ShellHandle> shell) {
   if (!shell) return;
+  if (shell->intents->callback) {
+    napi_remove_env_cleanup_hook(shell->intents->env, CloseIntentQueue, shell->intents.get());
+    napi_delete_reference(shell->intents->env, shell->intents->callback);
+    CloseIntentQueue(shell->intents.get());
+  }
   if (shell->swift_controller) {
     RadiusNativeTabsDestroy(shell->swift_controller);
     shell->swift_controller = nullptr;
@@ -655,7 +739,7 @@ napi_value ShowNativeBrowserShellImpl(napi_env env, napi_callback_info info,
   napi_threadsafe_function tsfn = nullptr;
   if (napi_create_threadsafe_function(
         env, args[3 + offset], nullptr, resource_name, 0, 1, nullptr, nullptr, nullptr,
-        &InvokeJSONCallback, &tsfn) != napi_ok) {
+        &InvokeIntent, &tsfn) != napi_ok) {
     return BooleanValue(env, false);
   }
   napi_unref_threadsafe_function(env, tsfn);
@@ -682,6 +766,17 @@ napi_value ShowNativeBrowserShellImpl(napi_env env, napi_callback_info info,
   shell->shell_id = shell_id;
   shell->intent_tsfn = tsfn;
   shell->geometry_tsfn = geometry_tsfn;
+  shell->intents->env = env;
+  if (napi_create_reference(env, args[3 + offset], 1, &shell->intents->callback) != napi_ok) {
+    DestroyShell(std::move(shell));
+    return BooleanValue(env, false);
+  }
+  if (napi_add_env_cleanup_hook(env, CloseIntentQueue, shell->intents.get()) != napi_ok) {
+    napi_delete_reference(env, shell->intents->callback);
+    CloseIntentQueue(shell->intents.get());
+    DestroyShell(std::move(shell));
+    return BooleanValue(env, false);
+  }
   shell->geometry_env = env;
   if (napi_create_reference(env, args[4 + offset], 1, &shell->geometry_callback) != napi_ok) {
     DestroyShell(std::move(shell));
@@ -724,7 +819,7 @@ napi_value UpdateNativeBrowserShell(napi_env env, napi_callback_info info) {
   // scope keep using the threadsafe queue. Never enter JS during Swift layout.
   shell->capture_update_geometry = shell->geometry_env == env && [NSThread isMainThread];
   shell->update_geometry.clear();
-  const bool updated = RadiusNativeTabsUpdate(shell->swift_controller, payload_json.c_str());
+  const bool updated = RadiusNativeTabsUpdateV2(shell->swift_controller, payload_json.c_str());
   shell->capture_update_geometry = false;
   auto geometry = std::move(shell->update_geometry);
   napi_value callback;
@@ -2055,6 +2150,8 @@ napi_value Init(napi_env env, napi_value exports) {
     {"showNativeBrowserShellWithModelOwner", nullptr, ShowNativeBrowserShellWithModelOwner,
       nullptr, nullptr, nullptr, napi_default, nullptr},
     {"updateNativeBrowserShell", nullptr, UpdateNativeBrowserShell, nullptr,
+      nullptr, nullptr, napi_default, nullptr},
+    {"updateNativeBrowserShellStateV2", nullptr, UpdateNativeBrowserShell, nullptr,
       nullptr, nullptr, napi_default, nullptr},
     {"updateNativeBrowserShellAppUpdate", nullptr, UpdateNativeBrowserShellAppUpdate, nullptr,
       nullptr, nullptr, napi_default, nullptr},

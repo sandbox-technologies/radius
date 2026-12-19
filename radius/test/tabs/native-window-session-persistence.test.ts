@@ -148,3 +148,17 @@ test('close while the worker prepares never commits', async () => {
   await assert.rejects(f.service.flush(), /closed/)
   assert.equal(f.writes.length, 0)
 })
+
+test('a quit joining a write after a tab closes flushes the new membership', async () => {
+  const f = setup()
+  f.service.start()
+  let final: Promise<boolean> | undefined
+  f.prepare(async () => {
+    if (final) return
+    f.change()
+    final = f.service.flush()
+  })
+  await f.service.flush()
+  assert.equal(await final, true)
+  assert.equal(f.captures(), 2)
+})

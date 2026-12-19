@@ -492,7 +492,7 @@ describe('processor parity (buildAgentItemsOnce vs IncrementalAgentProcessor)', 
     // Bash tool rendering: hidden until command is known (flash fix)
     // ========================================================================
 
-    it('Bash tool with no command is not rendered (claude-code)', () => {
+    it('Bash tool with no command is not rendered (explore-and-edits)', () => {
       const events: AgentEvent[] = [
         {
           type: 'tool_call',
@@ -505,7 +505,7 @@ describe('processor parity (buildAgentItemsOnce vs IncrementalAgentProcessor)', 
         } as AgentToolCallEvent,
       ]
 
-      const items = buildAgentItems(events, { isStreaming: true, adapterId: 'claude-code' })
+      const items = buildAgentItems(events, { isStreaming: true, interleavedToolGrouping: 'explore-and-edits' })
 
       const hasBashTool = items.some(
         i => i.kind === 'tool' && i.toolName === 'Bash'
@@ -521,7 +521,7 @@ describe('processor parity (buildAgentItemsOnce vs IncrementalAgentProcessor)', 
       expect(hasBashInInterleaved).toBe(false)
     })
 
-    it('Bash explore command is absorbed into interleaved batch (claude-code)', () => {
+    it('Bash explore command is absorbed into interleaved batch (explore-and-edits)', () => {
       const events: AgentEvent[] = [
         {
           type: 'tool_call',
@@ -552,7 +552,7 @@ describe('processor parity (buildAgentItemsOnce vs IncrementalAgentProcessor)', 
         } as AgentToolCallEvent,
       ]
 
-      const items = buildAgentItems(events, { isStreaming: true, adapterId: 'claude-code' })
+      const items = buildAgentItems(events, { isStreaming: true, interleavedToolGrouping: 'explore-and-edits' })
 
       const interleavedItems = items.filter(i => i.kind === 'interleaved-explore') as InterleavedExploreItem[]
       const hasBashInInterleaved = interleavedItems.some(ie =>
@@ -566,7 +566,7 @@ describe('processor parity (buildAgentItemsOnce vs IncrementalAgentProcessor)', 
       expect(standaloneBash).toBe(false)
     })
 
-    it('non-explore Bash command renders as standalone terminal (claude-code)', () => {
+    it('non-explore Bash command renders as standalone terminal (explore-and-edits)', () => {
       const events: AgentEvent[] = [
         {
           type: 'tool_call',
@@ -597,7 +597,7 @@ describe('processor parity (buildAgentItemsOnce vs IncrementalAgentProcessor)', 
         } as AgentToolCallEvent,
       ]
 
-      const items = buildAgentItems(events, { isStreaming: true, adapterId: 'claude-code' })
+      const items = buildAgentItems(events, { isStreaming: true, interleavedToolGrouping: 'explore-and-edits' })
 
       const standaloneBash = items.filter(
         i => i.kind === 'tool' && i.toolName === 'Bash'

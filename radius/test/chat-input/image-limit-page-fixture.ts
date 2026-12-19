@@ -35,7 +35,7 @@ const errorText = 'Exceeded maximum number of images (50) allowed in the request
 export function harness() {
   const waiter = new ChatCommandResultWaiter()
   const commands: Extract<ChatPageCommand, { type: 'send' }>[] = []
-  const sends: Array<{ input: { text: string; metadata: { codexContextRecovery?: string } }; options: Record<string, unknown> }> = []
+  const sends: Array<{ input: { text: string }; options: Record<string, unknown> }> = []
   const receipts: ChatPageCommandResult[] = []
   const resubmits: unknown[] = []
   const history = [{ role: 'user', parts: [{ text: 'Finish the task' }] },
@@ -48,16 +48,17 @@ export function harness() {
   const runtime = { provider: 'codex-bridge', model: 'test' }
   const identity = { scopeId: 'worktree', sessionId: 'chat', conversation: { id: 'chat' } }
   const session = { identity, context: { identity, runtime } }
+  const surfaceTurns = { lastTurnEnd: { message: `[provider:codex-bridge] ${errorText}` } }
   const sandbox = {
     toChatPageCommand,
     React: { useCallback: (callback: unknown) => callback, useMemo: (callback: () => unknown) => callback() },
     Error, getCodexImageLimitRecoveryInput, startSubmitError: null as string | null,
     startSubmitPendingRef: { current: false }, recoveryInFlightRef: { current: null },
-    recoveryRetryError: null as { chatId: string; message: string } | null,
+    recoveryRetryError: null as { chatId: string; message: string; retrySend?: () => void } | null,
     setRecoveryRetryError: (error: { chatId: string; message: string } | null) => { sandbox.recoveryRetryError = error },
     setDismissedErrorMessage: noop, setStartSubmitError: noop, setIsStartSubmitPending: noop,
     dismissedErrorMessage: null, firstChatSubmit: { retry: async () => { firstRetries++ } }, post: noop,
-    snapshot: { session: { errorMessage: `[provider:codex-bridge] ${errorText}` } },
+    surfaceTurns, bridge: { surfaceTurns },
     runtime, resolvedChatId: 'chat', isStreaming: false, runtimeSelectionAuthoritative: true,
     createClientMessageId: () => `recovery-${commands.length}`, runtimeCommandSnapshot: (value: unknown) => value,
     chatCommandResultWaiter: waiter, confirmedMessages: history, userMessageEntries: [],
@@ -65,7 +66,7 @@ export function harness() {
     getChatMessageText: () => 'Finish the task', submitText: async (...args: unknown[]) => { resubmits.push(args); return true },
     getDeps: () => ({ beginConversationTurn: noop, updateConversationInputState: () => { draftClears++ }, clearPendingSeedForBrowserTab: noop }),
     getTab: () => ({ tabId: 1 }), handledClientMessageIds: new Set(),
-    ensureCommandSession: () => session, stripTransientAttachmentData: (value: unknown) => value,
+    prepareProviderHistory: noop, ensureCommandSession: () => session, stripTransientAttachmentData: (value: unknown) => value,
     logChatSendDebug: noop, warnChatSendDebug: noop, summarizeChatPageCommand: noop,
     syncConversationFaviconStatus: noop, sendChatSnapshot: noop, wc: {},
     pageReferencesFromTabAttachments: () => [],
@@ -73,15 +74,9 @@ export function harness() {
       receipts.push(receipt)
       waiter.settle(receipt)
     },
-    BrowserShellStreamingSessionService: {
-      getMessages: () => { assert.fail('recovery must not read history for pruning') },
-      sendMessage: () => { assert.fail('recovery requires a preflight receipt') },
-      isStreaming: () => false,
-      sendMessageWithPreflight: (_scope: unknown, _session: unknown, input: (typeof sends)[number]['input'], options: Record<string, unknown>) => {
-        sends.push({ input, options })
-        accept = options.onAccepted as () => void
-        return new Promise<void>((_resolve, rejectSend) => { reject = rejectSend })
-      },
+    submitPageMessage: (_context: unknown, input: (typeof sends)[number]['input'], options: Record<string, unknown>) => {
+      sends.push({ input, options })
+      return new Promise<void>((resolve, rejectSend) => { accept = resolve; reject = rejectSend })
     },
     postChatCommand: (command: Extract<ChatPageCommand, { type: 'send' }>) => {
       commands.push(command)

@@ -310,8 +310,12 @@ test('a newer focus choice cancels a pending handoff despite a ready native hold
 
 test('reselecting an already projected native tab still requests keyboard ownership', async () => {
   const focus: unknown[] = []
+  const selections: unknown[] = []
+  let mainOwned = false
   const handle = { id: 42, url: 'https://example.test/' }
   const context = vm.createContext({
+    isMainOwnedWindow: () => mainOwned,
+    selectMainWindowTab: (target: unknown, mode: unknown) => selections.push({ target, mode }),
     React: { useCallback: (callback: unknown) => callback },
     window: { performance: { now: () => 0 } },
     manager: { list: () => [handle] },
@@ -328,6 +332,11 @@ test('reselecting an already projected native tab still requests keyboard owners
   await vm.runInContext('switchTab(42)', context)
   assert.equal(focus.length, 1, 'Activation projection is not proof of keyboard focus')
   assert.equal((focus[0] as { targetTabId: number }).targetTabId, 42)
+  assert.equal(selections.length, 0)
+  mainOwned = true
+  await vm.runInContext("switchTab(42, { focusedCellId: 'cell-42', focus: 'page' })", context)
+  assert.deepEqual(structuredClone(selections), [{ target: { kind: 'tab', tabId: 42, cellId: 'cell-42' }, mode: 'page' }])
+  assert.equal(focus.length, 1, 'Main-owned selection must not schedule a second renderer handoff')
 })
 
 for (const nativeOpen of [false, true]) {

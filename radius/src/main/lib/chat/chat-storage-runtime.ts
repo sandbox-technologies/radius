@@ -1,13 +1,19 @@
-import { existsSync } from 'node:fs'
-import { join } from 'node:path'
-import { Worker } from 'node:worker_threads'
-import { createChatStorageClient } from './chat-storage-client-core'
+import { call } from './radiusd-client'
+import type { ChatStorage } from './chat-storage-contracts'
 
-const runtime = createChatStorageClient(() => {
-  const entry = [join(__dirname, 'chat-storage-worker.js'), join(__dirname, '..', 'chat-storage-worker.js')].find(existsSync)
-  if (!entry) throw Error('The chat storage worker is unavailable')
-  // The worker inherits the exact RADIUS_HOME, including isolated test profiles.
-  return new Worker(entry)
-})
-export const chatStorage = runtime.service
-export const closeChatStorage = runtime.close
+export const chatStorage: ChatStorage = {
+  estimateTranscriptChars: (...args) => call('estimateTranscriptChars', ...args),
+  loadHistory: (...args) => call('loadHistory', ...args),
+  upsertConversations: (...args) => call('upsertConversations', ...args),
+  lookupConversation: (...args) => call('lookupConversation', ...args),
+  lookupConversations: (...args) => call('lookupConversations', ...args),
+  listRecent: (...args) => call('listRecent', ...args),
+  loadVisualization: (...args) => call('loadVisualization', ...args),
+  saveVisualization: (...args) => call('saveVisualization', ...args),
+  inspectorWorkDirectories: (...args) => call('inspectorWorkDirectories', ...args),
+  readInspectorChanges: (...args) => call('readInspectorChanges', ...args),
+  readInspectorState: (...args) => call('readInspectorState', ...args),
+  saveInspectorSnapshot: (...args) => call('saveInspectorSnapshot', ...args),
+  setInspectorPreferences: (...args) => call('setInspectorPreferences', ...args),
+  deleteInspectorAttachments: (...args) => call('deleteInspectorAttachments', ...args),
+}
