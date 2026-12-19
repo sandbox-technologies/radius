@@ -1,6 +1,8 @@
 const FENCE_LINE = /^([ \t]*(?:>[ \t]*)*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?)(`{3,})([^\n]*)$/
 // Indentation, then any `>` blockquote markers, then an optional list marker.
 const FENCE_CONTAINER_PREFIX = /^[ \t]*(?:>[ \t]*)*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?$/
+// Every character FENCE_CONTAINER_PREFIX can match.
+const CONTAINER_MARKUP_CHARS = ' \t>-*+.)0123456789'
 
 export function normalizeCodeFences(text: string): string {
   // Every rewrite below anchors on an existing fence; streaming deltas re-run
@@ -18,12 +20,27 @@ export function normalizeCodeFences(text: string): string {
   // Split a fence glued to prose ("Here is code:```ts") onto its own line, but
   // leave fences that only follow indentation, blockquote markers or a list
   // marker: those already open or close a block nested in a list item or quote.
+  // Matches come left to right, so walk the text once to track where the
+  // current line starts and whether only container markup precedes the match.
+  // Slicing back to the line start on every match made long lines quadratic.
+  let scanned = 0
+  let lineStart = 0
+  let markupOnly = true
   normalized = normalized.replace(
     /([^\n`])(```(?:\d+:\d+:[^\n`]+|[a-zA-Z]*))/g,
     (match, before: string, fence: string, offset: number, source: string) => {
-      const lineStart = source.lastIndexOf('\n', offset) + 1
-      const linePrefix = source.slice(lineStart, offset) + before
-      return FENCE_CONTAINER_PREFIX.test(linePrefix) ? match : before + '\n' + fence
+      for (; scanned <= offset; scanned++) {
+        const char = source[scanned]
+        if (char === '\n') {
+          lineStart = scanned + 1
+          markupOnly = true
+        } else if (!CONTAINER_MARKUP_CHARS.includes(char)) {
+          markupOnly = false
+        }
+      }
+      // `before` is source[offset], so the prefix runs through it.
+      const nested = markupOnly && FENCE_CONTAINER_PREFIX.test(source.slice(lineStart, offset + 1))
+      return nested ? match : before + '\n' + fence
     },
   )
   normalized = splitProseAfterClosingFences(normalized)
@@ -45,25 +62,31 @@ function splitProseAfterClosingFences(text: string): string {
       continue
     }
     const run = fence[2]
+    const rest = fence[3]
     if (openLength === 0) {
-      openLength = run.length
+      // A backtick fence's info string can't contain a backtick, so a line
+      // like "```hello``` here." is an inline span, not an opening fence.
+      if (!rest.includes('`')) openLength = run.length
       out.push(line)
       continue
     }
-    if (run.length < openLength) {
+    // Inside a block, a fence line with an info string ("```ts") is code. Only
+    // a bare fence closes it, or one with prose glued on ("```Then ...").
+    if (run.length < openLength || (rest.trim() !== '' && !/^[A-Z]/.test(rest))) {
       out.push(line)
       continue
     }
     openLength = 0
     const head = fence[1] + run
-    const rest = fence[3]
     const next = index + 1 < lines.length ? lines[index + 1] : undefined
     if (/^[A-Z][a-zA-Z]*(\s|$)/.test(rest) && (next !== undefined || /^[A-Z][a-zA-Z]*\s/.test(rest))) {
       out.push(head, '', rest)
     } else if (/^[A-Z]/.test(rest)) {
       out.push(head, rest)
-    } else if (rest === '' && next !== undefined && /^[A-Z][a-zA-Z]*\s/.test(next)) {
-      out.push(head, '')
+    } else if (rest.trim() === '' && next !== undefined && /^[A-Z][a-zA-Z]*\s/.test(next)) {
+      // Keep the line as it was (CRLF or trailing spaces) and give the blank
+      // line the same ending.
+      out.push(line, line.endsWith('\r') ? '\r' : '')
     } else {
       out.push(line)
     }
