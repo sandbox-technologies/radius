@@ -27,9 +27,10 @@ final class RadiusNativeOmniboxShortcutLabel: RadiusNativeTextField {
       ink = bounds.isNull || bounds.isInfinite ? .zero : bounds
     }
 
-    func baseline(in bounds: CGRect, scale: CGFloat) -> CGPoint {
+    func baseline(in bounds: CGRect, scale: CGFloat, rightAligned: Bool = false) -> CGPoint {
       let scale = max(1, scale)
-      return CGPoint(x: ((bounds.midX - ink.midX) * scale).rounded() / scale,
+      let x = rightAligned ? bounds.maxX - ink.maxX : bounds.midX - ink.midX
+      return CGPoint(x: (x * scale).rounded() / scale,
         y: ((bounds.midY + ink.midY) * scale).rounded() / scale)
     }
 
@@ -86,7 +87,7 @@ final class RadiusNativeOmniboxShortcutLabel: RadiusNativeTextField {
   override func draw(_ dirtyRect: NSRect) {
     guard let layout = visibleLayout(in: bounds),
       let context = NSGraphicsContext.current?.cgContext else { return }
-    let baseline = layout.baseline(in: bounds, scale: window?.backingScaleFactor ?? 1)
+    let baseline = layout.baseline(in: bounds, scale: window?.backingScaleFactor ?? 1, rightAligned: alignment == .right)
     context.saveGState()
     defer { context.restoreGState() }
     context.clip(to: bounds)

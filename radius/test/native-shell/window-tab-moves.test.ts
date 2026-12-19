@@ -59,6 +59,20 @@ test('group drops join once, including an empty preserved group, and unpin in th
   assert.deepEqual(plan({ targetGroup: { groupId: 'native-7' } }), [], 'a whole-group self drop cannot submit an empty-destination JOIN')
 })
 
+test('the first regular tab can drop after the remaining pins without an existing regular anchor', () => {
+  const source = model()
+  source.groups = []
+  source.states = source.states.map(({ id }) => ({ id, pinned: true }))
+  assert.deepEqual(plan({ tabIds: [1], anchorTabId: 1, targetPinned: false, index: 4 }, source), [
+    { type: 'setPinnedStateAndOrder', wcIds: [1], pinned: false, pinnedWcIds: [2, 3, 4, 5] },
+    { type: 'moveTabs', wcIds: [1], toIndex: 4 },
+  ])
+  assert.deepEqual(plan({ tabIds: [2, 3], anchorTabId: 2, targetPinned: false, index: 3 }, source), [
+    { type: 'setPinnedStateAndOrder', wcIds: [2, 3], pinned: false, pinnedWcIds: [1, 4, 5] },
+    { type: 'moveTabs', wcIds: [2, 3], toIndex: 3 },
+  ])
+})
+
 test('pin tile placement keeps every existing and moved native split together', () => {
   const source = model(); source.states = source.states.map(tab => ({ ...tab, pinned: tab.id < 4, groupId: undefined }))
   assert.deepEqual(plan({ tabIds: [5], targetPinned: true, targetPinnedIndex: 1 }, source), [

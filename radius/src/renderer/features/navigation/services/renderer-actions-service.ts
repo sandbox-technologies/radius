@@ -31,9 +31,13 @@ export function readOpenFilePickerWorkspaces() {
     rendererChatConversationService.getBrowserTabExtras) : []
 }
 
+export function readPaletteBindings() {
+  return settingsPreferencesStore.getSnapshot().preferences.actionKeybindings as BrowserKeybindingsSnapshot | undefined
+}
+
 export function readRendererActionCatalog(promptId: string, includeHidden = false) {
   const state = rendererNativeBrowserShellTabsBridgeStore.getSnapshot()?.source.getSnapshot()
-  const bindings = settingsPreferencesStore.getSnapshot().preferences.actionKeybindings as BrowserKeybindingsSnapshot | undefined
+  const bindings = readPaletteBindings()
   const picker = filePickerAction(promptId, readOpenFilePickerWorkspaces())
   if (!bindings) return [picker, tabSearchAction(promptId)]
   const configuration = readActionsConfiguration()

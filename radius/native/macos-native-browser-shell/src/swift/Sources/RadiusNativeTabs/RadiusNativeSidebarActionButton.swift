@@ -4,7 +4,7 @@ import QuartzCore
 /// Native Clear/section actions keep a stable hit target while providing the
 /// same light/dark hover feedback as the surrounding Radius sidebar controls.
 class RadiusNativeSidebarActionButton: NSButton, RadiusNativeSidebarPointerTarget {
-  enum Surface { case plain, groupAction, raised, tile, toolbar, siteControl, urlBar, text, placeholder, accent }
+  enum Surface { case plain, groupAction, raised, tile, headerSearch, toolbar, siteControl, urlBar, text, placeholder, accent }
   private var tracking: NSTrackingArea?
   private var hovered = false { didSet {
     RadiusNativeSidebarPointer.record(self, hovered: hovered)
@@ -14,8 +14,16 @@ class RadiusNativeSidebarActionButton: NSButton, RadiusNativeSidebarPointerTarge
   private var keyboardFocused = false
   private var dark = false
   private var menuOpen = false
+  var headerSearchPageColor: RadiusNativeRGBA?
   private var surface: Surface = .plain
   var retainsDisabledHover: Bool { surface == .siteControl }
+  var handleNavigationKey: ((NSEvent) -> Bool)?
+  override var acceptsFirstResponder: Bool {
+    handleNavigationKey != nil ? isEnabled : super.acceptsFirstResponder
+  }
+  override func keyDown(with event: NSEvent) {
+    if handleNavigationKey?(event) != true { super.keyDown(with: event) }
+  }
   var onFocusChanged: ((Bool) -> Void)?
   var onHoverChanged: ((Bool) -> Void)?
   var isPointerHovered: Bool { hovered }
@@ -145,6 +153,11 @@ class RadiusNativeSidebarActionButton: NSButton, RadiusNativeSidebarPointerTarge
       background = NSColor(calibratedWhite: dark
         ? (pressed ? 0.20 : active ? 0.35 : 0.29)
         : (pressed ? 0.88 : active ? 1 : 0.99), alpha: 1)
+    case .headerSearch:
+      let theme = RadiusNativeOmniboxPanelTheme(dark: dark, headerSearch: true, pageColor: headerSearchPageColor)
+      let base = NSColor(cgColor: theme.surface.chromeCGColor) ?? .controlBackgroundColor
+      background = active ? base.blended(withFraction: pressed ? 0.10 : 0.05,
+        of: dark ? .white : .black) ?? base : base
     case .tile:
       background = NSColor.labelColor.withAlphaComponent(active ? (pressed ? 0.16 : 0.12) : 0.06)
     case .toolbar:
@@ -178,6 +191,10 @@ class RadiusNativeSidebarActionButton: NSButton, RadiusNativeSidebarPointerTarge
         : RadiusNativeTabAppearance.radiusDefaults.secondaryText(dark: dark)
       contentTintColor = surface == .accent ? .white
         : isEnabled ? NSColor(cgColor: text.withAlpha(1).chromeCGColor) : .disabledControlTextColor
+    }
+    if handleNavigationKey != nil && surface != .text && keyboardFocused && isEnabled {
+      layer.borderWidth = 2
+      layer.borderColor = NSColor.keyboardFocusIndicatorColor.cgColor
     }
     layer.shadowColor = NSColor.black.cgColor
     // The layer-backed button's shadow uses screen-oriented Y: positive drops
@@ -225,7 +242,7 @@ class RadiusNativeSidebarActionButton: NSButton, RadiusNativeSidebarPointerTarge
         }
       }
     }
-    if (surface == .toolbar || surface == .siteControl), backgroundChanged {
+    if (surface == .toolbar || surface == .siteControl || surface == .headerSearch), backgroundChanged {
       layer.removeAnimation(forKey: "toolbar-hover")
       if let previousBackground, (isEnabled || surface == .siteControl), window != nil, !interactionReducedMotion,
         !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
@@ -341,6 +358,7 @@ final class RadiusNativeCenteredSidebarActionButton: RadiusNativeSidebarActionBu
 final class RadiusNativeCenteredSidebarImageCell: NSButtonCell {
   /// Positive values move the artwork upward without moving the hit target.
   var imageVerticalOffset: CGFloat = 0
+  var drawsTemplateMask = false
 
   override func imageRect(forBounds bounds: NSRect) -> NSRect {
     let size = image?.size ?? .zero
@@ -355,6 +373,19 @@ final class RadiusNativeCenteredSidebarImageCell: NSButtonCell {
     }
     let tint = button.isEnabled || !imageDimsWhenDisabled
       ? (button.contentTintColor ?? .controlTextColor) : .disabledControlTextColor
+    if drawsTemplateMask, image.isTemplate, let context = NSGraphicsContext.current?.cgContext {
+      // Custom template artwork needs its alpha mask tinted explicitly when
+      // drawn by the cell. Isolate the mask from the glass underneath it.
+      let rect = imageRect(forBounds: controlView.bounds)
+      context.saveGState()
+      context.beginTransparencyLayer(auxiliaryInfo: nil)
+      image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+      tint.setFill()
+      rect.fill(using: .sourceIn)
+      context.endTransparencyLayer()
+      context.restoreGState()
+      return
+    }
     let symbol = image.withSymbolConfiguration(.init(paletteColors: [tint])) ?? image
     // Draw the complete symbol canvas; NSButtonCell otherwise reapplies its
     // baseline/alignment-rect offsets after calculating the image rectangle.

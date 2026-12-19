@@ -58,6 +58,12 @@ final class RadiusNativeURLBarActionButton: NSButton {
     refreshPaint(animated: false)
   }
 
+  func setDark(_ dark: Bool) {
+    guard theme.dark != dark else { return }
+    theme.dark = dark
+    refreshPaint(animated: false)
+  }
+
   func setMenuOpen(_ open: Bool) {
     guard sharedMenuOpen != open else { return }
     sharedMenuOpen = open; refreshPaint(animated: false)

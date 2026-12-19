@@ -59,7 +59,7 @@ for (const stopBeforeReply of [false, true]) {
         return true
       },
     }), () => false, { reportFailure: (_id, error) => { throw error } }, {
-      openNewTabSearch: async () => true,
+      createChatTab: async () => 4,
       addTabToActiveGroupFromShortcut: async () => null,
     })
     service.update({ getSnapshot: () => current })
@@ -82,7 +82,7 @@ test('every Command+number selects its native slot without terminal interception
     runFocusedContentTerminalShortcut: () => { assert.fail('Numbered shortcuts are browser-owned') },
   }), () => { assert.fail('Numbered shortcuts must not select terminal sessions') },
   { reportFailure: (id, error) => { assert.fail(`${id}: ${String(error)}`) } }, {
-    openNewTabSearch: async () => false,
+    createChatTab: async () => null,
     addTabToActiveGroupFromShortcut: async () => null,
   })
   service.update({ getSnapshot: () => snapshot() })
@@ -97,7 +97,7 @@ test('every Command+number selects its native slot without terminal interception
   service.stop()
 })
 
-test('native tab shortcuts preserve local then content terminal precedence', async () => {
+test('new chat is window-scoped while close preserves terminal precedence', async () => {
   const registry = new RendererBrowserShortcutRegistry()
   const calls: string[] = []
   let localHandled = true
@@ -120,7 +120,7 @@ test('native tab shortcuts preserve local then content terminal precedence', asy
     },
     { reportFailure: () => {} },
     {
-      openNewTabSearch: async () => { calls.push('open-search'); return true },
+      createChatTab: async () => { calls.push('new-chat'); return 4 },
       addTabToActiveGroupFromShortcut: async () => null,
     },
   )
@@ -136,7 +136,7 @@ test('native tab shortcuts preserve local then content terminal precedence', asy
   registry.get('tabs.new')?.()
   registry.get('tabs.close')?.()
   await Promise.resolve()
-  assert.deepEqual(calls, ['local:new-tab', 'local:close-tab'])
+  assert.deepEqual(calls, ['new-chat', 'local:close-tab'])
 
   calls.length = 0
   localHandled = false
@@ -144,8 +144,7 @@ test('native tab shortcuts preserve local then content terminal precedence', asy
   registry.get('tabs.close')?.()
   await Promise.resolve()
   assert.deepEqual(calls, [
-    'local:new-tab',
-    'content:new-tab',
+    'new-chat',
     'local:close-tab',
     'content:close-tab',
   ])
@@ -156,9 +155,7 @@ test('native tab shortcuts preserve local then content terminal precedence', asy
   registry.get('tabs.close')?.()
   await Promise.resolve()
   assert.deepEqual(calls, [
-    'local:new-tab',
-    'content:new-tab',
-    'open-search',
+    'new-chat',
     'local:close-tab',
     'content:close-tab',
     'close-tab',
@@ -187,6 +184,7 @@ test('native close preserves pinned-tab selection policy before normal close', a
     () => false,
     { reportFailure: () => {} },
     {
+      createChatTab: async () => 4,
       addTabToActiveGroupFromShortcut: async () => null,
     },
   )
@@ -235,6 +233,7 @@ test('native tab shortcuts use native slot traversal and exact movement targets'
     () => false,
     { reportFailure: () => {} },
     {
+      createChatTab: async () => 4,
       addTabToActiveGroupFromShortcut: async () => {
         calls.push({ action: 'new-in-group', value: null })
         return 4
@@ -286,7 +285,7 @@ test('native tab shortcut registrations retarget to the latest source', async ()
     () => false,
     { reportFailure: () => {} },
     {
-      openNewTabSearch: async () => { calls.push(generation); return true },
+      createChatTab: async () => { calls.push(generation); return generation },
       addTabToActiveGroupFromShortcut: async () => null,
     },
   )

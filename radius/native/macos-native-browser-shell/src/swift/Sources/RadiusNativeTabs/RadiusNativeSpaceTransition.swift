@@ -5,6 +5,21 @@ import QuartzCore
 /// position and selection glass do not acquire a second layout.
 @MainActor
 final class RadiusNativeSpacePageView: NSView {
+  // Clip only painted pane geometry. The empty gutter remains part of the slide.
+  var paneExclusions: [CGPath] = []
+  func clipMovingSurface(_ surface: NSView) {
+    let overlaps = paneExclusions.filter { $0.boundingBoxOfPath.intersects(surface.bounds) }
+    guard !overlaps.isEmpty else { surface.layer?.mask = nil; return }
+    let path = CGMutablePath()
+    path.addRect(surface.bounds)
+    for outline in overlaps { path.addPath(outline) }
+    let mask = CAShapeLayer()
+    mask.frame = surface.bounds
+    mask.fillRule = .evenOdd
+    mask.path = path
+    surface.layer?.mask = mask
+  }
+
   weak var transitionOwner: RadiusNativeSpaceTransition?
   var onRestore: (() -> Void)?
   var onCreationTranslation: ((CGFloat) -> Void)?
@@ -242,6 +257,7 @@ final class RadiusNativeSpaceTransition {
     CATransaction.begin(); CATransaction.setDisableActions(true)
     surface.track.layer?.removeAllAnimations()
     surface.frame = Self.region(in: sidebar.bounds)
+    incoming.clipMovingSurface(surface)
     surface.track.frame = surface.bounds
     sidebar.addSubview(surface, positioned: .above, relativeTo: nil)
     for lease in leases {
@@ -304,7 +320,8 @@ final class RadiusNativeSpaceTransition {
     guard motionReady else { return }
     elapsed += delta
     let t = min(1, elapsed / Self.duration)
-    let progress = CGFloat(1 - pow(1 - t, 3))
+    // Start and finish at rest so the first frame does not jump across the sidebar.
+    let progress = CGFloat(t * t * (3 - 2 * t))
     setPosition(from + (target - from) * progress)
     didProgress?(progress)
     if t >= 1 - 0.000000001 { cancel() }

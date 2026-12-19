@@ -29,6 +29,7 @@ export type BrowserTab = {
   title: string
   displayTitle?: string | null
   displayTitleSource?: BrowserTabDisplayTitleSource | null
+  lastMessageAt?: number
   faviconStatus?: BrowserTabFaviconStatus | null
   hoverPreviewText?: string | null
   diffStats?: {

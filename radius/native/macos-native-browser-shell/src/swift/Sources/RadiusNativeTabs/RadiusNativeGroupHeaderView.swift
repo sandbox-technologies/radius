@@ -1,6 +1,16 @@
 import AppKit
 import QuartzCore
 
+private final class SectionMenuButton: RadiusNativeSidebarActionButton {
+  override func draw(_ dirtyRect: NSRect) {
+    super.draw(dirtyRect)
+    (contentTintColor ?? .secondaryLabelColor).setFill()
+    for offset: CGFloat in [-5, 0, 5] {
+      NSBezierPath(ovalIn: CGRect(x: bounds.midX + offset - 1, y: bounds.midY - 1, width: 2, height: 2)).fill()
+    }
+  }
+}
+
 /// Radius-owned chrome only; callbacks request native semantic commands.
 /// Label/background hits fall through to the row's existing drag interaction.
 final class RadiusNativeGroupHeaderView: NSView {
@@ -8,7 +18,7 @@ final class RadiusNativeGroupHeaderView: NSView {
   private let disclosure = RadiusNativeTabChromeButton(glyph: .chevronDown, iconSize: 15, strokeWidth: 2.3)
   private let trailing = RadiusNativeTabChromeButton(glyph: .squarePen, iconSize: 14, strokeWidth: 2.1)
   /// The project's `…` menu, shown between disclosure and New Chat.
-  let projectMenu = RadiusNativeSidebarActionButton()
+  let projectMenu: RadiusNativeSidebarActionButton = SectionMenuButton()
   private let label = RadiusNativeTabLabel()
   private var naturalTitleWidth: CGFloat = 0
   private let worktree = RadiusNativeGroupWorktreeMark()
@@ -54,7 +64,6 @@ final class RadiusNativeGroupHeaderView: NSView {
       self.needsLayout = true
     }
     projectMenu.title = ""
-    projectMenu.image = NSImage(systemSymbolName: "ellipsis", accessibilityDescription: nil)
     projectMenu.imagePosition = .imageOnly
     projectMenu.target = self
     projectMenu.action = #selector(projectMenuPressed)
@@ -102,7 +111,10 @@ final class RadiusNativeGroupHeaderView: NSView {
   }
 
   var accessibleControls: [NSButton] {
-    state?.showsProjectMenu == true
+    if state?.section == true {
+      return state?.showsProjectMenu == true ? [disclosure, projectMenu, trailing] : [disclosure, trailing]
+    }
+    return state?.showsProjectMenu == true
       ? [leading, disclosure, projectMenu, trailing]
       : [leading, disclosure, trailing]
   }
@@ -120,14 +132,22 @@ final class RadiusNativeGroupHeaderView: NSView {
     state = next; self.rowFocused = rowFocused; self.dragging = dragging; self.reducedMotion = reducedMotion
     self.draggingFromThisGroup = draggingFromThisGroup
     self.dark = dark
-    if previous?.displayTitle != next.displayTitle {
+    leading.isHidden = next.section
+    if previous?.section != next.section {
+      label.lineHeight = next.section ? RadiusNativeGroupHeaderChrome.sectionLineHeight : 18
+      label.font = .systemFont(ofSize: next.section ? RadiusNativeGroupHeaderChrome.sectionFontSize : 13, weight: next.section ? .medium : .semibold)
+    }
+    if previous?.displayTitle != next.displayTitle || previous?.section != next.section {
       label.stringValue = next.displayTitle
       naturalTitleWidth = ceil((next.displayTitle as NSString).size(withAttributes: [.font: label.font]).width)
     }
     emojiIcon.emoji = next.identityEmoji ?? ""
     emojiIcon.isHidden = next.identityEmoji == nil
     emojiIcon.setAccessibilityIdentifier("radius.native-shell.group.\(next.groupID).emoji")
-    if colorChanged { label.textColor = NSColor(cgColor: RadiusNativeGroupHeaderPalette.foreground(dark: dark).chromeCGColor)! }
+    if colorChanged || previous?.section != next.section {
+      label.textColor = next.section ? .secondaryLabelColor :
+        NSColor(cgColor: RadiusNativeGroupHeaderPalette.foreground(dark: dark).chromeCGColor)!
+    }
     for button in [leading, disclosure, trailing] {
       button.interactionIdentity = next.activationIdentity(for: button === trailing ? next.trailingCommand : .toggleCollapsed)
       button.configure(kind: button === leading ? .groupToggle : .group, active: false,
@@ -147,16 +167,16 @@ final class RadiusNativeGroupHeaderView: NSView {
     projectMenu.contentTintColor = NSColor(cgColor: RadiusNativeGroupHeaderPalette.foreground(dark: dark).withAlpha(0.75).chromeCGColor)
     projectMenu.setAccessibilityLabel(next.projectMenuLabel)
     projectMenu.setAccessibilityIdentifier("radius.native-shell.group.\(next.groupID).project-menu")
-    disclosure.setAccessibilityLabel(next.toggleLabel)
+    disclosure.setGlyph(.chevronDown, size: next.section ? 12 : 15, stroke: next.section ? 2 : 2.3, label: next.toggleLabel)
     disclosure.setAccessibilityExpanded(!next.collapsed)
     disclosure.setAccessibilityValue(next.collapsed ? 0 : 1)
     disclosure.toolTip = next.toggleLabel
     disclosure.setGlyphRotation(next.disclosureRotation, animated: previous?.groupID == next.groupID)
     trailing.setGlyph(next.trailingGlyph, size: next.trailingSize, stroke: next.trailingStroke, label: next.trailingLabel)
-    trailing.toolTip = next.project ? "New tab in group" : "Close tab group"
+    trailing.toolTip = next.trailingLabel
     worktree.isHidden = !next.worktree
     worktree.dark = dark
-    let previewVisible = next.leadingGlyph == nil && next.identityEmoji == nil
+    let previewVisible = !next.section && next.leadingGlyph == nil && next.identityEmoji == nil
     if previewVisible {
       preview.apply(next.preview, dark: dark)
       preview.alphaValue = leading.isPointerHovered ? 1 : 0.75
@@ -312,7 +332,7 @@ final class RadiusNativeGroupHeaderView: NSView {
     let controlFocused = (window?.firstResponder as? NSView).map { $0.isDescendant(of: self) } == true
     let pointerFocused = pointerFocusOwner != nil && window?.firstResponder === pointerFocusOwner
     let focusRevealsDisclosure = state?.project != true || !pointerFocused
-    disclosureVisible = RadiusNativeGroupHeaderChrome.controlsVisible(
+    disclosureVisible = state?.section == true || RadiusNativeGroupHeaderChrome.controlsVisible(
       rowFocused: parentFocused && focusRevealsDisclosure,
       controlFocused: controlFocused && focusRevealsDisclosure, hovered: hovered, dragging: dragging)
     projectMenuVisible = RadiusNativeGroupHeaderChrome.controlsVisible(rowFocused: parentFocused,
@@ -320,7 +340,7 @@ final class RadiusNativeGroupHeaderView: NSView {
     // Pointer-origin focus also leaves the destructive close action hidden
     // when the pointer moves away from an ordinary tab group.
     let focusRevealsAction = state?.project == true || !pointerFocused
-    actionVisible = RadiusNativeGroupHeaderChrome.controlsVisible(rowFocused: parentFocused && focusRevealsAction,
+    actionVisible = state?.section == true || RadiusNativeGroupHeaderChrome.controlsVisible(rowFocused: parentFocused && focusRevealsAction,
       controlFocused: controlFocused && focusRevealsAction, hovered: hovered, dragging: dragging,
       sourceGroupHover: draggingFromThisGroup)
     for button in [disclosure, projectMenu, trailing] {

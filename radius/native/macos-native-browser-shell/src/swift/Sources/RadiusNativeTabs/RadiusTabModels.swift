@@ -27,18 +27,38 @@ public struct RadiusNativeTab: Codable, Equatable, Identifiable, Sendable {
   public var id: Int { tabId }
 
   public let tabId: Int
-  public let title: String
+  private let navigationTitle: String
+  var hasTemporaryChatTitle: Bool {
+    let value = navigationTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+    // The title and URL can arrive in separate navigation updates.
+    if value.hasPrefix("radius://chat/?radiusPresentationSeed=") { return true }
+    return (isChatPane == true || url.hasPrefix("radius://chat/"))
+      && (value.isEmpty || value.hasPrefix("radius://chat/"))
+  }
+  public var title: String { hasTemporaryChatTitle ? "New Chat" : navigationTitle }
   public let url: String
   public let active: Bool
   public let pinned: Bool
   public let loading: Bool
+  var showsBrowserPageControls: Bool {
+    guard isChatPane != true, chatInspectorAvailable != true, let scheme = URL(string: url)?.scheme?.lowercased() else { return false }
+    return ["http", "https", "file", "chrome"].contains(scheme)
+  }
+  var showsSiteSettings: Bool {
+    guard isChatPane != true, chatInspectorAvailable != true,
+      let scheme = URL(string: url)?.scheme?.lowercased() else { return false }
+    return scheme == "http" || scheme == "https"
+  }
   public let canGoBack: Bool
   public let canGoForward: Bool
   public let audible: Bool
   public let muted: Bool
   public let favicons: [String]
   public let agentControlId: String?
+  public let needsAttention: Bool
+  public let lastMessageAt: Double?
   public let faviconStatus: RadiusNativeTabFaviconStatus?
+  public let isChatPane: Bool?
   public let chatInspectorAvailable: Bool?
   public let chatIndicators: RadiusNativeChatIndicators?
 
@@ -54,13 +74,16 @@ public struct RadiusNativeTab: Codable, Equatable, Identifiable, Sendable {
     audible: Bool = false,
     muted: Bool = false,
     favicons: [String] = [],
+    needsAttention: Bool = false,
+    lastMessageAt: Double? = nil,
     faviconStatus: RadiusNativeTabFaviconStatus? = nil,
     agentControlId: String? = nil,
+    isChatPane: Bool? = nil,
     chatInspectorAvailable: Bool? = nil,
     chatIndicators: RadiusNativeChatIndicators? = nil
   ) {
     self.tabId = tabId
-    self.title = title
+    self.navigationTitle = title
     self.url = url
     self.active = active
     self.pinned = pinned
@@ -70,15 +93,18 @@ public struct RadiusNativeTab: Codable, Equatable, Identifiable, Sendable {
     self.audible = audible
     self.muted = muted
     self.favicons = favicons
+    self.needsAttention = needsAttention
+    self.lastMessageAt = lastMessageAt
     self.faviconStatus = faviconStatus
     self.agentControlId = agentControlId
+    self.isChatPane = isChatPane
     self.chatInspectorAvailable = chatInspectorAvailable
     self.chatIndicators = chatIndicators
   }
 
   private enum CodingKeys: String, CodingKey {
     case tabId
-    case title
+    case navigationTitle = "title"
     case url
     case active
     case pinned
@@ -88,8 +114,10 @@ public struct RadiusNativeTab: Codable, Equatable, Identifiable, Sendable {
     case audible
     case muted
     case favicons
+    case needsAttention, lastMessageAt
     case faviconStatus
     case agentControlId
+    case isChatPane
     case chatInspectorAvailable
     case chatIndicators
   }
@@ -97,7 +125,7 @@ public struct RadiusNativeTab: Codable, Equatable, Identifiable, Sendable {
   public init(from decoder: Decoder) throws {
     let values = try decoder.container(keyedBy: CodingKeys.self)
     tabId = try values.decode(Int.self, forKey: .tabId)
-    title = try values.decodeIfPresent(String.self, forKey: .title) ?? "New Tab"
+    navigationTitle = try values.decodeIfPresent(String.self, forKey: .navigationTitle) ?? "New Tab"
     url = try values.decodeIfPresent(String.self, forKey: .url) ?? ""
     active = try values.decodeIfPresent(Bool.self, forKey: .active) ?? false
     pinned = try values.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
@@ -108,7 +136,10 @@ public struct RadiusNativeTab: Codable, Equatable, Identifiable, Sendable {
     muted = try values.decodeIfPresent(Bool.self, forKey: .muted) ?? false
     favicons = try values.decodeIfPresent([String].self, forKey: .favicons) ?? []
     agentControlId = try values.decodeIfPresent(String.self, forKey: .agentControlId)
+    needsAttention = try values.decodeIfPresent(Bool.self, forKey: .needsAttention) ?? false
+    lastMessageAt = try values.decodeIfPresent(Double.self, forKey: .lastMessageAt)
     faviconStatus = try values.decodeIfPresent(RadiusNativeTabFaviconStatus.self, forKey: .faviconStatus)
+    isChatPane = try values.decodeIfPresent(Bool.self, forKey: .isChatPane)
     chatInspectorAvailable = try values.decodeIfPresent(Bool.self, forKey: .chatInspectorAvailable)
     chatIndicators = try values.decodeIfPresent(RadiusNativeChatIndicators.self, forKey: .chatIndicators)
   }

@@ -13,7 +13,7 @@ export type BrowserShellChooseProjectResponse =
   | { success: true; path: string; label?: string }
   | { success: false; path: null }
 
-export type AddProjectDialogSource = 'this-mac' | 'other-mac'
+export type AddProjectDialogSource = 'this-mac' | 'other-mac' | 'connect-host'
 
 export type AddProjectDialogMachineState =
   /** One of this Mac's machines: it can be picked for the project. */

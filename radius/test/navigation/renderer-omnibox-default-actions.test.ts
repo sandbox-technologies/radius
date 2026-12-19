@@ -8,7 +8,7 @@ import type { BrowserShellTabExtras } from '../../src/renderer/features/tabs/sta
 import { createProjectRecord } from '../../src/renderer/features/chat/lib/chat-project-domain'
 
 const groupActions = ['new-chat-in-group', 'new-terminal-in-group'] as const
-const normalActions = ['new-terminal', 'new-chat', 'contact-team'] as const
+const normalActions = ['new-chat', 'new-terminal', 'contact-team'] as const
 
 function projectFixture() {
   const { tabs, calls } = fixture()
@@ -87,18 +87,17 @@ function projectFolderFixture(anchorExtras?: BrowserShellTabExtras) {
   return { ...h, services, context, perform, setProject: (next: typeof project) => { project = next } }
 }
 
-test('all group actions precede normal actions and only appear on a group member', () => {
+test('grouped and standalone tabs show the same suggested actions', () => {
   const { tabs } = fixture()
   for (const tabId of [null, 8, 99]) {
     const context = omnibarDefaultActionContext(tabs, tabId)
-    assert.deepEqual(buildOmnibarDefaultActions('p', context).map(row => row.title), ['New Terminal', 'New Chat', 'Contact the team'])
+    assert.deepEqual(buildOmnibarDefaultActions('p', context).map(row => row.title), ['New Chat', 'New Terminal', 'Contact the team'])
   }
   const rows = buildOmnibarDefaultActions('p', omnibarDefaultActionContext(tabs, 7), 'darwin')
   assert.deepEqual(rows.map(row => row.title), [
-    'New Chat in Group', 'New Terminal in Group',
-    'New Terminal', 'New Chat', 'Contact the team',
+    'New Chat', 'New Terminal', 'Contact the team',
   ])
-  assert.deepEqual(rows.map(row => row.paletteAction), [...groupActions, ...normalActions])
+  assert.deepEqual(rows.map(row => row.paletteAction), normalActions)
   assert.equal(rows.every(row => row.url === '' && !row.requestId), true)
   assert(rows.slice(0, -1).every(row => row.affordance === 'Hold ⌘ to split'))
   assert.equal(new Set(rows.map(row => row.id)).size, rows.length)
@@ -188,14 +187,14 @@ test('empty window creates normally even with Command and missing anchor never r
 })
 
 test('blank split picker fills the captured pane for terminal/chat/help, regardless of Command', async () => {
-  for (const action of ['new-terminal', 'new-chat', 'contact-team'] as const) {
+  for (const action of ['new-chat', 'new-terminal', 'contact-team'] as const) {
     for (const commandHeld of [false, true]) {
       const { tabs, calls } = fixture()
       tabs.tabs = [{ tabId: 7, url: 'about:blank' }] as typeof tabs.tabs
       const context = { anchorTabId: 7, groupId: 'group', replaceBlankTab: true }
       const navigations: Array<{ tabId: number; url: string }> = []
       assert.deepEqual(buildOmnibarDefaultActions('p', context).map(row => [row.title, row.affordance]),
-        [['New Terminal', undefined], ['New Chat', undefined], ['Contact the team', undefined]])
+        [['New Chat', undefined], ['New Terminal', undefined], ['Contact the team', undefined]])
       const result = await performOmnibarDefaultAction(action, context, commandHeld, tabs, () => 'terminal',
         (tabId, url) => { navigations.push({ tabId, url }) })
       assert.equal(result, 7)
@@ -231,14 +230,12 @@ test('a stale blank-pane action cannot overwrite a navigated or closed page', as
   }
 })
 
-test('project chats have one group chat command and one group terminal, with no duplicate new-tab or replacement row', () => {
+test('project chats use the same suggestions as ungrouped tabs', () => {
   const h = projectFixture()
   const rows = buildOmnibarDefaultActions('project', h.context, 'darwin')
   assert.deepEqual(rows.map(row => [row.paletteAction, row.title]), [
-    ['new-chat-in-group', 'New Chat in Group'],
-    ['new-terminal-in-group', 'New Terminal in Group'],
-    ['new-terminal', 'New Terminal'],
     ['new-chat', 'New Chat'],
+    ['new-terminal', 'New Terminal'],
     ['contact-team', 'Contact the team'],
   ])
   assert(rows.every(row => row.type === 'radius-action'))
@@ -248,9 +245,9 @@ test('project chats have one group chat command and one group terminal, with no 
     assert(buildOmnibarDefaultActions('project', h.context, platform).every(row => row.affordance === undefined))
   }
   assert.deepEqual(buildOmnibarDefaultActions('new-tab', { ...h.context, opensNewTab: true }).map(row => row.paletteAction),
-    [...groupActions, ...normalActions])
+    normalActions)
   assert.deepEqual(buildOmnibarDefaultActions('blank', { ...h.context, replaceBlankTab: true }).map(row => row.paletteAction),
-    ['new-terminal', 'new-chat', 'contact-team'])
+    ['new-chat', 'new-terminal', 'contact-team'])
   assert.equal(omnibarDefaultActionContext(h.tabs, 8, () => h.services.readTabExtras(7)).projectChat, undefined,
     'a website in the same project does not become a chat surface')
   assert.equal(omnibarDefaultActionContext(h.tabs, 7, () => undefined).projectChat, undefined)
@@ -507,7 +504,7 @@ test('group creation keeps project metadata from chat, terminal and web tabs in 
       h.tabs.tabs = [{ ...h.tabs.tabs[0], url }]
       const context = { ...omnibarDefaultActionContext(h.tabs, 7, h.services.readTabExtras), opensNewTab }
       assert.deepEqual(context.groupProject, h.context.groupProject)
-      assert.deepEqual(buildOmnibarDefaultActions('p', context).slice(0, 2).map(row => row.paletteAction), groupActions)
+      assert.deepEqual(buildOmnibarDefaultActions('p', context).map(row => row.paletteAction), normalActions)
       for (const action of groupActions) {
         for (const held of [false, true]) {
           await performOmnibarDefaultAction(action, context, held, h.tabs, () => 'fresh', undefined, h.services)

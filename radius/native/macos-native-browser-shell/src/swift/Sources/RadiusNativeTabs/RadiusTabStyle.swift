@@ -279,7 +279,7 @@ public struct RadiusNativeTabMetrics: Equatable, Sendable {
   public let projectsBoundaryHeight: Double
   public let tabsHeaderHeight: Double
   public let sectionHeaderHeight: Double
-  public let pinnedSectionTopInset: Double
+  public var pinnedSectionTopInset: Double
   public let listTopInset: Double
   public let listBottomInset: Double
   public var normalLeftInset: Double
@@ -290,7 +290,8 @@ public struct RadiusNativeTabMetrics: Equatable, Sendable {
   public let rowHeight: Double
   public let rowSpacing: Double
   public let rowCornerRadius: Double
-  public let groupHeaderHeight: Double
+  var sectionHeaders = false
+  public var groupHeaderHeight: Double
   public let groupBackgroundBottomPadding: Double
   public func groupSurfaceBottomPadding(collapsed: Bool) -> Double {
     collapsed ? groupBackgroundBottomPadding / 2 : groupBackgroundBottomPadding
@@ -300,7 +301,7 @@ public struct RadiusNativeTabMetrics: Equatable, Sendable {
   public let pinnedTileMinimumWidth: Double
   public let pinnedTileSpacing: Double
   public let pinnedTileCornerRadius: Double
-  public let pinnedSectionBottomInset: Double
+  public var pinnedSectionBottomInset: Double
 
   public static let radiusDefaults = RadiusNativeTabMetrics(
     sidebarWidth: 220,
@@ -309,7 +310,7 @@ public struct RadiusNativeTabMetrics: Equatable, Sendable {
     sidebarHeaderHeight: 40,
     sidebarFooterHeight: 42,
     emptyPinnedSectionHeight: 1,
-    projectsHeaderHeight: 30,
+    projectsHeaderHeight: 0,
     projectsHeaderEmptyMargin: 4,
     projectsEmptyRowHeight: 88,
     projectsBoundaryHeight: 8,
@@ -479,14 +480,19 @@ public struct RadiusNativeTabStyle: Equatable, Sendable {
     appearance: .radiusDefaults
   )
 
-  /// The Arc-reference layout retains Radius colors, glyphs, group ownership,
-  /// and motion, but reserves a native navigation/address header in the sidebar.
+  /// Pinned tiles start just below the sidebar navigation.
   public static let sidebarBrowser: RadiusNativeTabStyle = {
     var metrics = RadiusNativeTabMetrics.radiusDefaults
-    metrics.sidebarHeaderHeight = 88
+    metrics.sidebarHeaderHeight = Double(RadiusNativeSidebarBrowserGeometry.headerHeight)
     // Empty favorites have no onboarding card or reserved vertical space.
     // Real pinned tiles still contribute their measured section height.
     metrics.emptyPinnedSectionHeight = 0
+    metrics.sectionHeaders = true
+    metrics.groupHeaderHeight = 28
+    metrics.groupedLeftInset = metrics.normalLeftInset
+    metrics.groupedRightInset = metrics.normalRightInset
+    metrics.pinnedSectionTopInset = 2
+    metrics.pinnedSectionBottomInset = metrics.rowSpacing
     return .init(metrics: metrics, motion: .radiusDefaults, appearance: .radiusDefaults)
   }()
 

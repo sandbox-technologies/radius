@@ -1,3 +1,4 @@
+import { rendererNativeBrowserShellModeStore } from '@renderer/features/native-shell/native-browser-shell-mode'
 import { isChatPageUrl } from '@shared/chat/chat-url'
 import type { ChatPageVisibilityStatePayload } from '@shared/internal-pages/contracts/chat'
 import type { NativeBrowserShellTabsSource } from '@renderer/features/native-shell/native-browser-shell-tabs-source'
@@ -45,12 +46,14 @@ export function buildChatPageVisibilityPayload(
   wc: ChatVisibilityWebContents,
   activeTabId: number | null,
   inSplitPane = false,
+  hasPaneHeader = inSplitPane,
 ): ChatPageVisibilityStatePayload {
   const active = tab.tabId === activeTabId
   const nativePageVisible = readBoolean(wc.pageVisible)
   return {
     browserTabId: tab.tabId,
     inSplitPane,
+    hasPaneHeader,
     active,
     pageVisible: nativePageVisible ?? active,
     viewportVisible: readBoolean(wc.viewportVisible),
@@ -69,6 +72,7 @@ function visibilityPayloadSignature(payload: ChatPageVisibilityStatePayload): st
   return [
     payload.browserTabId,
     payload.inSplitPane,
+    payload.hasPaneHeader,
     payload.active,
     payload.pageVisible,
     payload.viewportVisible,
@@ -83,6 +87,7 @@ export class RendererChatPageVisibilityService {
   private owner: object | null = null
   private source: ChatVisibilitySource | null = null
   private unsubscribeSource: (() => void) | null = null
+  private unsubscribeShellMode: (() => void) | null = null
   private unsubscribeReady: (() => void) | null = null
   private readonly lastSentSignatureByTabId = new Map<number, string>()
   private readonly readyWebContentsByTabId = new Map<number, ChatVisibilityWebContents>()
@@ -103,6 +108,7 @@ export class RendererChatPageVisibilityService {
     if (this.owner !== owner || this.source !== source) this.stop()
     this.owner = owner
     this.source = source
+    if (!this.unsubscribeShellMode) this.unsubscribeShellMode = rendererNativeBrowserShellModeStore.subscribe(this.refresh)
     if (!this.unsubscribeSource) this.unsubscribeSource = source.subscribe(this.refresh)
     if (!this.unsubscribeReady && this.events.available()) {
       this.unsubscribeReady = this.events.subscribeReady(({ browserTabId }) => {
@@ -165,10 +171,10 @@ export class RendererChatPageVisibilityService {
       return
     }
 
-    const inSplitPane = snapshot.tabSlots.some((slot) =>
-      slot.split && slot.leaves.some((leaf) => leaf.tabId === browserTabId),
-    )
-    const payload = buildChatPageVisibilityPayload(tab, wc, snapshot.activeTabId, inSplitPane)
+    const slot = snapshot.tabSlots.find(slot => slot.leaves.some(leaf => leaf.tabId === browserTabId))
+    const inSplitPane = slot?.split === true
+    const hasPaneHeader = inSplitPane || (!!slot && rendererNativeBrowserShellModeStore.getSnapshot().nativePaneHeaders)
+    const payload = buildChatPageVisibilityPayload(tab, wc, snapshot.activeTabId, inSplitPane, hasPaneHeader)
     const signature = visibilityPayloadSignature(payload)
     if (!force && this.lastSentSignatureByTabId.get(tab.tabId) === signature) return
     this.lastSentSignatureByTabId.set(tab.tabId, signature)
@@ -185,6 +191,8 @@ export class RendererChatPageVisibilityService {
   }
 
   private stop(): void {
+    this.unsubscribeShellMode?.()
+    this.unsubscribeShellMode = null
     this.unsubscribeSource?.()
     this.unsubscribeReady?.()
     this.unsubscribeSource = null

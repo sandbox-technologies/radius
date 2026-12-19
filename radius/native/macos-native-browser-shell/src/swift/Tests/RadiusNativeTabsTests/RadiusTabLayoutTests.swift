@@ -24,6 +24,21 @@ final class RadiusTabLayoutTests: XCTestCase {
     XCTAssertEqual(items.filter { $0.kind == .groupHeader || $0.kind == .tab }.map(\.id),
       ["slot:pair", "group:a", "group:g", "group:b", "group:b2", "slot:six", "group:c"])
   }
+  func testChatSeedNeverAppearsInSidebarDuringNavigation() throws {
+    let seed = "radius://chat/?radiusPresentationSeed=example"
+    for pinned in [false, true] {
+      for url in ["", seed] {
+        let tab = RadiusNativeTab(tabId: 1, title: seed, url: url, active: true, pinned: pinned)
+        let decoded = try JSONDecoder().decode(RadiusNativeTab.self, from: JSONEncoder().encode(tab))
+        XCTAssertEqual(decoded.url, url)
+        let state = RadiusNativeBrowserShellState(shellId: "test", tabs: [decoded])
+        let items = RadiusTabLayoutEngine.presentationItems(state: state, contentWidth: 220)
+        XCTAssertEqual(items.first?.title, "New Chat")
+      }
+    }
+    XCTAssertEqual(RadiusNativeTab(tabId: 1, title: "Weekend plans", url: seed).title, "Weekend plans")
+  }
+
   func testLayoutUsesRadiusAsymmetricInsets() {
     let state = RadiusNativeBrowserShellState(
       shellId: "test",

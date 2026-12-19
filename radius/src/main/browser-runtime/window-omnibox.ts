@@ -1,6 +1,7 @@
+import { paletteChatActions } from '@shared/actions/catalog'
 import { MainOmniboxService, type MainOmniboxHost, type MainOmniboxTarget } from '../features/navigation/main-omnibox-service'
 import type { BrowserWindowCommand, BrowserWindowModel } from '@inspector/browser-runtime'
-import { buildOmnibarDefaultActions, omnibarDefaultActionContext, performOmnibarDefaultAction,
+import { omnibarDefaultActionContext, performOmnibarDefaultAction,
   type OmnibarTabCommands } from '@shared/navigation/omnibox/default-actions'
 import type { OmniboxContentSource } from '@shared/navigation/omnibox/chromium-session-service'
 import { resolveProfileSearchProvider } from '@shared/navigation/intent'
@@ -17,6 +18,7 @@ export interface WindowOmniboxPort extends Pick<MainOmniboxHost, 'show' | 'updat
    * native observer delivery. Never use its revision as a new command fence. */
   readForCommand(): BrowserWindowModel
   siteSearch?(): MainOmniboxTarget['siteSearch']
+  hasPaneHeaders: boolean
   profile(): BrowserShellProfileRecord
   authorize(): () => boolean
   observe(invalidated: () => void): () => void
@@ -24,7 +26,7 @@ export interface WindowOmniboxPort extends Pick<MainOmniboxHost, 'show' | 'updat
   source(tabId: number | null): OmniboxContentSource
   focus(tabId: number): void
   find(tabId: number, query: string): void
-  actions?: WindowActionsEnvironment
+  actions: WindowActionsEnvironment
 }
 
 /** Radius policy for a window-owned prompt. Reads only authoritative native
@@ -32,9 +34,10 @@ export interface WindowOmniboxPort extends Pick<MainOmniboxHost, 'show' | 'updat
 export function createWindowOmnibox(port: WindowOmniboxPort): MainOmniboxService {
   const recent: string[] = []
   return new MainOmniboxService({ ...port, resolve(command, argument, promptId, serviceAlive) {
-    const request = argument as { tabId?: unknown; requireActive?: unknown; splitAnchorTabId?: unknown } | undefined
+    const request = argument as { tabId?: unknown; headerSearch?: unknown; requireActive?: unknown; splitAnchorTabId?: unknown } | undefined
     if (argument !== undefined && (!request || typeof request !== 'object' || Array.isArray(request)
-      || Object.keys(request).some(key => !['tabId', 'requireActive', ...(command === 'focus-split' ? ['splitAnchorTabId'] : [])].includes(key))
+      || Object.keys(request).some(key => !['tabId', 'requireActive', ...(command === 'focus-address' ? ['headerSearch'] : []), ...(command === 'focus-split' ? ['splitAnchorTabId'] : [])].includes(key))
+      || request.headerSearch !== undefined && request.headerSearch !== true
       || request.requireActive !== undefined && (request.requireActive !== true || command !== 'focus-address')
       || (request.tabId !== undefined && (!Number.isSafeInteger(request.tabId) || Number(request.tabId) <= 0)))) {
       throw Error('Invalid window omnibox target')
@@ -42,6 +45,12 @@ export function createWindowOmnibox(port: WindowOmniboxPort): MainOmniboxService
     const model = port.read(), profile = port.profile(), authorized = port.authorize()
     const tabId = request?.tabId === undefined ? model.activeTabId : request.tabId as number
     const tab = model.states.find(value => value.id === tabId)
+    const webShortcut = command === 'change-tab'
+    const headerSearch = request?.headerSearch === true ||
+      (webShortcut && port.hasPaneHeaders && /^https?:\/\//i.test(tab?.url ?? ''))
+    if (headerSearch && (tabId !== model.activeTabId || !/^https?:\/\//i.test(tab?.url ?? ''))) {
+      throw Error('The web pane is no longer active')
+    }
     if (tabId !== null && !tab) throw Error('The omnibox target is not owned by this window')
     if (request?.requireActive && tabId !== model.activeTabId) throw Error('The original tab activation was superseded')
     if (command === 'focus-address' && tabId === null) throw Error('There is no address to edit')
@@ -105,7 +114,10 @@ export function createWindowOmnibox(port: WindowOmniboxPort): MainOmniboxService
         },
       }
     }
-    const context = { ...omnibarDefaultActionContext(tabs(), tabId), opensNewTab: command === 'new-tab',
+    const destinationPicker = command === 'focus-split' || command === 'focus-address' || command === 'new-tab'
+    const opensNewTab = command === 'new-tab' || tabId === null
+    const context = { ...omnibarDefaultActionContext(tabs(), tabId), opensNewTab,
+      replaceCurrentTab: !headerSearch && !opensNewTab && tabId !== null,
       replaceBlankTab: (command === 'focus-address' || command === 'focus-split') && tab?.url === 'about:blank' }
     const performDefaultAction = async (action: Parameters<typeof performOmnibarDefaultAction>[0], held: boolean) => {
       requireCurrent()
@@ -121,16 +133,17 @@ export function createWindowOmnibox(port: WindowOmniboxPort): MainOmniboxService
       })
     }
     const source = port.source(tabId)
-    const actions = port.actions && createWindowActions(promptId, port.actions, { ...port,
+    const actions = createWindowActions(promptId, port.actions, { ...port,
       loadPageFavicon: url => port.favicons.ensureSavedPageFavicon(url, source),
-      current: isCurrent, effectAuthorized, tabs, performDefault: action => performDefaultAction(action, false),
-    }, recent)
+      current: isCurrent, requireCurrent, effectAuthorized, tabs, performDefault: action => performDefaultAction(action, false),
+    }, recent, !headerSearch)
     return {
+      headerSearch,
       siteSearch: port.siteSearch?.(),
       isCurrent, observeInvalidation: port.observe,
-      observeActions: actions?.observe,
-      actionsTabEnabled: !cancelSplit && port.actions?.settings().configuration.tab_to_activate !== false && Boolean(actions),
-      initialSubaction: actions?.initialSubaction(command),
+      observeActions: actions.observe,
+      actionsTabEnabled: !headerSearch && !cancelSplit && port.actions.settings().configuration.tab_to_activate !== false,
+      initialSubaction: actions.initialSubaction(command),
       // AppKit's single-pane toolbar has no cell identity; split toolbars do.
       targetCellId: model.layout.slots.find(slot => slot.id === model.layout.activeSlotId)?.root.kind === 'split'
         ? model.layout.focusedCellId : null,
@@ -138,15 +151,16 @@ export function createWindowOmnibox(port: WindowOmniboxPort): MainOmniboxService
       afterResponse: response => { if (!cancelSplit && response.action === 'dismiss' && response.restorePageFocus !== false && tabId !== null) port.focus(tabId) },
       onFinished: cancelSplit ? accepted => accepted ? undefined : cancelSplit() : undefined,
       ports: {
-        activeTabId: tabId, currentUrl: tab?.url ?? '', opensNewTab: command === 'new-tab',
+        useNativeSearchDescriptions: true,
+        activeTabId: tabId, currentUrl: tab?.url ?? '', opensNewTab,
         webContents: source, searchProvider: resolveProfileSearchProvider(profile),
         readTabs: () => port.read().states.map(tab => ({ tabId: tab.id, browserTabId: tab.browserTabId ?? tab.id,
           url: tab.url ?? '', title: tab.title, favicons: tab.favicons ?? [] })),
-        defaultActions: buildOmnibarDefaultActions('window', context),
-        initialActionsMode: ['actions', 'search-tabs', 'files'].includes(command),
-        readActions: actions?.read, performAction: actions?.perform, subactions: actions?.subactions,
+        defaultActions: [],
+        initialActionsMode: !headerSearch && !webShortcut,
+        readActions: headerSearch ? undefined : () => paletteChatActions(actions.read(), destinationPicker), performAction: actions.perform, subactions: actions.subactions,
         navigate: async url => {
-          if (command === 'new-tab') await open(url)
+          if (opensNewTab) await open(url)
           else { const id = requireTab(); await port.execute({ type: 'navigate', tabId: id, url: resolveInternalPageAlias(url) }); port.focus(id) }
         },
         reload: () => { void port.execute({ type: 'reload', tabId: requireTab() }).catch(port.report) },

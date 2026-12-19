@@ -195,6 +195,15 @@ final class RadiusNativeWindowChromeTests: XCTestCase {
     lights.present(in: root, horizontalOffset: 6, visible: true)
     let expected = buttons.map { $0.convert($0.bounds, to: root) }
 
+    container.isHidden = true
+    parent.alphaValue = 0
+    buttons[0].alphaValue = 0
+    buttons[1].isHidden = true
+    NotificationCenter.default.post(name: NSWindow.didUpdateNotification, object: window)
+    XCTAssertFalse(container.isHidden)
+    XCTAssertEqual(parent.alphaValue, 1)
+    XCTAssertTrue(buttons.allSatisfy { !$0.isHidden && $0.alphaValue == 1 })
+
     // The sharing accessory can require more titlebar room. Keep that room,
     // while still retaining Radius's traffic-light placement and real buttons.
     container.setFrameSize(.init(width: container.frame.width, height: 84))

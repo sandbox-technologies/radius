@@ -345,6 +345,7 @@
       "audible": true,
       "muted": false,
       "agentControlId": "agent-control-primary",
+      "needsAttention": true,
       "favicons": [
         "data:image/png;base64,AA=="
       ]

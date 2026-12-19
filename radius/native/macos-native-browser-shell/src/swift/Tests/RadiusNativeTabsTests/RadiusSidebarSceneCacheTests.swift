@@ -41,6 +41,20 @@ final class RadiusSidebarSceneCacheTests: XCTestCase {
     }
   }
 
+  func testRecentHeadingRemainsConsistentAcrossSpaces() {
+    var cache = RadiusSidebarSceneCache()
+    func title(space: String, shell: String) -> String? {
+      let state = RadiusNativeBrowserShellState(shellId: shell,
+        spaces: [.init(id: space, name: "Home", color: "blue", active: true)],
+        tabs: [.init(tabId: 1, title: "Chat")])
+      return cache.build(state: state, style: .sidebarBrowser).chromeItems.first { $0.kind == .defaultGroupHeader }?.title
+    }
+    let original = title(space: "space-one", shell: "first")
+    XCTAssertEqual(original, "Recent")
+    XCTAssertEqual(title(space: "space-two", shell: "first"), original)
+    XCTAssertEqual(title(space: "space-one", shell: "restored"), original)
+  }
+
   func testPreviewCommandStateAndStyleInvalidate() {
     var cache = RadiusSidebarSceneCache()
     let input = state()

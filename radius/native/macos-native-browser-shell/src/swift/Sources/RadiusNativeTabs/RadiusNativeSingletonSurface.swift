@@ -38,14 +38,16 @@ import RadiusPaneKit
     slot = .init(id: id, tabID: tab, pane: pane, viewport: viewport)
     // A singleton has no header. Keep native rounded-card styling with a zero
     // height title image; never synthesize a visible strip just to acquire a lease.
-    guard let titleImage = header ?? CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8,
+    guard let emptyTitle = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8,
       bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage() else { throw PaneLayoutError.invalidGeometry }
+    let titleImage = header ?? emptyTitle
     chrome = .init(titleImage: titleImage, imageScale: scale, headerHeight: viewport.minY - pane.minY,
       cornerRadius: RadiusNativePageCorners.radius, borderWidth: 0,
       backgroundARGB: RadiusNativePaneDragChrome.argb(configuration.dark
         ? NSColor(srgbRed: 0.13, green: 0.13, blue: 0.14, alpha: 1) : .windowBackgroundColor), borderARGB: 0)
-    previewChrome = .init(titleImage: titleImage, imageScale: scale,
+    // The sidebar preview draws a live source header above this surface.
+    previewChrome = .init(titleImage: configuration.sourceTab == nil ? titleImage : emptyTitle, imageScale: scale,
       headerHeight: RadiusNativeSingletonSplitPreview.viewport(in: pane).minY - pane.minY,
       cornerRadius: chrome.cornerRadius, borderWidth: 0, backgroundARGB: chrome.backgroundARGB, borderARGB: 0)
     client = try NativeBrowserClient(nativeContentView: Unmanaged.passUnretained(source).toOpaque())

@@ -63,6 +63,7 @@ export {
   NATIVE_BROWSER_SHELL_VIEWPORT_DIAGNOSTICS_CHANNEL,
 }
 export interface NativeBrowserShellTab {
+  isChatPane?: boolean
   chatInspectorAvailable?: boolean
   chatIndicators?: import('@shared/chat/inspector').ChatTabIndicators | null
   tabId: number
@@ -77,6 +78,8 @@ export interface NativeBrowserShellTab {
   muted: boolean
   favicons: string[]
   agentControlId?: string
+  lastMessageAt?: number
+  needsAttention?: boolean
   faviconStatus?: 'streaming' | 'done'
 }
 
@@ -430,6 +433,7 @@ export type NativeBrowserShellIntent = NativeBrowserShellIntentEnvelope & (
       tabId: number
       cellId: string | null
       command: SplitWithTabMenuMutationAction
+      chatCompanion?: boolean
       targetTabId: number | null
     }
   | {
@@ -526,7 +530,7 @@ export type NativeBrowserShellIntent = NativeBrowserShellIntentEnvelope & (
         | 'open-extensions'
       tabId: number
     }
-  | { action: 'new-tab' | 'add-project' | 'clear-tabs' | 'run-update' }
+  | { action: 'new-tab' | 'open-command-palette' | 'connect-remote-host' | 'add-project' | 'clear-tabs' | 'run-update' }
   | { action: 'set-sidebar-collapsed'; collapsed: boolean }
   | { action: 'run-app-update'; updateAction: 'download-update' | 'install-update' }
   | { action: 'open-space-context-menu'; spaceId: string; anchorRect: NativeBrowserShellAnchorRect }

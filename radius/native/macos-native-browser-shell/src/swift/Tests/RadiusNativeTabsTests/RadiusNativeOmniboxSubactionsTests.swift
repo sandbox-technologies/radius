@@ -58,7 +58,10 @@ final class RadiusNativeOmniboxSubactionsTests: XCTestCase {
     let first = try XCTUnwrap(session.enterSelectedSubaction()).subaction
     XCTAssertTrue(session.apply(.init(suggestions: [workspace], subaction: first)))
     let root = try XCTUnwrap(session.enterSelectedSubaction()).subaction
+    XCTAssertTrue(session.apply(.init(suggestions: [file], subaction: root)))
     let query = session.edit(displayValue: "app").subaction
+    XCTAssertEqual(session.suggestions, [file])
+    XCTAssertNil(session.submitResponse(), "A previous query's row cannot execute while refreshing")
     XCTAssertFalse(session.apply(.init(suggestions: [file], subaction: root)))
     XCTAssertTrue(session.apply(.init(suggestions: [file], subaction: query)))
     _ = session.clearScope(preservingDisplayValue: false)

@@ -271,11 +271,7 @@ final class RadiusNativeSpaceHostTests: XCTestCase {
         for index in indices {
           let page = pages[index]
           let elements = try XCTUnwrap(page.stationaryElements?())
-          XCTAssertEqual(elements.count, 5, "Projects, divider, Tabs header, and New Tab")
-          XCTAssertFalse(elements.contains { $0.content.first?.first == "pinned-layout" })
-          for kind in ["projectsBoundary", "tabsHeader", "newTab"] {
-            XCTAssertEqual(elements.filter { $0.content.first?.first == kind }.count, 1)
-          }
+          XCTAssertTrue(elements.isEmpty)
           let pageTranslation = try XCTUnwrap(page.superview?.layer).sublayerTransform.m41
             + (host.surface.track.layer?.sublayerTransform.m41 ?? 0)
           for element in elements {
@@ -416,51 +412,8 @@ final class RadiusNativeSpaceHostTests: XCTestCase {
         XCTAssertEqual(view.bounds.width, host.surface.bounds.width, accuracy: 0.001,
           "Nested clips must meet at the same seam as the moving pages")
       }
-      let divider = try XCTUnwrap(page.stationaryElements?().first { $0.content.first?.first == "projectsBoundary" })
-      XCTAssertLessThan(divider.frame.maxX, 260, "Widening transparent clips must not widen visible rows")
-    }
-    if let displayID = ProcessInfo.processInfo.environment["CODEX_VIRTUAL_DISPLAY_ID"].flatMap(UInt32.init) {
-      let screen = try XCTUnwrap(NSScreen.screens.first {
-        ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == displayID
-      })
-      let foreground = NSWorkspace.shared.frontmostApplication?.processIdentifier
-      f.window.setFrameOrigin(.init(x: screen.frame.minX + 40, y: screen.frame.minY + 40))
-      XCTAssertTrue(screen.frame.contains(f.window.frame))
-      f.window.orderFront(nil)
-      f.window.contentView?.displayIfNeeded()
-      RunLoop.current.run(until: Date().addingTimeInterval(0.05))
-      host.surface.layoutSubtreeIfNeeded()
-      let placeholders = try pages.filter { !$0.isHidden }.map { page in
-        try XCTUnwrap(page.stationaryElements?().first { $0.content.first?.first == "projects-empty" })
-      }
-      XCTAssertEqual(placeholders.count, 2)
-      // Solid test ink makes a missing seam column measurable.
-      for item in placeholders {
-        let view = try XCTUnwrap(item.views.first)
-        view.subviews.forEach { $0.isHidden = true }
-        view.layer?.cornerRadius = 0
-        view.layer?.backgroundColor = NSColor.red.cgColor
-      }
-      for translation: CGFloat in [-60, -130.25, -200.5, -100.75] {
-        host.trackSwipe(from: source, spaces: f.states[0].spaces, translation: translation)
-        let scale = f.window.backingScaleFactor
-        let width = Int(host.surface.bounds.width * scale), height = Int(host.surface.bounds.height * scale)
-        let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height,
-          bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
-          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue))
-        context.scaleBy(x: scale, y: scale)
-        try XCTUnwrap(host.surface.layer).render(in: context)
-        let bytes = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
-        let fullestRow = (0..<height).map { y in
-          (0..<width).filter { x in
-            bytes[(y * width + x) * 4] > 240 && bytes[(y * width + x) * 4 + 1] < 10
-          }.count
-        }.max()
-        XCTAssertEqual(fullestRow, Int(placeholders[0].frame.width * scale),
-          "No missing strip when the seam crosses the stationary placeholder at \(translation)")
-      }
-      f.window.orderOut(nil)
-      XCTAssertEqual(NSWorkspace.shared.frontmostApplication?.processIdentifier, foreground)
+      let row = try XCTUnwrap(descendants(document).compactMap { $0 as? RadiusNativeTabRowView }.first)
+      XCTAssertLessThan(row.frame.maxX, 260, "Widening transparent clips must not widen visible rows")
     }
     host.cancelSwipe(from: source, animated: false)
   }
@@ -862,15 +815,24 @@ final class RadiusNativeSpaceHostTests: XCTestCase {
     XCTAssertFalse(pages[0].isHidden, "Registering a new background profile cannot blank the current page")
     XCTAssertTrue(pages[1].isHidden && pages[2].isHidden)
     let parents = pages.map(\.superview), children = pages.map(\.subviews)
+    pages[1].paneExclusions = [CGPath(rect: CGRect(x: 257, y: 0, width: 300, height: 200), transform: nil)]
+    pages[0].paneExclusions = [CGPath(rect: CGRect(x: -297, y: 0, width: 300, height: 200), transform: nil)]
     var finishes = 0
     XCTAssertTrue(host.select(pages[1], direction: 1, animated: true, onFinish: { finishes += 1 }))
     XCTAssertFalse(host.surface.acceptsPageInput)
     now = 0.02; clock.advance()
     let position = host.position
+    let path = try XCTUnwrap((host.surface.layer?.mask as? CAShapeLayer)?.path)
+    XCTAssertFalse(path.contains(.init(x: 259, y: 100), using: .evenOdd))
+    XCTAssertTrue(path.contains(.init(x: 259, y: 250), using: .evenOdd))
+    XCTAssertTrue(path.contains(.init(x: 256, y: 100), using: .evenOdd))
     XCTAssertEqual(position, 0.578125, accuracy: 0.0001)
     XCTAssertEqual(host.surface.track.frame.origin, .zero, "Display ticks must not mutate the AppKit view tree")
     XCTAssertEqual(host.surface.track.layer?.sublayerTransform.m41 ?? 0, -position * host.surface.bounds.width, accuracy: 0.001)
     XCTAssertTrue(host.select(pages[0], direction: -1, animated: true, onFinish: { finishes += 1 }))
+    let reversed = try XCTUnwrap((host.surface.layer?.mask as? CAShapeLayer)?.path)
+    XCTAssertFalse(reversed.contains(.init(x: 1, y: 100), using: .evenOdd))
+    XCTAssertTrue(reversed.contains(.init(x: 1, y: 250), using: .evenOdd))
     XCTAssertEqual(host.position, position, "Reversal starts at the current live position")
     now = 0.04; clock.advance()
     XCTAssertLessThan(host.position, position)
@@ -881,6 +843,7 @@ final class RadiusNativeSpaceHostTests: XCTestCase {
     XCTAssertEqual(host.surface.track.layer?.sublayerTransform.m41, 0)
     XCTAssertEqual(host.surface.track.frame.minX, -host.position * host.surface.bounds.width)
     XCTAssertTrue(host.surface.acceptsPageInput)
+    XCTAssertNil(host.surface.layer?.mask)
     XCTAssertEqual(finishes, 3)
     for i in 0..<3 {
       XCTAssertTrue(pages[i].superview === parents[i])

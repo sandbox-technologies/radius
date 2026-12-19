@@ -4,6 +4,24 @@ import XCTest
 
 @MainActor
 final class RadiusNativeSplitTitleHeaderTests: XCTestCase {
+  func testChatNavigationNeverDisplaysPresentationSeed() {
+    _ = NSApplication.shared
+    let header = RadiusNativeSplitTitleHeader(frame: .init(x: 0, y: 0, width: 600, height: 37))
+    let url = "radius://chat/?radiusPresentationSeed=example"
+    func show(_ id: Int, _ title: String, _ expected: String) {
+      header.update(tab: .init(tabId: id, title: title, url: url), cellId: "cell", dark: false,
+        splitEnabled: true, closeEnabled: true)
+      XCTAssertEqual(header.titleLabel.stringValue, expected)
+      XCTAssertEqual(header.titleLabel.toolTip, expected)
+      XCTAssertEqual(header.accessibilityLabel(), expected)
+    }
+    show(1, url, "New Chat")
+    show(1, "Design", "Design")
+    show(1, url, "Design")
+    show(2, url, "New Chat")
+    show(2, "Notes", "Notes")
+  }
+
   func testContextMenuUsesTheSameEnabledWindowOwnedActionWithoutChangingPrimaryButtons() throws {
     let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 600, height: 60),
       styleMask: [.borderless], backing: .buffered, defer: false)

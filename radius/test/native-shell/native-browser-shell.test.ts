@@ -480,25 +480,26 @@ function nativeShellTestState() {
   return { group, input, state: selectNativeBrowserShellState(input), tabs }
 }
 
-test('sidebar new-tab search, extensions, and bookmark library retain identity and do not require a page toolbar', async () => {
+test('sidebar chat creation, extensions, and bookmark library retain identity and do not require a page toolbar', async () => {
   const { state: before, tabs } = nativeShellTestState()
   const calls: string[] = []
   const state = { ...before, singlePaneLayout: { ...before.singlePaneLayout,
     enabled: true, targetWebContentsId: 2, bookmarksVisible: false }, splitPaneToolbars: [] }
-  const actions = { tabs, addTab: async (url: string) => { calls.push(url); return 9 } } as unknown as NativeBrowserShellCommandActions
-  const effects = { openNewTabSearch: async () => { calls.push('search'); return true },
+  const actions = { tabs, addTab: async (url: string) => { calls.push(url); return 9 },
+    createGroupWithTab: (id: number) => { calls.push(`group:${id}`); return 'group-id' } } as unknown as NativeBrowserShellCommandActions
+  const effects = { createChatTab: async () => { calls.push('chat'); return 8 },
     executeBookmarkBarCommand: async () => { calls.push('bookmarks'); return true } } as unknown as NativeBrowserShellIntentEffects
   const dispatch = (action: string, fields = {}) => dispatchNativeBrowserShellIntent({ actions, effects, state,
     intent: { protocolVersion: NATIVE_BROWSER_SHELL_PROTOCOL_VERSION, shellId: state.shellId,
       commandId: action, sourceRevision: state.revision, sourceNativeRevision: state.nativeRevision,
       sourceNativeLayoutRevision: state.nativeLayoutRevision, action, ...fields } as NativeBrowserShellIntent })
   assert.equal((await dispatch('new-tab')).status, 'accepted')
-  assert.deepEqual(calls, ['search'])
+  assert.deepEqual(calls, ['chat'])
   assert.equal((await dispatch('open-extensions', { tabId: 2 })).status, 'accepted')
   assert.equal((await dispatch('open-extensions', { tabId: 3 })).status, 'rejected')
   assert.equal((await dispatch('bookmark-bar-command', { tabId: 2, cellId: null, bookmarkId: null, command: 'manage-bookmarks' })).status, 'accepted')
   assert.equal((await dispatch('bookmark-bar-command', { tabId: 2, cellId: null, bookmarkId: null, command: 'delete' })).status, 'rejected')
-  assert.deepEqual(calls, ['search', 'chrome://extensions', 'bookmarks'])
+  assert.deepEqual(calls, ['chat', 'chrome://extensions', 'bookmarks'])
 })
 
 test('native sanitizer preserves inactive split-pane site, permission, PWA, terminal, Diff, and Chat semantics', () => {

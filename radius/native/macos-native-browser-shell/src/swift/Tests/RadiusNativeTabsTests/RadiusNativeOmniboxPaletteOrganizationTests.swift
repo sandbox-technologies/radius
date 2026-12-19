@@ -23,6 +23,286 @@ final class RadiusNativeOmniboxPaletteOrganizationTests: XCTestCase {
     XCTAssertEqual(RadiusNativeOmniboxPaletteOrganization.headings(mixed), ["Suggested Actions", nil, nil, "Suggested Sites"])
   }
 
+  func testWindowPaletteSearchesNamesAndRestoresTheCommandHierarchy() throws {
+    let editor = RadiusNativeOmniboxEditorView(frame: .zero)
+    editor.commandPalette = true
+    let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 800, height: 640),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView?.addSubview(editor)
+    defer { editor.dismissActiveSession(); window.close() }
+    let actions: [RadiusNativeOmniboxSuggestion] = [
+      .init(id: "change", title: "Change Space…", type: "radius-command", actionId: "palette.change-space",
+        subaction: .init(id: "palette.change-space", label: "Change Space")),
+      .init(id: "work", title: "Studio", type: "radius-command", actionId: "palette.space:work", sectionTitle: "Spaces"),
+      .init(id: "notes", title: "Studio notes", type: "radius-command", actionId: "palette.tab:11", sectionTitle: "Tabs"),
+    ]
+    var responses: [RadiusNativeOmniboxResponse] = []
+    XCTAssertTrue(editor.show(request: .init(promptId: "window", anchorRect: .init(x: 40, y: 40, width: 720, height: 500),
+      initialValue: "", actions: actions, windowCommandPalette: true, initialActionsMode: true),
+      onInput: { _ in }, onResolve: { responses.append($0) }))
+    editor.layoutSubtreeIfNeeded()
+    let views = descendants(editor)
+    XCTAssertTrue(try XCTUnwrap(views.first { $0.accessibilityIdentifier() == "radius.omnibar.search-icon" }).isHidden)
+    XCTAssertTrue(editor.debugPerformCommand(#selector(NSResponder.insertNewline(_:))))
+    editor.layoutSubtreeIfNeeded()
+    let badge = try XCTUnwrap(views.first { $0.accessibilityIdentifier() == "radius.omnibar.actions-badge" })
+    let input = try XCTUnwrap(views.first { $0.accessibilityIdentifier() == "radius.omnibar.input" })
+    XCTAssertFalse(badge.isHidden)
+    XCTAssertEqual(badge.frame.height, 18)
+    XCTAssertEqual(input.frame.minX - badge.frame.maxX, 5)
+    XCTAssertEqual(input.frame.midY, badge.frame.midY, accuracy: 0.5)
+    try XCTUnwrap(badge as? NSButton).performClick(nil)
+    XCTAssertTrue(editor.debugTextFieldIsFirstResponder)
+    XCTAssertEqual(editor.debugSuggestionCount, 1)
+    editor.debugReplaceText("studio")
+    XCTAssertEqual(editor.debugSuggestionCount, 2)
+    editor.debugMoveSelection(by: 1)
+    XCTAssertTrue(editor.debugPerformCommand(#selector(NSResponder.insertNewline(_:))))
+    XCTAssertEqual(responses.first?.selectedSuggestion?.id, "notes")
+  }
+
+  func testCommandAccessoriesShareATrailingEdgeAndSelectionTracksTheSpaceAccent() throws {
+    let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 800, height: 640),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    let editor = RadiusNativeOmniboxEditorView(frame: .zero)
+    editor.commandPalette = true
+    window.contentView?.addSubview(editor)
+    defer { editor.dismissActiveSession(); window.close() }
+    let anchor = RadiusNativeBrowserGeometryRect(x: 20, y: 20, width: 600, height: 400)
+    let actions = ["›", "⌘T", "⇧⌘A"].enumerated().map { index, hint in
+      RadiusNativeOmniboxSuggestion(id: "row-\(index)", title: "Command \(index)", type: "radius-command",
+        affordance: hint, actionId: "command.\(index)")
+    }
+    XCTAssertTrue(editor.show(request: .init(promptId: "accessories", anchorRect: anchor, initialValue: "",
+      accentColor: "#BB4422", actions: actions, windowCommandPalette: true, initialActionsMode: true),
+      onInput: { _ in }, onResolve: { _ in }))
+    editor.debugMoveSelection(by: 1)
+    editor.layoutSubtreeIfNeeded()
+    let views = descendants(editor)
+    let labels = views.compactMap { $0 as? RadiusNativeOmniboxShortcutLabel }.filter { !$0.isHidden }
+    XCTAssertEqual(labels.count, 3)
+    for label in labels {
+      XCTAssertEqual(label.alignment, .right)
+      let layout = try XCTUnwrap(label.visibleLayout(in: label.bounds))
+      let origin = layout.baseline(in: label.bounds, scale: 2, rightAligned: true)
+      XCTAssertEqual(label.frame.minX + origin.x + layout.ink.maxX,
+        try XCTUnwrap(label.superview).bounds.width - 12, accuracy: 0.25)
+    }
+    let highlight = try XCTUnwrap(views.first { $0 is RadiusNativeOmniboxSelectionHighlight })
+    func selectedColor() throws -> NSColor {
+      let color = try XCTUnwrap(highlight.layer?.backgroundColor)
+      return try XCTUnwrap(NSColor(cgColor: color)?.usingColorSpace(.sRGB))
+    }
+    let red = try selectedColor()
+    XCTAssertGreaterThan(red.redComponent, red.greenComponent)
+    XCTAssertTrue(editor.reanchor(anchorRect: anchor, accentColor: "#229955", appearance: "dark"))
+    editor.layoutSubtreeIfNeeded()
+    let green = try selectedColor()
+    XCTAssertGreaterThan(green.greenComponent, green.redComponent)
+  }
+
+  func testStandaloneWebSearchSharesTheCommandPaletteAnchor() {
+    for height in [240, 800, 1200] {
+      let bounds = CGRect(x: 0, y: 0, width: 1000, height: height)
+      func anchor(commands: Bool) -> CGRect {
+        RadiusNativeOmniboxChromeGeometry.nativePresentationRequest(
+          from: .init(promptId: "palette", anchorRect: .init(bounds), initialValue: "",
+            windowCommandPalette: true, initialActionsMode: commands),
+          omniboxSurfaceFrame: .zero, accentColor: "#ffffff", dark: false, centeredIn: bounds).anchorRect.cgRect
+      }
+      XCTAssertEqual(anchor(commands: false), anchor(commands: true))
+    }
+  }
+
+  func testUnmatchedCommandQueriesUseWebSuggestionsAndCanBeShortenedBackToCommands() throws {
+    let commands: [RadiusNativeOmniboxSuggestion] = [
+      .init(id: "close", title: "Close Tab", type: "radius-command", actionId: "tabs.close"),
+      .init(id: "web", title: "Search the Web…", type: "radius-command", actionId: "palette.search-web")
+    ]
+    var session = RadiusNativeOmniboxSession(request: .init(promptId: "switch", anchorRect: .init(.zero),
+      initialValue: "", actions: commands, windowCommandPalette: true, initialActionsMode: true))
+    _ = session.edit(displayValue: "close")
+    XCTAssertTrue(session.isActionsMode)
+    let event = session.edit(displayValue: "close encounters")
+    XCTAssertFalse(event.scopeActive)
+    XCTAssertEqual(event.value, "close encounters")
+    XCTAssertEqual(session.submitResponse()?.value, event.value)
+    XCTAssertTrue(session.apply(.init(suggestions: [])))
+    XCTAssertEqual(session.selectedSuggestion?.fillIntoEdit, event.value)
+    let history = RadiusNativeOmniboxSuggestion(id: "visited", title: "Film", url: "https://example.org/film",
+      type: "history-url", deletable: true)
+    let related = RadiusNativeOmniboxSuggestion(id: "related", title: "Film review", type: "search")
+    XCTAssertTrue(session.apply(.init(suggestions: [history, related])))
+    XCTAssertEqual(session.submitResponse()?.value, history.url)
+    for query in ["close encounters r", "close encounters re"] {
+      _ = session.edit(displayValue: query)
+      XCTAssertEqual(session.suggestions, [history, related])
+      XCTAssertTrue(session.apply(.init(suggestions: [], done: false)))
+      XCTAssertEqual(session.suggestions, [history, related])
+      XCTAssertNil(session.submitResponse()?.selectedSuggestion)
+      XCTAssertEqual(session.submitResponse()?.value, query)
+    }
+    _ = session.edit(displayValue: "close")
+    XCTAssertTrue(session.isActionsMode)
+    XCTAssertEqual(session.selectedSuggestion?.id, "close")
+    XCTAssertFalse(session.apply(.init(suggestions: [history])))
+  }
+
+  func testReturningFromWebSearchRestoresTheCommandFilter() {
+    let web = RadiusNativeOmniboxSuggestion(id: "web", title: "Search the Web…", type: "radius-command", actionId: "palette.search-web")
+    var session = RadiusNativeOmniboxSession(request: .init(promptId: "search", anchorRect: .init(.zero),
+      initialValue: "", actions: [web], windowCommandPalette: true, initialActionsMode: false))
+    _ = session.edit(displayValue: "weather")
+    _ = session.returnToCommandPalette()
+    XCTAssertTrue(session.isActionsMode)
+    XCTAssertEqual(session.displayValue, "")
+    _ = session.edit(displayValue: "web")
+    _ = session.enterWebSearch()
+    XCTAssertEqual(session.displayValue, "")
+    _ = session.edit(displayValue: "news")
+    _ = session.returnToCommandPalette()
+    XCTAssertEqual(session.displayValue, "web")
+    XCTAssertEqual(session.selectedSuggestion?.id, web.id)
+  }
+
+  func testHeaderSelectsTheFullDocumentAddress() throws {
+    let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 800, height: 640),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    let editor = RadiusNativeOmniboxEditorView(frame: .zero)
+    editor.commandPalette = true
+    window.contentView?.addSubview(editor)
+    defer { editor.dismissActiveSession(); window.close() }
+    let address = "https://example.test/full?q=hello%20world#part"
+    XCTAssertTrue(editor.show(request: .init(promptId: "address", headerSearch: true,
+      anchorRect: .init(x: 0, y: 0, width: 400, height: 500), initialValue: address, selectInitialText: true),
+      onInput: { _ in }, onResolve: { _ in }))
+    let field = try XCTUnwrap(descendants(editor).first { $0.accessibilityIdentifier() == "radius.omnibar.input" } as? NSTextField)
+    XCTAssertEqual(field.stringValue, address)
+    XCTAssertEqual(field.currentEditor()?.selectedRange, NSRange(location: 0, length: address.utf16.count))
+  }
+
+  func testKeybindingFooterOpensASeparateConfirmationWithoutRunningTheCommand() throws {
+    let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 800, height: 640),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    let editor = RadiusNativeOmniboxEditorView(frame: .zero)
+    editor.commandPalette = true
+    window.contentView?.addSubview(editor)
+    defer { editor.dismissActiveSession(); window.close() }
+    var inputs: [RadiusNativeOmniboxInputEvent] = []
+    var responses: [RadiusNativeOmniboxResponse] = []
+    let action = RadiusNativeOmniboxSuggestion(id: "chat", title: "New Chat", type: "radius-command",
+      affordance: "⌘T", actionId: "tabs.new", canChangeKeybinding: true)
+    XCTAssertTrue(editor.show(request: .init(promptId: "binding", anchorRect: .init(x: 0, y: 0, width: 720, height: 500),
+      initialValue: "", actions: [action], windowCommandPalette: true, initialActionsMode: true),
+      onInput: { inputs.append($0) }, onResolve: { responses.append($0) }))
+    editor.layoutSubtreeIfNeeded()
+    let change = try XCTUnwrap(descendants(editor).first { $0.accessibilityIdentifier() == "radius.omnibar.footer.actions" } as? NSButton)
+    XCTAssertFalse(change.isHiddenOrHasHiddenAncestor)
+    XCTAssertEqual(change.title, "Change Keybinding")
+    if let path = ProcessInfo.processInfo.environment["RADIUS_KEYBINDING_PREVIEW"] {
+      let bitmap = try XCTUnwrap(editor.bitmapImageRepForCachingDisplay(in: editor.bounds))
+      editor.cacheDisplay(in: editor.bounds, to: bitmap)
+      try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: path))
+    }
+    editor.debugSubmit(commandHeld: true)
+    XCTAssertEqual(inputs.last?.subaction?.path, ["keybinding:tabs.new"])
+    XCTAssertTrue(responses.isEmpty)
+    XCTAssertTrue(change.isHiddenOrHasHiddenAncestor)
+    XCTAssertTrue(editor.debugPerformCommand(#selector(NSResponder.cancelOperation(_:))))
+    change.performClick(nil)
+    XCTAssertEqual(inputs.last?.subaction?.path, ["keybinding:tabs.new"])
+    XCTAssertTrue(responses.isEmpty)
+  }
+
+  func testWebSearchStaysInTheWindowPalette() throws {
+    let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 800, height: 640),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    let editor = RadiusNativeOmniboxEditorView(frame: .zero)
+    editor.commandPalette = true
+    window.contentView?.addSubview(editor)
+    defer { editor.dismissActiveSession(); window.close() }
+    var responses: [RadiusNativeOmniboxResponse] = []
+    let search = RadiusNativeOmniboxSuggestion(id: "web", title: "Search the Web…", type: "radius-command", actionId: "palette.search-web")
+    XCTAssertTrue(editor.show(request: .init(promptId: "window", anchorRect: .init(x: 0, y: 0, width: 720, height: 500),
+      initialValue: "", actions: [search], windowCommandPalette: true, initialActionsMode: true),
+      onInput: { _ in }, onResolve: { responses.append($0) }))
+    func firstRow() throws -> NSView {
+      editor.layoutSubtreeIfNeeded()
+      return try XCTUnwrap(descendants(editor).first { !$0.isHidden && $0.accessibilityIdentifier().hasPrefix("radius.omnibar.suggestion.") })
+    }
+    let commandRowFrame = try firstRow().frame
+    let anchorY = editor.frame.minY
+    let searchBar = RadiusNativeSplitTitleHeaderGeometry.layout(in: window.contentLayoutRect, showsSite: true).search
+    XCTAssertEqual(commandRowFrame.width + 2 * RadiusNativeOmniboxPanelLayout.compactInset, searchBar.width)
+    let width = editor.frame.width
+    XCTAssertTrue(editor.debugPerformCommand(#selector(NSResponder.insertNewline(_:))))
+    XCTAssertTrue(responses.isEmpty)
+    XCTAssertFalse(editor.debugActionsMode)
+    XCTAssertEqual(editor.frame.width, width)
+    XCTAssertEqual(editor.frame.minY, anchorY)
+    editor.layoutSubtreeIfNeeded()
+    XCTAssertEqual(editor.debugFrameHeight, RadiusNativeOmniboxPanelLayout.compactInputHeight)
+    let webBadge = try XCTUnwrap(descendants(editor).first { $0.accessibilityIdentifier() == "radius.omnibar.actions-badge" })
+    let input = try XCTUnwrap(descendants(editor).first { $0.accessibilityIdentifier() == "radius.omnibar.input" })
+    let glass = try XCTUnwrap(descendants(editor).first { $0.accessibilityIdentifier() == "radius.omnibar.glass" })
+    let emptyField = input.frame
+    let emptyBadge = webBadge.frame
+    let emptyGlassHidden = glass.isHidden
+    XCTAssertFalse(webBadge.isHidden)
+    XCTAssertEqual(webBadge.accessibilityRole(), .button)
+    XCTAssertIdentical(webBadge.hitTest(NSPoint(x: webBadge.frame.midX, y: webBadge.frame.midY)), webBadge)
+    let footer = try XCTUnwrap(descendants(editor).first { $0 is RadiusNativeOmniboxFooterView })
+    XCTAssertTrue(footer.isHidden)
+    XCTAssertEqual(editor.debugSuggestionCount, 0)
+    let commands = try XCTUnwrap(descendants(editor).first { $0.accessibilityIdentifier() == "radius.omnibar.footer.actions" } as? NSButton)
+    XCTAssertTrue(commands.isHidden)
+    XCTAssertTrue(editor.debugPerformCommand(#selector(NSResponder.deleteBackward(_:))))
+    XCTAssertTrue(editor.debugActionsMode)
+    XCTAssertTrue(editor.debugPerformCommand(#selector(NSResponder.insertNewline(_:))))
+    editor.debugReplaceText("example")
+    XCTAssertFalse(editor.debugPerformCommand(#selector(NSResponder.deleteBackward(_:))))
+    XCTAssertFalse(editor.debugActionsMode)
+    XCTAssertTrue(editor.update(.init(suggestions: [.init(id: "example", title: "Example", url: "https://example.com", type: "history-url")])))
+    let resultRowFrame = try firstRow().frame
+    XCTAssertEqual(input.frame, emptyField)
+    XCTAssertEqual(webBadge.frame, emptyBadge)
+    XCTAssertEqual(glass.isHidden, emptyGlassHidden)
+    XCTAssertTrue(footer.isHidden)
+    XCTAssertEqual(editor.frame.minY, anchorY)
+    XCTAssertEqual(editor.debugFrameHeight, RadiusNativeOmniboxPanelLayout.compactInputHeight + RadiusNativeOmniboxPanelLayout.headerRowHeight + RadiusNativeOmniboxPanelLayout.compactInset)
+    let row = try firstRow()
+    XCTAssertTrue(row.subviews.contains { $0 is NSImageView && !$0.isHidden })
+    XCTAssertEqual(resultRowFrame.height, commandRowFrame.height)
+    XCTAssertEqual(resultRowFrame.minY, commandRowFrame.minY)
+    let resultLabel = row.accessibilityLabel()
+    let highlight = try XCTUnwrap(descendants(editor).first { $0.accessibilityIdentifier() == "radius.omnibar.selection-highlight" })
+    for query in ["example s", "example se"] {
+      editor.debugReplaceText(query)
+      let pendingRow = try firstRow()
+      XCTAssertEqual(pendingRow.accessibilityLabel(), resultLabel)
+      XCTAssertEqual(pendingRow.frame, resultRowFrame)
+      XCTAssertFalse(highlight.isHidden)
+    }
+    try XCTUnwrap(webBadge as? NSButton).performClick(nil)
+    XCTAssertTrue(responses.isEmpty)
+    XCTAssertTrue(editor.debugTextFieldIsFirstResponder)
+    XCTAssertTrue(editor.debugActionsMode)
+    editor.debugReplaceText("https://example.com")
+    editor.layoutSubtreeIfNeeded()
+    XCTAssertTrue(webBadge.isHidden)
+    let lens = try XCTUnwrap(descendants(editor).first { $0.accessibilityIdentifier() == "radius.omnibar.search-icon" })
+    XCTAssertTrue(lens.isHidden)
+    XCTAssertFalse(editor.debugActionsMode)
+    XCTAssertEqual(editor.debugSuggestionCount, 1)
+    XCTAssertTrue(editor.debugPerformCommand(#selector(NSResponder.insertNewline(_:))))
+    XCTAssertEqual(responses.first?.value, "https://example.com")
+  }
+
   func testFooterUsesTheExistingModeAndSubmitHandlers() throws {
     let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 800, height: 600),
       styleMask: [.borderless], backing: .buffered, defer: false)

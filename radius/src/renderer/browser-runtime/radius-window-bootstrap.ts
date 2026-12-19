@@ -12,7 +12,7 @@ import {
   getWindowNativeBrowserShellSessionController,
 } from '@renderer/features/native-shell/native-browser-shell-session'
 import { resolveProfileColor } from '@shared/profiles/palette'
-import { NEWTAB_URL } from '@shared/internal-pages/urls'
+import { FOCUSED_NEWTAB_URL } from '@shared/internal-pages/urls'
 import { radiusContentWebPreferences } from '@renderer/features/tabs/runtime/content-web-preferences'
 
 /** Radius policy surrounds the generic browser session; none of it is a React lifecycle. */
@@ -48,7 +48,7 @@ export function startRadiusWindowBootstrap(
       dark: profile.offTheRecord === true || rendererAppearanceStore.getSnapshot().resolvedTheme === 'dark',
       privateWindow: profile.offTheRecord === true,
       newTabOptions: {
-        url: profile.newtabOverride?.url ?? NEWTAB_URL,
+        url: FOCUSED_NEWTAB_URL,
         partition: profile.partition,
         allowChromeHistory: profile.allowChromeHistory !== false,
         allowChromeSettings: profile.allowChromeSettings !== false,

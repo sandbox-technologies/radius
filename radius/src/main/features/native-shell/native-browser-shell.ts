@@ -945,6 +945,20 @@ export function registerNativeBrowserShellHandlers(options: {
               tabActivation.dispatch(intent)
               return
             }
+            if (intent.action === 'connect-remote-host') {
+              const reply = (status: 'accepted' | 'failed', message: string | null) => {
+                if (owners.get(state.shellId) === owner && !sender.isDestroyed()) {
+                  bridge.acknowledgeCommand(state.shellId, { ...intent, status, message,
+                    acceptedRevision: null, acceptedLayoutRevision: null })
+                }
+              }
+              void import('../workspaces/add-project-ipc').then(async ({ connectRemoteHost }) => {
+                if (owners.get(state.shellId) !== owner || sender.isDestroyed()) return
+                await connectRemoteHost(sender)
+                reply('accepted', null)
+              }).catch(() => reply('failed', 'The remote host dialog could not open.'))
+              return
+            }
             if (intent.action === 'open-space-context-menu') {
               if (!sourceWindow.isDestroyed() && owner.state.spaces?.some(space => space.id === intent.spaceId)) {
                 options.openSpaceMenu?.(sourceWindow, intent.spaceId, intent.anchorRect)

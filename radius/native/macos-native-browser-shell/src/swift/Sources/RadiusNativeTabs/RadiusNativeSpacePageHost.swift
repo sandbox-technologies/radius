@@ -520,6 +520,11 @@ final class RadiusNativeSpacePageHost {
   private func applyVisibility() {
     prepareArtwork()
     surface.acceptsPageInput = !isAnimating && !isInteracting
+    if let selected, let page = entries[selected]?.page, isInteracting || isAnimating {
+      page.clipMovingSurface(surface)
+    } else {
+      surface.layer?.mask = nil
+    }
     for (id, entry) in entries {
       let hidden = !visible.contains(id)
       if entry.page.isHidden != hidden { entry.page.isHidden = hidden }

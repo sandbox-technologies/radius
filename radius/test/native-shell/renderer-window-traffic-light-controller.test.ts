@@ -39,11 +39,11 @@ test('traffic-light controller serves React fallback and yields to AppKit', asyn
     platform: 'darwin',
   })
   context.resolve({ mode: 'page-popup', url: 'https://example.com/popup' })
-  assert.deepEqual(visibility, [false])
-  mode.reportUnavailable('native shell unavailable')
   assert.deepEqual(visibility, [false, true])
+  mode.reportUnavailable('native shell unavailable')
+  assert.deepEqual(visibility, [false, true, true])
   context.resolve({ appId: 'app-1', mode: 'pwa', url: 'https://example.com/app' })
-  assert.deepEqual(visibility, [false, true, false])
+  assert.deepEqual(visibility, [false, true, true, false])
 
   controller.dispose()
 })

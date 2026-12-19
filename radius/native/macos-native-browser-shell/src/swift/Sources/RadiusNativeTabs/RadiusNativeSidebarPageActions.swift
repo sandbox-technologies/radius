@@ -9,12 +9,45 @@ enum RadiusNativeSidebarPageAction: Equatable {
 /// Give the card its own responder path instead of forwarding Escape to the
 /// webpage. AppKit's transient-popover default is insufficient in an Electron host.
 private final class RadiusNativePageActionsRootView: RadiusNativeInteractiveView {
+  private var buttons: [RadiusNativeSidebarActionButton] = []
+
+  func register(_ button: RadiusNativeSidebarActionButton) {
+    buttons.append(button)
+    button.handleNavigationKey = { [weak self] event in self?.navigate(event) ?? false }
+  }
+
+  private func navigate(_ event: NSEvent) -> Bool {
+    guard event.modifierFlags.intersection([.command, .option, .control]).isEmpty else { return false }
+    let focused = window?.firstResponder as? RadiusNativeSidebarActionButton
+    let step: Int
+    switch event.keyCode {
+    case 53: cancelOperation(nil); return true
+    case 36, 76, 49:
+      if let focused, focused.isEnabled, !event.isARepeat { focused.performClick(nil) }
+      return true
+    case 48: step = event.modifierFlags.contains(.shift) ? -1 : 1
+    case 123, 126: step = -1
+    case 124, 125: step = 1
+    default: return false
+    }
+    guard !buttons.isEmpty else { return false }
+    var index = buttons.firstIndex { $0 === focused } ?? (step > 0 ? -1 : 0)
+    for _ in buttons.indices {
+      index = (index + step + buttons.count) % buttons.count
+      let button = buttons[index]
+      if button.isEnabled, !button.isHiddenOrHasHiddenAncestor, window?.makeFirstResponder(button) == true {
+        button.scrollToVisible(button.bounds)
+        break
+      }
+    }
+    return true
+  }
+
   var onCancel: (() -> Void)?
   override var acceptsFirstResponder: Bool { true }
   override func cancelOperation(_ sender: Any?) { onCancel?() }
   override func keyDown(with event: NSEvent) {
-    if event.keyCode == 53 { cancelOperation(nil) }
-    else { super.keyDown(with: event) }
+    if !navigate(event) { super.keyDown(with: event) }
   }
 }
 
@@ -147,11 +180,13 @@ final class RadiusNativeSidebarPageActions: NSObject, NSPopoverDelegate {
       button.imageScaling = .scaleProportionallyDown; button.isEnabled = enabled
       button.setAccessibilityLabel(title); button.toolTip = title
       button.update(dark: dark, surface: surface)
-      button.focusRingType = .exterior
+      // The tile border already shows focus. Suppress AppKit’s second ring around the glyph.
+      button.focusRingType = (surface == .raised || surface == .tile) ? .none : .exterior
       button.target = self; button.action = #selector(pressed(_:))
       callbacks[ObjectIdentifier(button)] = action
       button.translatesAutoresizingMaskIntoConstraints = false
       button.heightAnchor.constraint(equalToConstant: height).isActive = true
+      root.register(button)
       return button
     }
     let quick = NSStackView(); quick.orientation = .horizontal; quick.spacing = gap
@@ -256,6 +291,7 @@ final class RadiusNativeSidebarPageActions: NSObject, NSPopoverDelegate {
         row.widthAnchor.constraint(equalToConstant: contentWidth).isActive = true
         row.heightAnchor.constraint(equalToConstant: RadiusNativePageControlMetrics.rowHeight).isActive = true
         callbacks[ObjectIdentifier(row)] = .siteControl(command)
+        root.register(row)
         siteButtons[command] = row
         rows.addArrangedSubview(row)
       }
@@ -299,6 +335,11 @@ final class RadiusNativeSidebarPageActions: NSObject, NSPopoverDelegate {
     if case .siteControl = action {
       // Keep the same card alive while the browser writes and reads back its
       // setting. Serialize clicks until updateSiteControls restores availability.
+      if sender.window?.firstResponder === sender {
+        var parent = sender.superview
+        while let view = parent, !(view is RadiusNativePageActionsRootView) { parent = view.superview }
+        if let parent { sender.window?.makeFirstResponder(parent) }
+      }
       for button in siteButtons.values { button.isEnabled = false }
       onAction?(action)
       return

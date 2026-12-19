@@ -96,6 +96,8 @@ export const NATIVE_BROWSER_SHELL_INTENT_ACTIONS = [
   'open-extension-action-context-menu',
   'open-split-menu',
   'split-menu-command',
+  'open-command-palette',
+  'connect-remote-host',
   'add-project',
   'clear-tabs',
   'open-space-context-menu',
@@ -179,7 +181,8 @@ export const NATIVE_BROWSER_SHELL_MODEL_FIELDS = {
     'audible',
     'muted',
     'favicons',
-    'agentControlId'
+    'agentControlId',
+    'needsAttention'
   ],
   tabGroup: [
     'id',
@@ -516,8 +519,11 @@ export const NATIVE_BROWSER_SHELL_INTENT_FIELDS = {
     'tabId',
     'cellId',
     'command',
-    'targetTabId'
+    'targetTabId',
+    'chatCompanion'
   ],
+  'open-command-palette': [],
+  'connect-remote-host': [],
   'add-project': [],
   'clear-tabs': [],
   'open-space-context-menu': [
@@ -618,6 +624,9 @@ export const NATIVE_BROWSER_SHELL_OPTIONAL_INTENT_FIELDS = {
   ],
   'bookmark-bar-command': [
     'value'
+  ],
+  'split-menu-command': [
+    'chatCompanion'
   ],
   'tab-command': [
     'value'

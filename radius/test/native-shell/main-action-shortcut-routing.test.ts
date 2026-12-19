@@ -44,15 +44,17 @@ for (const managed of [true, false]) for (const terminal of [true, false]) {
       assert.deepEqual(calls, managed && !terminal ? ['sync', { type: 'capability', capability: 'omnibox', command: 'perform-action',
         argument: { actionId: id, tabId: 11 } }] : [['renderer', id]])
     }
-    calls.length = 0
-    resolve('tabs.split-right')({ targetWindow: owner, source: 'keyboard' })
-    await new Promise(resolve => setImmediate(resolve))
-    assert.deepEqual(calls, managed && !terminal ? [
-      'sync',
-      ['trigger', BROWSER_SHORTCUT_TRIGGER_CHANNEL, { id: 'tabs.split-right', handledByMain: true }],
-      { type: 'capability', capability: 'splits', command: 'open-url', argument: { tabId: 11, direction: 'right',
-        url: FOCUSED_NEWTAB_URL, expectedRevision: 3, expectedLayoutRevision: 4 } },
-    ] : [['renderer', 'tabs.split-right']], 'split right opens a focused new tab in a split from main')
+    for (const [id, direction] of [['tabs.split-right', 'right'], ['tabs.split-down', 'down']] as const) {
+      calls.length = 0
+      resolve(id)({ targetWindow: owner, source: 'keyboard' })
+      await new Promise(resolve => setImmediate(resolve))
+      assert.deepEqual(calls, managed && !terminal ? [
+        'sync',
+        ['trigger', BROWSER_SHORTCUT_TRIGGER_CHANNEL, { id: id, handledByMain: true }],
+        { type: 'capability', capability: 'splits', command: 'open-url', argument: { tabId: 11, direction,
+          url: FOCUSED_NEWTAB_URL, expectedRevision: 3, expectedLayoutRevision: 4 } },
+      ] : [['renderer', id]], 'split opens a focused chat directly from main')
+    }
     for (const id of ['tabs.next', 'tabs.previous', 'tabs.select-1', 'tabs.select-9'] as const) {
       calls.length = 0
       resolve(id)({ targetWindow: owner, source: 'keyboard' })

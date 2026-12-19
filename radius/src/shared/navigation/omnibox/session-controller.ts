@@ -46,6 +46,7 @@ const MAX_OMNIBAR_SUGGESTION_ROWS = MAX_NATIVE_OMNIBOX_SUGGESTION_ROWS
 const NATIVE_OMNIBOX_RESULT_BATCH_SIZE = 12
 
 export interface OmniboxSessionPorts {
+  useNativeSearchDescriptions?: boolean
   subactions?: OmniboxSubactions
   readActions?: () => readonly OmnibarOverlaySuggestion[]
   performAction?: (id: BrowserShortcutId) => Promise<void>
@@ -71,6 +72,7 @@ export interface OmniboxSessionPorts {
 }
 
 export interface OmniboxSessionBeginOptions extends OmniboxSessionPorts {
+  windowCommandPalette?: boolean
   canUseStreamingSession: boolean
   initialValue: string
   isShowingFriendlyUrlValue: boolean
@@ -454,11 +456,17 @@ export class OmniboxSessionController {
       active.promptId,
       transition.input,
     )
-    if (fallbackSuggestions.length > 0) {
-      this.dependencies.queryState.storeSuggestions(fallbackSuggestions)
-      void this.updateOverlay(active.promptId, fallbackSuggestions, {
+    // The floating palette handles typing locally. Publishing a second
+    // placeholder here would replace the first result during the debounce.
+    if (fallbackSuggestions.length > 0 && (!active.windowCommandPalette || transition.keywordModeChanged || this.dependencies.queryState.keywordMode)) {
+      const previousRows = this.dependencies.queryState.suggestions
+      const pendingRows = !transition.keywordModeChanged && !this.dependencies.queryState.keywordMode
+        ? [...fallbackSuggestions, ...previousRows.slice(1)]
+        : fallbackSuggestions
+      this.dependencies.queryState.storeSuggestions(pendingRows)
+      void this.updateOverlay(active.promptId, pendingRows, {
         selection: null,
-        defaultIndex: null,
+        defaultIndex: pendingRows.length > fallbackSuggestions.length ? 0 : null,
       })
     }
     this.dependencies.queryState.scheduleSuggest(() => {
@@ -620,6 +628,7 @@ export class OmniboxSessionController {
       preserveNativeAuthority,
       searchProvider: active.searchProvider,
       webContents: active.webContents,
+      useNativeSearchDescriptions: active.useNativeSearchDescriptions,
       lastSearchDescription: this.dependencies.queryState.searchDescription,
     })
     this.dependencies.queryState.setSearchDescription(mapped.searchDescription)
@@ -649,6 +658,7 @@ export class OmniboxSessionController {
         if (!current()) return null
         const mapped = await this.dependencies.resultMapper.map({ result, input, promptId: active.promptId,
           searchProvider: active.searchProvider, webContents: active.webContents,
+          useNativeSearchDescriptions: active.useNativeSearchDescriptions,
           lastSearchDescription: this.dependencies.queryState.searchDescription })
         if (!current()) return null
         const seen = new Set<string>()
