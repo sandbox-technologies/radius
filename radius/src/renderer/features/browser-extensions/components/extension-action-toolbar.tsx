@@ -7,6 +7,7 @@ import type {
   BrowserShellExtensionActionInvocation,
   BrowserShellExtensionActionPopupAnchorRect,
   BrowserShellExtensionActionPopupClosedEvent,
+  BrowserShellExtensionSidePanelChangedEvent,
 } from '@shared/browser-extensions/action-contracts'
 
 import { ExtensionActionButton } from './extension-action-button'
@@ -31,6 +32,7 @@ export function ExtensionActionToolbar({
   const refreshGenerationRef = React.useRef(0)
   const [actions, setActions] = React.useState<BrowserShellExtensionActionMetadata[]>([])
   const [openPopup, setOpenPopup] = React.useState<BrowserShellExtensionActionInvocation | null>(null)
+  const [openSidePanelExtensionId, setOpenSidePanelExtensionId] = React.useState<string | null>(null)
   const [executingExtensionId, setExecutingExtensionId] = React.useState<string | null>(null)
 
   const browserTabId = typeof tab?.browserTabId === 'number' && tab.browserTabId > 0
@@ -154,6 +156,37 @@ export function ExtensionActionToolbar({
     )
     return unsubscribe
   }, [])
+
+  const refreshSidePanelState = React.useCallback(async (isCancelled?: () => boolean) => {
+    const getSidePanel = window.browserShell.extensionActions.getSidePanel
+    if (typeof getSidePanel !== 'function') return
+    try {
+      const state = await getSidePanel({ tabId: browserTabId })
+      if (!isCancelled?.()) {
+        setOpenSidePanelExtensionId(state?.panel?.extensionId ?? null)
+      }
+    } catch {
+      if (!isCancelled?.()) {
+        setOpenSidePanelExtensionId(null)
+      }
+    }
+  }, [browserTabId])
+
+  React.useEffect(() => {
+    let cancelled = false
+    void refreshSidePanelState(() => cancelled)
+    return () => {
+      cancelled = true
+    }
+  }, [refreshSidePanelState])
+
+  React.useEffect(() => {
+    const onSidePanelChanged = window.browserShell.extensionActions.onSidePanelChanged
+    if (typeof onSidePanelChanged !== 'function') return undefined
+    return onSidePanelChanged((_event: BrowserShellExtensionSidePanelChangedEvent) => {
+      void refreshSidePanelState()
+    })
+  }, [refreshSidePanelState])
 
   const visibleActions = React.useMemo(
     () => actions.filter((action) => action.visible || !browserTabId),
@@ -312,7 +345,9 @@ export function ExtensionActionToolbar({
     <div ref={rootRef} className="relative flex shrink-0 items-center gap-1">
       {pinnedActions.map((action) => {
         const disabled = !action.enabled || executingExtensionId === action.extensionId
-        const popupOpen = openPopup?.extensionId === action.extensionId
+        const popupOpen =
+          openPopup?.extensionId === action.extensionId ||
+          openSidePanelExtensionId === action.extensionId
         return (
           <ExtensionActionButton
             key={visibleActionIdentity(action)}

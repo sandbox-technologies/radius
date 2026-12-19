@@ -748,7 +748,9 @@ import {
 } from '@shared/browser-extensions/contracts'
 import {
   EXTENSION_ACTIONS_CHANGED_EVENT,
+  EXTENSION_ACTIONS_CLOSE_SIDE_PANEL_CHANNEL,
   EXTENSION_ACTIONS_EXECUTE_CHANNEL,
+  EXTENSION_ACTIONS_GET_SIDE_PANEL_CHANNEL,
   EXTENSION_ACTIONS_HIDE_POPUP_CHANNEL,
   EXTENSION_ACTIONS_INSPECT_POPUP_CHANNEL,
   EXTENSION_ACTIONS_LIST_CHANNEL,
@@ -757,6 +759,7 @@ import {
   EXTENSION_ACTIONS_SHOW_CONTEXT_MENU_CHANNEL,
   EXTENSION_ACTIONS_SHOW_MENU_CHANNEL,
   EXTENSION_ACTIONS_SHOW_POPUP_CHANNEL,
+  EXTENSION_ACTIONS_SIDE_PANEL_CHANGED_EVENT,
   type BrowserShellExtensionActionMenuShowRequest,
   type BrowserShellExtensionActionMenuShowResponse,
   type BrowserShellExtensionActionContextMenuShowRequest,
@@ -774,6 +777,10 @@ import {
   type BrowserShellExtensionActionSetPinnedResponse,
   type BrowserShellExtensionActionShowPopupRequest,
   type BrowserShellExtensionActionShowPopupResponse,
+  type BrowserShellExtensionSidePanelChangedEvent,
+  type BrowserShellExtensionSidePanelCloseRequest,
+  type BrowserShellExtensionSidePanelGetRequest,
+  type BrowserShellExtensionSidePanelState,
 } from '@shared/browser-extensions/action-contracts'
 import {
   PRIVATE_BROWSING_CLOSE_WINDOWS_CHANNEL,
@@ -2057,6 +2064,32 @@ export const browserShell = {
       ipcRenderer.on(EXTENSION_ACTIONS_POPUP_CLOSED_EVENT, handler)
       return () => {
         ipcRenderer.removeListener(EXTENSION_ACTIONS_POPUP_CLOSED_EVENT, handler)
+      }
+    },
+    getSidePanel: (request: BrowserShellExtensionSidePanelGetRequest = {}) => {
+      return ipcRenderer.invoke(
+        EXTENSION_ACTIONS_GET_SIDE_PANEL_CHANNEL,
+        request,
+      ) as Promise<BrowserShellExtensionSidePanelState>
+    },
+    closeSidePanel: (request: BrowserShellExtensionSidePanelCloseRequest = {}) => {
+      return ipcRenderer.invoke(
+        EXTENSION_ACTIONS_CLOSE_SIDE_PANEL_CHANNEL,
+        request,
+      ) as Promise<boolean>
+    },
+    onSidePanelChanged: (
+      callback: (event: BrowserShellExtensionSidePanelChangedEvent) => void,
+    ) => {
+      const handler = (
+        _event: IpcRendererEvent,
+        payload: BrowserShellExtensionSidePanelChangedEvent,
+      ) => {
+        callback(payload)
+      }
+      ipcRenderer.on(EXTENSION_ACTIONS_SIDE_PANEL_CHANGED_EVENT, handler)
+      return () => {
+        ipcRenderer.removeListener(EXTENSION_ACTIONS_SIDE_PANEL_CHANGED_EVENT, handler)
       }
     },
   },

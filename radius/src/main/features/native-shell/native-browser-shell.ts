@@ -36,6 +36,11 @@ import {
   hasBrowserHarnessPaneResizeListeners,
 } from '../browser-harness/session/pane-resize-events'
 import {
+  augmentNativeBrowserTabViewportsForExtensionSidePanel,
+  setExtensionSidePanelLayoutReconciler,
+  shrinkNativeBrowserShellRectForExtensionSidePanel,
+} from '../browser-extensions/lib/side-panel-viewport-host'
+import {
   NATIVE_BROWSER_SHELL_COMMAND_RESULT_CHANNEL,
   NATIVE_BROWSER_SHELL_HIDE_CHANNEL,
   NATIVE_BROWSER_SHELL_INTENT_EVENT,
@@ -58,6 +63,7 @@ import {
 import {
   NativeBrowserShellMainRendererGeometryController,
   NativeBrowserShellViewportGeometryController,
+  type NativeBrowserShellBrowserTabViewport,
   type NativeBrowserShellMainRendererTarget,
   type NativeBrowserShellViewportHostTarget,
 } from '@shared/native-shell/viewport-geometry-controller'
@@ -233,7 +239,12 @@ export function getNativeBrowserShellCursorPresentation(targetWebContentsId: num
       textColor: owner.state.chatTextColor ?? chatTextColor(owner.state.dark, owner.state.privateWindow),
       viewport: activeProfileSpaceWindow(owner.sourceWindow) === owner.sourceWindow
         && profileSpaceHost(owner.sourceWindow).isVisible() && !profileSpaceHost(owner.sourceWindow).isMinimized()
-        ? resolveNativeBrowserShellViewportRect(owner.state, owner.latestGeometry, targetWebContentsId, { includeUnfocused: true })
+        ? shrinkNativeBrowserShellRectForExtensionSidePanel(
+            owner.sourceWindow,
+            owner.state,
+            owner.latestGeometry,
+            resolveNativeBrowserShellViewportRect(owner.state, owner.latestGeometry, targetWebContentsId, { includeUnfocused: true }),
+          )
         : null,
     }
   }
@@ -280,10 +291,15 @@ export function getNativeBrowserShellViewportRect(
     || !Number.isSafeInteger(targetWebContentsId)
     || targetWebContentsId <= 0
   ) return null
-  return resolveNativeBrowserShellViewportRect(
+  return shrinkNativeBrowserShellRectForExtensionSidePanel(
+    owner.sourceWindow,
     owner.state,
     owner.latestGeometry,
-    targetWebContentsId,
+    resolveNativeBrowserShellViewportRect(
+      owner.state,
+      owner.latestGeometry,
+      targetWebContentsId,
+    ),
   )
 }
 
@@ -294,8 +310,13 @@ export function getNativeBrowserShellDialogPresentation(sender: WebContents, tar
   if (activeProfileSpaceWindow(owner.sourceWindow) !== owner.sourceWindow) {
     return { pageViewportBounds: undefined, visible: false, keyboardActive: false }
   }
-  const pageViewportBounds = resolveNativeBrowserShellViewportRect(
-    owner.state, owner.latestGeometry, targetWebContentsId, { includeUnfocused: true },
+  const pageViewportBounds = shrinkNativeBrowserShellRectForExtensionSidePanel(
+    owner.sourceWindow,
+    owner.state,
+    owner.latestGeometry,
+    resolveNativeBrowserShellViewportRect(
+      owner.state, owner.latestGeometry, targetWebContentsId, { includeUnfocused: true },
+    ),
   ) ?? undefined
   return { pageViewportBounds, visible: Boolean(pageViewportBounds),
     keyboardActive: Boolean(pageViewportBounds) && owner.state.activeTabId === targetWebContentsId }
@@ -323,7 +344,12 @@ export function getNativeBrowserShellPageWindowDragRect(sender: WebContents, tar
     (tab as typeof tab & { webContentsHandleId?: number }).webContentsHandleId === targetId,
   )
   if (!tab?.active || !tab.webContents || tab.webContents.isDestroyed()) return null
-  const rect = resolvePageWindowDragRect(owner.state, owner.latestGeometry, targetId, tab.webContents.getZoomFactor())
+  const rect = shrinkNativeBrowserShellRectForExtensionSidePanel(
+    owner.sourceWindow,
+    owner.state,
+    owner.latestGeometry,
+    resolvePageWindowDragRect(owner.state, owner.latestGeometry, targetId, tab.webContents.getZoomFactor()),
+  )
   return rect ? screenRect(rect, profileSpaceHost(owner.sourceWindow).getContentBounds()) : null
 }
 
@@ -392,6 +418,27 @@ function createMainRendererGeometryController(
   })
 }
 
+const windowAugmentedViewportRefreshers = new WeakMap<NativeShellBrowserWindow, () => void>()
+let viewportPublicationSequence = 0
+
+function installExtensionSidePanelReconciler(): void {
+  setExtensionSidePanelLayoutReconciler((window) => {
+    for (const owner of owners.values()) {
+      if (
+        owner.sourceWindow === window &&
+        !owner.sender.isDestroyed() &&
+        !owner.sourceWindow.isDestroyed()
+      ) {
+        const before = viewportPublicationSequence
+        reconcileGeometry(owner)
+        if (viewportPublicationSequence === before) {
+          windowAugmentedViewportRefreshers.get(owner.sourceWindow)?.()
+        }
+      }
+    }
+  })
+}
+
 function createViewportGeometryController(
   window: NativeShellBrowserWindow,
   viewportFocus: NativeBrowserShellViewportFocusController,
@@ -406,11 +453,29 @@ function createViewportGeometryController(
     hasListeners: hasBrowserHarnessPaneResizeListeners,
     emit: emitBrowserHarnessPaneResized,
   })
+  let lastRawViewports: readonly NativeBrowserShellBrowserTabViewport[] = []
+  const applyRawViewports = (rawViewports: readonly NativeBrowserShellBrowserTabViewport[]): boolean => {
+    viewportPublicationSequence += 1
+    const owner = [...owners.values()].find((candidate) => candidate.sourceWindow === window)
+    const { allViewports: viewports, tabViewports } = owner
+      ? augmentNativeBrowserTabViewportsForExtensionSidePanel(
+          window,
+          owner.state,
+          owner.latestGeometry,
+          rawViewports,
+        )
+      : { allViewports: rawViewports, tabViewports: rawViewports }
+    const applied = viewportFocus.setViewports(viewports)
+    if (applied) paneResize.publish(tabViewports)
+    return applied
+  }
+  windowAugmentedViewportRefreshers.set(window, () => {
+    applyRawViewports(lastRawViewports)
+  })
   return new NativeBrowserShellViewportGeometryController({
-    setBrowserTabViewports: (viewports) => {
-      const applied = viewportFocus.setViewports(viewports)
-      if (applied) paneResize.publish(viewports)
-      return applied
+    setBrowserTabViewports: (rawViewports) => {
+      lastRawViewports = rawViewports
+      return applyRawViewports(rawViewports)
     },
     focusBrowserTabViewport: (webContentsId) => (
       window.focusBrowserTabViewport?.(webContentsId) === true
@@ -646,6 +711,7 @@ export function rehostNativeBrowserShell(sender: WebContents): boolean {
   if (sender.isDestroyed() || owner.sourceWindow.isDestroyed()) return false
   const host = profileSpaceHost(owner.sourceWindow)
   const bridge = getNativeBrowserShellBridge()
+  installExtensionSidePanelReconciler()
   if (!bridge.rehost(owner.state.shellId, host.getNativeWindowHandle())) return false
   if (!bridge.setSpacePresented(owner.state.shellId, activeProfileSpaceWindow(owner.sourceWindow) === owner.sourceWindow)) return false
   reconcileGeometry(owner)
@@ -698,6 +764,7 @@ export function registerNativeBrowserShellHandlers(options: {
   createSpace?: (source: BrowserWindow, input: CreateSpaceInput, draftId: string, signal: AbortSignal) => Promise<void>
 } = {}): () => void {
   const bridge = getNativeBrowserShellBridge()
+  installExtensionSidePanelReconciler()
   options.updates?.subscribe((state) => {
     const presentation = getNativeSidebarUpdatePresentation(state)
     for (const [shellId, owner] of owners) {
@@ -1119,7 +1186,11 @@ export function registerNativeBrowserShellHandlers(options: {
         && JSON.stringify(next.spaceLook) === JSON.stringify(owner.state.spaceLook)) continue
       const previous = owner.state
       owner.state = next
-      if (!bridge.update(next.shellId, next)) owner.state = previous
+      if (!bridge.update(next.shellId, next)) {
+        owner.state = previous
+      } else if (next.dark !== previous.dark) {
+        windowAugmentedViewportRefreshers.get(owner.sourceWindow)?.()
+      }
       notifyPresentation(owner)
     }
   }
