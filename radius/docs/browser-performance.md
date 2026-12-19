@@ -38,5 +38,6 @@ These are single matched runs. Timings include automation overhead, not calibrat
 
 One immediate switch showed a stale frame. A repeat was clean, but the capture clock did not qualify.
 Synthetic media stayed connected; real microphone continuity and authenticated retry still need manual checks.
-The full TypeScript checks were not clean. The PR heads need passing CI and a fresh paired build before release.
-No dependency was updated and nothing was published.
+Full TypeScript checks were not clean. Electron `45.7.0-sandbox.2.0.66` was published from
+`976375e9` and is now pinned in Radius. The measurements above are from the preview.
+Radius has not been released.
