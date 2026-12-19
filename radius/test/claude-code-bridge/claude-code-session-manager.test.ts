@@ -1446,6 +1446,27 @@ test('env churn outside the Claude allowlist does not restart the session', asyn
   await manager.closeAll()
 })
 
+test('Stop during prompt_check suppresses the SDK error only for the interrupted turn', async (t) => {
+  const { manager, clients } = managerWithFakes()
+  t.after(() => manager.closeAll())
+  const message = 'prompt_check: the turn was stopped before its prompt was checked'
+  for (const stop of [true, false]) {
+    const recorder = recordingSink()
+    const request = startRequest({ conversationId: 'prompt-check' })
+    const done = manager.startTurn(turnOpts(request, recorder.sink))
+    await waitUntil(() => clients[0]?.sent.length === (stop ? 1 : 2))
+    if (stop) {
+      manager.interruptTurn(request.requestId)
+      await waitUntil(() => clients[0].interrupts === 1)
+    }
+    clients[0].push({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: [message] })
+    await done
+    assert.deepEqual(recorder.ends, [{ ok: false, reason: stop ? 'aborted' : 'error' }])
+    const errors = recorder.events.filter(event => event.kind === 'turn.error')
+    assert.deepEqual(errors.map(event => event.payload.message), stop ? [] : [message])
+  }
+})
+
 test('abort interrupts without closing; the result ends the turn as aborted', async () => {
   const { manager, clients } = managerWithFakes()
 
