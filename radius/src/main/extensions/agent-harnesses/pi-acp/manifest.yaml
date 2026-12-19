@@ -1,0 +1,33 @@
+schemaVersion: 1
+id: pi-acp
+kind: agent-harness
+version: 0.1.0
+entry: ./index.ts
+runtime:
+  provider: pi-acp
+  rawAdapter: pi-acp
+  label: Pi ACP
+  harness: Pi Coding Agent (ACP)
+  transcript:
+    interleavedTools: all
+capabilities:
+  - chat.turn.start
+  - chat.turn.steer
+  - chat.turn.abort
+  - permissions.radius-ui
+runtimeCatalog:
+  label: Pi ACP
+  shortLabel: Pi ACP
+  defaultModel: pi-acp-default
+  chatModes: [agent]
+  permissions:
+    unsupportedModes: [auto-approve]
+  capabilities:
+    images: true
+    attachments: true
+    pdfs: true
+    mcp: false
+  models:
+    - id: pi-acp-default
+      label: Default
+      description: Use the default model configured in Pi CLI
