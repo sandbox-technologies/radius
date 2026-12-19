@@ -263,6 +263,7 @@ export class RendererTabTearOutAdoptionService {
         ...(pendingGroup.metadata !== undefined ? { metadata: pendingGroup.metadata } : {}),
       },
       ...(targetLayout ? { layout: targetLayout } : {}),
+      ...(pending.nativeTransferToken ? { transferToken: pending.nativeTransferToken } : {}),
       cause: { source: 'radius', label: 'runtime.transfer-pending-tearout-group' },
     })
     const handles = liveTransferredHandles(transferred.handles, webContentsIds)
@@ -325,6 +326,7 @@ export class RendererTabTearOutAdoptionService {
       activeTab: activeTransferredTabId(pendingTabs, pending.layout)
         ?? pending.tab.webContentsId,
       ...(targetLayout ? { layout: targetLayout } : {}),
+      ...(pending.nativeTransferToken ? { transferToken: pending.nativeTransferToken } : {}),
       cause: { source: 'radius', label: 'runtime.transfer-pending-tearout-tab' },
     })
     const handles = liveTransferredHandles(transferred.handles, webContentsIds)

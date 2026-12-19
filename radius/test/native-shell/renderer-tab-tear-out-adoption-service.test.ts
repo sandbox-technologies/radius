@@ -543,3 +543,47 @@ test('a completed transfer token is acknowledged idempotently without another na
   assert.equal(harness.calls.filter((call) => call[0] === 'transfer').length, 1)
   assert.equal(harness.calls.filter((call) => call[0] === 'ack').length, 2)
 })
+
+test('forwards browser-minted nativeTransferToken to transferTabsIntoCurrentWindow for tabs and groups', async () => {
+  const tabPending: PendingTearOutAdoption = {
+    ...pendingTab([42, 43]),
+    nativeTransferToken: 'electron-token-tab-block',
+  }
+  const tabHarness = createHarness(tabPending)
+  const tabService = new RendererTabTearOutAdoptionService()
+  tabService.bind({}, tabHarness.binding)
+
+  assert.equal(await tabService.consumePendingAdoption(), true)
+  const tabTransfer = tabHarness.calls.find((call) => call[0] === 'transfer')
+  assert.equal(
+    (tabTransfer?.[2] as BrowserShellElectronWebContentsTransferTabsIntoCurrentWindowOptions)
+      ?.transferToken,
+    'electron-token-tab-block',
+  )
+
+  const groupPending: PendingTearOutAdoption = {
+    previewSessionId: 'preview-group',
+    sourceRevision: 12,
+    group: {
+      collapsed: false,
+      color: 'green',
+      id: 'group-token',
+      name: 'Token Group',
+      nativeGroupId: 55,
+      tabs: [tabSnapshot(51, false), tabSnapshot(52)],
+    },
+    transferToken: 'correlation-group-1',
+    nativeTransferToken: 'electron-token-group',
+  }
+  const groupHarness = createHarness(groupPending)
+  const groupService = new RendererTabTearOutAdoptionService()
+  groupService.bind({}, groupHarness.binding)
+
+  assert.equal(await groupService.consumePendingAdoption(), true)
+  const groupTransfer = groupHarness.calls.find((call) => call[0] === 'transfer')
+  assert.equal(
+    (groupTransfer?.[2] as BrowserShellElectronWebContentsTransferTabsIntoCurrentWindowOptions)
+      ?.transferToken,
+    'electron-token-group',
+  )
+})
