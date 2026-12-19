@@ -26,12 +26,16 @@ import type {
   ExtensionSidePanelNotificationOptions,
 } from './action-normalization'
 import {
+  EXTENSION_SIDE_PANEL_HEADER_HEIGHT_PX,
   ExtensionSidePanelController,
+  MIN_EXTENSION_SIDE_PANEL_MAIN_CONTENT_WIDTH_PX,
+  MIN_EXTENSION_SIDE_PANEL_WIDTH_PX,
+  resolveSidePanelRightInsetLayout,
+  shrinkRectForRightEdgeSidePanel,
   type ExtensionSidePanelSurfaceHandle,
 } from './side-panel-controller'
 
-export const EXTENSION_SIDE_PANEL_HEADER_HEIGHT_PX = 36
-const MIN_MAIN_TAB_CONTENT_WIDTH_PX = 280
+export { EXTENSION_SIDE_PANEL_HEADER_HEIGHT_PX }
 const CLOSE_TITLE_PREFIX = 'radius-side-panel-action:close:'
 
 type SidePanelCapableBrowserWindow = BrowserWindow & {
@@ -195,19 +199,19 @@ export function buildExtensionSidePanelHeaderDataUrl(
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`
 }
 
-function hasPositiveBrowserWindowId(window: SidePanelCapableBrowserWindow): window is SidePanelCapableBrowserWindow & {
-  browserWindowId: number
-} {
+function positiveBrowserWindowId(window: SidePanelCapableBrowserWindow): number | null {
   return (
     typeof window.browserWindowId === 'number' &&
     Number.isSafeInteger(window.browserWindowId) &&
     window.browserWindowId > 0
   )
+    ? window.browserWindowId
+    : null
 }
 
 export function extensionWindowIdForBrowserWindow(window: BrowserWindow): number {
   const capable = window as SidePanelCapableBrowserWindow
-  return hasPositiveBrowserWindowId(capable) ? capable.browserWindowId : window.id
+  return positiveBrowserWindowId(capable) ?? window.id
 }
 
 export function findBrowserWindowForExtensionSidePanel(
@@ -227,12 +231,12 @@ export function findBrowserWindowForExtensionSidePanel(
 
   if (typeof windowId === 'number' && windowId > 0) {
     const byNativeBrowserWindowId = eligible.find(
-      (candidate) => hasPositiveBrowserWindowId(candidate) && candidate.browserWindowId === windowId,
+      (candidate) => positiveBrowserWindowId(candidate) === windowId,
     )
     if (byNativeBrowserWindowId) return byNativeBrowserWindowId
 
     const byFallbackElectronId = eligible.find(
-      (candidate) => !hasPositiveBrowserWindowId(candidate) && candidate.id === windowId,
+      (candidate) => positiveBrowserWindowId(candidate) === null && candidate.id === windowId,
     )
     if (byFallbackElectronId) return byFallbackElectronId
   }
@@ -324,13 +328,13 @@ function destroyDetachedHolder(
   let released = false
   if (!ownerWindow.isDestroyed()) {
     try {
-      released = attached
-        ? ownerWindow.closeBrowserTab?.(handleId) === true
-        : ownerWindow.destroyDetachedBrowserSurface?.(handleId) === true
+      const closeTab = (): boolean =>
+        (ownerWindow.closeBrowserTab?.(handleId) as unknown) === true
+      const destroyDetached = (): boolean =>
+        ownerWindow.destroyDetachedBrowserSurface?.(handleId) === true
+      released = attached ? closeTab() : destroyDetached()
       if (!released) {
-        released = attached
-          ? ownerWindow.destroyDetachedBrowserSurface?.(handleId) === true
-          : ownerWindow.closeBrowserTab?.(handleId) === true
+        released = attached ? destroyDetached() : closeTab()
       }
     } catch {
       released = false
@@ -561,6 +565,9 @@ function createHostedSidePanelSurface(
   const onUnexpectedPanelDestroyed = () => {
     if (!retired) closeThisSurface()
   }
+  const onPanelRenderProcessGone = () => {
+    if (!retired) closeThisSurface()
+  }
 
   // Watch the target tab's WebContents for tab-scoped panels without confusing
   // Electron WebContents.id with Chromium BrowserTab.id.
@@ -582,6 +589,7 @@ function createHostedSidePanelSurface(
   headerWebContents?.on('before-input-event', onBeforeInput)
   panelCreated.webContents.on('before-input-event', onBeforeInput)
   panelCreated.webContents.once('destroyed', onUnexpectedPanelDestroyed)
+  panelCreated.webContents.once('render-process-gone', onPanelRenderProcessGone)
 
   const reloadHeader = () => {
     if (retired || !headerWebContents || headerWebContents.isDestroyed()) return
@@ -595,7 +603,10 @@ function createHostedSidePanelSurface(
     headerHandleId,
     panelWebContents: panelCreated.webContents,
     headerWebContents,
-    isDestroyed: () => retired || panelCreated.webContents.isDestroyed(),
+    isDestroyed: () =>
+      retired ||
+      panelCreated.webContents.isDestroyed() ||
+      panelCreated.webContents.isCrashed?.() === true,
     syncTheme: (dark: boolean) => {
       if (renderedDark === dark) return
       renderedDark = dark
@@ -622,6 +633,7 @@ function createHostedSidePanelSurface(
         panelCreated.webContents.removeListener('will-navigate', onPanelWillNavigate)
         panelCreated.webContents.removeListener('will-redirect', onPanelWillNavigate)
         panelCreated.webContents.removeListener('destroyed', onUnexpectedPanelDestroyed)
+        panelCreated.webContents.removeListener('render-process-gone', onPanelRenderProcessGone)
       }
       const panelId = panelCreated.webContentsHandleId
       const panelWc = panelCreated.webContents
@@ -694,7 +706,6 @@ function resolveActiveSidePanelLayout(
 ): {
   contentRect: NativeBrowserShellRect
   panelWidth: number
-  rightmostOnly: boolean
   hosted: Partial<HostedSidePanelSurface>
 } | null {
   if (
@@ -718,73 +729,30 @@ function resolveActiveSidePanelLayout(
   const contentRect = contentBoundsFromGeometry(geometry, tabViewports)
   if (!contentRect) return null
 
-  const maxAllowedPanelWidth = Math.max(0, contentRect.width - MIN_MAIN_TAB_CONTENT_WIDTH_PX)
-  const panelWidth = Math.min(resolved.widthPx, maxAllowedPanelWidth)
-  if (panelWidth < 180 || contentRect.height <= EXTENSION_SIDE_PANEL_HEADER_HEIGHT_PX + 40) {
-    return null
-  }
-
-  // Prefer shrinking only rightmost panes in horizontal split-pane mode so left
-  // panes stay aligned with AppKit's split divider handle whenever rightmost
-  // panes remain at least MIN_MAIN_TAB_CONTENT_WIDTH_PX wide.
+  // Only shrink panes touching the right edge so left/middle split panes remain
+  // aligned with AppKit's split headers and resize divider handles.
   const candidateRects: NativeBrowserShellRect[] =
     geometry && geometry.splitViewports.length > 0
       ? geometry.splitViewports.map((pane) => pane.viewportRect)
       : (tabViewports ?? []).filter((vp) => vp.visible).map((vp) => vp.bounds)
 
-  const rightEdgeRects = candidateRects.filter(
-    (rect) => Math.abs((rect.x - contentRect.x) + rect.width - contentRect.width) <= 2,
-  )
-  const rightmostOnly =
-    rightEdgeRects.length > 0 &&
-    rightEdgeRects.every((rect) => rect.width - panelWidth >= MIN_MAIN_TAB_CONTENT_WIDTH_PX)
-
-  return {
+  const insetLayout = resolveSidePanelRightInsetLayout(
     contentRect,
-    panelWidth,
-    rightmostOnly,
-    hosted,
-  }
-}
-
-function shrinkSingleRectForSidePanel(
-  bounds: NativeBrowserShellRect,
-  contentRect: NativeBrowserShellRect,
-  panelWidth: number,
-  rightmostOnly: boolean,
-): { rect: NativeBrowserShellRect; touchesRightEdge: boolean } {
-  const relStart = bounds.x - contentRect.x
-  const relEnd = relStart + bounds.width
-  const touchesRightEdge = Math.abs(relEnd - contentRect.width) <= 2
-  const targetTabContentWidth = contentRect.width - panelWidth
-
-  if (rightmostOnly) {
-    if (!touchesRightEdge) {
-      return { rect: bounds, touchesRightEdge: false }
-    }
-    const targetRight = contentRect.x + targetTabContentWidth
-    return {
-      rect: {
-        x: bounds.x,
-        y: bounds.y,
-        width: Math.max(1, targetRight - bounds.x),
-        height: bounds.height,
-      },
-      touchesRightEdge: true,
-    }
-  }
-
-  const scaleX = targetTabContentWidth / contentRect.width
-  const nextX = contentRect.x + Math.round(relStart * scaleX)
-  const nextRight = contentRect.x + Math.round(relEnd * scaleX)
-  return {
-    rect: {
-      x: nextX,
-      y: bounds.y,
-      width: Math.max(1, nextRight - nextX),
-      height: bounds.height,
+    candidateRects,
+    resolved.widthPx,
+    {
+      minPanelWidthPx: MIN_EXTENSION_SIDE_PANEL_WIDTH_PX,
+      minMainContentWidthPx: MIN_EXTENSION_SIDE_PANEL_MAIN_CONTENT_WIDTH_PX,
     },
-    touchesRightEdge,
+  )
+  if (!insetLayout) {
+    return null
+  }
+
+  return {
+    contentRect: insetLayout.contentRect,
+    panelWidth: insetLayout.panelWidth,
+    hosted,
   }
 }
 
@@ -802,11 +770,10 @@ export function shrinkNativeBrowserShellRectForExtensionSidePanel(
   if (!rect) return null
   const layout = resolveActiveSidePanelLayout(window, state, geometry)
   if (!layout) return rect
-  return shrinkSingleRectForSidePanel(
+  return shrinkRectForRightEdgeSidePanel(
     rect,
     layout.contentRect,
     layout.panelWidth,
-    layout.rightmostOnly,
   ).rect
 }
 
@@ -838,17 +805,16 @@ export function augmentNativeBrowserTabViewportsForExtensionSidePanel(
     return { allViewports: tabViewports, tabViewports }
   }
 
-  const { contentRect, panelWidth, rightmostOnly, hosted } = layout
+  const { contentRect, panelWidth, hosted } = layout
   hosted.syncTheme?.(state.dark)
 
   const targetTabContentWidth = contentRect.width - panelWidth
   const shrunkTabViewports = tabViewports.map((viewport): NativeBrowserShellBrowserTabViewport => {
     if (!viewport.visible || viewport.bounds.width <= 0) return viewport
-    const { rect, touchesRightEdge } = shrinkSingleRectForSidePanel(
+    const { rect, touchesRightEdge } = shrinkRectForRightEdgeSidePanel(
       viewport.bounds,
       contentRect,
       panelWidth,
-      rightmostOnly,
     )
     const radii = viewport.cornerRadii
       ? ([

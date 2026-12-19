@@ -24,7 +24,7 @@ export function ExtensionSidePanelCompatibilityDock({
 
   const [panel, setPanel] = React.useState<BrowserShellExtensionSidePanelEntry | null>(null)
   const [widthPx, setWidthPx] = React.useState<number>(DEFAULT_SIDE_PANEL_WIDTH_PX)
-  const contentViewRef = React.useRef<ContentViewElement | null>(null)
+  const [contentViewElement, setContentViewElement] = React.useState<ContentViewElement | null>(null)
 
   const refresh = React.useCallback(async () => {
     const getSidePanel = window.browserShell?.extensionActions?.getSidePanel
@@ -62,12 +62,18 @@ export function ExtensionSidePanelCompatibilityDock({
     }
   }, [panel?.webContentsHandleId])
 
+  const showDock = Boolean(panel && !fullscreen)
+  const dockWidth = showDock ? `${widthPx}px` : '0px'
+
   React.useEffect(() => {
-    const element = contentViewRef.current as (ContentViewElement & {
+    if (!showDock || !contentViewElement || !boundHandle) {
+      return undefined
+    }
+    const element = contentViewElement as ContentViewElement & {
       bindWebContents?: (target: unknown) => unknown
       unbindWebContents?: () => unknown
-    }) | null
-    if (!element || !boundHandle || typeof element.bindWebContents !== 'function') {
+    }
+    if (typeof element.bindWebContents !== 'function') {
       return undefined
     }
     try {
@@ -82,7 +88,7 @@ export function ExtensionSidePanelCompatibilityDock({
         // Ignore unmount races after panel retirement.
       }
     }
-  }, [boundHandle])
+  }, [boundHandle, contentViewElement, showDock])
 
   const handleClose = React.useCallback(() => {
     void window.browserShell?.extensionActions?.closeSidePanel?.({
@@ -90,9 +96,6 @@ export function ExtensionSidePanelCompatibilityDock({
       tabId: browserTabId,
     })
   }, [browserTabId, panel?.extensionId])
-
-  const showDock = Boolean(panel && !fullscreen)
-  const dockWidth = showDock ? `${widthPx}px` : '0px'
 
   return (
     <div
@@ -148,7 +151,7 @@ export function ExtensionSidePanelCompatibilityDock({
             {boundHandle ? (
               <ContentView
                 key={`bound:${panel.webContentsHandleId}`}
-                ref={contentViewRef}
+                ref={setContentViewElement}
                 webcontents-only=""
                 style={{ width: '100%', height: '100%', display: 'block' }}
               />

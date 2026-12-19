@@ -30,9 +30,11 @@ import {
   tabOptions,
   type ExtensionActionEventsApi,
   type ExtensionActionSession,
+  type NormalizedExtensionSidePanelOpenRequest,
   type RawExtensionAction,
   type SessionExtensionsApi,
 } from './lib/action-normalization'
+import { ExtensionActionSidePanelDispatcher } from './lib/side-panel-controller'
 import {
   activeBrowserTabIdForWindow,
   extensionSidePanelController,
@@ -330,17 +332,14 @@ export function registerExtensionActionHandlers(
     }, 'action-updated')
   }
 
-  let sidePanelEventSequence = 0
+  const sidePanelDispatcher = new ExtensionActionSidePanelDispatcher()
   setExtensionSidePanelExternalUrlOpener(options.openUrlInWindow ?? null)
 
-  const handleSidePanelOpenRequested = (
+  const openNormalizedSidePanel = (
     partition: string,
     extensions: SessionExtensionsApi,
-    rawRequest: unknown,
+    normalized: NormalizedExtensionSidePanelOpenRequest,
   ): boolean => {
-    sidePanelEventSequence += 1
-    const normalized = normalizeSidePanelOpenRequest(rawRequest)
-    if (!normalized) return false
     const ownerWindow = findBrowserWindowForExtensionSidePanel(normalized.windowId, normalized.tabId)
     if (
       !ownerWindow ||
@@ -372,43 +371,34 @@ export function registerExtensionActionHandlers(
     return true
   }
 
+  const handleSidePanelOpenRequested = (
+    partition: string,
+    extensions: SessionExtensionsApi,
+    rawRequest: unknown,
+  ): boolean => {
+    const normalized = normalizeSidePanelOpenRequest(rawRequest)
+    if (!normalized) return false
+    if (sidePanelDispatcher.shouldDeferOpenRequest(partition, normalized)) {
+      return true
+    }
+    const opened = openNormalizedSidePanel(partition, extensions, normalized)
+    if (opened) {
+      sidePanelDispatcher.noteOpenHandled()
+    }
+    return opened
+  }
+
   const handleSidePanelCloseRequested = (
     partition: string,
     rawRequest: unknown,
   ): boolean => {
-    sidePanelEventSequence += 1
     const normalized = normalizeSidePanelCloseRequest(rawRequest)
     if (!normalized) return false
-    return extensionSidePanelController.closeRequested(partition, normalized)
-  }
-
-  const reconcileSidePanelInvocation = (
-    sourceWindow: BrowserWindow | null,
-    partition: string | undefined,
-    extensions: SessionExtensionsApi,
-    result: NonNullable<ReturnType<typeof normalizeInvocation>>,
-    eventsHandledDuringDispatch: boolean,
-    wasVisibleSidePanelBeforeDispatch: boolean,
-  ): void => {
-    if (result.action !== 'sidePanel') return
-    closePopupForOwner(sourceWindow, 'replaced')
-    if (eventsHandledDuringDispatch || !partition) return
-    if (wasVisibleSidePanelBeforeDispatch) {
-      extensionSidePanelController.closeActive(result.windowId, result.tabId, result.extensionId)
-      return
+    const closed = extensionSidePanelController.closeRequested(partition, normalized)
+    if (closed) {
+      sidePanelDispatcher.noteCloseHandled()
     }
-    if (result.sidePanelUrl && result.sidePanelPath && result.sidePanelSurface) {
-      handleSidePanelOpenRequested(partition, extensions, {
-        extensionId: result.extensionId,
-        extensionName: result.extensionName,
-        title: result.extensionName,
-        windowId: result.windowId,
-        tabId: result.tabId,
-        path: result.sidePanelPath,
-        url: result.sidePanelUrl,
-        surface: result.sidePanelSurface,
-      })
-    }
+    return closed
   }
 
   const focusedExtensionSession = (): {
@@ -456,35 +446,57 @@ export function registerExtensionActionHandlers(
 
       const browserSession = session.fromPartition(partition) as ExtensionActionSession
       const extensions = browserSession.extensions as ExtensionActionEventsApi | undefined
-      if (!extensions?.executeCommand) return
+      const executeCommand = extensions?.executeCommand
+      if (!extensions || !executeCommand) return
 
       try {
-        const beforeSeq = sidePanelEventSequence
         const targetWindowId = extensionWindowIdForBrowserWindow(ownerWindow)
         const targetTabId = typeof shortcut.tabId === 'number'
           ? shortcut.tabId
           : activeBrowserTabIdForWindow(ownerWindow)
-        const wasVisibleSidePanel =
-          extensionSidePanelController.resolveVisibleRecord(targetWindowId, targetTabId)
-            ?.entry.extensionId === shortcut.extensionId
-        const rawResult = extensions.executeCommand(
-          shortcut.extensionId,
-          shortcut.commandName,
-          typeof shortcut.tabId === 'number' ? { tabId: shortcut.tabId } : undefined,
-        )
-        const result = rawResult && typeof rawResult === 'object'
-          ? normalizeInvocation(rawResult as RawExtensionAction)
-          : null
-        if (result?.action === 'sidePanel') {
-          reconcileSidePanelInvocation(
-            ownerWindow,
-            partition,
+        const visibleBefore =
+          extensionSidePanelController.resolveVisibleRecord(targetWindowId, targetTabId)?.entry ?? null
+        const { result } = sidePanelDispatcher.runDispatch({
+          extensionId: shortcut.extensionId,
+          windowId: targetWindowId,
+          tabId: targetTabId,
+          visibleBefore,
+          dispatch: () => executeCommand.call(
             extensions,
-            result,
-            sidePanelEventSequence !== beforeSeq,
-            wasVisibleSidePanel,
-          )
-        } else if (result?.action === 'popup' && result.popupUrl) {
+            shortcut.extensionId,
+            shortcut.commandName,
+            typeof shortcut.tabId === 'number' ? { tabId: shortcut.tabId } : undefined,
+          ),
+          normalizeResult: (rawResult) => (
+            rawResult && typeof rawResult === 'object'
+              ? normalizeInvocation(rawResult as RawExtensionAction)
+              : null
+          ),
+          closePopup: () => {
+            closePopupForOwner(ownerWindow, 'replaced')
+          },
+          closeVisibleSidePanel: (windowId, tabId, extensionId) => {
+            extensionSidePanelController.closeActive(windowId, tabId, extensionId)
+          },
+          openSidePanel: (targetPartition, normalizedRequest) => {
+            openNormalizedSidePanel(targetPartition, extensions, normalizedRequest)
+          },
+          fallbackOpenFromResult: (invocation) => {
+            if (invocation.sidePanelUrl && invocation.sidePanelPath && invocation.sidePanelSurface) {
+              handleSidePanelOpenRequested(partition, extensions, {
+                extensionId: invocation.extensionId,
+                extensionName: invocation.extensionName,
+                title: invocation.extensionName,
+                windowId: invocation.windowId,
+                tabId: invocation.tabId,
+                path: invocation.sidePanelPath,
+                url: invocation.sidePanelUrl,
+                surface: invocation.sidePanelSurface,
+              })
+            }
+          },
+        })
+        if (result?.action === 'popup' && result.popupUrl) {
           const popupSurface = normalizePopupSurface(result.popupSurface, result.popupUrl)
           void popupHost.show({
             ownerWindow,
@@ -664,7 +676,8 @@ export function registerExtensionActionHandlers(
       }
 
       const extensions = getExtensionsApi(event, options)
-      if (!extensions?.executeAction) {
+      const executeAction = extensions?.executeAction
+      if (!extensions || !executeAction) {
         return {
           success: false,
           error: 'Extension actions are not available for this profile.',
@@ -674,30 +687,55 @@ export function registerExtensionActionHandlers(
       try {
         const sourceWindow = BrowserWindow.fromWebContents(event.sender)
         const partition = options.resolvePartitionForWindow(sourceWindow)
-        const beforeSeq = sidePanelEventSequence
         const targetWindowId = sourceWindow && !sourceWindow.isDestroyed()
           ? extensionWindowIdForBrowserWindow(sourceWindow)
           : null
         const targetTabId = activeBrowserTabIdForWindow(sourceWindow, request?.tabId)
-        const wasVisibleSidePanel = targetWindowId !== null &&
-          extensionSidePanelController.resolveVisibleRecord(targetWindowId, targetTabId)
-            ?.entry.extensionId === extensionId
-        const rawResult = extensions.executeAction(extensionId, tabOptions(request?.tabId))
-        const result = rawResult && typeof rawResult === 'object'
-          ? normalizeInvocation(rawResult as RawExtensionAction)
+        const visibleBefore = targetWindowId !== null
+          ? extensionSidePanelController.resolveVisibleRecord(targetWindowId, targetTabId)?.entry ?? null
           : null
+        const { result } = sidePanelDispatcher.runDispatch({
+          extensionId,
+          windowId: targetWindowId,
+          tabId: targetTabId,
+          visibleBefore,
+          dispatch: () => executeAction.call(extensions, extensionId, tabOptions(request?.tabId)),
+          normalizeResult: (rawResult) => (
+            rawResult && typeof rawResult === 'object'
+              ? normalizeInvocation(rawResult as RawExtensionAction)
+              : null
+          ),
+          closePopup: () => {
+            closePopupForOwner(sourceWindow, 'replaced')
+          },
+          closeVisibleSidePanel: (windowId, tabId, targetExtensionId) => {
+            extensionSidePanelController.closeActive(windowId, tabId, targetExtensionId)
+          },
+          openSidePanel: (targetPartition, normalizedRequest) => {
+            openNormalizedSidePanel(targetPartition, extensions, normalizedRequest)
+          },
+          fallbackOpenFromResult: (invocation) => {
+            if (
+              partition &&
+              invocation.sidePanelUrl &&
+              invocation.sidePanelPath &&
+              invocation.sidePanelSurface
+            ) {
+              handleSidePanelOpenRequested(partition, extensions, {
+                extensionId: invocation.extensionId,
+                extensionName: invocation.extensionName,
+                title: invocation.extensionName,
+                windowId: invocation.windowId,
+                tabId: invocation.tabId,
+                path: invocation.sidePanelPath,
+                url: invocation.sidePanelUrl,
+                surface: invocation.sidePanelSurface,
+              })
+            }
+          },
+        })
         if (!result) {
           return { success: false, error: 'Extension action returned an invalid result.' }
-        }
-        if (result.action === 'sidePanel') {
-          reconcileSidePanelInvocation(
-            sourceWindow,
-            partition,
-            extensions,
-            result,
-            sidePanelEventSequence !== beforeSeq,
-            wasVisibleSidePanel,
-          )
         }
         return { success: true, result }
       } catch (error) {

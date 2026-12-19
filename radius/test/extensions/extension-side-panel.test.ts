@@ -10,7 +10,10 @@ import {
   type ExtensionSidePanelNotificationOptions,
 } from '../../src/main/features/browser-extensions/lib/action-normalization.ts'
 import {
+  ExtensionActionSidePanelDispatcher,
   ExtensionSidePanelController,
+  resolveSidePanelRightInsetLayout,
+  shrinkRectForRightEdgeSidePanel,
   type ExtensionSidePanelSurfaceHandle,
 } from '../../src/main/features/browser-extensions/lib/side-panel-controller.ts'
 
@@ -413,6 +416,230 @@ test('ExtensionSidePanelController guards async icon updates, closeBySurfaceId, 
   assert.equal(controller.getState(3, 32).panel?.extensionId, extB)
 })
 
+test('resolveSidePanelRightInsetLayout preserves AppKit split dividers without rescaling left panes', () => {
+  const contentRect = { x: 0, y: 0, width: 1000, height: 800 }
+
+  // 1. Single pane uses the full requested 360px dock width
+  const singleLayout = resolveSidePanelRightInsetLayout(contentRect, [contentRect], 360)
+  assert.deepEqual(singleLayout, { contentRect, panelWidth: 360 })
+  assert.deepEqual(shrinkRectForRightEdgeSidePanel(contentRect, contentRect, 360), {
+    rect: { x: 0, y: 0, width: 640, height: 800 },
+    touchesRightEdge: true,
+  })
+
+  // 2. Horizontal split (two 496px panes with divider at x=500) clamps dock to what
+  //    the rightmost pane can spare (496 - 280 = 216px) and leaves the left pane untouched
+  const leftPane = { x: 0, y: 0, width: 496, height: 800 }
+  const rightPane = { x: 504, y: 0, width: 496, height: 800 }
+  const splitLayout = resolveSidePanelRightInsetLayout(contentRect, [leftPane, rightPane], 360)
+  assert.deepEqual(splitLayout, { contentRect, panelWidth: 216 })
+  assert.deepEqual(shrinkRectForRightEdgeSidePanel(leftPane, contentRect, 216), {
+    rect: leftPane,
+    touchesRightEdge: false,
+  })
+  assert.deepEqual(shrinkRectForRightEdgeSidePanel(rightPane, contentRect, 216), {
+    rect: { x: 504, y: 0, width: 280, height: 800 },
+    touchesRightEdge: true,
+  })
+
+  // 3. Narrow horizontal split where rightmost pane cannot spare 180px while retaining 280px
+  //    defers the dock rather than shifting guest panes off AppKit's split divider
+  const narrowContent = { x: 0, y: 0, width: 800, height: 800 }
+  assert.equal(
+    resolveSidePanelRightInsetLayout(
+      narrowContent,
+      [
+        { x: 0, y: 0, width: 396, height: 800 },
+        { x: 404, y: 0, width: 396, height: 800 },
+      ],
+      360,
+    ),
+    null,
+  )
+
+  // 4. Vertical split panes both touch the right edge and shrink symmetrically
+  const topPane = { x: 0, y: 0, width: 1000, height: 396 }
+  const bottomPane = { x: 0, y: 404, width: 1000, height: 396 }
+  const verticalLayout = resolveSidePanelRightInsetLayout(contentRect, [topPane, bottomPane], 360)
+  assert.deepEqual(verticalLayout, { contentRect, panelWidth: 360 })
+  assert.deepEqual(shrinkRectForRightEdgeSidePanel(topPane, contentRect, 360).rect, {
+    x: 0,
+    y: 0,
+    width: 640,
+    height: 396,
+  })
+  assert.deepEqual(shrinkRectForRightEdgeSidePanel(bottomPane, contentRect, 360).rect, {
+    x: 0,
+    y: 404,
+    width: 640,
+    height: 396,
+  })
+})
+
+test('ExtensionSidePanelController retires crashed surface and allows identical reopen to allocate a fresh surface', () => {
+  const { controller, liveSurfaceIds, opened, closed } = createControllerHarness()
+  const extA = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+  const req = normalizeSidePanelOpenRequest({
+    extensionId: extA,
+    windowId: 4,
+    tabId: 41,
+    path: 'panel.html',
+  })!
+
+  const first = controller.open('persist:default', req, { activeTabId: 41 })
+  assert.ok(first)
+  const firstSurfaceId = controller.resolveVisibleRecord(4, 41)!.handle.surfaceId
+  assert.equal(opened.length, 1)
+  assert.equal(liveSurfaceIds.size, 1)
+
+  // Simulate render-process-gone retiring the crashed surface
+  assert.equal(controller.closeBySurfaceId(4, firstSurfaceId), true)
+  assert.equal(closed.length, 1)
+  assert.equal(liveSurfaceIds.size, 0)
+  assert.equal(controller.getState(4, 41).panel, null)
+
+  // Identical reopen must allocate a fresh live surface instead of hitting idempotent reuse
+  const second = controller.open('persist:default', req, { activeTabId: 41 })
+  assert.ok(second)
+  const secondSurfaceId = controller.resolveVisibleRecord(4, 41)!.handle.surfaceId
+  assert.notEqual(secondSurfaceId, firstSurfaceId)
+  assert.equal(opened.length, 2)
+  assert.equal(liveSurfaceIds.size, 1)
+})
+
+test('ExtensionActionSidePanelDispatcher handles both sidePanel toggle and per-tab clicked fallback from executeAction', () => {
+  const { controller, liveSurfaceIds, opened, closed } = createControllerHarness()
+  const dispatcher = new ExtensionActionSidePanelDispatcher()
+  const extA = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+  const partition = 'persist:default'
+  let popupCloseCount = 0
+
+  const handleOpenEvent = (raw: Record<string, unknown>) => {
+    const normalized = normalizeSidePanelOpenRequest(raw)
+    assert.ok(normalized)
+    if (dispatcher.shouldDeferOpenRequest(partition, normalized)) return
+    const activeTabId = normalized.tabId ?? 11
+    if (controller.open(partition, normalized, { activeTabId })) {
+      dispatcher.noteOpenHandled()
+    }
+  }
+  const handleCloseEvent = (raw: Record<string, unknown>) => {
+    const normalized = normalizeSidePanelCloseRequest(raw)
+    assert.ok(normalized)
+    if (controller.closeRequested(partition, normalized)) {
+      dispatcher.noteCloseHandled()
+    }
+  }
+  const invokeAction = (
+    tabId: number,
+    dispatch: () => Record<string, unknown>,
+  ) => dispatcher.runDispatch({
+    extensionId: extA,
+    windowId: 1,
+    tabId,
+    visibleBefore: controller.resolveVisibleRecord(1, tabId)?.entry ?? null,
+    dispatch,
+    normalizeResult: (raw) => normalizeInvocation(raw),
+    closePopup: () => { popupCloseCount += 1 },
+    closeVisibleSidePanel: (windowId, activeTabId, extensionId) => {
+      controller.closeActive(windowId, activeTabId, extensionId)
+    },
+    openSidePanel: (targetPartition, normalized) => {
+      controller.open(targetPartition, normalized, { activeTabId: tabId })
+    },
+    fallbackOpenFromResult: (invocation) => {
+      if (invocation.sidePanelUrl && invocation.sidePanelPath && invocation.sidePanelSurface) {
+        handleOpenEvent({
+          extensionId: invocation.extensionId,
+          extensionName: invocation.extensionName,
+          windowId: invocation.windowId,
+          tabId: invocation.tabId,
+          path: invocation.sidePanelPath,
+          url: invocation.sidePanelUrl,
+          surface: invocation.sidePanelSurface,
+        })
+      }
+    },
+  })
+
+  // 1. Tab 11 has side panel enabled with openPanelOnActionClick: true ->
+  //    executeAction emits open-requested and returns action: 'sidePanel'
+  const firstClick = invokeAction(11, () => {
+    handleOpenEvent({ extensionId: extA, windowId: 1, tabId: 11, path: 'panel.html' })
+    return { extensionId: extA, type: 'action', action: 'sidePanel', windowId: 1, tabId: 11, path: 'panel.html' }
+  })
+  assert.equal(firstClick.result?.action, 'sidePanel')
+  assert.equal(controller.getState(1, 11).panel?.path, 'panel.html')
+  assert.equal(opened.length, 1)
+  assert.equal(liveSurfaceIds.size, 1)
+  assert.equal(popupCloseCount, 1)
+
+  // 2. Clicking Tab 11 a second time emits open-requested for the same panel + returns 'sidePanel' ->
+  //    defers duplicate open and toggles the panel closed without creating a second surface
+  const secondClick = invokeAction(11, () => {
+    handleOpenEvent({ extensionId: extA, windowId: 1, tabId: 11, path: 'panel.html' })
+    return { extensionId: extA, type: 'action', action: 'sidePanel', windowId: 1, tabId: 11, path: 'panel.html' }
+  })
+  assert.equal(secondClick.result?.action, 'sidePanel')
+  assert.equal(controller.getState(1, 11).panel, null)
+  assert.equal(opened.length, 1)
+  assert.equal(closed.length, 1)
+  assert.equal(liveSurfaceIds.size, 0)
+
+  // 3. Re-open on Tab 11, then update to a different path -> replaces surface instead of toggling closed
+  invokeAction(11, () => {
+    handleOpenEvent({ extensionId: extA, windowId: 1, tabId: 11, path: 'panel.html' })
+    return { extensionId: extA, type: 'action', action: 'sidePanel', windowId: 1, tabId: 11, path: 'panel.html' }
+  })
+  assert.equal(controller.getState(1, 11).panel?.path, 'panel.html')
+  invokeAction(11, () => {
+    handleOpenEvent({ extensionId: extA, windowId: 1, tabId: 11, path: 'v2.html' })
+    return { extensionId: extA, type: 'action', action: 'sidePanel', windowId: 1, tabId: 11, path: 'v2.html' }
+  })
+  assert.equal(controller.getState(1, 11).panel?.path, 'v2.html')
+  assert.equal(liveSurfaceIds.size, 1)
+
+  // 4. Tab 12 called setOptions({ tabId: 12, enabled: false }) -> executeAction falls back to
+  //    action.onClicked and returns action: 'clicked' without disturbing Tab 11's panel
+  let onClickedFired = false
+  const fallbackClick = invokeAction(12, () => {
+    onClickedFired = true
+    return { extensionId: extA, type: 'action', action: 'clicked', windowId: 1, tabId: 12 }
+  })
+  assert.equal(onClickedFired, true)
+  assert.equal(fallbackClick.result?.action, 'clicked')
+  assert.equal(controller.getState(1, 12).panel, null)
+  assert.equal(controller.getState(1, 11).panel?.path, 'v2.html')
+
+  // Extension's action.onClicked handler can then asynchronously enable + open Tab 12's panel
+  handleOpenEvent({ extensionId: extA, windowId: 1, tabId: 12, path: 'tab12.html' })
+  assert.equal(controller.getState(1, 12).panel?.path, 'tab12.html')
+  assert.equal(liveSurfaceIds.size, 2)
+
+  // 5. If Electron explicitly emits close-requested during executeAction returning 'sidePanel',
+  //    reconciliation honors it without double-closing
+  const closedBefore = closed.length
+  invokeAction(12, () => {
+    handleCloseEvent({ extensionId: extA, windowId: 1, tabId: 12 })
+    return { extensionId: extA, type: 'action', action: 'sidePanel', windowId: 1, tabId: 12 }
+  })
+  assert.equal(controller.getState(1, 12).panel, null)
+  assert.equal(closed.length, closedBefore + 1)
+
+  // 6. Window-scoped panel toggled closed via tab-scoped open-requested on the active tab
+  controller.closeActive(1, 11, extA)
+  handleOpenEvent({ extensionId: extA, windowId: 1, path: 'global.html' })
+  assert.equal(controller.getState(1, 11).panel?.path, 'global.html')
+  const openedBeforeGlobalToggle = opened.length
+  invokeAction(11, () => {
+    handleOpenEvent({ extensionId: extA, windowId: 1, tabId: 11, path: 'global.html' })
+    return { extensionId: extA, type: 'action', action: 'sidePanel', windowId: 1, tabId: 11, path: 'global.html' }
+  })
+  assert.equal(controller.getState(1, 11).panel, null)
+  assert.equal(opened.length, openedBeforeGlobalToggle)
+  assert.equal(liveSurfaceIds.size, 0)
+})
+
 test('Radius wires chrome.sidePanel across main, native-shell, preload, and renderer', () => {
   const contractsSource = radiusSource('src/shared/browser-extensions/action-contracts.ts')
   const actionsSource = radiusSource('src/main/features/browser-extensions/extension-actions.ts')
@@ -420,6 +647,7 @@ test('Radius wires chrome.sidePanel across main, native-shell, preload, and rend
   const nativeShellSource = radiusSource('src/main/features/native-shell/native-browser-shell.ts')
   const preloadSource = radiusSource('src/preload/lib/browser-shell.ts')
   const toolbarSource = radiusSource('src/renderer/features/browser-extensions/components/extension-action-toolbar.tsx')
+  const dockSource = radiusSource('src/renderer/features/browser-extensions/components/extension-side-panel-dock.tsx')
 
   assert.match(contractsSource, /'clicked' \| 'popup' \| 'sidePanel'/)
   assert.match(contractsSource, /EXTENSION_ACTIONS_GET_SIDE_PANEL_CHANNEL/)
@@ -430,11 +658,17 @@ test('Radius wires chrome.sidePanel across main, native-shell, preload, and rend
   assert.match(actionsSource, /eventName: 'extension-side-panel-close-requested'/)
   assert.match(actionsSource, /EXTENSION_ACTIONS_GET_SIDE_PANEL_CHANNEL/)
   assert.match(actionsSource, /EXTENSION_ACTIONS_CLOSE_SIDE_PANEL_CHANNEL/)
+  assert.match(actionsSource, /ExtensionActionSidePanelDispatcher/)
 
   assert.match(viewportHostSource, /notifySidePanelOpened/)
   assert.match(viewportHostSource, /notifySidePanelClosed/)
   assert.match(viewportHostSource, /createDetachedBrowserSurface/)
   assert.match(viewportHostSource, /attachDetachedBrowserSurface/)
+  assert.match(viewportHostSource, /once\('render-process-gone'/)
+  assert.match(viewportHostSource, /removeListener\('render-process-gone'/)
+  assert.match(viewportHostSource, /isCrashed\?\.\(\)/)
+  assert.match(viewportHostSource, /resolveSidePanelRightInsetLayout/)
+  assert.match(viewportHostSource, /shrinkRectForRightEdgeSidePanel/)
 
   assert.match(nativeShellSource, /augmentNativeBrowserTabViewportsForExtensionSidePanel/)
   assert.match(nativeShellSource, /setExtensionSidePanelLayoutReconciler/)
@@ -443,6 +677,8 @@ test('Radius wires chrome.sidePanel across main, native-shell, preload, and rend
   assert.match(preloadSource, /closeSidePanel:/)
   assert.match(preloadSource, /onSidePanelChanged:/)
   assert.match(toolbarSource, /openSidePanelExtensionId/)
+  assert.match(dockSource, /ref=\{setContentViewElement\}/)
+  assert.match(dockSource, /\[boundHandle, contentViewElement, showDock\]/)
   assert.match(viewportHostSource, /setExtensionSidePanelExternalUrlOpener/)
   assert.match(viewportHostSource, /geometry\?\.splitViewports/)
 })

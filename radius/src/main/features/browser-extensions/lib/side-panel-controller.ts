@@ -1,8 +1,10 @@
 import type {
+  BrowserShellExtensionActionInvocation,
   BrowserShellExtensionSidePanelChangedReason,
   BrowserShellExtensionSidePanelEntry,
   BrowserShellExtensionSidePanelSurface,
 } from '@shared/browser-extensions/action-contracts'
+import type { NativeBrowserShellRect } from '@shared/native-shell/contracts'
 
 import {
   DEFAULT_EXTENSION_SIDE_PANEL_SURFACE,
@@ -10,6 +12,216 @@ import {
   type NormalizedExtensionSidePanelCloseRequest,
   type NormalizedExtensionSidePanelOpenRequest,
 } from './action-normalization'
+
+export const EXTENSION_SIDE_PANEL_HEADER_HEIGHT_PX = 36
+export const MIN_EXTENSION_SIDE_PANEL_WIDTH_PX = 180
+export const MIN_EXTENSION_SIDE_PANEL_MAIN_CONTENT_WIDTH_PX = 280
+
+export interface ResolvedSidePanelRightInsetLayout {
+  readonly contentRect: NativeBrowserShellRect
+  readonly panelWidth: number
+}
+
+/**
+ * Resolves a right-hand dock width that only shrinks panes touching the right
+ * edge of `contentRect`. Left/middle split panes keep their exact AppKit split
+ * divider coordinates and never get independently rescaled.
+ */
+export function resolveSidePanelRightInsetLayout(
+  contentRect: NativeBrowserShellRect,
+  candidateRects: readonly NativeBrowserShellRect[],
+  requestedWidthPx: number,
+  options: {
+    minPanelWidthPx?: number
+    minMainContentWidthPx?: number
+    minContentHeightPx?: number
+  } = {},
+): ResolvedSidePanelRightInsetLayout | null {
+  const minPanelWidthPx = options.minPanelWidthPx ?? MIN_EXTENSION_SIDE_PANEL_WIDTH_PX
+  const minMainContentWidthPx =
+    options.minMainContentWidthPx ?? MIN_EXTENSION_SIDE_PANEL_MAIN_CONTENT_WIDTH_PX
+  const minContentHeightPx =
+    options.minContentHeightPx ?? EXTENSION_SIDE_PANEL_HEADER_HEIGHT_PX + 40
+
+  if (
+    contentRect.width <= 0 ||
+    contentRect.height <= minContentHeightPx
+  ) {
+    return null
+  }
+
+  const rightEdgeRects = candidateRects.filter(
+    (rect) =>
+      rect.width > 0 &&
+      Math.abs((rect.x - contentRect.x) + rect.width - contentRect.width) <= 2,
+  )
+  const minRightEdgeWidth =
+    rightEdgeRects.length > 0
+      ? Math.min(...rightEdgeRects.map((rect) => rect.width))
+      : contentRect.width
+  const maxAllowedPanelWidth = Math.max(0, minRightEdgeWidth - minMainContentWidthPx)
+  const panelWidth = Math.min(requestedWidthPx, maxAllowedPanelWidth)
+  if (panelWidth < minPanelWidthPx) {
+    return null
+  }
+
+  return {
+    contentRect,
+    panelWidth,
+  }
+}
+
+export function shrinkRectForRightEdgeSidePanel(
+  bounds: NativeBrowserShellRect,
+  contentRect: NativeBrowserShellRect,
+  panelWidth: number,
+): { rect: NativeBrowserShellRect; touchesRightEdge: boolean } {
+  const relEnd = (bounds.x - contentRect.x) + bounds.width
+  const touchesRightEdge = Math.abs(relEnd - contentRect.width) <= 2
+  if (!touchesRightEdge) {
+    return { rect: bounds, touchesRightEdge: false }
+  }
+  const targetRight = contentRect.x + contentRect.width - panelWidth
+  return {
+    rect: {
+      x: bounds.x,
+      y: bounds.y,
+      width: Math.max(1, targetRight - bounds.x),
+      height: bounds.height,
+    },
+    touchesRightEdge: true,
+  }
+}
+
+interface ActiveSidePanelActionDispatch {
+  readonly extensionId: string
+  readonly windowId: number | null
+  readonly tabId: number | null
+  readonly visibleBefore: BrowserShellExtensionSidePanelEntry | null
+  handledEvent: 'open' | 'close' | null
+  deferredSamePanelOpen: {
+    partition: string
+    request: NormalizedExtensionSidePanelOpenRequest
+  } | null
+}
+
+/**
+ * Coordinates synchronous `executeAction()` / `executeCommand()` calls with
+ * `extension-side-panel-open-requested` / `extension-side-panel-close-requested`
+ * events so both `action: 'sidePanel'` (open/toggle) and `action: 'clicked'`
+ * (fallback to `action.onClicked` when the target tab has no active side panel)
+ * behave consistently without spawning duplicate panel surfaces.
+ */
+export class ExtensionActionSidePanelDispatcher {
+  private activeDispatch: ActiveSidePanelActionDispatch | null = null
+
+  shouldDeferOpenRequest(
+    partition: string,
+    request: NormalizedExtensionSidePanelOpenRequest,
+  ): boolean {
+    const active = this.activeDispatch
+    if (!active || active.windowId === null) return false
+    if (
+      active.extensionId === request.extensionId &&
+      active.windowId === request.windowId &&
+      active.visibleBefore?.extensionId === request.extensionId &&
+      active.visibleBefore.url === request.url &&
+      active.visibleBefore.path === request.path
+    ) {
+      active.deferredSamePanelOpen = { partition, request }
+      return true
+    }
+    return false
+  }
+
+  noteOpenHandled(): void {
+    if (this.activeDispatch) {
+      this.activeDispatch.handledEvent = 'open'
+    }
+  }
+
+  noteCloseHandled(): void {
+    if (this.activeDispatch) {
+      this.activeDispatch.handledEvent = 'close'
+    }
+  }
+
+  runDispatch<TResult>(options: {
+    extensionId: string
+    windowId: number | null
+    tabId: number | null
+    visibleBefore: BrowserShellExtensionSidePanelEntry | null
+    dispatch: () => TResult
+    normalizeResult: (raw: TResult) => BrowserShellExtensionActionInvocation | null
+    closePopup: () => void
+    closeVisibleSidePanel: (windowId: number, tabId: number, extensionId: string) => void
+    openSidePanel: (partition: string, request: NormalizedExtensionSidePanelOpenRequest) => void
+    fallbackOpenFromResult: (result: BrowserShellExtensionActionInvocation) => void
+  }): { rawResult: TResult; result: BrowserShellExtensionActionInvocation | null } {
+    const dispatchState: ActiveSidePanelActionDispatch = {
+      extensionId: options.extensionId,
+      windowId: options.windowId,
+      tabId: options.tabId,
+      visibleBefore: options.visibleBefore,
+      handledEvent: null,
+      deferredSamePanelOpen: null,
+    }
+    const previousDispatch = this.activeDispatch
+    this.activeDispatch = dispatchState
+    let rawResult: TResult
+    try {
+      rawResult = options.dispatch()
+    } finally {
+      this.activeDispatch = previousDispatch
+    }
+
+    const result = options.normalizeResult(rawResult)
+    if (!result) {
+      if (dispatchState.deferredSamePanelOpen) {
+        options.openSidePanel(
+          dispatchState.deferredSamePanelOpen.partition,
+          dispatchState.deferredSamePanelOpen.request,
+        )
+      }
+      return { rawResult, result: null }
+    }
+
+    if (result.action === 'sidePanel') {
+      options.closePopup()
+      if (dispatchState.handledEvent === 'close') {
+        return { rawResult, result }
+      }
+      const sameExtensionVisibleBefore =
+        dispatchState.visibleBefore?.extensionId === result.extensionId
+      if (
+        sameExtensionVisibleBefore &&
+        (dispatchState.deferredSamePanelOpen !== null || dispatchState.handledEvent === null)
+      ) {
+        options.closeVisibleSidePanel(result.windowId, result.tabId, result.extensionId)
+        return { rawResult, result }
+      }
+      if (dispatchState.handledEvent === null) {
+        options.fallbackOpenFromResult(result)
+      }
+      return { rawResult, result }
+    }
+
+    if (result.action === 'clicked') {
+      options.closePopup()
+    }
+
+    // If a non-sidePanel invocation unexpectedly triggered a synchronous open
+    // event for the same panel, replay it instead of swallowing the request.
+    if (dispatchState.deferredSamePanelOpen) {
+      options.openSidePanel(
+        dispatchState.deferredSamePanelOpen.partition,
+        dispatchState.deferredSamePanelOpen.request,
+      )
+    }
+
+    return { rawResult, result }
+  }
+}
 
 export interface ExtensionSidePanelSurfaceHandle {
   readonly surfaceId: number
