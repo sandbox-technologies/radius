@@ -856,3 +856,14 @@ test('default IDE settings menu has packaged editor icons', () => {
     assert.equal(existsSync(join(iconsDir, iconName)), true, `${iconName} should exist`)
   }
 })
+
+test('live-turn updates preserve active diff mode and base branch selection', () => {
+  assert.match(DIFF_INTERNAL_PAGE_SOURCE, /const selectionRef = React\.useRef/)
+  assert.match(DIFF_INTERNAL_PAGE_SOURCE, /selectionRef\.current = nextSelection/)
+  assert.match(DIFF_INTERNAL_PAGE_SOURCE, /const nextBasePayload = applyProjectGitDiffLiveTurnUpdate\(payload, update\)/)
+  assert.match(DIFF_INTERNAL_PAGE_SOURCE, /mode: selectionRef\.current\.mode/)
+  assert.match(PANEL_DATA_HOOK_SOURCE, /const \[turnDiffCleared, setTurnDiffCleared\] = React\.useState<boolean>/)
+  assert.match(PANEL_DATA_HOOK_SOURCE, /setTurnDiffCleared\(false\)/)
+  assert.match(PANEL_DATA_HOOK_SOURCE, /setTurnDiffCleared\(true\)/)
+  assert.doesNotMatch(PANEL_DATA_HOOK_SOURCE, /clearedTurnScopeId/)
+})

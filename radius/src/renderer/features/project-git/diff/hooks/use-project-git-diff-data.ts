@@ -365,14 +365,14 @@ export function useProjectGitDiffData({
   const fallbackTurnScopeId = normalizedTurnFallbackSignature
     ? `fallback:${normalizedTurnFallbackSignature}`
     : null
-  const [clearedTurnScopeId, setClearedTurnScopeId] = React.useState<string | null>(() =>
-    initialDiffMode ? inputTurnId ?? fallbackTurnScopeId : null,
+  const [turnDiffCleared, setTurnDiffCleared] = React.useState<boolean>(() =>
+    Boolean(initialDiffMode),
   )
   const hasJournalTurnIdentity = Boolean(inputConversationId && inputTurnId)
-  const normalizedTurnId = hasJournalTurnIdentity && clearedTurnScopeId !== inputTurnId ? inputTurnId : null
+  const normalizedTurnId = hasJournalTurnIdentity && !turnDiffCleared ? inputTurnId : null
   const turnFallbackActive = !hasJournalTurnIdentity &&
     fallbackTurnScopeId !== null &&
-    clearedTurnScopeId !== fallbackTurnScopeId
+    !turnDiffCleared
   const turnDiffActive = Boolean(normalizedTurnId || turnFallbackActive)
   const turnFallbackFilesRef = React.useRef(normalizedTurnFallbackFiles)
   const requestedTarget = React.useMemo(
@@ -1017,7 +1017,7 @@ export function useProjectGitDiffData({
       autoLoadQueueRef.current = []
       autoLoadActiveKeysRef.current = new Set()
       setState((current) => beginLoadingState(current, target, requestId))
-      setClearedTurnScopeId(null)
+      setTurnDiffCleared(false)
       setSelectedDiffMode('branch')
       return
     }
@@ -1034,8 +1034,7 @@ export function useProjectGitDiffData({
     autoLoadQueueRef.current = []
     autoLoadActiveKeysRef.current = new Set()
     setState((current) => beginLoadingState(current, target, requestId))
-    const activeTurnScopeId = hasJournalTurnIdentity ? inputTurnId : fallbackTurnScopeId
-    if (activeTurnScopeId) setClearedTurnScopeId(activeTurnScopeId)
+    setTurnDiffCleared(true)
     setSelectedDiffMode(mode)
   }, [cancelActiveBranchEnumerate, clearFileBodyBatch, clearPendingAutomaticLoadCommits, fallbackTurnScopeId, hasJournalTurnIdentity, inputConversationId, inputTurnId, projectPath, selectedBaseBranch])
 
