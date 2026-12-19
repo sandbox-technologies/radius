@@ -4,6 +4,10 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ToolItem } from '@inspector/chat-core'
+import { Editor as CoreEditor } from '@tiptap/core'
+import type { Editor } from '@tiptap/react'
+import { ComposerLinkMenu } from '../../composer/ComposerLinkMenu'
+import { createChatInputExtensions } from '../../composer/createChatInputExtensions'
 import { PermissionApprovalCard } from '../PermissionApproval'
 import { ToolHostProvider } from '../ToolHostContext'
 import { McpTool } from '../Mcp/Container'
@@ -201,6 +205,69 @@ it('Escape closes an open composer menu without denying', async () => {
   expect(menuOpen).toBe(false)
   expect(reply).not.toHaveBeenCalled()
   await act(async () => composer.dispatchEvent(escape()))
+  expect(reply).toHaveBeenCalledExactlyOnceWith({ permissionId: 'command-permission', requestId: 'request', decision: 'deny' })
+})
+
+// A real TipTap/ProseMirror composer in the same drop zone as the card, with a
+// link in the draft. ProseMirror marks Escape as handled itself, which a plain
+// contenteditable stand-in doesn't.
+function mountComposer(container: HTMLElement) {
+  // jsdom has no layout; ProseMirror and the link menu measure ranges.
+  if (!Range.prototype.getClientRects) {
+    Range.prototype.getClientRects = () => [] as unknown as DOMRectList
+    Range.prototype.getBoundingClientRect = () => new DOMRect()
+    cleanups.push(() => {
+      delete (Range.prototype as Partial<Range>).getClientRects
+      delete (Range.prototype as Partial<Range>).getBoundingClientRect
+    })
+  }
+  const row = document.createElement('div')
+  row.setAttribute('data-chat-composer-editor-row', '')
+  container.append(row)
+  const editor = new CoreEditor({
+    element: row,
+    extensions: createChatInputExtensions(),
+    content: '<p>Check <a href="https://example.com">example</a> first</p>',
+  })
+  cleanups.push(() => editor.destroy())
+  editor.view.dom.focus()
+  const escape = () => {
+    const key = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true, cancelable: true })
+    editor.view.dom.dispatchEvent(key)
+    return key
+  }
+  return { editor, escape }
+}
+
+it('Escape in a real composer denies exactly once', async () => {
+  const reply = vi.fn().mockResolvedValue({ ok: true })
+  const { container } = renderMcp(reply, commandItem())
+  const { escape } = mountComposer(container)
+  let key: KeyboardEvent | undefined
+  await act(async () => { key = escape() })
+  expect(key!.defaultPrevented).toBe(true)
+  expect(reply).toHaveBeenCalledExactlyOnceWith({ permissionId: 'command-permission', requestId: 'request', decision: 'deny' })
+})
+
+it('Escape closes the composer link menu before it denies', async () => {
+  const reply = vi.fn().mockResolvedValue({ ok: true })
+  const { container } = renderMcp(reply, commandItem())
+  const { editor, escape } = mountComposer(container)
+  const menuHost = document.createElement('div')
+  document.body.append(menuHost)
+  const menuRoot = createRoot(menuHost)
+  cleanups.push(() => { act(() => menuRoot.unmount()); menuHost.remove() })
+  await act(async () => menuRoot.render(<ComposerLinkMenu editor={editor as unknown as Editor} />))
+  // Clicking a link opens the menu and keeps focus in the editor.
+  const link = editor.view.dom.querySelector('[data-chat-composer-link]')!
+  await act(async () => link.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, cancelable: true })))
+  expect(document.querySelector('[data-chat-composer-link-menu]')).not.toBeNull()
+
+  await act(async () => { escape() })
+  expect(document.querySelector('[data-chat-composer-link-menu]')).toBeNull()
+  expect(reply).not.toHaveBeenCalled()
+
+  await act(async () => { escape() })
   expect(reply).toHaveBeenCalledExactlyOnceWith({ permissionId: 'command-permission', requestId: 'request', decision: 'deny' })
 })
 

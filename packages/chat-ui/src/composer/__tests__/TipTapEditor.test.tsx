@@ -444,6 +444,26 @@ describe('TipTapEditor', () => {
       editorRoot.remove()
     })
 
+    it('closes the menu on Esc from the editor and keeps the key from reaching the composer', async () => {
+      const { editorRoot, focus } = await openLinkMenu()
+      editorRoot.focus()
+      const reachedComposer = vi.fn()
+      document.body.addEventListener('keydown', reachedComposer)
+      const key = escape()
+
+      await act(async () => {
+        editorRoot.dispatchEvent(key)
+      })
+
+      expect(document.querySelector('[data-chat-composer-link-menu]')).toBeNull()
+      expect(key.defaultPrevented).toBe(true)
+      expect(reachedComposer).not.toHaveBeenCalled()
+      expect(focus).not.toHaveBeenCalled()
+      expect(document.activeElement).toBe(editorRoot)
+      document.body.removeEventListener('keydown', reachedComposer)
+      editorRoot.remove()
+    })
+
     it('leaves focus where it is when Esc comes from outside the menu', async () => {
       const { editorRoot, focus } = await openLinkMenu()
       const elsewhere = document.createElement('input')

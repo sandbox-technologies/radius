@@ -54,10 +54,16 @@ export function PermissionApprovalPrompt({
     if (!card) return
     const scope = card.closest('[data-chat-input-drop-zone]') ?? card
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing) return
+      if (event.isComposing) return
       const target = event.target
       if (!(target instanceof Element)) return
       const insideCard = card.contains(target)
+      // ProseMirror marks every Escape it sees as handled, so after the editor
+      // `defaultPrevented` says nothing about an Escape from the composer. A
+      // menu that closes on it (link, @, /) stops it in the editor instead,
+      // so an Escape that still bubbles up here had nothing else to close.
+      const composerEscape = event.key === 'Escape' && !insideCard && event.eventPhase !== Event.CAPTURING_PHASE
+      if (event.defaultPrevented && !composerEscape) return
       const owningEditor = target.closest('[data-chat-composer-editor-row]')
       if (!insideCard && (!owningEditor || target.closest('[data-chat-input-drop-zone]') !== scope)) return
       // A button retains its own Enter behavior; a Claude guidance field must

@@ -232,16 +232,31 @@ export function ComposerLinkMenu({ editor, onOpenLink }: ComposerLinkMenuProps) 
       setEditState(null)
       if (focusWasInMenu) editor.commands.focus()
     }
+    // Focus stays in the editor while the menu is open, and Esc from there
+    // reaches the composer's own handlers before `document`: a pending
+    // permission card denies on it. Close the menu at the editor and stop the
+    // key, the same way the @ and / menus do. ProseMirror has already marked
+    // it handled by now, so that can't be the check.
+    const editorRoot = editor.view?.dom
+    const dismissOnEditorEscape = (event: KeyboardEvent) => {
+      if (event.isComposing || event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      setTarget(null)
+      setEditState(null)
+    }
 
     window.addEventListener('resize', updatePosition)
     document.addEventListener('scroll', updatePosition, true)
     document.addEventListener('pointerdown', dismissOutside, true)
     document.addEventListener('keydown', dismissOnEscape)
+    editorRoot?.addEventListener('keydown', dismissOnEditorEscape)
     return () => {
       window.removeEventListener('resize', updatePosition)
       document.removeEventListener('scroll', updatePosition, true)
       document.removeEventListener('pointerdown', dismissOutside, true)
       document.removeEventListener('keydown', dismissOnEscape)
+      editorRoot?.removeEventListener('keydown', dismissOnEditorEscape)
     }
   }, [editor, target, updatePosition])
 
