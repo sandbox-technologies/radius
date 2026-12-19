@@ -6,7 +6,7 @@ import { ChatStatusBanner, ChatStatusBannerAction } from '@renderer/features/cha
 /** Delivery failures happen before a provider turn exists. */
 export function FirstChatSubmitErrorBanner({ error, onRetry, onDismiss }: {
   error: string | null
-  onRetry: () => void
+  onRetry?: () => void
   onDismiss: () => void
 }) {
   const reducedMotion = useReducedMotion()
@@ -20,7 +20,7 @@ export function FirstChatSubmitErrorBanner({ error, onRetry, onDismiss }: {
       <div role="alert" className="space-y-3 p-4 pr-10">
         <p className="text-sm font-medium">Couldn’t confirm your message</p>
         <p className="text-xs text-neutral-600 dark:text-neutral-300">{error}</p>
-        <ChatStatusBannerAction onClick={onRetry}>Try again</ChatStatusBannerAction>
+        {onRetry && <ChatStatusBannerAction onClick={onRetry}>Try again</ChatStatusBannerAction>}
       </div>
     </ChatStatusBanner>
   )

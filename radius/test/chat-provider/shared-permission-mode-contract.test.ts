@@ -54,7 +54,6 @@ test('new tab keeps one permission override while switching providers', async ()
 test('new tab settings snapshot carries the raw shared permission value', () => {
   const snapshot = runtimeGlobalSnapshotFromSettings({
     preferences: {},
-    piRuntimeModelOverrides: {},
     agentHarnessRuntimeCatalogs: {},
     agentHarnessModelCatalogs: {},
     declaredChatDefaults: {
@@ -208,7 +207,7 @@ test('thinking picks stay local while explicit Settings defaults retain their pe
   assert.match(preloadSource, /ipcRenderer\.invoke\(\s*SETTINGS_SET_DEFAULT_CHAT_EFFORT_CHANNEL,/)
   assert.match(
     mainSource,
-    /isPiCodexIntelligenceLevel\(effort\)[\s\S]*setNativeDefaultChatEffort\(effort\)/,
+    /isRuntimeIntelligenceLevel\(effort\)[\s\S]*setNativeDefaultChatEffort\(effort\)/,
   )
   assert.match(
     settingsRouterSource,
@@ -237,7 +236,9 @@ test('start-surface permission choices update defaults while conversation choice
     commandBridgeSource,
     /'set-default-chat-permissions': \(command\)[\s\S]*getDeps\(\)\.setDefaultChatPermissions\(command\.permissionMode\)/,
   )
-  assert.match(commandBridgeSource, /beginConversationTurn\([\s\S]*session\.context\.runtime/)
+  assert.doesNotMatch(commandBridgeSource, /'select-runtime'/)
+  const transport = await readSource('src/renderer/features/chat/transport/submit-page-message.ts')
+  assert.match(transport, /chatWrite\(\{ type: 'select-runtime', identity: context\.identity, runtime \}\)/)
   assert.match(routingSource, /this\.runtime\.beginConversationTurn\([\s\S]*await this\.effects\.enqueueMessage\(context, initialMessage\)/)
   for (const source of [internalPageSource, commandBridgeSource, routingSource]) {
     assert.doesNotMatch(source, /scopeConversationRuntime/)

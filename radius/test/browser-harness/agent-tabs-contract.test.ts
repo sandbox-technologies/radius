@@ -103,7 +103,7 @@ test('owner release and popup inheritance preserve unrelated ownership records',
 test('turn registry cleanup leaves browser target lifetime to the session layer', async () => {
   const turnRegistry = await source('radius/src/main/features/browser-harness/rpc/browser-harness-turn-registry.ts')
   const sessionRegistry = await source('radius/src/main/features/browser-harness/session/session-registry.ts')
-  const chatTurnService = await source('radius/src/main/lib/chat/chat-turn-service.ts')
+  const chatTurnRuntime = await source('radius/src/main/lib/chat/chat-turn-runtime.ts')
 
   // The turn registry is authorization-only. Owned target lifetime stays on
   // the session registry, while claimed borrowed user tabs are released by
@@ -112,7 +112,7 @@ test('turn registry cleanup leaves browser target lifetime to the session layer'
   assert.match(sessionRegistry, /disposeByConversation/)
   assert.match(sessionRegistry, /SESSION_IDLE_TTL_MS/)
   assert.match(sessionRegistry, /sweepIdle/)
-  assert.match(chatTurnService, /releaseAgentControlledTabsAtTurnEnd\(active\)/)
+  assert.match(chatTurnRuntime, /releaseAgentControlledTabsAtTurnEnd\(context\)/)
 })
 
 test('agent tabs controller routes through the browser harness turn registry', async () => {

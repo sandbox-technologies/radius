@@ -1,7 +1,7 @@
+import { SubagentStream } from '../chat/subagent-stream.ts'
 import { childFileChanges } from '../chat/subagent-file-changes.ts'
 import type { AgentRunEntry, CodexSubagentDetail } from '@inspector/chat-core'
 import * as chatCoreModule from '@inspector/chat-core'
-import * as canonicalEventsModule from '@inspector/chat-core/agent/canonical-radius-events'
 import { unwrapModuleNamespace } from '../module-interop.ts'
 import type { CodexAppServerClient, CodexJsonRpcMessage } from './app-server-client.ts'
 import { CodexCanonicalEventNormalizer } from './codex-canonical-events.ts'
@@ -14,8 +14,7 @@ const record = (value: unknown): Record<string, unknown> => value && typeof valu
 const text = (value: unknown) => typeof value === 'string' ? value : undefined
 
 // Match the journal's CJS interop under node:test/tsx and the bundled worker.
-const { RadiusAgentEventReducer, subagentDisplayName } = unwrapModuleNamespace(chatCoreModule)
-const { createCanonicalRadiusAgentEvent } = unwrapModuleNamespace(canonicalEventsModule)
+const { subagentDisplayName } = unwrapModuleNamespace(chatCoreModule)
 
 async function boundedRequest<T>(client: Pick<CodexAppServerClient, 'request'>, method: string, params: unknown): Promise<T> {
   // Expire the pending RPC itself when falling back to history polling. A child
@@ -85,9 +84,8 @@ type TurnProjection = {
 
 function createTurnProjection(threadId: string, turn: NativeTurn, fallbackStartedAt: number): TurnProjection {
   const normalizer = new CodexCanonicalEventNormalizer(turn.id)
-  const reducer = new RadiusAgentEventReducer()
+  const stream = new SubagentStream(threadId, turn.id)
   const completedItems = new Map<string, NativeItem>()
-  let seq = 0
   let isStreaming = turn.status === 'inProgress'
   const start = turn.startedAt ? turn.startedAt * 1000 : fallbackStartedAt
   const end = turn.durationMs ? start + turn.durationMs : turn.completedAt ? turn.completedAt * 1000 : start
@@ -98,9 +96,7 @@ function createTurnProjection(threadId: string, turn: NativeTurn, fallbackStarte
       completedItems.set(item.id, item as NativeItem)
     }
     if (message.method === 'turn/completed') isStreaming = false
-    reducer.apply(normalizer.normalize(message).map(event => createCanonicalRadiusAgentEvent({
-      ...event, raw: undefined, conversationId: threadId, turnId: turn.id, runId: turn.id, seq: ++seq, createdAt,
-    })), { isStreaming })
+    stream.append(normalizer.normalize(message), isStreaming, createdAt)
   }
   ingest({ method: 'turn/started', params: { threadId, turn } }, start)
   for (const item of turn.items) {
@@ -115,7 +111,7 @@ function createTurnProjection(threadId: string, turn: NativeTurn, fallbackStarte
   if (turn.status !== 'inProgress') ingest({ method: 'turn/completed', params: { threadId, turn } }, end)
   return { ingest,
     run: (index: number): AgentRunEntry => {
-      const { agentItems, fileChanges } = reducer.getState()
+      const { agentItems, fileChanges } = stream.getState()
       return { key: turn.id, runId: turn.id, turnId: turn.id, turnIndex: index, items: agentItems, ...childFileChanges(fileChanges, turn.cwd) }
     },
     repairCompleted: (history: NativeTurn) => {

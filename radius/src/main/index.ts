@@ -1,3 +1,4 @@
+import { onAppQuit, onContentsDestroyed } from './browser-runtime/window-lifetime'
 // Must be the first import: installs `error` listeners on stdout/stderr
 // before anything else can log, so a Ctrl+C teardown that closes the
 // parent pipe doesn't surface as an EPIPE uncaught exception popup.
@@ -42,7 +43,6 @@ import {
 } from '@main/features/files/file-preview-protocol'
 import { registerRadiusWebUiSchemeBeforeReady } from '@main/features/radius-webui-resource-bundles/register-scheme'
 import { startRadiusAutomationServer, stopRadiusAutomationServer } from '@main/features/automation/automation-server'
-import { replyToChatPermission } from '@main/lib/chat/chat-permission-reply'
 import { localElectronDisabledBlinkFeatures } from '@main/lib/local-electron-blink-workarounds'
 import { metadataForNativeTabCreation } from './browser-runtime/tab-creation-policy'
 import { focusSelectedSpaceTab } from './features/profiles/window-manager/focus-selected-space-tab'
@@ -64,6 +64,37 @@ if (browserShellUserDataDir) {
   // existing profiles, sessions, credentials, or encrypted browser data.
   app.setPath('userData', join(app.getPath('appData'), 'Radius'))
 }
+
+setDesktopShell(shell)
+setHarnessReporter(event => {
+  if (event.type === 'auth-changed') return emitAgentAuthChanged()
+  if (event.type === 'login') return reportClaudeLoginFailureToSentry(event.error, event.context)
+  const { extensionId } = event
+  if (event.type === 'exit') {
+    const { code, signal, provider } = event
+    const exit = signal ? `signal ${signal}` : `code ${code ?? 'unknown'}`
+    return captureProcessHealthDiagnostic({
+      kind: 'agent-host-exited-abnormally',
+      processName: 'agent-host',
+      message: `External agent harness ${extensionId} exited abnormally with ${exit}.`,
+      extra: { code, signal, provider },
+    })
+  }
+  const { diagnostic } = event
+  withSentryMain(sentry => {
+    if (diagnostic.level === 'warning' || diagnostic.level === 'error') {
+      sentry.logger[diagnostic.level === 'warning' ? 'warn' : 'error']('agent.operational_warning', {
+        component: diagnostic.source, stage: diagnostic.category, requestId: diagnostic.requestId, extensionId,
+      })
+    }
+    sentry.addBreadcrumb(buildHarnessDiagnosticBreadcrumb(diagnostic, extensionId))
+  })
+})
+initializeRuntimeHost({
+  root: app.getAppPath(), packaged: app.isPackaged, resources: process.resourcesPath,
+  userDataPath: app.getPath('userData'),
+  nodeExecutable: (process as NodeJS.Process & { helperExecPath?: string }).helperExecPath || process.execPath,
+})
 
 const RADIUS_ENABLED_CHROMIUM_FEATURES = [
   'ExperimentalOmniboxLabs',
@@ -733,7 +764,7 @@ import { registerJavaScriptDialogHandlers } from '@main/features/dialogs/javascr
 import { registerDialogPlaygroundHandlers } from '@main/features/dialogs/dialog-playground'
 import { confirmInstallPwa, confirmOpenPwaAppWindow } from '@main/features/pwa/pwa-dialogs'
 import { registerChatStorageHistoryHandlers } from '@main/lib/chat/chat-history-ipc'
-import { chatStorage, closeChatStorage } from '@main/lib/chat/chat-storage-runtime'
+import { chatStorage } from '@main/lib/chat/chat-storage-runtime'
 import { createRecentChatMenuCache } from '@main/lib/chat/recent-chat-menu-cache'
 import {
   createChatFileAttachmentsFromPaths,
@@ -774,7 +805,6 @@ import {
   getReplayController,
   registerReplayIpc,
 } from '@main/lib/replay/replay-controller'
-import { installReplayRuntimeBindings } from '@main/lib/replay/replay-runtime-bindings'
 import { registerSkillsHandlers } from '@main/lib/skills/skills-ipc'
 import { installContentFetchIpcBridge } from '@main/lib/content-fetch/ipc-bridge'
 import { setTelemetrySink } from '@main/lib/content-fetch/telemetry'
@@ -789,14 +819,15 @@ import {
   scheduleHarnessModelCatalogRefresh,
 } from '@main/features/settings/harness-model-catalog-cache'
 import {
-  executeRuntimeManagedAgentSettingsAction,
-  getRuntimeManagedAgentSettingsStatus,
   listAgentHarnessSettingsConfigSources,
   listRuntimeManagedAgentRuntimeCatalogs,
   onAgentHarnessRegistryChanged,
-  respondToRuntimeManagedAgentPlan,
-  submitRuntimeManagedAgentSettings,
 } from '@main/lib/agent-runtime/extensions/service'
+import {
+  executeRuntimeManagedAgentSettingsAction,
+  getRuntimeManagedAgentSettingsStatus,
+  submitRuntimeManagedAgentSettings,
+} from '@main/lib/agent-runtime/extensions/settings'
 import {
   onAgentRuntimeProvisioningChanged,
   scheduleAgentRuntimeProvisioning,
@@ -846,36 +877,22 @@ import {
   BROWSER_SHELL_CLIPBOARD_READ_TEXT_CHANNEL,
   BROWSER_SHELL_CLIPBOARD_WRITE_TEXT_CHANNEL,
   BROWSER_SHELL_SAVE_TEXT_FILE_CHANNEL,
-  CHAT_PERMISSION_REPLY_CHANNEL,
   CHAT_SET_PERMISSION_MODE_CHANNEL,
-  CHAT_PLAN_REPLY_CHANNEL,
-  CHAT_QUESTION_RESOLVE_CHANNEL,
   CHAT_PICK_FILES_CHANNEL,
   CHAT_PICK_PROJECT_DIRECTORY_CHANNEL,
   CHAT_BLOB_GET_CHANNEL,
-  CHAT_TURN_CANCEL_CHANNEL,
-  CHAT_CONVERSATION_CANCEL_CHANNEL,
-  CHAT_TURN_CONTINUE_CHANNEL,
-  CHAT_TURN_HYDRATE_CHANNEL,
-  CHAT_TURN_RESUME_CHANNEL,
-  CHAT_TURN_SUBSCRIBE_CHANNEL,
-  CHAT_TURN_UNSUBSCRIBE_CHANNEL,
   CHAT_TURN_CONTROL_ATTACH_CHANNEL,
   CHAT_TURN_CONTROL_DETACH_CHANNEL,
   CHAT_TURN_ACTIVE_FOR_CONVERSATION_CHANNEL,
   CHAT_TURN_RESUME_ADVICE_CHANNEL,
-  CHAT_BACKGROUND_TASKS_CHANGED_EVENT,
   CHAT_SUBAGENTS_GET_CHANNEL,
   CHAT_SUBAGENT_MESSAGE_SEND_CHANNEL,
   type BrowserShellSubagentMessageRequest,
   type BrowserShellChatSubagentsGetRequest,
-  type SubagentsResponse,
   CHAT_BACKGROUND_TASKS_GET_CHANNEL,
   CHAT_BACKGROUND_TASK_STOP_CHANNEL,
   CHAT_TURN_RESUME_WARNING_DISMISS_CHANNEL,
-  CHAT_TURN_START_CHANNEL,
-  CHAT_TURN_STEER_CHANNEL,
-  type BrowserShellChatConversationCancelRequest,
+  CHAT_WRITE_CHANNEL,
   type BrowserShellChatBackgroundTasksGetRequest,
   type BrowserShellChatBackgroundTasksGetResponse,
   type BrowserShellChatBackgroundTaskStopRequest,
@@ -884,33 +901,16 @@ import {
   type BrowserShellChatResumeAdviceResponse,
   type BrowserShellChatResumeWarningDismissRequest,
   type BrowserShellChatResumeWarningDismissResponse,
-  type BrowserShellChatTurnSubscribeRequest,
   type BrowserShellChatTurnControlAttachRequest,
   type BrowserShellChatTurnControlDetachRequest,
   type BrowserShellChatTurnActiveForConversationRequest,
   type BrowserShellPermissionMode,
-  type BrowserShellPermissionReplyPayload,
-  type BrowserShellPermissionReplyResponse,
-  type BrowserShellPlanReplyPayload,
-  type BrowserShellQuestionResolvePayload,
-  type BrowserShellPlanReplyResponse,
   type BrowserShellSaveTextFileRequest,
   type BrowserShellSaveTextFileResponse,
   type BrowserShellPickProjectDirectoryResponse,
   type BrowserShellPickFilesResponse,
-  type BrowserShellChatTurnCancelRequest,
-  type BrowserShellChatTurnContinueRequest,
-  type BrowserShellChatTurnContinueResponse,
-  type BrowserShellChatTurnHydrateRequest,
-  type BrowserShellChatTurnHydrateResponse,
   type BrowserShellChatBlobGetRequest,
   type BrowserShellChatBlobGetResponse,
-  type BrowserShellChatTurnResumeRequest,
-  type BrowserShellChatTurnResumeResponse,
-  type BrowserShellChatTurnStartRequest,
-  type BrowserShellChatTurnStartResponse,
-  type BrowserShellChatTurnSteerRequest,
-  type BrowserShellChatTurnSteerResponse,
 } from '@shared/chat/contracts'
 import {
   BROWSER_SHELL_FILE_PREVIEW_MAX_BYTES,
@@ -933,12 +933,17 @@ import {
   CHAT_CONVERSATION_OPEN_FROM_HISTORY_EVENT,
   type ChatConversationOpenFromHistoryRequest,
 } from '@shared/chat/history-contracts'
-import { chatTurnService } from '@main/lib/chat/chat-turn-runtime'
+import { setClaudePreferences } from './lib/claude-code/preferences'
+import { call, registerConversations, updateDaemonPreferences } from './lib/chat/radiusd-client'
+import { setHarnessReporter } from './lib/agent-runtime/harness-events'
+import { buildHarnessDiagnosticBreadcrumb } from './lib/agent-runtime/harness-diagnostics-sentry'
+import { reportClaudeLoginFailureToSentry } from './lib/observability/cli-login-failure-sentry'
+import { setDesktopShell } from './lib/agent-runtime/open-path'
+import { initializeRuntimeHost } from './lib/runtime-host'
+import { chatTurnService, onEffect, onDaemonDisconnect } from '@main/lib/chat/chat-turn-runtime'
 import { registerChatVisualizationHandlers } from '@main/lib/chat/chat-visualization-ipc'
 import { registerChatInspectorHandlers } from '@main/lib/chat/chat-inspector-ipc'
-import { claudeSessionRuntime, closeAllClaudeCodeSessions } from '@main/lib/claude-code/session-runtime'
 import { createBrowserShellFilePreviewUrl } from '@main/lib/files/file-preview-stream'
-import { resetIdlePiSessions, hasActivePiRuns } from '@main/lib/pi/pi-runtime-lifecycle'
 import { registerDisplayMediaForAllProfiles } from '@main/features/profiles/session/display-media'
 import { registerWebAuthnAccountSelectionForAllProfiles } from '@main/features/profiles/session/webauthn-accounts'
 import { registerDevToolsHandlers } from '@main/features/devtools/devtools'
@@ -1115,7 +1120,7 @@ import {
   SETTINGS_PREFERENCES_UPDATED_EVENT,
 } from '@shared/settings/channels'
 import { agentPermissionSettingFromPermissionMode } from '@shared/chat/agent-permission-settings'
-import { isPiCodexIntelligenceLevel } from '@shared/pi/codex-runtime-settings'
+import { isRuntimeIntelligenceLevel } from '@shared/agent-runtime/model-controls'
 import {
   getNativeSettingsPreferences,
   type NativeSettingsPreferences,
@@ -1231,7 +1236,7 @@ import {
   startBrowserShellAutoUpdater,
   refreshAutomaticUpdateSettings,
 } from '@main/lib/updates/update-controller'
-import { initSentryMain } from '@main/lib/observability/sentry-runtime'
+import { initSentryMain, withSentryMain } from '@main/lib/observability/sentry-runtime'
 import { beginSpaceOperation } from '@main/lib/observability/space-lifecycle'
 import { reportBackingOrderRefused, reportSpaceWindowAnomaly } from '@main/lib/observability/space-window-anomalies'
 import { startStartupReadinessDiagnostics, recordStartupReadiness, recordUpdateRestartReadiness } from '@main/lib/observability/startup-readiness'
@@ -1242,7 +1247,7 @@ import {
 } from '@main/lib/product-analytics'
 import { createNativeNuxAnalytics } from '@main/features/nux/nux-analytics'
 import type { ProductAnalyticsNuxAction } from '@shared/product-analytics/contracts'
-import { installFatalSignalGuardSentryReporter } from '@main/lib/observability/process-health-sentry-adapter'
+import { installFatalSignalGuardSentryReporter, captureProcessHealthDiagnostic } from '@main/lib/observability/process-health-sentry-adapter'
 import { syncSentryUser } from '@main/lib/observability/sentry-user'
 import { createSentryContentFetchTelemetrySink } from '@main/lib/content-fetch/content-fetch-sentry-adapter'
 import { getNativeAppearanceForWindow } from '@main/lib/native-appearance'
@@ -2242,7 +2247,7 @@ function setBrowserTabShortcutFocusState(
   browserTabShortcutFocusByWindowId.set(window.id, current)
   if (browserTabShortcutFocusCleanupWindowIds.has(window.id)) return
   browserTabShortcutFocusCleanupWindowIds.add(window.id)
-  window.once('closed', () => {
+  onWindowClosed(window, () => {
     browserTabShortcutFocusCleanupWindowIds.delete(window.id)
     browserTabShortcutFocusByWindowId.delete(window.id)
   })
@@ -2315,7 +2320,7 @@ function ensureWarmNewtabRendererStateCleanup(sender: WebContents): void {
   }
   // A destroyed or reloading shell has no keeper listening anymore; a stale
   // ready state or presentation seed must not survive that renderer.
-  sender.once('destroyed', () => {
+  onContentsDestroyed(sender, () => {
     warmNewtabCleanupInstalledShellWebContentsIds.delete(sender.id)
     clear()
   })
@@ -2711,7 +2716,7 @@ function scheduleNativeBlankBrowserTabShortcut(window: BrowserWindow): void {
 
   if (!pendingNewTabShortcutBurstCleanupWindowIds.has(window.id)) {
     pendingNewTabShortcutBurstCleanupWindowIds.add(window.id)
-    window.once('closed', () => {
+    onWindowClosed(window, () => {
       const closingPending = pendingNewTabShortcutBurstsByWindowId.get(window.id)
       if (closingPending) clearTimeout(closingPending.settleTimer)
       pendingNewTabShortcutBurstsByWindowId.delete(window.id)
@@ -2871,9 +2876,7 @@ function handleSettingsPreferenceSideEffects(updates: Partial<NativeSettingsPref
     registerExtensionWindowCreateHandlers()
     broadcastProfilesUpdated()
   }
-  if ('addCoAuthorTrailer' in updates) {
-    resetIdlePiSessions()
-  }
+
 }
 
 function broadcastKeybindingsUpdated(): void {
@@ -3180,7 +3183,19 @@ function showNativeNuxAgentAfterAuth(
   }
 }
 
+function claudeSessionPreferences() {
+  const prefs = getNativeSettingsPreferences()
+  return {
+    claudeCodeOtherMacs: prefs.claudeCodeOtherMacs,
+    claudeCodeLendSignIn: prefs.claudeCodeLendSignIn,
+    claudeCodeDisableExperimentalBetas: prefs.claudeCodeDisableExperimentalBetas,
+    setupLane: prefs.agentHarnessActiveSetupLanes['claude-code'],
+  }
+}
+
 function broadcastSettingsPreferencesUpdated(): void {
+  setClaudePreferences(claudeSessionPreferences())
+  updateDaemonPreferences()
   const payload = getSettingsPreferencesPayload()
   notifySettingsPreferenceChanges(payload)
   for (const window of BrowserWindow.getAllWindows()) {
@@ -3236,7 +3251,6 @@ function finishNativeNuxHarnessConnection(harnessSetup: NativeNuxHarnessSetup): 
   } else {
     broadcastSettingsPreferencesUpdated()
   }
-  resetIdlePiSessions()
   emitAgentAuthChanged()
 
   const bridge = createMacNativeSettingsBridge()
@@ -4687,7 +4701,7 @@ async function playStartupNativeNux(
         () => appQuitRequested || updateRestartWindowCloseGuarded,
         error => console.error('[nux] Presentation close failed', error))
       externalLinkWindowHistory.observe(host)
-      host.once('closed', () => {
+      onWindowClosed(host, () => {
         forgetProfileSpacePresentation(host.id)
         if (!settled) { nativeNuxAnalytics.finish(false); finish(false) }
       })
@@ -5714,7 +5728,7 @@ function ensureBrowserPresentationSurface(window: BrowserWindow): void {
     error => console.error('[spaces] Presentation close failed', error))
   externalLinkWindowHistory.observe(host)
   host.on('focus', () => profileSpaces.schedulePrewarm(activeProfileSpaceWindow(host)))
-  host.once('closed', () => { forgetProfileSpacePresentation(host.id) })
+  onWindowClosed(host, () => { forgetProfileSpacePresentation(host.id) })
 }
 
 function createAndRegisterManagedWindow(options: CreateManagedWindowOptions = {}): BrowserWindow {
@@ -7692,7 +7706,7 @@ function registerSettingsHandlers(): void {
   })
 
   ipcMain.handle(SETTINGS_SET_DEFAULT_CHAT_EFFORT_CHANNEL, (_event, effort) => {
-    if (isPiCodexIntelligenceLevel(effort)) setNativeDefaultChatEffort(effort)
+    if (isRuntimeIntelligenceLevel(effort)) setNativeDefaultChatEffort(effort)
     return getSettingsPreferencesPayload()
   })
 
@@ -7811,9 +7825,6 @@ function registerSettingsHandlers(): void {
 }
 
 const BROWSER_SHELL_DEBUG_LOG_PORT = Number(process.env.RADIUS_DEBUG_LOG_PORT || 0)
-const CHAT_SEND_DEBUG_ENABLED =
-  process.env.RADIUS_CHAT_DEBUG === '1' ||
-  process.env.RADIUS_CHAT_SEND_DEBUG === '1'
 
 let workOSAuthRoutingReady = false
 const pendingWorkOSAuthCallbackUrls: string[] = []
@@ -7830,41 +7841,6 @@ function recordBrowserShellDebugLog(payload: BrowserShellDebugLogPayload): void 
   }
   browserShellDebugLogEvents.push(entry)
   if (browserShellDebugLogEvents.length > 1000) browserShellDebugLogEvents.shift()
-}
-
-function recordChatSendDebugEvent(event: string, detail: Record<string, unknown> = {}): void {
-  if (!CHAT_SEND_DEBUG_ENABLED) return
-  console.info('[browser-shell:chat-send-debug]', event, detail)
-}
-
-function summarizeChatTurnStartRequest(request: BrowserShellChatTurnStartRequest): Record<string, unknown> {
-  const messages = request.request.messages ?? []
-  const lastMessage = messages[messages.length - 1]
-  const attachments = (request.request as { attachments?: unknown; imageAttachments?: unknown })
-  const lastTextLength = (lastMessage?.parts ?? []).reduce((total, part) => {
-    if (!part || typeof part !== 'object') return total
-    const typed = part as { type?: unknown; text?: unknown }
-    return total + (typed.type === 'text' && typeof typed.text === 'string' ? typed.text.length : 0)
-  }, 0)
-  return {
-    requestId: request.requestId,
-    conversationId: request.conversationId,
-    sessionId: request.sessionId,
-    scopeId: request.context.identity.scopeId,
-    cwdPath: request.context.identity.cwdPath ?? null,
-    projectPath: request.context.identity.projectPath ?? null,
-    provider: request.context.runtime.provider,
-    model: request.context.runtime.model,
-    credentialSource: request.context.runtime.credentialSource ?? null,
-    intelligenceLevel: request.context.runtime.intelligenceLevel,
-    speed: request.context.runtime.speed,
-    agentExecutionMode: request.context.runtime.agentExecutionMode,
-    messageCount: messages.length,
-    lastRole: lastMessage?.role ?? null,
-    lastTextLength,
-    attachmentCount: Array.isArray(attachments.attachments) ? attachments.attachments.length : 0,
-    imageAttachmentCount: Array.isArray(attachments.imageAttachments) ? attachments.imageAttachments.length : 0,
-  }
 }
 
 app.on('open-url', (event, url) => {
@@ -8170,7 +8146,6 @@ app.whenReady().then(async () => {
     setup: browserShellWorktreeSetupService,
     terminal: terminalWorkspaceActivityOwner,
     chat: chatTurnService,
-    claude: claudeSessionRuntime,
     projectGit: {
       hasActiveProjectGitChangeWatch,
       closeProjectGitChangeWatches,
@@ -8298,7 +8273,7 @@ app.whenReady().then(async () => {
   initializeGeneralRuntimeSettings()
   setupBrowserShellAutoUpdater({
     deferStartup: true,
-    canInstallAutomatically: () => !hasActivePiRuns() && !appQuitRequested && !deletingSpaceIds.size
+    canInstallAutomatically: () => !appQuitRequested && !deletingSpaceIds.size
       && !downloadService.list().some(download => download.status === 'progressing'),
     beforeInstall: async targetVersion => {
       const accepted = await prepareGlobalRestart(signal => prepareUpdateRestartBrowserRestore(targetVersion, signal), targetVersion)
@@ -8867,7 +8842,7 @@ app.whenReady().then(async () => {
   registerChatStorageHistoryHandlers(chatStorage, refreshApplicationMenuDebounced)
   registerChatTitleHandlers()
   const disposeTabGroupMetadata = registerTabGroupMetadataHandlers()
-  app.once('will-quit', disposeTabGroupMetadata)
+  onAppQuit(app, disposeTabGroupMetadata)
   const completeStartupTabRestore = registerLiveBrowserTabIdsHandler(() => (
     profileRegistry.listProfiles().flatMap(profile => readPersistedBrowserTabIds(profile.id))
   ))
@@ -8878,7 +8853,7 @@ app.whenReady().then(async () => {
   registerProjectSettingsHandlers()
   registerWorktreeHandlers({ openUrlInTab: sendOpenUrlInTab })
   registerWorktreeNotifications()
-  app.once('will-quit', stopWorktreeIpc)
+  onAppQuit(app, stopWorktreeIpc)
   registerWorktreeTabGuards({ closeManagedWindow: (window, request) => {
     if (!browserWindowRuntimes.has(window.id)) return null
     return import('./browser-runtime/window-worktree-close').then(({ closeNativeWorktreeTabs }) =>
@@ -8890,16 +8865,18 @@ app.whenReady().then(async () => {
   // recent-workspaces output but originate outside the recent-workspaces store.
   setWorktreeMetadataChangeListener(broadcastRecentWorkspacesChanged)
   registerTerminalHandlers()
-  registerBrowserHarnessFeature((request) => chatTurnService.cancelTurn(request))
+  registerBrowserHarnessFeature(
+    (request) => chatTurnService.cancelTurn(request),
+    (request) => chatTurnService.takeOverTurn(request),
+  )
   registerCloudVmHandlers()
-  app.once('will-quit', stopCloudVmRuntime)
-  app.once('will-quit', stopAmikaAccess)
+  onAppQuit(app, stopCloudVmRuntime)
+  onAppQuit(app, stopAmikaAccess)
   startupDebug('main:feature-ipc-registered')
   installContentFetchIpcBridge()
   // Current attached-page reads use the separate memory-only tab cache. The
   // retired persistent cache has no production reader; do not open its SQLite
   // database at startup or begin persisting attached page text again.
-  installReplayRuntimeBindings()
   registerReplayIpc()
   // Rebuild the application menu whenever the replay state changes so
   // the Replay submenu reflects the current scenario / mode without
@@ -8961,7 +8938,7 @@ app.whenReady().then(async () => {
     (event): Promise<BrowserShellPickProjectDirectoryResponse> => pickProjectDirectory(event.sender),
   )
   registerAddProjectHandlers()
-  app.once('will-quit', stopAddProjectIpc)
+  onAppQuit(app, stopAddProjectIpc)
   ipcMain.handle(
     CHAT_PICK_FILES_CHANNEL,
     async (event): Promise<BrowserShellPickFilesResponse> => {
@@ -8995,144 +8972,33 @@ app.whenReady().then(async () => {
       }
     },
   )
-  ipcMain.handle(
-    CHAT_TURN_START_CHANNEL,
-    async (event, request: BrowserShellChatTurnStartRequest): Promise<BrowserShellChatTurnStartResponse> => {
-      const startedAt = Date.now()
-      recordChatSendDebugEvent('main-ipc:chat-turn-start-received', {
-        senderId: event.sender.id,
-        ...summarizeChatTurnStartRequest(request),
-      })
-      try {
-        const response = await chatTurnService.startTurn(request, event.sender)
-        recordChatSendDebugEvent('main-ipc:chat-turn-start-response', {
-          requestId: request.requestId,
-          ok: response.ok,
-          turnId: response.turnId ?? null,
-          eventCount: response.events?.length ?? 0,
-          error: response.error ?? null,
-          elapsedMs: Date.now() - startedAt,
-        })
-        return response
-      } catch (err) {
-        recordChatSendDebugEvent('main-ipc:chat-turn-start-threw', {
-          requestId: request.requestId,
-          message: err instanceof Error ? err.message : String(err),
-          elapsedMs: Date.now() - startedAt,
-        })
-        return { ok: false, error: err instanceof Error ? err.message : String(err) }
-      }
+  ipcMain.handle(CHAT_WRITE_CHANNEL, async (event, write: import('@shared/chat/contracts').ConversationWrite) => {
+    try {
+      return await chatTurnService.write(write, event.sender)
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  })
+  setClaudePreferences(claudeSessionPreferences())
+  const disposeConversations = registerConversations(ipcMain, {
+    app, onEffect, onDisconnect: onDaemonDisconnect, preferences: claudeSessionPreferences,
+    async handleBrowserRpc(payload) {
+      const { handleBrowserHarnessRpc } = await import('./features/browser-harness/rpc/browser-harness-rpc-server')
+      return handleBrowserHarnessRpc(payload)
     },
-  )
-  ipcMain.handle(
-    CHAT_TURN_CONTINUE_CHANNEL,
-    async (_event, request: BrowserShellChatTurnContinueRequest): Promise<BrowserShellChatTurnContinueResponse> => {
-      const startedAt = Date.now()
-      recordChatSendDebugEvent('main-ipc:chat-turn-continue-received', {
-        turnId: request.turnId,
-      })
-      try {
-        const response = await chatTurnService.continueTurn(request)
-        recordChatSendDebugEvent('main-ipc:chat-turn-continue-response', {
-          turnId: request.turnId,
-          ok: response.ok,
-          error: response.error ?? null,
-          elapsedMs: Date.now() - startedAt,
-        })
-        return response
-      } catch (err) {
-        recordChatSendDebugEvent('main-ipc:chat-turn-continue-threw', {
-          turnId: request.turnId,
-          message: err instanceof Error ? err.message : String(err),
-          elapsedMs: Date.now() - startedAt,
-        })
-        return { ok: false, error: err instanceof Error ? err.message : String(err) }
-      }
-    },
-  )
-  ipcMain.handle(
-    CHAT_TURN_RESUME_CHANNEL,
-    async (event, request: BrowserShellChatTurnResumeRequest): Promise<BrowserShellChatTurnResumeResponse> => {
-      try {
-        const response = await chatTurnService.resumeTurn(request, event.sender)
-        if (!response.ok || response.events.length > 0 || response.end) {
-          recordChatSendDebugEvent('main-ipc:chat-turn-resume-response', {
-            turnId: request.turnId,
-            afterSeq: request.afterSeq,
-            ok: response.ok,
-            eventCount: response.events.length,
-            hasEnd: Boolean(response.end),
-            error: response.error ?? null,
-          })
-        }
-        return response
-      } catch (err) {
-        recordChatSendDebugEvent('main-ipc:chat-turn-resume-threw', {
-          turnId: request.turnId,
-          afterSeq: request.afterSeq,
-          message: err instanceof Error ? err.message : String(err),
-        })
-        return {
-          ok: false,
-          events: [],
-          error: err instanceof Error ? err.message : String(err),
-        }
-      }
-    },
-  )
-  ipcMain.handle(
-    CHAT_TURN_SUBSCRIBE_CHANNEL,
-    async (event, request: BrowserShellChatTurnSubscribeRequest) => {
-      try {
-        return await chatTurnService.subscribeTurn(request, event.sender)
-      } catch (err) {
-        return { ok: false, active: false, error: err instanceof Error ? err.message : String(err) }
-      }
-    },
-  )
-  ipcMain.on(
-    CHAT_TURN_UNSUBSCRIBE_CHANNEL,
-    (event, request: BrowserShellChatTurnSubscribeRequest) => {
-      chatTurnService.unsubscribeTurn(request, event.sender)
-    },
-  )
-  ipcMain.handle(
-    CHAT_TURN_CONTROL_ATTACH_CHANNEL,
-    async (event, request: BrowserShellChatTurnControlAttachRequest) => {
-      try {
-        return await chatTurnService.attachBrowserControl(request, event.sender)
-      } catch (err) {
-        return { ok: false, active: false, error: err instanceof Error ? err.message : String(err) }
-      }
-    },
-  )
-  ipcMain.on(
-    CHAT_TURN_CONTROL_DETACH_CHANNEL,
-    (event, request: BrowserShellChatTurnControlDetachRequest) => {
-      chatTurnService.detachBrowserControl(request, event.sender)
-    },
-  )
+  })
+  onAppQuit(app, disposeConversations)
+  ipcMain.handle(CHAT_TURN_CONTROL_ATTACH_CHANNEL, (event, request: BrowserShellChatTurnControlAttachRequest) =>
+    chatTurnService.attachBrowserControl(request, event.sender))
+  ipcMain.on(CHAT_TURN_CONTROL_DETACH_CHANNEL, (event, request: BrowserShellChatTurnControlDetachRequest) =>
+    chatTurnService.detachBrowserControl(request, event.sender))
   ipcMain.handle(
     CHAT_TURN_ACTIVE_FOR_CONVERSATION_CHANNEL,
     async (_event, request: BrowserShellChatTurnActiveForConversationRequest) => {
       try {
-        return await chatTurnService.activeTurnForConversation(request)
+        return await call('activeTurnForConversation', request)
       } catch (err) {
         return { ok: false, turnId: null, error: err instanceof Error ? err.message : String(err) }
-      }
-    },
-  )
-  ipcMain.handle(
-    CHAT_TURN_HYDRATE_CHANNEL,
-    async (_event, request: BrowserShellChatTurnHydrateRequest): Promise<BrowserShellChatTurnHydrateResponse> => {
-      try {
-        return await chatTurnService.hydrateConversation(request)
-      } catch (err) {
-        return {
-          ok: false,
-          turns: [],
-          error: err instanceof Error ? err.message : String(err),
-        }
       }
     },
   )
@@ -9159,73 +9025,10 @@ app.whenReady().then(async () => {
       }
     },
   )
-  ipcMain.handle(
-    CHAT_SUBAGENTS_GET_CHANNEL,
-    async (_event, request: BrowserShellChatSubagentsGetRequest): Promise<SubagentsResponse> => {
-      if (typeof request?.conversationId !== 'string' || !request.conversationId.trim()
-        || (request.threadId !== undefined && typeof request.threadId !== 'string')) {
-        return { ok: false, agents: [], error: 'Missing conversation or invalid subagent id.' }
-      }
-      try {
-        const { SubagentStore } = await import('./lib/chat/subagent-store.ts')
-        const store = new SubagentStore()
-        const response = await store.readWithFallback(request.conversationId, request.threadId, async (threadId) => {
-          if (threadId.startsWith('claude:')) {
-            const { getClaudeCodeSessionStore } = await import('./lib/claude-code/session-map.ts')
-            const parentId = getClaudeCodeSessionStore().getClaudeSessionId(request.conversationId)
-            if (!parentId) return undefined
-            const { readExistingClaudeSubagent } = await import('./lib/claude-code/subagent-history.ts')
-            return readExistingClaudeSubagent(parentId, threadId)
-          }
-          const { getCodexBridgeThreadStore } = await import('./lib/codex/thread-map.ts')
-          const parentId = getCodexBridgeThreadStore().getCodexThreadId(request.conversationId)
-          if (!parentId) return undefined
-          const { CodexAppServerClient } = await import('./lib/codex/app-server-client.ts')
-          const { readExistingSubagent } = await import('./lib/codex/subagent-tracker.ts')
-          const client = new CodexAppServerClient()
-          // Initialization/read promises report failures through the IPC response.
-          client.on('error', () => {})
-          try {
-            await client.initialize()
-            return await readExistingSubagent(client, parentId, threadId)
-          } finally { client.close() }
-        })
-        if (response.detail) {
-          const parentBusy = (await chatTurnService.activeTurnForConversation({ conversationId: request.conversationId })).turnId
-          if (parentBusy || response.detail.status === 'running') response.detail.messaging = { supported: false, reason: 'Wait for the parent and child turns to finish before sending.' }
-          else if (response.detail.threadId.startsWith('claude:')) {
-            const threadId = response.detail.threadId
-            response.detail.messaging = await claudeSessionRuntime.run(value => value.subagentMessagingCapability(request.conversationId, threadId))
-          }
-          else {
-            const { getCodexBridgeThreadStore } = await import('./lib/codex/thread-map.ts')
-            const { codexSubagentMessagingCapability } = await import('./lib/codex/subagent-messaging.ts')
-            response.detail.messaging = codexSubagentMessagingCapability(store, request.conversationId, getCodexBridgeThreadStore().getCodexThreadId(request.conversationId))
-          }
-        }
-        return response
-      } catch (error) {
-        return { ok: false, agents: [], error: error instanceof Error ? error.message : 'Could not load subagents.' }
-      }
-    },
-  )
-  ipcMain.handle(CHAT_SUBAGENT_MESSAGE_SEND_CHANNEL, async (_event, request: BrowserShellSubagentMessageRequest) => {
-    try {
-      if (!request || ['conversationId', 'threadId', 'text', 'clientMessageId'].some(key =>
-        typeof request[key as keyof BrowserShellSubagentMessageRequest] !== 'string' || !request[key as keyof BrowserShellSubagentMessageRequest].trim())) {
-        return { ok: false, error: 'Invalid subagent message.' }
-      }
-      const { SubagentStore } = await import('./lib/chat/subagent-store.ts')
-      const store = new SubagentStore()
-      const committed = store.read(request.conversationId, request.threadId).detail?.userMessages?.find(message => message.id === request.clientMessageId)
-      if (committed) return committed.text === request.text ? { ok: true } : { ok: false, error: 'This message id was already used for different text.' }
-      if ((await chatTurnService.activeTurnForConversation({ conversationId: request.conversationId })).turnId) return { ok: false, error: 'Wait for the parent turn to finish before sending.' }
-      if (request.threadId.startsWith('claude:')) return await claudeSessionRuntime.run(value => value.sendSubagentMessage(request))
-      const { getCodexBridgeThreadStore } = await import('./lib/codex/thread-map.ts')
-      const { sendCodexSubagentMessage } = await import('./lib/codex/subagent-messaging.ts')
-      return await sendCodexSubagentMessage(request, getCodexBridgeThreadStore().getCodexThreadId(request.conversationId), store)
-    } catch (error) { return { ok: false, error: error instanceof Error ? error.message : String(error) } }
-  })
+  ipcMain.handle(CHAT_SUBAGENTS_GET_CHANNEL, (_event, request: BrowserShellChatSubagentsGetRequest) =>
+    call('subagents', request))
+  ipcMain.handle(CHAT_SUBAGENT_MESSAGE_SEND_CHANNEL, (_event, request: BrowserShellSubagentMessageRequest) =>
+    call('sendSubagent', request))
   ipcMain.handle(
     CHAT_BACKGROUND_TASKS_GET_CHANNEL,
     async (_event, request: BrowserShellChatBackgroundTasksGetRequest): Promise<BrowserShellChatBackgroundTasksGetResponse> => {
@@ -9235,7 +9038,7 @@ app.whenReady().then(async () => {
         return {
           ok: true,
           conversationId,
-          tasks: claudeSessionRuntime.peek()?.getBackgroundTasks(conversationId) ?? [],
+          tasks: await call('backgroundTasks', conversationId),
         }
       } catch (err) {
         return {
@@ -9257,81 +9060,22 @@ app.whenReady().then(async () => {
         // Background-task registries are a Claude Code concept today; the
         // session manager answers 'unreachable' for conversations it does not
         // own, which is also the honest answer for other providers.
-        return { status: await claudeSessionRuntime.ifStarted(value => value.stopBackgroundTask(conversationId, taskId), 'unreachable' as const) }
+        return { status: await call('stopBackgroundTask', conversationId, taskId) }
       } catch (err) {
         return { status: 'unreachable', error: err instanceof Error ? err.message : String(err) }
       }
     },
   )
-  claudeSessionRuntime.subscribeBackgroundTasks((snapshot) => {
-    for (const window of BrowserWindow.getAllWindows()) {
-      if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
-        window.webContents.send(CHAT_BACKGROUND_TASKS_CHANGED_EVENT, snapshot)
-      }
-    }
-  })
   ipcMain.handle(
     CHAT_BLOB_GET_CHANNEL,
     async (_event, request: BrowserShellChatBlobGetRequest): Promise<BrowserShellChatBlobGetResponse> => {
       try {
-        const blob = await chatTurnService.readChatBlob(request?.refId ?? '')
+        const blob = await call('readChatBlob', request?.refId ?? '')
         if (!blob) return { ok: false, error: 'Blob not found.' }
         return { ok: true, mimeType: blob.mimeType, base64: blob.base64 }
       } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : String(err) }
       }
-    },
-  )
-  ipcMain.on(CHAT_TURN_CANCEL_CHANNEL, (_event, request: BrowserShellChatTurnCancelRequest) => {
-    recordChatSendDebugEvent('main-ipc:chat-turn-cancel-received', {
-      turnId: request.turnId ?? null,
-      requestId: request.requestId ?? null,
-    })
-    chatTurnService.cancelTurn(request)
-  })
-  ipcMain.on(CHAT_CONVERSATION_CANCEL_CHANNEL, (_event, request: BrowserShellChatConversationCancelRequest) => {
-    recordChatSendDebugEvent('main-ipc:chat-conversation-cancel-received', {
-      conversationId: request?.conversationId ?? null,
-    })
-    chatTurnService.cancelConversation(request?.conversationId ?? '')
-  })
-  ipcMain.handle(
-    CHAT_TURN_STEER_CHANNEL,
-    async (_event, request: BrowserShellChatTurnSteerRequest): Promise<BrowserShellChatTurnSteerResponse> => {
-      const startedAt = Date.now()
-      recordChatSendDebugEvent('main-ipc:chat-turn-steer-received', {
-        turnId: request.turnId,
-        requestId: request.requestId,
-        messageLength: request.message.length,
-        imageCount: request.images?.length ?? 0,
-      })
-      try {
-        const response = await chatTurnService.steerTurn(request)
-        recordChatSendDebugEvent('main-ipc:chat-turn-steer-response', {
-          turnId: request.turnId,
-          requestId: request.requestId,
-          ok: response.ok,
-          error: response.error ?? null,
-          elapsedMs: Date.now() - startedAt,
-        })
-        return response
-      } catch (err) {
-        recordChatSendDebugEvent('main-ipc:chat-turn-steer-threw', {
-          turnId: request.turnId,
-          requestId: request.requestId,
-          message: err instanceof Error ? err.message : String(err),
-          elapsedMs: Date.now() - startedAt,
-        })
-        return { ok: false, error: err instanceof Error ? err.message : String(err) }
-      }
-    },
-  )
-  ipcMain.handle(
-    CHAT_PERMISSION_REPLY_CHANNEL,
-    async (_event, payload: BrowserShellPermissionReplyPayload): Promise<BrowserShellPermissionReplyResponse> => {
-      const { replyToSubagentPermission } = await import('./lib/chat/subagent-store.ts')
-      const child = replyToSubagentPermission(payload)
-      return child ? child.ok ? { ok: true } : { ok: false, error: child.error ?? 'Child permission was not accepted.' } : replyToChatPermission(payload)
     },
   )
   ipcMain.handle(
@@ -9342,26 +9086,7 @@ app.whenReady().then(async () => {
       if (!conversationId || (mode !== 'default' && mode !== 'ask' && mode !== 'auto-approve' && mode !== 'bypass')) {
         return false
       }
-      return await claudeSessionRuntime.ifStarted(value => value.setLivePermissionMode(conversationId, mode), false)
-    },
-  )
-  ipcMain.handle(CHAT_QUESTION_RESOLVE_CHANNEL, async (_event, payload: BrowserShellQuestionResolvePayload) => {
-    return await chatTurnService.resolveAsyncQuestion(payload)
-      ? { ok: true }
-      : { ok: false, error: 'This question is no longer available.' }
-  })
-  ipcMain.handle(
-    CHAT_PLAN_REPLY_CHANNEL,
-    async (_event, payload: BrowserShellPlanReplyPayload): Promise<BrowserShellPlanReplyResponse> => {
-      try {
-        const response = await respondToRuntimeManagedAgentPlan(payload)
-        if (!await chatTurnService.recordPlanResolved(payload, response)) {
-          return { ok: false, error: 'This plan is no longer awaiting a response.' }
-        }
-        return response
-      } catch (error) {
-        return { ok: false, error: error instanceof Error ? error.message : String(error) }
-      }
+      return await call('setPermissionMode', conversationId, mode)
     },
   )
   registerFindInPageHandlers()
@@ -9689,7 +9414,6 @@ async function runAppQuitCleanup(): Promise<void> {
   await quitDiagnostics.step('terminals', () => stopLoadedTerminalRuntime())
   quitDiagnostics.step('project-settings-watchers', () => shutdownProjectSettingsWatchers())
   const cleanup = Promise.allSettled([
-    quitDiagnostics.step('chat-storage', closeChatStorage),
     quitDiagnostics.step('recently-closed-storage', closeUndoLedgerStorage),
     quitDiagnostics.step('content-extraction', closeContentFetchRuntime),
     quitDiagnostics.step('automation-server', () => Promise.resolve().then(() => stopRadiusAutomationServer())),
@@ -9699,10 +9423,7 @@ async function runAppQuitCleanup(): Promise<void> {
     quitDiagnostics.step('git-watchers', () => { stopProjectGitIpc(); return closeAllProjectGitChangeWatches() }),
     // Detach the browser harness's CDP sessions; Electron tears down the pages.
     quitDiagnostics.step('browser-harness', () => browserSessions.disposeAll('quit')),
-    // Persistent Claude Code SDK sessions (and their background tasks) die with the app.
-    quitDiagnostics.step('claude-sessions', closeAllClaudeCodeSessions),
-    quitDiagnostics.step('acp-sessions', () => import('@main/lib/acp/runner.ts')
-      .then(({ closeAllAcpSessions }) => closeAllAcpSessions())),
+
     // Let chat turns that are already being reported to the backend land.
     quitDiagnostics.step('chat-telemetry', () => import('@main/lib/observability/chat-telemetry/chat-turn-recorder.ts')
       .then(({ chatTurnTelemetryRecorder }) => chatTurnTelemetryRecorder.flush(2_000))),

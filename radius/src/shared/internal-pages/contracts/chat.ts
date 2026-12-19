@@ -3,15 +3,12 @@ import type { AppearanceSnapshot } from '@shared/appearance/contracts'
 import type {
   BrowserTabAttachmentDescriptor,
   ChatAttachment,
-  ChatMessage,
   MentionContextDescriptor,
 } from '@inspector/contracts'
 import type {
   BrowserShellChatContextPayload,
-  BrowserShellChatEndPayload,
   BrowserShellChatQuoteAttachment,
   BrowserShellPermissionMode,
-  BrowserShellPermissionReplyPayload,
   BrowserShellRuntimeSelection,
 } from '@shared/chat/contracts'
 import type {
@@ -39,7 +36,7 @@ import type {
   BrowserShellWorktreeStatus,
 } from '@shared/worktrees/contracts'
 import type { ChatLinkNavigationTarget } from '@shared/chat/link-navigation'
-import type { PiCodexIntelligenceLevel } from '@shared/pi/codex-runtime-settings'
+import type { RuntimeIntelligenceLevel } from '@shared/agent-runtime/model-controls'
 import type { BrowserFocusIntent } from '@shared/tabs/browser-focus-intent'
 import type { ChatPageContextSeed } from '@shared/chat/chat-page-context'
 
@@ -66,7 +63,6 @@ export interface NewtabGlobalSnapshot {
    * steers during a running turn (⌘Enter does the opposite). Absent → steer.
    */
   enterDuringTurn?: 'queue' | 'steer'
-  piRuntimeModelOverrides?: Record<string, unknown>
   agentHarnessRuntimeCatalogs?: AgentHarnessRuntimeCatalogsByProvider
   agentHarnessModelCatalogs?: AgentHarnessModelCatalogsByProvider
   /**
@@ -123,32 +119,6 @@ export interface ChatPageConversationSnapshot {
   }
 }
 
-export interface ChatPageSessionSnapshot {
-  isStreaming: boolean
-  faviconStatus?: 'streaming' | 'done' | null
-  errorMessage?: string | null
-  lastTurnEnd?: BrowserShellChatEndPayload | null
-  messageCount?: number
-  messages?: ChatMessage[]
-  /** Identifies the complete message list after this delivery. */
-  messageRevision?: string
-  /** Wire only. Keep the first `start` messages from this base and replace the remainder. */
-  messagePatch?: { baseRevision: string; start: number; messages: ChatMessage[] }
-  /**
-   * The active turn id, if any. The surface owns its own reducer and subscribes
-   * to this turn's raw event stream directly; the host only needs to surface
-   * the id so a freshly-mounted surface can attach without polling.
-   */
-  activeTurnId?: string | null
-  /**
-   * Transcript turn index for `activeTurnId`, or the pending submitted turn
-   * before main has allocated a concrete turn id. The internal chat surface
-   * reduces raw events locally, so it needs this replacement boundary
-   * immediately when a resubmit restarts from an earlier user message.
-   */
-  activeTurnIndex?: number | null
-}
-
 export interface ChatPageSeedSnapshot {
   prompt: string
   mentionContexts?: MentionContextDescriptor[]
@@ -184,14 +154,6 @@ export interface ChatPageQueuedMessageSnapshot {
 export interface ChatPageComposerSnapshot {
   draft: string
   pendingSeed?: ChatPageSeedSnapshot
-  /**
-   * Host-owned queued messages for this conversation. Present (possibly
-   * empty) whenever the host owns queueing — the page renders chips from
-   * this list and posts queue/queue-steer/queue-remove/queue-clear commands instead of
-   * keeping a local queue. Absent on older hosts, which tells the page to
-   * fall back to its legacy page-local queue.
-   */
-  queuedMessages?: ChatPageQueuedMessageSnapshot[]
 }
 
 export interface ChatPageProjectSnapshot {
@@ -249,29 +211,52 @@ export interface ChatPageSnapshot {
   conversation?: ChatPageConversationSnapshot
   context?: BrowserShellChatContextPayload
   runtime?: BrowserShellRuntimeSelection
-  session?: ChatPageSessionSnapshot
   composer?: ChatPageComposerSnapshot
   surface?: ChatPageSurfaceSnapshot
 }
 
-export interface ChatPageCommandResult {
-  clientMessageId: string
-  ok: boolean
-  error?: string
-  /** A failed steer is retained by the host queue, not accepted into the turn. */
-  queued?: boolean
+interface ConversationMessage {
+  conversationId: string
+  clientMessageId?: string
+  runtime?: Partial<BrowserShellRuntimeSelection>
+  text: string
+  htmlContent?: string
+  mentionContexts?: MentionContextDescriptor[]
+  imageAttachments?: ChatAttachment[]
+  quoteAttachments?: BrowserShellChatQuoteAttachment[]
+  tabAttachments?: BrowserTabAttachmentDescriptor[]
 }
 
+export type ConversationMutation =
+  | (ConversationMessage & {
+      type: 'send'
+      preserveDraft?: boolean
+      codexContextRecovery?: 'image-limit'
+      resubmit?: {
+        messageIndex: number
+        messageId: string
+      }
+    })
+  | (ConversationMessage & {
+      type: 'steer'
+      preserveDraft?: boolean
+      /** Reject delivery if the originating question turn has ended or changed. */
+      expectedTurnId?: string
+    })
+  | (ConversationMessage & { type: 'queue'; inputText?: string })
+  | { type: 'queue-steer'; conversationId: string; queuedMessageId: string }
+  | { type: 'queue-remove'; conversationId: string; queuedMessageId: string }
+  | { type: 'queue-clear'; conversationId: string }
+  | { type: 'cancel'; conversationId: string }
+  | { type: 'select-runtime'; conversationId: string; runtime: Partial<BrowserShellRuntimeSelection>; userPick?: boolean }
+
+export type MutationResult = { ok: boolean; error?: string; queued?: boolean }
+
 export interface ChatPageReadyCapabilities {
-  /** Advertise local event reduction to older hosts before requesting message patches. */
-  surfaceOwnedTurnHydration?: number
-  /** Can reconstruct updates against the previous full transcript. */
-  messageReferences?: boolean
   /** The mounted editor has installed the hidden reset/commit handlers. */
   warmNewtabReset?: number
 }
 
-export const CHAT_PAGE_SURFACE_OWNED_TURN_HYDRATION_VERSION = 1
 
 export type ChatPageCommand =
   | {
@@ -279,63 +264,7 @@ export type ChatPageCommand =
       chatId: string | null
       presentationGeneration?: string | null
       capabilities?: ChatPageReadyCapabilities
-      /** The page missed the referenced transcript and needs a complete replay. */
-      requireMessages?: boolean
     }
-  | {
-      type: 'send'
-      chatId: string
-      clientMessageId?: string
-      /** Card replies and recovery preserve the composer draft and request a delivery acknowledgement. */
-      preserveDraft?: boolean
-      codexContextRecovery?: 'image-limit'
-      runtime?: Partial<BrowserShellRuntimeSelection>
-      text: string
-      htmlContent?: string
-      mentionContexts?: MentionContextDescriptor[]
-      imageAttachments?: ChatAttachment[]
-      quoteAttachments?: BrowserShellChatQuoteAttachment[]
-      tabAttachments?: BrowserTabAttachmentDescriptor[]
-      resubmit?: {
-        messageIndex: number
-      }
-    }
-  | {
-      type: 'steer'
-      chatId: string
-      clientMessageId?: string
-      /** Card replies preserve the independent composer draft and request a delivery acknowledgement. */
-      preserveDraft?: boolean
-      /** Reject delivery if the originating question turn has ended or changed. */
-      expectedTurnId?: string
-      runtime?: Partial<BrowserShellRuntimeSelection>
-      text: string
-      htmlContent?: string
-      mentionContexts?: MentionContextDescriptor[]
-      imageAttachments?: ChatAttachment[]
-      quoteAttachments?: BrowserShellChatQuoteAttachment[]
-      tabAttachments?: BrowserTabAttachmentDescriptor[]
-    }
-  | {
-      type: 'queue'
-      chatId: string
-      clientMessageId?: string
-      runtime?: Partial<BrowserShellRuntimeSelection>
-      /** Final send text (attachment notes already combined in). */
-      text: string
-      /** Raw composer text, echoed back in the snapshot for edit-restore. */
-      inputText?: string
-      htmlContent?: string
-      mentionContexts?: MentionContextDescriptor[]
-      imageAttachments?: ChatAttachment[]
-      quoteAttachments?: BrowserShellChatQuoteAttachment[]
-      tabAttachments?: BrowserTabAttachmentDescriptor[]
-    }
-  | { type: 'queue-steer'; chatId: string; queuedMessageId: string }
-  | { type: 'queue-remove'; chatId: string; queuedMessageId: string }
-  | { type: 'queue-clear'; chatId: string }
-  | { type: 'cancel'; chatId: string }
-  | { type: 'continue'; chatId: string }
   | { type: 'preview-tab'; tabId: number | null }
   | { type: 'open-link'; target: ChatLinkNavigationTarget }
   | {
@@ -347,12 +276,9 @@ export type ChatPageCommand =
   // `userPick` marks a model, effort or speed the user chose in the composer.
   // Only those are remembered as the seed for the next new chat.
   | { type: 'select-start-runtime'; runtime: BrowserShellRuntimeSelection; userPick?: boolean }
-  | { type: 'select-runtime'; chatId: string; runtime: Partial<BrowserShellRuntimeSelection>; userPick?: boolean }
-  | { type: 'update-runtime'; chatId: string; runtime: Partial<BrowserShellRuntimeSelection> }
   | { type: 'set-default-chat-model'; model: string }
-  | { type: 'set-default-chat-effort'; effort: PiCodexIntelligenceLevel }
+  | { type: 'set-default-chat-effort'; effort: RuntimeIntelligenceLevel }
   | { type: 'set-default-chat-permissions'; permissionMode: BrowserShellPermissionMode }
-  | { type: 'generate-title'; chatId: string; userMessage: string }
   | { type: 'set-draft'; chatId: string; value: string }
   | {
       type: 'open-review-diff'
@@ -364,7 +290,6 @@ export type ChatPageCommand =
       initialFilePath?: string | null
       files: ChatPageReviewDiffFile[]
     }
-  | { type: 'permission-reply'; payload: BrowserShellPermissionReplyPayload }
   | { type: 'open-settings'; section?: 'chat' | string }
 
 export interface TerminalTogglePayload {
@@ -419,7 +344,7 @@ export const CHAT_PAGE = defineInternalPage({
     'newtab:delete-archived-project': channel<{ path: string }>(),
     'newtab:default-browser-status-request': channel<Record<string, never>>(),
     'newtab:set-default-browser': channel<{ requestId: string }>(),
-    'newtab:set-default-chat-effort': channel<{ effort: PiCodexIntelligenceLevel }>(),
+    'newtab:set-default-chat-effort': channel<{ effort: RuntimeIntelligenceLevel }>(),
     'newtab:set-default-chat-permissions': channel<{ permissionMode: BrowserShellPermissionMode }>(),
     'chat:project-branches-refresh': channel<{ projectPath: string | null } & NewtabProjectGitRequestMetadata>(),
     'chat:project-branch-checkout': channel<{ projectPath: string | null; branchName: string } & NewtabProjectGitRequestMetadata>(),
@@ -443,7 +368,6 @@ export const CHAT_PAGE = defineInternalPage({
   },
   hostMessages: {
     'chat:snapshot': channel<ChatPageSnapshot>(),
-    'chat:command-result': channel<ChatPageCommandResult>(),
     'chat:visibility-state': channel<ChatPageVisibilityStatePayload>(),
     'theme:changed': channel<AppearanceSnapshot>(),
     'profiles:updated': channel<{

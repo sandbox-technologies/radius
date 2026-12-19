@@ -20,11 +20,11 @@ const CHAT_HISTORY_MENU_GROUPS_SOURCE = source('src/main/lib/chat/chat-history-m
 const HISTORY_CONTRACTS_SOURCE = source('src/shared/chat/history-contracts.ts')
 
 test('application menu exposes recent chat history from durable metadata only', () => {
-  assert.match(APPLICATION_MENU_SOURCE, /label:\s*'History'/)
+  assert.match(APPLICATION_MENU_SOURCE, /label:\s*t\('appMenu.history'\)/)
   assert.match(APPLICATION_MENU_SOURCE, /listRecentChats/)
   assert.match(APPLICATION_MENU_SOURCE, /openRecentChat/)
-  assert.match(APPLICATION_MENU_SOURCE, /label:\s*'Recent Chats'/)
-  assert.match(APPLICATION_MENU_SOURCE, /label:\s*'See More'/)
+  assert.match(APPLICATION_MENU_SOURCE, /label:\s*t\('appMenu.recentChats'\)/)
+  assert.match(APPLICATION_MENU_SOURCE, /label:\s*t\('appMenu.seeMore'\)/)
   assert.match(APPLICATION_MENU_SOURCE, /slice\(0,\s*RECENT_CHAT_MENU_LIMIT\)/)
   assert.match(APPLICATION_MENU_SOURCE, /groupChatHistoryEntriesByCreatedDate\(recentChats\)/)
   assert.match(APPLICATION_MENU_SOURCE, /dateMenuLabel\(dayTimestamp\)/)
@@ -34,14 +34,16 @@ test('application menu exposes recent chat history from durable metadata only', 
 })
 
 test('main process backs the native chat menu with the shared SQLite index', () => {
-  assert.match(MAIN_SOURCE, /applicationMenuChatConversationIndex\.listRecent\(45\)/)
+  assert.match(MAIN_SOURCE, /chatStorage\.listRecent\(45\)/)
   assert.match(MAIN_SOURCE, /openRecentChat:\s*openRecentChatFromApplicationMenu/)
   assert.match(MAIN_SOURCE, /CHAT_CONVERSATION_OPEN_FROM_HISTORY_EVENT/)
   assert.match(MAIN_SOURCE, /sendOpenChatFromHistory/)
-  assert.match(MAIN_SOURCE, /const chatDatabase = openAgentChatDatabase\(\)/)
-  assert.match(MAIN_SOURCE, /new SqliteChatConversationIndexStore\(chatDatabase\)/)
-  assert.match(MAIN_SOURCE, /new SqliteChatHistoryStore\(chatDatabase,\s*chatConversationIndex\)/)
-  assert.match(MAIN_SOURCE, /onConversationIndexChanged:\s*refreshApplicationMenu/)
+  assert.match(MAIN_SOURCE, /listRecentChats: recentChatMenu\.get/)
+  assert.match(MAIN_SOURCE, /recentChatMenu\.refresh\(\)/)
+  const storage = source('src/main/lib/chat/chat-storage-service.ts')
+  assert.match(storage, /new SqliteChatConversationIndexStore\(db\)/)
+  assert.match(storage, /listRecent: async limit => index\.listRecent\(limit\)/)
+  assert.doesNotMatch(MAIN_SOURCE, /new SqliteChatHistoryStore/)
 })
 
 test('renderer publishes chat metadata and opens native history selections', () => {

@@ -8,7 +8,7 @@ import test from 'node:test'
 import {
   blockedWorkspaceActivity,
   _clearWorkspaceActivityGuardsForTests,
-} from '../../src/main/features/worktrees/workspace-activity-guard.ts'
+} from '../../src/main/lib/workspace-activity-guard.ts'
 import {
   setWorkspaceActivityOwners,
   type WorkspaceActivityOwners,
@@ -57,10 +57,6 @@ function owners(overrides: Partial<WorkspaceActivityOwners> = {}): WorkspaceActi
     setup: overrides.setup ?? { hasActive: () => false, stop: async () => undefined },
     terminal: overrides.terminal ?? { hasActiveProject: () => false, stopProject: async () => idle },
     chat: overrides.chat ?? { hasActiveProject: () => false, stopProject: async () => idle },
-    claude: overrides.claude ?? {
-      hasActiveProject: () => false,
-      stopProject: async () => idle,
-    },
     projectGit: overrides.projectGit ?? {
       hasActiveProjectGitChangeWatch: () => false,
       closeProjectGitChangeWatches: async () => 0,
@@ -121,13 +117,6 @@ test('deletion waits for every activity owner before removing the worktree', asy
           return { stoppedCount: 1, remainingCount: 0 }
         },
       },
-      claude: {
-        hasActiveProject: () => true,
-        stopProject: async () => {
-          calls.push('claude')
-          return { stoppedCount: 1, remainingCount: 0 }
-        },
-      },
       projectGit: {
         hasActiveProjectGitChangeWatch: () => true,
         closeProjectGitChangeWatches: async () => {
@@ -141,7 +130,7 @@ test('deletion waits for every activity owner before removing the worktree', asy
     assert.equal(deletion.response.success, true)
     assert.ok(blockedWorkspaceActivity(worktreePath))
     await new Promise((resolve) => setImmediate(resolve))
-    assert.deepEqual(new Set(calls), new Set(['setup', 'terminal', 'chat', 'claude', 'git-watcher']))
+    assert.deepEqual(new Set(calls), new Set(['setup', 'terminal', 'chat', 'git-watcher']))
     assert.equal(existsSync(worktreePath), true)
 
     releaseTerminal?.()

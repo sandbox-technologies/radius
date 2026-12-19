@@ -28,7 +28,7 @@ test('missing ready-manifest channels report immediately without payloads or fal
     captureMessage: (message, context) => issues.push({ message, ...context }),
   }))
   try {
-    for (let i = 0; i < 3; i++) fanOutInternalPageMessage(fake.wc, 'chat:command-result', {
+    for (let i = 0; i < 3; i++) fanOutInternalPageMessage(fake.wc, 'newtab:start-chat-result', {
       clientMessageId: 'reply-1', text: 'private answer', attachment: '/private/file',
     })
     assert.equal(issues.length, 1, 'retry diagnostics are rate limited')
@@ -79,7 +79,7 @@ test('unready metadata does not misdiagnose the native readiness queue as reject
   const events: string[] = []
   const restore = setChatDeliveryReporter(stage => events.push(stage))
   try {
-    fanOutInternalPageMessage(fake.wc, 'chat:command-result', { clientMessageId: 'reply' })
+    fanOutInternalPageMessage(fake.wc, 'newtab:start-chat-result', { clientMessageId: 'reply' })
     assert.equal(fake.postMessages.length, 1)
     assert.deepEqual(events, [], 'readiness is not rejection')
   } finally { restore() }
@@ -92,7 +92,7 @@ test('native send exceptions retain their behavior and have distinct diagnostics
   const events: unknown[] = []
   const restore = setChatDeliveryReporter((stage, context) => events.push({ stage, context }))
   try {
-    assert.throws(() => fanOutInternalPageMessage(fake.wc, 'chat:command-result', {}), error => error === failure)
+    assert.throws(() => fanOutInternalPageMessage(fake.wc, 'newtab:start-chat-result', {}), error => error === failure)
     assert.match(JSON.stringify(events), /bridge.send_failed/)
     assert.ok(!JSON.stringify(events).includes('private'))
     assert.equal(fake.executed.length, 0)

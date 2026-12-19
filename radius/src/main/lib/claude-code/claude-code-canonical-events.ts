@@ -1519,13 +1519,13 @@ export class ClaudeCodeCanonicalEventNormalizer {
         toolName: completedToolName,
         label: completedLabel,
         ...(info?.args ? { args: info.args } : {}),
-        result,
+        result: fileMeta ? { success: { path: fileMeta.path } } : result,
         ...(planMutation ? { planMutation } : {}),
         tool: claudeToolMetadata(toolName, info?.args),
         raw,
       }))
       // File edits also emit the first-class file.patch.updated contract the
-      // Last-turn diffs pipeline consumes (mirrors Codex/Cursor/pi), instead of
+      // Last-turn diffs pipeline consumes (mirrors Codex/Cursor), instead of
       // relying on the journal's legacy tool.completed payload scrape.
       if (fileMeta) {
         for (const file of filePatchesFromToolCompletion({

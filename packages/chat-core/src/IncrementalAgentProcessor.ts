@@ -28,7 +28,7 @@ import { groupInterleavedBatches, parseItemKeyNum } from './agent/group-interlea
 import { isCompactionItem, isPlanItem, isSubagentItem } from './agent/tool-semantics'
 import { legacyInterleavedModeForSource, type InterleavedToolGrouping } from './agent/legacy-harness-compat'
 import { reconcileText } from './agent/reconcile-text'
-import { isTurnFilePatchEvent, mergeFilePatchSnapshot, type FilePatchPayload, type TurnFileSnapshot } from './agent/file-patch-snapshot'
+import { applyItemDelta, type FilePatchPayload } from './agent/file-delta'
 
 import type {
   ThinkingItem,
@@ -139,10 +139,6 @@ export class IncrementalAgentProcessor {
   private toolByCallId = new Map<string, ToolItem>()
   // Track which tools belong to which thinking item (for nesting) - legacy, kept for reference
   private toolParentThinkingKey = new Map<string, string>()
-  // The latest turn-wide file snapshot per turn, shared by the edit tools of
-  // that turn (see mergeFilePatchSnapshot).
-  private turnFileSnapshotByTurnId = new Map<string, TurnFileSnapshot>()
-  
   // Adapter tracking for agent-specific behavior
   private adapterId: string | undefined
   // Harness-declared interleaved grouping mode (turn.started payload); when
@@ -212,6 +208,15 @@ export class IncrementalAgentProcessor {
    * Returns the full list of items (can be used with diff-based rendering).
    */
   processEvents(events: AgentEvent[], options?: IncrementalProcessorOptions): ProcessedAgentData {
+    return this.process(events, options, false)
+  }
+
+  /** For a durable cursor, the caller supplies only the unseen suffix. */
+  appendEvents(events: AgentEvent[], options?: IncrementalProcessorOptions): ProcessedAgentData {
+    return this.process(events, options, true)
+  }
+
+  private process(events: AgentEvent[], options: IncrementalProcessorOptions | undefined, append: boolean): ProcessedAgentData {
     let optionsChanged = false
     // Store adapterId for use in nesting logic
     if (options?.adapterId !== undefined && options.adapterId !== this.adapterId) {
@@ -251,7 +256,7 @@ export class IncrementalAgentProcessor {
     }
 
     // Fast path: no new events
-    if (events.length === this.processedEventCount && !this.isDirty) {
+    if (!append && events.length === this.processedEventCount && !this.isDirty) {
       return {
         events: this.allEvents,
         items: this.cachedItems ?? [],
@@ -272,17 +277,19 @@ export class IncrementalAgentProcessor {
     this.batchDirtyBatches.clear()
 
     // Process only new events without allocating a sliced copy
-    for (let i = this.processedEventCount; i < events.length; i++) {
+    for (let i = append ? 0 : this.processedEventCount; i < events.length; i++) {
       this.applyEvent(events[i])
     }
 
-    this.allEvents = events
-    this.processedEventCount = events.length
+    if (!append) {
+      this.allEvents = events
+      this.processedEventCount = events.length
+    }
     this.isDirty = true
 
     // Finalize if not streaming
     if (!options?.isStreaming) {
-      this.finalizeActiveItems()
+      this.finalizeActiveItems(events.at(-1)?.timestampMs)
     }
 
     // Patch cached outputs in-place when only existing items/batches mutated;
@@ -335,7 +342,6 @@ export class IncrementalAgentProcessor {
     this.assistantBoundaryPrefixBySegmentKey.clear()
     this.toolByCallId.clear()
     this.toolParentThinkingKey.clear()
-    this.turnFileSnapshotByTurnId.clear()
     this.interleavedBatchesByRunId.clear()
     this.toolsInInterleaved.clear()
     this.interleavedBatchByToolKey.clear()
@@ -842,7 +848,7 @@ export class IncrementalAgentProcessor {
       item.isFinal = true
       this.activeAssistantByRunId.delete(runId)
     } else {
-      item.text = reconcileText(item.text, text)
+      item.text = evt.delta ? item.text + text : reconcileText(item.text, text)
       item.isFinal = false
     }
     this.batchDirtyItems.set(item.key, item)
@@ -1087,21 +1093,12 @@ export class IncrementalAgentProcessor {
       const rawRecord = recordValue(evt.raw)
       const rawType = rawRecord?.type ?? rawRecord?.kind
       const isFilePatchSnapshot = rawType === 'file.patch.updated'
-      const nextStreamingOutput = isFilePatchSnapshot
-        ? (evt.streamingOutput ?? '')
-        : existingOutput + (evt.streamingOutput ?? '')
-      if (isFilePatchSnapshot) {
-        const turnKey = typeof rawRecord?.turnId === 'string' && rawRecord.turnId ? rawRecord.turnId : runId
-        const merged = mergeFilePatchSnapshot(existingPayload, evt, this.turnFileSnapshotByTurnId.get(turnKey))
-        if (isTurnFilePatchEvent(evt) && merged.turnFileSnapshot) {
-          this.turnFileSnapshotByTurnId.set(turnKey, merged.turnFileSnapshot)
-        }
-        item.payload = merged
+      if (evt.changeTotals) {
+        item.changeTotals = evt.changeTotals
+      } else if (isFilePatchSnapshot) {
+        item.payload = applyItemDelta(existingPayload, evt)
       } else {
-        item.payload = {
-          ...existingPayload,
-          streamingOutput: nextStreamingOutput,
-        }
+        item.payload = { ...existingPayload, streamingOutput: existingOutput + (evt.streamingOutput ?? '') }
       }
       // Set status to streaming to show streaming content in UI
       if (item.status !== 'completed') {
@@ -1211,7 +1208,6 @@ export class IncrementalAgentProcessor {
           ? { projectPath: evt.projectPath ?? existingPayload.projectPath }
           : {}),
         result: evt.result,
-        ...(existingPayload.turnFileSnapshot ? { turnFileSnapshot: existingPayload.turnFileSnapshot } : {}),
         ...(existingPayload.streamingOutput ? { streamingOutput: existingPayload.streamingOutput } : {}),
       }
     } else if (evt.subtype === 'cancelled' || evt.subtype === 'skipped') {
@@ -1226,7 +1222,6 @@ export class IncrementalAgentProcessor {
       const mergedArgs = { ...existingArgs, ...newArgs }
       item.payload = {
         args: mergedArgs,
-        ...(existingPayload.turnFileSnapshot ? { turnFileSnapshot: existingPayload.turnFileSnapshot } : {}),
         ...(evt.projectPath || existingPayload.projectPath
           ? { projectPath: evt.projectPath ?? existingPayload.projectPath }
           : {}),
@@ -1388,13 +1383,13 @@ export class IncrementalAgentProcessor {
   // Private: Cache Rebuilding
   // ============================================================================
 
-  private finalizeActiveItems(): void {
+  private finalizeActiveItems(timestampMs?: number): void {
     // Complete any remaining active thinking items
     for (const [_runId, thinkingItem] of this.thinkingByRunId.entries()) {
       if (!thinkingItem.isComplete) {
         thinkingItem.isComplete = true
         if (!thinkingItem.completedAtMs) {
-          thinkingItem.completedAtMs = Date.now()
+          thinkingItem.completedAtMs = timestampMs ?? thinkingItem.startedAtMs
         }
       }
     }
@@ -1407,7 +1402,7 @@ export class IncrementalAgentProcessor {
         if (!batch.isComplete && batch.items.length > 0) {
           batch.isComplete = true
           if (!batch.completedAtMs) {
-            batch.completedAtMs = batch.lastActivityAtMs ?? Date.now()
+            batch.completedAtMs = batch.lastActivityAtMs ?? timestampMs ?? batch.startedAtMs
           }
         }
       }

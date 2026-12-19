@@ -1,3 +1,4 @@
+import { onWindowClosed } from '../browser-runtime/window-lifetime'
 import type { BrowserWindow } from 'electron'
 import type { EventEmitter } from 'node:events'
 import { setImmediate } from 'node:timers'
@@ -134,7 +135,7 @@ export function observeWindowQuitCancellation(
   contents.on('will-prevent-unload', notify)
   events.on('browser-window-close-cancelled', guestCancelled)
   window.on('close', closeCancelled)
-  window.once('closed', () => {
+  onWindowClosed(window, () => {
     contents.removeListener('will-prevent-unload', notify)
     events.removeListener('browser-window-close-cancelled', guestCancelled)
     window.removeListener('close', closeCancelled)

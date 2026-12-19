@@ -1,6 +1,6 @@
 import { BrowserWindow, app, ipcMain as electronIpcMain, type IpcMain, type WebContents } from 'electron'
 
-import { getChatTurnService } from '@main/lib/chat/chat-turn-runtime'
+import { call } from '@main/lib/chat/radiusd-client'
 import { updateRadiusWorktreeBranch } from '@main/features/worktrees/worktree-service'
 import {
   PROJECT_GIT_CHECKOUT_BRANCH_CHANNEL,
@@ -74,11 +74,11 @@ import { projectGitHeightTraceFile } from './height-trace-file.ts'
 async function turnDiffDataSource(request: ProjectGitTurnDiffEnumerateRequest): Promise<TurnDiffDataSource> {
   const child = childTurnDiffDataSource(request?.conversationId, request?.turnId)
   if (child) return child
-  const chatTurnService = await getChatTurnService()
+  const data = await call('diff', request.turnId, request.projectPath, 'files' in request)
   return {
-    getConversationIdForTurn: (turnId) => chatTurnService.getConversationIdForTurn(turnId),
-    getFileChangesForTurn: (turnId, projectPath) => chatTurnService.getFileChangesForTurn(turnId, projectPath),
-    getFileChangeSummariesForTurn: (turnId, projectPath) => chatTurnService.getFileChangeSummariesForTurn(turnId, projectPath),
+    getConversationIdForTurn: () => data.conversationId,
+    getFileChangesForTurn: () => data.changes,
+    getFileChangeSummariesForTurn: () => data.summaries,
   }
 }
 

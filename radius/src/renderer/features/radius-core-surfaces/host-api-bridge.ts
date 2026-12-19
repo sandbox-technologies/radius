@@ -336,7 +336,7 @@ function getRadiusCoreSurfaceScope(
 ): RadiusCoreSurfaceScope {
   const resolvedSurfaceName = surfaceName ?? getActiveRadiusCoreSurfaceName(wc)
   let browserTabId: number | undefined
-  if (resolvedSurfaceName === 'dialog-playground') {
+  if (resolvedSurfaceName === 'dialog-playground' || resolvedSurfaceName === 'chat') {
     try {
       // Restored/adopted handles may still cache their old tab identity. Ask
       // the native registry first, including when cancelling a live preview.
@@ -757,7 +757,7 @@ export function installRadiusCoreSurfaceHostApiBridge(
       if (disposed || typeof state.ready !== 'boolean') return
       const wasReady = ready
       ready = state.ready
-      if (ready === false && wasReady !== false) hostGeneration = crypto.randomUUID()
+      if (ready === false && wasReady === true) hostGeneration = crypto.randomUUID()
       if (ready !== false && wasReady === false) postReady()
     })
     postReady()

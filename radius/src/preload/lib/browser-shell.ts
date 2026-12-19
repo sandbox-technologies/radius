@@ -1,3 +1,4 @@
+import { CONVERSATION_ATTACH, CONVERSATION_DETACH, conversationChannel, type ConversationFrame } from '@shared/chat/conversation'
 import { createRampartPreviewBridge } from './rampart-preview'
 import { WINDOW_SESSION_COMMAND, WINDOW_SESSION_CONNECT, WINDOW_SESSION_DISCONNECT, WINDOW_SESSION_EVENT,
   type WindowSessionTransport } from '@shared/browser-runtime/window-session'
@@ -411,28 +412,20 @@ import {
 import type { DownloadRecord } from '@shared/downloads/types'
 import {
   CHAT_AUTH_FALLBACK_EVENT,
+  CHAT_DIFF_READY_EVENT,
   BROWSER_SHELL_CLIPBOARD_READ_TEXT_CHANNEL,
   BROWSER_SHELL_CLIPBOARD_WRITE_TEXT_CHANNEL,
   BROWSER_SHELL_SAVE_TEXT_FILE_CHANNEL,
-  CHAT_PERMISSION_REPLY_CHANNEL,
   CHAT_SET_PERMISSION_MODE_CHANNEL,
-  CHAT_PLAN_REPLY_CHANNEL,
-  CHAT_QUESTION_RESOLVE_CHANNEL,
   CHAT_PICK_FILES_CHANNEL,
   CHAT_PICK_PROJECT_DIRECTORY_CHANNEL,
   CHAT_BLOB_GET_CHANNEL,
-  CHAT_TURN_CANCEL_CHANNEL,
-  CHAT_CONVERSATION_CANCEL_CHANNEL,
-  CHAT_TURN_CONTINUE_CHANNEL,
-  CHAT_TURN_HYDRATE_CHANNEL,
-  CHAT_TURN_RESUME_CHANNEL,
-  CHAT_TURN_SUBSCRIBE_CHANNEL,
-  CHAT_TURN_UNSUBSCRIBE_CHANNEL,
   CHAT_TURN_CONTROL_ATTACH_CHANNEL,
   CHAT_TURN_CONTROL_DETACH_CHANNEL,
   CHAT_TURN_ACTIVE_FOR_CONVERSATION_CHANNEL,
   CHAT_TURN_RESUME_ADVICE_CHANNEL,
-  CHAT_BACKGROUND_TASKS_CHANGED_EVENT,
+  CHAT_CONVERSATION_CHANGED_EVENT,
+  type ChatConversationChange,
   CHAT_SUBAGENTS_GET_CHANNEL,
   CHAT_SUBAGENT_MESSAGE_SEND_CHANNEL,
   type SendSubagentMessage,
@@ -441,16 +434,8 @@ import {
   CHAT_BACKGROUND_TASKS_GET_CHANNEL,
   CHAT_BACKGROUND_TASK_STOP_CHANNEL,
   CHAT_TURN_RESUME_WARNING_DISMISS_CHANNEL,
-  CHAT_CONVERSATION_TITLE_UPDATED_EVENT,
-  CHAT_TURN_START_CHANNEL,
-  CHAT_TURN_STEER_CHANNEL,
-  chatConversationTurnStartedChannel,
-  chatTurnEndChannel,
-  chatTurnEventsChannel,
+  CHAT_WRITE_CHANNEL,
   type BrowserShellChatAuthFallbackPayload,
-  type BrowserShellChatConversationTitleUpdatedPayload,
-  type BrowserShellChatEndPayload,
-  type BrowserShellChatTurnStartedPayload,
   type BrowserShellPermissionReplyPayload,
   type BrowserShellPermissionReplyResponse,
   type BrowserShellPlanReplyPayload,
@@ -460,13 +445,6 @@ import {
   type BrowserShellSaveTextFileResponse,
   type BrowserShellPickFilesResponse,
   type BrowserShellPickProjectDirectoryResponse,
-  type BrowserShellChatConversationCancelRequest,
-  type BrowserShellChatTurnCancelRequest,
-  type BrowserShellChatTurnContinueRequest,
-  type BrowserShellChatTurnContinueResponse,
-  type BrowserShellChatTurnEventsPayload,
-  type BrowserShellChatTurnHydrateRequest,
-  type BrowserShellChatTurnHydrateResponse,
   type BrowserShellChatResumeAdviceRequest,
   type BrowserShellChatResumeAdviceResponse,
   type BrowserShellChatBackgroundTasksGetRequest,
@@ -478,29 +456,20 @@ import {
   type BrowserShellChatResumeWarningDismissResponse,
   type BrowserShellChatBlobGetRequest,
   type BrowserShellChatBlobGetResponse,
-  type BrowserShellChatTurnResumeRequest,
-  type BrowserShellChatTurnResumeResponse,
-  type BrowserShellChatTurnSubscribeRequest,
-  type BrowserShellChatTurnSubscribeResponse,
   type BrowserShellChatTurnControlAttachRequest,
   type BrowserShellChatTurnControlAttachResponse,
   type BrowserShellChatTurnControlDetachRequest,
   type BrowserShellChatTurnActiveForConversationRequest,
   type BrowserShellChatTurnActiveForConversationResponse,
-  type BrowserShellChatTurnStartRequest,
-  type BrowserShellChatTurnStartResponse,
-  type BrowserShellChatTurnSteerRequest,
-  type BrowserShellChatTurnSteerResponse,
   type BrowserShellPermissionMode,
 } from '@shared/chat/contracts'
-import type { PiCodexIntelligenceLevel } from '@shared/pi/codex-runtime-settings'
+import type { RuntimeIntelligenceLevel } from '@shared/agent-runtime/model-controls'
 import type { ChatLastUsedRuntime } from '@shared/chat/last-used-runtime'
 import {
   CHAT_CONVERSATION_OPEN_FROM_HISTORY_EVENT,
   CHAT_CONVERSATIONS_UPSERT_CHANNEL,
   CHAT_CONVERSATION_LOOKUP_CHANNEL,
   CHAT_HISTORY_LOAD_CHANNEL,
-  CHAT_HISTORY_SAVE_CHANNEL,
   type BrowserShellPersistedChatSession,
   type BrowserShellChatConversationIndexEntry,
   type ChatConversationLookupRequest,
@@ -508,7 +477,6 @@ import {
   type ChatConversationsUpsertRequest,
   type ChatConversationsUpsertResponse,
   type ChatHistoryLoadRequest,
-  type ChatHistorySaveRequest,
 } from '@shared/chat/history-contracts'
 import {
   CHAT_TITLE_GENERATE_CHANNEL,
@@ -927,8 +895,8 @@ import { parseMacOSMajorVersion } from '@shared/platform/macos-version'
 
 function decodeBase64UrlPayload(encoded: string): string {
   const normalized = encoded.replace(/-/g, '+').replace(/_/g, '/')
-  const paddingLength = (4 - (normalized.length % 4)) % 4
-  return Buffer.from(`${normalized}${'='.repeat(paddingLength)}`, 'base64').toString('utf8')
+  // This preload runs in Chromium's sandbox without Node globals.
+  return new TextDecoder().decode(Uint8Array.from(atob(normalized), char => char.charCodeAt(0)))
 }
 
 function readInitialTabSessionArgument(): BrowserShellTabSessionSnapshot | null {
@@ -1709,7 +1677,7 @@ export const browserShell = {
   recordChatRuntimeUse: (payload: { projectPath: string | null; selection: ChatLastUsedRuntime }) => {
     return ipcRenderer.invoke(SETTINGS_RECORD_CHAT_RUNTIME_USE_CHANNEL, payload) as Promise<Record<string, unknown>>
   },
-  setDefaultChatEffort: (effort: PiCodexIntelligenceLevel) => {
+  setDefaultChatEffort: (effort: RuntimeIntelligenceLevel) => {
     return ipcRenderer.invoke(SETTINGS_SET_DEFAULT_CHAT_EFFORT_CHANNEL, effort) as Promise<Record<string, unknown>>
   },
   setDefaultChatPermissions: (permissionMode: BrowserShellPermissionMode) => {
@@ -2702,9 +2670,6 @@ export const browserShell = {
   loadChatHistory: (request: ChatHistoryLoadRequest) => {
     return ipcRenderer.invoke(CHAT_HISTORY_LOAD_CHANNEL, request) as Promise<BrowserShellPersistedChatSession>
   },
-  saveChatHistory: (request: ChatHistorySaveRequest) => {
-    return ipcRenderer.invoke(CHAT_HISTORY_SAVE_CHANNEL, request) as Promise<void>
-  },
   upsertChatConversations: (request: ChatConversationsUpsertRequest) => {
     return ipcRenderer.invoke(CHAT_CONVERSATIONS_UPSERT_CHANNEL, request) as Promise<ChatConversationsUpsertResponse>
   },
@@ -2737,21 +2702,8 @@ export const browserShell = {
     },
   },
 
-  chatTurnStart: (request: BrowserShellChatTurnStartRequest) => {
-    return ipcRenderer.invoke(CHAT_TURN_START_CHANNEL, request) as Promise<BrowserShellChatTurnStartResponse>
-  },
-  chatTurnContinue: (request: BrowserShellChatTurnContinueRequest) => {
-    return ipcRenderer.invoke(CHAT_TURN_CONTINUE_CHANNEL, request) as Promise<BrowserShellChatTurnContinueResponse>
-  },
-  chatTurnResume: (request: BrowserShellChatTurnResumeRequest) => {
-    return ipcRenderer.invoke(CHAT_TURN_RESUME_CHANNEL, request) as Promise<BrowserShellChatTurnResumeResponse>
-  },
-  chatTurnSubscribe: (request: BrowserShellChatTurnSubscribeRequest) => {
-    return ipcRenderer.invoke(CHAT_TURN_SUBSCRIBE_CHANNEL, request) as Promise<BrowserShellChatTurnSubscribeResponse>
-  },
-  chatTurnUnsubscribe: (request: BrowserShellChatTurnSubscribeRequest) => {
-    ipcRenderer.send(CHAT_TURN_UNSUBSCRIBE_CHANNEL, request)
-  },
+  chatWrite: (write: import('@shared/chat/contracts').ConversationWrite) =>
+    ipcRenderer.invoke(CHAT_WRITE_CHANNEL, write) as Promise<import('@shared/chat/contracts').ConversationWriteResult>,
   chatTurnControlAttach: (request: BrowserShellChatTurnControlAttachRequest) => {
     return ipcRenderer.invoke(
       CHAT_TURN_CONTROL_ATTACH_CHANNEL,
@@ -2764,8 +2716,21 @@ export const browserShell = {
   chatTurnActiveForConversation: (request: BrowserShellChatTurnActiveForConversationRequest) => {
     return ipcRenderer.invoke(CHAT_TURN_ACTIVE_FOR_CONVERSATION_CHANNEL, request) as Promise<BrowserShellChatTurnActiveForConversationResponse>
   },
-  chatTurnHydrate: (request: BrowserShellChatTurnHydrateRequest) => {
-    return ipcRenderer.invoke(CHAT_TURN_HYDRATE_CHANNEL, request) as Promise<BrowserShellChatTurnHydrateResponse>
+  onChatDiffReady(listener: (update: import('@shared/internal-pages/contracts/diffs').ProjectGitDiffLiveTurnMessage) => void) {
+    const receive = (_: IpcRendererEvent, update: Parameters<typeof listener>[0]) => listener(update)
+    ipcRenderer.on(CHAT_DIFF_READY_EVENT, receive)
+    return () => ipcRenderer.removeListener(CHAT_DIFF_READY_EVENT, receive)
+  },
+  onConversation(id: string, limit: number, known: [string, string][], listener: (update: ConversationFrame) => void) {
+    const token = crypto.randomUUID()
+    const channel = conversationChannel(token)
+    const receive = (_: unknown, update: ConversationFrame) => listener(update)
+    ipcRenderer.on(channel, receive)
+    ipcRenderer.send(CONVERSATION_ATTACH, token, id, limit, known)
+    return () => {
+      ipcRenderer.removeListener(channel, receive)
+      ipcRenderer.send(CONVERSATION_DETACH, token)
+    }
   },
   chatTurnResumeAdvice: (request: BrowserShellChatResumeAdviceRequest) => {
     return ipcRenderer.invoke(CHAT_TURN_RESUME_ADVICE_CHANNEL, request) as Promise<BrowserShellChatResumeAdviceResponse>
@@ -2786,15 +2751,6 @@ export const browserShell = {
   },
   getChatBlob: (request: BrowserShellChatBlobGetRequest) => {
     return ipcRenderer.invoke(CHAT_BLOB_GET_CHANNEL, request) as Promise<BrowserShellChatBlobGetResponse>
-  },
-  chatTurnCancel: (request: BrowserShellChatTurnCancelRequest) => {
-    ipcRenderer.send(CHAT_TURN_CANCEL_CHANNEL, request)
-  },
-  chatConversationCancel: (request: BrowserShellChatConversationCancelRequest) => {
-    ipcRenderer.send(CHAT_CONVERSATION_CANCEL_CHANNEL, request)
-  },
-  chatTurnSteer: (request: BrowserShellChatTurnSteerRequest) => {
-    return ipcRenderer.invoke(CHAT_TURN_STEER_CHANNEL, request) as Promise<BrowserShellChatTurnSteerResponse>
   },
   pickAgentProjectDirectory: () => {
     return ipcRenderer.invoke(CHAT_PICK_PROJECT_DIRECTORY_CHANNEL) as Promise<BrowserShellPickProjectDirectoryResponse>
@@ -3050,10 +3006,7 @@ export const browserShell = {
   terminal: createBrowserShellTerminalApi(),
   /** Reply to a permission prompt and wait for the owning harness to accept it. */
   chatPermissionReply: (payload: BrowserShellPermissionReplyPayload) => {
-    return ipcRenderer.invoke(
-      CHAT_PERMISSION_REPLY_CHANNEL,
-      payload,
-    ) as Promise<BrowserShellPermissionReplyResponse>
+    return ipcRenderer.invoke(CHAT_WRITE_CHANNEL, { type: 'replyToPermission', payload }) as Promise<BrowserShellPermissionReplyResponse>
   },
   chatSetPermissionMode: (conversationId: string, permissionMode: BrowserShellPermissionMode) => {
     return ipcRenderer.invoke(
@@ -3062,10 +3015,10 @@ export const browserShell = {
     ) as Promise<boolean>
   },
   chatQuestionResolve: (payload: BrowserShellQuestionResolvePayload) => {
-    return ipcRenderer.invoke(CHAT_QUESTION_RESOLVE_CHANNEL, payload) as Promise<BrowserShellPermissionReplyResponse>
+    return ipcRenderer.invoke(CHAT_WRITE_CHANNEL, { type: 'resolveQuestion', payload }) as Promise<BrowserShellPermissionReplyResponse>
   },
   chatPlanReply: (payload: BrowserShellPlanReplyPayload) => {
-    return ipcRenderer.invoke(CHAT_PLAN_REPLY_CHANNEL, payload) as Promise<BrowserShellPlanReplyResponse>
+    return ipcRenderer.invoke(CHAT_WRITE_CHANNEL, { type: 'replyToPlan', payload }) as Promise<BrowserShellPlanReplyResponse>
   },
   onChatAuthFallback: (callback: (payload: BrowserShellChatAuthFallbackPayload) => void) => {
     const handler = (_event: IpcRendererEvent, payload: BrowserShellChatAuthFallbackPayload) => {
@@ -3093,59 +3046,15 @@ export const browserShell = {
       }
     },
   },
-  onChatTurnEvents: (turnId: string, callback: (payload: BrowserShellChatTurnEventsPayload) => void) => {
-    const channel = chatTurnEventsChannel(turnId)
-    const handler = (_event: IpcRendererEvent, payload: BrowserShellChatTurnEventsPayload) => {
-      callback(payload)
-    }
-    ipcRenderer.on(channel, handler)
-    return () => {
-      ipcRenderer.removeListener(channel, handler)
-    }
-  },
-  onChatTurnEnd: (turnId: string, callback: (payload: BrowserShellChatEndPayload) => void) => {
-    const channel = chatTurnEndChannel(turnId)
-    const handler = (_event: IpcRendererEvent, payload: BrowserShellChatEndPayload) => {
-      callback(payload)
-    }
-    ipcRenderer.on(channel, handler)
-    return () => {
-      ipcRenderer.removeListener(channel, handler)
-    }
-  },
-  onChatConversationTurnStarted: (
-    conversationId: string,
-    callback: (payload: BrowserShellChatTurnStartedPayload) => void,
-  ) => {
-    const channel = chatConversationTurnStartedChannel(conversationId)
-    const handler = (_event: IpcRendererEvent, payload: BrowserShellChatTurnStartedPayload) => {
-      callback(payload)
-    }
-    ipcRenderer.on(channel, handler)
-    return () => {
-      ipcRenderer.removeListener(channel, handler)
-    }
-  },
-  onChatConversationTitleUpdated: (
-    callback: (payload: BrowserShellChatConversationTitleUpdatedPayload) => void,
-  ) => {
-    const handler = (_event: IpcRendererEvent, payload: BrowserShellChatConversationTitleUpdatedPayload) => {
-      callback(payload)
-    }
-    ipcRenderer.on(CHAT_CONVERSATION_TITLE_UPDATED_EVENT, handler)
-    return () => {
-      ipcRenderer.removeListener(CHAT_CONVERSATION_TITLE_UPDATED_EVENT, handler)
-    }
-  },
   onChatBackgroundTasksChanged: (
     callback: (payload: BrowserShellChatBackgroundTasksSnapshot) => void,
   ) => {
-    const handler = (_event: IpcRendererEvent, payload: BrowserShellChatBackgroundTasksSnapshot) => {
-      callback(payload)
+    const handler = (_event: IpcRendererEvent, change: ChatConversationChange) => {
+      if (change.kind === 'background-tasks') callback(change.payload)
     }
-    ipcRenderer.on(CHAT_BACKGROUND_TASKS_CHANGED_EVENT, handler)
+    ipcRenderer.on(CHAT_CONVERSATION_CHANGED_EVENT, handler)
     return () => {
-      ipcRenderer.removeListener(CHAT_BACKGROUND_TASKS_CHANGED_EVENT, handler)
+      ipcRenderer.removeListener(CHAT_CONVERSATION_CHANGED_EVENT, handler)
     }
   },
 

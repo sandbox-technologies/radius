@@ -1202,7 +1202,6 @@ test('cleanup keeps protected worktrees and prunes older ownerless ready session
           stopProject: async () => idle,
         },
         chat: { hasActiveProject: () => false, stopProject: async () => idle },
-        claude: { hasActiveProject: () => false, stopProject: async () => idle },
         projectGit: {
           hasActiveProjectGitChangeWatch: () => false,
           closeProjectGitChangeWatches: async () => 0,

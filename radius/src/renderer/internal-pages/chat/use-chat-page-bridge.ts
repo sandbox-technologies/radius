@@ -1,11 +1,12 @@
+import { normalizeChatChromeTitle } from '@shared/tabs/browser-tab-title'
 import { recordChatCreationSeedCheck } from './creation-monitoring'
 import { chatCreationSeed } from './creation-bootstrap'
 import { requestChatInspectorOpen } from '@renderer/features/chat/inspector/inspector-navigation'
 import { recordChatDeliveryDiagnostic } from '@shared/observability/chat-delivery-diagnostics'
-import type { ChatMessage } from '@inspector/contracts'
+import { useConversation } from './use-conversation'
 import React from 'react'
 import {
-  CHAT_PAGE, type ChatPageCommand, type ChatPageSnapshot, type ChatPageVisibilityStatePayload,
+  CHAT_PAGE, type ChatPageCommand, type ConversationMutation, type MutationResult, type ChatPageSnapshot, type ChatPageVisibilityStatePayload,
 } from '@shared/internal-pages/contracts/chat'
 import type { ChatLinkNavigationTarget } from '@shared/chat/link-navigation'
 import {
@@ -16,14 +17,12 @@ import { sendChatSurfaceTerminalFocusChanged } from '@shared/internal-pages/chat
 import type { ProjectGitStatusResponse } from '@shared/project-git/contracts'
 import { debugProjectGitBranchSync } from '@renderer/features/project-git/debug/project-git-branch-sync-debug'
 import { useContentViewPage } from '@renderer/lib/internal-pages/use-content-view-page'
-import { ChatCommandResultWaiter } from './chat-command-result-waiter'
 import { FirstChatSubmit } from './first-chat-submit'
 import { useChatPageDraft } from './use-chat-page-draft'
 import { applyInternalPageAppearance } from '@renderer/lib/internal-pages/theme'
 import { blurPageEditor } from '../shared/page-editor-focus'
 import { debugChatSend } from '@renderer/features/chat/debug/chat-send-debug-log'
 import { useNewtabSnapshot } from '../newtab/use-newtab-snapshot'
-import { useChatTitleRequest } from './use-chat-title-request'
 import type { PendingUserMessage } from './pending-user-message-reconciliation'
 import { chatBootstrapSnapshot } from './bootstrap-snapshot'
 import { chatPageContextBootstrap } from './page-context-bootstrap'
@@ -45,7 +44,6 @@ function logDefaultBrowserPromptDebug(message: string, detail?: unknown): void {
   console.info(message, detail)
 }
 
-const EMPTY_CHAT_MESSAGES: readonly ChatMessage[] = []
 
 // 'unknown' until the host answers `newtab:default-browser-status-request`:
 // the banner is omitted from the first frame (and from the boot shell, which
@@ -59,20 +57,6 @@ type ChatPageNewtabSnapshotHandlers = {
 }
 
 function summarizeChatCommand(command: ChatPageCommand): Record<string, unknown> {
-  if (command.type === 'send' || command.type === 'steer') {
-    return {
-      type: command.type,
-      chatId: command.chatId,
-      clientMessageId: command.clientMessageId ?? null,
-      textLength: command.text.length,
-      hasHtmlContent: Boolean(command.htmlContent),
-      mentionContextCount: command.mentionContexts?.length ?? 0,
-      imageAttachmentCount: command.imageAttachments?.length ?? 0,
-      tabAttachmentCount: command.tabAttachments?.length ?? 0,
-      isResubmit: command.type === 'send' && Boolean(command.resubmit),
-      resubmitMessageIndex: command.type === 'send' ? command.resubmit?.messageIndex ?? null : null,
-    }
-  }
   if (command.type === 'open-review-diff') {
     return {
       type: command.type,
@@ -178,7 +162,8 @@ export function useChatPageBridge({ chatId, surfaceId, focus }: {
   }), [chatId])
   // The boot script subscribes before React loads; paint the snapshot it
   // already holds instead of one skeleton frame before the effect replays it.
-  const [snapshot, setSnapshot] = React.useState<ChatPageSnapshot | null>(() => chatBootstrapSnapshot.read(chatId))
+  const [hostSnapshot, setSnapshot] = React.useState<ChatPageSnapshot | null>(() => chatBootstrapSnapshot.read(chatId))
+  const snapshot = chatId && hostSnapshot?.route.chatId !== chatId ? null : hostSnapshot
   const pageContextBootstrap = React.useSyncExternalStore(
     chatPageContextBootstrap.subscribe, chatPageContextBootstrap.read, chatPageContextBootstrap.read,
   )
@@ -209,11 +194,6 @@ export function useChatPageBridge({ chatId, surfaceId, focus }: {
   } | null>(null)
   const projectBranchesUpdatedRef = React.useRef<((payload: ProjectGitStatusResponse) => void) | null>(null)
 
-  const chatCommandResultWaiterRef = React.useRef<ChatCommandResultWaiter | null>(null)
-  if (chatCommandResultWaiterRef.current === null) {
-    chatCommandResultWaiterRef.current = new ChatCommandResultWaiter()
-  }
-  const chatCommandResultWaiter = chatCommandResultWaiterRef.current
   const branchDropdownBranchesUpdatedRef = React.useRef<((payload: ProjectGitStatusResponse) => void) | null>(null)
 
   const { info, post } = useContentViewPage(CHAT_PAGE, {
@@ -231,12 +211,6 @@ export function useChatPageBridge({ chatId, surfaceId, focus }: {
         clientMessageId: firstChatSubmit.pendingClientMessageId,
       })
       setHostVisibilityState(payload)
-    },
-    'chat:command-result': (payload) => {
-      chatCommandResultWaiter.settle(payload)
-      if (payload.queued) {
-        setPendingUserMessages(current => current.filter(message => message.clientMessageId !== payload.clientMessageId))
-      }
     },
     'newtab:toggle-terminal': (payload) => {
       toggleTerminalRef.current({ focusIfOpen: payload.focusIfOpen === true })
@@ -306,12 +280,6 @@ export function useChatPageBridge({ chatId, surfaceId, focus }: {
     documentVisible,
   )
 
-  // Before the host has supplied authoritative native-tab visibility, allow
-  // the document-visible page to hydrate only its current runway. Kicking off
-  // a full-history layout preload in every restored ContentView would make
-  // background tabs compete for main/renderer time during startup.
-  const canPreloadLayoutPlans = hostVisibilityState !== null && isInternalChatPageVisible
-
   // Bottom-follow must survive a hidden interval. Dropping the transcript's
   // follow flag with the tab left the hidden transcript at the scroll offset it
   // had when it was hidden while the answer grew below it; re-enabling follow on
@@ -324,11 +292,6 @@ export function useChatPageBridge({ chatId, surfaceId, focus }: {
     if (isInternalChatPageVisible) setHasBeenForeground(true)
   }, [isInternalChatPageVisible])
   const transcriptFollowsBottom = isInternalChatPageVisible || hasBeenForeground
-
-  React.useEffect(
-    () => () => chatCommandResultWaiter.dispose(),
-    [chatCommandResultWaiter],
-  )
 
   const handleTerminalFocusChange = React.useCallback((focused: boolean) => {
     terminalFocusedRef.current = focused
@@ -349,6 +312,17 @@ export function useChatPageBridge({ chatId, surfaceId, focus }: {
     newtabSnapshotHandlersRef.current = { applyGlobalSnapshot, applyTabSnapshot }
   }, [applyGlobalSnapshot, applyTabSnapshot])
 
+  const [followRequest, requestFollow] = React.useReducer((value: number) => value + 1, 0)
+  const mutateConversation = React.useCallback(async (command: ConversationMutation): Promise<MutationResult> => {
+    if (['send', 'steer', 'queue', 'queue-steer', 'cancel'].includes(command.type)) requestFollow()
+    try {
+      const api = getRadiusCoreChatApi()
+      if (!api?.mutate) throw Error('Conversation service is unavailable.')
+      return await api.mutate(command)
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  }, [])
   const postChatCommand = React.useCallback((command: ChatPageCommand) => {
     const chatApi = getRadiusCoreChatApi()
     debugChatSend('internal-page:post-command', {
@@ -356,7 +330,7 @@ export function useChatPageBridge({ chatId, surfaceId, focus }: {
       transport: chatApi ? 'chrome.corona.agent' : 'contentViewPage',
       pageUrl: window.location.href,
     })
-    if (chatApi) {
+    if (chatApi?.sendCommand) {
       chatApi.sendCommand(command)
       return
     }
@@ -364,6 +338,12 @@ export function useChatPageBridge({ chatId, surfaceId, focus }: {
   }, [post])
 
   const resolvedChatId = snapshot?.route.chatId ?? chatId ?? acceptedStartChatId
+  const title = normalizeChatChromeTitle(
+    resolvedChatId && snapshot?.conversation?.id === resolvedChatId ? snapshot.conversation.label : null,
+  )
+  React.useLayoutEffect(() => {
+    document.title = title
+  }, [title])
   const { draft: pageDraft, edit: editDraft } = useChatPageDraft(resolvedChatId, surfaceId, postChatCommand)
 
   const handleOpenLink = React.useCallback((target: ChatLinkNavigationTarget) => {
@@ -373,7 +353,7 @@ export function useChatPageBridge({ chatId, surfaceId, focus }: {
     })
   }, [postChatCommand])
 
-  const requestChatTitle = useChatTitleRequest({ chatId, snapshot, postChatCommand })
+
 
   const state = snapshot?.route ?? null
   const context = snapshot?.context
@@ -388,15 +368,10 @@ export function useChatPageBridge({ chatId, surfaceId, focus }: {
     return () => window.clearTimeout(id)
   }, [state?.exists])
 
-  const confirmedMessages = snapshot?.session?.messages ?? EMPTY_CHAT_MESSAGES
+  const surfaceTurns = useConversation(resolvedChatId)
+  const confirmedMessages = surfaceTurns.messages
 
-  // Host-owned queue: a host that projects composer.queuedMessages owns
-  // queueing end-to-end (one store + one drain for every surface, which keeps
-  // draining while this tab is backgrounded). The page renders chips from the
-  // projection and posts queue commands. Absence means an older host — the
-  // legacy page-local queue below stays active as a fallback.
-  const hostQueuedMessages = snapshot?.composer?.queuedMessages
-  const hostOwnsQueue = Array.isArray(hostQueuedMessages)
+  const hostQueuedMessages = surfaceTurns.queued
 
   const conversationId = snapshot?.conversation?.id ?? resolvedChatId
 
@@ -420,12 +395,12 @@ export function useChatPageBridge({ chatId, surfaceId, focus }: {
     acceptedStartChatId, setAcceptedStartChatId, firstChatSubmit, isStartingChat, showMissingChat,
     setShowMissingChat, pendingUserMessages, setPendingUserMessages, profileColorHex,
     defaultBrowserPromptState, setDefaultBrowserPromptState, hostVisibilityState,
-    warmNewtabAdoptHandlersRef, projectBranchesUpdatedRef, chatCommandResultWaiter,
-    branchDropdownBranchesUpdatedRef, info, post, isInternalChatPageVisible, canPreloadLayoutPlans,
-    transcriptFollowsBottom, handleTerminalFocusChange, newtabGlobalSnapshot, newtabTabSnapshot,
+    warmNewtabAdoptHandlersRef, projectBranchesUpdatedRef, mutateConversation,
+    branchDropdownBranchesUpdatedRef, info, post, isInternalChatPageVisible,
+    transcriptFollowsBottom, followRequest, handleTerminalFocusChange, newtabGlobalSnapshot, newtabTabSnapshot,
     runtimeDefaultsReady, runtimeDefaultsAuthoritative, setProjectAttachment, postChatCommand,
-    resolvedChatId, pageDraft, editDraft, handleOpenLink, requestChatTitle, state, context,
-    confirmedMessages, hostQueuedMessages, hostOwnsQueue, conversationId, scopeId, browserTabId,
+    routeChatId: chatId, resolvedChatId, pageDraft, editDraft, handleOpenLink, state, context,
+    surfaceTurns, confirmedMessages, hostQueuedMessages, conversationId, scopeId, browserTabId,
     handleSetDefaultBrowserClick,
   }
 }

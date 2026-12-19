@@ -2,7 +2,6 @@ import type { ChatMessage, PersistedChatSession } from '@inspector/contracts'
 import type { BrowserShellRuntimeSelection } from './contracts'
 
 export const CHAT_HISTORY_LOAD_CHANNEL = 'browser-shell:chat-history:load'
-export const CHAT_HISTORY_SAVE_CHANNEL = 'browser-shell:chat-history:save'
 export const CHAT_CONVERSATIONS_UPSERT_CHANNEL = 'browser-shell:chat-conversations:upsert'
 export const CHAT_CONVERSATION_LOOKUP_CHANNEL = 'browser-shell:chat-conversations:lookup'
 export const CHAT_CONVERSATION_OPEN_FROM_HISTORY_EVENT = 'browser-shell:chat-conversation:open-from-history'
@@ -22,10 +21,6 @@ export type ChatHistoryLoadRequest = {
   persistenceRootPath?: string
 }
 
-export type ChatHistorySaveRequest = ChatHistoryLoadRequest & {
-  state: BrowserShellPersistedChatSession
-}
-
 export type BrowserShellChatConversationWorkspaceKind =
   | 'project'
   | 'scratch'
@@ -36,7 +31,7 @@ export type ConversationRuntimeStatus = 'inheriting' | 'conversation-scoped'
 
 export type BrowserShellChatConversationRuntime = {
   selection: Pick<BrowserShellRuntimeSelection, 'model'> & Partial<
-    Pick<BrowserShellRuntimeSelection, 'provider' | 'credentialSource' | 'intelligenceLevel' | 'speed'>
+    Pick<BrowserShellRuntimeSelection, 'provider' | 'credentialSource' | 'intelligenceLevel' | 'speed' | 'permissionMode' | 'chatMode'>
   >
   status: ConversationRuntimeStatus
 }
@@ -47,6 +42,7 @@ export type BrowserShellChatConversationIndexEntry = {
   scopeId: string
   persistenceRootPath: string
   label: string
+  userTitle?: boolean
   preview?: string
   createdAt: number
   updatedAt: number

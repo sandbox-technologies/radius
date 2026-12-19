@@ -1343,7 +1343,7 @@ test('managed content navigation and closes use main; released adapters cannot d
   Object.defineProperty(globalThis, 'window', { configurable: true, value: {
     webContents: {}, addEventListener(event: string, callback: () => void) { if (event === 'unload') unload = callback },
     removeEventListener() {},
-    browserShell: { windowSession: {
+    browserShell: { onChatDiffReady: () => () => {}, windowSession: {
       connect: async () => ({ revision: 1, model: { revision: 7, layoutRevision: 3, activeTabId: 42, ids: [42, 43],
         states: [{ id: 42, loading: true }, { id: 43 }], groups: [], layout: { slots: [], activeSlotId: null, focusedCellId: null } } }),
       subscribe: () => () => {}, disconnect: async () => {},

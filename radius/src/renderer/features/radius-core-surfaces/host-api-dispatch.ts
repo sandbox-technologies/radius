@@ -1,4 +1,3 @@
-import { startChatSubmissionTrace } from '@renderer/lib/observability/chat-submission-trace'
 import { readHostChatInspector, refreshChatInspector } from '@renderer/features/chat/inspector/inspector-client'
 import { subscribeChatInspectorOpen } from '@renderer/features/chat/inspector/inspector-navigation'
 import {
@@ -24,7 +23,6 @@ import type {
 } from '@shared/native-browser/contracts'
 import {
   attachBrowserShellChatTurnControl,
-  observeBrowserShellChatTurn,
 } from '@renderer/features/chat/transport/browser-shell-chat-turn-subscription'
 import { agentBrowserPreviewStore, installAgentBrowserPreviewBridge } from '@renderer/features/browser-harness/agent-browser-preview-store'
 import { rendererAgentTabsBridgeService } from '@renderer/features/tabs/agent-tabs/renderer-agent-tabs-bridge-service'
@@ -72,7 +70,6 @@ const projectSettingsSubscriptionPaths = new Set(getRadiusCoreHostApiSubscriptio
 const terminalSubscriptionPaths = new Set(getRadiusCoreHostApiSubscriptionGroupPaths('terminal'))
 const settingsSubscriptionPaths = new Set(getRadiusCoreHostApiSubscriptionGroupPaths('settings'))
 const skillsSubscriptionPaths = new Set(getRadiusCoreHostApiSubscriptionGroupPaths('skills'))
-const chatSubscriptionPaths = new Set(getRadiusCoreHostApiSubscriptionGroupPaths('chat'))
 
 /**
  * The identity the host binds to a surface, derived from the surface's own URL
@@ -95,23 +92,14 @@ const chatConversationScopedPaths = new Set<string>([
   'chat.visualizationSaveState',
   'chat.visualizationPrepareFrame',
   'chat.visualizationReleaseFrame',
-  'chat.hydrateConversation',
-  'chat.activeTurnForConversation',
-  'chat.resumeTurn',
   'chat.resumeAdvice',
   'chat.stopBackgroundTask',
-  'agent.hydrateConversation',
-  'agent.activeTurnForConversation',
-  'agent.resumeTurn',
   'agent.resumeAdvice',
   'agent.getSubagents',
   'agent.inspector',
   'agent.sendSubagentMessage',
   'agent.getBackgroundTasks',
   'agent.stopBackgroundTask',
-  'agent.replyToPermission',
-  'agent.replyToPlan',
-  'agent.resolveQuestion',
   'agent.focusBrowserPreviewTarget',
   'agent.resumeBrowserPreview',
   'agent.cloudVmAction',
@@ -495,37 +483,6 @@ function retainChatTurnControlAttachment(
   }
 }
 
-export function subscribeChatTurnStream(
-  kind: 'events' | 'end',
-  turnId: string,
-  conversationId: string,
-  emit: (payload: unknown) => void,
-  surfaceId?: string | null,
-): () => void {
-  const shell = window.browserShell
-  const off = kind === 'events'
-    ? shell.onChatTurnEvents(turnId, (payload) => emit(payload))
-    : shell.onChatTurnEnd(turnId, (payload) => emit(payload))
-  const observer = observeBrowserShellChatTurn(
-    turnId,
-    conversationId,
-    kind === 'events' ? 'host-api-events' : 'host-api-end',
-  )
-  const releaseControl = retainChatTurnControlAttachment(
-    turnId,
-    conversationId,
-    surfaceId,
-  )
-  let disposed = false
-  return () => {
-    if (disposed) return
-    disposed = true
-    off()
-    observer.release()
-    releaseControl?.()
-  }
-}
-
 function getRuntimeContext(scope?: RadiusCoreSurfaceScope) {
   return {
     apiVersion: CORONA_API_VERSION,
@@ -781,21 +738,6 @@ async function invokeWorkspacePath(path: string, args: unknown[]): Promise<unkno
 async function invokeAgentPath(path: string, args: unknown[], scope?: RadiusCoreSurfaceScope): Promise<unknown> {
   const browserShell = window.browserShell
   const scopedArgs = scopeChatRequestArgs(path, args, scope)
-  if (path === 'agent.resumeTurn') {
-    return await browserShell.chatTurnResume(
-      scopedArgs[0] as Parameters<typeof browserShell.chatTurnResume>[0],
-    )
-  }
-  if (path === 'agent.activeTurnForConversation') {
-    return await browserShell.chatTurnActiveForConversation(
-      scopedArgs[0] as Parameters<typeof browserShell.chatTurnActiveForConversation>[0],
-    )
-  }
-  if (path === 'agent.hydrateConversation') {
-    return await browserShell.chatTurnHydrate(
-      scopedArgs[0] as Parameters<typeof browserShell.chatTurnHydrate>[0],
-    )
-  }
   if (path === 'agent.resumeAdvice') {
     return await browserShell.chatTurnResumeAdvice(
       scopedArgs[0] as Parameters<typeof browserShell.chatTurnResumeAdvice>[0],
@@ -834,20 +776,18 @@ async function invokeAgentPath(path: string, args: unknown[], scope?: RadiusCore
       scopedArgs[0] as Parameters<typeof browserShell.chatBackgroundTaskStop>[0],
     )
   }
-  if (path === 'agent.replyToPermission') {
-    return await browserShell.chatPermissionReply(
-      scopedArgs[0] as Parameters<typeof browserShell.chatPermissionReply>[0],
-    )
-  }
-  if (path === 'agent.resolveQuestion') {
-    return await browserShell.chatQuestionResolve(
-      scopedArgs[0] as Parameters<typeof browserShell.chatQuestionResolve>[0],
-    )
-  }
-  if (path === 'agent.replyToPlan') {
-    return await browserShell.chatPlanReply(
-      scopedArgs[0] as Parameters<typeof browserShell.chatPlanReply>[0],
-    )
+  if (path === 'agent.mutate') {
+    const id = requireChatConversationId(path, scope)
+    const command = toRecord(args[0])
+    if (command.conversationId !== undefined && command.conversationId !== id) throw Error('Conversation changed')
+    const { type } = command
+    if (type === 'replyToPermission' || type === 'replyToPlan' || type === 'resolveQuestion') {
+      const payload = toRecord(command.payload)
+      if (payload.conversationId !== undefined && payload.conversationId !== id) throw Error('Conversation changed')
+      return browserShell.chatWrite({ type, payload: { ...payload, conversationId: id } } as import('@shared/chat/contracts').ConversationReply)
+    }
+    const { admitConversationMutation } = await import('../chat/transport/submit-page-message')
+    return admitConversationMutation(command, id, scope?.browserTabId)
   }
   if (path === 'agent.focusBrowserPreviewTarget') {
     // Only the tab this chat's own preview shows, never an arbitrary tab id.
@@ -937,21 +877,6 @@ async function invokeAgentPath(path: string, args: unknown[], scope?: RadiusCore
       ...(applicationId ? { applicationId } : {}),
       ...(applicationName ? { applicationName } : {}),
     })
-  }
-  if (path === 'agent.start') {
-    const request = args[0] as Parameters<typeof browserShell.chatTurnStart>[0]
-    const submission = startChatSubmissionTrace(request.requestId)
-    try {
-      const result = await browserShell.chatTurnStart({ ...request, trace: submission.trace })
-      submission.finish(result.ok)
-      return result
-    } catch (error) { submission.finish(false); throw error }
-  }
-  if (path === 'agent.send') return await browserShell.chatTurnContinue(args[0] as never)
-  if (path === 'agent.steer') return await browserShell.chatTurnSteer(args[0] as never)
-  if (path === 'agent.stop') {
-    browserShell.chatTurnCancel(args[0] as never)
-    return null
   }
   throw new Error(`Corona agent method unavailable: ${path}`)
 }
@@ -1139,21 +1064,6 @@ export async function invokeRadiusCoreBrowserShellPath(
     if (path === 'chat.visualizationSaveState') return await browserShell.visualizations.saveState(scopedArgs[0] as Parameters<typeof browserShell.visualizations.saveState>[0])
     if (path === 'chat.visualizationPrepareFrame') return await browserShell.visualizations.prepareFrame(scopedArgs[0] as Parameters<typeof browserShell.visualizations.prepareFrame>[0])
     if (path === 'chat.visualizationReleaseFrame') return await browserShell.visualizations.releaseFrame(scopedArgs[0] as Parameters<typeof browserShell.visualizations.releaseFrame>[0])
-    if (path === 'chat.resumeTurn') {
-      return await browserShell.chatTurnResume(
-        scopedArgs[0] as Parameters<typeof browserShell.chatTurnResume>[0],
-      )
-    }
-    if (path === 'chat.activeTurnForConversation') {
-      return await browserShell.chatTurnActiveForConversation(
-        scopedArgs[0] as Parameters<typeof browserShell.chatTurnActiveForConversation>[0],
-      )
-    }
-    if (path === 'chat.hydrateConversation') {
-      return await browserShell.chatTurnHydrate(
-        scopedArgs[0] as Parameters<typeof browserShell.chatTurnHydrate>[0],
-      )
-    }
     if (path === 'chat.resumeAdvice') {
       return await browserShell.chatTurnResumeAdvice(
         scopedArgs[0] as Parameters<typeof browserShell.chatTurnResumeAdvice>[0],
@@ -1214,7 +1124,7 @@ export function subscribeRadiusCoreBrowserShellPath(
   if (workspaceSubscriptionPaths.has(path)) {
     return window.browserShell.recentWorkspaces.onChanged((payload) => emit(payload))
   }
-  if (agentSubscriptionPaths.has(path) || chatSubscriptionPaths.has(path)) {
+  if (agentSubscriptionPaths.has(path)) {
     if (path === 'agent.inspectorOpen') {
       const conversationId = requireChatConversationId(path, scope)
       return subscribeChatInspectorOpen(conversationId, (target) => emit({ conversationId, target }))
@@ -1261,20 +1171,37 @@ export function subscribeRadiusCoreBrowserShellPath(
       }
       return cloudVms.onSessionChanged((event) => { if (isThisChat(event)) emit(event) })
     }
-    // Conversation-scoped (no turn id): fires when main starts a turn the
-    // renderer didn't request, e.g. a background-task follow-up.
-    if (path === 'agent.turnStarted' || path === 'chat.turnStarted') {
-      const conversationId = requireChatConversationId(path, scope)
-      return window.browserShell.onChatConversationTurnStarted(conversationId, (payload) => emit(payload))
-    }
-    const turnId = toStringValue(args[0])
-    if (!turnId) throw new Error(`${path} requires a turn id`)
-    const conversationId = requireChatConversationId(path, scope)
-    if (path === 'agent.turnEvents' || path === 'chat.turnEvents') {
-      return subscribeChatTurnStream('events', turnId, conversationId, emit, scope?.surfaceId)
-    }
-    if (path === 'agent.turnEnd' || path === 'chat.turnEnd') {
-      return subscribeChatTurnStream('end', turnId, conversationId, emit, scope?.surfaceId)
+    if (path === 'agent.conversation') {
+      const id = requireChatConversationId(path, scope)
+      const limit = args[0]
+      if (typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit < 1) throw new Error('Invalid conversation window')
+      let release: (() => void) | null = null
+      const known = Array.isArray(args[1]) ? args[1].filter((v): v is [string, string] =>
+        Array.isArray(v) && typeof v[0] === 'string' && typeof v[1] === 'string') : []
+      let running: string | undefined
+      let disposed = false
+      const off = window.browserShell.onConversation(id, limit, known, update => {
+        if (disposed) return
+        if ((currentScope ? currentScope() : scope)?.chatConversationId !== id || update.conversationId !== id) return
+        const active = update.active?.turnId
+        if (running && !active) {
+          release?.()
+          running = undefined
+          release = null
+        }
+        if (active && active !== running) {
+          release?.()
+          running = active
+          release = retainChatTurnControlAttachment(active, id, scope?.surfaceId)
+        }
+        emit(update)
+      })
+      return () => {
+        if (disposed) return
+        disposed = true
+        off()
+        release?.()
+      }
     }
   }
   if (projectGitSubscriptionPaths.has(path)) {

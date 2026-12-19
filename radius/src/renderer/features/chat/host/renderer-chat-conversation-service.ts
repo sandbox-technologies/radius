@@ -697,7 +697,7 @@ export class RendererChatConversationService {
     const project = entry.workspaceKind === 'project' && projectPath
       ? createProjectRecord(projectPath, entry.projectLabel, entry.lastUsedAt) : null
     const base: BrowserShellChatConversation = {
-      id: entry.conversationId, label: entry.label, labelSource: 'seed',
+      id: entry.conversationId, label: entry.label, labelSource: entry.userTitle ? 'user' : 'seed',
       createdAt: entry.createdAt, lastUsedAt: entry.lastUsedAt, lastMessageAt: entry.lastMessageAt,
     }
     const conversation = project ? withProjectWorkspace(base, project)
@@ -743,6 +743,35 @@ export class RendererChatConversationService {
     return this.selectConversationForTab({ ...request, persistenceRootPath: entry.persistenceRootPath })
   }
 
+  readonly observeMetadata = (conversationId: string) => {
+    return window.browserShell.onConversation(conversationId, 0, [], ({ active, metadata }) => {
+      const state = this.state.getSnapshot()
+      const previous = state.conversationFaviconStatusById[conversationId]
+      if (active || previous === 'streaming') this.setConversationFaviconStatus(conversationId, active ? 'streaming' : 'done')
+      if (!metadata) return
+      this.updateConversationLabel(null, conversationId, metadata.label, {
+        source: metadata.userTitle ? 'user' : 'harness',
+        replacePolicy: !metadata.userTitle && isGenericConversationLabel(metadata.label) ? 'if-generic' : 'always',
+        lastMessageAt: metadata.lastMessageAt,
+      })
+      const runtime = metadata.runtime
+      if (!runtime) return
+      this.state.setState(current => {
+        const before = current.runtimeByConversationId[conversationId]
+        if (before && Object.entries(runtime.selection).every(([key, value]) =>
+          before[key as keyof typeof before] === value) && current.runtimeStatusByConversationId[conversationId] === runtime.status) return current
+        const selection = { ...before, ...runtime.selection, revision: (before?.revision ?? 0) + 1 }
+        conversationRuntimePersistence.set(selection, 'saved')
+        return {
+          ...current,
+          runtimeByConversationId: { ...current.runtimeByConversationId, [conversationId]: selection },
+          runtimeStatusByConversationId: { ...current.runtimeStatusByConversationId, [conversationId]: runtime.status },
+          runtimeSelectionRevision: current.runtimeSelectionRevision + 1,
+        }
+      })
+    })
+  }
+
   readonly setConversationFaviconStatus = (
     conversationId: string,
     status: BrowserTabFaviconStatus | null | undefined,
@@ -784,68 +813,41 @@ export class RendererChatConversationService {
   })
 
   readonly updateConversationLabel = (
-    scopeId: string,
+    scopeId: string | null,
     conversationId: string,
     label: string,
-    options: BrowserShellChatConversationLabelUpdateOptions = {},
+    options: BrowserShellChatConversationLabelUpdateOptions & { lastMessageAt?: number } = {},
   ): boolean => {
     const normalizedLabel = normalizeConversationLabel(label)
     if (!normalizedLabel) return false
     return this.state.setState((previous) => {
-      let changed = false
-      const patch = (conversation: BrowserShellChatConversation): BrowserShellChatConversation => {
-        if (conversation.id !== conversationId) return conversation
-        const next = patchConversationLabel(conversation, normalizedLabel, options)
-        if (next !== conversation) changed = true
-        return next
+      // Provider titles identify a conversation without its workspace.
+      const update = (buckets: typeof previous.conversationsByScopeId) => {
+        let result = buckets
+        for (const key of scopeId === null ? Object.keys(buckets) : [scopeId]) {
+          const current = buckets[key]
+          if (!current?.some(item => item.id === conversationId)) continue
+          const next = current.map(item => {
+            if (item.id !== conversationId) return item
+            const labeled = patchConversationLabel(item, normalizedLabel, options)
+            const { lastMessageAt } = options
+            return lastMessageAt && lastMessageAt > (item.lastMessageAt ?? 0)
+              ? { ...labeled, lastMessageAt, lastUsedAt: Math.max(item.lastUsedAt, lastMessageAt) }
+              : labeled
+          })
+          if (next.every((item, i) => item === current[i])) continue
+          if (result === buckets) result = { ...buckets }
+          result[key] = next
+        }
+        return result
       }
-      const conversations = (previous.conversationsByScopeId[scopeId] ?? []).map(patch)
-      const history = (previous.conversationHistoryByScopeId[scopeId] ?? []).map(patch)
-      if (!changed) return previous
-      return {
-        ...previous,
-        conversationsByScopeId: {
-          ...previous.conversationsByScopeId,
-          [scopeId]: conversations,
-        },
-        conversationHistoryByScopeId: {
-          ...previous.conversationHistoryByScopeId,
-          [scopeId]: history,
-        },
-      }
+      const conversationsByScopeId = update(previous.conversationsByScopeId)
+      const conversationHistoryByScopeId = update(previous.conversationHistoryByScopeId)
+      if (conversationsByScopeId === previous.conversationsByScopeId &&
+          conversationHistoryByScopeId === previous.conversationHistoryByScopeId) return previous
+      return { ...previous, conversationsByScopeId, conversationHistoryByScopeId }
     })
   }
-
-  readonly markConversationMessageActivity = (
-    scopeId: string,
-    conversationId: string,
-    timestamp = this.now(),
-  ): boolean => this.state.setState((previous) => {
-    let changed = false
-    const mark = (conversation: BrowserShellChatConversation): BrowserShellChatConversation => {
-      if (conversation.id !== conversationId) return conversation
-      const lastUsedAt = Math.max(conversation.lastUsedAt, timestamp)
-      if (conversation.lastMessageAt === timestamp && conversation.lastUsedAt === lastUsedAt) {
-        return conversation
-      }
-      changed = true
-      return { ...conversation, lastMessageAt: timestamp, lastUsedAt }
-    }
-    const conversations = (previous.conversationsByScopeId[scopeId] ?? []).map(mark)
-    const history = (previous.conversationHistoryByScopeId[scopeId] ?? []).map(mark)
-    if (!changed) return previous
-    return {
-      ...previous,
-      conversationsByScopeId: {
-        ...previous.conversationsByScopeId,
-        [scopeId]: conversations,
-      },
-      conversationHistoryByScopeId: {
-        ...previous.conversationHistoryByScopeId,
-        [scopeId]: history,
-      },
-    }
-  })
 
   readonly updateConversationInputState = (
     scopeId: string,

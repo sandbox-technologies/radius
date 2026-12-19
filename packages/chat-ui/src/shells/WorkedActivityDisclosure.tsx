@@ -7,7 +7,6 @@ import type { AgentEventItem } from '@inspector/chat-core'
 import { TranscriptPlaybackContext } from '../contexts/TranscriptPlaybackContext'
 import { ChatVirtualRowGeometryContext } from '../contexts/ChatVirtualRowGeometryContext'
 import { formatDurationShort } from '../helpers/streamingTextUtils'
-import { isTurnWorktreeDiffTool } from './ChatFileChangesSummary'
 
 function getAgentItemStartedAtMs(item: AgentEventItem): number | undefined {
   if (
@@ -37,7 +36,6 @@ function getWorkTiming(items: AgentEventItem[], isActive: boolean, finalAnswerSt
   let completedAtMs: number | undefined
 
   const visitItem = (item: AgentEventItem): void => {
-    if (item.kind === 'tool' && isTurnWorktreeDiffTool(item)) return
     const itemStartedAtMs = getAgentItemStartedAtMs(item)
     const itemCompletedAtMs = getAgentItemCompletedAtMs(item)
     if (itemStartedAtMs !== undefined) {
@@ -76,7 +74,7 @@ export type WorkDisclosureSegment =
 export const WorkedActivityDisclosure: React.FC<{
   workItems: AgentEventItem[]
   durationMsOverride?: number
-  finalAnswerStartedAtMs?: number
+  finalAnswer?: Extract<AgentEventItem, { kind: 'assistant' }>
   isActive: boolean
   defaultOpen: boolean
   hasError: boolean
@@ -86,7 +84,7 @@ export const WorkedActivityDisclosure: React.FC<{
 }> = ({
   workItems,
   durationMsOverride,
-  finalAnswerStartedAtMs,
+  finalAnswer,
   isActive,
   defaultOpen,
   hasError,
@@ -96,19 +94,20 @@ export const WorkedActivityDisclosure: React.FC<{
 }) => {
   const [open, setOpen] = React.useState(defaultOpen)
   const playback = React.useContext(TranscriptPlaybackContext)
+  const isPlayback = playback !== null
   const [settledClosed, setSettledClosed] = React.useState(false)
   const [presenceGeneration, setPresenceGeneration] = React.useState(0)
   const reducedMotion = useReducedMotion()
   const openRef = React.useRef(defaultOpen)
   const settledClosedRef = React.useRef(false)
   const collapsePendingRef = React.useRef(false)
-  const collapseFrameIdsRef = React.useRef<number[]>([])
+  const collapseTimer = React.useRef<number | undefined>(undefined)
   const [activeNowMs, setActiveNowMs] = React.useState<number | undefined>(() => (isActive ? Date.now() : undefined))
   const virtualRowGeometry = React.useContext(ChatVirtualRowGeometryContext)
   const beginDisclosureTransition = virtualRowGeometry?.beginDisclosureTransition
-  const cancelPendingCollapseFrames = React.useCallback(() => {
-    for (const frameId of collapseFrameIdsRef.current) cancelAnimationFrame(frameId)
-    collapseFrameIdsRef.current = []
+  const cancelPendingCollapse = React.useCallback(() => {
+    window.clearTimeout(collapseTimer.current)
+    collapseTimer.current = undefined
   }, [])
   const clearSettledClosed = React.useCallback(() => {
     if (!settledClosedRef.current) return
@@ -135,7 +134,7 @@ export const WorkedActivityDisclosure: React.FC<{
   // render, while the fresh empty presence stays mounted so the next
   // visible reopen is a post-mount insertion and keeps its enter animation.
   const settleClosedNow = React.useCallback(() => {
-    cancelPendingCollapseFrames()
+    cancelPendingCollapse()
     const wasCollapsePending = collapsePendingRef.current
     collapsePendingRef.current = false
     if (openRef.current) {
@@ -150,7 +149,7 @@ export const WorkedActivityDisclosure: React.FC<{
       settledClosedRef.current = true
       setSettledClosed(true)
     }
-  }, [beginDisclosureTransition, cancelPendingCollapseFrames])
+  }, [beginDisclosureTransition, cancelPendingCollapse])
 
   // Active work stays expanded. A final answer can settle this disclosure
   // before the provider finishes its hooks and ends the actual turn.
@@ -160,48 +159,31 @@ export const WorkedActivityDisclosure: React.FC<{
     wasActiveRef.current = isActive
 
     if (isActive || hasError) {
-      cancelPendingCollapseFrames()
+      cancelPendingCollapse()
       setOpenForTransition(true)
       return
     }
 
     if (wasActive) {
-      if (isDocumentHidden()) {
+      if (isDocumentHidden() || reducedMotion || isPlayback) {
         collapsePendingRef.current = true
         settleClosedNow()
         return
       }
 
-      // active -> done. The parent has, in this same render, reorganized the run
-      // (the final answer is split out into its own block below this one). If we
-      // collapse now, the reorg and the height animation land in the same frame
-      // and framer never gets a painted expanded frame to animate *from*, so it
-      // just snaps shut. Hold the work detail open for one painted frame so the
-      // reorganized-but-still-expanded layout settles, then animate the drawer
-      // closed on the next frame.
+      // Keep the expanded layout readable while the answer appears.
       setOpenForTransition(true)
       collapsePendingRef.current = true
-      cancelPendingCollapseFrames()
-      const forgetCollapseFrame = (frameId: number) => {
-        collapseFrameIdsRef.current = collapseFrameIdsRef.current.filter(
-          (candidate) => candidate !== frameId,
-        )
-      }
-      const firstRaf = requestAnimationFrame(() => {
-        forgetCollapseFrame(firstRaf)
-        const secondRaf = requestAnimationFrame(() => {
-          forgetCollapseFrame(secondRaf)
-          setOpenForTransition(false)
-        })
-        collapseFrameIdsRef.current.push(secondRaf)
-      })
-      collapseFrameIdsRef.current.push(firstRaf)
-      return cancelPendingCollapseFrames
+      collapseTimer.current = window.setTimeout(() => {
+        collapseTimer.current = undefined
+        setOpenForTransition(false)
+      }, 400)
+      return cancelPendingCollapse
     }
 
     setOpenForTransition(false)
     return undefined
-  }, [cancelPendingCollapseFrames, hasError, isActive, setOpenForTransition, settleClosedNow])
+  }, [cancelPendingCollapse, hasError, isActive, isPlayback, reducedMotion, setOpenForTransition, settleClosedNow])
 
   React.useEffect(() => {
     if (isActive || hasError || typeof document === 'undefined') return undefined
@@ -220,11 +202,17 @@ export const WorkedActivityDisclosure: React.FC<{
     return () => window.clearInterval(timer)
   }, [isActive, playback])
 
+  const finalAnswerStartedAtMs = finalAnswer?.startedAtMs
   const { startedAtMs, completedAtMs } = React.useMemo(
     () => getWorkTiming(workItems, isActive, finalAnswerStartedAtMs),
     [finalAnswerStartedAtMs, isActive, workItems],
   )
-  const resolvedCompletedAtMs = completedAtMs ?? activeNowMs
+  // An untagged answer is identified only at turn end. Its first token
+  // can predate the last visible tick by seconds. Never rewind a live clock.
+  const resolvedCompletedAtMs = finalAnswerStartedAtMs !== undefined && finalAnswer?.phase == null
+    && completedAtMs !== undefined && activeNowMs !== undefined
+    ? Math.max(completedAtMs, activeNowMs)
+    : completedAtMs ?? activeNowMs
   const measuredDurationMs =
     startedAtMs !== undefined && resolvedCompletedAtMs !== undefined
       ? Math.max(0, resolvedCompletedAtMs - startedAtMs)
@@ -263,7 +251,7 @@ export const WorkedActivityDisclosure: React.FC<{
           className="group/work inline-flex max-w-full cursor-pointer cursor-interaction items-center gap-1 text-left text-[15px] leading-6 text-neutral-500 transition-colors hover:text-neutral-800 focus-visible:outline-none dark:text-neutral-500 dark:hover:text-neutral-100"
           onClick={(event) => {
             const nextOpen = !open
-            cancelPendingCollapseFrames()
+            cancelPendingCollapse()
             collapsePendingRef.current = !nextOpen && openRef.current
             if (nextOpen) clearSettledClosed()
             virtualRowGeometry?.syncDisclosureState(event.currentTarget.parentElement ?? event.currentTarget, nextOpen)
@@ -330,7 +318,7 @@ export const WorkedActivityDisclosure: React.FC<{
                 exit={{
                   height: reducedMotion ? 'auto' : 0,
                   opacity: 0,
-                  transition: { duration: reducedMotion ? 0 : 0.15, ease: [0.33, 1, 0.68, 1] },
+                  transition: { duration: reducedMotion ? 0 : 0.28, ease: [0.22, 0.61, 0.36, 1] },
                 }}
                 transition={{ duration: reducedMotion ? 0 : 0.22, ease: [0.33, 1, 0.68, 1] }}
                 style={{ overflow: 'hidden' }}

@@ -67,6 +67,18 @@ function harness(closing = false) {
     },
     './native-javascript-dialog-presentation': { trackNativeJavaScriptDialogPresentation: () => { tracked++; return () => { tracked-- } } },
     './javascript-dialog-registry.ts': { javaScriptDialogs: registry },
+    '../../browser-runtime/window-lifetime': {
+      onWindowClosed: (w: EventEmitter & { isDestroyed?(): boolean }, cb: () => void) => {
+        if (w.isDestroyed?.()) { cb(); return () => {} }
+        w.once('closed', cb)
+        return () => w.removeListener('closed', cb)
+      },
+      onContentsDestroyed: (wc: EventEmitter & { isDestroyed?(): boolean }, cb: () => void) => {
+        if (wc.isDestroyed?.()) { cb(); return () => {} }
+        wc.once('destroyed', cb)
+        return () => wc.removeListener('destroyed', cb)
+      },
+    },
   }
   const source = readFileSync(resolve(import.meta.dirname, '../../src/main/features/dialogs/javascript-dialogs.ts'), 'utf8')
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText

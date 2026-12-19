@@ -9,7 +9,7 @@ import {
   blockWorkspaceActivity,
   isPathWithinWorkspace,
   unblockWorkspaceActivity,
-} from '../../src/main/features/worktrees/workspace-activity-guard.ts'
+} from '../../src/main/lib/workspace-activity-guard.ts'
 
 test.afterEach(() => {
   _clearWorkspaceActivityGuardsForTests()

@@ -5,7 +5,6 @@ import { ChatScrollableTranscript, type ChatFileChangeSummaryActionContext } fro
 import { AsyncQuestionProvider } from '@inspector/chat-ui/tools'
 import type { BackgroundTaskStripEntry } from '@inspector/chat-ui/agent-items'
 import React from 'react'
-import { InternalPageLoading } from '../shared/internal-page-loading'
 import type { BrowserShellChatBackgroundTaskStopResponse } from '@shared/chat/contracts'
 import { useChatBackgroundTasks } from '@renderer/features/chat/hooks/use-chat-background-tasks'
 import { resolveResubmitAttachments } from './resubmit-attachments'
@@ -37,7 +36,6 @@ function reviewDiffFilesForCommand(context: ChatFileChangeSummaryActionContext) 
     ...(typeof file.projectPath === 'string' ? { projectPath: file.projectPath } : {}),
     additions: file.additions,
     deletions: file.deletions,
-    ...(typeof file.displayDiffContent === 'string' ? { displayDiffContent: file.displayDiffContent } : {}),
     ...(typeof file.diffContent === 'string' ? { diffContent: file.diffContent } : {}),
     ...(typeof file.firstChangedLine === 'number' ? { firstChangedLine: file.firstChangedLine } : {}),
   }))
@@ -65,7 +63,7 @@ export function useChatTranscript({
   const {
     transcriptAgentRuns, isStreaming, messageAttachmentPreviewUrls, isStartSurface, asyncQuestion,
     citationSources, userMessageEntries, visibleTranscriptAgentRuns, modelChangeEvents,
-    transcriptIsStreaming, transcriptVirtualization, isResolvingExistingChat,
+    transcriptIsStreaming, transcriptVirtualization,
   } = history
   const submitTextRef = useLatestRef(submission.submitText)
   const { runtime } = selection
@@ -306,6 +304,7 @@ export function useChatTranscript({
         suppressAgentRunCopyButton={Boolean(activePlanReply)}
         suppressEmptyState
         scrollToBottomOnMount={transcriptFollowsBottom}
+        followRequest={bridge.followRequest}
         containOffscreenTurnGroups={false}
         virtualizeTurnGroups={transcriptVirtualization}
       />
@@ -314,7 +313,7 @@ export function useChatTranscript({
   )
   const surfaceMessagesContent = (
     <>
-      {isResolvingExistingChat ? <InternalPageLoading kind="chat" /> : messagesContent}
+      {messagesContent}
       {startScreenContent}
     </>
   )

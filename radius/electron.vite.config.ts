@@ -144,7 +144,10 @@ const config: UserConfig = {
       createSentrySourceMapPlugin(packageVersion),
     ].filter(Boolean),
     resolve: { alias, extensions: [...RADIUS_VITE_RESOLVE_EXTENSIONS] },
-    define: buildMainSentryDefines(),
+    define: {
+      ...buildMainSentryDefines(),
+      __RADIUS_BUILD__: JSON.stringify(process.env.npm_package_version ?? 'development'),
+    },
     build: {
       sourcemap: enableSourceMaps,
       rollupOptions: {
@@ -152,7 +155,6 @@ const config: UserConfig = {
         input: {
           main: resolve(__dirname, 'src/main/index.ts'),
           'rampart-model-worker': resolve(__dirname, 'src/main/features/rampart/model-worker.ts'),
-          'agent-host': resolve(__dirname, 'src/main/lib/agent-runtime/host/agent-host-entry.ts'),
           'agent-harness-worker': resolve(__dirname, 'src/main/lib/agent-runtime/extensions/agent-harness-worker.ts'),
           'browser-import-discovery-worker': resolve(
             __dirname,
@@ -160,7 +162,7 @@ const config: UserConfig = {
           ),
           'browser-import-read-worker': resolve(__dirname, 'src/main/features/profiles/import/browser-import-read-worker.ts'),
           'project-git-worker': resolve(__dirname, 'src/main/lib/project-git/project-git-worker.ts'),
-          'chat-storage-worker': resolve(__dirname, 'src/main/lib/chat/chat-storage-worker.ts'),
+          radiusd: resolve(__dirname, 'src/main/radiusd/radiusd.ts'),
           'recently-closed-worker': resolve(__dirname, 'src/main/features/tabs/recently-closed-storage-worker.ts')
         }
       }

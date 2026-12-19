@@ -1,0 +1,122 @@
+import { CONVERSATION_PAGE_SIZE, type ConversationTurn, type ConversationUpdate } from '@shared/chat/conversation'
+
+export type WatchConversation = (limit: number, receive: (update: ConversationUpdate) => void, known: [string, string][]) => () => void
+
+function snapshot(turns: ConversationTurn[], hasEarlier: boolean, attached = true, queued: ConversationUpdate['queued'] = []) {
+  const latest = turns.findLast(turn => turn.messages.length > 0)
+  const active = turns.findLast(turn => turn.status === 'running')
+  return {
+    turns, attached, queued,
+    lastTurnEnd: !latest || latest.status === 'running' ? null : {
+      ok: latest.status === 'completed', message: latest.error,
+    },
+    hasEarlier,
+    activeTurnId: active?.id,
+    activeTurnIndex: active?.index,
+    isStreaming: !!active,
+    messages: turns.flatMap(turn => turn.messages),
+    agentRuns: turns.flatMap(turn => turn.runs).sort((a, b) =>
+      (a.parentTurnIndex ?? a.turnIndex) - (b.parentTurnIndex ?? b.turnIndex)),
+    planProgress: turns.flatMap(turn => turn.plans),
+  }
+}
+
+/** One attached window per conversation in this document. Visibility changes
+ * do not affect the subscription, the stream status, or any mounted rows. */
+export class ConversationStore {
+  private readonly listeners = new Set<() => void>()
+  private value = snapshot([], false, false)
+  private generation = 0
+  private limit = CONVERSATION_PAGE_SIZE
+  private loading = false
+  private off?: () => void
+
+  constructor(readonly id: string | null, private readonly watch: WatchConversation) {}
+
+  getSnapshot = () => this.value
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener)
+    if (this.listeners.size === 1 && this.id) this.connect()
+    return () => {
+      this.listeners.delete(listener)
+      if (!this.listeners.size) {
+        ++this.generation
+        this.off?.()
+        this.off = undefined
+      }
+    }
+  }
+
+  loadEarlier = ({ prefetchTurnIndexes }: { prefetchTurnIndexes: readonly number[] }) => {
+    const first = this.value.turns[0]
+    if (!this.loading && first && this.value.hasEarlier && prefetchTurnIndexes.some(i => i <= first.index)) {
+      this.limit += CONVERSATION_PAGE_SIZE
+      this.connect()
+    }
+  }
+
+  private connect() {
+    this.loading = true
+    const generation = ++this.generation
+    const old = this.off
+    const known = this.value.turns.map((t): [string, string] => [t.id, t.seq + '/' + t.status])
+    this.off = this.watch(this.limit, update => {
+      if (generation !== this.generation || update.conversationId !== this.id) return
+      const rows = new Map(this.value.turns.map(turn => [turn.id, turn]))
+      for (const turn of update.changed) {
+        const prior = rows.get(turn.id)
+        if (prior && (turn.seq < prior.seq || (turn.seq === prior.seq && turn.status === prior.status))) continue
+        if (prior?.messages.length === turn.messages.length) turn.messages = prior.messages
+        rows.set(turn.id, turn)
+      }
+      const turns: ConversationTurn[] = []
+      for (const id of update.order) {
+        const turn = rows.get(id)
+        if (!turn) return
+        turns.push(turn)
+      }
+      this.loading = false
+      const queued = JSON.stringify(update.queued ?? []) === JSON.stringify(this.value.queued)
+        ? this.value.queued : update.queued ?? []
+      if (this.value.attached && queued === this.value.queued && turns.length === this.value.turns.length && turns.every((t, i) => t === this.value.turns[i])
+        && update.hasEarlier === this.value.hasEarlier) return
+      const next = snapshot(turns, update.hasEarlier, true, queued)
+      if (next.messages.length === this.value.messages.length && next.messages.every((m, i) => m === this.value.messages[i])) {
+        next.messages = this.value.messages
+      }
+      this.value = next
+      for (const listener of this.listeners) listener()
+    }, known)
+    old?.()
+  }
+}
+
+// All page bindings, including native route reuse, enter here. Host metadata
+// changes and visibility changes leave the existing observer untouched.
+const empty = new ConversationStore(null, () => () => {})
+let current = empty
+let release: (() => void) | undefined
+const bindings = new Set<() => void>()
+
+export function subscribeBinding(listener: () => void) {
+  bindings.add(listener)
+  return () => { bindings.delete(listener) }
+}
+
+export function boundConversation(id: string | null) {
+  return current.id === id ? current : empty
+}
+
+export function bindConversation(id: string | null) {
+  if (current.id === id) return
+  release?.()
+  current = id ? new ConversationStore(id, (limit, receive, known) => {
+    const agent = (window as Window & {
+      chrome?: { corona?: { agent?: { onConversation?: WatchConversation } } }
+    }).chrome?.corona?.agent
+    return agent?.onConversation?.(limit, receive, known) ?? (() => {})
+  }) : empty
+  release = current.subscribe(() => {})
+  for (const listener of bindings) listener()
+}

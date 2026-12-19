@@ -15,7 +15,7 @@ import { resolveSourceProjectPathForWorkspace } from '@main/features/worktrees/w
 import {
   assertWorkspaceActivityAllowed,
   isPathWithinWorkspace,
-} from '@main/features/worktrees/workspace-activity-guard'
+} from '@main/lib/workspace-activity-guard'
 import {
   buildTerminalSessionKey,
   resolveTerminalCwd,

@@ -102,7 +102,7 @@ test('main warm promotion is exact-ID, single-owner, and has no renderer timeout
   )
   assert.match(handlers, /event\.returnValue = true/)
   // A reloading/destroyed shell drops its stale readiness.
-  assert.match(source, /sender\.once\('destroyed'/)
+  assert.match(source, /onContentsDestroyed\(sender,/)
   assert.match(source, /did-start-navigation/)
 })
 

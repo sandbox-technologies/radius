@@ -15,12 +15,14 @@ export interface StatementLike {
 }
 
 export interface SqliteDatabaseLike {
+  close?(): void
   exec(sql: string): unknown
   prepare(sql: string): StatementLike
   transaction<T extends (...args: unknown[]) => unknown>(fn: T): T
 }
 
 interface NodeSqliteDatabase {
+  close(): void
   exec(sql: string): unknown
   prepare(sql: string): StatementLike
 }
@@ -54,6 +56,10 @@ class NodeSqliteDatabaseAdapter implements SqliteDatabaseLike {
 
   constructor(db: NodeSqliteDatabase) {
     this.db = db
+  }
+
+  close(): void {
+    this.db.close()
   }
 
   exec(sql: string): unknown {

@@ -12,7 +12,9 @@ import { browserToolMcpDescription, mcpCallToolResultFromToolResult } from '@mai
 const SERVER_NAME = 'radius_browser'
 
 function browserDefinitions(input: RuntimeAgentTurnStartInput) {
-  return createRadiusBrowserToolDefinitions(toRadiusBrowserHarnessContext(input.request, input.browserHarnessControlLease))
+  return createRadiusBrowserToolDefinitions(toRadiusBrowserHarnessContext(input.request, input.browserHarnessControlLease), {
+    rpc: input.browserHarnessRpc,
+  })
 }
 
 export async function startAcpBrowserMcp(input: RuntimeAgentTurnStartInput) {

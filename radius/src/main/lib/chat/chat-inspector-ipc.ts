@@ -1,3 +1,4 @@
+import { onAppQuit } from '../../browser-runtime/window-lifetime'
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { CHAT_INSPECTOR_CHANNEL, type ChatInspectorRequest } from '@shared/chat/inspector'
 import { getChatInspectorService, type ChatInspectorService } from './chat-inspector-service'
@@ -10,5 +11,5 @@ export function registerChatInspectorHandlers(service?: ChatInspectorService): v
     }
     return (service ??= getChatInspectorService()).request(request, { allowOpenWorktree: true })
   })
-  app.once('will-quit', () => service?.close())
+  onAppQuit(app, () => service?.close())
 }

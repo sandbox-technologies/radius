@@ -1,4 +1,5 @@
-import { isChatPageUrl } from '@shared/chat/chat-url'
+import { findChatTabConversationMatch, type ChatTabConversationLookupState } from '../lib/chat-tab-conversation-match'
+import { isChatPageUrl, parseChatPageUrl } from '@shared/chat/chat-url'
 import { parseTerminalPopoutPageUrl } from '@shared/internal-pages/urls'
 import type {
   ChatBridgeWebContents,
@@ -14,14 +15,13 @@ export interface RendererChatInternalPageBridgeInput {
   tabs: readonly BrowserTab[]
   getWebContentsById: (tabId: number | null | undefined) => WebContentsHandle | null
   deps: ChatCommandBridgeDeps
+  conversations?: ChatTabConversationLookupState
   runtimeSelectionRevision: number
 }
 
-interface InstalledBridge {
+interface InstalledBridge extends DesiredBridge {
   cleanup: () => void
   input: RendererChatInternalPageBridgeInput
-  surfaceBinding: ChatCommandBridgeSurfaceBinding | null
-  tabId: number | null
 }
 
 interface DesiredBridge {
@@ -82,6 +82,7 @@ export class RendererChatInternalPageBridgeService {
         if (entry) this.runtime.postLatestAppearance(entry.surface)
       })
     }
+    const previous = this.input?.conversations
     this.input = input
     const desired = this.desiredBridges(input)
     this.reconcileAppearanceSurfaces(desired)
@@ -96,7 +97,8 @@ export class RendererChatInternalPageBridgeService {
       .map((tab) => [tab.tabId, tab.browserTabId ?? '', tab.title, tab.url, tab.favicon ?? ''].join('\u0000'))
       .join('\u0001')
     const refreshAll = (
-      nextDesiredSignature !== this.desiredSignature
+      desired.some(({ webContents }) => this.installed.get(webContents.id)?.webContents !== webContents)
+      || nextDesiredSignature !== this.desiredSignature
       || input.runtimeSelectionRevision !== this.runtimeSelectionRevision
       || browserTabsSnapshotSignature !== this.browserTabsSnapshotSignature
     )
@@ -116,6 +118,19 @@ export class RendererChatInternalPageBridgeService {
       })
       for (const webContentsId of this.installed.keys()) {
         this.runtime.refresh(webContentsId)
+      }
+    } else if (previous && input.conversations && (
+      previous.conversationsByScopeId !== input.conversations.conversationsByScopeId ||
+      previous.conversationHistoryByScopeId !== input.conversations.conversationHistoryByScopeId
+    )) {
+      // A generated or edited label changes before the document title does.
+      // Refresh only surfaces bound to a renamed conversation.
+      for (const tab of input.tabs) {
+        const id = parseChatPageUrl(tab.url)
+        if (!id || findChatTabConversationMatch(id, previous)?.conversation.label ===
+          findChatTabConversationMatch(id, input.conversations)?.conversation.label) continue
+        const wc = input.getWebContentsById(tab.tabId)
+        if (wc && this.installed.has(wc.id)) this.runtime.refresh(wc.id)
       }
     }
   }
@@ -160,10 +175,12 @@ export class RendererChatInternalPageBridgeService {
   private reconcile(desired: readonly DesiredBridge[]): void {
     const owner = this.owner
     const input = this.currentInput()
-    const desiredIds = new Set(desired.map((entry) => entry.webContents.id))
+    // Undo may reuse a native id with a replacement renderer holder. The
+    // command subscription belongs to the holder that installed it.
+    const holders = new Map(desired.map(({ webContents }) => [webContents.id, webContents]))
     for (const [webContentsId, entry] of [...this.installed]) {
       if (this.owner !== owner || this.input !== input) return
-      if (desiredIds.has(webContentsId)) continue
+      if (holders.get(webContentsId) === entry.webContents) continue
       this.installed.delete(webContentsId)
       entry.cleanup()
     }
@@ -177,9 +194,8 @@ export class RendererChatInternalPageBridgeService {
         continue
       }
       const entry: InstalledBridge = {
+        ...desiredEntry,
         input: this.currentInput(),
-        tabId: desiredEntry.tabId,
-        surfaceBinding: desiredEntry.surfaceBinding,
         cleanup: () => {},
       }
       const webContentsId = desiredEntry.webContents.id

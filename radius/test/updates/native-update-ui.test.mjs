@@ -65,6 +65,7 @@ function loadModule(path, mocks = {}, platform = 'darwin', globals = {}) {
   return exports
 }
 
+const windowLifetimeModule = loadModule('main/browser-runtime/window-lifetime.ts')
 const presentationModule = loadModule('shared/updates/native-update-presentation.ts')
 const localeModule = loadModule('shared/i18n/locale.ts')
 const enModule = loadModule('shared/i18n/locales/en.ts')
@@ -300,8 +301,9 @@ function controllerHarness(initial = state(), runtime = { enabled: false, idleSe
     },
   }
   const controller = loadModule('main/lib/updates/update-controller.ts', {
+    '../../browser-runtime/window-lifetime': windowLifetimeModule,
     electron: {
-      app: { getVersion: () => current.currentVersion, isReady: () => ready, once(name, callback) { lifecycle.set(name, callback) },
+      app: { getVersion: () => current.currentVersion, isReady: () => ready, once(name, callback) { lifecycle.set(name, callback) }, removeListener(name, callback) { if (lifecycle.get(name) === callback) lifecycle.delete(name) },
         focus() { calls.push(['focus']) }, quit() { calls.push(['quit']) } },
       BrowserWindow: { getAllWindows: () => [], getFocusedWindow: () => null },
       dialog: { async showMessageBox(_parent, options) { prompts.push(options); return { response: 1 } } },

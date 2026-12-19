@@ -19,12 +19,8 @@ export type WorkspaceActivityOwners = {
     stopProject(projectPath: string): Promise<WorkspaceActivityStopResult>
   }
   chat: {
-    hasActiveProject(projectPath: string): boolean
+    hasActiveProject(projectPath: string): boolean | Promise<boolean>
     stopProject(projectPath: string): Promise<WorkspaceActivityStopResult>
-  }
-  claude: {
-    hasActiveProject(projectPath: string): boolean
-    stopProject(projectPath: string, reason: string): Promise<WorkspaceActivityStopResult>
   }
   projectGit: {
     hasActiveProjectGitChangeWatch(projectPath: string): boolean
@@ -48,10 +44,6 @@ const noActivityOwners: WorkspaceActivityOwners = {
     stopProject: async () => NO_ACTIVITY,
   },
   chat: {
-    hasActiveProject: () => false,
-    stopProject: async () => NO_ACTIVITY,
-  },
-  claude: {
     hasActiveProject: () => false,
     stopProject: async () => NO_ACTIVITY,
   },

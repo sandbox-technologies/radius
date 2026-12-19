@@ -77,6 +77,7 @@ function buildEntry(
     scopeId,
     persistenceRootPath,
     label: conversation.label,
+    ...(conversation.labelSource === 'user' ? { userTitle: true } : {}),
     createdAt,
     updatedAt,
     lastUsedAt,
@@ -104,11 +105,11 @@ export function buildChatConversationIndexEntries(
       if (!entry) continue
       const existing = byConversationId.get(entry.conversationId)
       if (!existing || entry.updatedAt >= existing.updatedAt) {
-        const { model, provider, credentialSource, intelligenceLevel, speed } =
+        const { model, provider, credentialSource, intelligenceLevel, speed, permissionMode } =
           state.runtimeByConversationId[entry.conversationId] ?? {}
         if (model) {
           entry.runtime = {
-            selection: { model, provider, credentialSource, intelligenceLevel, speed },
+            selection: { model, provider, credentialSource, intelligenceLevel, speed, ...(permissionMode ? { permissionMode } : {}) },
             status: state.runtimeStatusByConversationId[entry.conversationId] ?? 'inheriting',
           }
         }
