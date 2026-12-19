@@ -141,7 +141,7 @@ export interface ToolHostContextValue {
   preloadBrowserActivityIcons?: (targets: readonly BrowserToolTargetInfo[]) => void
   /** Radius-specific view overrides (desktop only). */
   inspector?: InspectorToolRenderers
-  /** Markdown renderers for compact tool surfaces (TaskView). */
+  /** Markdown renderers for compact tool surfaces (legacy task history). */
   compactMarkdownComponents?: Partial<Components>
   /** Optional shimmer style override; defaults to chat-ui's shimmerTextStyles. */
   shimmerStyle?: React.CSSProperties

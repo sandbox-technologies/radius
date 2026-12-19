@@ -12,10 +12,10 @@ import { CodexReadTool } from '../CodexRead/Container'
 import { ToolHostProvider } from '../ToolHostContext'
 import { CodexSearchTool } from '../CodexSearch/Container'
 import { CodexLsTool } from '../CodexLs/Container'
-import { TerminalTool } from '../Terminal/Container'
 import { BashLsTool } from '../BashLs/Container'
 import { FindTool } from '../Find/Container'
 import { SharedInterleavedExploreView } from '../../agent-items/SharedInterleavedExploreView'
+import { StandaloneCommandRow } from '../../agent-items/StandaloneCommandRow'
 
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -76,16 +76,16 @@ it('shows file artwork on successful find results and distinguishes folders from
   }
 })
 
-it('Claude child shell cards render retained text results and error messages', async () => {
+it('Claude child shell rows render retained text results and error messages', async () => {
   const container = document.createElement('div')
   const root = createRoot(container)
   const child = { ...item, toolName: 'Bash' }
   try {
-    await act(async () => root.render(<TerminalTool item={child} payload={{ args: { command: 'run-child' }, result: { success: { text: 'CHILD_OUTPUT' } } }} />))
+    await act(async () => root.render(<StandaloneCommandRow item={{ ...child, payload: { args: { command: 'run-child' }, result: { success: { text: 'CHILD_OUTPUT' } } } }} isStreaming={false} />))
     await act(async () => (container.querySelector('button') as HTMLButtonElement).click())
     expect(container.textContent).toContain('CHILD_OUTPUT')
     expect(container.textContent).not.toContain('No output')
-    await act(async () => root.render(<TerminalTool item={{ ...child, status: 'failed' }} payload={{ args: { command: 'missing-command' }, result: { error: { message: 'COMMAND_NOT_FOUND' } } }} />))
+    await act(async () => root.render(<StandaloneCommandRow item={{ ...child, status: 'failed', payload: { args: { command: 'missing-command' }, result: { error: { message: 'COMMAND_NOT_FOUND' } } } }} isStreaming={false} />))
     expect(container.textContent).toContain('COMMAND_NOT_FOUND')
     await act(async () => root.render(<BashLsTool item={child} payload={{ args: { command: 'ls .' }, result: { success: { text: 'first.ts\nsecond.ts\n' } } }} />))
     expect(container.textContent).toContain('2 files')
@@ -132,13 +132,13 @@ it.each([
   ["nl -ba src/app.ts | sed -n '1,120p'", 'Readapp.tslines 1-120'],
   ["sed -n '1,40p' a.ts && sed -n '1,40p' b.ts", 'Reada.tslines 1-40'],
   ['head -c 200 notes.md', 'Readnotes.md1 line'],
-  ["sed -n -e '5,9p' src/util.ts", 'Readutil.ts1 line'],
+  ["sed -n -e '5,9p' src/util.ts", 'Readutil.tslines 5-9'],
   ['cat README.md', 'ReadREADME.md1 line'],
   ["sed -n '1p;2p' src/app.ts", 'Readapp.ts1 line'],
   ['command cat README.md', 'ReadREADME.md1 line'],
   ['env LC_ALL=C cat README.md', 'ReadREADME.md1 line'],
   ['cat < README.md', 'ReadREADME.md1 line'],
-  ['head --lines 20 README.md', 'ReadREADME.md1 line'],
+  ['head --lines 20 README.md', 'ReadREADME.mdlines 1-20'],
   ['cat README.md 2>/dev/null', 'ReadREADME.md1 line'],
   ["cat <<'EOF'\nhello\nEOF", 'Readfile1 line'],
 ])('read card names the file for %s', async (command, label) => {
@@ -149,6 +149,34 @@ it.each([
       <CodexReadTool item={item} payload={{ args: { command }, result: { success: { command, stdout: 'one line' } } }} />,
     ))
     expect(container.textContent).toBe(label)
+  } finally {
+    act(() => root.unmount())
+  }
+})
+
+it('read card uses the path codex sends before parsing the command', async () => {
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  const args = { command: "sed -n '1,40p' \"$(git ls-files | head -1)\"", path: '/repo/src/app.ts' }
+  try {
+    await act(async () => root.render(
+      <CodexReadTool item={item} payload={{ args, result: { success: { stdout: 'one line' } } }} />,
+    ))
+    expect(container.textContent).toBe('Readapp.tslines 1-40')
+  } finally {
+    act(() => root.unmount())
+  }
+})
+
+it('search card uses the query codex sends before parsing the command', async () => {
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  const args = { command: 'rg -n "$(cat pattern.txt)" src', query: 'needle' }
+  try {
+    await act(async () => root.render(
+      <CodexSearchTool item={item} payload={{ args, result: { success: { stdout: 'src/a.ts:1:needle\n' } } }} />,
+    ))
+    expect(container.textContent).toContain('"needle"')
   } finally {
     act(() => root.unmount())
   }

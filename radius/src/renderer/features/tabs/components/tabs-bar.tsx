@@ -37,6 +37,7 @@ import type {
   BrowserTabSelectionOptions,
 } from '@renderer/features/tabs/hooks/use-contentview-runtime'
 import type { BrowserTabDisplayTitleSource } from '@renderer/features/tabs/lib/browser-tab-display-metadata'
+import { commitPinnedTabDrop } from '@renderer/features/tabs/lib/commit-pinned-tab-drop'
 import { useHorizontalDragGeometry } from '@renderer/features/tabs/hooks/use-horizontal-drag-geometry'
 import { useHorizontalLayoutState } from '@renderer/features/tabs/hooks/use-horizontal-layout-state'
 import { useHorizontalMotionController } from '@renderer/features/tabs/hooks/use-horizontal-motion-controller'
@@ -3740,49 +3741,32 @@ export const TabsBar = memo(function TabsBar() {
       setHorizontalReorderPreviewState(null)
 
       if (shouldPinTab || shouldReorderPinnedTab || shouldUnpinTab) {
-        if (!shouldCommitReleasedGroupDrop) {
-          updatePendingGroupDrop(null)
-        }
-        const pinnedDropOrder =
-          shouldPinTab || shouldReorderPinnedTab
-            ? buildHorizontalPinnedDropOrder(
-                pinnedTabSlotEntries,
-                current.draggedTabIds,
-                finalPinnedDropIndex ?? Number.MAX_SAFE_INTEGER,
-              )
-            : undefined
-        const managedPin = isMainOwnedWindow()
-        const targetGroup = managedPin && shouldCommitReleasedGroupDrop && releasedPendingGroupDrop?.targetGroupId
-          ? { groupId: releasedPendingGroupDrop.targetGroupId,
-              ...(releasedPendingGroupDrop.targetGroupTabIndex == null ? {} : { tabIndex: releasedPendingGroupDrop.targetGroupTabIndex }) }
-          : undefined
-        if (targetGroup) updatePendingGroupDrop(null)
-        const accepted = await setTabPinned(current.tabId, shouldPinTab || shouldReorderPinnedTab, {
-          index: shouldPinTab || shouldReorderPinnedTab ? finalPinnedDropIndex : managedPin ? unpinnedDropIndex : null,
-          order: pinnedDropOrder,
-          ...(targetGroup ? { targetGroup } : {}),
+        await commitPinnedTabDrop({
+          shouldPinTab,
+          shouldReorderPinnedTab,
+          shouldUnpinTab,
+          shouldCommitReleasedGroupDrop,
+          releasedPendingGroupDrop,
+          current,
+          finalPinnedDropIndex,
+          unpinnedDropIndex,
+          pinnedTabSlotEntries,
+          sourceHoverActiveRef,
+          isMainOwnedWindow,
+          buildHorizontalPinnedDropOrder,
+          updatePendingGroupDrop,
+          setTabPinned,
+          commitPendingGroupDrop,
+          reorderHorizontalUnpinnedBlock,
+          setPinnedDropPreviewIndex,
+          setPinnedDropTargetActive,
+          setTornOutTabId,
+          setReorderingTabId,
+          cancelTabTearOutPreview,
+          settleHorizontalDragGhostToSlot,
+          clearHorizontalDragGhost,
+          clearHorizontalPinnedDragGhost,
         })
-        // Main owns pin + final placement/group membership as one commit.
-        // Never race its asynchronous acknowledgement with a renderer repair.
-        if (!managedPin && accepted !== false && shouldCommitReleasedGroupDrop) {
-          commitPendingGroupDrop(current.tabId)
-        } else if (!managedPin && accepted !== false && shouldUnpinTab && unpinnedDropIndex !== null) {
-          reorderHorizontalUnpinnedBlock(current.draggedTabIds, unpinnedDropIndex)
-        }
-        setPinnedDropPreviewIndex(null)
-        setPinnedDropTargetActive(false)
-        setTornOutTabId(null)
-        setReorderingTabId(null)
-        sourceHoverActiveRef.current = false
-        if (current.previewSessionId) {
-          void cancelTabTearOutPreview(current.previewSessionId, { mode: 'discard' })
-        }
-        if (shouldUnpinTab) {
-          await settleHorizontalDragGhostToSlot(current.tabId)
-        } else {
-          clearHorizontalDragGhost()
-        }
-        clearHorizontalPinnedDragGhost()
         return
       }
 

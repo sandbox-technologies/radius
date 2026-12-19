@@ -2,15 +2,9 @@ import * as React from 'react'
 
 import { ToolDisclosureView } from '../../ToolDisclosureView'
 import { ChatPathIcon } from '../../components/ChatPathIcon'
-import type { ToolItem } from '@inspector/chat-core'
+import { stripShellWrapper, type ToolItem } from '@inspector/chat-core'
 import { getDirectoryName } from '../helpers'
 import { useToolHostContext } from '../ToolHostContext'
-
-function extractInnerCommand(command: string): string {
-  const shellWrapperMatch = command.match(/(?:\/bin\/(?:zsh|bash|sh)|zsh|bash|sh)\s+(?:-[a-z]+\s+)*['"]?(.+?)['"]?$/)
-  if (shellWrapperMatch) return shellWrapperMatch[1].trim()
-  return command.trim()
-}
 
 function filterSandboxNoise(output: string): string {
   if (!output) return output
@@ -27,13 +21,28 @@ function filterSandboxNoise(output: string): string {
 }
 
 function extractPathFromCommand(command: string, cwd?: string): string {
-  const inner = extractInnerCommand(command)
+  const inner = stripShellWrapper(command)
   if (/^\s*pwd\s*$/.test(inner)) return cwd ?? '.'
   const lsMatch = inner.match(/\bls\s+(?:-[a-zA-Z]+\s+)*(.+)$/)
   if (lsMatch) return lsMatch[1].trim()
   const treeMatch = inner.match(/\btree\s+(?:-[a-zA-Z]+\s+)*(.+)$/)
   if (treeMatch) return treeMatch[1].trim()
   return cwd ?? '.'
+}
+
+// True when an `ls` segment passes -F in its leading short-flag tokens.
+// Token-based rather than one regex, which backtracks polynomially on input
+// like `ls -FFFF...` (CodeQL js/polynomial-redos).
+function lsUsesClassifyFlag(inner: string): boolean {
+  return inner.split(';').some((segment) => {
+    const tokens = segment.trim().split(/\s+/u)
+    if (tokens[0] !== 'ls') return false
+    for (const token of tokens.slice(1)) {
+      if (!/^-[A-Za-z]+$/u.test(token)) return false
+      if (token.includes('F')) return true
+    }
+    return false
+  })
 }
 
 interface FileEntry {
@@ -88,11 +97,11 @@ export const CodexLsTool: React.FC<{ item: ToolItem; payload: any }> = ({ item, 
   const path = extractPathFromCommand(command, cwd)
   const directoryName = getDirectoryName(path)
 
-  const classify = /(?:^|;)\s*ls\s+(?:-[A-Za-z]+\s+)*-[A-Za-z]*F[A-Za-z]*(?=\s|$)/u.test(extractInnerCommand(command))
+  const classify = lsUsesClassifyFlag(stripShellWrapper(command))
   const files = parseLsOutput(output, classify)
   const totalFiles = files.length
 
-  const inner = extractInnerCommand(command)
+  const inner = stripShellWrapper(command)
   const isPwd = /^\s*pwd\s*$/.test(inner)
   const isFind = /\bfind\b/.test(inner)
 

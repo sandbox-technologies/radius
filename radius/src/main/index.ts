@@ -801,11 +801,6 @@ import { registerProjectSettingsHandlers } from '@main/features/project-settings
 import { shutdownProjectSettingsWatchers } from '@main/features/project-settings/project-settings-service'
 import { registerRecentWorkspaceHandlers } from '@main/features/workspaces/recent-workspaces-ipc'
 import { broadcastRecentWorkspacesChanged } from '@main/features/workspaces/recent-workspaces-service'
-import {
-  applyReplayEnvAtStartup,
-  getReplayController,
-  registerReplayIpc,
-} from '@main/lib/replay/replay-controller'
 import { registerSkillsHandlers } from '@main/lib/skills/skills-ipc'
 import { installContentFetchIpcBridge } from '@main/lib/content-fetch/ipc-bridge'
 import { setTelemetrySink } from '@main/lib/content-fetch/telemetry'
@@ -8973,12 +8968,6 @@ app.whenReady().then(async () => {
   // Current attached-page reads use the separate memory-only tab cache. The
   // retired persistent cache has no production reader; do not open its SQLite
   // database at startup or begin persisting attached page text again.
-  registerReplayIpc()
-  // Rebuild the application menu whenever the replay state changes so
-  // the Replay submenu reflects the current scenario / mode without
-  // requiring a manual refresh.
-  getReplayController().onStateChanged(() => refreshApplicationMenu())
-  await applyReplayEnvAtStartup()
   ipcMain.handle(BROWSER_SHELL_CLIPBOARD_READ_TEXT_CHANNEL, () => electronClipboard.readText())
   ipcMain.handle(BROWSER_SHELL_CLIPBOARD_WRITE_TEXT_CHANNEL, async (_event, text: string) => {
     await electronClipboard.writeText(String(text ?? ''))

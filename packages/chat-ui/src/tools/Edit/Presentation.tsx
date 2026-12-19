@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { Check, ChevronDown, CircleX, Copy, PencilLine, X } from 'lucide-react'
+import { countDiffLines } from '@inspector/chat-core'
 import { GradientSpinner } from '../../components/GradientSpinner'
 import { RollingDiffStats } from '../../components/RollingDiffStats'
 import { isReplayDebugEnabled } from '../../helpers/replayDebug'
@@ -536,7 +537,7 @@ export function EditToolPresentation({
       return explicitAdded ?? 0
     }
     if (!renderPatch) return 0
-    return renderPatch.split('\n').filter((line) => line.startsWith('+') && !line.startsWith('+++')).length
+    return countDiffLines(renderPatch).added
   }, [linesAdded, linesRemoved, renderPatch, replacements])
   const computedRemoved = React.useMemo(() => {
     const explicitAdded = typeof linesAdded === 'number' ? linesAdded : undefined
@@ -545,7 +546,7 @@ export function EditToolPresentation({
       return explicitRemoved ?? 0
     }
     if (!renderPatch) return 0
-    return renderPatch.split('\n').filter((line) => line.startsWith('-') && !line.startsWith('---')).length
+    return countDiffLines(renderPatch).removed
   }, [linesAdded, linesRemoved, renderPatch, replacements])
   const contentChangeCounts = React.useMemo(
     () => countChangedLines(oldContent, newContent),

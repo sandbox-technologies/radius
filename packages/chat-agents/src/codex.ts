@@ -2,6 +2,7 @@ import type { ChatMessageLike } from '@inspector/contracts'
 import {
   BaseAgentAdapter,
   buildMcpToolMetadata,
+  countDiffLines,
   resolveMcpToolIdentity,
 } from '@inspector/chat-core'
 import type {
@@ -158,16 +159,8 @@ function stringField(value: unknown): string {
 
 function summarizeDiff(diff?: string): { additions: number; deletions: number } {
   if (!diff) return { additions: 0, deletions: 0 }
-  let additions = 0
-  let deletions = 0
-  for (const line of diff.split('\n')) {
-    if (!line || line.startsWith('+++') || line.startsWith('---') || line.startsWith('@@')) {
-      continue
-    }
-    if (line.startsWith('+')) additions += 1
-    if (line.startsWith('-')) deletions += 1
-  }
-  return { additions, deletions }
+  const { added, removed } = countDiffLines(diff)
+  return { additions: added, deletions: removed }
 }
 
 function isUnifiedPatch(diff?: string): boolean {
@@ -540,18 +533,18 @@ export class CodexAgentAdapter extends BaseAgentAdapter {
       return toolEvent
     }
 
-    // turn/plan/updated -> Agent's todo/plan list (rendered as TodosView)
+    // turn/plan/updated -> Agent's todo/plan list (the plan pill / plan row)
     if (method === 'turn/plan/updated') {
       const explanation = (params as { explanation?: string }).explanation
       const plan = (params as { plan?: Array<{ step: string; status: string }> }).plan ?? []
       
       if (plan.length === 0) return null
       
-      // Convert plan items to TodoItem format expected by TodosView
+      // Convert plan items to the TodoWrite todo format
       const todos = plan.map((item, index) => ({
         id: `codex-plan-${index}`,
         content: item.step,
-        // Normalize status: codex uses 'inProgress', TodosView expects 'in_progress'
+        // Normalize status: codex uses 'inProgress', the todo format uses 'in_progress'
         status: item.status === 'inProgress' ? 'in_progress' : item.status,
       }))
       

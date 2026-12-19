@@ -2,7 +2,6 @@ import { filePatchFromPayload } from '@inspector/chat-core'
 import { describe, expect, it } from 'vitest'
 
 import { singleFileSuccess } from '../../helpers/toolViewUtils'
-import { filePatchFromPayload } from '@inspector/chat-core'
 import { describeFileChange } from '../fileChangeModel'
 
 describe('describeFileChange', () => {
@@ -30,6 +29,16 @@ describe('describeFileChange', () => {
       plus: 1,
       minus: 1,
     })
+  })
+
+  it('counts changed lines that start with -- from the hunk, not as file headers', () => {
+    expect(describeFileChange({
+      args: { path: 'db/schema.sql' },
+      success: {
+        path: 'db/schema.sql',
+        diffString: '--- a/db/schema.sql\n+++ b/db/schema.sql\n@@ -1,2 +1,2 @@\n--- TODO: add email\n+-- email is required\n SELECT 1;\n',
+      },
+    })).toMatchObject({ plus: 1, minus: 1 })
   })
 
   it('recognizes inferred creates and deletes when no canonical kind is available', () => {

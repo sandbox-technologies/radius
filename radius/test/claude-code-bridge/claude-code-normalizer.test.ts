@@ -1139,6 +1139,47 @@ test('compaction status frames open and fail the Compaction tool row', () => {
   assert.equal(success.length, 0)
 })
 
+test('a repeated compacting status leaves no Compaction row running', () => {
+  const normalizer = new ClaudeCodeCanonicalEventNormalizer('run-1')
+  const events = [
+    ...normalizer.normalize(systemMessage({ subtype: 'status', status: 'compacting' })),
+    ...normalizer.normalize(systemMessage({ subtype: 'status', status: 'compacting' })),
+    ...normalizer.normalize(systemMessage({
+      subtype: 'compact_boundary',
+      compact_metadata: { trigger: 'auto', pre_tokens: 120000 },
+    })),
+  ]
+  const started = events.filter((event) => event.kind === 'tool.started' && event.payload?.toolName === 'Compaction')
+  const completed = new Set(events
+    .filter((event) => event.kind === 'tool.completed' && event.payload?.toolName === 'Compaction')
+    .map((event) => event.payload?.toolId))
+  assert.deepEqual(started.filter((event) => !completed.has(event.payload?.toolId)).map((event) => event.payload?.toolId), [])
+  assert.equal(started.length, 1, 'the repeat describes the same compaction, not a second row')
+})
+
+test('a turn result closes a Compaction row that never saw its boundary', () => {
+  for (const isError of [false, true]) {
+    const normalizer = new ClaudeCodeCanonicalEventNormalizer('run-1')
+    const started = [
+      ...normalizer.normalize(systemMessage({ subtype: 'status', status: 'compacting' })),
+      ...normalizer.normalize(systemMessage({ subtype: 'status', status: 'compacting' })),
+    ]
+    const events = normalizer.normalize({
+      type: 'result',
+      subtype: isError ? 'error_during_execution' : 'success',
+      is_error: isError,
+      result: isError ? 'boom' : 'done',
+    } as unknown as SDKMessage)
+    const completed = events.filter((event) => event.kind === 'tool.completed' && event.payload?.toolName === 'Compaction')
+    assert.deepEqual(
+      completed.map((event) => event.payload?.toolId),
+      started.map((event) => event.payload?.toolId),
+      'every Compaction row is closed by the result',
+    )
+    assert.equal(completed[0]?.status, isError ? 'failed' : 'completed')
+  }
+})
+
 test('the synthetic assistant echo of a compact error is swallowed once', () => {
   const normalizer = new ClaudeCodeCanonicalEventNormalizer('run-1')
   normalizer.normalize(systemMessage({ subtype: 'status', status: 'compacting' }))

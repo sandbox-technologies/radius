@@ -7,7 +7,7 @@ import type {
   AgentRunEntry,
   ToolItem,
 } from '@inspector/chat-core'
-import type { FileDelta } from '@inspector/chat-core'
+import { countDiffLines, type FileDelta } from '@inspector/chat-core'
 import { useToolHostContext } from '../tools/ToolHostContext'
 import { RollingDiffStats } from '../components/RollingDiffStats'
 import {
@@ -133,12 +133,8 @@ function isFileChangeTool(item: ToolItem): boolean {
 
 function countPatchLines(patch: string | undefined, prefix: '+' | '-'): number {
   if (!patch) return 0
-  let count = 0
-  for (const line of patch.split('\n')) {
-    if (!line || line.startsWith('+++') || line.startsWith('---') || line.startsWith('@@')) continue
-    if (line.startsWith(prefix)) count += 1
-  }
-  return count
+  const counts = countDiffLines(patch)
+  return prefix === '+' ? counts.added : counts.removed
 }
 
 function getFileChangePath(args: Record<string, unknown>, success: Record<string, unknown>, index: number): string {

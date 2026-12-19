@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { normalizePlanStepStatus, type AgentEventItem } from '@inspector/chat-core'
+import type { AgentEventItem } from '@inspector/chat-core'
 import { AlertCircle, Check, ChevronRight, Copy } from 'lucide-react'
 import {
   getBrowserHarnessPresentationToolName,
@@ -20,17 +20,16 @@ import { PlanDocumentTool } from '../tools/PlanDocument/Container'
 import { extractPlanDocumentPayload } from '../tools/PlanDocument/payload'
 import { ReadToolPresentation } from '../tools/Read'
 import { SystemNoticeView, type SharedSystemItem } from '../components/SystemNoticeView'
-import { TerminalToolPresentation } from '../tools/Terminal'
-import { TodosToolPresentation, type SharedTodoItem } from '../tools/Todos'
 import { WebFetchToolPresentation } from '../tools/WebFetch'
 import { WebSearchToolPresentation, type WebSearchResult } from '../tools/WebSearch'
 import { WriteToolPresentation } from '../tools/Write'
 import { SharedAssistantTextView } from './SharedAssistantTextView'
+import { PlanUpdateRow } from './PlanUpdateRow'
+import { StandaloneCommandRow } from './StandaloneCommandRow'
 import { BrowserActivityIcon } from './BrowserActivityIcon'
 import { createAssistantMarkdownComponents } from '../markdown/assistantMarkdownComponents'
 import {
   bytesWrittenFromToolContent,
-  commandOutputToString,
   deriveFileResultViewModel,
   extractFileResults,
   fileContentFromToolContent,
@@ -320,30 +319,13 @@ function SharedToolItemView({
   }
 
   if (item.tool?.kind === 'todos' || toolName === 'todowrite' || toolName === 'todoread' || toolName === 'codexplan') {
-    const todos = ((success as { todos?: unknown }).todos ?? (args as { todos?: unknown }).todos ?? []) as SharedTodoItem[]
-    const totalCount = Number((success as { totalCount?: unknown }).totalCount ?? (Array.isArray(todos) ? todos.length : 0))
-    const hasExplicitMerge = (args as { merge?: unknown }).merge !== undefined
-    const hasCompletedTodo = Array.isArray(todos) && todos.some((todo) =>
-      normalizePlanStepStatus(todo.status) === 'completed',
-    )
-    return (
-      <TodosToolPresentation
-        active={active}
-        globalIsStreaming={active}
-        todos={Array.isArray(todos) ? todos : []}
-        totalCount={Number.isFinite(totalCount) ? totalCount : undefined}
-        merge={hasExplicitMerge ? Boolean((args as { merge?: unknown }).merge) : hasCompletedTodo}
-      />
-    )
+    // Same as commands below: the item's own status decides.
+    return <PlanUpdateRow item={item} isStreaming />
   }
 
   if (/(?:^|_)(bash|terminal|run|exec|shell)(?:$|_)/.test(toolName)) {
-    const command = String((args as { command?: unknown }).command ?? '')
-    const output =
-      commandOutputToString((success as { stdout?: unknown }).stdout) ||
-      commandOutputToString((success as { content?: unknown }).content) ||
-      commandOutputToString((success as { output?: unknown }).output)
-    return <TerminalToolPresentation active={active} wasCancelled={wasCancelled} hasError={hasError} command={command} output={output} />
+    // This view has no turn-level streaming flag; the item's own status decides.
+    return <StandaloneCommandRow item={item} isStreaming />
   }
 
   if (

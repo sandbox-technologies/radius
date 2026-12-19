@@ -11,6 +11,7 @@ import { getNativeSidebarOverlayBridge } from '@main/features/sidebar/native-sid
 import { activeProfileSpaceWindow, profileSpaceHost } from '@main/features/profiles/window-manager/profile-space-presentation'
 import { createNativeTabTearOutPreviewBridge } from '@main/features/tabs/native-tab-tearout-preview-bridge'
 import { hitTestTearOutTargetLayout } from '@main/features/tabs/tab-tearout-target'
+import { commitNativeAdoption as commitNativeAdoptionModel } from '@main/features/tabs/tab-tearout-adoption'
 import { captureTearOutContentSnapshot } from '@main/features/tabs/tab-tearout-snapshot'
 import { NativeTabDragEndedError, returnNativeTabTearOutPreview, updateNativeTabDragPreview, type NativeTabDragState } from '@main/features/tabs/native-tab-tearout-handoff'
 import { getNativeAppearanceForWindow, type NativeAppearance } from '@main/lib/native-appearance'
@@ -1228,33 +1229,15 @@ export function registerTabTearOutHandlers(
   )
 
   async function commitNativeAdoption(session: TearOutPreviewSession, target: BrowserWindow): Promise<void> {
-    const pending = pendingAdoptions.get(target.id)
-    const source = BrowserWindow.fromId(session.sourceWindowId)
-    if (!transferNative || !pending || !source || source.isDestroyed()) throw Error('The native transfer owner is unavailable')
-    // No renderer ACK or document readiness controls native ownership. Preserve
-    // the small application handoff for an adapter that may attach much later.
-    session.adoptionClaimed = true
-    let committed = false
-    try {
-      const nativeCommit = await transferNative(source, target, pending)
-      committed = true
-      const applicationHandoff = { ...pending, nativeCommit }
-      cleanupPreviewSession(pending.previewSessionId, undefined, 'commit')
-      if (!target.isDestroyed()) {
-        pendingAdoptions.set(target.id, applicationHandoff)
-        if (!target.isVisible()) target.showInactive()
-        onWindowAdopted(target)
-        target.webContents.send(TEAROUT_PENDING_AVAILABLE_EVENT, { previewSessionId: pending.previewSessionId })
-      }
-      if (session.closeSourceWindow && !source.isDestroyed() && source.getBrowserTabs().length === 0) source.close()
-    } catch (error) {
-      // A presentation failure cannot return already-transferred tabs or close
-      // their destination. Only a verified unconsumed native transfer cancels.
-      if (!committed && sourceOwnsPendingTransfer(session, pending)) {
-        cleanupPreviewSession(pending.previewSessionId, undefined, 'cancel')
-      }
-      throw error
-    }
+    await commitNativeAdoptionModel({
+      pendingAdoptions,
+      transferNative,
+      cleanupPreviewSession,
+      onWindowAdopted,
+      getWindow: BrowserWindow.fromId,
+      sourceOwnsPendingTransfer,
+      pendingAvailableEvent: TEAROUT_PENDING_AVAILABLE_EVENT,
+    }, session, target)
   }
 
   async function commitPreview(sourceWindow: BrowserWindow, request: CommitTearOutPreviewRequest): Promise<void> {
