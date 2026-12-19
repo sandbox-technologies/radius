@@ -118,7 +118,6 @@ import {
 import {
   EMPTY_TAB_SLOTS,
   closeTabsPreservingActiveSlotIdentity,
-  expandTabIdsToContainingSplitSlots,
   focusedLeaf as getFocusedLeaf,
   findLeaf,
   findSlotContainingTab,
@@ -144,6 +143,8 @@ import {
   workspaceModelParityMismatches,
 } from '@renderer/features/tabs/workspace/workspace-model-parity'
 import { syncSplitViewportRectsForLayout } from '@renderer/features/tabs/lib/split-viewport-sync'
+import { toggleTabGroupCollapsed as toggleTabGroupCollapsedModel } from '@renderer/features/tabs/lib/toggle-tab-group-collapsed'
+import { runStartupRestore } from '@renderer/features/tabs/lib/startup-restore'
 import {
   activeTabIdFromNativeSnapshot,
   projectNativeLayoutWithStableSingleTabIdentity,
@@ -2568,169 +2569,45 @@ export function useContentViewRuntime(options: {
     }
   }, [activeTabId, logTabSelectionDebug, manager, foldWorkspaceSplits, refreshTabPresentation, stageActiveTabCursor])
 
-  React.useEffect(() => {
-    if (!enabled) {
-      browserPresentation.reset(createInitialBrowserState(initialUrl))
-      stageActiveTabCursor(null)
-      foldWorkspaceSplits(EMPTY_TAB_SLOTS)
-      foldWorkspaceGroups([])
-      setEditingTabGroupId(null)
-      rendererTabContentRuntimeService.resetTearOutSourceWindowState()
-      workspaceModel.clearAutoLastTabReplacement()
-      didAttemptRestoreRef.current = false
-      return
-    }
-    if (!webContentsReady) return
-    if (window.browserShell.hasPendingTabTearOut()) return
-    if (rendererTabContentRuntimeService.isTearOutSourceClosePending()) return
-    // Bootstrap once per enabled window, not when closing its last tab leaves
-    // it empty and a later settings/presentation change reruns this effect.
-    if (didAttemptRestoreRef.current) return
-    if (isMainOwnedWindow()) {
-      // Main has already restored/initialized this native window. Even an
-      // empty authorized snapshot is an observation, not permission for React
-      // to create a replacement or replay persisted state.
-      const native = getWindowSession().getNativeSnapshot()
-      const adopted = rendererTabContentRuntimeService.adoptStartupTabSession(native.handles)
-      if (!adopted) throw Error('[browser-shell] Main session projection adapter was unavailable')
-      didAttemptRestoreRef.current = true
-      const metadataById = new Map(native.states.map(state => [state.id, state.metadata]))
-      onRestoredTabSnapshotEntries?.(native.ids.map(tabId => {
-        const chat = chatRestoreMetadataFromNativeMetadata(metadataById.get(tabId))
-        return chat ? { tabId, chat } : { tabId }
-      }))
-      onRestoreSnapshotConsumed?.()
-      return
-    }
-    recordBenchmarkEvent('startupRestore.begin', {
-      managedTabCount: manager.size(),
-      projectedGroupCount: workspaceModel.getLatest().groups.length,
-    })
-    if (manager.size() > 0) {
-      // Native events can populate the manager/layout before this effect.
-      // Still run one-shot startup adoption: ordinary snapshot folds omit
-      // preserved-empty project sidecars so later events cannot resurrect
-      // deleted folders. Do not replay a saved payload over this newer native
-      // state; adoption reads its complete groups, order and active selection.
-      const managedHandles = manager.list()
-      const nativeWindowSnapshot = getWebContentsNamespace().getCurrentWindowSnapshot(
-        managedHandles[0],
-      )
-      recordBenchmarkEvent('startupRestore.prepopulated', {
-        managedTabCount: managedHandles.length,
-        nativeTabCount: nativeWindowSnapshot.ids.length,
-        nativeGroupCount: nativeWindowSnapshot.groups.length,
-        nativeRevision: nativeWindowSnapshot.revision,
-      })
-      didAttemptRestoreRef.current = true
-      const adopted = rendererTabContentRuntimeService.adoptStartupTabSession(
-        nativeWindowSnapshot.handles,
-      )
-      if (!adopted) {
-        throw new Error(
-          '[browser-shell] native startup restore adoption service was unavailable',
-        )
-      }
-      return
-    }
-    const initialSnapshot = consumeInitialTabSessionSnapshot()
-    const explicitSnapshot = initialSnapshot ?? parsePersistedSnapshotValue(restoreSnapshot)
-    const nativeWindowHandles = getCurrentWindowWebContentsHandles()
-    if (nativeWindowHandles && nativeWindowHandles.length > 0) {
-      didAttemptRestoreRef.current = true
-      const explicitActiveIndex = explicitSnapshot?.tabs.findIndex((tab) => tab.id === explicitSnapshot.activeTabId) ?? 0
-      const normalizedExplicitActiveIndex = explicitActiveIndex >= 0 ? explicitActiveIndex : 0
-      logSidebarDragDebug('restore:adopt-native-handles:start', {
-        explicitActiveIndex: normalizedExplicitActiveIndex,
-        explicitGroupCount: explicitSnapshot?.groups.length ?? 0,
-        explicitSnapshotSource: initialSnapshot ? 'initial-argument' : explicitSnapshot ? 'restore-prop' : 'none',
-        explicitTabCount: explicitSnapshot?.tabs.length ?? 0,
-        managerSizeBefore: manager.size(),
-        nativeHandleIds: summarizeRuntimeTabIds(nativeWindowHandles.map((handle) => handle.id)),
-        nativeHandles: nativeWindowHandles.slice(0, 12).map((handle) => ({
-          groupId: (handle as BrowserWebContentsHandle).groupId ?? null,
-          highlighted: Boolean((handle as BrowserWebContentsHandle).highlighted),
-          id: handle.id,
-          pinned: Boolean((handle as BrowserWebContentsHandle).pinned),
-          url: handle.url,
-        })),
-      })
-      const adopted = rendererTabContentRuntimeService.adoptStartupTabSession(
-        nativeWindowHandles,
-        explicitSnapshot,
-      )
-      if (!adopted) {
-        throw new Error(
-          '[browser-shell] native startup restore adoption service was unavailable',
-        )
-      }
-      const restoredIds = adopted.restoredTabIds
-      const restoredActiveId = adopted.activeTabId
-      const resolvedSnapshot = adopted.persistedSnapshot
-      const restoredChatEntries = restoredIds.map((tabId): RestoredTabSnapshotEntry => {
-        const index = nativeWindowHandles.findIndex((handle) => handle.id === tabId)
-        const handle = nativeWindowHandles[index]
-        const observedState = handle ? manager.observedState(handle) : undefined
-        const chat = chatRestoreMetadataFromNativeMetadata(
-          resolvedSnapshot?.tabs[index]?.metadata ??
-          observedState?.metadata ??
-          (handle as BrowserWebContentsHandle | undefined)?.metadata,
-        )
-        return chat ? { tabId, chat } : { tabId }
-      })
-      onRestoredTabSnapshotEntries?.(restoredChatEntries)
-      startImportedTabsRestoreProbe(
-        resolvedSnapshot,
-        nativeWindowHandles,
-        restoredActiveId,
-        'adopt-native-handles',
-        (handle) => manager.observedState(handle),
-      )
-      const restoredPinnedTabIds = pinnedTabIdsFromNativeSnapshot(adopted.nativeSnapshot)
-      logSidebarDragDebug('restore:adopt-native-handles:native-groups', {
-        nativeGroupCount: adopted.nativeSnapshot.groups.length,
-        nativeNextGroups: summarizeRuntimeTabGroups(adopted.snapshot.groups),
-        previousGroupCount: tabGroupsRef.current.length,
-        restoredActiveId,
-        restoredIds: summarizeRuntimeTabIds(restoredIds),
-        restoredPinnedTabIds: summarizeRuntimeTabIds(restoredPinnedTabIds),
-      })
-      const restoredActiveHandle = nativeWindowHandles.find(
-        (handle) => handle.id === restoredActiveId,
-      ) ?? null
-      if (
-        restoredActiveHandle &&
-        (isNewtabUrl(restoredActiveHandle.url) || isChatPageUrl(restoredActiveHandle.url))
-      ) {
-        scheduleActiveContentViewFocus({
-          focusMode: 'chat-composer',
-          reason: 'window-restore',
-          targetTabId: restoredActiveId,
-          targetUrl: restoredActiveHandle.url,
-        })
-      }
-      logSidebarDragDebug('restore:adopt-native-handles:complete', {
-        restoredActiveId,
-        restoredIds: summarizeRuntimeTabIds(restoredIds),
-        restoredPinnedTabIds: summarizeRuntimeTabIds(restoredPinnedTabIds),
-      })
-      if (resolvedSnapshot?.tabs.length) {
-        onRestoreSnapshotConsumed?.()
-      }
-      return
-    }
-    didAttemptRestoreRef.current = true
-    const bootstrapped = rendererTabContentRuntimeService.bootstrapEmptyTabSession({
-      initialUrl: initialLoadUrl,
-      offTheRecord,
-      persistedSnapshot: explicitSnapshot,
-    })
-    if (!bootstrapped) {
-      throw new Error('[browser-shell] native startup bootstrap service was unavailable')
-    }
-    if (bootstrapped.persistedSnapshot?.groups.length) onRestoreSnapshotConsumed?.()
-    return undefined
-  }, [allowChromeHistory, allowChromeSettings, allowChromeWebUI, browserPresentation, enabled, initialLoadUrl, initialUrl, manager, newtabPresentationSeed, offTheRecord, onRestoreSnapshotConsumed, onRestoredTabSnapshotEntries, restoreSnapshot, foldWorkspaceSplits, refreshTabPresentation, scheduleActiveContentViewFocus, webContentsReady, workspaceModel, stageActiveTabCursor, foldWorkspaceGroups])
+  React.useEffect(() => runStartupRestore({
+    enabled,
+    webContentsReady,
+    initialUrl,
+    initialLoadUrl,
+    offTheRecord,
+    restoreSnapshot,
+    onRestoreSnapshotConsumed,
+    onRestoredTabSnapshotEntries,
+    didAttemptRestoreRef,
+    tabGroupsRef,
+    manager,
+    workspaceModel,
+    browserPresentation,
+    rendererTabContentRuntimeService,
+    getWindowSession,
+    getWebContentsNamespace,
+    getCurrentWindowWebContentsHandles,
+    consumeInitialTabSessionSnapshot,
+    parsePersistedSnapshotValue,
+    pinnedTabIdsFromNativeSnapshot,
+    startImportedTabsRestoreProbe,
+    chatRestoreMetadataFromNativeMetadata,
+    isNewtabUrl,
+    isChatPageUrl,
+    isMainOwnedWindow,
+    hasPendingTabTearOut: () => window.browserShell.hasPendingTabTearOut(),
+    recordBenchmarkEvent,
+    logSidebarDragDebug,
+    summarizeRuntimeTabIds,
+    summarizeRuntimeTabGroups,
+    scheduleActiveContentViewFocus,
+    stageActiveTabCursor,
+    foldWorkspaceSplits,
+    foldWorkspaceGroups,
+    setEditingTabGroupId,
+    EMPTY_TAB_SLOTS,
+    createInitialBrowserState,
+  }), [allowChromeHistory, allowChromeSettings, allowChromeWebUI, browserPresentation, enabled, initialLoadUrl, initialUrl, manager, newtabPresentationSeed, offTheRecord, onRestoreSnapshotConsumed, onRestoredTabSnapshotEntries, restoreSnapshot, foldWorkspaceSplits, refreshTabPresentation, scheduleActiveContentViewFocus, webContentsReady, workspaceModel, stageActiveTabCursor, foldWorkspaceGroups])
 
   const promoteTabToFullscreenSlot = React.useCallback((tabId: number) => {
     const orderedTabIds = manager.list().map((handle) => handle.id)
@@ -5661,97 +5538,17 @@ export function useContentViewRuntime(options: {
   }, [createOrAdoptActiveTab])
 
   const toggleTabGroupCollapsed = React.useCallback((groupId: string) => {
-    const currentTabGroups = tabGroupsRef.current
-    const group = currentTabGroups.find((candidate) => candidate.id === groupId)
-    if (!group) return
-    if (isMainOwnedWindow()) {
-      const nativeGroupId = resolveLiveNativeTabGroupId(group)
-      if (nativeGroupId === null || nativeGroupId <= 0) {
-        console.warn('[browser-shell] cannot collapse a group without native ownership')
-        return
-      }
-      // Main reads the current native collapsed bit and performs one update.
-      // Observation updates this projection; never predict state, regroup split
-      // partners or manufacture a native group in the UI command path.
-      void getMainWindowClient().execute({ type: 'toggle-group-collapsed', groupId: nativeGroupId })
-        .catch(error => console.warn('[browser-shell] failed to toggle native tab group', error))
-      return
-    }
-    const collapsed = !group.collapsed
-    const orderedTabIds = manager.list().map((handle) => handle.id)
-    const expandedGroupTabIds = expandTabIdsToContainingSplitSlots(tabSlots, group.tabIds, orderedTabIds)
-    const missingSplitTabIds = expandedGroupTabIds.filter((tabId) => !group.tabIds.includes(tabId))
-    // Collapse is presentation, not a close or an activation. Keep every
-    // native split and the active page intact; the sidebar retains its active
-    // row and hides only siblings. Never prune layout or steal input focus.
-    let nativeGroupId = resolveLiveNativeTabGroupId(group)
-    if (nativeGroupId === null || nativeGroupId <= 0) {
-      nativeGroupId = createNativeTabGroupForExistingGroup({
-        ...group,
-        tabIds: expandedGroupTabIds.length > 0 ? expandedGroupTabIds : group.tabIds,
-      })
-    }
-    const operations: BrowserShellElectronWebContentsTabTransactionOperation[] = []
-    if (missingSplitTabIds.length > 0 && nativeGroupId !== null && nativeGroupId > 0) {
-      // Place each adopted split partner immediately after its grouped anchor
-      // (the member of its split slot that is already in the group) instead of
-      // appending at the end of the group block, so split members stay
-      // contiguous in the native strip order.
-      const groupIndexByTabId = new Map(group.tabIds.map((groupTabId, index) => [groupTabId, index]))
-      for (const missingTabId of missingSplitTabIds) {
-        const missingTabSlot = findSlotContainingTab(tabSlots, missingTabId)
-        const slotTabIds = missingTabSlot ? visibleTabIds(missingTabSlot.root) : []
-        const anchorGroupIndex = slotTabIds
-          .map((slotTabId) => groupIndexByTabId.get(slotTabId))
-          .find((index): index is number => typeof index === 'number')
-        operations.push({
-          type: 'groupTabs',
-          tabs: [missingTabId],
-          options: {
-            groupId: nativeGroupId,
-            index: anchorGroupIndex !== undefined ? anchorGroupIndex + 1 : group.tabIds.length,
-          },
-        })
-      }
-    }
-    if (nativeGroupId !== null) {
-      operations.push({
-        type: 'updateTabGroup',
-        groupId: nativeGroupId,
-        properties: {
-          collapsed,
-        },
-      })
-    }
-    if (operations.length === 0) return
-    try {
-      applyNativeTabTransactionAndSync({
-        label: 'runtime.toggle-tab-group-collapsed',
-        operations,
-      })
-    } catch (error) {
-      console.warn('[browser-shell] failed to toggle native tab group', error)
-      return
-    }
-    const previousGroups = tabGroupsRef.current
-    const normalized = missingSplitTabIds.length > 0
-        ? previousGroups.map((candidate) =>
-            candidate.id === groupId
-              ? {
-                  ...candidate,
-                  tabIds: expandedGroupTabIds,
-                  ...(nativeGroupId !== null ? { nativeGroupId } : {}),
-                }
-              : candidate
-          )
-        : previousGroups
-    // The native observer may already have folded the requested value. Assign
-    // that value after success instead of toggling the newest snapshot again.
-    const nextGroups = normalized.map((candidate) => candidate.id === groupId
-      ? { ...candidate, collapsed }
-      : candidate)
-    tabGroupsRef.current = nextGroups
-    foldWorkspaceGroups(nextGroups)
+    toggleTabGroupCollapsedModel({
+      tabGroupsRef,
+      tabSlots,
+      manager,
+      isMainOwnedWindow,
+      resolveLiveNativeTabGroupId,
+      getMainWindowClient,
+      createNativeTabGroupForExistingGroup,
+      applyNativeTabTransactionAndSync,
+      foldWorkspaceGroups,
+    }, groupId)
   }, [manager, tabSlots, foldWorkspaceGroups, applyNativeTabTransactionAndSync])
 
   // Stage-B write-through (spec §10): the workspace model owns the pin,

@@ -76,6 +76,34 @@ test('Pi write diff tracker records new-file unified patches', async () => {
   })
 })
 
+test('Pi write diff tracker counts a changed SQL comment as one line in and one out', async () => {
+  await withTempCwd(async (cwd) => {
+    await writeFile(join(cwd, 'seed.sql'), '-- seed data for local dev\nINSERT INTO users VALUES (1);\n')
+
+    const snapshot = capturePiWriteStart({
+      type: 'tool_execution_start',
+      toolCallId: 'write-sql',
+      toolName: 'write',
+      args: {
+        path: 'seed.sql',
+        content: '-- seed data for tests\nINSERT INTO users VALUES (1);\n',
+      },
+    }, cwd)
+    assert.ok(snapshot)
+    await writeFile(join(cwd, 'seed.sql'), '-- seed data for tests\nINSERT INTO users VALUES (1);\n')
+
+    const details = getDetails(enrichPiWriteEndWithPatch({
+      type: 'tool_execution_end',
+      toolCallId: 'write-sql',
+      toolName: 'write',
+      result: { success: { content: [{ type: 'text', text: 'Successfully wrote to seed.sql' }] } },
+    }, snapshot))
+
+    assert.equal(details.linesAdded, 1)
+    assert.equal(details.linesRemoved, 1)
+  })
+})
+
 test('Pi write diff tracker records overwrite unified patches', async () => {
   await withTempCwd(async (cwd) => {
     await mkdir(join(cwd, 'src'), { recursive: true })

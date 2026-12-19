@@ -1,7 +1,11 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 
+import * as chatCoreModule from '@inspector/chat-core'
 import type { PiRawEvent } from '@main/lib/pi/pi-event-normalizer'
+
+const { countDiffLines } =
+  (Reflect.get(chatCoreModule, 'default') ?? chatCoreModule) as typeof chatCoreModule
 
 export const PI_WRITE_DIFF_MAX_INPUT_BYTES = 256 * 1024
 export const PI_WRITE_DIFF_MAX_PATCH_CHARS = 180_000
@@ -224,23 +228,17 @@ function createUnifiedWritePatch(
 }
 
 function summarizePatch(patch: string): { linesAdded: number; linesRemoved: number; firstChangedLine: number } {
-  let linesAdded = 0
-  let linesRemoved = 0
   let firstChangedLine = 1
   for (const line of patch.split('\n')) {
-    if (line.startsWith('@@ ')) {
-      const match = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line)
-      if (match && firstChangedLine === 1) {
-        const parsed = Number.parseInt(match[1], 10)
-        if (Number.isFinite(parsed)) firstChangedLine = Math.max(1, parsed)
-      }
-      continue
+    if (!line.startsWith('@@ ')) continue
+    const match = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line)
+    if (match && firstChangedLine === 1) {
+      const parsed = Number.parseInt(match[1], 10)
+      if (Number.isFinite(parsed)) firstChangedLine = Math.max(1, parsed)
     }
-    if (!line || line.startsWith('+++') || line.startsWith('---')) continue
-    if (line.startsWith('+')) linesAdded += 1
-    if (line.startsWith('-')) linesRemoved += 1
   }
-  return { linesAdded, linesRemoved, firstChangedLine }
+  const { added, removed } = countDiffLines(patch)
+  return { linesAdded: added, linesRemoved: removed, firstChangedLine }
 }
 
 function argsWithSnapshotPath(args: unknown, snapshotPath: string): Record<string, unknown> {

@@ -60,6 +60,38 @@ test('turn worktree snapshots preserve terminal-driven deletion patches without 
   }
 })
 
+test('turn worktree snapshots count changed lines that start with -- or ++', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'radius-turn-worktree-dashes-test-'))
+  try {
+    git(dir, ['init', '-q'])
+    git(dir, ['config', 'user.email', 'test@example.com'])
+    git(dir, ['config', 'user.name', 'Test'])
+    await writeFile(join(dir, 'schema.sql'), '-- TODO: add email\nSELECT 1;\n')
+    await writeFile(join(dir, 'post.md'), '---\ntitle: Hello\n---\nBody\n')
+    git(dir, ['add', '.'])
+    git(dir, ['commit', '-qm', 'initial'])
+
+    const before = await captureTurnWorktreeSnapshot(dir)
+    assert.ok(before)
+    await writeFile(join(dir, 'schema.sql'), '-- email is required\nSELECT 1;\n')
+    await writeFile(join(dir, 'post.md'), 'Body\n')
+    const after = await captureTurnWorktreeSnapshot(dir)
+    assert.ok(after)
+
+    const { changes } = await diffTurnWorktreeSnapshots(before, after)
+    await Promise.all([
+      disposeTurnWorktreeSnapshot(before),
+      disposeTurnWorktreeSnapshot(after),
+    ])
+    assert.deepEqual(changes.map((change) => [change.path, change.linesAdded, change.linesRemoved]), [
+      ['post.md', 0, 3],
+      ['schema.sql', 1, 1],
+    ])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
 test('turn worktree snapshots scope paths to an attached nested project', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'radius-turn-worktree-scope-test-'))
   try {

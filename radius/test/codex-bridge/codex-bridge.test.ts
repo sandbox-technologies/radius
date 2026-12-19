@@ -1117,6 +1117,25 @@ test('Codex partial-answer phase survives item start, streamed deltas, and compl
   assert.equal(completed.payload.startedAtMs, delta.payload.startedAtMs)
 })
 
+test('codex file changes count a changed SQL comment as one line in and one out', () => {
+  const normalizer = new CodexCanonicalEventNormalizer('codex-run-sql')
+  const events = normalizer.normalize({
+    method: 'item/completed',
+    params: {
+      turnId: 'turn-sql',
+      item: {
+        id: 'file-sql',
+        type: 'file_change',
+        status: 'completed',
+        changes: [{ path: 'db/schema.sql', kind: 'modify', diff: '@@ -1,2 +1,2 @@\n--- TODO: add email\n+-- email is required\n SELECT 1;\n' }],
+      },
+    },
+  })
+  const file = events.find((event) => event.kind === 'file.patch.updated')?.payload.file as
+    { linesAdded?: number; linesRemoved?: number } | undefined
+  assert.deepEqual({ linesAdded: file?.linesAdded, linesRemoved: file?.linesRemoved }, { linesAdded: 1, linesRemoved: 1 })
+})
+
 test('codex app-server notifications normalize directly to canonical Radius events', () => {
   const normalizer = new CodexCanonicalEventNormalizer('codex-run-test')
 

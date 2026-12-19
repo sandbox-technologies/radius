@@ -21,12 +21,14 @@ import {
   _clearNewbornWorktreeProtectionsForTests,
   _resetGitHubAuthTestFailureForTests,
   archiveRadiusWorktreeForHistory,
+  canOpenWorktreeTab,
   cleanupRadiusWorktrees,
   createRadiusWorktree,
   deleteRadiusWorktree,
   listRadiusWorktrees,
   renameRadiusWorktree,
   restoreRadiusWorktreeFromHistory,
+  setWorktreeDeletionAcceptedListener,
   startDeletingRadiusWorktree,
   updateRadiusWorktreeSetupStatus,
 } from '../../src/main/features/worktrees/worktree-service.ts'
@@ -1220,6 +1222,56 @@ test('cleanup keeps protected worktrees and prunes older ownerless ready session
       assert.equal(remaining.every((record) => record.worktree?.status === 'ready'), true)
     } finally {
       setWorkspaceActivityOwners(null)
+      rmSync(repoPath, { recursive: true, force: true })
+    }
+  })
+})
+
+test('cleanup preserves uncommitted work, including files created after deletion is queued', async () => {
+  await withRadiusHome('cleanup-dirty', async () => {
+    const repoPath = createRepo('cleanup-dirty')
+    try {
+      writeRepoFile(repoPath, 'tracked.txt', 'base\n')
+      commitAll(repoPath, 'initial commit')
+      git(repoPath, ['config', 'status.showUntrackedFiles', 'no'])
+
+      // Five pruning candidates followed by the ten most recent sessions.
+      const sessions: BrowserShellWorkspaceRecord[] = []
+      for (let index = 0; index < 15; index += 1) {
+        const created = await createRadiusWorktree({
+          sourceProjectPath: repoPath,
+          label: `Session ${index}`,
+          origin: 'session',
+        })
+        assert.ok(created.success)
+        sessions.push(created.workspace)
+      }
+      const [modified, staged, untracked, late, clean] = sessions
+      writeRepoFile(modified.rootPath, 'tracked.txt', 'edited\n')
+      writeRepoFile(staged.rootPath, 'tracked.txt', 'staged\n')
+      git(staged.rootPath, ['add', 'tracked.txt'])
+      writeRepoFile(untracked.rootPath, 'notes/new.txt', 'untracked\n')
+      const queued = new Set<string>()
+      setWorktreeDeletionAcceptedListener(({ workspaceId }) => {
+        queued.add(workspaceId)
+        if (workspaceId === late.id) writeRepoFile(late.rootPath, 'late.txt', 'late edit\n')
+      })
+      _clearNewbornWorktreeProtectionsForTests()
+
+      assert.deepEqual(await cleanupRadiusWorktrees(), { deletedCount: 1, keptCount: 14 })
+      assert.deepEqual(queued, new Set([late.id, clean.id]))
+      assert.equal(existsSync(clean.rootPath), false)
+      assert.equal(readFileSync(path.join(modified.rootPath, 'tracked.txt'), 'utf8'), 'edited\n')
+      assert.equal(git(staged.rootPath, ['show', ':tracked.txt']), 'staged\n')
+      assert.equal(readFileSync(path.join(untracked.rootPath, 'notes/new.txt'), 'utf8'), 'untracked\n')
+      assert.equal(readFileSync(path.join(late.rootPath, 'late.txt'), 'utf8'), 'late edit\n')
+      const remaining = listRadiusWorktrees().worktrees
+      for (const { id, rootPath } of [modified, staged, untracked, late]) {
+        assert.equal(remaining.find(record => record.id === id)?.worktree?.status, 'ready')
+        assert.equal(canOpenWorktreeTab({ workspaceId: id, rootPath }), true)
+      }
+    } finally {
+      setWorktreeDeletionAcceptedListener(null)
       rmSync(repoPath, { recursive: true, force: true })
     }
   })

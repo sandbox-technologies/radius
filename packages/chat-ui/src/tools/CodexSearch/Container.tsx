@@ -2,8 +2,8 @@ import * as React from 'react'
 
 import { ExpandableResultListView } from '../../ExpandableResultListView'
 import { ChatPathIcon } from '../../components/ChatPathIcon'
-import type { ToolItem } from '@inspector/chat-core'
-import { extractSearchPattern, getDirectoryPath, getFileName, type CodexSearchPayloadShape } from '../helpers'
+import { searchQueryFromShellCommand, type ToolItem } from '@inspector/chat-core'
+import { getDirectoryPath, getFileName, type CodexSearchPayloadShape } from '../helpers'
 import { useToolHostContext } from '../ToolHostContext'
 
 export type CodexSearchPayload = CodexSearchPayloadShape
@@ -46,7 +46,8 @@ export const CodexSearchTool: React.FC<{ item: ToolItem; payload: CodexSearchPay
   const error = result?.error
 
   const command = success?.command ?? args?.command ?? ''
-  const pattern = extractSearchPattern(command)
+  // codex sends the query it searched for, so the command is only parsed as a fallback
+  const pattern = args?.query ?? searchQueryFromShellCommand(command)
 
   const output = React.useMemo(() => {
     const streamingOutput = payload?.streamingOutput ?? ''

@@ -3,7 +3,11 @@ import { lstat, mkdir, mkdtemp, readFile, readlink, rm, writeFile } from 'node:f
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative, sep } from 'node:path'
 
+import * as chatCoreModule from '@inspector/chat-core'
 import { findGitRoot, isBinaryPatchSection } from '../project-git/iso-git'
+
+const { countDiffLines } =
+  (Reflect.get(chatCoreModule, 'default') ?? chatCoreModule) as typeof chatCoreModule
 
 const GIT_TIMEOUT_MS = 15_000
 const GIT_OUTPUT_MAX_BYTES = 16 * 1024 * 1024
@@ -252,15 +256,6 @@ async function snapshotFileContent(
   }
 }
 
-function countPatchLines(patch: string, prefix: '+' | '-'): number {
-  let count = 0
-  for (const line of patch.split('\n')) {
-    if (!line || line.startsWith('+++') || line.startsWith('---') || line.startsWith('@@')) continue
-    if (line.startsWith(prefix)) count += 1
-  }
-  return count
-}
-
 function normalizeNoIndexPatch(patch: string, path: string): string {
   const escapedPath = path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   return patch
@@ -333,11 +328,12 @@ export async function diffTurnWorktreeSnapshots(
       if (beforeContent === null && afterContent === null) continue
       const patch = await createPatch(compareDir, path, beforeContent, afterContent)
       if (!patch) continue
+      const lines = countDiffLines(patch)
       changes.push({
         path,
         kind: beforeContent === null ? 'add' : afterContent === null ? 'delete' : 'modify',
-        linesAdded: countPatchLines(patch, '+'),
-        linesRemoved: countPatchLines(patch, '-'),
+        linesAdded: lines.added,
+        linesRemoved: lines.removed,
         patch,
         isBinary: isBinaryPatchSection(patch),
       })

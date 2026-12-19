@@ -6,7 +6,7 @@ import type { ToolItem } from '@inspector/chat-core'
 import { BashExploreTool as BashExploreView } from '../BashExplore'
 import { GrepTool as GrepView } from '../Grep'
 import { LsTool as LsView } from '../Ls'
-import { TaskTool as TaskView } from '../Task'
+import { SubagentTool } from '../Subagent'
 import {
   detectToolTypeForItem,
   getFileName,
@@ -125,7 +125,7 @@ export const ExploreTool: React.FC<ExploreViewProps> = ({ items, optimisticActiv
         case 'bash_explore':
           return <BashExploreView key={item.key} item={item} payload={payload} />
         case 'task_explore':
-          return <TaskView key={item.key} item={item} payload={payload} />
+          return <SubagentTool key={item.key} item={item} payload={payload} />
         default:
           return null
       }

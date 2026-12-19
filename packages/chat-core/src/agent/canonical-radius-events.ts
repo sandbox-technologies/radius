@@ -21,6 +21,7 @@ import {
   type RadiusAgentEventVersion,
 } from './radius-events'
 import { upgradeLegacyToolMetadata } from './legacy-harness-compat'
+import { countDiffLines } from './diff-line-counts'
 
 export type RadiusAgentEventKind =
   | 'turn.started'
@@ -434,12 +435,8 @@ export function createPatchFromDisplayDiff(
 
 function countPatchLines(patch: string | undefined, prefix: '+' | '-'): number | undefined {
   if (!patch) return undefined
-  let count = 0
-  for (const line of patch.split('\n')) {
-    if (!line || line.startsWith('+++') || line.startsWith('---') || line.startsWith('@@')) continue
-    if (line.startsWith(prefix)) count += 1
-  }
-  return count
+  const counts = countDiffLines(patch)
+  return prefix === '+' ? counts.added : counts.removed
 }
 
 function isUnifiedPatch(value: string | undefined): boolean {

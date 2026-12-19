@@ -8,8 +8,7 @@ import type {
   AgentTabsResponse,
 } from '@shared/tabs/agent-tabs'
 
-import { browserRunTabCapabilities } from '../capabilities.ts'
-import { browserNetworkBufferEnabled } from '../../page-session/index.ts'
+import { BROWSER_RUN_TAB_CAPABILITIES } from '../capabilities.ts'
 
 export type AgentTabsBridge = {
   open: (input: Omit<AgentTabsOpenCommand, 'kind'>) => Promise<AgentTabsResponse>
@@ -37,7 +36,7 @@ export function createBrowserMetaFacade(options: BrowserMetaFacadeOptions): {
   agent: Record<string, unknown>
 } {
   const { wc, context, currentTab, agentTabs } = options
-  const tabCapabilities = browserRunTabCapabilities(browserNetworkBufferEnabled())
+  const tabCapabilities = BROWSER_RUN_TAB_CAPABILITIES
   const visibleTabIds = new Set((context?.visibleBrowserTabs ?? []).map((tab) => String(tab.tabId)))
   const isCurrentTab = (tab: { tabId?: unknown }) => (
     context?.currentBrowserTab?.tabId !== undefined && String(tab.tabId) === String(context.currentBrowserTab.tabId)

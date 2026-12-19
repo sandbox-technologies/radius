@@ -1551,6 +1551,9 @@ export class ClaudeCodeCanonicalEventNormalizer {
 
   private normalizeResult(evt: ClaudeAssistantLikeMessage, raw: ClaudeRaw): RuntimeAgentCanonicalEventInput[] {
     this.reasoningOpen = false
+    // A compaction normally closes on its boundary, but a turn can end without
+    // one; close the row so a result never leaves it running.
+    const events = this.closeOpenCompactionRow(raw, evt.is_error ? 'failed' : 'completed')
     // A successful result ends the turn; the runner owns turn completion. Only a
     // hard error needs to surface as a turn.error so the UI shows the message.
     // Suppress Claude Code CLI's internal `[ede_diagnostic]` empty-turn frames
@@ -1558,10 +1561,10 @@ export class ClaudeCodeCanonicalEventNormalizer {
     if (evt.is_error) {
       const message = evt.result?.trim() || evt.errors?.filter((error) => error.trim()).join('\n')
       if (message && !/^\[ede_diagnostic\]/i.test(message)) {
-        return [this.turnErrorFromMessage(message, raw)]
+        return [...events, this.turnErrorFromMessage(message, raw)]
       }
     }
-    return []
+    return events
   }
 
   /**
@@ -1855,10 +1858,32 @@ export class ClaudeCodeCanonicalEventNormalizer {
     })
   }
 
+  /**
+   * Close the row still open at turn end (interrupted, or a compaction that
+   * reported no boundary) so it can never stay `running`.
+   */
+  private closeOpenCompactionRow(raw: ClaudeRaw, status: 'completed' | 'failed'): RuntimeAgentCanonicalEventInput[] {
+    const toolId = this.activeCompactionToolId
+    if (!toolId) return []
+    this.activeCompactionToolId = undefined
+    return [this.compactionToolEvent({
+      kind: 'tool.completed',
+      status,
+      toolId,
+      label: status === 'completed' ? 'Compacted context' : 'Context compaction failed',
+      result: status === 'completed'
+        ? { success: { markdown: 'Summarized earlier conversation to free up context.', title: 'Context compacted' } }
+        : { error: 'Compaction did not finish.' },
+      raw,
+    })]
+  }
+
   /** Only compaction is worth surfacing; `requesting` fires every API call. */
   private normalizeStatus(evt: ClaudeSystemInfoMessage, raw: ClaudeRaw): RuntimeAgentCanonicalEventInput[] {
     if (evt.status === 'compacting') {
-      return [this.openCompactionRow(raw)]
+      // A repeat describes the compaction already running: only the active id
+      // is tracked, so a second row could never be completed.
+      return this.activeCompactionToolId ? [] : [this.openCompactionRow(raw)]
     }
     if (evt.compact_result === 'failed') {
       const toolId = this.activeCompactionToolId

@@ -1401,7 +1401,7 @@ function commandOutputFromTool(item: ToolItem): {
   const stdout = commandOutputToString(success.stdout ?? error.stdout)
   const stderr = commandOutputToString(success.stderr ?? error.stderr)
   const content = commandOutputToString(success.content ?? error.content ?? success.text ?? error.message)
-  const output = stdout || stderr || content || commandOutputToString(streamingOutput)
+  const output = stdout || stderr || content || commandOutputToString(success.output ?? error.output) || commandOutputToString(streamingOutput)
   const successExitCode = typeof success.exitCode === 'number' ? success.exitCode : undefined
   const errorExitCode = typeof error.exitCode === 'number' ? error.exitCode : undefined
   const exitCode = successExitCode ?? errorExitCode
@@ -1484,9 +1484,13 @@ function CommandShellPanel({
     ? panel.status
     : active
       ? 'Running'
-      : typeof commandInfo.exitCode === 'number'
-        ? commandInfo.exitCode === 0 ? 'Success' : `Exit code ${commandInfo.exitCode}`
-        : commandInfo.hasError ? 'Failed' : 'Success'
+      : tool?.status === 'cancelled'
+        ? 'Stopped'
+        : tool?.status === 'skipped'
+          ? 'Skipped'
+          : typeof commandInfo.exitCode === 'number'
+            ? commandInfo.exitCode === 0 ? 'Success' : `Exit code ${commandInfo.exitCode}`
+            : commandInfo.hasError ? 'Failed' : 'Success'
 
   const copyCommandOutput = React.useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation()
@@ -1515,7 +1519,10 @@ function CommandShellPanel({
           {copied ? <Check className="size-3.5" strokeWidth={1.8} /> : <Copy className="size-3.5" strokeWidth={1.8} />}
         </button>
       </div>
-      <pre className="m-0 whitespace-pre-wrap break-words font-mono text-[13px] leading-5 text-neutral-900 dark:text-neutral-100">{shellText}</pre>
+      <CappedPre
+        text={shellText}
+        className="m-0 max-h-72 overflow-auto whitespace-pre-wrap break-words font-mono text-[13px] leading-5 text-neutral-900 dark:text-neutral-100"
+      />
       {tool && <CommandOutputArchive payload={tool.payload} />}
       <div
         data-streaming-style-part="interleaved-command-status"

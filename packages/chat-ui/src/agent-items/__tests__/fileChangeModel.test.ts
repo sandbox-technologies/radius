@@ -21,6 +21,16 @@ describe('describeFileChange', () => {
     })
   })
 
+  it('counts changed lines that start with -- from the hunk, not as file headers', () => {
+    expect(describeFileChange({
+      args: { path: 'db/schema.sql' },
+      success: {
+        path: 'db/schema.sql',
+        diffString: '--- a/db/schema.sql\n+++ b/db/schema.sql\n@@ -1,2 +1,2 @@\n--- TODO: add email\n+-- email is required\n SELECT 1;\n',
+      },
+    })).toMatchObject({ plus: 1, minus: 1 })
+  })
+
   it('recognizes inferred creates and deletes when no canonical kind is available', () => {
     expect(describeFileChange({
       args: { path: 'src/new.ts', content: 'export const created = true' },

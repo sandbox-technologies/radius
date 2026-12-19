@@ -10,7 +10,6 @@ import {
   type CdpResult,
   type ElectronDebuggerLike,
 } from './cdp-utils.ts'
-import { NETWORK_ENABLE_PARAMS, NetworkBuffer, browserNetworkBufferEnabled } from './network-buffer.ts'
 
 export const CDP_PROTOCOL_VERSION = '1.3'
 
@@ -63,13 +62,6 @@ export type CdpTransportHooks = {
  */
 export class CdpTransport {
   private domainsEnabled = false
-  // Sessions ('' = top-level) on which the Network domain has been enabled.
-  private readonly networkDomainSessions = new Set<string>()
-  /** Data responses this tab loaded; null unless RADIUS_BROWSER_NETWORK_BUFFER=1. */
-  readonly networkBuffer: NetworkBuffer | null
-  // Agent pages currently controlling this tab. The buffer only fills while
-  // there is at least one: what the user loads after a release is not read.
-  private networkCollectors = 0
   private listenersInstalled = false
   // Tracks attached out-of-process iframe sessions (targetId -> sessionId).
   // The map is populated on Target.attachedToTarget and cleared on
@@ -116,12 +108,6 @@ export class CdpTransport {
     this.hooks = hooks
     this.debugger = wc.debugger as ElectronDebuggerLike
     this.dragInput = new DragInput(wc.id)
-    this.networkBuffer = browserNetworkBufferEnabled()
-      ? new NetworkBuffer({
-          // Not `send`: bodies are copied between cells, outside any operation lease.
-          fetchBody: (requestId, sessionId) => this.sendBestEffort('Network.getResponseBody', { requestId }, sessionId || undefined),
-        })
-      : null
   }
 
   isAttached(): boolean {
@@ -299,8 +285,6 @@ export class CdpTransport {
     javaScriptDialogs.cancelTarget(this.wc.id, 'cdp')
     this.dragInput.reset()
     this.domainsEnabled = false
-    this.networkDomainSessions.clear()
-    this.networkBuffer?.clear()
     this.mainFrameId = null
     this.oopifSessions.clear()
     this.frameSessions.clear()
@@ -318,10 +302,6 @@ export class CdpTransport {
   }
 
   private handleDebuggerMessage(method: string, params: Record<string, unknown>, sessionId?: string): void {
-    if (method.startsWith('Network.')) {
-      if (this.networkCollectors > 0) this.networkBuffer?.handleEvent(method, params, sessionId || '')
-      return
-    }
     if (method === 'Page.javascriptDialogOpening') {
       const kind = params.type
       if (kind === 'alert' || kind === 'confirm' || kind === 'prompt' || kind === 'beforeunload') {
@@ -389,7 +369,6 @@ export class CdpTransport {
       if (isMainFrame) {
         if (method === 'Page.frameNavigated') {
           javaScriptDialogs.cancelTarget(this.wc.id, 'cdp')
-          this.networkBuffer?.markNavigation()
         }
         this.resetPageContext()
       }
@@ -444,8 +423,7 @@ export class CdpTransport {
 
   private async enableDomains(): Promise<void> {
     // Network is not enabled by default: it streams every request/response of
-    // every page and frame into the main process. The network buffer is its one
-    // consumer and turns it on (see ensureNetworkDomain).
+    // every page and frame into the main process.
     for (const method of [
       'Page.enable',
       'Runtime.enable',
@@ -453,8 +431,6 @@ export class CdpTransport {
     ]) {
       await this.sendBestEffort(method)
     }
-    // Before any navigation the agent starts, so the first data load is seen.
-    if (this.networkBuffer && this.networkCollectors > 0) await this.ensureNetworkDomain()
     await this.sendBestEffort('Target.setAutoAttach', {
       autoAttach: true,
       waitForDebuggerOnStart: false,
@@ -465,50 +441,8 @@ export class CdpTransport {
   }
 
   /**
-   * Starts buffering for one controller of this tab (no-op without the network
-   * buffer). The returned function ends it; when the last controller lets go
-   * the Network domain is switched off and the buffer emptied, so nothing the
-   * user loads afterwards is kept.
-   */
-  async acquireNetworkCollection(): Promise<() => Promise<void>> {
-    if (!this.networkBuffer) return async () => undefined
-    this.networkCollectors += 1
-    if (this.networkCollectors === 1 && this.debugger.isAttached() && this.domainsEnabled) {
-      await this.ensureNetworkDomain()
-      for (const sessionId of new Set(this.oopifSessions.values())) await this.ensureNetworkDomain(sessionId)
-    }
-    let released = false
-    return async () => {
-      if (released) return
-      released = true
-      this.networkCollectors -= 1
-      if (this.networkCollectors > 0) return
-      const sessions = Array.from(this.networkDomainSessions)
-      this.networkDomainSessions.clear()
-      this.networkBuffer?.clear()
-      if (!this.debugger.isAttached()) return
-      for (const sessionId of sessions) await this.sendBestEffort('Network.disable', {}, sessionId || undefined)
-    }
-  }
-
-  /**
-   * Enable the CDP Network domain for a session. Only the network buffer calls
-   * this today. TODO(browser-harness): investigate whether Network events
-   * (requestWillBeSent / loadingFinished, or a network-idle signal derived
-   * from them) give the agent a better "page is done loading" signal than the
-   * `load` event that `goto` waits on today, and whether
-   * `tab.network.captureResponses` should read the buffer instead of patching
-   * fetch/XHR in the page.
-   */
-  async ensureNetworkDomain(sessionId = ''): Promise<void> {
-    if (this.networkDomainSessions.has(sessionId)) return
-    this.networkDomainSessions.add(sessionId)
-    await this.sendBestEffort('Network.enable', { ...NETWORK_ENABLE_PARAMS }, sessionId || undefined)
-  }
-
-  /**
    * Initializes a newly-attached subordinate session (typically an OOPIF) so
-   * it emits the same Page/Runtime/DOM/Network events as the top-level
+   * it emits the same Page/Runtime/DOM events as the top-level
    * session, then defers to the consumer hook for any additional install
    * (e.g. the RadiusBrowserHarness helper).
    */
@@ -520,7 +454,6 @@ export class CdpTransport {
     ]) {
       await this.sendBestEffort(method, {}, sessionId)
     }
-    if (this.networkCollectors > 0 && this.networkDomainSessions.has('')) await this.ensureNetworkDomain(sessionId)
     await this.sendBestEffort('Page.setLifecycleEventsEnabled', { enabled: true }, sessionId)
     await this.recordSessionFrames(sessionId)
     if (this.hooks.onAttachedTarget) {

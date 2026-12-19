@@ -1,4 +1,4 @@
-import { shellArgPath } from '@inspector/chat-core'
+import { countDiffLines, shellArgPath } from '@inspector/chat-core'
 
 import {
   fileContentFromToolContent,
@@ -62,12 +62,8 @@ function resolveFileChangePath(path: string, projectPath?: string): string {
 
 function countPatchLines(patch: string | undefined, prefix: '+' | '-'): number | undefined {
   if (!patch) return undefined
-  let count = 0
-  for (const line of patch.split('\n')) {
-    if (!line || line.startsWith('+++') || line.startsWith('---') || line.startsWith('@@')) continue
-    if (line.startsWith(prefix)) count += 1
-  }
-  return count
+  const counts = countDiffLines(patch)
+  return prefix === '+' ? counts.added : counts.removed
 }
 
 function singleFileSuccess(success: Record<string, unknown>): Record<string, unknown> {

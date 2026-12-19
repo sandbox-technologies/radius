@@ -13,6 +13,7 @@ function fixture() {
   extras.updateExtras(9, { workspaceId: 'unrelated' })
   let commit!: (value: unknown) => void
   let rejectCommit!: (error: unknown) => void
+  let nextCommit!: () => void
   const transactions: unknown[] = []
   const publications: unknown[] = []
   const group = { id: 'group', name: 'Old', tabIds: [7, 8, 9], kind: 'project-chat',
@@ -21,6 +22,7 @@ function fixture() {
     getWebContentsById: (id: number) => group.tabIds.includes(id) ? { id } : null,
     commitNativeWorktreeRename: (input: unknown) => {
       transactions.push(input)
+      nextCommit?.()
       return new Promise((resolve, reject) => { commit = resolve; rejectCommit = reject })
     },
   } as unknown as RendererProjectCommandContext
@@ -31,11 +33,12 @@ function fixture() {
     rename: (ids, record) => { publications.push({ ids, record }) },
   })
   return { service, workspace, transactions, publications, group, context,
+    // Await the service's next native commit instead of a wall-clock delay, so the retry is an event.
+    committed: () => new Promise<void>(resolve => { nextCommit = resolve }),
     commit: (value: unknown) => commit(value), reject: (error: unknown) => rejectCommit(error) }
 }
 
 const revisionConflict = () => Object.assign(new Error('Tab strip transaction expected revision is stale'), { code: 'REVISION_CONFLICT' })
-const nextAttempt = () => new Promise(resolve => setTimeout(resolve, 5))
 
 test('lifecycle revision conflicts rebuild from current metadata without replacing the operation identity', async () => {
   const f = fixture()
@@ -43,8 +46,9 @@ test('lifecycle revision conflicts rebuild from current metadata without replaci
   const first = f.transactions[0] as { operationId: string }
   f.context.tabs[0].metadata = { external: 'preserved' }
   extras.updateExtras(7, { profileId: 'latest-profile' })
+  const retried = f.committed()
   f.reject(revisionConflict())
-  await nextAttempt()
+  await retried
   assert.equal(f.transactions.length, 2)
   const retry = f.transactions[1] as { operationId: string; tabMetadata: Array<{ metadata: { external: string; radius: { tabExtras: { profileId: string } } } }> }
   assert.equal(retry.operationId, first.operationId)
@@ -74,8 +78,9 @@ test('lifecycle retries are bounded and do not publish after repeated conflicts'
   const rejected = assert.rejects(pending, /expected revision is stale/)
   for (let attempt = 0; attempt < 4; attempt += 1) {
     assert.equal(f.transactions.length, attempt + 1)
+    const retried = attempt < 3 ? f.committed() : null // the fourth conflict is not retried
     f.reject(revisionConflict())
-    await nextAttempt()
+    if (retried) await retried
   }
   await rejected
   assert.equal(extras.getExtras(7)?.worktreeStatus, 'failed')

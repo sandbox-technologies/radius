@@ -82,7 +82,7 @@ function toolType(toolCall: CursorToolCall | null | undefined, fallback = 'tool'
 /**
  * Cursor's subagent tool call (SDK `type: "task"`) rides a dedicated
  * canonical identity so chat-ui renders it as the shared one-line subagent
- * row (like Claude Code's `Agent`) instead of the legacy Task card.
+ * row (like Claude Code's `Agent`) instead of the legacy `task` row.
  */
 const CURSOR_SUBAGENT_TOOL_NAME = 'CursorAgent'
 

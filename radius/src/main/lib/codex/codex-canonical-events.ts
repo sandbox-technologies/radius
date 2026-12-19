@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import * as chatCoreModule from '@inspector/chat-core'
 import {
   type AgentAssistantEvent,
   type AgentPlanProposal,
@@ -17,6 +18,8 @@ type BrowserHarnessModule = typeof import('@inspector/chat-core/agent/browser-ha
 
 const { getBrowserHarnessTarget } =
   (Reflect.get(browserHarnessModule, 'default') ?? browserHarnessModule) as BrowserHarnessModule
+const { countDiffLines } =
+  (Reflect.get(chatCoreModule, 'default') ?? chatCoreModule) as typeof chatCoreModule
 
 type CodexFileChangeKind =
   | string
@@ -542,14 +545,8 @@ function commandActionLabel(action: CodexCommandAction, completed: boolean): str
 
 function summarizeDiff(diff?: string): { additions: number; deletions: number } {
   if (!diff) return { additions: 0, deletions: 0 }
-  let additions = 0
-  let deletions = 0
-  for (const line of diff.split('\n')) {
-    if (!line || line.startsWith('+++') || line.startsWith('---') || line.startsWith('@@')) continue
-    if (line.startsWith('+')) additions += 1
-    if (line.startsWith('-')) deletions += 1
-  }
-  return { additions, deletions }
+  const { added, removed } = countDiffLines(diff)
+  return { additions: added, deletions: removed }
 }
 
 function isUnifiedPatch(diff?: string): boolean {

@@ -8,7 +8,7 @@ import {
   BrowserOperationCanceledError,
   runWithBrowserOperation,
 } from '../page-session/operation-scope.ts'
-import { browserNetworkBufferEnabled, getBrowserPageSession } from '../page-session/index.ts'
+import { getBrowserPageSession } from '../page-session/index.ts'
 import { withTimeout } from '../operations/browser-harness-utils.ts'
 import { ExtendableCellDeadline, settleWithin } from './cell-deadline.ts'
 import { captureFailureSnapshot, type FailureSnapshotReason } from './failure-snapshot.ts'
@@ -36,8 +36,7 @@ import {
   type BrowserRunActionTraceRecorder,
   type BrowserRunReviewRecorder,
 } from './action-trace.ts'
-import { browserRunTabCapabilities } from './capabilities.ts'
-import { describeNewPageData, type PageDataNotice } from './page-data-notice.ts'
+import { BROWSER_RUN_TAB_CAPABILITIES } from './capabilities.ts'
 import { takeAgentKeyNotes } from '../page-session/agent-keypress.ts'
 import {
   BROWSER_RUN_NAVIGATE_TIMEOUT_MS,
@@ -228,7 +227,7 @@ function createBrowserRuntimeApi(
         extendDeadline: options.cellGuard?.extendDeadline,
       })
     : undefined
-  const tabCapabilities = browserRunTabCapabilities(browserNetworkBufferEnabled())
+  const tabCapabilities = BROWSER_RUN_TAB_CAPABILITIES
   const waitForLoad = playwright.waitForLoadState as (state?: 'load' | 'domcontentloaded', options?: { timeoutMs?: number }) => Promise<void>
   // Navigation resolves once the new document is usable (`domcontentloaded`),
   // not at the load event: heavy pages keep loading ads long after they are
@@ -800,13 +799,6 @@ export async function runBrowserHarnessCode(options: BrowserRunRuntimeOptions): 
     constraintStore.observeHost(observed)
   }
 
-  // With the network buffer on, name the JSON the page loaded during this
-  // cell: nothing else tells the agent that data arrived. See page-data-notice.ts.
-  let pageData: PageDataNotice | undefined
-  if (!failure && hostIsCurrent() && browserNetworkBufferEnabled()) {
-    pageData = await describeNewPageData(options.wc, evidenceRemainingMs())
-  }
-
   // Final check without a release call: the host releases agent tabs when the
   // turn ends, so the page-state veto that used to ride on the agent's
   // `browser.tabs.release` runs here, at the cell that recorded a green
@@ -867,7 +859,6 @@ export async function runBrowserHarnessCode(options: BrowserRunRuntimeOptions): 
     ...(releaseGateNotice ? { releaseGate: { released: false, message: releaseGateNotice } } : {}),
     ...(finalCheck ? { finalCheck } : {}),
     ...(observed ? { observed } : {}),
-    ...(pageData ? { pageData } : {}),
     ...(keyNotes.length > 0 ? { keyNotes } : {}),
     ...(afterAction ? { afterAction } : {}),
     // Echo the constraint checklist every cell so it lives in context, not in
