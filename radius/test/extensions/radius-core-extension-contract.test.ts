@@ -1597,7 +1597,12 @@ test('Radius Core chat APIs use the host-bound conversation when the page URL is
 test('an explicit unavailable-chat revocation cannot be bypassed by the old id in the page URL', async () => {
   let reads = 0
   const restoreWindow = installFakeBrowserShell({ browserShell: {
-    projectGit: {}, terminal: {}, chatTurnHydrate: async (request: unknown) => { reads++; return { ok: true, request } },
+    projectGit: {}, terminal: {},
+    chatTurnResumeAdvice: async (request: { conversationId: string }) => {
+      assert.equal(request.conversationId, 'chat:restored')
+      reads++
+      return { ok: true, request }
+    },
     getSettingsPreferences: async () => ({}),
   } })
   try {
@@ -1605,7 +1610,7 @@ test('an explicit unavailable-chat revocation cannot be bypassed by the old id i
     const cleanup = installRadiusCoreSurfaceHostApiBridge(radiusCoreBridgeWebContents(wc))
     try {
       const send = (requestId: string) => dispatchRaw(RADIUS_CORE_API_REQUEST_CHANNEL, {
-        requestId, path: 'chat.hydrateConversation', args: [{ conversationId: 'chat:victim' }],
+        requestId, path: 'chat.resumeAdvice', args: [{ conversationId: 'chat:victim' }],
       })
       send('before'); await waitForMicrotasks()
       assert.equal(reads, 1)
@@ -1628,9 +1633,11 @@ for (const transport of ['raw', 'platform'] as const) {
     let reads = 0
     const restoreWindow = installFakeBrowserShell({ browserShell: {
       projectGit: {}, terminal: {}, getSettingsPreferences: async () => ({}),
-      chatTurnHydrate: async () => { reads++; return {} },
-      onChatConversationTurnStarted: (id: string, next: (payload: unknown) => void) => {
-        assert.equal(id, 'chat:restored'); listener = next
+      chatTurnResumeAdvice: async () => { reads++; return {} },
+      onConversation: (id: string, limit: number, _known: unknown, next: (payload: unknown) => void) => {
+        assert.equal(id, 'chat:restored')
+        assert.equal(limit, 8)
+        listener = next
         return () => { listener = undefined }
       },
     } })
@@ -1653,29 +1660,29 @@ for (const transport of ['raw', 'platform'] as const) {
       if (transport === 'platform') {
         const context = api.resolveContext({ page: null })
         assert.equal(context.chatConversationId, 'chat:restored')
-        unsubscribe = api.subscribe('chat.turnStarted', [], payload => received.push(payload), context)
-        await api.invoke('chat.hydrateConversation', [], context)
+        unsubscribe = api.subscribe('agent.conversation', [8], payload => received.push(payload), context)
+        await api.invoke('chat.resumeAdvice', [], context)
         assert.equal(reads, 1)
       } else {
-        dispatchRaw(RADIUS_CORE_API_SUBSCRIBE_CHANNEL, { subscriptionId: 'chat-events', path: 'chat.turnStarted', args: [] })
+        dispatchRaw(RADIUS_CORE_API_SUBSCRIBE_CHANNEL, { subscriptionId: 'chat-events', path: 'agent.conversation', args: [8] })
       }
       const count = () => transport === 'platform' ? received.length
         : posted.filter(message => message.channel === RADIUS_CORE_API_EVENT_CHANNEL).length
       assert(listener)
-      listener({ turnId: 'before' })
+      listener({ conversationId: 'chat:restored', order: ['before'], changed: [], hasEarlier: false })
       assert.equal(count(), 1)
       setRadiusCoreSurfaceChatConversationScope(wc, null)
-      listener({ turnId: 'revoked' })
+      listener({ conversationId: 'chat:restored', order: ['revoked'], changed: [], hasEarlier: false })
       assert.equal(count(), 1)
       if (transport === 'platform') {
         const context = api.resolveContext({ page: null })
         assert.equal(context.chatConversationId, null)
-        await assert.rejects(() => api.invoke('chat.hydrateConversation', [], context), /bound conversation/)
+        await assert.rejects(() => api.invoke('chat.resumeAdvice', [], context), /bound conversation/)
         assert.equal(reads, 1)
       }
       wc.url = buildChatPageUrl('chat:different')
       setRadiusCoreSurfaceChatConversationScope(wc, 'chat:different')
-      listener({ turnId: 'old-after-rebind' })
+      listener({ conversationId: 'chat:restored', order: ['old-after-rebind'], changed: [], hasEarlier: false })
       assert.equal(count(), 1)
     } finally { unsubscribe?.(); cleanup(); restoreWindow() }
   })

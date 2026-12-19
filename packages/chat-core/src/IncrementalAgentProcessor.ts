@@ -135,6 +135,8 @@ export class IncrementalAgentProcessor {
   private thinkingByRunId = new Map<string, ThinkingItem>()
   private thinkingListByRunId = new Map<string, ThinkingItem[]>()
   private assistantBySegmentKey = new Map<string, AssistantItem>()
+  // A tool boundary can also mark an item final without completing the message.
+  private completedAssistants = new WeakSet<AssistantItem>()
   private assistantListByRunId = new Map<string, AssistantItem[]>()
   private activeAssistantByRunId = new Map<string, AssistantItem>()
   private assistantBoundaryPrefixBySegmentKey = new Map<string, string>()
@@ -739,11 +741,6 @@ export class IncrementalAgentProcessor {
   }
 
   private ensureAssistant(runId: string, modelCallId?: string): AssistantItem {
-    if (modelCallId) {
-      const existing = this.assistantBySegmentKey.get(assistantSegmentKey(runId, modelCallId))
-      if (existing) return existing
-    }
-
     let activeItem = this.activeAssistantByRunId.get(runId)
 
     if (!activeItem || activeItem.isFinal) {
@@ -799,6 +796,12 @@ export class IncrementalAgentProcessor {
   }
 
   private applyAssistantEvent(evt: AgentAssistantEvent, runId: string): void {
+    const existing = evt.modelCallId
+      ? this.assistantBySegmentKey.get(assistantSegmentKey(runId, evt.modelCallId))
+      : undefined
+    // A late delta must not reopen a completed item or disturb a newer segment.
+    if (evt.delta && !evt.isFinal && existing && this.completedAssistants.has(existing)) return
+
     // Implicitly complete thinking when assistant text arrives
     this.completeActiveThinking(runId, evt.timestampMs)
 
@@ -815,7 +818,7 @@ export class IncrementalAgentProcessor {
       this.closeCurrentInterleavedBatch(runId, evt.timestampMs)
     }
 
-    const item = this.ensureAssistant(runId, evt.modelCallId)
+    const item = existing ?? this.ensureAssistant(runId, evt.modelCallId)
     if (evt.startedAtMs !== undefined) {
       item.startedAtMs = evt.startedAtMs
     } else if (item.startedAtMs === undefined) {
@@ -844,7 +847,8 @@ export class IncrementalAgentProcessor {
       // `reconcileText` below.
       item.text = text
       item.isFinal = true
-      this.activeAssistantByRunId.delete(runId)
+      this.completedAssistants.add(item)
+      if (this.activeAssistantByRunId.get(runId) === item) this.activeAssistantByRunId.delete(runId)
     } else {
       item.text = evt.delta ? item.text + text : reconcileText(item.text, text)
       item.isFinal = false

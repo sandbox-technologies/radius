@@ -35,6 +35,10 @@ function event(
   })
 }
 
+function assistantText(state: radiusEventReducerModule.RadiusAgentEventReducerState) {
+  return state.agentItems.map(item => item.kind === 'assistant' ? item.text : '').join('')
+}
+
 const turnEvents: CanonicalRadiusAgentEvent[] = [
   event(1, 'turn.started'),
   event(2, 'message.delta', { itemId: 'assistant-1', text: 'Hello' }),
@@ -54,9 +58,10 @@ for (const [first, second] of [
       kind: final ? 'message.completed' : 'message.delta', payload: { itemId, text },
     })
   const batch = [emit(first, 1, 'A'), emit(second, 1, 'B'), emit(first, 2, 'Alpha', true)]
-  assert.equal(reducer.apply(batch, { isStreaming: true }).assistantText, 'AlphaB')
-  const result = reducer.apply([...batch, emit(second, 2, 'eta')], { isStreaming: true })
-  assert.equal(result.assistantText, 'AlphaBeta')
+  assert.equal(assistantText(reducer.apply(batch, { isStreaming: true })), 'AlphaB')
+  const journal = [...batch, emit(second, 2, 'eta')]
+  const result = reducer.apply(journal, { isStreaming: true, readJournal: () => journal })
+  assert.equal(assistantText(result), 'AlphaBeta')
   assert.deepEqual(result.agentRuns.map(run => run.items.flatMap(item =>
     item.kind === 'assistant' ? [item.text] : [])), [['Alpha'], ['Beta']])
 })
@@ -70,15 +75,30 @@ test('matching completions finalize each segment and later corrections preserve 
     event(4, 'message.completed', { itemId: 'two', text: 'Two' }),
   ]
   const original = reducer.apply(batch, { isStreaming: false })
-  assert.equal(original.assistantText, 'OneTwo')
+  assert.equal(assistantText(original), 'OneTwo')
   assert.deepEqual(original.agentRuns[0].items.map(item => item.kind === 'assistant' && item.isFinal), [true, true])
-  assert.equal(reducer.apply([
+  assert.equal(assistantText(reducer.apply([
     event(5, 'message.delta', { itemId: 'two', text: 'late' }),
-  ]).assistantText, 'OneTwo')
-  assert.equal(reducer.apply([
+  ])), 'OneTwo')
+  assert.equal(assistantText(reducer.apply([
     event(6, 'message.completed', { itemId: 'one', text: 'Corrected' }),
-  ]).assistantText, 'CorrectedTwo')
-  assert.equal(original.assistantText, 'OneTwo')
+  ])), 'CorrectedTwo')
+  assert.equal(assistantText(original), 'OneTwo')
+})
+
+test('a late delta stays ignored during journal replay without closing the next message', () => {
+  const journal = [
+    event(1, 'message.completed', { itemId: 'first', text: 'A' }),
+    event(2, 'message.delta', { itemId: 'second', text: 'B' }),
+    event(3, 'message.delta', { itemId: 'first', text: 'late' }),
+    event(4, 'message.completed', { itemId: 'first', text: 'Corrected' }),
+    event(5, 'message.delta', { itemId: 'second', text: 'C' }),
+  ]
+  const live = new RadiusAgentEventReducer()
+  for (const item of journal) live.apply([item], { isStreaming: true })
+  const replay = new RadiusAgentEventReducer().apply(journal, { isStreaming: true })
+  assert.equal(assistantText(replay), 'CorrectedBC')
+  assert.deepEqual(live.getState().agentItems, replay.agentItems)
 })
 
 test('the same event delivered live and again via resume does not duplicate output', () => {
