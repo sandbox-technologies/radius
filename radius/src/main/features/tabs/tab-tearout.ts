@@ -265,6 +265,32 @@ function publishTearOutTargetPresentation(
   return true
 }
 
+type BrowserWindowWithTransferToken = BrowserWindow & {
+  createBrowserTabTransferToken?: (
+    wcIds: number[],
+    options?: { groupId?: number; targetWindowId?: number },
+  ) => string
+}
+
+function mintNativeTransferToken(
+  sourceWindow: BrowserWindow,
+  targetWindow: BrowserWindow,
+  pending: Pick<PendingTearOutAdoption, 'group' | 'tab' | 'tabs'>,
+): string | undefined {
+  const createToken = (sourceWindow as BrowserWindowWithTransferToken).createBrowserTabTransferToken
+  if (typeof createToken !== 'function' || sourceWindow.isDestroyed() || targetWindow.isDestroyed()) {
+    return undefined
+  }
+  const sourceTabs = pending.group?.tabs
+    ?? (pending.tabs && pending.tabs.length > 0 ? pending.tabs : (pending.tab ? [pending.tab] : []))
+  const wcIds = sourceTabs
+    .map((tab) => tab.webContentsId)
+    .filter((id): id is number => Number.isInteger(id) && id > 0)
+  if (wcIds.length === 0) return undefined
+  const token = createToken.call(sourceWindow, wcIds, { targetWindowId: targetWindow.id })
+  return typeof token === 'string' && token.length > 0 ? token : undefined
+}
+
 export function queuePendingTabAdoption(
   targetWindow: BrowserWindow,
   pending: Omit<PendingTearOutAdoption, 'previewSessionId'> & { previewSessionId?: string },
@@ -1323,15 +1349,25 @@ export function registerTabTearOutHandlers(
         // back into the (about-to-adopt) target window.
         session.crossWindowHover = null
         sessionToHoveredTargetWindowId.delete(request.previewSessionId)
+        const pendingGroup = request.group ?? session.group
+        const pendingTab = request.tab ?? session.tab
+        const nativeTransferToken = !transferNative
+          ? mintNativeTransferToken(sourceWindow, adoptingWindow, {
+              group: pendingGroup,
+              tab: pendingTab,
+              tabs: request.tabs,
+            })
+          : undefined
         pendingAdoptions.set(adoptingWindow.id, {
           chatTransfer: request.chatTransfer,
-          group: request.group ?? session.group,
+          group: pendingGroup,
           layout: request.layout,
           previewSessionId: request.previewSessionId,
           sourceRevision: request.sourceRevision,
-          tab: request.tab ?? session.tab,
+          tab: pendingTab,
           tabs: request.tabs,
           transferToken: request.transferToken,
+          ...(nativeTransferToken ? { nativeTransferToken } : {}),
           // The hover hit-test yields an entry-aligned index (split rows
           // publish one slot); adoption addresses tab-strip indexes.
           insertionIndex: crossWindowHover.tabInsertionIndex,
@@ -1367,15 +1403,25 @@ export function registerTabTearOutHandlers(
         // renderer session. No speculative window or pending marker is needed.
         beforeLoad: (targetWindow) => {
           session.targetWindow = targetWindow
+          const pendingGroup = request.group ?? session.group
+          const pendingTab = request.tab ?? session.tab
+          const nativeTransferToken = !transferNative
+            ? mintNativeTransferToken(sourceWindow, targetWindow, {
+                group: pendingGroup,
+                tab: pendingTab,
+                tabs: request.tabs,
+              })
+            : undefined
           pendingAdoptions.set(targetWindow.id, {
             chatTransfer: request.chatTransfer,
-            group: request.group ?? session.group,
+            group: pendingGroup,
             layout: request.layout,
             sourceRevision: request.sourceRevision,
             previewSessionId: request.previewSessionId,
-            tab: request.tab ?? session.tab,
+            tab: pendingTab,
             tabs: request.tabs,
             transferToken: request.transferToken,
+            ...(nativeTransferToken ? { nativeTransferToken } : {}),
           })
           if (!transferNative) watchAdoptionTarget(request.previewSessionId, session, targetWindow)
         },
