@@ -152,6 +152,36 @@ type PiSession = {
   currentRun?: PiRun
 }
 
+type CreatePiRunInput = {
+  requestId: string
+  conversationId: string
+  runId: string
+  modelId: string
+  chatMode: RadiusAgentHostRuntimeSettings['chatMode']
+}
+
+function createPiRun(input: CreatePiRunInput): PiRun {
+  return {
+    commandId: '',
+    requestId: input.requestId,
+    conversationId: input.conversationId,
+    runId: input.runId,
+    modelId: input.modelId,
+    chatMode: input.chatMode,
+    assistantTextByKey: new Map(),
+    aborted: false,
+    emittedEventCount: 0,
+    providerRetryNoticeCount: 0,
+    providerRetryState: {
+      attempts: 0,
+      pausedMs: 0,
+    },
+    fileWriteStartsByCallId: new Map(),
+    resolve: () => undefined,
+    reject: () => undefined,
+  }
+}
+
 const piSessions = new Map<string, PiSession>()
 const piSessionCreations = new Map<string, Promise<PiSession>>()
 const activeRuns = new Map<string, { session: PiSession; run: PiRun }>()
@@ -956,29 +986,17 @@ async function startPiTurn(
     await ensurePiSelectedModel(activeSession, message.selectedModel)
     await ensurePiThinkingLevel(activeSession, runtimeSettings.intelligenceLevel)
 
-    run = {
-      commandId: '',
+    const activeRun = createPiRun({
       requestId: message.requestId,
       conversationId: message.conversationId,
       runId: message.runId,
       modelId: message.modelId,
       chatMode: runtimeSettings.chatMode,
-      assistantTextByKey: new Map(),
-      aborted: false,
-      emittedEventCount: 0,
-      providerRetryNoticeCount: 0,
-      providerRetryState: {
-        attempts: 0,
-        pausedMs: 0,
-      },
-      fileWriteStartsByCallId: new Map(),
-      resolve: () => undefined,
-      reject: () => undefined,
-    }
-    activeRuns.set(message.requestId, { session: activeSession, run })
+    })
+    run = activeRun
+    activeRuns.set(message.requestId, { session: activeSession, run: activeRun })
     const retryKey = providerRetryKey(message.selectedModel.provider, message.selectedModel.modelId)
     let promptText = message.prompt
-    const activeRun = run
     while (true) {
       activeRun.providerRetry = undefined
       activeRun.completionReason = undefined
@@ -1125,32 +1143,17 @@ async function generatePiTitle(
     await ensurePiSelectedModel(activeSession, message.selectedModel)
     await ensurePiThinkingLevel(activeSession, message.runtimeSettings.intelligenceLevel)
 
-    run = {
-      commandId: '',
+    const activeRun = createPiRun({
       requestId: message.requestId,
       conversationId: message.chatId,
       runId: `pi-title-${message.requestId}`,
       modelId: message.selectedModel.runtimeModelId,
       chatMode: message.runtimeSettings.chatMode,
-      assistantTextByKey: new Map(),
-      aborted: false,
-      emittedEventCount: 0,
-      providerRetryNoticeCount: 0,
-      providerRetryState: {
-        attempts: 0,
-        pausedMs: 0,
-      },
-      resolve: () => undefined,
-      reject: () => undefined,
-    }
+    })
+    run = activeRun
 
     await new Promise<void>((resolve, reject) => {
       const commandId = `title-${++activeSession.nextCommand}`
-      const activeRun = run
-      if (!activeRun) {
-        reject(new Error('Title generation run was not initialized.'))
-        return
-      }
       const timeout = setTimeout(() => {
         activeRun.aborted = true
         reject(new Error('Timed out generating chat title.'))
@@ -1170,11 +1173,11 @@ async function generatePiTitle(
       })
     })
 
-    if (run.providerRetry) {
-      throw new Error(run.providerRetry.message)
+    if (activeRun.providerRetry) {
+      throw new Error(activeRun.providerRetry.message)
     }
-    if (run.completionReason && run.completionReason !== 'completed') {
-      throw new Error(run.completionMessage || `Title generation ${run.completionReason}.`)
+    if (activeRun.completionReason && activeRun.completionReason !== 'completed') {
+      throw new Error(activeRun.completionMessage || `Title generation ${activeRun.completionReason}.`)
     }
 
     const response = await sendPiRpcCommand(activeSession, {
