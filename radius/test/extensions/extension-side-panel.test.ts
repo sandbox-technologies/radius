@@ -12,6 +12,7 @@ import {
 import {
   ExtensionActionSidePanelDispatcher,
   ExtensionSidePanelController,
+  isMainFrameNavigationEvent,
   resolveSidePanelRightInsetLayout,
   shrinkRectForRightEdgeSidePanel,
   type ExtensionSidePanelSurfaceHandle,
@@ -416,64 +417,170 @@ test('ExtensionSidePanelController guards async icon updates, closeBySurfaceId, 
   assert.equal(controller.getState(3, 32).panel?.extensionId, extB)
 })
 
-test('resolveSidePanelRightInsetLayout preserves AppKit split dividers without rescaling left panes', () => {
+test('resolveSidePanelRightInsetLayout preserves AppKit split dividers and stacked pane headers', () => {
   const contentRect = { x: 0, y: 0, width: 1000, height: 800 }
 
   // 1. Single pane uses the full requested 360px dock width
   const singleLayout = resolveSidePanelRightInsetLayout(contentRect, [contentRect], 360)
-  assert.deepEqual(singleLayout, { contentRect, panelWidth: 360 })
+  assert.deepEqual(singleLayout, { contentRect, panelWidth: 360, isSplitPaneHost: false })
   assert.deepEqual(shrinkRectForRightEdgeSidePanel(contentRect, contentRect, 360), {
     rect: { x: 0, y: 0, width: 640, height: 800 },
     touchesRightEdge: true,
   })
 
-  // 2. Horizontal split (two 496px panes with divider at x=500) clamps dock to what
-  //    the rightmost pane can spare (496 - 280 = 216px) and leaves the left pane untouched
-  const leftPane = { x: 0, y: 0, width: 496, height: 800 }
-  const rightPane = { x: 504, y: 0, width: 496, height: 800 }
-  const splitLayout = resolveSidePanelRightInsetLayout(contentRect, [leftPane, rightPane], 360)
-  assert.deepEqual(splitLayout, { contentRect, panelWidth: 216 })
-  assert.deepEqual(shrinkRectForRightEdgeSidePanel(leftPane, contentRect, 216), {
+  // 2. Horizontal split (two 496px panes below 28px AppKit split headers, divider at x=500)
+  //    docks inside the focused right pane's viewportRect (y=28..800), leaving left pane and headers untouched
+  const leftPane = { x: 0, y: 28, width: 496, height: 772 }
+  const rightPane = { x: 504, y: 28, width: 496, height: 772 }
+  const splitLayout = resolveSidePanelRightInsetLayout(contentRect, [leftPane, rightPane], 360, {
+    splitPanes: [
+      { cellId: 'cell-left', tabId: 10, viewportRect: leftPane },
+      { cellId: 'cell-right', tabId: 20, viewportRect: rightPane },
+    ],
+    focusedCellId: 'cell-right',
+    activeTabId: 20,
+  })
+  assert.deepEqual(splitLayout, {
+    contentRect: rightPane,
+    panelWidth: 216,
+    isSplitPaneHost: true,
+  })
+  assert.deepEqual(shrinkRectForRightEdgeSidePanel(leftPane, rightPane, 216), {
     rect: leftPane,
     touchesRightEdge: false,
   })
-  assert.deepEqual(shrinkRectForRightEdgeSidePanel(rightPane, contentRect, 216), {
-    rect: { x: 504, y: 0, width: 280, height: 800 },
+  assert.deepEqual(shrinkRectForRightEdgeSidePanel(rightPane, rightPane, 216), {
+    rect: { x: 504, y: 28, width: 280, height: 772 },
     touchesRightEdge: true,
   })
 
-  // 3. Narrow horizontal split where rightmost pane cannot spare 180px while retaining 280px
+  // 3. Narrow horizontal split where neither pane can spare 180px while retaining 280px
   //    defers the dock rather than shifting guest panes off AppKit's split divider
   const narrowContent = { x: 0, y: 0, width: 800, height: 800 }
   assert.equal(
     resolveSidePanelRightInsetLayout(
       narrowContent,
       [
-        { x: 0, y: 0, width: 396, height: 800 },
-        { x: 404, y: 0, width: 396, height: 800 },
+        { x: 0, y: 28, width: 396, height: 772 },
+        { x: 404, y: 28, width: 396, height: 772 },
       ],
       360,
+      {
+        splitPanes: [
+          { cellId: 'cell-1', tabId: 1, viewportRect: { x: 0, y: 28, width: 396, height: 772 } },
+          { cellId: 'cell-2', tabId: 2, viewportRect: { x: 404, y: 28, width: 396, height: 772 } },
+        ],
+        focusedCellId: 'cell-2',
+      },
     ),
     null,
   )
 
-  // 4. Vertical split panes both touch the right edge and shrink symmetrically
-  const topPane = { x: 0, y: 0, width: 1000, height: 396 }
-  const bottomPane = { x: 0, y: 404, width: 1000, height: 396 }
-  const verticalLayout = resolveSidePanelRightInsetLayout(contentRect, [topPane, bottomPane], 360)
-  assert.deepEqual(verticalLayout, { contentRect, panelWidth: 360 })
-  assert.deepEqual(shrinkRectForRightEdgeSidePanel(topPane, contentRect, 360).rect, {
-    x: 0,
-    y: 0,
-    width: 640,
-    height: 396,
+  // 4. Vertically stacked split panes (top y=28..396, horizontal divider + bottom header y=396..432,
+  //    bottom y=432..800): dock stays strictly inside the focused pane's viewportRect so it never
+  //    crosses the horizontal resize divider or covers the lower pane's AppKit title header
+  const topPane = { x: 0, y: 28, width: 1000, height: 368 }
+  const bottomPane = { x: 0, y: 432, width: 1000, height: 368 }
+  const stackedPanes = [
+    { cellId: 'cell-top', tabId: 10, viewportRect: topPane },
+    { cellId: 'cell-bottom', tabId: 20, viewportRect: bottomPane },
+  ]
+  const topHosted = resolveSidePanelRightInsetLayout(contentRect, [topPane, bottomPane], 360, {
+    splitPanes: stackedPanes,
+    focusedCellId: 'cell-top',
+    activeTabId: 10,
   })
-  assert.deepEqual(shrinkRectForRightEdgeSidePanel(bottomPane, contentRect, 360).rect, {
-    x: 0,
-    y: 404,
-    width: 640,
-    height: 396,
+  assert.deepEqual(topHosted, {
+    contentRect: topPane,
+    panelWidth: 360,
+    isSplitPaneHost: true,
   })
+  assert.deepEqual(shrinkRectForRightEdgeSidePanel(topPane, topPane, 360), {
+    rect: { x: 0, y: 28, width: 640, height: 368 },
+    touchesRightEdge: true,
+  })
+  // Top-edge drag strip inside topPane also shrinks cleanly
+  assert.deepEqual(
+    shrinkRectForRightEdgeSidePanel({ x: 0, y: 28, width: 1000, height: 12 }, topPane, 360),
+    {
+      rect: { x: 0, y: 28, width: 640, height: 12 },
+      touchesRightEdge: true,
+    },
+  )
+  // Bottom pane stays completely untouched while dock is hosted in topPane
+  assert.deepEqual(shrinkRectForRightEdgeSidePanel(bottomPane, topPane, 360), {
+    rect: bottomPane,
+    touchesRightEdge: false,
+  })
+
+  // Focusing bottomPane moves the dock cleanly into bottomPane below its title header
+  const bottomHosted = resolveSidePanelRightInsetLayout(contentRect, [topPane, bottomPane], 360, {
+    splitPanes: stackedPanes,
+    focusedCellId: 'cell-bottom',
+    activeTabId: 20,
+  })
+  assert.deepEqual(bottomHosted, {
+    contentRect: bottomPane,
+    panelWidth: 360,
+    isSplitPaneHost: true,
+  })
+  assert.deepEqual(shrinkRectForRightEdgeSidePanel(topPane, bottomPane, 360), {
+    rect: topPane,
+    touchesRightEdge: false,
+  })
+  assert.deepEqual(shrinkRectForRightEdgeSidePanel(bottomPane, bottomPane, 360), {
+    rect: { x: 0, y: 432, width: 640, height: 368 },
+    touchesRightEdge: true,
+  })
+
+  // 5. Window-scoped panel on a focused narrow left pane (288px) falls back to the wide right pane,
+  //    whereas a tab-scoped panel for Tab 10 defers rather than bleeding into Tab 20's pane
+  const narrowLeft = { x: 240, y: 28, width: 288, height: 772 }
+  const wideRight = { x: 536, y: 28, width: 664, height: 772 }
+  const asymmetricPanes = [
+    { cellId: 'cell-narrow', tabId: 10, viewportRect: narrowLeft },
+    { cellId: 'cell-wide', tabId: 20, viewportRect: wideRight },
+  ]
+  const fallbackSplit = resolveSidePanelRightInsetLayout(
+    { x: 240, y: 0, width: 960, height: 800 },
+    [narrowLeft, wideRight],
+    360,
+    {
+      splitPanes: asymmetricPanes,
+      focusedCellId: 'cell-narrow',
+      activeTabId: 10,
+      scopedTabId: null,
+    },
+  )
+  assert.deepEqual(fallbackSplit, {
+    contentRect: wideRight,
+    panelWidth: 360,
+    isSplitPaneHost: true,
+  })
+  assert.equal(
+    resolveSidePanelRightInsetLayout(
+      { x: 240, y: 0, width: 960, height: 800 },
+      [narrowLeft, wideRight],
+      360,
+      {
+        splitPanes: asymmetricPanes,
+        focusedCellId: 'cell-narrow',
+        activeTabId: 10,
+        scopedTabId: 10,
+      },
+    ),
+    null,
+  )
+})
+
+test('isMainFrameNavigationEvent ignores embedded iframe redirects while confining main-frame redirects', () => {
+  assert.equal(isMainFrameNavigationEvent({ isMainFrame: false }, false), false)
+  assert.equal(isMainFrameNavigationEvent({ isMainFrame: false }, undefined), false)
+  assert.equal(isMainFrameNavigationEvent({}, false), false)
+  assert.equal(isMainFrameNavigationEvent({ isMainFrame: true }, true), true)
+  assert.equal(isMainFrameNavigationEvent({ isMainFrame: true }, undefined), true)
+  assert.equal(isMainFrameNavigationEvent({}, true), true)
+  assert.equal(isMainFrameNavigationEvent({}, undefined), true)
 })
 
 test('ExtensionSidePanelController retires crashed surface and allows identical reopen to allocate a fresh surface', () => {
@@ -667,6 +774,9 @@ test('Radius wires chrome.sidePanel across main, native-shell, preload, and rend
   assert.match(viewportHostSource, /once\('render-process-gone'/)
   assert.match(viewportHostSource, /removeListener\('render-process-gone'/)
   assert.match(viewportHostSource, /isCrashed\?\.\(\)/)
+  assert.match(viewportHostSource, /isMainFrameNavigationEvent/)
+  assert.match(viewportHostSource, /on\('will-redirect', onPanelWillRedirect\)/)
+  assert.match(viewportHostSource, /removeListener\('will-redirect', onPanelWillRedirect\)/)
   assert.match(viewportHostSource, /resolveSidePanelRightInsetLayout/)
   assert.match(viewportHostSource, /shrinkRectForRightEdgeSidePanel/)
 

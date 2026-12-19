@@ -17,15 +17,46 @@ export const EXTENSION_SIDE_PANEL_HEADER_HEIGHT_PX = 36
 export const MIN_EXTENSION_SIDE_PANEL_WIDTH_PX = 180
 export const MIN_EXTENSION_SIDE_PANEL_MAIN_CONTENT_WIDTH_PX = 280
 
+export interface SidePanelSplitPaneCandidate {
+  readonly cellId?: string | null
+  readonly tabId?: number | null
+  readonly targetWebContentsId?: number | null
+  readonly viewportRect: NativeBrowserShellRect
+}
+
 export interface ResolvedSidePanelRightInsetLayout {
   readonly contentRect: NativeBrowserShellRect
   readonly panelWidth: number
+  readonly isSplitPaneHost: boolean
 }
 
 /**
- * Resolves a right-hand dock width that only shrinks panes touching the right
- * edge of `contentRect`. Left/middle split panes keep their exact AppKit split
- * divider coordinates and never get independently rescaled.
+ * Returns true only for main-frame navigation/redirect events so embedded
+ * `<iframe>` redirects inside an extension side panel are never canceled or
+ * promoted into new browser tabs.
+ */
+export function isMainFrameNavigationEvent(
+  eventDetails: { isMainFrame?: boolean } | null | undefined,
+  legacyIsMainFrame?: boolean,
+): boolean {
+  if (typeof eventDetails?.isMainFrame === 'boolean') {
+    return eventDetails.isMainFrame
+  }
+  if (typeof legacyIsMainFrame === 'boolean') {
+    return legacyIsMainFrame
+  }
+  return true
+}
+
+/**
+ * Resolves the host rectangle and dock width for an active extension side panel:
+ * - In single-pane mode, docks on the right edge of `contentRect`.
+ * - In split-pane mode (`splitPanes` non-empty), docks inside a single eligible
+ *   split pane's `viewportRect` (preferring `focusedCellId`, then `activeTabId`,
+ *   then the rightmost/topmost eligible pane). Because each AppKit split pane's
+ *   `viewportRect` already sits below its `RadiusNativeSplitTitleHeader` and
+ *   inside all horizontal/vertical split dividers, the dock never overlaps
+ *   stacked-pane title bars or resize handles.
  */
 export function resolveSidePanelRightInsetLayout(
   contentRect: NativeBrowserShellRect,
@@ -35,6 +66,10 @@ export function resolveSidePanelRightInsetLayout(
     minPanelWidthPx?: number
     minMainContentWidthPx?: number
     minContentHeightPx?: number
+    splitPanes?: readonly SidePanelSplitPaneCandidate[]
+    focusedCellId?: string | null
+    activeTabId?: number | null
+    scopedTabId?: number | null
   } = {},
 ): ResolvedSidePanelRightInsetLayout | null {
   const minPanelWidthPx = options.minPanelWidthPx ?? MIN_EXTENSION_SIDE_PANEL_WIDTH_PX
@@ -42,6 +77,47 @@ export function resolveSidePanelRightInsetLayout(
     options.minMainContentWidthPx ?? MIN_EXTENSION_SIDE_PANEL_MAIN_CONTENT_WIDTH_PX
   const minContentHeightPx =
     options.minContentHeightPx ?? EXTENSION_SIDE_PANEL_HEADER_HEIGHT_PX + 40
+
+  const splitPanes = options.splitPanes ?? []
+  if (splitPanes.length > 0) {
+    const candidateSplitPanes =
+      typeof options.scopedTabId === 'number'
+        ? splitPanes.filter((pane) => pane.tabId === options.scopedTabId)
+        : splitPanes
+    const eligiblePanes = candidateSplitPanes.filter(
+      (pane) =>
+        pane.viewportRect.width - minMainContentWidthPx >= minPanelWidthPx &&
+        pane.viewportRect.height > minContentHeightPx,
+    )
+    if (eligiblePanes.length === 0) {
+      return null
+    }
+    const byFocusedCell =
+      typeof options.focusedCellId === 'string' && options.focusedCellId
+        ? eligiblePanes.find((pane) => pane.cellId === options.focusedCellId)
+        : undefined
+    const byActiveTab =
+      !byFocusedCell && typeof options.activeTabId === 'number'
+        ? eligiblePanes.find((pane) => pane.tabId === options.activeTabId)
+        : undefined
+    const fallbackRightmost = [...eligiblePanes].sort((left, right) => {
+      const rightEdgeDiff =
+        right.viewportRect.x + right.viewportRect.width -
+        (left.viewportRect.x + left.viewportRect.width)
+      if (Math.abs(rightEdgeDiff) > 2) return rightEdgeDiff
+      return left.viewportRect.y - right.viewportRect.y
+    })[0]
+    const chosenPane = byFocusedCell ?? byActiveTab ?? fallbackRightmost
+    if (!chosenPane) return null
+    const hostRect = chosenPane.viewportRect
+    const panelWidth = Math.min(requestedWidthPx, hostRect.width - minMainContentWidthPx)
+    if (panelWidth < minPanelWidthPx) return null
+    return {
+      contentRect: hostRect,
+      panelWidth,
+      isSplitPaneHost: true,
+    }
+  }
 
   if (
     contentRect.width <= 0 ||
@@ -68,20 +144,25 @@ export function resolveSidePanelRightInsetLayout(
   return {
     contentRect,
     panelWidth,
+    isSplitPaneHost: false,
   }
 }
 
 export function shrinkRectForRightEdgeSidePanel(
   bounds: NativeBrowserShellRect,
-  contentRect: NativeBrowserShellRect,
+  hostRect: NativeBrowserShellRect,
   panelWidth: number,
 ): { rect: NativeBrowserShellRect; touchesRightEdge: boolean } {
-  const relEnd = (bounds.x - contentRect.x) + bounds.width
-  const touchesRightEdge = Math.abs(relEnd - contentRect.width) <= 2
+  const verticallyOverlapsHost =
+    bounds.y < hostRect.y + hostRect.height - 1 &&
+    bounds.y + bounds.height > hostRect.y + 1
+  const touchesHostRightEdge =
+    Math.abs((bounds.x + bounds.width) - (hostRect.x + hostRect.width)) <= 2
+  const touchesRightEdge = verticallyOverlapsHost && touchesHostRightEdge
   if (!touchesRightEdge) {
     return { rect: bounds, touchesRightEdge: false }
   }
-  const targetRight = contentRect.x + contentRect.width - panelWidth
+  const targetRight = hostRect.x + hostRect.width - panelWidth
   return {
     rect: {
       x: bounds.x,

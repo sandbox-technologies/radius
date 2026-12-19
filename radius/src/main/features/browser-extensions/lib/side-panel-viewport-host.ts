@@ -28,6 +28,7 @@ import type {
 import {
   EXTENSION_SIDE_PANEL_HEADER_HEIGHT_PX,
   ExtensionSidePanelController,
+  isMainFrameNavigationEvent,
   MIN_EXTENSION_SIDE_PANEL_MAIN_CONTENT_WIDTH_PX,
   MIN_EXTENSION_SIDE_PANEL_WIDTH_PX,
   resolveSidePanelRightInsetLayout,
@@ -511,14 +512,38 @@ function createHostedSidePanelSurface(
     }
   }
 
-  // Lock down main-frame navigation and popup creation on both detached surfaces.
-  const onPanelWillNavigate = (navEvent: Electron.Event, targetUrl: string) => {
-    if (isSameExtensionSidePanelUrl(targetUrl, entry.extensionId)) return
+  // Lock down main-frame navigation and popup creation on both detached surfaces
+  // without canceling legitimate subframe (iframe) navigations or redirects.
+  const handlePanelMainFrameNavigation = (
+    navEvent: Electron.Event & { isMainFrame?: boolean; url?: string },
+    targetUrl: string,
+    legacyIsMainFrame?: boolean,
+  ) => {
+    if (!isMainFrameNavigationEvent(navEvent, legacyIsMainFrame)) return
+    const resolvedUrl =
+      typeof targetUrl === 'string' && targetUrl ? targetUrl : (navEvent.url ?? '')
+    if (isSameExtensionSidePanelUrl(resolvedUrl, entry.extensionId)) return
     navEvent.preventDefault()
-    openExternalWebUrlInOwnerWindow(ownerWindow, targetUrl, true, partition)
+    openExternalWebUrlInOwnerWindow(ownerWindow, resolvedUrl, true, partition)
+  }
+  const onPanelWillNavigate = (
+    navEvent: Electron.Event<Electron.WebContentsWillNavigateEventParams>,
+    targetUrl: string,
+    _isInPlace: boolean,
+    isMainFrame: boolean,
+  ) => {
+    handlePanelMainFrameNavigation(navEvent, targetUrl, isMainFrame)
+  }
+  const onPanelWillRedirect = (
+    navEvent: Electron.Event<Electron.WebContentsWillRedirectEventParams>,
+    targetUrl: string,
+    _isInPlace: boolean,
+    isMainFrame: boolean,
+  ) => {
+    handlePanelMainFrameNavigation(navEvent, targetUrl, isMainFrame)
   }
   panelCreated.webContents.on('will-navigate', onPanelWillNavigate)
-  panelCreated.webContents.on('will-redirect', onPanelWillNavigate)
+  panelCreated.webContents.on('will-redirect', onPanelWillRedirect)
   panelCreated.webContents.setWindowOpenHandler((details) => {
     if (details.postBody == null) {
       openExternalWebUrlInOwnerWindow(
@@ -531,13 +556,36 @@ function createHostedSidePanelSurface(
     return { action: 'deny' }
   })
 
-  const onHeaderWillNavigate = (navEvent: Electron.Event, targetUrl: string) => {
-    if (!targetUrl.startsWith('data:text/html;charset=utf-8,')) {
+  const handleHeaderMainFrameNavigation = (
+    navEvent: Electron.Event & { isMainFrame?: boolean; url?: string },
+    targetUrl: string,
+    legacyIsMainFrame?: boolean,
+  ) => {
+    if (!isMainFrameNavigationEvent(navEvent, legacyIsMainFrame)) return
+    const resolvedUrl =
+      typeof targetUrl === 'string' && targetUrl ? targetUrl : (navEvent.url ?? '')
+    if (!resolvedUrl.startsWith('data:text/html;charset=utf-8,')) {
       navEvent.preventDefault()
     }
   }
+  const onHeaderWillNavigate = (
+    navEvent: Electron.Event<Electron.WebContentsWillNavigateEventParams>,
+    targetUrl: string,
+    _isInPlace: boolean,
+    isMainFrame: boolean,
+  ) => {
+    handleHeaderMainFrameNavigation(navEvent, targetUrl, isMainFrame)
+  }
+  const onHeaderWillRedirect = (
+    navEvent: Electron.Event<Electron.WebContentsWillRedirectEventParams>,
+    targetUrl: string,
+    _isInPlace: boolean,
+    isMainFrame: boolean,
+  ) => {
+    handleHeaderMainFrameNavigation(navEvent, targetUrl, isMainFrame)
+  }
   headerWebContents?.on('will-navigate', onHeaderWillNavigate)
-  headerWebContents?.on('will-redirect', onHeaderWillNavigate)
+  headerWebContents?.on('will-redirect', onHeaderWillRedirect)
   headerWebContents?.setWindowOpenHandler(() => ({ action: 'deny' }))
 
   const surfaceId = nextSurfaceSequence++
@@ -626,12 +674,12 @@ function createHostedSidePanelSurface(
         headerWebContents.removeListener('page-title-updated', onHeaderTitle)
         headerWebContents.removeListener('before-input-event', onBeforeInput)
         headerWebContents.removeListener('will-navigate', onHeaderWillNavigate)
-        headerWebContents.removeListener('will-redirect', onHeaderWillNavigate)
+        headerWebContents.removeListener('will-redirect', onHeaderWillRedirect)
       }
       if (!panelCreated.webContents.isDestroyed()) {
         panelCreated.webContents.removeListener('before-input-event', onBeforeInput)
         panelCreated.webContents.removeListener('will-navigate', onPanelWillNavigate)
-        panelCreated.webContents.removeListener('will-redirect', onPanelWillNavigate)
+        panelCreated.webContents.removeListener('will-redirect', onPanelWillRedirect)
         panelCreated.webContents.removeListener('destroyed', onUnexpectedPanelDestroyed)
         panelCreated.webContents.removeListener('render-process-gone', onPanelRenderProcessGone)
       }
@@ -706,6 +754,7 @@ function resolveActiveSidePanelLayout(
 ): {
   contentRect: NativeBrowserShellRect
   panelWidth: number
+  isSplitPaneHost: boolean
   hosted: Partial<HostedSidePanelSurface>
 } | null {
   if (
@@ -729,11 +778,10 @@ function resolveActiveSidePanelLayout(
   const contentRect = contentBoundsFromGeometry(geometry, tabViewports)
   if (!contentRect) return null
 
-  // Only shrink panes touching the right edge so left/middle split panes remain
-  // aligned with AppKit's split headers and resize divider handles.
+  const splitViewports = geometry?.splitViewports ?? []
   const candidateRects: NativeBrowserShellRect[] =
-    geometry && geometry.splitViewports.length > 0
-      ? geometry.splitViewports.map((pane) => pane.viewportRect)
+    splitViewports.length > 0
+      ? splitViewports.map((pane) => pane.viewportRect)
       : (tabViewports ?? []).filter((vp) => vp.visible).map((vp) => vp.bounds)
 
   const insetLayout = resolveSidePanelRightInsetLayout(
@@ -743,6 +791,14 @@ function resolveActiveSidePanelLayout(
     {
       minPanelWidthPx: MIN_EXTENSION_SIDE_PANEL_WIDTH_PX,
       minMainContentWidthPx: MIN_EXTENSION_SIDE_PANEL_MAIN_CONTENT_WIDTH_PX,
+      ...(splitViewports.length > 0
+        ? {
+            splitPanes: splitViewports,
+            focusedCellId: state.splitLayout?.focusedCellId ?? null,
+            activeTabId: state.activeTabId,
+            scopedTabId: resolved.entry.tabId ?? null,
+          }
+        : {}),
     },
   )
   if (!insetLayout) {
@@ -752,6 +808,7 @@ function resolveActiveSidePanelLayout(
   return {
     contentRect: insetLayout.contentRect,
     panelWidth: insetLayout.panelWidth,
+    isSplitPaneHost: insetLayout.isSplitPaneHost,
     hosted,
   }
 }
@@ -805,10 +862,11 @@ export function augmentNativeBrowserTabViewportsForExtensionSidePanel(
     return { allViewports: tabViewports, tabViewports }
   }
 
-  const { contentRect, panelWidth, hosted } = layout
+  const { contentRect, panelWidth, isSplitPaneHost, hosted } = layout
   hosted.syncTheme?.(state.dark)
 
   const targetTabContentWidth = contentRect.width - panelWidth
+  let hostSampleRadii: [number, number, number, number] | undefined
   const shrunkTabViewports = tabViewports.map((viewport): NativeBrowserShellBrowserTabViewport => {
     if (!viewport.visible || viewport.bounds.width <= 0) return viewport
     const { rect, touchesRightEdge } = shrinkRectForRightEdgeSidePanel(
@@ -816,6 +874,9 @@ export function augmentNativeBrowserTabViewportsForExtensionSidePanel(
       contentRect,
       panelWidth,
     )
+    if (touchesRightEdge && !hostSampleRadii && viewport.cornerRadii) {
+      hostSampleRadii = viewport.cornerRadii
+    }
     const radii = viewport.cornerRadii
       ? ([
           viewport.cornerRadii[0],
@@ -831,9 +892,10 @@ export function augmentNativeBrowserTabViewportsForExtensionSidePanel(
     }
   })
 
-  const rightSample = tabViewports.find((viewport) => viewport.visible)?.cornerRadii
+  const rightSample =
+    hostSampleRadii ?? tabViewports.find((viewport) => viewport.visible)?.cornerRadii
   const topRightRadius = rightSample?.[1] ?? 0
-  const bottomRightRadius = rightSample?.[2] ?? 10
+  const bottomRightRadius = rightSample?.[2] ?? (isSplitPaneHost ? 0 : 10)
   const transitionBg = state.dark ? '#18181b' : '#ffffff'
 
   const panelX = contentRect.x + targetTabContentWidth + 1
