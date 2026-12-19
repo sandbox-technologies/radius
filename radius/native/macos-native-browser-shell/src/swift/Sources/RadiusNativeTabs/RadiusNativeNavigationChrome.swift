@@ -871,6 +871,7 @@ final class RadiusNativePwaInstallControlView: RadiusNativeInteractiveView {
 }
 
 final class RadiusNativeSiteControlView: RadiusNativeInteractiveView, RadiusNativeSiteControlAppearance {
+  func makeDragCopy() -> NSView & RadiusNativeSiteControlAppearance { RadiusNativeSiteControlView(frame: .zero) }
   var onOpenMenu: ((NSView) -> Void)?
   private let button = RadiusNativeURLBarActionButton(kind: .site)
 

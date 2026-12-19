@@ -4,6 +4,7 @@ import QuartzCore
 @MainActor
 protocol RadiusNativeSiteControlAppearance: AnyObject {
   func setDark(_ dark: Bool)
+  func makeDragCopy() -> NSView & RadiusNativeSiteControlAppearance
 }
 
 /// Compact chrome only: committed split membership and focus remain engine-owned.
@@ -462,7 +463,7 @@ final class RadiusNativeSplitTitleHeader: NSView {
 
   func makeDragActions() -> RadiusNativePaneDragActions {
     let buttons = (showsInspectorToggle ? [inspectorToggleButton] : []) + [sidewaysButton, downButton, closeButton]
-    let actions = RadiusNativePaneDragActions(buttons: buttons, appearance: appearance, webPane: !siteControl.isHidden)
+    let actions = RadiusNativePaneDragActions(buttons: buttons, appearance: appearance, webPane: !siteControl.isHidden, source: siteControl)
     if let search = actions.search {
       let dark = pageAppearance?.dark ?? fallbackDark
       search.setSiteName(searchButton.siteName)
@@ -641,14 +642,14 @@ final class RadiusNativePaneDragActions: NSView {
   let webPane: Bool
   private let fieldHighlight = CALayer()
   let search: RadiusNativeHeaderSearchButton?
-  let site: RadiusNativeSiteControlView?
+  let site: (NSView & RadiusNativeSiteControlAppearance)?
   override var isFlipped: Bool { true }
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-  init(buttons: [RadiusNativeSidebarActionButton], appearance: NSAppearance?, webPane: Bool) {
+  init(buttons: [RadiusNativeSidebarActionButton], appearance: NSAppearance?, webPane: Bool, source: NSView) {
     self.webPane = webPane
     search = webPane ? RadiusNativeHeaderSearchButton(frame: .zero) : nil
-    site = webPane ? RadiusNativeSiteControlView(frame: .zero) : nil
+    site = webPane ? (source as? RadiusNativeSiteControlAppearance)?.makeDragCopy() : nil
     icons = buttons.map { button in
       let icon = NSImageView()
       icon.image = button.image
