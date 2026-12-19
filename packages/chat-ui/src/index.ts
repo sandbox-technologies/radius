@@ -137,15 +137,12 @@ export {
   type ExtractMentionContexts,
   type FormatConsoleLogsSnapshot,
   type PageReferenceLike,
-  type RenderModelSelector,
-  type RenderProviderSelector,
   type ResubmitMessageMetadata,
   type ResubmitMessageRequest,
   type SessionLifecycleLike,
   type SessionLifecyclePhase,
   type UserMessageAttachmentsFeature,
   type UserMessageProps,
-  type UserMessageRenderSelectorApi,
 } from './UserMessage'
 
 // ----------------------------------------------------------------------------
