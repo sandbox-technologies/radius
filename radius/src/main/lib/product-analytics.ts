@@ -174,6 +174,10 @@ export function captureNuxProductAnalyticsEvent(
   getNuxDelivery().enqueue(event, normalized, accessToken)
 }
 
+export function captureOmniboxSearchProductAnalyticsEvent(): void {
+  void sendProductAnalyticsEvent('radius_omnibox_search')
+}
+
 // Requiring both focus and recent system input keeps background update checks and
 // hidden/prewarmed surfaces out of the active-user signal.
 const captureActiveInterval = createProductAnalyticsActivityTracker({
