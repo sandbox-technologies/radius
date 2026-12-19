@@ -75,6 +75,7 @@ export function call<K extends keyof Commands>(
     const timer = setTimeout(() => {
       pending.delete(id)
       cancelIdleRetry()
+      desktop?.onEffect({ type: 'daemon-error', operation: 'timeout:' + method, code: 'ETIMEDOUT' })
       reject(Error('radiusd timed out: ' + method))
     }, 120_000)
     const entry: Pending = {
@@ -102,6 +103,9 @@ function transmit(entry: Pending) {
     entry.sent = true
   } catch (error) {
     pending.delete(entry.request.id)
+    const rawCode = (error as NodeJS.ErrnoException)?.code ?? (error as Error)?.name
+    const code = typeof rawCode === 'string' && /^[a-zA-Z0-9_]{1,48}$/.test(rawCode) ? rawCode : 'Error'
+    desktop?.onEffect({ type: 'daemon-error', operation: 'transmit:' + entry.request.method, code })
     entry.reject(error as Error)
   }
 }
@@ -162,6 +166,7 @@ function connect() {
         if ('hello' in message) {
           if (message.hello !== 'accepted' || message.protocol !== hello.protocol || socket) {
             if (message.hello === 'incompatible') {
+              desktop?.onEffect({ type: 'daemon-error', operation: 'protocol-incompatible', code: 'EPROTO' })
               for (const entry of pending.values()) entry.reject(Error('An active Radius session requires a different protocol'))
               pending.clear()
               attempt = 9
@@ -248,11 +253,20 @@ function connect() {
         page.release = undefined
       }
       // A lost acknowledgement cannot safely replay a side-effecting command.
+      let lost = 0
       for (const [id, entry] of pending)
         if (entry.sent) {
+          lost++
           pending.delete(id)
           entry.reject(Error('Lost radiusd connection'))
         }
+      if (established && !handoff) {
+        desktop?.onEffect({
+          type: 'daemon-error',
+          operation: 'disconnect',
+          code: lost > 0 ? 'ECONNRESET_LOST' : 'ECONNRESET',
+        })
+      }
       if (handoff) return connect()
       if (handshakeTimeout) {
         // A pre-handshake server only exits after a minute without clients.

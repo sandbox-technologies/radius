@@ -163,6 +163,7 @@ export const commands = {
     }
   },
   cancelTurn: turns.cancelTurn.bind(turns),
+  takeOverTurn: turns.takeOverTurn.bind(turns),
   cancelConversation: turns.cancelConversation.bind(turns),
   activeTurnForConversation: turns.activeTurnForConversation.bind(turns),
   hasActiveProject(path: string) {

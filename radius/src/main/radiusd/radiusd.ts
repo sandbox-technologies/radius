@@ -170,6 +170,7 @@ const server = createServer((socket) => {
       for (const [key, sub] of subscriptions) if (sub.conversationId === id) publish(key, metadataChanged)
       service.retain(observers)
     } catch (error) {
+      report('publish', error)
       socket.destroy(error as Error)
     }
   })
@@ -181,11 +182,15 @@ const server = createServer((socket) => {
         publish(key)
       }
     } catch (error) {
+      report('drain', error)
       socket.destroy(error as Error)
     }
   }
   const handshake = setTimeout(() => socket.destroy(), 5000)
-  const onError = () => socket.destroy()
+  const onError = (error: unknown) => {
+    report('socket', error)
+    socket.destroy()
+  }
   socket.on('drain', drain)
   socket.once('error', onError)
   socket.once('close', () => {

@@ -31,7 +31,7 @@ test('agent harness IPC is gated and returns browser RPC config with a synthetic
   assert.match(ipc, /controlLease/)
   assert.match(ipc, /releaseBrowserHarnessControlLease/)
   assert.match(feature, /registerAgentHarnessIpcHandlers\(\)/)
-  assert.match(main, /registerBrowserHarnessFeature\(\(request\) => chatTurnService\.cancelTurn\(request\)\)/)
+  assert.match(main, /registerBrowserHarnessFeature\(\s*\(request\) => chatTurnService\.cancelTurn\(request\),\s*\(request\) => chatTurnService\.takeOverTurn\(request\),?\s*\)/)
   assert.match(preloadApi, /createBrowserHarnessSession/)
   assert.match(preloadApi, /releaseBrowserHarnessSession/)
   assert.match(preload, /agentHarnessApi/)

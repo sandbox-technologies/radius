@@ -20,7 +20,7 @@ export interface TurnContext {
 export type HostEffect =
   | { type: 'worker'; event: WorkerEvent }
   | { type: 'daemon-error'; operation: string; code: string }
-  | { type: 'started'; conversationId: string; provider: string; context: RadiusAgentHostBrowserHarnessContext }
+  | { type: 'started'; conversationId: string; provider: string; context: RadiusAgentHostBrowserHarnessContext; takenOver?: boolean }
   | { type: 'measure'; start: ChatTurnTelemetryStart; requestId: string; trace?: TraceCarrier; share: boolean }
   | { type: 'finish'; turnId: string; end: ChatTurnTelemetryEnd; metrics?: TurnMetrics }
   | { type: 'ended'; requestId: string; ok: boolean }
