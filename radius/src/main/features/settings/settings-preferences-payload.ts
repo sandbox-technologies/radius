@@ -6,6 +6,7 @@ import { listRuntimeManagedAgentRuntimeCatalogs } from '@main/lib/agent-runtime/
 import { debugHarnessRuntime } from '@main/lib/agent-runtime/harness-debug-log'
 import {
   agentHarnessModelCatalogCacheScope,
+  cachedCatalogForRuntime,
   agentHarnessModelCatalogsFromRuntimeCatalogs,
   AGENT_HARNESS_MODEL_CATALOG_SCHEMA_VERSION,
 } from '@shared/agent-runtime/harness-model-catalog'
@@ -45,7 +46,7 @@ export function getSettingsPreferencesPayload(): Record<string, unknown> {
       && cached.schemaVersion === AGENT_HARNESS_MODEL_CATALOG_SCHEMA_VERSION
       && !cachedHasSyntheticNativeDefault
     ) {
-      agentHarnessRuntimeCatalogs[provider] = applyAgentHarnessModelPresentationPolicy(cached)
+      agentHarnessRuntimeCatalogs[provider] = applyAgentHarnessModelPresentationPolicy(cachedCatalogForRuntime(cached, catalog))
     }
     else if (
       legacy
@@ -53,7 +54,7 @@ export function getSettingsPreferencesPayload(): Record<string, unknown> {
       && legacySource === credentialSource
       && !legacyHasSyntheticNativeDefault
     ) {
-      agentHarnessRuntimeCatalogs[provider] = applyAgentHarnessModelPresentationPolicy(legacy)
+      agentHarnessRuntimeCatalogs[provider] = applyAgentHarnessModelPresentationPolicy(cachedCatalogForRuntime(legacy, catalog))
     }
     else agentHarnessRuntimeCatalogs[provider] = applyAgentHarnessModelPresentationPolicy(catalog)
   }

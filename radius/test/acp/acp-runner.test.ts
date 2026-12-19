@@ -877,6 +877,24 @@ test('AcpTranscript renders plan updates as a native plan proposal only in opted
   assert.equal(cancelled.events.some(event => event.kind === 'tool.completed' && event.status === 'cancelled'), true)
   assert.equal(cancelled.events.some(event => event.payload?.planProposal !== undefined), false)
 
+  const retracted = make(true)
+  retracted.transcript.update({ sessionUpdate: 'plan', entries: [] })
+  retracted.transcript.update({ sessionUpdate: 'plan', entries: [] })
+  retracted.transcript.finish({ proposePlan: true })
+  const endings = retracted.events.filter(event => event.kind === 'tool.completed')
+  assert.deepEqual(endings.map(event => event.status), ['cancelled'])
+  assert.equal(endings[0]?.payload?.toolId, started?.payload?.toolId)
+  assert.equal(retracted.events.some(event => event.payload?.planProposal !== undefined), false)
+
+  const replaced = make(true)
+  replaced.transcript.update({ sessionUpdate: 'plan', entries: [] })
+  replaced.transcript.update({ sessionUpdate: 'plan', entries: [
+    { content: 'New plan', priority: 'high', status: 'pending' },
+  ] })
+  replaced.transcript.finish({ proposePlan: true })
+  const proposals = replaced.events.filter(event => event.payload?.planProposal)
+  assert.deepEqual(proposals.map(event => event.payload?.result?.success?.markdown), ['- [ ] New plan'])
+
   const notice = make(false)
   notice.transcript.finish({ proposePlan: true })
   assert.ok(notice.events.some(event => event.kind === 'system.notice' && event.payload?.message === '- [x] Inspect tests\n- [ ] Implement fix'))

@@ -140,7 +140,11 @@ export class AcpTranscript {
       case 'plan': {
         if (!Array.isArray(update.entries)) break
         const markdown = planChecklistMarkdown(update.entries)
-        if (!markdown.trim()) break
+        if (!markdown.trim()) {
+          // ACP sends complete snapshots: an empty list retracts the previous plan.
+          this.finishPlan(false)
+          break
+        }
         if (!this.options.planMode) {
           this.emit('system.notice', { level: 'info', message: markdown })
           break
@@ -284,10 +288,14 @@ export class AcpTranscript {
     }
     this.tools.clear()
     this.diffs.clear()
+    this.finishPlan(options.proposePlan === true)
+  }
+
+  private finishPlan(proposePlan: boolean): void {
     if (this.planMarkdown) {
       const markdown = this.planMarkdown
       this.planMarkdown = undefined
-      if (options.proposePlan && this.options.planMode) {
+      if (proposePlan && this.options.planMode) {
         // ACP has no approval request mid-turn; hand the plan back to Radius
         // when the turn ends and let the user approve or revise it in chat.
         this.emit('tool.completed', {
