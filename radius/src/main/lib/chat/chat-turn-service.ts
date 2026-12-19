@@ -57,7 +57,7 @@ import { PI_DEFAULT_INFERENCE_PROVIDER_ID } from '@shared/pi/inference-providers
 import { CODEX_BRIDGE_DEFAULT_RUNTIME_MODEL_ID } from '@shared/codex/codex-bridge-runtime'
 import { CLAUDE_CODE_DEFAULT_RUNTIME_MODEL_ID } from '@shared/claude-code/claude-code-runtime'
 import { CURSOR_AGENT_DEFAULT_RUNTIME_MODEL_ID } from '@shared/cursor/cursor-agent-runtime'
-import { resolveRuntimeCwd } from './chat-turn-cwd'
+import { resolveRuntimeCwd, missingProjectFolderError } from './chat-turn-cwd'
 import {
   getProjectSettingsEnvironment,
   getProjectSettingsSnapshot,
@@ -659,6 +659,10 @@ export class ChatTurnService {
         requestId: request.requestId,
         error: 'This workspace is being deleted and cannot start new activity.',
       }
+    }
+    const missingFolder = missingProjectFolderError(cwd)
+    if (missingFolder) {
+      return { ok: false, requestId: request.requestId, error: missingFolder }
     }
     const source = activeTurnSourceForRequest(request)
     if (!source) {

@@ -32,6 +32,12 @@ test('a stale recent record cannot resurrect a deleted worktree', async () => {
   await assert.rejects(resolveWindowWorkspace({ rootPath: '/repo', label: '' }, port), /durable registry/)
 })
 
+test('a missing folder is unavailable, not a raw ENOENT', async () => {
+  const port = fixture()
+  port.isDirectory = async () => { throw Object.assign(Error('ENOENT'), { code: 'ENOENT' }) }
+  await assert.rejects(resolveWindowWorkspace({ rootPath: '/missing', label: 'x' }, port), /unavailable/)
+})
+
 test('main rechecks the durable registry after asynchronous directory lookup', async () => {
   const port = fixture()
   port.isDirectory = async () => { port.worktrees = () => [worktree]; return true }

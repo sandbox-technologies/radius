@@ -543,3 +543,61 @@ test('archiving a permanent worktree moves it to history without deleting it', a
     assert.deepEqual(listRecentWorkspaces().archivedWorkspaces, [])
   })
 })
+
+test('a recent entry replaced by a file is missing, and a restored folder clears the flag', async () => {
+  await withRadiusHome('missing-folder-restored', (radiusHome) => {
+    const restoredPath = mkdtempSync(path.join(radiusHome, 'restored-project-'))
+    const replacedPath = path.join(radiusHome, 'replaced-project')
+    mkdirSync(replacedPath)
+    recordRecentWorkspaceOpen({ path: restoredPath, name: 'Restored', kind: 'project' })
+    recordRecentWorkspaceOpen({ path: replacedPath, name: 'Replaced', kind: 'project' })
+    assert.equal(
+      listRecentWorkspaces().recentWorkspaces.find((entry) => entry.path === restoredPath)?.missing,
+      undefined,
+    )
+
+    rmSync(replacedPath, { recursive: true })
+    writeFileSync(replacedPath, 'not a folder\n', 'utf8')
+    assert.equal(
+      listRecentWorkspaces().recentWorkspaces.find((entry) => entry.path === replacedPath)?.missing,
+      true,
+    )
+
+    rmSync(restoredPath, { recursive: true })
+    assert.equal(
+      listRecentWorkspaces().recentWorkspaces.find((entry) => entry.path === restoredPath)?.missing,
+      true,
+    )
+    mkdirSync(restoredPath)
+    assert.equal(
+      listRecentWorkspaces().recentWorkspaces.find((entry) => entry.path === restoredPath)?.missing,
+      undefined,
+    )
+  })
+})
+
+test('a recent entry whose folder was deleted is marked missing and kept', async () => {
+  await withRadiusHome('missing-folder', (radiusHome) => {
+    const projectPath = mkdtempSync(path.join(radiusHome, 'moved-project-'))
+    const livePath = mkdtempSync(path.join(radiusHome, 'live-project-'))
+    recordRecentWorkspaceOpen({ path: projectPath, name: 'Moved', kind: 'project' })
+    recordRecentWorkspaceOpen({ path: livePath, name: 'Live', kind: 'project' })
+
+    rmSync(projectPath, { recursive: true })
+
+    const recent = listRecentWorkspaces().recentWorkspaces
+    assert.equal(existsSync(projectPath), false)
+    const moved = recent.find((entry) => entry.path === projectPath)
+    assert.equal(moved?.name, 'Moved')
+    assert.equal(moved?.kind, 'project')
+    assert.equal(moved?.missing, true)
+    assert.equal(recent.find((entry) => entry.path === livePath)?.missing, undefined)
+
+    // The saved entry is still the user's: only the folder's absence is reported.
+    const persisted = JSON.parse(
+      readFileSync(path.join(radiusHome, 'state', 'recent-workspaces.json'), 'utf8'),
+    ) as { recentWorkspaces: Array<{ path: string; missing?: boolean }> }
+    assert.deepEqual(persisted.recentWorkspaces.map((entry) => entry.path).sort(), [livePath, projectPath].sort())
+    assert.equal(persisted.recentWorkspaces.some((entry) => entry.missing !== undefined), false)
+  })
+})

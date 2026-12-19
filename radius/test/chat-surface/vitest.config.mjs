@@ -41,6 +41,7 @@ export default {
     'radius/test/chat-surface/worktree-setup-status.test.tsx',
     'radius/test/chat-surface/project-git-branch-sync-debug.test.ts',
     'radius/test/chat-surface/ime-composition-keys.test.tsx',
+    'radius/test/chat-surface/project-dropdown-missing-refresh.test.tsx',
     'radius/test/settings/project-settings-sync.test.tsx',
     'packages/chat-ui/src/composer/__tests__/TipTapEditor*.test.tsx',
     'packages/chat-ui/src/tools/Edit/__tests__/Presentation.test.tsx',

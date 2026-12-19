@@ -105,6 +105,7 @@ function projectRecentProject(entry: RecentProject) {
     ...(entry.sourceProjectPath ? { sourceProjectPath: entry.sourceProjectPath } : {}),
     ...(entry.setupStatus ? { setupStatus: entry.setupStatus } : {}),
     ...(entry.worktreeOrigin ? { worktreeOrigin: entry.worktreeOrigin } : {}),
+    ...(entry.missing === true ? { missing: true } : {}),
   }
 }
 

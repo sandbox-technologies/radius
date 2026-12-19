@@ -26,6 +26,7 @@ import {
   type NewtabSelectRecentProjectRequest,
 } from '@renderer/features/tabs/internal-pages/newtab-events'
 import { cacheProjectGitSurfaceStatus } from '@renderer/features/tabs/internal-pages/project-git-surface-state'
+import { recentProjectsStore } from '@renderer/features/tabs/state/recent-projects-store'
 import { toAttachProjectWorkspaceOptions } from '@renderer/features/workspaces/lib/workspace-metadata'
 import type { NativeBrowserShellTabsSource } from '@renderer/features/native-shell/native-browser-shell-tabs-source'
 import {
@@ -178,7 +179,11 @@ export class RendererNewtabAttachmentService {
       path,
       label,
       options,
-    )
+    ).catch(() => {
+      // The folder vanished after the list was read: re-read it so the entry
+      // shows as missing instead of the attach failing with nobody listening.
+      recentProjectsStore.refresh()
+    })
   }
 
   private captureBinding(): {
