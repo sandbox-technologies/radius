@@ -23,7 +23,8 @@
       "restore": "restorable",
       "requiredPermissions": ["radius.chat", "radius.terminal", "radius.workspace"],
       "webUiResource": {
-        "patterns": ["/chat"]
+        "patterns": ["/chat"],
+        "nativeDropPaths": true
       }
     },
     {
@@ -35,7 +36,8 @@
       "restore": "restorable",
       "requiredPermissions": ["radius.chat", "radius.terminal", "radius.workspace"],
       "webUiResource": {
-        "patterns": ["/newtab", "/new-tab-page"]
+        "patterns": ["/newtab", "/new-tab-page"],
+        "nativeDropPaths": true
       }
     },
     {
@@ -47,7 +49,8 @@
       "restore": "restorable",
       "requiredPermissions": ["radius.terminal", "radius.workspace"],
       "webUiResource": {
-        "patterns": ["/terminal"]
+        "patterns": ["/terminal"],
+        "nativeDropPaths": true
       }
     },
     {
@@ -59,7 +62,8 @@
       "restore": "restorable",
       "requiredPermissions": ["radius.diffs", "radius.workspace"],
       "webUiResource": {
-        "patterns": ["/diffs"]
+        "patterns": ["/diffs"],
+        "nativeDropPaths": true
       }
     },
     {
@@ -69,7 +73,10 @@
       "title": "Files",
       "placements": ["tab", "dock"],
       "restore": "restorable",
-      "requiredPermissions": ["radius.files", "radius.workspace"]
+      "requiredPermissions": ["radius.files", "radius.workspace"],
+      "webUiResource": {
+        "nativeDropPaths": true
+      }
     },
     {
       "name": "file-viewer-lab",
