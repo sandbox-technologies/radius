@@ -645,6 +645,33 @@ test('translateShellHandleToBrowserTabId and translateBrowserTabIdToShellHandle 
   assert.equal(translateShellHandleToBrowserTabId(null, nativeTabs, 101), 101)
 })
 
+test('hasAnyOpenPanels tracks per-window panel presence so viewport sync can skip tab snapshots', () => {
+  const { controller } = createControllerHarness()
+  const extA = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+
+  assert.equal(controller.hasAnyOpenPanels(1), false)
+  assert.equal(controller.hasAnyOpenPanels(2), false)
+  assert.equal(controller.hasAnyOpenPanels(), false)
+
+  controller.open(
+    'persist:default',
+    normalizeSidePanelOpenRequest({
+      extensionId: extA,
+      windowId: 1,
+      tabId: 101,
+      path: 'tab.html',
+    })!,
+    { activeTabId: 101 },
+  )
+  assert.equal(controller.hasAnyOpenPanels(1), true)
+  assert.equal(controller.hasAnyOpenPanels(2), false)
+  assert.equal(controller.hasAnyOpenPanels(), true)
+
+  controller.closeActive(1, 101, extA)
+  assert.equal(controller.hasAnyOpenPanels(1), false)
+  assert.equal(controller.hasAnyOpenPanels(), false)
+})
+
 test('ExtensionSidePanelController retires crashed surface and allows identical reopen to allocate a fresh surface', () => {
   const { controller, liveSurfaceIds, opened, closed } = createControllerHarness()
   const extA = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
@@ -843,6 +870,14 @@ test('Radius wires chrome.sidePanel across main, native-shell, preload, and rend
   assert.match(viewportHostSource, /shrinkRectForRightEdgeSidePanel/)
   assert.match(viewportHostSource, /translateShellHandleToBrowserTabId/)
   assert.match(viewportHostSource, /translateBrowserTabIdToShellHandle/)
+  assert.match(
+    viewportHostSource,
+    /if \(!extensionSidePanelController\.hasAnyOpenPanels\(windowId\)\) \{\s*return null\s*\}\s*const nativeTabs = readWindowNativeTabIdentities\(window\)/,
+  )
+  assert.match(
+    viewportHostSource,
+    /function pruneWindowTabsForSidePanel[\s\S]*?if \(!extensionSidePanelController\.hasAnyOpenPanels\(windowId\)\) return[\s\S]*?window\.getBrowserTabs/,
+  )
 
   assert.match(nativeShellSource, /augmentNativeBrowserTabViewportsForExtensionSidePanel/)
   assert.match(nativeShellSource, /setExtensionSidePanelLayoutReconciler/)

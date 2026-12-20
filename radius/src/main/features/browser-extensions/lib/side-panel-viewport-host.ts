@@ -274,6 +274,7 @@ function readWindowNativeTabIdentities(window: BrowserWindow | null): SidePanelN
 export function activeBrowserTabIdForWindow(
   window: BrowserWindow | null,
   fallbackTabId?: number | null,
+  preReadNativeTabs?: readonly SidePanelNativeTabIdentity[],
 ): number | null {
   if (typeof fallbackTabId === 'number' && fallbackTabId > 0) return fallbackTabId
   if (!window || window.isDestroyed()) return null
@@ -284,7 +285,8 @@ export function activeBrowserTabIdForWindow(
   } catch {
     // Ignore transient native query errors during teardown.
   }
-  const activeSnapshot = readWindowNativeTabIdentities(window).find(
+  const tabs = preReadNativeTabs ?? readWindowNativeTabIdentities(window)
+  const activeSnapshot = tabs.find(
     (tab) => !tab.browserSurfaceHosted && tab.active && typeof tab.id === 'number' && tab.id > 0,
   )
   return activeSnapshot?.id ?? null
@@ -409,6 +411,7 @@ function notifySessionSidePanel(
 }
 
 function pruneWindowTabsForSidePanel(window: SidePanelCapableBrowserWindow, windowId: number): void {
+  if (!extensionSidePanelController.hasAnyOpenPanels(windowId)) return
   if (window.isDestroyed() || typeof window.getBrowserTabs !== 'function') return
   try {
     const tabs = window.getBrowserTabs()
@@ -428,6 +431,7 @@ function watchOwnerWindow(window: SidePanelCapableBrowserWindow, windowId: numbe
   if (watchedWindows.has(window)) return
   watchedWindows.add(window)
   const onTabActivated = () => {
+    if (!extensionSidePanelController.hasAnyOpenPanels(windowId)) return
     broadcastWindowSidePanelState(windowId, 'updated')
   }
   const onTabClosed = (
@@ -464,7 +468,9 @@ function broadcastWindowSidePanelState(
   layoutReconciler?.(ownerWindow)
 
   if (ownerWindow.webContents.isDestroyed()) return
-  const activeTabId = activeBrowserTabIdForWindow(ownerWindow)
+  const activeTabId = extensionSidePanelController.hasAnyOpenPanels(windowId)
+    ? activeBrowserTabIdForWindow(ownerWindow)
+    : null
   const state = extensionSidePanelController.getState(windowId, activeTabId)
   const payload: BrowserShellExtensionSidePanelChangedEvent = {
     reason,
@@ -738,7 +744,9 @@ export function getExtensionSidePanelStateForWindow(
     return { panel: null, widthPx: 360 }
   }
   const windowId = extensionWindowIdForBrowserWindow(window)
-  const activeTabId = activeBrowserTabIdForWindow(window, tabId)
+  const activeTabId = extensionSidePanelController.hasAnyOpenPanels(windowId)
+    ? activeBrowserTabIdForWindow(window, tabId)
+    : null
   return extensionSidePanelController.getState(windowId, activeTabId)
 }
 
@@ -791,11 +799,14 @@ function resolveActiveSidePanelLayout(
     return null
   }
   const windowId = extensionWindowIdForBrowserWindow(window)
+  if (!extensionSidePanelController.hasAnyOpenPanels(windowId)) {
+    return null
+  }
   const nativeTabs = readWindowNativeTabIdentities(window)
   const activeBrowserTabId = translateShellHandleToBrowserTabId(
     state.activeTabId,
     nativeTabs,
-    activeBrowserTabIdForWindow(window),
+    activeBrowserTabIdForWindow(window, undefined, nativeTabs),
   )
   const resolved = extensionSidePanelController.resolveVisibleRecord(windowId, activeBrowserTabId)
   if (!resolved) return null
