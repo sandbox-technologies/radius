@@ -24,6 +24,7 @@ export interface WindowOmniboxPort extends Pick<MainOmniboxHost, 'show' | 'updat
   source(tabId: number | null): OmniboxContentSource
   focus(tabId: number): void
   find(tabId: number, query: string): void
+  captureSearch(): void
   actions?: WindowActionsEnvironment
 }
 
@@ -151,7 +152,7 @@ export function createWindowOmnibox(port: WindowOmniboxPort): MainOmniboxService
         },
         reload: () => { void port.execute({ type: 'reload', tabId: requireTab() }).catch(port.report) },
         switchToTab: async id => { await port.execute({ type: 'activate', tabId: id }) },
-        captureSearch: () => {},
+        captureSearch: port.captureSearch,
         focusChat: () => { if (tabId !== null) port.focus(tabId) },
         openPageSearch: query => { if (tabId !== null) port.find(tabId, query) },
         performDefaultAction,
