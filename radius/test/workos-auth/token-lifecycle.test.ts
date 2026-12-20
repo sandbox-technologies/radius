@@ -54,6 +54,8 @@ function loadAuthModule(options: {
   clearHook?: () => Promise<void>
   /** Replaces the in-memory store double, e.g. with the real SecureJsonStore. */
   storeModule?: { SecureJsonStore: unknown }
+  /** Clock the module sees, so a back-off can be outlived without sleeping. */
+  now?: () => number
   fetchImpl?: (url: string, init: { body: string }) => Promise<{
     ok: boolean
     status: number
@@ -61,6 +63,15 @@ function loadAuthModule(options: {
     text: () => Promise<string>
   }>
 }) {
+  const clock = options.now ?? (() => Date.now())
+  // `new Date()` and `Date.now()` inside the module read this clock, so a test
+  // can move past a back-off instead of sleeping through it.
+  const SandboxDate = function (...args: unknown[]) {
+    return args.length ? new Date(...(args as [number])) : new Date(clock())
+  } as unknown as DateConstructor
+  SandboxDate.now = () => clock()
+  SandboxDate.parse = Date.parse
+  SandboxDate.UTC = Date.UTC
   let state: StoredState | null = options.initialState ? structuredClone(options.initialState) : null
   let loadAttempt = 0
   const saveCount = { value: 0 }
@@ -153,6 +164,9 @@ function loadAuthModule(options: {
     Buffer,
     URL,
     AbortSignal,
+    // The module reads the clock for token expiry and for the refresh
+    // back-off; a fixed clock lets a test outlive a back-off without waiting.
+    Date: SandboxDate,
     setTimeout,
     clearTimeout,
     process: { platform: process.platform, env: {} },
@@ -748,4 +762,32 @@ test('with the real store, a getSession during sign-out cannot bring the session
   assert.equal(refreshRequests, 0)
   assert.equal(existsSync(storePath), false)
   assert.equal((await harness.auth.getSession()).authenticated, false)
+})
+
+test('a failing token refresh backs off instead of being retried on every getSession()', async () => {
+  const clock = { value: Date.now() }
+  const fetchCount = { value: 0 }
+  const harness = loadAuthModule({
+    initialState: { session: expiredSession('sid-backoff'), pkce: null },
+    now: () => clock.value,
+    fetchImpl: async () => {
+      fetchCount.value += 1
+      throw new Error('socket hang up')
+    },
+  })
+
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const session = await harness.auth.getSession()
+    assert.equal(session.authenticated, true, 'a transient failure keeps the stored session')
+    assert.ok(
+      session.expiresAt !== null && session.expiresAt <= clock.value,
+      'the stale token is not disguised as fresh',
+    )
+  }
+  assert.equal(fetchCount.value, 1, 'ten getSession() calls cost one refresh request')
+  assert.equal(harness.reported.length, 1, 'one report for the whole streak')
+
+  clock.value += 5_000
+  await harness.auth.getSession()
+  assert.equal(fetchCount.value, 2, 'once the back-off elapses one more attempt is allowed')
 })

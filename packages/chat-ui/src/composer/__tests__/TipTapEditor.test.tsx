@@ -326,6 +326,7 @@ describe('TipTapEditor', () => {
         dom: editorRoot,
         posAtDOM: (_node: Node, offset: number) => offset === 0 ? 1 : 5,
       },
+      commands: { focus: vi.fn() },
     } as unknown as Editor
 
     await act(async () => {
@@ -365,6 +366,100 @@ describe('TipTapEditor', () => {
     })
     expect(document.querySelector('input[aria-label="Link text"]')).toBeNull()
     editorRoot.remove()
+  })
+
+  describe('Esc in the link menu', () => {
+    const escape = () => new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    const button = (label: string) => Array.from(document.querySelectorAll<HTMLButtonElement>('button'))
+      .find((element) => element.textContent?.trim() === label)!
+
+    // renders the menu over one composer link and opens it, the way a click does
+    async function openLinkMenu() {
+      const editorRoot = document.createElement('div')
+      editorRoot.tabIndex = -1
+      const link = document.createElement('a')
+      link.href = 'https://example.com'
+      link.setAttribute('data-chat-composer-link', '')
+      link.textContent = 'example'
+      editorRoot.append(link)
+      document.body.append(editorRoot)
+      const focus = vi.fn(() => {
+        editorRoot.focus()
+        return true
+      })
+      const linkEditor = {
+        state: {
+          doc: {
+            textBetween: () => 'example',
+            nodesBetween: (_from: number, _to: number, visit: (node: unknown) => void) => visit({
+              isText: true,
+              marks: [{ type: { name: 'link' }, attrs: { href: 'https://example.com' } }],
+            }),
+          },
+        },
+        view: {
+          dom: editorRoot,
+          posAtDOM: (_node: Node, offset: number) => offset === 0 ? 1 : 8,
+        },
+        commands: { focus },
+      } as unknown as Editor
+
+      await act(async () => {
+        root.render(<ComposerLinkMenu editor={linkEditor} />)
+      })
+      await act(async () => {
+        link.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, cancelable: true }))
+      })
+      return { editorRoot, focus }
+    }
+
+    it('puts the caret back in the composer when it cancels a link edit', async () => {
+      const { editorRoot } = await openLinkMenu()
+      await act(async () => {
+        button('Edit link').click()
+      })
+      const input = document.querySelector<HTMLInputElement>('[data-chat-composer-link-editor] input')!
+      input.focus()
+
+      await act(async () => {
+        input.dispatchEvent(escape())
+      })
+
+      expect(document.querySelector('[data-chat-composer-link-editor]')).toBeNull()
+      expect(document.activeElement).toBe(editorRoot)
+      editorRoot.remove()
+    })
+
+    it('puts the caret back in the composer when it closes the menu from a menu button', async () => {
+      const { editorRoot } = await openLinkMenu()
+      const openLink = button('Open link')
+      openLink.focus()
+
+      await act(async () => {
+        openLink.dispatchEvent(escape())
+      })
+
+      expect(document.querySelector('[data-chat-composer-link-menu]')).toBeNull()
+      expect(document.activeElement).toBe(editorRoot)
+      editorRoot.remove()
+    })
+
+    it('leaves focus where it is when Esc comes from outside the menu', async () => {
+      const { editorRoot, focus } = await openLinkMenu()
+      const elsewhere = document.createElement('input')
+      document.body.append(elsewhere)
+      elsewhere.focus()
+
+      await act(async () => {
+        elsewhere.dispatchEvent(escape())
+      })
+
+      expect(document.querySelector('[data-chat-composer-link-menu]')).toBeNull()
+      expect(focus).not.toHaveBeenCalled()
+      expect(document.activeElement).toBe(elsewhere)
+      elsewhere.remove()
+      editorRoot.remove()
+    })
   })
 
   it('centers the link menu before it becomes visible', () => {
@@ -432,7 +527,10 @@ describe('TipTapEditor', () => {
     for (const value of ['external draft', '']) {
       await act(async () => { root.render(<TipTapEditor value={value} htmlValue={html ? value : undefined} onChange={() => {}} />) })
       await act(async () => { vi.runAllTimers() })
-      expect(mockEditor.commands.setContent).toHaveBeenLastCalledWith(value, { emitUpdate: false })
+      expect(mockEditor.commands.setContent).toHaveBeenLastCalledWith(
+        html ? value : { type: 'doc', content: [{ type: 'paragraph', content: value ? [{ type: 'text', text: value }] : [] }] },
+        html ? { emitUpdate: false, parseOptions: { preserveWhitespace: 'full' } } : { emitUpdate: false },
+      )
     }
   })
 

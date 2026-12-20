@@ -24,9 +24,9 @@ test('native subagent receipts retain resolved metadata without inventing a chil
   live.apply(events)
   const replay = new RadiusAgentEventReducer()
   replay.apply(JSON.parse(JSON.stringify(events)))
-  assert.equal(live.getState().tools.length, 4)
+  assert.match(JSON.stringify(live.getState().agentItems), /Subagent turn completed/)
   assert.equal(live.getState().terminalStatus, 'running')
-  assert.deepEqual(replay.getState().tools, live.getState().tools)
+  assert.deepEqual(replay.getState().agentItems, live.getState().agentItems)
 })
 
 test('native collaboration calls expose call lifecycle and requested model separately', () => {

@@ -52,10 +52,11 @@ describe('scroll follow rejoin threshold', () => {
   const renderAgent = (item: AgentRunEntry['items'][number]) => <p>{'text' in item ? item.text : ''}</p>
   const virtualize = { overscanPx: 500 }
 
-  function render(options: { isStreaming?: boolean; tailText?: string } = {}) {
+  function render(options: { isStreaming?: boolean; tailText?: string; followRequest?: number } = {}) {
     const { isStreaming = false, tailText = 'Answer 29' } = options
     root.render(
       <ChatScrollableTranscript
+        followRequest={options.followRequest}
         userMessageEntries={users}
         agentRunEntries={makeRuns(tailText, !isStreaming)}
         renderUserMessage={renderUser}
@@ -131,6 +132,63 @@ describe('scroll follow rejoin threshold', () => {
     expect(scroll.scrollTop).toBe(MAX_SCROLL_TOP)
     return scroll
   }
+
+  it('snaps back on a local submit even before its echo and follows the next burst', async () => {
+    const scroll = await mountAtBottom(true)
+    await act(async () => {
+      scroll.dispatchEvent(new WheelEvent('wheel', { deltaY: -600 }))
+      scroll.scrollTop -= 600
+      scroll.dispatchEvent(new Event('scroll'))
+      flushFrames(2)
+    })
+    expect(scroll.scrollTop).toBe(MAX_SCROLL_TOP - 600)
+    await act(async () => render({ isStreaming: true, followRequest: 1 }))
+    expect(scroll.scrollTop).toBe(MAX_SCROLL_TOP)
+    scrollHeight += 800
+    await act(async () => { flushFrames(30) })
+    expect(scroll.scrollTop).toBeCloseTo(scrollHeight - CLIENT_HEIGHT, 0)
+  })
+
+  it('keeps following across burst growth, a resize clamp and a visibility restore', async () => {
+    const scroll = await mountAtBottom(true)
+    scrollHeight += 1000
+    await act(async () => {
+      scroll.scrollTop += 50
+      scroll.dispatchEvent(new Event('scroll'))
+      scroll.scrollTop -= 300
+      scroll.dispatchEvent(new Event('scroll'))
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    expect(scroll.scrollTop).toBe(scrollHeight - CLIENT_HEIGHT)
+  })
+
+  it.each([false, true])('mounts history after a page jump concurrent with resize (streaming: %s)', async (streaming) => {
+    const scroll = await mountAtBottom(streaming)
+    expect(scroll.querySelector('[data-message-key="user-user-0"]')).toBeNull()
+    scrollHeight += 80
+    await act(async () => {
+      scroll.scrollTop = 0
+      scroll.dispatchEvent(new Event('scroll'))
+      flushFrames(2)
+    })
+    expect(scroll.querySelector('[data-message-key="user-user-0"]')).not.toBeNull()
+    expect(scroll.querySelector('[data-message-key="user-user-29"]')).toBeNull()
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+    expect(scroll.scrollTop).toBe(0)
+  })
+
+  it('detaches on an upward drag and stays detached on visibility restore', async () => {
+    const scroll = await mountAtBottom(true)
+    await act(async () => {
+      scroll.dispatchEvent(new Event('pointerdown'))
+      scroll.scrollTop -= 150
+      scroll.dispatchEvent(new Event('scroll'))
+      window.dispatchEvent(new Event('pointerup'))
+      document.dispatchEvent(new Event('visibilitychange'))
+      flushFrames(3)
+    })
+    expect(scroll.scrollTop).toBe(MAX_SCROLL_TOP - 150)
+  })
 
   it('starts observing the viewport when the empty state is replaced by history', async () => {
     await act(async () => {
@@ -271,6 +329,22 @@ describe('scroll follow rejoin threshold', () => {
       flushFrames(12)
     })
     expect(scroll.scrollTop).toBe(MAX_SCROLL_TOP - 29)
+  })
+
+  it('resumes following on wheel-down at the end even without a scroll event', async () => {
+    const scroll = await mountAtBottom(true)
+    await act(async () => {
+      // Reverse direction before the compositor has moved the viewport.
+      scroll.dispatchEvent(new WheelEvent('wheel', { deltaY: -30 }))
+      scroll.dispatchEvent(new WheelEvent('wheel', { deltaY: 30 }))
+      flushFrames(2)
+    })
+    scrollHeight = INITIAL_SCROLL_HEIGHT + 200
+    await act(async () => {
+      render({ isStreaming: true, tailText: 'Answer 29 continued' })
+      flushFrames(40)
+    })
+    expect(scroll.scrollTop).toBeCloseTo(scrollHeight - CLIENT_HEIGHT, 0)
   })
 
   it('rejoins follow mode when scrolled back to the bottom and follows new output', async () => {
@@ -515,11 +589,13 @@ describe('scroll follow rejoin threshold', () => {
       await act(async () => render({ isStreaming: false, tailText: 'Answer 29 flushed in full' }))
       const grown = reserved + 500
       scrollHeight += 500
-      reportTailHeight(scroll, grown)
+      act(() => {
+        reportTailHeight(scroll, grown)
 
-      // Synchronously, inside the ResizeObserver callback: no frame drained.
-      expect(tailRow(scroll).style.height).toBe(`${Math.ceil(grown)}px`)
-      expect(scroll.scrollTop).toBe(scrollHeight - CLIENT_HEIGHT)
+        // Synchronously, inside the ResizeObserver callback: no frame drained.
+        expect(tailRow(scroll).style.height).toBe(`${Math.ceil(grown)}px`)
+        expect(scroll.scrollTop).toBe(scrollHeight - CLIENT_HEIGHT)
+      })
     })
 
     it('reserves the grown tail before paint while streaming too', async () => {
@@ -527,10 +603,12 @@ describe('scroll follow rejoin threshold', () => {
       const reserved = await settle(scroll)
 
       scrollHeight += 300
-      reportTailHeight(scroll, reserved + 300)
+      act(() => {
+        reportTailHeight(scroll, reserved + 300)
 
-      expect(tailRow(scroll).style.height).toBe(`${Math.ceil(reserved + 300)}px`)
-      expect(scroll.scrollTop).toBe(scrollHeight - CLIENT_HEIGHT)
+        expect(tailRow(scroll).style.height).toBe(`${Math.ceil(reserved + 300)}px`)
+        expect(scroll.scrollTop).toBe(scrollHeight - CLIENT_HEIGHT)
+      })
     })
 
     it('leaves ordinary streamed lines to the eased follow loop', async () => {
@@ -539,12 +617,14 @@ describe('scroll follow rejoin threshold', () => {
       const top = scroll.scrollTop
 
       scrollHeight += 20
-      reportTailHeight(scroll, reserved + 20)
+      act(() => {
+        reportTailHeight(scroll, reserved + 20)
 
-      // A single line fits in the visible gap: no pre-paint reservation or
-      // snap; the next frames ease it into view.
-      expect(tailRow(scroll).style.height).toBe(`${reserved}px`)
-      expect(scroll.scrollTop).toBe(top)
+        // A single line fits in the visible gap: no pre-paint reservation or
+        // snap; the next frames ease it into view.
+        expect(tailRow(scroll).style.height).toBe(`${reserved}px`)
+        expect(scroll.scrollTop).toBe(top)
+      })
     })
 
     it('does not pin a reader who scrolled away when the tail grows', async () => {
@@ -559,9 +639,11 @@ describe('scroll follow rejoin threshold', () => {
       const top = scroll.scrollTop
 
       scrollHeight += 500
-      reportTailHeight(scroll, reserved + 500)
+      act(() => {
+        reportTailHeight(scroll, reserved + 500)
 
-      expect(scroll.scrollTop).toBe(top)
+        expect(scroll.scrollTop).toBe(top)
+      })
     })
   })
 })

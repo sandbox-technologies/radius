@@ -17,7 +17,7 @@ test('retraction evicts exact streamed blocks and tool rows, survives replay, an
       ...input, conversationId: 'c', turnId: 't', runId: 'run', seq: journal.length + 1 + inputs.indexOf(input),
     }))
     journal.push(...events)
-    return reducer.apply(events, { isStreaming: true })
+    return reducer.apply(events, { isStreaming: true, readJournal: () => journal })
   }
   const stream = (event: Record<string, unknown>) => send({ type: 'stream_event', event })
   stream({ type: 'message_start', message: { id: 'api-message' } })
@@ -33,18 +33,20 @@ test('retraction evicts exact streamed blocks and tool rows, survives replay, an
   }
   const fallback = { type: 'system', subtype: 'model_refusal_fallback', content: 'Retrying with fallback.', retracted_message_uuids: ['withdraw-uuid', 'result-tool-withdraw', 'unknown'] }
   let state = send(fallback)
-  assert.equal(state.assistantText, 'Keep this.')
-  assert.deepEqual(state.tools.map((tool) => tool.toolId), ['tool-keep'])
+  assert.match(JSON.stringify(state.agentItems), /Keep this\./)
+  assert.doesNotMatch(JSON.stringify(state.agentItems), /Withdraw this|tool-withdraw/)
+  assert.match(JSON.stringify(state.agentItems), /tool-keep/)
   state = send(fallback)
-  assert.equal(state.assistantText, 'Keep this.')
+  assert.match(JSON.stringify(state.agentItems), /Keep this\./)
+  assert.doesNotMatch(JSON.stringify(state.agentItems), /Withdraw this|tool-withdraw/)
   state = send({ type: 'assistant', uuid: 'fallback-answer', message: { id: 'fallback-api-message', content: [{ type: 'text', text: 'Replacement.' }] } })
-  assert.ok(state.assistantText.includes('Replacement.'))
+  assert.match(JSON.stringify(state.agentItems), /Replacement\./)
   assert.ok(!JSON.stringify(state.agentItems).includes('Withdraw this.'))
   const replay = new RadiusAgentEventReducer().apply(JSON.parse(JSON.stringify(journal)))
   assert.deepEqual(replay.agentItems, reducer.getState().agentItems)
   const outOfOrder = new RadiusAgentEventReducer()
   outOfOrder.apply(journal.slice(-3))
-  assert.deepEqual(outOfOrder.apply(journal.slice(0, -3)).agentItems, replay.agentItems)
+  assert.deepEqual(outOfOrder.apply(journal.slice(0, -3), { readJournal: () => journal }).agentItems, replay.agentItems)
 })
 
 test('a local subagent refusal does not retract its parent agent or unrelated top-level text', () => {

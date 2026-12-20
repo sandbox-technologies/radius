@@ -17,6 +17,34 @@ import {
   persistenceRootForConversation,
 } from '../lib/conversation-persistence-root'
 
+/** An immutable checkpoint may outlive the durable metadata it observed.
+ * Keep semantic metadata authority separate from runtime choice and activity.
+ * The store retains only these bounded signatures, never the checkpoint graph. */
+export const restoredChatMetadata = new WeakMap<BrowserShellChatHostState, {
+  profileId: string
+  signatures: ReadonlyMap<string, string>
+  /** Decoding alone does not establish that durable metadata was refreshed. */
+  prepared: boolean
+  /** A live read imports only these IDs, not unrelated local edits. */
+  merge?: boolean
+}>()
+
+export function chatMetadataSignature(entry: BrowserShellChatConversationIndexEntry, profileId: string): string {
+  return JSON.stringify([entry.scopeId, entry.sessionId, entry.persistenceRootPath, entry.label,
+    entry.workspaceKind, entry.projectId, entry.projectPath, entry.projectLabel, entry.profileId ?? profileId])
+}
+
+export function markRestoredChatMetadata(state: BrowserShellChatHostState, profileId: string, prepared = false): void {
+  restoredChatMetadata.set(state, { profileId, prepared, signatures: new Map(buildChatConversationIndexEntries(state, state.tabExtrasById)
+    .map(entry => [entry.conversationId, chatMetadataSignature(entry, profileId)])) })
+}
+
+export function markImportedChatMetadata(state: BrowserShellChatHostState, profileId: string,
+  entries: readonly BrowserShellChatConversationIndexEntry[]): void {
+  restoredChatMetadata.set(state, { profileId, prepared: false, merge: true,
+    signatures: new Map(entries.map(entry => [entry.conversationId, chatMetadataSignature(entry, profileId)])) })
+}
+
 function nonEmptyString(value: string | null | undefined): string | undefined {
   const normalized = value?.trim()
   return normalized || undefined
@@ -38,21 +66,14 @@ function workspaceKindForConversation(
   return scopeWorkspaceKind(scopeId)
 }
 
-function findExtrasForConversation(
-  conversationId: string,
-  tabExtrasById: Record<number, BrowserShellChatTabExtras | undefined>,
-): BrowserShellChatTabExtras | undefined {
-  return Object.values(tabExtrasById).find((extras) => extras?.activeConversationId === conversationId)
-}
-
 function buildEntry(
   scopeId: string,
   conversation: BrowserShellChatConversation,
   projectsById: Record<string, ProjectRecord>,
-  tabExtrasById: Record<number, BrowserShellChatTabExtras | undefined>,
+  extrasByConversationId: ReadonlyMap<string, BrowserShellChatTabExtras>,
 ): BrowserShellChatConversationIndexEntry | null {
   const project = getProjectForConversation(conversation, projectsById)
-  const extras = findExtrasForConversation(conversation.id, tabExtrasById)
+  const extras = extrasByConversationId.get(conversation.id)
   const projectPath = project?.rootPath ?? (
     conversation.workspace?.kind === 'project'
       ? conversation.workspace.cwdPath
@@ -97,18 +118,25 @@ export function buildChatConversationIndexEntries(
   >,
   tabExtrasById: Record<number, BrowserShellChatTabExtras | undefined>,
 ): BrowserShellChatConversationIndexEntry[] {
+  // Preserve Object.values/find's first-binding order, but scan tab extras
+  // once per publication, not once per open/history conversation.
+  const extrasByConversationId = new Map<string, BrowserShellChatTabExtras>()
+  for (const extras of Object.values(tabExtrasById)) {
+    const id = extras?.activeConversationId
+    if (extras && typeof id === 'string' && !extrasByConversationId.has(id)) extrasByConversationId.set(id, extras)
+  }
   const byConversationId = new Map<string, BrowserShellChatConversationIndexEntry>()
   const addBucket = (scopeId: string, conversations: readonly BrowserShellChatConversation[] | undefined) => {
     for (const conversation of conversations ?? []) {
-      const entry = buildEntry(scopeId, conversation, state.projectsById, tabExtrasById)
+      const entry = buildEntry(scopeId, conversation, state.projectsById, extrasByConversationId)
       if (!entry) continue
       const existing = byConversationId.get(entry.conversationId)
       if (!existing || entry.updatedAt >= existing.updatedAt) {
-        const { model, provider, credentialSource, intelligenceLevel, speed } =
+        const { model, provider, credentialSource, intelligenceLevel, speed, permissionMode } =
           state.runtimeByConversationId[entry.conversationId] ?? {}
         if (model) {
           entry.runtime = {
-            selection: { model, provider, credentialSource, intelligenceLevel, speed },
+            selection: { model, provider, credentialSource, intelligenceLevel, speed, ...(permissionMode ? { permissionMode } : {}) },
             status: state.runtimeStatusByConversationId[entry.conversationId] ?? 'inheriting',
           }
         }

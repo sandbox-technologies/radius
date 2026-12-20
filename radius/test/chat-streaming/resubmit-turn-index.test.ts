@@ -17,7 +17,6 @@ import {
 } from '../../src/main/lib/chat/chat-turn-index-assignment.ts'
 import { openChatTurnJournal } from '../../src/main/lib/chat/chat-turn-journal.ts'
 import { CodexCommandOutputStore } from '../../src/main/lib/codex/command-output-store.ts'
-import { getActiveTurnIndexFromMessages } from '../../src/renderer/features/chat/transport/chat-turn-index.ts'
 import type { BrowserShellChatTurnStartRequest } from '../../src/shared/chat/contracts.ts'
 
 // chat-core can load as CJS under the node:test tsx loader.
@@ -115,12 +114,11 @@ test('editing an earlier user turn preserves the preceding background reply and 
       activeTurnIndex: assigned, replaceFromTurnIndex: assigned, createdAt: 10,
     })
 
-    const turns = journal.getConversationTurns('audit')
+    const turns = journal.listConversationTurns('audit').map(row => journal.getTurnForRequest(row.conversationId, row.requestId)!)
     assert.deepEqual(turns.map(turn => turn.id), ['turn-0', 'turn-1', 'turn-edited'])
     assert.ok(JSON.stringify(turns).includes('REPLY-1'), 'earlier background reply survives')
     assert.ok(existsSync(archive.path), 'earlier background command output survives')
     assert.equal(request.activeTurnIndex, 2)
-    assert.equal(getActiveTurnIndexFromMessages(request.historyMessages), 2)
     assert.deepEqual(request.historyMessages?.at(-1)?.metadata, { htmlContent: '<p>Edited question</p>', activeTurnIndex: 2 })
     assert.equal(snapshot[3].metadata?.turnId, 'turn-2', 'original message is unchanged')
   } finally {

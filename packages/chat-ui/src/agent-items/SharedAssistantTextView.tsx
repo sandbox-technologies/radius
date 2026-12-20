@@ -56,7 +56,7 @@ export function SharedAssistantTextView({
     ),
     [components, fileLinkFromMarkdownHref, normalizeMarkdownHref, openMarkdownFileHref],
   )
-  const { displayText, segmentKey, settledVersion } = useStreamingDrain({
+  const { displayText, segmentKey, settledVersion, revealVersion } = useStreamingDrain({
     text: text ?? '',
     isFinal,
     segmentKey: segmentIdProp ?? runId,
@@ -69,6 +69,7 @@ export function SharedAssistantTextView({
   return (
     <>
       <MemoizedMarkdownMessage
+        key={revealVersion}
         text={displayText}
         id={segmentKey}
         className="text-neutral-900 dark:text-neutral-100"

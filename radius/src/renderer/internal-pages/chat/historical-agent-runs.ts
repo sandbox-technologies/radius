@@ -29,6 +29,7 @@ export function updateHistoricalReply(
   runs: AgentRunEntry[],
   before: ChatMessage | undefined,
   after: ChatMessage | undefined,
+  replacingRootIndexes?: readonly number[],
 ): AgentRunEntry[] | undefined {
   const run = runs.at(-1)
   const item = run?.items.at(-1)
@@ -39,7 +40,13 @@ export function updateHistoricalReply(
     || before.metadata?.callId !== after.metadata?.callId
     || before.metadata?.restoredTurnLayout || after.metadata?.restoredTurnLayout) return
   const text = getFinalAssistantMessageText(after)
-  if (!text || item.text !== getFinalAssistantMessageText(before)) return
+  if (!text) return
+  // A rich root replaces this row, including when detached for streaming.
+  // Recovery only uses FINAL durable text. Keep the merge input stable while
+  // this nonfinal fallback is unreachable. The bridge still owns every edit;
+  // changing projection (including roots or streaming state) rebuilds from it.
+  if (item.isFinal === false && replacingRootIndexes?.includes(run.turnIndex)) return runs
+  if (item.text !== getFinalAssistantMessageText(before)) return
   if (item.text === text) return runs
   const items = run.items.slice()
   items[items.length - 1] = { ...item, text }

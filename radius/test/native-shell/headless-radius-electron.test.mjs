@@ -21,6 +21,7 @@ import { exerciseHeadlessComposerSpace } from './fixtures/headless-composer-spac
 import { exerciseTerminalShortcut } from './fixtures/headless-terminal-shortcut.mjs'
 import { exerciseChatHandoff } from './fixtures/headless-chat-handoff.mjs'
 import { observeHeadlessQuit, settleHeadlessQuit } from './fixtures/headless-quit-trace.mjs'
+import { exerciseCheckpointMetadataTransport } from '../chat/fixtures/checkpoint-metadata-transport.mjs'
 
 class Inspector {
   constructor(url) {
@@ -918,7 +919,7 @@ target = "new-tab"
         const {e,w,p,probe}=globalThis.__headlessProduct;
         const created=[],acks=new Set(),promoted=[],cold=[];
         const create=w.createDetachedBrowserSurface,promote=w.promoteDetachedWebContents,plain=w.createBrowserTab;
-        w.createDetachedBrowserSurface=options=>{const surface=create.call(w,options);if(surface)created.push({...surface,url:options.url});return surface;};
+        w.createDetachedBrowserSurface=options=>{const surface=create.call(w,options);if(surface)created.push({...surface,url:options.url,disposablePrewarm:options.disposablePrewarm});return surface;};
         w.promoteDetachedWebContents=(id,options)=>{promoted.push(id);return promote.call(w,id,options);};
         w.createBrowserTab=options=>{const result=plain.call(w,options);cold.push(result);return result;};
         w.on('browser-surface-message',(_event,value)=>{if(value.message?.channel==='newtab:adopt-ack')acks.add(value.webContentsHandleId);});
@@ -938,6 +939,9 @@ target = "new-tab"
       report.warm.promotion = await inspector.evaluate(`(async () => {
         const {w,p,probe}=globalThis.__headlessProduct,{created,cold,promoted}=globalThis.__headlessWarm;
         const surface=created.find(value=>value.webContentsHandleId===${warmId});
+        const budget=w.getBrowserPrewarmBudget();
+        if(surface.disposablePrewarm!==true||budget.reserved<1||budget.reserved>budget.limit)
+          throw Error('Product prewarm did not participate in the bounded native allowance');
         const seed=JSON.parse(new URL(surface.url).searchParams.get('radiusPresentationSeed'));
         if(!seed||seed.profile.id!=='default'||seed.runtime.selection.intelligenceLevel!==${JSON.stringify(report.warm.effort)})throw Error('Hidden page did not use main defaults');
         if(await surface.webContents.executeJavaScript('document.visibilityState')!=='hidden')throw Error('Prewarm was visible');
@@ -948,7 +952,7 @@ target = "new-tab"
         const address=JSON.parse(probe.run(p.getNativeWindowHandle(),'inspect','radius.toolbar.address'));
         const capture=process.mainModule.require('node:child_process').spawn(${JSON.stringify(join(dir, 'capture'))},
           [String(process.pid),process.env.CODEX_VIRTUAL_DISPLAY_ID,frames,String(address.windowNumber)],
-          {stdio:['pipe','ignore','pipe'],env:{...process.env,RADIUS_CAPTURE_INCLUDE_CHILD_WINDOWS:'1',RADIUS_CAPTURE_STATIC_FRAME:'1'}});
+          {stdio:['pipe','ignore','pipe'],env:{...process.env,RADIUS_CAPTURE_INCLUDE_CHILD_WINDOWS:'1',RADIUS_CAPTURE_STATIC_FRAME:'1',RADIUS_CAPTURE_UNTIL_GREEN:'1'}});
         let captureError='';capture.stderr.on('data',chunk=>{captureError+=chunk;});
         const stopped=new Promise((resolve,reject)=>{capture.once('exit',code=>code===0?resolve():reject(Error(captureError)));capture.once('error',reject);});
         try {
@@ -960,14 +964,17 @@ target = "new-tab"
           requestAnimationFrame(sample);
         },{once:true});\`);
         const before=w.getBrowserTabModelSnapshot().ids;
+        const inputStartedAt=Date.now();
         probe.run(p.getNativeWindowHandle(),'click','radius.native-shell.new-tab');
         await wait(()=>JSON.parse(probe.run(p.getNativeWindowHandle(),'inspect','radius.omnibar.suggestion.window:action:new-chat')).present);
         probe.run(p.getNativeWindowHandle(),'click','radius.omnibar.suggestion.window:action:new-chat');
         await wait(()=>w.getBrowserTabModelSnapshot().activeTabId===${warmId});
         if(cold.length!==0||promoted.length!==1||w.getBrowserTabModelSnapshot().ids.length!==before.length+1)throw Error('Warm adoption created a second tab');
         await wait(async()=>await surface.webContents.executeJavaScript('Boolean(document.querySelector("[contenteditable=true]"))'));
-        await surface.webContents.executeJavaScript('document.querySelector("[contenteditable=true]").focus()');
-        if(!w.focusBrowserTabViewport(${warmId}))throw Error('Warm page focus refused');
+        // Observe the product handoff; do not repair DOM/native focus in the
+        // fixture before typing. This checks natural focus, not zero-delay input.
+        await wait(async()=>await surface.webContents.executeJavaScript(
+          'document.hasFocus()&&document.activeElement?.isContentEditable===true'));
         probe.run(p.getNativeWindowHandle(),'type','native warm input');
         await wait(async()=>await surface.webContents.executeJavaScript('document.querySelector("[contenteditable=true]").textContent.includes("native warm input")'));
         if(w.webContents.getURL()!==''||!w.webContents.isLoadingMainFrame())throw Error('Host was released');
@@ -979,10 +986,17 @@ target = "new-tab"
         if(visible.some(frame=>!frame.text.includes(seed.runtime.modelLabel)
           ||seed.runtime.showIntelligence&&!frame.text.includes(seed.runtime.intelligenceLabel)))
           throw Error('Visible warm controls disagreed with the main presentation seed');
-        return {id:${warmId},seed,frames,visible,oneNativePromotion:true,typed:true,hostBlocked:true};
+        // DOM visibility/input can precede WindowServer presentation. Retain
+        // post-roll and require the known green outgoing page to disappear in
+        // actual captured pixels; do not accept a capture of only the old page.
+        await new Promise(resolve=>setTimeout(resolve,1200));
+        return {id:${warmId},seed,budget,frames,visible,inputStartedAt,oneNativePromotion:true,naturalFocus:true,typed:true,hostBlocked:true};
         } finally {
           capture.stdin.end('\\n');await stopped;
-          if(!JSON.parse(fs.readFileSync(path.join(frames,'frames.json'),'utf8')).length)throw Error('Warm promotion had no captured frame');
+          const captured=JSON.parse(fs.readFileSync(path.join(frames,'frames.json'),'utf8'));
+          if(!captured.length||captured[0].contentPixels<5000)throw Error('Warm promotion had no known outgoing frame');
+          if(captured.at(-1).contentPixels>captured[0].contentPixels*0.1)
+            throw Error('Warm promotion never replaced the retained outgoing page in captured pixels');
         }
       })()`)
       const replacementId = await until(ready, 'warm replacement after quiet period')
@@ -1129,8 +1143,6 @@ target = "new-tab"
     }
     assert.deepEqual(report.optionalBootImplementations, { piRunner: false, codexRunner: false, harnessRpc: false, piCatalog: false, git: false, projectGit: false, browserImport: false, importDiscoveryProcess: false },
       'Native window readiness must not evaluate optional agent/model/Git implementations')
-    const replayProxyChunk = /\/replay-proxy-[^/]+\.js$/
-    assert(!bootScripts.some(url => replayProxyChunk.test(url)), 'Off replay cannot import its proxy at native readiness')
     const cloudVmChunk = /\/cloud-vm-controller-[^/]+\.js$/
     assert(!bootScripts.some(url => cloudVmChunk.test(url)), 'Unused Cloud VM capabilities cannot evaluate their implementation at native readiness')
     report.spaceCreationScrollbar = await inspector.evaluate(`(async () => {
@@ -1187,25 +1199,6 @@ target = "new-tab"
     })()`)
     assert.deepEqual(report.lazyProjectPicker,{chooser:true,directory:true,cancelled:true})
     assert((await inspector.scriptURLs()).some(url => addProjectChunk.test(url)), 'First project request must evaluate its production implementation')
-    report.replayRuntime = await inspector.evaluate(`(async () => {
-      const {e,w}=globalThis.__headlessProduct;
-      const invoke=(channel,request)=>e.ipcMain._invokeHandlers.get(channel)({sender:w.webContents,senderFrame:w.webContents.mainFrame},request);
-      const initial=invoke('browser-shell:replay:get-status');
-      if(initial.mode!=='off'||initial.proxyUrl!==null)throw Error('Unexpected initial replay state');
-      try {
-        const started=await invoke('browser-shell:replay:start-recording',{scenario:'headless-lazy-replay'});
-        if(!started.ok||started.status.mode!=='record'||!started.status.proxyUrl?.startsWith('http://127.0.0.1:'))throw Error('Lazy replay activation failed: '+JSON.stringify(started));
-        const response=await fetch(started.status.proxyUrl+'/not-a-provider');await response.text();
-        if(response.status!==404)throw Error('Unexpected local replay proxy response');
-        const stopped=await invoke('browser-shell:replay:stop');
-        if(stopped.mode!=='off'||stopped.proxyUrl!==null)throw Error('Replay stop left a live proxy');
-        const replayed=await invoke('browser-shell:replay:activate-replay',{mode:'replay',scenario:'headless-lazy-replay',rapid:true});
-        if(!replayed.ok||replayed.status.mode!=='replay')throw Error('Lazy replay could not reopen its saved recording');
-        return {offAtNativeReady:true,firstUse:true,loopbackProxy:true,recordReplay:true,hostBlocked:w.webContents.getURL()===''&&w.webContents.isLoadingMainFrame()};
-      } finally { await invoke('browser-shell:replay:stop'); }
-    })()`)
-    assert.deepEqual(report.replayRuntime,{offAtNativeReady:true,firstUse:true,loopbackProxy:true,recordReplay:true,hostBlocked:true})
-    assert((await inspector.scriptURLs()).some(url => replayProxyChunk.test(url)), 'First replay activation must evaluate the optional implementation')
     report.optionalBootImplementations.projectGitSubframeRejected = await inspector.evaluate(`(async () => {
       const {e,w}=globalThis.__headlessProduct;
       try{await e.ipcMain._invokeHandlers.get('browser-shell:project-git:status')({sender:w.webContents,senderFrame:{}},
@@ -2218,6 +2211,7 @@ target = "new-tab"
         if(!rejected)throw Error('Worker accepted a visualization owned by no conversation');
         return {saved:true,loaded:true,profileIsolation:true,visualizationOwnership:true};
       })()\`);
+      globalThis.__headlessStorage.metadataSnapshot = await w.webContents.executeJavaScript(${JSON.stringify(`(${exerciseCheckpointMetadataTransport.toString()})(window.browserShell, 'default')`)});
       await wait(()=>{
         const labels=menu=>menu.items.flatMap(item=>[item.label,...(item.submenu?labels(item.submenu):[])]);
         return labels(e.Menu.getApplicationMenu()).includes('Headless worker history');
@@ -2971,6 +2965,8 @@ target = "new-tab"
     report.agentRuntime.loadedAfterDemand = await loadedAgentSDKs()
     assert.equal(report.agentRuntime.loadedAfterDemand.claude, true, 'A Claude command must reach the demand-loaded SDK implementation')
     report.chatStorage = await inspector.evaluate('globalThis.__headlessStorage')
+    assert.equal(report.chatStorage.metadataSnapshot.passed, true)
+    assert.equal(report.chatStorage.metadataSnapshot.count, 500)
     await inspector.evaluate("setImmediate(() => process.mainModule.require('electron').app.quit()); true")
     inspector.close(); inspector = null
     assert.deepEqual(await Promise.race([exited, pause(15000, undefined, { ref: false }).then(() => { throw Error('Second graceful quit timed out') })]), {code:0,signal:null})

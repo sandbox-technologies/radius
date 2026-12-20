@@ -180,7 +180,7 @@ function settingsSnapshot() {
       about: { id: 'about', rows: [{ id: 'app-version', value: initialState.currentVersion }] },
       general: { id: 'general', rows: [
         presentationModule.generalSettingsUpdateRow(initialState),
-        { id: 'update-channel', segmentOptions: ['stable', 'nightly', 'wrecking-ball'].map(id => ({ id, label: id, description: `${id} builds`,
+        { id: 'update-channel', menuOptions: ['stable', 'nightly', 'wrecking-ball'].map(id => ({ id, label: id, description: `${id} builds`,
           selected: id === 'stable', actionPayload: { type: 'set-update-channel', channel: id } })) },
       ] },
     },
@@ -194,17 +194,17 @@ test('native update refresh patches only update rows and preserves channel selec
   assert.equal(updated.metadata, original.metadata)
   assert.equal(updated.panes.about, original.panes.about, 'update progress leaves diagnostics untouched')
   const channel = updated.panes.general.rows[1]
-  assert.deepEqual(channel.segmentOptions.map(option => option.selected), [false, true, false])
+  assert.deepEqual(channel.menuOptions.map(option => option.selected), [false, true, false])
   assert.equal(channel.description, 'nightly builds')
   assert.equal(channel.enabled, false)
-  assert.deepEqual(channel.segmentOptions.map(option => option.actionPayload), original.panes.general.rows[1].segmentOptions.map(option => option.actionPayload),
-    'segments keep their own channel; only the selection moves')
-  assert.equal(original.panes.general.rows[1].segmentOptions[0].selected, true, 'do not mutate the prior snapshot')
+  assert.deepEqual(channel.menuOptions.map(option => option.actionPayload), original.panes.general.rows[1].menuOptions.map(option => option.actionPayload),
+    'menu options keep their own channel; only the selection moves')
+  assert.equal(original.panes.general.rows[1].menuOptions[0].selected, true, 'do not mutate the prior snapshot')
   const wreckingBall = presentationModule.withNativeSettingsUpdateState(original, state({ channel: 'wrecking-ball', requestedChannel: 'wrecking-ball' })).panes.general.rows[1]
-  assert.deepEqual(wreckingBall.segmentOptions.map(option => option.selected), [false, false, true])
+  assert.deepEqual(wreckingBall.menuOptions.map(option => option.selected), [false, false, true])
   assert.equal(wreckingBall.enabled, true)
   const unlisted = presentationModule.withNativeSettingsUpdateState(original, state({ channel: 'internal', requestedChannel: 'internal' })).panes.general.rows[1]
-  assert.deepEqual(unlisted.segmentOptions.map(option => option.selected), [false, false, false])
+  assert.deepEqual(unlisted.menuOptions.map(option => option.selected), [false, false, false])
   assert.equal(unlisted.description, '')
   assert.equal(updated.panes.general.rows[0].buttonLabel, 'Downloading Update 37%…')
   assert.equal(updated.panes.general.rows[0].buttonEnabled, false)
@@ -300,6 +300,7 @@ function controllerHarness(initial = state(), runtime = { enabled: false, idleSe
     },
   }
   const controller = loadModule('main/lib/updates/update-controller.ts', {
+    '../../browser-runtime/window-lifetime': loadModule('main/browser-runtime/window-lifetime.ts'),
     electron: {
       app: { getVersion: () => current.currentVersion, isReady: () => ready, once(name, callback) { lifecycle.set(name, callback) },
         focus() { calls.push(['focus']) }, quit() { calls.push(['quit']) } },
@@ -770,13 +771,26 @@ for (const platform of ['darwin', 'win32']) {
     let menu
     let current = state()
     let clicks = 0
-    const findUpdate = (items) => items.flatMap((item) => [item, ...(Array.isArray(item.submenu) ? item.submenu : [])])
-      .find((item) => item.id === 'radius-update')
+    const findItem = (items, id) => {
+      for (const item of items) {
+        if (item.id === id) return item
+        const nested = item.submenu && findItem(item.submenu.items, id)
+        if (nested) return nested
+      }
+    }
+    // Electron converts template submenus into Menu instances. Exercise the
+    // indexed menu implementation against that actual shape, not raw arrays.
+    const buildMenu = (template) => {
+      const items = template.map((item) => ({ ...item,
+        ...(Array.isArray(item.submenu) ? { submenu: buildMenu(item.submenu) } : {}),
+      }))
+      return { items, getMenuItemById: (id) => findItem(items, id) }
+    }
     const module = loadModule('main/lib/application-menu.ts', {
       electron: {
         app: { getName: () => 'Radius' },
         Menu: {
-          buildFromTemplate: (items) => ({ items, getMenuItemById: () => findUpdate(items) }),
+          buildFromTemplate: buildMenu,
           setApplicationMenu: (value) => { menu = value },
           getApplicationMenu: () => menu,
         },
@@ -784,7 +798,6 @@ for (const platform of ['darwin', 'win32']) {
       '@main/lib/browser-shortcuts': {},
       '@main/features/browser-harness/page-session/synthetic-key-log': { recentSyntheticKeys: () => [] },
       '@main/lib/keybindings/keybindings-store': { getEffectiveShortcutEntries: () => [] },
-      '@main/lib/replay/replay-menu': {},
       '@main/lib/chat/chat-history-menu-groups': {},
       '@shared/i18n': i18nModule,
       '@shared/updates/native-update-presentation': presentationModule,
@@ -793,7 +806,7 @@ for (const platform of ['darwin', 'win32']) {
       getUpdateState: () => current, runUpdateAction: () => { clicks++ },
       getFocusedProfileId: () => null, isDefaultBrowser: () => false, listProfiles: () => [],
     })
-    const item = findUpdate(menu.items)
+    const item = menu.getMenuItemById('radius-update')
     assert.equal(item.label, 'Check for Updates…')
     item.click()
     assert.equal(clicks, 1)

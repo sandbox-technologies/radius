@@ -1,7 +1,21 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { BrowserWindowModel } from '@inspector/browser-runtime'
-import { WindowTabMetadataService, type WindowTabMetadataPort } from '../../src/main/browser-runtime/window-tab-metadata'
+import { requireNativeTabMetadataContextWindow, WindowTabMetadataService, type WindowTabMetadataPort } from '../../src/main/browser-runtime/window-tab-metadata'
+
+test('native context capability is required through a guarded boundary, including prototype methods', () => {
+  for (const missing of [{}, { getBrowserTabContext: null }, { getBrowserTabContext: true }]) {
+    assert.throws(() => requireNativeTabMetadataContextWindow(missing), /must provide.*getBrowserTabContext/)
+  }
+  class Window {
+    id = 7
+    getBrowserTabContext(tabId: number) { return { revision: 1, tab: { id: tabId, title: String(this.id) }, groupMetadataJson: '' } }
+  }
+  const candidate: object = new Window()
+  const window = requireNativeTabMetadataContextWindow(candidate)
+  assert.equal(window, candidate)
+  assert.equal(window.getBrowserTabContext(8)?.tab.title, '7')
+})
 
 function fixture() {
   const model: BrowserWindowModel = { revision: 4, layoutRevision: 3, ids: [1], activeTabId: 1,
@@ -9,9 +23,15 @@ function fixture() {
     groups: [], layout: { slots: [], activeSlotId: null, focusedCellId: null } }
   const plans: Parameters<WindowTabMetadataPort['transaction']>[0][] = []
   let allowed = true
-  const port: WindowTabMetadataPort = { read: () => structuredClone(model), authorize: () => () => allowed, profileId: () => 'owned',
+  const reads: number[] = []
+  const port: WindowTabMetadataPort = { read: tabId => {
+    reads.push(tabId)
+    const tab = model.states.find(tab => tab.id === tabId)
+    return tab && model.ids.includes(tabId) ? { revision: model.revision, tab: structuredClone(tab),
+      groupMetadataJson: model.groups.find(group => group.id === tab.groupId)?.metadataJson ?? '' } : null
+  }, authorize: () => () => allowed, profileId: () => 'owned',
     transaction: plan => { plans.push(plan); model.states[0].metadata = plan.operations[0].metadata; return { success: true, error: '' } } }
-  return { model, port, plans, service: new WindowTabMetadataService(port), revoke: () => { allowed = false } }
+  return { model, port, reads, plans, service: new WindowTabMetadataService(port), revoke: () => { allowed = false } }
 }
 
 test('title policy normalizes and patches only current native metadata in one transaction', () => {
@@ -24,6 +44,20 @@ test('title policy normalizes and patches only current native metadata in one tr
   f.service.execute('set-title', { tabId: 1, title: null })
   assert.deepEqual(f.model.states[0].metadata, { opaque: 'kept', radius: { tabExtras: { projectPath: '/repo' } } })
   assert.equal(f.model.states[0].title, 'Page', 'page title is never replaced')
+  assert.deepEqual(f.reads, [1, 1, 1], 'each command reads only its native target context')
+})
+
+test('single-tab context reads do not depend on unrelated tab or layout projections', () => {
+  const f = fixture()
+  f.port.read = id => {
+    assert.equal(id, 1)
+    return { revision: 23, tab: { id, metadata: { opaque: 'current' } }, groupMetadataJson: '' }
+  }
+  assert.deepEqual(f.service.execute('set-title', { tabId: 1, title: 'New', expectedRevision: 23 }),
+    { tabId: 1, accepted: true, title: 'New' })
+  assert.equal(f.plans[0].expectedRevision, 23)
+  assert.throws(() => f.service.execute('set-title', { tabId: 1, title: 'Stale', expectedRevision: 22 }), /stale/)
+  assert.equal(f.plans.length, 1)
 })
 
 test('foreign, malformed, stale, disposed and unauthorized title requests never mutate', () => {
@@ -95,5 +129,18 @@ test('context persistence derives pin and group markers from the current native 
   assert.deepEqual(f.model.states[0].metadata, { opaque: true, radius: { tabExtras: { profileId: 'owned' } },
     electronPersistentTab: { kind: 'group', groupId: 'current-group' } })
   f.service.execute('sync-context', request)
+  assert.equal(f.plans.length, 1)
+})
+
+test('close rejects in-flight context sync and restore imports the native binding', () => {
+  const f = fixture()
+  const request = { tabId: 1, baseExtras: { projectPath: '/repo' }, extras: { projectPath: '/repo' },
+    baseChat: null, chat: { conversationId: 'before' } }
+  f.model.ids = []
+  assert.deepEqual(f.service.execute('sync-context', request), { tabId: 1, accepted: false, reason: 'context-changed' })
+  assert.equal(f.plans.length, 0)
+  f.model.ids = [1]
+  assert.equal(f.service.execute('sync-context', { ...request, chat: { conversationId: 'restored' } }).accepted, true)
+  assert.equal(f.service.execute('sync-context', request).accepted, false)
   assert.equal(f.plans.length, 1)
 })

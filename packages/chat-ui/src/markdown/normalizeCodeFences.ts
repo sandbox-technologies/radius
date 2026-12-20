@@ -3,6 +3,42 @@ const FENCE_LINE = /^([ \t]*(?:>[ \t]*)*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?)(`{3,})
 const FENCE_CONTAINER_PREFIX = /^[ \t]*(?:>[ \t]*)*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?$/
 
 export function normalizeCodeFences(text: string): string {
+  return normalizeSegment(text, { openLength: 0 })
+}
+
+// Keep just one checkpoint per streaming message. The fence rewrites may
+// consume the following line (references, glued prose or list markers), so
+// only commit through a complete line that has no fence of its own.
+export function createStreamingFenceNormalizer() {
+  let source = ''
+  let normalized = ''
+  const state = { openLength: 0 }
+  return (text: string) => {
+    if (!text.startsWith(source)) {
+      source = normalized = ''
+      state.openLength = 0
+    }
+    if (!source && !text.includes('```')) return text
+    const start = source.length
+    if (text.length - start >= 512) {
+      let end = text.lastIndexOf('\n') + 1
+      while (end > start) {
+        const line = end === 1 ? 0 : text.lastIndexOf('\n', end - 2) + 1
+        if (!text.slice(line, end).includes('```')) break
+        end = line
+      }
+      if (end > start) {
+        normalized += normalizeSegment(text.slice(start, end), state)
+        source = text.slice(0, end)
+      }
+    }
+    // The incomplete tail is speculative. Corrections and later appends
+    // must start from the checkpoint, not its temporary closing-fence state.
+    return normalized + normalizeSegment(text.slice(source.length), { ...state })
+  }
+}
+
+function normalizeSegment(text: string, state: { openLength: number }): string {
   // Every rewrite below anchors on an existing fence; streaming deltas re-run
   // this over the whole message, so skip the six passes for fence-free text.
   if (!text || !text.includes('```')) return text
@@ -26,17 +62,17 @@ export function normalizeCodeFences(text: string): string {
       return FENCE_CONTAINER_PREFIX.test(linePrefix) ? match : before + '\n' + fence
     },
   )
-  normalized = splitProseAfterClosingFences(normalized)
+  normalized = splitProseAfterClosingFences(normalized, state)
   normalized = normalized.replace(/(```)\n([-*#]|\d+\.)/g, '$1\n\n$2')
   return normalized
 }
 
 // Only text after a closing fence can be glued prose; what follows an opening
 // fence is its info string or code ("```Python", "```\nHello world").
-function splitProseAfterClosingFences(text: string): string {
+function splitProseAfterClosingFences(text: string, state: { openLength: number }): string {
   const lines = text.split('\n')
   const out: string[] = []
-  let openLength = 0
+  let { openLength } = state
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index]
     const fence = FENCE_LINE.exec(line)
@@ -68,6 +104,7 @@ function splitProseAfterClosingFences(text: string): string {
       out.push(line)
     }
   }
+  state.openLength = openLength
   return out.join('\n')
 }
 

@@ -4,6 +4,8 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
 vi.mock('@lobehub/icons', () => ({ Claude: () => null }))
+// chat-ui resolves its own copy; the bare id above doesn't reach it from here.
+vi.mock('../../../packages/chat-ui/node_modules/@lobehub/icons', () => ({ Claude: () => null }))
 import { RadiusAgentEventReducer, type ToolItem } from '@inspector/chat-core'
 import { createCanonicalRadiusAgentEvent, projectCanonicalRadiusEventToAgentEvents } from '@inspector/chat-core/agent/canonical-radius-events'
 import { CodexCanonicalEventNormalizer } from '../../src/main/lib/codex/codex-canonical-events'
@@ -13,7 +15,7 @@ import { CommandOutputArchive } from '../../../packages/chat-ui/src/tools/Comman
 import { CodexReadTool } from '../../../packages/chat-ui/src/tools/CodexRead/Container'
 import { CodexSearchTool } from '../../../packages/chat-ui/src/tools/CodexSearch/Container'
 import { CodexLsTool } from '../../../packages/chat-ui/src/tools/CodexLs/Container'
-import { TerminalTool } from '../../../packages/chat-ui/src/tools/Terminal/Container'
+import { StandaloneCommandRow } from '../../../packages/chat-ui/src/agent-items/StandaloneCommandRow'
 import { ToolHostProvider } from '../../../packages/chat-ui/src/tools/ToolHostContext'
 import { SharedAgentItemRenderer } from '../../../packages/chat-ui/src/agent-items/SharedAgentItemRenderer'
 
@@ -65,7 +67,6 @@ it.each([
   { type: 'read', command: 'cat example.txt', path: 'example.txt', View: CodexReadTool },
   { type: 'search', command: 'rg needle .', query: 'needle', path: '.', View: CodexSearchTool },
   { type: 'listFiles', command: 'ls .', path: '.', View: CodexLsTool },
-  { type: 'unknown', command: 'echo hello', View: TerminalTool },
 ])('opens saved output beside the $type command view', async ({ View, ...action }) => {
   const normalizer = new CodexCanonicalEventNormalizer('r')
   const [event] = normalizer.normalize({ method: 'item/completed', params: { item: {
@@ -94,6 +95,39 @@ it.each([
   } finally { act(() => root.unmount()) }
 })
 
+
+it('opens saved output from the panel of a command that renders on its own', async () => {
+  const normalizer = new CodexCanonicalEventNormalizer('r')
+  const [event] = normalizer.normalize({ method: 'item/completed', params: { item: {
+    type: 'commandExecution', id: 'exec', command: 'echo hello', commandActions: [{ type: 'unknown', command: 'echo hello' }],
+    aggregatedOutput: 'hello\n', status: 'completed', exitCode: 0,
+  } } })
+  const reducer = new RadiusAgentEventReducer()
+  reducer.apply([createCanonicalRadiusAgentEvent({ ...event, conversationId: 'chat', turnId: 'turn', runId: 'r', seq: 1 })])
+  const tool = reducer.getState().agentItems.flatMap((item) => item.kind === 'interleaved-explore' ? item.items : [item])
+    .find((item) => item.kind === 'tool') as ToolItem
+  const archivePath = '/private/output.txt'
+  const standalone: ToolItem = { ...tool, payload: { args: event.payload.args as Record<string, unknown>,
+    result: { success: { stdout: 'hello\n', outputArchive: { path: archivePath, bytes: 100_000 } } } } }
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  const openInEditor = vi.fn()
+  try {
+    await act(async () => root.render(<ToolHostProvider value={{ isGlobalStreaming: false, approvalMode: 'run_everything', pendingMcpToolCalls: [], openInEditor }}>
+      <StandaloneCommandRow item={standalone} isStreaming={false} />
+    </ToolHostProvider>))
+    const row = container.querySelector('button[aria-expanded]') as HTMLButtonElement
+    expect(row.textContent).toBe('Ran 1 command')
+    expect(row.getAttribute('aria-expanded')).toBe('false')
+    await act(async () => row.click())
+    expect(row.getAttribute('aria-expanded')).toBe('true')
+    expect(container.textContent).toContain('$ echo hello')
+    const button = [...container.querySelectorAll('button')].find((entry) => entry.textContent?.includes('Open saved output'))!
+    expect(button).toBeDefined()
+    await act(async () => button.click())
+    expect(openInEditor).toHaveBeenCalledWith(archivePath)
+  } finally { act(() => root.unmount()) }
+})
 
 it('hides native bookkeeping during canonical projection but retains failures', () => {
   const event = createCanonicalRadiusAgentEvent({ conversationId: 'chat', turnId: 'turn', runId: 'run', seq: 1,

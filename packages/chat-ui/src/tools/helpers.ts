@@ -14,6 +14,7 @@ import {
   isSubagentItem,
   parseMcpToolIdentity,
   resolveMcpToolIdentity,
+  stripShellWrapper,
   type ToolItem,
 } from '@inspector/chat-core'
 import type { ToolHostMcpPendingToolCall } from './ToolHostContext'
@@ -65,12 +66,6 @@ const SEARCH_COMMAND_PATTERNS = [
   /\back\b/,
 ]
 
-function extractInnerCommand(command: string): string {
-  const shellWrapperMatch = command.match(/(?:\/bin\/(?:zsh|bash|sh)|zsh|bash|sh)\s+(?:-[a-z]+\s+)*['"]?(.+?)['"]?$/)
-  if (shellWrapperMatch) return shellWrapperMatch[1].trim()
-  return command.trim()
-}
-
 export function isCodexLsCommand(payload?: unknown): boolean {
   if (!payload || typeof payload !== 'object') return false
   const p = payload as Record<string, unknown>
@@ -79,7 +74,7 @@ export function isCodexLsCommand(payload?: unknown): boolean {
   const success = result?.success as Record<string, unknown> | undefined
   const rawCommand = (success?.command ?? args?.command ?? '') as string
   if (!rawCommand) return false
-  const command = extractInnerCommand(rawCommand)
+  const command = stripShellWrapper(rawCommand)
   return LS_COMMAND_PATTERNS.some((pattern) => pattern.test(command))
 }
 
@@ -91,12 +86,12 @@ export function isCodexReadCommand(payload?: unknown): boolean {
   const success = result?.success as Record<string, unknown> | undefined
   const rawCommand = (success?.command ?? args?.command ?? '') as string
   if (!rawCommand) return false
-  const command = extractInnerCommand(rawCommand)
+  const command = stripShellWrapper(rawCommand)
   return READ_COMMAND_PATTERNS.some((pattern) => pattern.test(command))
 }
 
 export interface CodexSearchPayloadShape {
-  args?: { command?: string; cwd?: string }
+  args?: { command?: string; cwd?: string; query?: string }
   result?: {
     success?: { command?: string; stdout?: string; stderr?: string; exitCode?: number }
     error?: string
@@ -112,21 +107,8 @@ export function isCodexSearchCommand(payload?: unknown): payload is CodexSearchP
   const success = result?.success as Record<string, unknown> | undefined
   const rawCommand = (success?.command ?? args?.command ?? '') as string
   if (!rawCommand) return false
-  const command = extractInnerCommand(rawCommand)
+  const command = stripShellWrapper(rawCommand)
   return SEARCH_COMMAND_PATTERNS.some((pattern) => pattern.test(command))
-}
-
-export function extractSearchPattern(command?: string): string | null {
-  if (!command) return null
-  const innerCmd = extractInnerCommand(command)
-  const parts = innerCmd.split(/\s*&&\s*/)
-  const searchPart = parts.find((p) => SEARCH_COMMAND_PATTERNS.some((pattern) => pattern.test(p)))
-  if (!searchPart) return null
-  const quotedMatch = searchPart.match(/(?:grep|rg|ag|ack)\s+(?:[^\s]*\s+)*["']([^"']+)["']/)
-  if (quotedMatch) return quotedMatch[1]
-  const unquotedMatch = searchPart.match(/(?:grep|rg|ag|ack)\s+(?:-\w+\s+)*([^\s"'-][^\s]*)(?:\s|$)/)
-  if (unquotedMatch && !unquotedMatch[1].startsWith('-')) return unquotedMatch[1]
-  return null
 }
 
 export function isBashFindCommand(payload?: unknown): boolean {
@@ -137,7 +119,7 @@ export function isBashFindCommand(payload?: unknown): boolean {
   const success = result?.success as Record<string, unknown> | undefined
   const rawCommand = (success?.command ?? args?.command ?? '') as string
   if (!rawCommand) return false
-  const command = extractInnerCommand(rawCommand)
+  const command = stripShellWrapper(rawCommand)
   return /^\s*find\b/.test(command)
 }
 
@@ -153,7 +135,7 @@ export function isBashLsCommand(payload?: unknown): boolean {
   const success = result?.success as Record<string, unknown> | undefined
   const rawCommand = (success?.command ?? args?.command ?? '') as string
   if (!rawCommand) return false
-  const command = extractInnerCommand(rawCommand)
+  const command = stripShellWrapper(rawCommand)
   return /^\s*ls\b/.test(command)
 }
 
@@ -162,10 +144,10 @@ export type ToolRoutingIdentity = Pick<ToolItem, 'toolName' | 'tool'>
 
 /**
  * QUARANTINED legacy check: rows literally named `task` (the pre-0.3.x
- * Claude SDK / Pi subagent tool) keep the rich Task card. This is name-only
- * on purpose — kind-declared subagents render the one-line row, and this
- * check must run BEFORE the subagent routing so journaled Task cards never
- * downgrade. Do not extend.
+ * Claude SDK / Pi subagent tool). They have no subagent page, so their
+ * subagent row expands into the task's history. This is name-only on
+ * purpose; kind-declared subagents keep the plain one-line row. Do not
+ * extend.
  */
 export function isTaskTool(toolName?: string): boolean {
   return toolName?.toLowerCase() === 'task'
@@ -235,10 +217,8 @@ export function hasEditableContent(payload?: unknown): boolean {
   const result = p.result as Record<string, unknown> | undefined
   const success = result?.success as Record<string, unknown> | undefined
   if (!success) return false
-  const hasFullContent = typeof success.afterFullFileContent === 'string'
-  const hasLineChanges = typeof success.linesAdded === 'number' || typeof success.linesRemoved === 'number'
-  const hasDiff = typeof success.diffString === 'string' || typeof success.diff === 'string'
-  return hasFullContent || hasLineChanges || hasDiff
+  return Array.isArray(success.files) || typeof success.linesAdded === 'number' ||
+    typeof success.linesRemoved === 'number' || typeof success.patch === 'string'
 }
 
 export function parseMcpToolName(toolName?: string): { serverName: string; mcpToolName: string } | null {
@@ -321,7 +301,7 @@ export type CodexCommandViewKind = 'search' | 'find' | 'ls' | 'read' | 'terminal
 export function getCodexCommandViewKind(item: ToolRoutingIdentity, payload?: unknown): CodexCommandViewKind {
   const declared = item.tool
   if (declared?.command) {
-    const inner = extractInnerCommand(declared.command)
+    const inner = stripShellWrapper(declared.command)
     if (declared.kind === 'grep') return /^\s*find\b/.test(inner) ? 'find' : 'search'
     if (declared.kind === 'ls') return 'ls'
     if (declared.kind === 'read') return 'read'

@@ -43,23 +43,10 @@ export function systemOpenCommandForPath(
   return { command: 'xdg-open', args: [targetPath] }
 }
 
-async function loadElectronShell(): Promise<ElectronShell | null> {
-  try {
-    const electron = await import('electron') as { shell?: Partial<ElectronShell> }
-    const shell = electron.shell
-    const openPath = shell?.openPath
-    const openExternal = shell?.openExternal
-    return typeof openPath === 'function'
-      ? {
-          openPath: (targetPath) => openPath.call(shell, targetPath),
-          ...(typeof openExternal === 'function'
-            ? { openExternal: (targetUrl) => openExternal.call(shell, targetUrl) }
-            : {}),
-        }
-      : null
-  } catch {
-    return null
-  }
+let desktopShell: ElectronShell | undefined
+
+export function setDesktopShell(shell: ElectronShell) {
+  desktopShell = shell
 }
 
 function openPathWithSystemCommand(targetPath: string, options: OpenPathOptions): Promise<void> {
@@ -100,7 +87,7 @@ export async function openPathInDefaultApp(
   targetPath: string,
   options: OpenPathOptions = {},
 ): Promise<void> {
-  const electronShell = await (options.loadElectronShell ?? loadElectronShell)()
+  const electronShell = options.loadElectronShell ? await options.loadElectronShell() : desktopShell
   if (electronShell) {
     const openError = await electronShell.openPath(targetPath)
     if (openError) {
@@ -116,7 +103,7 @@ export async function openUrlInDefaultBrowser(
   targetUrl: string,
   options: OpenPathOptions = {},
 ): Promise<void> {
-  const electronShell = await (options.loadElectronShell ?? loadElectronShell)()
+  const electronShell = options.loadElectronShell ? await options.loadElectronShell() : desktopShell
   if (electronShell?.openExternal) {
     await electronShell.openExternal(targetUrl)
     return

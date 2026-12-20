@@ -1,22 +1,8 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import ts from 'typescript'
+import { commitPinnedTabDrop } from '../../src/renderer/features/tabs/lib/commit-pinned-tab-drop.ts'
 
-// Exercise the actual pointer-release branch, including its async boundary.
-const source = ts.createSourceFile('tabs-bar.tsx', readFileSync(new URL(
-  '../../src/renderer/features/tabs/components/tabs-bar.tsx', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
-let branch: ts.Statement | undefined
-const visit = (node: ts.Node) => {
-  if (ts.isIfStatement(node) && node.expression.getText(source) === 'shouldPinTab || shouldReorderPinnedTab || shouldUnpinTab') branch = node.thenStatement
-  ts.forEachChild(node, visit)
-}
-visit(source)
-assert(branch)
-const code = ts.transpileModule('return (async () => ' + branch.getText(source) + ')', {
-  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
-}).outputText
-
+// Exercise the pointer-release branch, including its async boundary.
 function fixture({ managed = true, pin = false, group = false, accept = true } = {}) {
   const mutations: unknown[] = [], cleanup: string[] = []
   let resolvePin!: (accepted: boolean) => void
@@ -33,8 +19,7 @@ function fixture({ managed = true, pin = false, group = false, accept = true } =
     cancelTabTearOutPreview: () => {}, settleHorizontalDragGhostToSlot: async () => {},
     clearHorizontalDragGhost: () => {}, clearHorizontalPinnedDragGhost: () => {},
   }
-  const run = new Function(...Object.keys(deps), code)(...Object.values(deps)) as () => Promise<void>
-  return { run, mutations, cleanup, accept: () => resolvePin(accept) }
+  return { run: () => commitPinnedTabDrop(deps), mutations, cleanup, accept: () => resolvePin(accept) }
 }
 
 for (const group of [false, true]) test(`managed unpin drop commits only one main command, group=${group}`, async () => {

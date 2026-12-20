@@ -1,16 +1,14 @@
-import { app } from 'electron'
+import { runtimeHost } from '../../lib/runtime-host'
 import { join, resolve } from 'node:path'
 import { prependExecutableDirectory } from './radius-cli-path-utils.ts'
 
-type ElectronProcess = NodeJS.Process & { resourcesPath?: string }
-
 export function resolveBundledRadiusCliDirectory(): string {
-  if (app.isPackaged) {
-    const resourcesPath = (process as ElectronProcess).resourcesPath
+  const { root, packaged, resources: resourcesPath } = runtimeHost()
+  if (packaged) {
     if (!resourcesPath) throw new Error('Electron resourcesPath is unavailable.')
     return join(resourcesPath, 'cli')
   }
-  return resolve(app.getAppPath(), '..', 'packages', 'radius-cli', 'dist')
+  return resolve(root, '..', 'packages', 'radius-cli', 'dist')
 }
 
 export function resolveBundledRadiusCliLauncherPath(): string {
@@ -18,7 +16,7 @@ export function resolveBundledRadiusCliLauncherPath(): string {
 }
 
 export function resolveBundledRadiusCliMetadataPath(): string {
-  return app.isPackaged
+  return runtimeHost().packaged
     ? join(resolveBundledRadiusCliDirectory(), 'metadata.json')
     : resolve(resolveBundledRadiusCliDirectory(), '..', 'package.json')
 }

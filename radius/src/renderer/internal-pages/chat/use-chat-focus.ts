@@ -11,12 +11,13 @@ import { useInternalPageMenuState } from '../shared/use-internal-page-menu-state
 import { createClientMessageId } from './chat-send-payload'
 import type { BrowserShellRichEditorHandle } from './chat-editor-content'
 import { useLatestValue } from './use-latest-value'
+import { bindChatComposerSelection, chatComposerSelectionKey, isSelectionEditor, type ChatComposerSelectionBinding } from './chat-composer-selection'
 
 export const INTERNAL_CHAT_TERMINAL_HEIGHT_PX = 240
 
 export type ChatFocus = ReturnType<typeof useChatFocus>
 
-export function useChatFocus() {
+export function useChatFocus({ chatId, surfaceId }: { chatId: string | null; surfaceId: string | null }) {
   const [isTerminalOpen, setTerminalVisible] = React.useState(false)
   const isTerminalOpenRef = React.useRef(false)
   // Two shortcut events can arrive before React commits the first toggle.
@@ -28,6 +29,27 @@ export function useChatFocus() {
   const [terminalHeightPx, setTerminalHeightPx] = React.useState(INTERNAL_CHAT_TERMINAL_HEIGHT_PX)
 
   const editorRef = React.useRef<BrowserShellChatEditorHandle | null>(null)
+  const selectionBindingRef = React.useRef<ChatComposerSelectionBinding | null>(null)
+  const selectionKey = chatComposerSelectionKey(chatId, surfaceId)
+  const bindComposerSelection = React.useCallback((editor: BrowserShellChatEditorHandle | null) => {
+    selectionBindingRef.current?.dispose()
+    selectionBindingRef.current = null
+    if (!isSelectionEditor(editor) || !selectionKey) return () => {}
+    let storage: Storage
+    try { storage = window.localStorage } catch { return () => {} }
+    const binding = bindChatComposerSelection(editor, selectionKey, storage)
+    selectionBindingRef.current = binding
+    return () => {
+      binding.dispose()
+      if (selectionBindingRef.current === binding) selectionBindingRef.current = null
+    }
+  }, [selectionKey])
+  React.useEffect(() => {
+    // The editor may survive an in-page route change. Never keep the previous
+    // conversation's persistence key or pending restoration attached to it.
+    if (editorRef.current) return bindComposerSelection(editorRef.current)
+    return undefined
+  }, [bindComposerSelection])
   const terminalDockRef = React.useRef<ProjectTerminalDockHandle | null>(null)
   const terminalFocusedRef = React.useRef(false)
   const {
@@ -59,9 +81,13 @@ export function useChatFocus() {
       null
     if (!editor && !editorDom) return false
 
+    // Native handoffs can repeat while this composer still owns focus. Focus
+    // is idempotent: do not turn that request into an unsolicited caret move.
+    const preserveSelection = selectionBindingRef.current?.prepareFocus() === true ||
+      (editorDom !== null && editorDom.ownerDocument.activeElement === editorDom)
     pendingChatInputFocusRef.current = !focusPageEditor(
       editor ?? { view: { dom: editorDom ?? undefined } },
-      'end',
+      preserveSelection ? undefined : 'end',
     )
     return !pendingChatInputFocusRef.current
   }, [cancelTerminalFocus])
@@ -69,7 +95,13 @@ export function useChatFocus() {
   const closeMenuRef = useLatestValue(closeMenu)
   const focusChatInputRef = useLatestValue(focusChatInput)
   const restorePageInputFocus = usePageInputFocus({
-    focusDefault: focusChatInput,
+    focusDefault: () => {
+      // Cold Undo can grant native focus before the editor mounts. Retain the
+      // authorized request in the existing readiness controller; a direct
+      // focusChatInput call would fail once and lose it. Unlike Cmd+E, this
+      // default restoration must not override newer chrome/omnibar ownership.
+      if (pageFocus.canFocus()) pageFocus.requestInitialComposerFocus()
+    },
     isBlocked: () => omnibarFocusLeaseRef.current.isActive(),
     cancelPendingFocus: () => {
       pendingChatInputFocusRef.current = false
@@ -119,6 +151,7 @@ export function useChatFocus() {
   return {
     isTerminalOpen, setIsTerminalOpen, isTerminalResizing, setIsTerminalResizing, terminalHeightPx,
     setTerminalHeightPx, editorRef, terminalDockRef, terminalFocusedRef,
+    bindComposerSelection, selectionBindingRef,
     cancelTerminalFocus, terminalFocusRequestId, fallbackNewtabTerminalId, inputShellRef,
     omnibarFocusLeaseRef, pendingChatInputFocusRef, projectTriggerRef, greetingProjectTriggerRef,
     branchTriggerRef, activeMenu, cardRef, portalOwnerId, toggleMenu, closeMenu, focusChatInput,

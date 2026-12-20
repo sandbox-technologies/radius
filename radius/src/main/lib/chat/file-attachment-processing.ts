@@ -1,9 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 
-import * as electron from 'electron'
+import { runtimeHost } from '../runtime-host'
 
 import type { ChatAttachment, ChatAttachmentExtraction, ChatAttachmentKind } from '@inspector/contracts'
 import {
@@ -54,14 +53,7 @@ function safeFileName(name: string): string {
 }
 
 export function attachmentScratchRoot(): string {
-  try {
-    if (electron.app) {
-      return path.join(electron.app.getPath('userData'), 'chat-attachments')
-    }
-  } catch {
-    return path.join(os.tmpdir(), 'radius-chat-attachments')
-  }
-  return path.join(os.tmpdir(), 'radius-chat-attachments')
+  return path.join(runtimeHost().userDataPath, 'chat-attachments')
 }
 
 async function ensureAttachmentDirectory(attachment: ChatAttachment): Promise<string> {

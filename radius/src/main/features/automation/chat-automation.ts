@@ -18,7 +18,7 @@ export interface ChatAutomationHost {
     conversationId: string,
     after: { turnId: string; seq: number } | null,
     limit: number,
-  ) => ChatConversationJournalPage | null
+  ) => ChatConversationJournalPage | null | Promise<ChatConversationJournalPage | null>
   replyToPermission: (payload: {
     decision: 'allow_once' | 'deny'
     guidance?: string
@@ -57,13 +57,13 @@ function statusOf(conversationId: string, page: ChatConversationJournalPage): Ra
   }
 }
 
-function requirePage(
+async function requirePage(
   host: ChatAutomationHost,
   conversationId: string,
   after: { turnId: string; seq: number } | null,
   limit: number,
-): ChatConversationJournalPage {
-  const page = host.readConversationJournal(conversationId, after, limit)
+): Promise<ChatConversationJournalPage> {
+  const page = await host.readConversationJournal(conversationId, after, limit)
   if (!page) {
     throw failure('CHAT_NOT_FOUND', `No conversation ${conversationId} has run a turn here`, { conversationId })
   }
@@ -83,7 +83,7 @@ export async function executeChatCommand(
   const conversationId = conversationIdOf(command)
 
   if (command.verb === 'status') {
-    return statusOf(conversationId, requirePage(host, conversationId, null, 0))
+    return statusOf(conversationId, await requirePage(host, conversationId, null, 0))
   }
 
   if (command.verb === 'events') {
@@ -96,7 +96,7 @@ export async function executeChatCommand(
     const limit = typeof requested === 'number' && Number.isFinite(requested)
       ? Math.max(1, Math.min(MAX_EVENT_LIMIT, Math.floor(requested)))
       : DEFAULT_EVENT_LIMIT
-    const page = requirePage(host, conversationId, after, limit)
+    const page = await requirePage(host, conversationId, after, limit)
     const events = page.events.map((event) => ({
       ...event,
       cursor: encodeChatCursor(event.turnId, event.seq),
@@ -116,13 +116,13 @@ export async function executeChatCommand(
   }
 
   if (command.verb === 'cancel') {
-    const page = requirePage(host, conversationId, null, 0)
+    const page = await requirePage(host, conversationId, null, 0)
     host.cancelConversation(conversationId)
     return { cancelled: page.activeTurnId !== null, conversationId }
   }
 
   if (command.verb === 'approve' || command.verb === 'deny') {
-    const page = requirePage(host, conversationId, null, 0)
+    const page = await requirePage(host, conversationId, null, 0)
     const requestedId = command.values?.[0]?.trim()
     if (page.pendingPermissions.length === 0) {
       throw failure('COMMAND_CONFLICT', 'This conversation is not waiting for a permission answer', { conversationId })

@@ -1,6 +1,7 @@
+import { reportHarnessEvent } from '../agent-runtime/harness-events'
 import { mkdir, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { app } from 'electron'
+import { runtimeHost } from '../runtime-host'
 
 import { runAcpLogin } from '@main/lib/agent-runtime/acp-login.ts'
 import type { RuntimeAgentSettingsStatus } from '@main/lib/agent-runtime/extensions/types.ts'
@@ -18,7 +19,7 @@ const PROJECT_AUTH_VARIABLES = [
 ]
 
 function profileDirectory(): string {
-  return join(app.getPath('userData'), 'antigravity')
+  return join(runtimeHost().userDataPath, 'antigravity')
 }
 
 function verifiedSignInPath(): string {
@@ -39,8 +40,7 @@ export async function getAntigravityAuthStatus(): Promise<RuntimeAgentSettingsSt
 
 export async function invalidateAntigravityAuthStatus(): Promise<void> {
   await rm(verifiedSignInPath(), { force: true })
-  const { emitAgentAuthChanged } = await import('@main/lib/agent-auth/agent-auth-service.ts')
-  emitAgentAuthChanged()
+  reportHarnessEvent({ type: 'auth-changed' })
 }
 
 export async function spawnAntigravityAcp(cwd: string, environment?: NodeJS.ProcessEnv, signal?: AbortSignal) {

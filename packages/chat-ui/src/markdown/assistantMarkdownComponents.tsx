@@ -2,6 +2,7 @@ import * as React from 'react'
 import type { Components } from 'react-markdown'
 
 import { CodeBlock } from './CodeBlock'
+import { AssistantParagraph } from './AssistantParagraph'
 import { MarkdownImage } from './MarkdownImage'
 import {
   MARKDOWN_BLOCK_FRAME_CLASS,
@@ -266,13 +267,7 @@ export function createAssistantMarkdownComponents(options?: {
   openFileHref?: (href: string) => boolean
 }): Partial<Components> {
   return {
-    p({ node, children, ...props }: any) {
-      const firstChild = node?.children?.[0]
-      if (firstChild && firstChild.tagName === 'code') {
-        return <>{children}</>
-      }
-      return <p className="not-first:mt-2.5" {...props}>{children}</p>
-    },
+    p: AssistantParagraph,
     code(props: any) {
       const { className, children, ...rest } = props || {}
       const isInline = !className || !className.includes('language-')

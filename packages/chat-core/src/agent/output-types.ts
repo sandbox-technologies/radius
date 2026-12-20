@@ -6,7 +6,16 @@
  */
 
 import type { SystemNoticeLevel } from '@inspector/contracts'
-import type { AgentMemoryCitation, ToolMetadata } from './types'
+import type {
+  AgentEvent,
+  AgentMemoryCitation,
+  AgentPermissionRequest,
+  AgentPlanProposal,
+  AgentQuestion,
+  AgentQuestionResponse,
+  ToolChangeTotals,
+  ToolMetadata,
+} from './types'
 
 // ============================================================================
 // Individual Item Types
@@ -54,14 +63,24 @@ export type AssistantItem = {
   /** Provider item start or first text arrival; anchors the work-header timing. */
   startedAtMs?: number
   memoryCitation?: AgentMemoryCitation
-  asyncQuestions?: import('./types').AgentQuestion[]
+  asyncQuestions?: AgentQuestion[]
   questionResolution?: 'answered' | 'dismissed'
 }
 
 /**
  * Represents a tool invocation (grep, read, edit, etc.)
  */
+export interface FileDelta {
+  path: string
+  kind: 'add' | 'modify' | 'delete'
+  linesAdded: number
+  linesRemoved: number
+  patch?: string
+}
+
 export type ToolItem = {
+  /** Counts at the point this operation ran. Never retain earlier turns' patch bodies here. */
+  changeTotals?: ToolChangeTotals
   kind: 'tool'
   key: string
   runId: string
@@ -83,10 +102,10 @@ export type ToolItem = {
    * runner observes the user's reply and emits the next lifecycle event
    * (`started` / `cancelled`).
    */
-  permissionRequest?: import('./types').AgentPermissionRequest
-  questionResponse?: import('./types').AgentQuestionResponse
+  permissionRequest?: AgentPermissionRequest
+  questionResponse?: AgentQuestionResponse
   /** Native plan review state declared by the originating harness. */
-  planProposal?: import('./types').AgentPlanProposal
+  planProposal?: AgentPlanProposal
   /** Structured payload with args, result, and streaming output */
   payload?: {
     args?: Record<string, unknown>
@@ -240,8 +259,9 @@ export type AgentEventItem =
  * Represents a single agent run (a group of related events)
  */
 export type AgentRunEntry = {
-  /** File edits reported by a local child, retaining its execution paths. */
-  changedFiles?: Array<{ path: string; additions: number; deletions: number; kind?: string; patch?: string }>
+  fileDeltas?: FileDelta[]
+  /** Worktree that owns relative deltas. Child captures carry absolute paths. */
+  fileDeltaRoot?: string
   key: string
   turnIndex: number
   runId: string
@@ -255,7 +275,7 @@ export type AgentRunEntry = {
  * The complete processed output produced by IncrementalAgentProcessor
  */
 export interface ProcessedAgentData {
-  events: import('./types').AgentEvent[]
+  events: AgentEvent[]
   items: AgentEventItem[]
   runs: AgentRunEntry[]
 }

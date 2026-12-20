@@ -1,26 +1,9 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import vm from 'node:vm'
-import ts from 'typescript'
+import { runStartupRestore, type StartupRestoreDeps } from '../../src/renderer/features/tabs/lib/startup-restore.ts'
 
-// Exercise the standalone (non-main-owned) startup effect's early branch,
-// including its one-shot guard. Managed cached attachment has separate coverage.
-const source = readFileSync(new URL('../../src/renderer/features/tabs/hooks/use-contentview-runtime.ts', import.meta.url), 'utf8')
-const tree = ts.createSourceFile('runtime.ts', source, ts.ScriptTarget.Latest, true)
-let callback: ts.ArrowFunction | undefined
-function visit(node: ts.Node): void {
-  if (ts.isCallExpression(node) && node.expression.getText(tree) === 'React.useEffect') {
-    const candidate = node.arguments[0]
-    if (candidate && ts.isArrowFunction(candidate)
-      && candidate.getText(tree).includes('consumeInitialTabSessionSnapshot()')) callback = candidate
-  }
-  ts.forEachChild(node, visit)
-}
-visit(tree)
-assert(callback, 'Locate the real startup adoption effect')
-const code = ts.transpileModule(`(${callback.getText(tree)})`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
-
+// Exercise the standalone (non-main-owned) startup branch, including its one-shot guard.
+// Managed cached attachment has separate coverage.
 function fixture(managedCount: number, hasLayout: boolean, adoptionAvailable = true) {
   const handles = [1, 2, 3].map(id => ({ id }))
   const snapshot = { handles, ids: [1, 2, 3], states: [], groups: [{ id: 7 }, { id: 8 }], revision: 4 }
@@ -29,7 +12,7 @@ function fixture(managedCount: number, hasLayout: boolean, adoptionAvailable = t
   const context = {
     enabled: true, webContentsReady: true,
     isMainOwnedWindow: () => false,
-    window: { browserShell: { hasPendingTabTearOut: () => false } },
+    hasPendingTabTearOut: () => false,
     rendererTabContentRuntimeService: {
       isTearOutSourceClosePending: () => false,
       adoptStartupTabSession: (...args: unknown[]) => { attempts.push(args); return adoptionAvailable ? { nativeSnapshot: snapshot } : null },
@@ -43,8 +26,8 @@ function fixture(managedCount: number, hasLayout: boolean, adoptionAvailable = t
     faviconTabsFromNativeSnapshot: () => [],
     foldCommittedNativeSnapshotRef: { current: () => {} },
     consumeInitialTabSessionSnapshot: () => { throw new Error('Do not replay a stale session over committed native state') },
-  }
-  return { attempts, handles, effect: vm.runInNewContext(code, context) as () => void }
+  } as unknown as StartupRestoreDeps
+  return { attempts, handles, effect: () => runStartupRestore(context) }
 }
 
 for (const managedCount of [1, 3]) for (const hasLayout of [false, true]) {

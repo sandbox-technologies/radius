@@ -1,5 +1,5 @@
+import { cleanTitle, localConversationTitle } from './conversation-title'
 import { ipcMain, net } from 'electron'
-import { randomUUID } from 'node:crypto'
 
 import {
   CHAT_TITLE_GENERATE_CHANNEL,
@@ -12,16 +12,6 @@ const REMOTE_CHAT_TITLE_TIMEOUT_MS = 8_000
 
 type RemoteChatTitleResponse = {
   title?: unknown
-}
-
-function cleanTitle(raw: string, maxLength: number): string | null {
-  const title = raw
-    .trim()
-    .replace(/^["'`]+|["'`.]+$/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-  if (!title) return null
-  return title.length > maxLength ? title.slice(0, maxLength).trim() : title
 }
 
 function getBackendBaseUrl(): string | null {
@@ -86,23 +76,9 @@ async function generateChatTitle(request: GenerateChatTitleRequest): Promise<Gen
     // even when auth, network, or the backend is temporarily unavailable.
   }
 
-  const requestId = `pi-title-${randomUUID()}`
-  try {
-    // Registering title IPC must not pull chat SDKs into the browser boot graph.
-    // Remote titles need no local agent runtime at all.
-    const { generatePiChatTitle } = await import('@main/lib/pi/pi-runner')
-    const rawTitle = await generatePiChatTitle({
-      requestId,
-      conversationId: context.identity.conversationId,
-      cwd: context.identity.projectPath?.trim() || context.identity.cwdPath?.trim() || process.cwd(),
-      context,
-      userMessage: truncatedMessage,
-    })
-    const title = rawTitle ? cleanTitle(rawTitle, request.maxLength ?? 50) : null
-    return { title }
-  } catch (error) {
-    return { title: null, error: error instanceof Error ? error.message : String(error) }
-  }
+  // The renderer already tried the on-device Prompt API. Keep naming local
+  // when the optional hosted service cannot supply a title.
+  return { title: localConversationTitle(truncatedMessage, request.maxLength) }
 }
 
 export function registerChatTitleHandlers(): void {

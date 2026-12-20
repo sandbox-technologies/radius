@@ -128,6 +128,24 @@ describe('EditToolPresentation', () => {
     expect(container.querySelector('diffs-container')).toBeNull()
   })
 
+  it('counts changed lines that start with -- or ++ when the diff has no counts', async () => {
+    await act(async () => {
+      root.render(
+        <EditToolPresentation
+          active={false}
+          wasCancelled={false}
+          hasError={false}
+          fileName="seed.sql"
+          diffContent={'--- a/seed.sql\n+++ b/seed.sql\n@@ -1,2 +1,2 @@\n--- seed data for local dev\n+-- seed data for tests\n INSERT INTO users VALUES (1);'}
+        />,
+      )
+    })
+
+    const counts = Array.from(container.querySelectorAll('.chat-diff-stat-rolling-number'))
+      .map((counter) => counter.getAttribute('aria-label'))
+    expect(counts.slice(0, 2)).toEqual(['1', '1'])
+  })
+
   it('uses the Radius dark theme for completed diffs when the app is dark', async () => {
     document.documentElement.classList.add('dark')
     document.documentElement.setAttribute('data-theme', 'dark')

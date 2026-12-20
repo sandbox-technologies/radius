@@ -5,6 +5,8 @@ import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
 import { collectCodexSubagents, type AgentRunEntry, type ToolItem } from '@inspector/chat-core'
 vi.mock('@lobehub/icons', () => ({ Claude: () => null }))
+// chat-ui resolves its own copy; the bare id above doesn't reach it from here.
+vi.mock('../../../packages/chat-ui/node_modules/@lobehub/icons', () => ({ Claude: () => null }))
 vi.mock('../../../packages/chat-ui/src/tools/brandMarks', () => ({ brandMarkFor: () => () => null }))
 vi.mock('../../../packages/chat-ui/src/shells/ChatScrollableTranscript', () => ({ ChatScrollableTranscript: ({ agentRunEntries }: { agentRunEntries: AgentRunEntry[] }) => <div data-child-transcript>{JSON.stringify(agentRunEntries)}</div> }))
 vi.mock('../../../packages/chat-ui/src/agent-items/SharedStreamingAgentItemRenderer', () => ({ SharedStreamingAgentItemRenderer: () => null }))

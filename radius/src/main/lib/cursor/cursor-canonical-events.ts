@@ -14,6 +14,10 @@ import type {
 } from '@inspector/chat-core'
 import type { RuntimeAgentCanonicalEventInput } from '@main/lib/agent-runtime/extensions/types.ts'
 
+import * as canonicalEvents from '@inspector/chat-core/agent/canonical-radius-events'
+import { unwrapModuleNamespace } from '../module-interop.ts'
+
+const { filePatchFromPayload, fileDelta } = unwrapModuleNamespace(canonicalEvents) as typeof canonicalEvents
 const CURSOR_EVENT_SOURCE = 'cursor' as const
 
 type CursorToolCall = {
@@ -82,7 +86,7 @@ function toolType(toolCall: CursorToolCall | null | undefined, fallback = 'tool'
 /**
  * Cursor's subagent tool call (SDK `type: "task"`) rides a dedicated
  * canonical identity so chat-ui renders it as the shared one-line subagent
- * row (like Claude Code's `Agent`) instead of the legacy Task card.
+ * row (like Claude Code's `Agent`) instead of the legacy `task` row.
  */
 const CURSOR_SUBAGENT_TOOL_NAME = 'CursorAgent'
 
@@ -285,15 +289,15 @@ function filePatchEventsForTool(args: {
   const path = stringField(resultValue?.path) || stringField(toolArgs.path)
   if (!path) return []
   const patch = stringField(resultValue?.diffString) || undefined
-  const file = {
+  const file = filePatchFromPayload({
     path,
-    kind: type === 'delete' ? 'delete' : type === 'write' ? 'modify' : 'modify',
-    ...(patch ? { patch, diffString: patch, diff: patch } : {}),
+    kind: type === 'delete' ? 'delete' : type === 'write' ? 'add' : 'modify',
+    ...(patch ? { patch } : {}),
     ...(type === 'write' && typeof toolArgs.fileText === 'string' ? { afterFullFileContent: toolArgs.fileText } : {}),
     linesAdded: numberField(resultValue?.linesAdded) ?? (type === 'write' ? stringField(toolArgs.fileText).split('\n').length : 0),
     linesRemoved: numberField(resultValue?.linesRemoved) ?? 0,
-    newFile: type === 'write',
-  }
+  })
+  if (!file) return []
   return [{
     kind: 'file.patch.updated',
     status: 'completed',
@@ -302,7 +306,7 @@ function filePatchEventsForTool(args: {
     payload: {
       toolId: args.toolId,
       toolName: args.toolName,
-      file,
+      file: { ...fileDelta(file), path },
     },
     raw: args.raw,
   }]

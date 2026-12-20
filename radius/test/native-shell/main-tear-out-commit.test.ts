@@ -1,16 +1,7 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import vm from 'node:vm'
-import ts from 'typescript'
-
-const source = readFileSync(new URL('../../src/main/features/tabs/tab-tearout.ts', import.meta.url), 'utf8')
-const start = source.indexOf('  async function commitNativeAdoption(')
-const end = source.indexOf('  async function commitPreview(', start)
-assert.ok(start >= 0 && end > start)
-const code = ts.transpileModule(source.slice(start, end), { compilerOptions: {
-  module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
-} }).outputText
+import type { BrowserWindow } from 'electron'
+import { commitNativeAdoption, type CommitNativeAdoptionDeps, type NativeAdoptionSession } from '../../src/main/features/tabs/tab-tearout-adoption.ts'
 
 function fixture() {
   const calls: string[] = []
@@ -22,16 +13,17 @@ function fixture() {
   const target = { id: 2, isDestroyed: () => targetDestroyed, isVisible: () => false,
     showInactive: () => calls.push('show'), webContents: { send: () => calls.push('projection-available') } }
   const session = { sourceWindowId: 1, closeSourceWindow: true, adoptionClaimed: false }
-  const context = vm.createContext({ BrowserWindow: { fromId: () => origin }, pendingAdoptions,
+  const deps = {
+    pendingAdoptions,
     transferNative: async () => { calls.push('native-transfer'); if (failTransfer) throw Error('native rejection')
       return { tabIds: [11], revision: 7, sourceRevision: 4 } },
-    sourceOwnsPendingTransfer: () => failTransfer,
     cleanupPreviewSession: (_id: string, _unused: unknown, outcome: string) => { calls.push(outcome); pendingAdoptions.delete(2) },
     onWindowAdopted: () => { calls.push('present'); if (failPresentation) throw Error('presentation failed') },
-    TEAROUT_PENDING_AVAILABLE_EVENT: 'available',
-  })
-  vm.runInContext(code, context)
-  const commit = () => context.commitNativeAdoption(session, target) as Promise<void>
+    getWindow: () => origin,
+    sourceOwnsPendingTransfer: () => failTransfer,
+    pendingAvailableEvent: 'available',
+  } as unknown as CommitNativeAdoptionDeps
+  const commit = () => commitNativeAdoption(deps, session as NativeAdoptionSession, target as unknown as BrowserWindow)
   return { commit, calls, session, pendingAdoptions, keepSource: () => { sourceEmpty = false },
     closeTarget: () => { targetDestroyed = true }, reject: () => { failTransfer = true },
     failPresentation: () => { failPresentation = true } }

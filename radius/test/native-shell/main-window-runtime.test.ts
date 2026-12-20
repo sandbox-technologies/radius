@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createNativeSnapshotStore } from './fixtures/native-snapshot-observation'
 import { EventEmitter } from 'node:events'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -11,17 +12,23 @@ import { onWindowClosed } from '../../src/main/browser-runtime/window-lifetime'
 import { WindowFaviconService } from '../../src/main/browser-runtime/window-favicons'
 import { observeCloseSelectionFocus } from '../../src/main/browser-runtime/close-selection-focus'
 import { PictureInPictureReturnHandler } from '../../src/main/browser-runtime/picture-in-picture-return'
+import { MainAppKitAdapter } from '../../src/main/browser-runtime/main-appkit-adapter'
+import type { NativeBrowserShellState } from '../../src/shared/native-shell/contracts'
 
 const source = readFileSync(new URL('../../src/main/browser-runtime/radius-window-runtime.ts', import.meta.url), 'utf8')
 const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
 function fixture(restored: number[] = [], lastTabDisposition: 'none' | 'replace' | 'close-window' = 'none', initialUrl?: string,
   overrides: Record<string, unknown> = {}) {
+  const presentations: NativeBrowserShellState[] = []
+  let acceptPresentation = true
+  const publish = (_host: unknown, state: NativeBrowserShellState) => { presentations.push(state); return acceptPresentation }
   const exports: Record<string, new (window: unknown, policy: unknown, report?: (error: unknown) => void) => {
     session: BrowserWindowSession
     refreshAuthorization(): Promise<void>
     isAuthorized(): boolean
     captureAuthorization(): () => boolean
     subscribeAuthorization(changed: () => void): () => void
+    refreshPresentation(): void
     executeWhenReady(command: BrowserWindowCommand): Promise<unknown>
     dispose(): void
   }> = {}
@@ -32,6 +39,10 @@ function fixture(restored: number[] = [], lastTabDisposition: 'none' | 'replace'
     if (name === './window-favicons') return { WindowFaviconService }
     if (name === './close-selection-focus') return { observeCloseSelectionFocus }
     if (name === './window-terminal') return { WindowTerminalBridge: class { dispose() {} refresh() {} } }
+    if (name === './main-appkit-adapter') return { MainAppKitAdapter }
+    if (name === '../features/native-shell/native-browser-shell') return { getMainNativeShellPort: () => ({
+      show: publish, update: publish, hide: () => true, acknowledge: () => true,
+    }) }
     return {}
   } })
   let ids = restored, allowed = false, opens = 0, ready = 0, closes = 0, destroyed = false
@@ -39,10 +50,12 @@ function fixture(restored: number[] = [], lastTabDisposition: 'none' | 'replace'
   const requestedUrls: (string | undefined)[] = []
   const errors: unknown[] = []
   const window = Object.assign(new EventEmitter(), {
-    id: 1, isDestroyed: () => destroyed, webContents: new EventEmitter(),
+    id: 1, isDestroyed: () => destroyed, webContents: Object.assign(new EventEmitter(), { isDestroyed: () => destroyed }),
+    getBrowserTabFavicon: async () => ({ pageUrl: '', dataUrl: '' }),
     close: () => { closes++ },
     getActiveBrowserTabId: () => ids[0] ?? null,
     getBrowserTabObservationToken: () => null,
+    createBrowserTabStore: createNativeSnapshotStore,
     getBrowserTabModelSnapshot: () => ({ revision: opens, layoutRevision: 0, ids,
       activeTabId: ids[0] ?? null, states: ids.map(id => ({ id })), groups: [],
       layout: { slots: [], activeSlotId: null, focusedCellId: null } }),
@@ -53,16 +66,65 @@ function fixture(restored: number[] = [], lastTabDisposition: 'none' | 'replace'
   })
   const runtime = new exports.RadiusWindowRuntime(window, {
     nativeChrome: false, initializeEmptyWindow: true, lastTabDisposition, initialUrl,
+    presentation: () => ({ shellId: 'main', profileName: 'Test', accentColor: '#4285f4', dark: false, privateWindow: false }),
     authorize: () => authorizationRead(), newTabOptions: (url?: string) => { requestedUrls.push(url); return {} },
     confirmBeforeUnload: async () => false, ready: () => { ready++ },
     ...overrides,
   }, error => errors.push(error))
-  return { runtime, window, requestedUrls, errors, opens: () => opens, ready: () => ready, closes: () => closes,
+  return { runtime, window, requestedUrls, errors, presentations,
+    acceptPresentation: (accept: boolean) => { acceptPresentation = accept },
+    opens: () => opens, ready: () => ready, closes: () => closes,
     destroy: () => { destroyed = true; window.emit('closed') },
     authorize: (value: boolean) => { allowed = value; return runtime.refreshAuthorization() },
     holdAuthorization: (pending: Promise<boolean>) => { authorizationRead = () => pending; void runtime.refreshAuthorization() },
   }
 }
+
+test('Space presentation refresh skips unchanged native writes and publishes changed product settings', async () => {
+  let name = 'Work', dark = false
+  const f = fixture([5], 'none', undefined, { nativeChrome: true,
+    presentation: () => ({ shellId: 'main', profileName: name, accentColor: '#4285f4', dark, privateWindow: false }),
+  })
+  try {
+    await f.authorize(true)
+    assert.deepEqual(f.errors, [])
+    assert.equal(f.presentations.length, 1)
+    for (let i = 0; i < 70; i++) f.runtime.refreshPresentation()
+    assert.equal(f.presentations.length, 1, 'A retained Space needs no repeated identical native write')
+    name = 'Personal'; dark = true
+    f.runtime.refreshPresentation()
+    assert.equal(f.presentations.length, 2)
+    assert.equal(f.presentations.at(-1)?.profileName, 'Personal')
+    assert.equal(f.presentations.at(-1)?.dark, true)
+    f.runtime.refreshPresentation()
+    assert.equal(f.presentations.length, 2)
+    await f.authorize(false)
+    f.runtime.refreshPresentation()
+    assert.equal(f.presentations.length, 2)
+    await f.authorize(true)
+    assert.equal(f.presentations.length, 3, 'Reauthorization still reattaches native chrome')
+  } finally { f.runtime.dispose() }
+})
+
+test('a rejected changed presentation retries without forcing unchanged accepted state', async () => {
+  let name = 'Work'
+  const f = fixture([5], 'none', undefined, { nativeChrome: true,
+    presentation: () => ({ shellId: 'main', profileName: name, accentColor: '#4285f4', dark: false, privateWindow: false }),
+  })
+  try {
+    await f.authorize(true)
+    f.acceptPresentation(false); name = 'Changed'
+    f.runtime.refreshPresentation()
+    assert.equal(f.presentations.length, 2)
+    f.acceptPresentation(true)
+    f.runtime.refreshPresentation()
+    assert.equal(f.presentations.length, 3)
+    assert.equal(f.presentations.at(-1)?.profileName, 'Changed')
+    f.runtime.refreshPresentation()
+    assert.equal(f.presentations.length, 3)
+    assert.deepEqual(f.errors, [])
+  } finally { f.runtime.dispose() }
+})
 
 for (const invalidate of ['refresh', 'revoke', 'dispose'] as const) {
   test(`PiP return aborts Space preparation synchronously on authorization ${invalidate}`, async () => {
@@ -345,7 +407,7 @@ test('a cell close preserves the native layout fence across lazy application pol
 })
 
 test('semantic close rejects missing, foreign and malformed native plans without a fallback', () => {
-  const base = { getBrowserTabModelSnapshot: () => { throw Error('Must not derive targets from a snapshot') } }
+  const base = { getActiveBrowserTabId: () => { throw Error('An explicit close target must not query selection') } }
   assert.throws(() => resolveCloseCommand(base, { type: 'close-other', tabId: 5 }), /getBrowserTabClosePlan/)
   for (const plan of [null, {}, { tabIds: [5], expectedRevision: 1 }, { tabIds: [8, 8], expectedRevision: 1 },
     { tabIds: [-1], expectedRevision: 1 }, { tabIds: [8], expectedRevision: -1 }]) {
@@ -385,6 +447,8 @@ test('active close resolves fresh native selection once before asynchronous appl
   await f.authorize(true)
   const read = f.window.getBrowserTabModelSnapshot
   let active = 8
+  let activeReads = 0
+  f.window.getActiveBrowserTabId = () => { activeReads++; return active }
   f.window.getBrowserTabModelSnapshot = () => ({ ...read(), activeTabId: active })
   assert.equal(f.runtime.session.getSnapshot().model.activeTabId, 5, 'cached observation is intentionally behind native')
   const closing = f.runtime.session.execute({ type: 'close-active' })
@@ -392,6 +456,7 @@ test('active close resolves fresh native selection once before asynchronous appl
   resume()
   assert.deepEqual(await closing, { closed: true })
   assert.deepEqual(targets, [8])
+  assert.equal(activeReads, 1, 'native selection is captured once before asynchronous close policy')
   assert.deepEqual(f.runtime.session.getSnapshot().model.ids, [5])
   assert.equal(f.opens(), 0)
   f.destroy()

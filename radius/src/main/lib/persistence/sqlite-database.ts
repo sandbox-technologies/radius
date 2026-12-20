@@ -12,17 +12,21 @@ export interface StatementLike {
   run(...args: unknown[]): unknown
   get(...args: unknown[]): unknown
   all(...args: unknown[]): unknown[]
+  iterate?(...args: unknown[]): Iterable<unknown>
 }
 
 export interface SqliteDatabaseLike {
+  close?(): void
   exec(sql: string): unknown
-  prepare(sql: string): StatementLike
+  /** Opt in only for position-based reads that also accept named rows from older stores. */
+  prepare(sql: string, options?: { preferArrayRows?: boolean }): StatementLike
   transaction<T extends (...args: unknown[]) => unknown>(fn: T): T
 }
 
 interface NodeSqliteDatabase {
+  close(): void
   exec(sql: string): unknown
-  prepare(sql: string): StatementLike
+  prepare(sql: string): StatementLike & { setReturnArrays?(enabled: boolean): void }
 }
 
 interface NodeSqliteModule {
@@ -47,6 +51,11 @@ class SafeUtf8StatementAdapter implements StatementLike {
   all(...args: unknown[]): unknown[] {
     return this.statement.all(...normalizeSqliteBindArgs(args))
   }
+
+  iterate(...args: unknown[]): Iterable<unknown> {
+    const values = normalizeSqliteBindArgs(args)
+    return this.statement.iterate?.(...values) ?? this.statement.all(...values)
+  }
 }
 
 class NodeSqliteDatabaseAdapter implements SqliteDatabaseLike {
@@ -56,12 +65,18 @@ class NodeSqliteDatabaseAdapter implements SqliteDatabaseLike {
     this.db = db
   }
 
+  close(): void {
+    this.db.close()
+  }
+
   exec(sql: string): unknown {
     return this.db.exec(sql)
   }
 
-  prepare(sql: string): StatementLike {
-    return new SafeUtf8StatementAdapter(this.db.prepare(sql))
+  prepare(sql: string, options?: { preferArrayRows?: boolean }): StatementLike {
+    const statement = this.db.prepare(sql)
+    if (options?.preferArrayRows) statement.setReturnArrays?.(true)
+    return new SafeUtf8StatementAdapter(statement)
   }
 
   transaction<T extends (...args: unknown[]) => unknown>(fn: T): T {
