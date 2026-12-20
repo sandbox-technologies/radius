@@ -15,6 +15,7 @@ test('split creation, resize and loaded returns preserve Chromium content', {
   const radius = resolve(import.meta.dirname, '../..')
   const dir = process.env.RADIUS_SPLIT_FLASH_RUN_DIR || await mkdtemp(join(tmpdir(), 'radius-split-flash-'))
   await mkdir(dir, { recursive: true })
+  await writeFile(join(dir, 'shell.html'), '<body style="background:#e100e1">UNDERLAY</body>')
   const require = createRequire(import.meta.url)
   const esbuild = createRequire(require.resolve('vite/package.json'))('esbuild')
   await esbuild.build({ entryPoints: [join(radius, 'src/shared/native-shell/viewport-geometry-controller.ts')],
