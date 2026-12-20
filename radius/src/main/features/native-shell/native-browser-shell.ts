@@ -420,6 +420,7 @@ function createViewportGeometryController(
     // lifetime and presentation revision. Re-enumerating every browser tab here
     // is redundant and confuses a holder ID with a WebContents ID.
     waitForBrowserTabViewportPresentation: waitForPresentation,
+    canRetryPresentation: () => !window.isDestroyed() && activeProfileSpaceWindow(window) === window,
   }, onViewportsReady, onViewportPresented)
 }
 

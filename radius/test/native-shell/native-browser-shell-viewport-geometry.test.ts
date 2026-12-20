@@ -564,6 +564,79 @@ function deferredPresentationFixture() {
   } }
 }
 
+test('restored panes recover a cancelled first frame without another layout event', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { controller, pending, presented, dispose } = deferredPresentationFixture()
+  t.after(dispose)
+  const { state, geometry } = manyPanes([2, 3])
+  controller.receive(geometry, state)
+  await Promise.resolve()
+  pending[0]!.resolve(false)
+  pending[1]!.resolve(true)
+  await new Promise<void>(resolve => setImmediate(resolve))
+  assert.deepEqual(presented, [[geometry.sequence, 3]])
+  t.mock.timers.tick(100)
+  await Promise.resolve()
+  assert.deepEqual(pending.map(request => request.id), [2, 3, 2])
+  pending[2]!.reject(new Error('compositor unavailable'))
+  await new Promise<void>(resolve => setImmediate(resolve))
+  t.mock.timers.tick(200)
+  await Promise.resolve()
+  assert.deepEqual(presented, [[geometry.sequence, 3]], 'a retry cannot reveal a page')
+  pending[3]!.resolve(true)
+  await new Promise<void>(resolve => setImmediate(resolve))
+  assert.deepEqual(presented, [[geometry.sequence, 3], [geometry.sequence, 2]])
+  controller.reconcile(state)
+  await Promise.resolve()
+  assert.equal(pending.length, 4, 'recovered panes remain acknowledged')
+})
+
+test('a hidden Space stops retrying and persistent cancellation has a finite budget', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let active = true
+  let calls = 0
+  const presented: number[] = []
+  const controller = new NativeBrowserShellViewportGeometryController({
+    setBrowserTabViewports: () => true,
+    waitForBrowserTabViewportPresentation: async () => { calls++; return false },
+    canRetryPresentation: () => active,
+  }, undefined, (_sequence, id) => presented.push(id))
+  t.after(() => { controller.release() })
+  const { state, geometry } = manyPanes([2])
+  controller.receive(geometry, state)
+  await new Promise<void>(resolve => setImmediate(resolve))
+  active = false
+  t.mock.timers.tick(5000)
+  await new Promise<void>(resolve => setImmediate(resolve))
+  assert.equal(calls, 1)
+  active = true
+  controller.resumePresentation(state)
+  for (let i = 0; i < 10; i++) {
+    await new Promise<void>(resolve => setImmediate(resolve))
+    t.mock.timers.tick(5000)
+  }
+  assert.equal(calls, 1 + 1 + 6)
+  assert.deepEqual(presented, [])
+})
+
+test('a scheduled retry cannot follow a released or replaced viewport', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { controller, pending, presented, dispose } = deferredPresentationFixture()
+  t.after(dispose)
+  for (const id of [2, 3]) {
+    const { state, geometry } = manyPanes([id], id + 5)
+    controller.receive(geometry, state)
+    await Promise.resolve()
+    pending.at(-1)!.resolve(false)
+    await new Promise<void>(resolve => setImmediate(resolve))
+  }
+  controller.release()
+  t.mock.timers.tick(5000)
+  await Promise.resolve()
+  assert.deepEqual(pending.map(request => request.id), [2, 3])
+  assert.deepEqual(presented, [])
+})
+
 test('split rejection re-arms the batch without accepting an obsolete pending sibling success', async t => {
   const { controller, pending, presented, dispose } = deferredPresentationFixture()
   t.after(dispose)
