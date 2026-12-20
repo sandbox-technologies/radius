@@ -42,8 +42,6 @@ export type NativeSettingsPreferences = {
   themePreference: ThemePreference
   tabLayout: TabLayoutPreference
   devToolsMode: 'inline' | 'popout'
-  suppressNextjsOverlay: boolean
-  enabledCursorModels: string[]
   openAtLogin: boolean
   keepMacAwake: boolean
   warnBeforeQuitting: boolean
@@ -79,7 +77,6 @@ export type NativeSettingsPreferences = {
   enterDuringTurn: ChatEnterDuringTurnPreference
   disableExtensionNewtabOverrides: boolean
   bookmarkBarVisibility: BookmarkBarVisibilityPreference
-  arrowKeysMoveElement: boolean
   updateChannel: DesktopUpdateChannel
   shareContentData: boolean
   /**
@@ -148,8 +145,6 @@ const DEFAULT_SETTINGS_PREFERENCES: NativeSettingsPreferences = {
   themePreference: 'system',
   tabLayout: 'sidebar',
   devToolsMode: 'inline',
-  suppressNextjsOverlay: false,
-  enabledCursorModels: [],
   openAtLogin: false,
   keepMacAwake: false,
   warnBeforeQuitting: true,
@@ -179,7 +174,6 @@ const DEFAULT_SETTINGS_PREFERENCES: NativeSettingsPreferences = {
   enterDuringTurn: 'steer',
   disableExtensionNewtabOverrides: true,
   bookmarkBarVisibility: 'newtab',
-  arrowKeysMoveElement: true,
   updateChannel: 'stable',
   shareContentData: false,
   focusModeTabsOverlay: null,
@@ -205,10 +199,6 @@ function sanitizePreferences(input: NativeSettingsPreferencesInput | null | unde
     themePreference: parseThemePreference(input?.themePreference ?? next.themePreference ?? 'system'),
     tabLayout: parseTabLayoutPreference(input?.tabLayout ?? next.tabLayout),
     devToolsMode: next.devToolsMode === 'popout' ? 'popout' : 'inline',
-    suppressNextjsOverlay: Boolean(next.suppressNextjsOverlay),
-    enabledCursorModels: Array.isArray(next.enabledCursorModels)
-      ? next.enabledCursorModels.filter((value): value is string => typeof value === 'string')
-      : [],
     openAtLogin: next.openAtLogin === true,
     keepMacAwake: next.keepMacAwake === true,
     warnBeforeQuitting: next.warnBeforeQuitting !== false,
@@ -249,7 +239,6 @@ function sanitizePreferences(input: NativeSettingsPreferencesInput | null | unde
       ? next.disableExtensionNewtabOverrides
       : true,
     bookmarkBarVisibility: parseBookmarkBarVisibilityPreference(next.bookmarkBarVisibility),
-    arrowKeysMoveElement: Boolean(next.arrowKeysMoveElement),
     updateChannel: parseUpdateChannel(next.updateChannel),
     shareContentData: Boolean(next.shareContentData),
     focusModeTabsOverlay:

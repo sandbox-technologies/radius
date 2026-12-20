@@ -447,8 +447,6 @@ export type NativeSettingsAction =
         | 'language'
         | 'themePreference'
         | 'devToolsMode'
-        | 'suppressNextjsOverlay'
-        | 'enabledCursorModels'
         | 'openAtLogin'
         | 'keepMacAwake'
         | 'warnBeforeQuitting'
@@ -467,7 +465,6 @@ export type NativeSettingsAction =
         | 'enterDuringTurn'
         | 'disableExtensionNewtabOverrides'
         | 'bookmarkBarVisibility'
-        | 'arrowKeysMoveElement'
         | 'tabLayout'
         | 'shareContentData'
         | 'claudeCodeOtherMacs'
@@ -571,7 +568,7 @@ export type NativeSettingsAction =
     }
   | {
       type: 'reset-preference'
-      key: 'defaultCloneDirectory' | 'devServerPort' | 'enabledCursorModels'
+      key: 'defaultCloneDirectory' | 'devServerPort'
     }
   | {
       type: 'select-directory'

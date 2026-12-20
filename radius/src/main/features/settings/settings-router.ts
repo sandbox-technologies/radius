@@ -1228,7 +1228,6 @@ async function handleMacNativeActionImpl(action: NativeSettingsAction): Promise<
       const defaults: Record<string, string | number | boolean | null | string[]> = {
         defaultCloneDirectory: '',
         devServerPort: null,
-        enabledCursorModels: [],
       }
       updateNativeSettingsPreferences({ [action.key]: defaults[action.key] })
       broadcastSettingsPreferences()
