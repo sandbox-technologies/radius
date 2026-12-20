@@ -15,7 +15,6 @@ import { freezeAppKitProjection } from '../../src/shared/browser-runtime/appkit-
 import * as chatCreationSeed from '../../src/shared/chat/chat-creation-seed'
 import * as geometry from '../../src/shared/native-shell/viewport-geometry-controller'
 import * as viewportGeometry from '../../src/main/features/native-shell/native-browser-shell-viewport-geometry'
-import * as viewportFocus from '../../src/main/features/native-shell/native-browser-shell-viewport-focus'
 import * as pageWindowDrag from '../../src/main/features/window/page-window-drag-policy'
 import * as shellReadiness from '../../src/main/features/native-shell/native-shell-readiness'
 import * as spaceCommandRouter from '../../src/main/features/native-shell/native-space-command-router'
@@ -93,12 +92,17 @@ function setup(showSucceeds = true, spacesForSender?: () => contracts.NativeBrow
       bounds.push(rect)
       return true
     },
-    setBrowserTabViewports: (batch: readonly geometry.NativeBrowserShellBrowserTabViewport[]) => {
-      viewports.push(batch)
-      return true
+    tabs: {
+      cancelPresentation() {},
+      releaseViewports() { viewports.push([]); return true },
+      setViewports: (batch: readonly geometry.NativeBrowserShellBrowserTabViewport[]) => {
+        viewports.push(batch)
+        return true
+      },
     },
   }
   const bridge = {
+    enableViewportPresentation() {},
     setPaneColorCaptureAllowed: (...args: unknown[]) => { paneColorPolicies.push(args); return true },
     updatePanePreview: (...args: unknown[]) => { panePreviewUpdates.push(args); return true },
     isAvailable: () => bridgeAvailable,
@@ -178,7 +182,6 @@ function setup(showSucceeds = true, spacesForSender?: () => contracts.NativeBrow
       },
     },
     './native-browser-shell-viewport-geometry': viewportGeometry,
-    './native-browser-shell-viewport-focus': viewportFocus,
     '../window/page-window-drag-policy': pageWindowDrag,
   }
   const exports = {} as typeof import('../../src/main/features/native-shell/native-browser-shell')

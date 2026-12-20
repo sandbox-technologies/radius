@@ -1049,10 +1049,8 @@ import {
   registerTabSessionHandlers,
   removeTabSessionWindow,
 } from '@main/features/tabs/tab-session-store'
-import { NativeWindowSessionPersistence } from '@main/features/tabs/native-window-session-persistence'
 import { createProfileSessionWriter } from '@main/features/tabs/profile-session-writer'
 import { undoLedgerStorage } from '@main/features/tabs/recently-closed-storage-runtime'
-import type { NativeSessionCapture } from '@main/features/tabs/native-session-snapshot'
 import { NativeAgentTabsService } from '@main/features/browser-harness/agent-tabs/native-agent-tabs-service'
 import { agentTabsController } from '@main/features/browser-harness/agent-tabs/agent-tabs-controller'
 import { nativeAgentTabOwnership, registerNativeAgentTabsWindow } from '@main/features/browser-harness/agent-tabs/native-agent-tabs-registry'
@@ -1298,32 +1296,6 @@ type BrowserWindowNativeTabOperationCause = {
   operationId?: string
 }
 
-type BrowserWindowNativeCreateTabOptions = {
-  active?: boolean
-  activeIndex?: number
-  allowChromeHistory?: boolean
-  allowChromeSettings?: boolean
-  allowChromeWebUI?: boolean
-  allowPopups?: boolean
-  autoDiscardable?: boolean
-  cause?: BrowserWindowNativeTabOperationCause
-  count?: number
-  currentWindowCauseJson?: string
-  highlighted?: boolean
-  index?: number
-  lazyBrowserTabs?: boolean
-  metadata?: unknown
-  partition?: string
-  pinned?: boolean
-  preloadPath?: string
-  emitCreatedEvents?: boolean
-  deferCurrentWindowNotification?: boolean
-  resultMode?: 'details' | 'webContentsHandleIds' | 'none'
-  title?: string
-  url?: string
-  webPreferences?: string
-}
-
 type BrowserWindowNativeTabSnapshot = {
   active?: boolean
   autoDiscardable?: boolean
@@ -1344,12 +1316,6 @@ type BrowserWindowNativeTabSnapshot = {
 }
 
 type BrowserWindowWithNativeTabs = BrowserWindow & {
-  createBrowserTab?: (
-    options: BrowserWindowNativeCreateTabOptions,
-  ) => BrowserWindowNativeTabSnapshot | null
-  createBrowserTabs?: (
-    options: BrowserWindowNativeCreateTabOptions,
-  ) => Array<BrowserWindowNativeTabSnapshot | number>
   groupBrowserTabs?: (
     tabIds: number[],
     options?: { groupId?: number },
@@ -2461,6 +2427,18 @@ function newtabPresentationSeedForWindow(window: BrowserWindow, scope?: import('
   return warmNewtabStateByShellWebContentsId.get(window.webContents.id)?.presentationSeed ?? null
 }
 
+function radiusTabDefaults(window: BrowserWindow, profile: NonNullable<ReturnType<typeof resolveBrowserShellProfileForWindow>>) {
+  return {
+    partition: profile.partition,
+    preloadPath: getContentViewKeybindingsPreloadPath(),
+    webPreferences: radiusContentWebPreferencesForNewTab(window),
+    allowChromeHistory: profile.allowChromeHistory !== false,
+    allowChromeSettings: profile.allowChromeSettings !== false,
+    allowChromeWebUI: profile.allowChromeWebUI !== false,
+    allowPopups: true,
+  }
+}
+
 function createNativeBlankBrowserTab(
   window: BrowserWindow,
   options: { active?: boolean } = {},
@@ -2469,10 +2447,6 @@ function createNativeBlankBrowserTab(
   const profile = resolveBrowserShellProfileForWindow(window)
   if (!profile) return null
 
-  const nativeWindow = window as BrowserWindowWithNativeTabs
-  if (typeof nativeWindow.createBrowserTab !== 'function') {
-    throw new Error('This Electron build does not expose BrowserWindow.createBrowserTab().')
-  }
 
   const targetUrl = withNewtabPresentationSeed(
     resolveInternalPageAlias(NEWTAB_URL),
@@ -2484,25 +2458,9 @@ function createNativeBlankBrowserTab(
   // The tab is created at its real newtab URL: the active tab loads
   // immediately at birth (no deferred materialize window), a background tab
   // restores natively with a pending entry that loads on first show.
-  const created = nativeWindow.createBrowserTab({
-    active,
-    allowChromeHistory: profile.allowChromeHistory !== false,
-    allowChromeSettings: profile.allowChromeSettings !== false,
-    allowChromeWebUI: profile.allowChromeWebUI !== false,
-    allowPopups: true,
-    autoDiscardable: true,
-    cause,
-    currentWindowCauseJson: newTabShortcutCauseJson(cause),
-    highlighted: active,
-    metadata,
-    partition: profile.partition,
-    preloadPath: getContentViewKeybindingsPreloadPath(),
-    resultMode: 'details',
-    title: DEFAULT_CHAT_CHROME_TITLE,
-    url: targetUrl,
-    webPreferences: radiusContentWebPreferencesForNewTab(window),
+  const targetTabId = window.tabs.create({
+    active, metadata, cause, title: DEFAULT_CHAT_CHROME_TITLE, url: targetUrl,
   })
-  const targetTabId = nativeTabHandleId(created ?? undefined)
   return targetTabId > 0 ? { cause, targetTabId } : null
 }
 
@@ -2520,10 +2478,6 @@ function createNativeBlankBrowserTabs(
   if (!profile) return []
 
   const normalizedCount = Math.max(1, Math.floor(count))
-  const nativeWindow = window as BrowserWindowWithNativeTabs
-  if (typeof nativeWindow.createBrowserTabs !== 'function') {
-    throw new Error('This Electron build does not expose BrowserWindow.createBrowserTabs().')
-  }
 
   const targetUrl = withNewtabPresentationSeed(
     resolveInternalPageAlias(NEWTAB_URL),
@@ -2536,34 +2490,9 @@ function createNativeBlankBrowserTabs(
   // immediately at birth (native load_immediately = active). Burst BACKGROUND
   // tabs stay deferred: lazyBrowserTabs keeps them as real holder/model tabs
   // with deferred navigation, which load natively when first shown.
-  const created = nativeWindow.createBrowserTabs({
-    active,
-    activeIndex: active ? normalizedCount - 1 : -1,
-    allowChromeHistory: profile.allowChromeHistory !== false,
-    allowChromeSettings: profile.allowChromeSettings !== false,
-    allowChromeWebUI: profile.allowChromeWebUI !== false,
-    allowPopups: true,
-    autoDiscardable: true,
-    cause,
-    count: normalizedCount,
-    currentWindowCauseJson: newTabShortcutCauseJson(cause),
-    deferCurrentWindowNotification: true,
-    emitCreatedEvents: false,
-    highlighted: false,
-    ...(typeof options.index === 'number' ? { index: options.index } : {}),
-    lazyBrowserTabs: true,
-    metadata,
-    partition: profile.partition,
-    preloadPath: getContentViewKeybindingsPreloadPath(),
-    resultMode: 'webContentsHandleIds',
-    title: DEFAULT_CHAT_CHROME_TITLE,
-    url: targetUrl,
-    webPreferences: radiusContentWebPreferencesForNewTab(window),
+  return window.tabs.createMany(normalizedCount, {
+    active, metadata, cause, index: options.index, title: DEFAULT_CHAT_CHROME_TITLE, url: targetUrl,
   })
-  const createdTabIds = Array.isArray(created)
-    ? created.filter((id): id is number => Number.isInteger(id) && id > 0)
-    : []
-  return createdTabIds
 }
 
 function populateNativeGettingStartedTabGroup(window: BrowserWindow): boolean {
@@ -2573,7 +2502,6 @@ function populateNativeGettingStartedTabGroup(window: BrowserWindow): boolean {
 
   const nativeWindow = window as BrowserWindowWithNativeTabs
   if (
-    typeof nativeWindow.createBrowserTab !== 'function' ||
     typeof nativeWindow.groupBrowserTabs !== 'function' ||
     typeof nativeWindow.updateBrowserTabGroup !== 'function' ||
     typeof nativeWindow.setBrowserTabHighlighted !== 'function'
@@ -2585,22 +2513,8 @@ function populateNativeGettingStartedTabGroup(window: BrowserWindow): boolean {
     'main.dev.populate-new-user-education-tabs',
     GETTING_STARTED_TAB_URLS.length,
   )
-  const createTab = nativeWindow.createBrowserTab.bind(nativeWindow)
-  return ensureGettingStartedTabGroup(window, (url) => createTab({
-    active: false,
-    allowChromeHistory: profile.allowChromeHistory !== false,
-    allowChromeSettings: profile.allowChromeSettings !== false,
-    allowChromeWebUI: profile.allowChromeWebUI !== false,
-    allowPopups: true,
-    autoDiscardable: true,
-    cause,
-    currentWindowCauseJson: newTabShortcutCauseJson(cause),
-    highlighted: false,
-    partition: profile.partition,
-    preloadPath: getContentViewKeybindingsPreloadPath(),
-    resultMode: 'details',
-    url,
-    webPreferences: radiusContentWebPreferencesForNewTab(window),
+  return ensureGettingStartedTabGroup(window, url => ({
+    id: window.tabs.create({ active: false, url, cause }),
   }))
 }
 
@@ -2612,33 +2526,19 @@ setLiveSpaceTabAdder((sessionIdPrefix, tabs) => {
     getTabSessionWindowId(window.id)?.startsWith(sessionIdPrefix)) as BrowserWindowWithNativeTabs[]
   const target = windows[0]
   const profile = resolveBrowserShellProfileForWindow(target ?? null)
-  if (!target || !profile || typeof target.createBrowserTab !== 'function' ||
+  if (!target || !profile ||
     windows.some(window => typeof window.getBrowserTabs !== 'function')) return null
-  const createTab = target.createBrowserTab.bind(target)
   const cause = newTabShortcutCause('main.import.add-missing-tabs', tabs.length)
   return addMissingTabsToLiveWindow(
     windows.flatMap(window => window.getBrowserTabs?.().map(tab => tab.url) ?? []),
     tabs,
     (tab) => {
-      const created = createTab({
-        active: false,
-        allowChromeHistory: profile.allowChromeHistory !== false,
-        allowChromeSettings: profile.allowChromeSettings !== false,
-        allowChromeWebUI: profile.allowChromeWebUI !== false,
-        allowPopups: true,
-        autoDiscardable: true,
-        cause,
-        currentWindowCauseJson: newTabShortcutCauseJson(cause),
-        highlighted: false,
-        partition: profile.partition,
+      const created = target.tabs.create({
+        active: false, url: tab.url, cause,
         ...(tab.pinned ? { pinned: true } : {}),
-        preloadPath: getContentViewKeybindingsPreloadPath(),
-        resultMode: 'details',
         ...(tab.title ? { title: tab.title } : {}),
-        url: tab.url,
-        webPreferences: radiusContentWebPreferencesForNewTab(target),
       })
-      return Number.isInteger(created?.id) && Number(created?.id) > 0
+      return created > 0
     },
   )
 })
@@ -5000,14 +4900,9 @@ function installLastBrowserSurfaceCloseHandler(window: BrowserWindow): void {
 }
 
 const browserWindowRuntimes = new Map<number, RadiusWindowRuntime>()
-const nativeWindowPersistence = new Map<number, NativeWindowSessionPersistence>()
 const persistNativeWindow = createProfileSessionWriter(undoLedgerStorage)
 
 function startNativeWindowPersistence(window: BrowserWindow, profileId: string): void {
-  const native = window as BrowserWindow & import('./browser-runtime/electron-window-driver').NativeSessionWindow & {
-    captureBrowserTabSession(): Promise<NativeSessionCapture>
-    isBrowserTabSessionCaptureCurrent(capture: Pick<NativeSessionCapture, 'windowId' | 'modelRevision' | 'layoutRevision' | 'presentationRevision'>): boolean
-  }
   const writeContext = () => {
     const profile = profileRegistry.getProfile(profileId)
     return {
@@ -5016,8 +4911,7 @@ function startNativeWindowPersistence(window: BrowserWindow, profileId: string):
       newtabOverride: profile ? withProfileNewtabOverride(profile)?.newtabOverride?.url ?? undefined : undefined,
     }
   }
-  const persistence = new NativeWindowSessionPersistence({
-    capture: () => native.captureBrowserTabSession(),
+  window.tabs.managePersistence({
     policy: () => {
       if (window.isDestroyed() || profileWindowManager.getWindowProfileId(window.id) !== profileId
         || !profileIdShouldPersistBrowserState(profileId) || !shouldPersistWindowTabSession(window)) {
@@ -5028,36 +4922,15 @@ function startNativeWindowPersistence(window: BrowserWindow, profileId: string):
     persist: async (capture, excluded, current) => {
       const context = writeContext()
       const fingerprint = JSON.stringify(context)
-      const { windowId, modelRevision, layoutRevision, presentationRevision } = capture
-      const fence = { windowId, modelRevision, layoutRevision, presentationRevision }
       const result = await persistNativeWindow({ ...context, capture, excludedTabIds: [...excluded] }, () =>
-        current() && native.isBrowserTabSessionCaptureCurrent(fence) && JSON.stringify(writeContext()) === fingerprint)
+        current() && JSON.stringify(writeContext()) === fingerprint)
       if (result === 'written' && !window.isDestroyed()
         && profileWindowManager.getWindowProfileId(window.id) === profileId) didPersistWindowTabSession(window)
       return result
     },
-    observe: (changed, closed) => {
-      native.on('browser-tab-model-changed', changed)
-      window.on('resize', changed)
-      window.on('move', changed)
-      const offClosed = onWindowClosed(window, closed)
-      const off = nativeAgentTabOwnership.subscribe(changed)
-      return () => {
-        off()
-        native.removeListener('browser-tab-model-changed', changed)
-        window.removeListener('resize', changed)
-        window.removeListener('move', changed)
-        offClosed()
-      }
-    },
-    schedule: callback => setTimeout(callback, 350),
-    cancel: timer => clearTimeout(timer as ReturnType<typeof setTimeout>),
-    yield: () => new Promise(resolve => setImmediate(resolve)),
+    observePolicy: changed => nativeAgentTabOwnership.subscribe(changed),
     report: error => console.error('[browser-shell] Native session persistence failed', error),
   })
-  nativeWindowPersistence.set(window.id, persistence)
-  onWindowClosed(window, () => { nativeWindowPersistence.delete(window.id); persistence.dispose() })
-  persistence.start()
 }
 
 function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: string,
@@ -5068,6 +4941,8 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
     if (!value) throw Error('Browser window has no profile')
     return value
   }
+  if (!createdWindow.tabs) throw Error('This Electron build requires BrowserWindow.tabs')
+  createdWindow.tabs.setDefaults(() => radiusTabDefaults(createdWindow, currentProfile()))
   const confirmBeforeUnload = async (_tabId: number, isReload: boolean) => {
     if (createdWindow.isDestroyed()) return false
     const result = await dialog.showMessageBox(profileSpaceHost(createdWindow), {
@@ -5108,13 +4983,7 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
         model ?? (() => (nativeWindow as import('./browser-runtime/electron-window-driver').NativeSessionWindow).getBrowserTabModelSnapshot()),
         placement, baseMetadata) : baseMetadata
       const title = nativeTabInitialTitle(url)
-      return { active: true, highlighted: true, resultMode: 'details', url, ...(title ? { title } : {}),
-        partition: profile.partition, preloadPath: getContentViewKeybindingsPreloadPath(),
-        allowChromeHistory: profile.allowChromeHistory !== false,
-        allowChromeSettings: profile.allowChromeSettings !== false,
-        allowChromeWebUI: profile.allowChromeWebUI !== false, allowPopups: true, autoDiscardable: true,
-        metadata,
-        webPreferences: radiusContentWebPreferencesForNewTab(createdWindow) }
+      return createdWindow.tabs.creationOptions({ url, metadata, ...(title ? { title } : {}) })
   }
   const loadWindowNewtabServices = async (): Promise<void> => {
     if (appQuitRequested || createdWindow.isDestroyed()) throw Error('New-tab window retired')
@@ -7352,9 +7221,9 @@ async function restoreInitialBrowserWindows(
 function requestTabSessionFlush(window: BrowserWindow): Promise<{ result: TabSessionFlushResult; declineReason?: string }> {
   if (window.isDestroyed() || window.webContents.isDestroyed()) return Promise.resolve({ result: 'closed' })
   if (browserWindowRuntimes.has(window.id)) {
-    const persistence = nativeWindowPersistence.get(window.id)
-    if (!persistence) return Promise.resolve({ result: 'declined', declineReason: 'native-policy-unavailable' })
-    return persistence.flush().then(() => ({ result: 'flushed' as const }), error => {
+    return window.tabs.flush().then(saved => saved
+      ? { result: 'flushed' as const }
+      : { result: 'declined' as const, declineReason: 'native-policy-unavailable' }, error => {
       console.error('[browser-shell] Final native session capture failed', error)
       return { result: 'declined' as const, declineReason: 'native-capture-failed' }
     })

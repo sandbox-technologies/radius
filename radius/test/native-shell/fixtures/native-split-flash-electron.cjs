@@ -52,7 +52,7 @@ async function runCase(direction, mode, dark, attempt) {
   report.attempts.push(entry)
   let state, geometry, receipt, recorder
   const presentedIds = new Set()
-  const controller = new NativeBrowserShellViewportGeometryController({ setBrowserTabViewports: viewports => {
+  const controller = new NativeBrowserShellViewportGeometryController({ setBrowserTabViewports: (viewports, presented) => {
     if (!chromiumPresentation && window.isVisible() && viewports.length > 1) {
       entry.coverHitTests = viewports.map(({ webContentsHandleId, bounds }) => ({
         id: webContentsHandleId,
@@ -67,12 +67,12 @@ async function runCase(direction, mode, dark, attempt) {
       }
     }
     for (const id of presentedIds) if (!viewports.some(view => view.visible && view.webContentsHandleId === id)) presentedIds.delete(id)
-    const accepted = window.setBrowserTabViewports(chromiumPresentation
+    const accepted = window.tabs.setViewports(chromiumPresentation
       ? viewports.map(viewport => {
         const descriptor = { ...viewport }; delete descriptor.transitionBackgroundColor; return descriptor
-      }) : [...viewports])
+      }) : viewports, presented)
     entry.batches.push({ time: now(), accepted, viewports }); return accepted
-  }, waitForBrowserTabViewportPresentation: id => window.waitForBrowserTabViewportPresentation(id)
+  }, cancelPresentation: () => window.tabs.cancelPresentation()
   }, value => { receipt = value }, (sequence, id) => {
     entry.presentations ??= []
     entry.presentations.push({ time: now(), sequence, id })
