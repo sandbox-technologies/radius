@@ -119,7 +119,7 @@ struct RadiusNativeGroupHeaderChrome: Equatable, Sendable {
   }
   var leadingSize: CGFloat { project ? 16 : 17 }
   var leadingStroke: CGFloat { project ? 1.9 : 2.4 }
-  var trailingGlyph: RadiusNativeTabChromeGlyph { section ? .circlePlus : project ? .squarePen : .groupClose }
+  var trailingGlyph: RadiusNativeTabChromeGlyph { section ? .groupPlus : project ? .squarePen : .groupClose }
   var trailingSize: CGFloat { section || project ? 14 : 16 }
   var trailingStroke: CGFloat { section ? 2 : project ? 2.1 : 2.4 }
   var trailingCommand: RadiusNativeGroupCommand { section || project ? .newTabInGroup : .closeGroup }
