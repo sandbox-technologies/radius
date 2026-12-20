@@ -72,7 +72,7 @@ async function runCase(direction, mode, dark, attempt) {
         const descriptor = { ...viewport }; delete descriptor.transitionBackgroundColor; return descriptor
       }) : [...viewports])
     entry.batches.push({ time: now(), accepted, viewports }); return accepted
-  }, waitForBrowserTabViewportPresentation: id => window.waitForBrowserTabViewportPresentation(id)
+  }, waitForBrowserTabViewportPresentation: (id, options) => window.waitForBrowserTabViewportPresentation(id, options)
   }, value => { receipt = value }, (sequence, id) => {
     entry.presentations ??= []
     entry.presentations.push({ time: now(), sequence, id })

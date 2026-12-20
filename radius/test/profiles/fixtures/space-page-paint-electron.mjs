@@ -66,10 +66,10 @@ delete process.env.BSHELL_TEST_BRIDGE
 delete process.env.BROWSER_SHELL_KEEP_WINDOWS_HIDDEN
 const guard = createRequire(import.meta.url)(join(dir, 'activation-guard.node'))
 const wait = BrowserWindow.prototype.waitForBrowserTabViewportPresentation
-BrowserWindow.prototype.waitForBrowserTabViewportPresentation = function(id) {
+BrowserWindow.prototype.waitForBrowserTabViewportPresentation = function(id, options) {
   const request = { window: this.id, id, started: Date.now() }
   report.presentationRequests.push(request)
-  return wait.call(this, id).then(presented => {
+  return wait.call(this, id, options).then(presented => {
     Object.assign(request, { presented, finished: Date.now() })
     return presented
   })
