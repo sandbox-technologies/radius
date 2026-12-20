@@ -20,7 +20,10 @@ export interface NativeBrowserShellViewportHostTarget {
     viewports: readonly NativeBrowserShellBrowserTabViewport[],
   ) => boolean
   focusBrowserTabViewport?: (webContentsHandleId: number) => boolean
-  waitForBrowserTabViewportPresentation?: (webContentsHandleId: number) => Promise<boolean>
+  waitForBrowserTabViewportPresentation?: (
+    webContentsHandleId: number,
+    options: { followResize: boolean },
+  ) => Promise<boolean>
   canRetryPresentation?: () => boolean
 }
 
@@ -449,7 +452,10 @@ export class NativeBrowserShellViewportGeometryController {
     let remaining = visible.length
     const request = (viewport: NativeBrowserShellBrowserTabViewport, attempt: number) => {
       const waitStartedAt = Date.now()
-      const result = Promise.resolve().then(() => current() ? wait(viewport.webContentsHandleId) : false)
+      // Older forks ignore the options argument and still need the bounded fallback.
+      const result = Promise.resolve().then(() => current()
+        ? wait(viewport.webContentsHandleId, { followResize: true })
+        : false)
       void result.catch(() => false).then((presented) => {
         if (typeof process !== 'undefined' && process.env?.RADIUS_NATIVE_SHELL_TRACE === '1') {
           console.log(`[native-shell-trace] presentation ${JSON.stringify({ tab: viewport.webContentsHandleId, sequence: geometry.sequence, presented, ms: Date.now() - waitStartedAt, staleGeneration: generation !== this.presentationGeneration, staleSequence: geometry.sequence !== this.latestGeometry?.sequence })}`)

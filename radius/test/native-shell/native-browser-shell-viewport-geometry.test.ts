@@ -554,7 +554,8 @@ function deferredPresentationFixture() {
   const presented: Array<[number, number]> = []
   const controller = new NativeBrowserShellViewportGeometryController({
     setBrowserTabViewports: () => true,
-    waitForBrowserTabViewportPresentation: id => new Promise<boolean>((resolve, reject) => {
+    waitForBrowserTabViewportPresentation: (id, options) => new Promise<boolean>((resolve, reject) => {
+      assert.deepEqual(options, { followResize: true })
       pending.push({ id, resolve, reject })
     }),
   }, undefined, (sequence, id) => presented.push([sequence, id]))
@@ -630,10 +631,15 @@ test('a scheduled retry cannot follow a released or replaced viewport', async t 
     pending.at(-1)!.resolve(false)
     await new Promise<void>(resolve => setImmediate(resolve))
   }
+  t.mock.timers.tick(5000)
+  await Promise.resolve()
+  assert.deepEqual(pending.map(request => request.id), [2, 3, 3], 'only the replacement retries')
+  pending.at(-1)!.resolve(false)
+  await new Promise<void>(resolve => setImmediate(resolve))
   controller.release()
   t.mock.timers.tick(5000)
   await Promise.resolve()
-  assert.deepEqual(pending.map(request => request.id), [2, 3])
+  assert.deepEqual(pending.map(request => request.id), [2, 3, 3], 'release cancels the next retry')
   assert.deepEqual(presented, [])
 })
 
