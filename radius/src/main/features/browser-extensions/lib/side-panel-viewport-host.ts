@@ -19,6 +19,7 @@ import type {
 } from '@shared/native-shell/contracts'
 import type { NativeBrowserShellBrowserTabViewport } from '@shared/native-shell/viewport-geometry-controller'
 
+import { repositionNativeBrowserSurfaceForWindow } from '../../browser-surfaces/native-surface-coordinator'
 import { getNativeBrowserShellTheme } from '../../native-shell/native-browser-shell'
 import { isProfileSpacePresentationHost } from '../../profiles/window-manager/profile-space-presentation'
 import type {
@@ -466,6 +467,7 @@ function broadcastWindowSidePanelState(
   // Reconcile native viewports first so detached surfaces being retired are
   // unbound from setBrowserTabViewports before macrotask teardown closes them.
   layoutReconciler?.(ownerWindow)
+  repositionNativeBrowserSurfaceForWindow(ownerWindow.id, 'find-in-page')
 
   if (ownerWindow.webContents.isDestroyed()) return
   const activeTabId = extensionSidePanelController.hasAnyOpenPanels(windowId)

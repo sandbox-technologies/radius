@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import test from 'node:test'
+import ts from 'typescript'
 
 import {
   normalizeInvocation,
@@ -888,6 +890,199 @@ test('Radius wires chrome.sidePanel across main, native-shell, preload, and rend
   assert.match(toolbarSource, /openSidePanelExtensionId/)
   assert.match(dockSource, /ref=\{setContentViewElement\}/)
   assert.match(dockSource, /\[boundHandle, contentViewElement, showDock\]/)
+  assert.match(
+    viewportHostSource,
+    /layoutReconciler\?\.\(ownerWindow\)\s*repositionNativeBrowserSurfaceForWindow\(ownerWindow\.id, 'find-in-page'\)/,
+  )
   assert.match(viewportHostSource, /setExtensionSidePanelExternalUrlOpener/)
   assert.match(viewportHostSource, /geometry\?\.splitViewports/)
+})
+
+test('Find-in-Page presenters reposition when side-panel layout reconciles a window', () => {
+  type TranspiledModule = Record<string, (...args: unknown[]) => unknown>
+  const loadModule = (relPath: string, deps: Record<string, unknown>): TranspiledModule => {
+    const exports: Record<string, unknown> = {}
+    const mod = { exports }
+    const code = ts.transpileModule(radiusSource(relPath), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText
+    const fn = new Function('require', 'exports', 'module', code) as (
+      req: (id: string) => unknown,
+      exp: Record<string, unknown>,
+      m: { exports: Record<string, unknown> },
+    ) => void
+    fn((id) => {
+      if (id in deps) return deps[id]
+      throw new Error(`Unexpected dependency in find-in-page test harness: ${id}`)
+    }, exports, mod)
+    return mod.exports as TranspiledModule
+  }
+
+  const coordinator = loadModule('src/main/features/browser-surfaces/native-surface-coordinator.ts', {
+    electron: { app: { isReady: () => false, isActive: () => true }, BrowserWindow: { fromId: () => null, getFocusedWindow: () => null } },
+    '../profiles/window-manager/profile-space-presentation': {
+      activeProfileSpaceWindow: (w: unknown) => w,
+      profileSpaceHost: (w: unknown) => w,
+    },
+  })
+
+  type Rect = { x: number; y: number; width: number; height: number }
+  const ipcHandlers = new Map<string, (...args: unknown[]) => unknown>()
+  const swiftUpdates: Array<{ shellId: string; request: Record<string, unknown> }> = []
+  const legacyUpdates: Array<Record<string, unknown>> = []
+  let swiftAvailable = true
+  const rectByTab = new Map<number, Rect | null | undefined>([
+    [101, { x: 0, y: 0, width: 1200, height: 800 }],
+    [102, { x: 600, y: 0, width: 600, height: 800 }],
+  ])
+
+  const sender = Object.assign(new EventEmitter(), {
+    id: 77,
+    isDestroyed: () => false,
+    send: () => {},
+  })
+  const sourceWindow = {
+    id: 9,
+    webContents: sender,
+    isDestroyed: () => false,
+    getNativeWindowHandle: () => Buffer.from('win-9'),
+  }
+
+  const nativeShellBridge = {
+    isFindInPageAvailable: () => swiftAvailable,
+    showFindInPage: () => true,
+    updateFindInPage: (shellId: string, request: Record<string, unknown>) => {
+      swiftUpdates.push({ shellId, request })
+      return true
+    },
+    hideFindInPage: () => true,
+  }
+  const legacyBridge = {
+    isAvailable: () => true,
+    showFindInPage: () => true,
+    updateFindInPage: (request: Record<string, unknown>) => {
+      legacyUpdates.push(request)
+      return true
+    },
+    hideFindInPage: () => true,
+  }
+  const nativeShellModule = {
+    getNativeBrowserShellIdForWebContents: () => 'shell-9',
+    getNativeBrowserShellViewportRect: (_wc: unknown, tabId?: number) =>
+      tabId === undefined ? null : rectByTab.get(tabId),
+  }
+
+  const findInPageModule = loadModule('src/main/features/find-in-page/find-in-page.ts', {
+    electron: {
+      BrowserWindow: { fromWebContents: () => sourceWindow },
+      ipcMain: { handle: (channel: string, handler: (...args: unknown[]) => unknown) => ipcHandlers.set(channel, handler) },
+    },
+    '@shared/find-in-page/contracts': {
+      FIND_IN_PAGE_EVENT_CHANNEL: 'find:event',
+      FIND_IN_PAGE_HIDE_CHANNEL: 'find:hide',
+      FIND_IN_PAGE_SHOW_CHANNEL: 'find:show',
+      FIND_IN_PAGE_UPDATE_CHANNEL: 'find:update',
+    },
+    '@main/features/browser-surfaces/native-surface-coordinator': coordinator,
+    '@main/features/find-in-page/native-find-in-page-bridge': { getNativeFindInPageBridge: () => legacyBridge },
+    '@main/lib/native-appearance': { getNativeAppearanceForWindow: () => 'light' },
+    '@main/features/native-shell/native-browser-shell-bridge': { getNativeBrowserShellBridge: () => nativeShellBridge },
+    '@main/features/native-shell/native-browser-shell': nativeShellModule,
+  })
+  findInPageModule.registerFindInPageHandlers()
+
+  const show = ipcHandlers.get('find:show')!
+  const update = ipcHandlers.get('find:update')!
+  const hide = ipcHandlers.get('find:hide')!
+
+  // 1. Swift Find-in-Page session repositions on dock open, preserves targetWebContentsId across
+  //    match-count-only updates, tracks targetWebContentsId switches, and restores on dock close.
+  assert.equal(
+    show({ sender }, { sessionId: 's1', targetWebContentsId: 101, viewportRect: { x: 0, y: 0, width: 1200, height: 800 }, value: 'abc', matchCount: 2, activeMatchOrdinal: 1 }),
+    true,
+  )
+  rectByTab.set(101, { x: 0, y: 0, width: 840, height: 800 })
+  assert.equal(coordinator.repositionNativeBrowserSurfaceForWindow(9, 'find-in-page'), true)
+  assert.equal(swiftUpdates.length, 1)
+  assert.deepEqual(swiftUpdates[0], {
+    shellId: 'shell-9',
+    request: {
+      sessionId: 's1',
+      targetWebContentsId: 101,
+      viewportRect: { x: 0, y: 0, width: 840, height: 800 },
+      value: undefined,
+      matchCount: undefined,
+      activeMatchOrdinal: undefined,
+    },
+  })
+
+  // Unrelated window or non-matching surface kind does not reposition window 9's Find panel.
+  assert.equal(coordinator.repositionNativeBrowserSurfaceForWindow(999, 'find-in-page'), false)
+  assert.equal(coordinator.repositionNativeBrowserSurfaceForWindow(9, 'omnibar'), false)
+  assert.equal(swiftUpdates.length, 1)
+
+  // Updating targetWebContentsId redirects future dock repositions to the new split pane.
+  assert.equal(update({ sender }, { sessionId: 's1', targetWebContentsId: 102, matchCount: 4, activeMatchOrdinal: 2 }), true)
+  rectByTab.set(102, { x: 600, y: 0, width: 240, height: 800 })
+  assert.equal(coordinator.repositionNativeBrowserSurfaceForWindow(9, 'find-in-page'), true)
+  assert.deepEqual(swiftUpdates.at(-1)?.request.viewportRect, { x: 600, y: 0, width: 240, height: 800 })
+
+  // Null/undefined native rect (hidden tab or non-native fallback) is a safe no-op.
+  const countBeforeNull = swiftUpdates.length
+  rectByTab.set(102, null)
+  assert.equal(coordinator.repositionNativeBrowserSurfaceForWindow(9, 'find-in-page'), true)
+  assert.equal(swiftUpdates.length, countBeforeNull)
+
+  // Closing Find-in-Page unregisters reposition cleanly.
+  assert.equal(hide({ sender }, { sessionId: 's1' }), true)
+  assert.equal(coordinator.repositionNativeBrowserSurfaceForWindow(9, 'find-in-page'), false)
+  assert.equal(swiftUpdates.length, countBeforeNull)
+
+  // 2. Legacy Find-in-Page presenter also repositions on dock layout change.
+  swiftAvailable = false
+  rectByTab.set(101, { x: 0, y: 0, width: 840, height: 800 })
+  assert.equal(
+    show({ sender }, { sessionId: 's2', targetWebContentsId: 101, viewportRect: { x: 0, y: 0, width: 840, height: 800 }, value: 'xyz', matchCount: 1, activeMatchOrdinal: 1 }),
+    true,
+  )
+  rectByTab.set(101, { x: 0, y: 0, width: 1200, height: 800 })
+  assert.equal(coordinator.repositionNativeBrowserSurfaceForWindow(9, 'find-in-page'), true)
+  assert.equal(legacyUpdates.length, 1)
+  assert.deepEqual(legacyUpdates[0].viewportRect, { x: 0, y: 0, width: 1200, height: 800 })
+  assert.equal(hide({ sender }, { sessionId: 's2' }), true)
+
+  // 3. Main-owned omnibox Find-in-Page (window-find.ts) repositions and unregisters on dispose.
+  swiftAvailable = true
+  const windowFindModule = loadModule('src/main/browser-runtime/window-find.ts', {
+    'node:crypto': { randomUUID: () => 'wf-1' },
+    '../features/native-shell/native-browser-shell-bridge': { getNativeBrowserShellBridge: () => nativeShellBridge },
+    '../features/native-shell/native-browser-shell': nativeShellModule,
+    '../features/browser-surfaces/native-surface-coordinator': coordinator,
+  })
+  const tabContents = Object.assign(new EventEmitter(), {
+    isDestroyed: () => false,
+    findInPage: () => 1,
+    stopFindInPage: () => {},
+  })
+  const windowFind = windowFindModule.createWindowFind(
+    sourceWindow,
+    () => tabContents,
+    () => true,
+    () => () => {},
+  ) as { show: (tabId: number, query: string) => void; dispose: () => void }
+
+  rectByTab.set(101, { x: 0, y: 0, width: 1200, height: 800 })
+  windowFind.show(101, 'hello')
+  rectByTab.set(101, { x: 0, y: 0, width: 840, height: 800 })
+  assert.equal(coordinator.repositionNativeBrowserSurfaceForWindow(9, 'find-in-page'), true)
+  assert.deepEqual(swiftUpdates.at(-1), {
+    shellId: 'shell-9',
+    request: {
+      sessionId: 'wf-1',
+      targetWebContentsId: 101,
+      viewportRect: { x: 0, y: 0, width: 840, height: 800 },
+    },
+  })
+  windowFind.dispose()
+  assert.equal(coordinator.repositionNativeBrowserSurfaceForWindow(9, 'find-in-page'), false)
 })

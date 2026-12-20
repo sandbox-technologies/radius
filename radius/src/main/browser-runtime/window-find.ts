@@ -58,7 +58,21 @@ export function createWindowFind(window: BrowserWindow, contentsFor: (id: number
         else run(event.action === 'next', true)
       })
       if (!shown) { cleanup(); throw Error('Native find presenter rejected the session') }
-      enterNativeBrowserSurface(window.id, { kind: 'find-in-page', token, close: cleanup })
+      enterNativeBrowserSurface(window.id, {
+        kind: 'find-in-page',
+        token,
+        reposition: () => {
+          if (!active || window.isDestroyed() || window.webContents.isDestroyed()) return
+          const refreshedRect = getNativeBrowserShellViewportRect(window.webContents, tabId)
+          if (!refreshedRect) return
+          bridge.updateFindInPage(shellId, {
+            sessionId,
+            targetWebContentsId: tabId,
+            viewportRect: refreshedRect,
+          })
+        },
+        close: cleanup,
+      })
       run()
     },
   }
