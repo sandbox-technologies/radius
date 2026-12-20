@@ -51,3 +51,48 @@ test('desktop releases only the ended turn and detaches surviving cursor on disc
   assert.equal(controls.size, 0)
   assert.equal(origins.size, 0)
 })
+
+const runtimeScript = ts.transpileModule(source.slice(source.indexOf('export const chatTurnService')), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText
+
+for (const stop of ['cancelTurn', 'cancelConversation', 'stopProject'] as const) {
+  test(`${stop} catches a retry accepted after stop`, async () => {
+    const calls: string[] = []
+    let accept!: () => void
+    let sent!: () => void
+    const started = new Promise<void>(resolve => { sent = resolve })
+    const api = {} as { chatTurnService: typeof import('../../src/main/lib/chat/chat-turn-runtime').chatTurnService }
+    vm.runInNewContext(runtimeScript, {
+      exports: api, preparing: new Map(), origins: new Map(), app: {}, process: { env: {} },
+      resolveRuntimeCwd: () => '/project', isPathWithinWorkspace: (a: string, b: string) => a === b,
+      harnessProviderForRuntimeModel: () => 'claude', blockedWorkspaceActivity: () => false,
+      getRuntimeManagedAgentSecretValuesForTurn: async () => [], loadRadiusProductSkillRuntimeContext: async () => {},
+      resolveSkillMentionPaths: async () => {}, attachTabContextForTurn: async () => {},
+      environment: () => ({}), shouldRecordChatTelemetry: () => false,
+      getNativeSettingsPreferences: () => ({}), isPrivateBrowsingProfileId: () => false,
+      async call(method: string, arg: { requestId?: string }) {
+        calls.push(method)
+        if (method === 'cancelTurn') assert.equal(arg.requestId, 'retry')
+        if (method === 'startTurn') {
+          sent()
+          await new Promise<void>(resolve => { accept = resolve })
+          return { ok: true, requestId: 'retry' }
+        }
+      },
+    })
+    const service = api.chatTurnService
+    const result = service.startTurn({
+      requestId: 'retry', conversationId: 'chat', context: { runtime: {}, identity: {} }, request: {},
+    } as Parameters<typeof service.startTurn>[0], {} as Parameters<typeof service.startTurn>[1])
+    await started
+    const stopping = stop === 'stopProject' ? service.stopProject('/project')
+      : stop === 'cancelTurn' ? service.cancelTurn({ requestId: 'retry' }) : service.cancelConversation('chat')
+    assert.ok(!calls.includes('stopProject'))
+    accept()
+    await assert.rejects(result, /Cancelled during startup/)
+    await stopping
+    assert.deepEqual(calls, stop === 'stopProject'
+      ? ['startTurn', 'cancelTurn', 'stopProject'] : ['startTurn', stop, 'cancelTurn'])
+  })
+}

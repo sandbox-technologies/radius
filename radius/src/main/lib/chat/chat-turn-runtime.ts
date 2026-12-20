@@ -78,7 +78,7 @@ function environment(request: BrowserShellChatTurnStartRequest, sender: WebConte
 
 type Origin = { sender: WebContents; tabs?: TurnTabContext }
 const origins = new Map<string, Origin>()
-const preparing = new Map<string, { cwd: string; id: string; aborted: boolean }>()
+const preparing = new Map<string, { cwd: string; id: string; aborted: boolean; done: Promise<void> }>()
 type Control = Extract<HostEffect, { type: 'started' }> & { heartbeat: NodeJS.Timeout; attachments: Map<string, WebContents> }
 const controls = new Map<string, Control>()
 
@@ -173,7 +173,9 @@ export function onEffect(effect: HostEffect) {
 export const chatTurnService = {
   async startTurn(request: BrowserShellChatTurnStartRequest, sender: WebContents) {
     const cwd = resolveRuntimeCwd(request)
-    const pending = { cwd, id: request.conversationId, aborted: false }
+    let finish!: () => void
+    const done = new Promise<void>((resolve) => { finish = resolve })
+    const pending = { cwd, id: request.conversationId, aborted: false, done }
     preparing.set(request.requestId, pending)
     const provider = harnessProviderForRuntimeModel(request.context.runtime.model) ?? request.context.runtime.provider
     try {
@@ -197,6 +199,11 @@ export const chatTurnService = {
       }
       if (request.queue) {
         await call('enqueue', request, host)
+        if (pending.aborted) {
+          await call('updateQueue', { action: 'remove', conversationId: pending.id, id: request.requestId })
+          await call('cancelTurn', { requestId: request.requestId })
+          throw Error('Cancelled during startup.')
+        }
         return {
           ok: true,
           requestId: request.requestId,
@@ -204,12 +211,19 @@ export const chatTurnService = {
       }
       const response = await call('startTurn', request, host)
       if (!response.ok || response.requestId !== request.requestId) origins.delete(request.requestId)
+      // A stop can reach radiusd before a retry has finished forking.
+      // Target only this request, never a different turn it joined.
+      if (pending.aborted && response.ok && response.requestId === request.requestId) {
+        await call('cancelTurn', { requestId: request.requestId })
+        throw Error('Cancelled during startup.')
+      }
       return response
     } catch (error) {
       origins.delete(request.requestId)
       throw error
     } finally {
-      preparing.delete(request.requestId)
+      if (preparing.get(request.requestId) === pending) preparing.delete(request.requestId)
+      finish()
     }
   },
   attachBrowserControl(request: BrowserShellChatTurnControlAttachRequest, sender: WebContents) {
@@ -241,7 +255,9 @@ export const chatTurnService = {
     )
   },
   async stopProject(path: string) {
-    for (const pending of preparing.values()) if (isPathWithinWorkspace(pending.cwd, path)) pending.aborted = true
+    const starts = [...preparing.values()].filter(item => isPathWithinWorkspace(item.cwd, path))
+    for (const pending of starts) pending.aborted = true
+    await Promise.all(starts.map(item => item.done))
     return call('stopProject', path)
   },
 }

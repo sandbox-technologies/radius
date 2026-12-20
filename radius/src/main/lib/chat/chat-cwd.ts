@@ -16,9 +16,6 @@ interface CwdMap {
   [chatId: string]: string
 }
 
-let cached: CwdMap | null = null
-let cachedMoved: CwdMap | null = null
-
 function mapPath(): string {
   const userData = runtimeHost().userDataPath
   return join(userData, 'chat-cwd-map.json')
@@ -29,25 +26,26 @@ function movedMapPath(): string {
   return join(userData, 'chat-moved-cwd-map.json')
 }
 
-function loadMovedMap(): CwdMap {
-  if (cachedMoved) return cachedMoved
+// Both the desktop and radiusd replace these files. Read the latest
+// snapshot before lookups and before merging a change for another chat.
+function readMap(path: string): CwdMap {
   try {
-    const raw = readFileSync(movedMapPath(), 'utf8')
-    cachedMoved = JSON.parse(raw) as CwdMap
-    return cachedMoved
+    return JSON.parse(readFileSync(path, 'utf8')) ?? {}
   } catch {
-    cachedMoved = {}
-    return cachedMoved
+    return {}
   }
 }
 
-function persistMovedMap(): void {
-  if (!cachedMoved) return
+function loadMovedMap(): CwdMap {
+  return readMap(movedMapPath())
+}
+
+function persistMovedMap(map: CwdMap): void {
   try {
     const filePath = movedMapPath()
     const dir = filePath.slice(0, filePath.lastIndexOf('/'))
     if (dir && !existsSync(dir)) mkdirSync(dir, { recursive: true })
-    writeJsonAtomic(filePath, cachedMoved, { space: 2, trailingNewline: false })
+    writeJsonAtomic(filePath, map, { space: 2, trailingNewline: false })
   } catch (err) {
     console.warn(`${LOG} persist moved map failed:`, err)
   }
@@ -73,35 +71,26 @@ export function setMovedLocalCwdForChat(chatId: string, cwdPath: string | null):
   if (!cwdPath || !cwdPath.trim()) {
     if (normalizedId in map) {
       delete map[normalizedId]
-      persistMovedMap()
+      persistMovedMap(map)
     }
     return
   }
   const normalizedPath = cwdPath.trim()
   if (map[normalizedId] === normalizedPath) return
   map[normalizedId] = normalizedPath
-  persistMovedMap()
+  persistMovedMap(map)
 }
 
 function loadMap(): CwdMap {
-  if (cached) return cached
-  try {
-    const raw = readFileSync(mapPath(), 'utf8')
-    cached = JSON.parse(raw) as CwdMap
-    return cached
-  } catch {
-    cached = {}
-    return cached
-  }
+  return readMap(mapPath())
 }
 
-function persistMap(): void {
-  if (!cached) return
+function persistMap(map: CwdMap): void {
   try {
     const path = mapPath()
     const dir = path.slice(0, path.lastIndexOf('/'))
     if (dir && !existsSync(dir)) mkdirSync(dir, { recursive: true })
-    writeJsonAtomic(path, cached, { space: 2, trailingNewline: false })
+    writeJsonAtomic(path, map, { space: 2, trailingNewline: false })
   } catch (err) {
     console.warn(`${LOG} persist failed:`, err)
   }
@@ -129,7 +118,7 @@ export function setCwdForChat(chatId: string, cwdPath: string): void {
   const map = loadMap()
   if (map[normalizedId] === normalizedPath) return
   map[normalizedId] = normalizedPath
-  persistMap()
+  persistMap(map)
 }
 
 export function resolveCwdForChat(chatId: string, chatTitle?: string): string {
@@ -144,7 +133,7 @@ export function resolveCwdForChat(chatId: string, chatTitle?: string): string {
   if (harnessWorkspace) {
     mkdirSync(harnessWorkspace, { recursive: true })
     map[chatId] = harnessWorkspace
-    persistMap()
+    persistMap(map)
     return harnessWorkspace
   }
 
@@ -164,6 +153,6 @@ export function resolveCwdForChat(chatId: string, chatTitle?: string): string {
   }
 
   map[chatId] = candidate
-  persistMap()
+  persistMap(map)
   return candidate
 }
