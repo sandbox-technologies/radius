@@ -171,7 +171,7 @@ describe('one work disclosure across in-turn compaction', () => {
     expect(container.textContent).toContain('Worked for 7s')
   })
 
-  it('preserves real partial-answer boundaries while commentary, reconnects and steers remain in work', async () => {
+  it('keeps reconnects, compaction, and steers in one work block while assistant prose splits chronologically', async () => {
     const run = runWithCompaction('system', false)
     const before = run.items[0], compact = run.items[1], after = run.items[2], answer = run.items[3]
     const commentary: AgentEventItem = { kind: 'assistant', key: 'commentary', runId: 'run', segmentId: 'commentary',
@@ -180,16 +180,20 @@ describe('one work disclosure across in-turn compaction', () => {
       message: 'Reconnecting…', display: 'status', presentation: 'reconnecting' }
     const steer: AgentEventItem = { kind: 'system', key: 'steer', runId: 'run', level: 'info',
       message: 'Steered conversation', display: 'status', presentation: 'steering' }
-    run.items = [before, commentary, reconnect, compact, steer, after, answer]
+    run.items = [before, reconnect, compact, steer, after, answer]
     expect(buildChatTurnRenderSource([run]).workBlocks).toHaveLength(1)
     await renderRun(run)
     expect(container.querySelectorAll('[data-streaming-style-part="worked-disclosure"]')).toHaveLength(1)
-    run.items = [before, compact, { ...commentary, phase: 'partial_answer' }, after, answer]
-    expect(buildChatTurnRenderSource([run]).orderedBlocks.map(block => block.kind)).toEqual([
-      'work', 'final-assistant', 'work', 'final-assistant',
-    ])
-    await renderRun(run)
-    expect(container.querySelectorAll('[data-streaming-style-part="worked-disclosure"]')).toHaveLength(2)
+
+    for (const phase of ['commentary', 'partial_answer'] as const) {
+      run.items = [before, compact, { ...commentary, phase }, after, answer]
+      expect(buildChatTurnRenderSource([run]).orderedBlocks.map(block => block.kind)).toEqual([
+        'work', 'final-assistant', 'work', 'final-assistant',
+      ])
+      await renderRun(run)
+      expect(container.querySelectorAll('[data-streaming-style-part="worked-disclosure"]')).toHaveLength(2)
+      expect(container.textContent).toContain('Continuing the same work.')
+    }
   })
 
   it('includes a trailing compaction in elapsed work exactly once', async () => {

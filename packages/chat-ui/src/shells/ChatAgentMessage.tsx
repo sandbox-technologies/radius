@@ -5,11 +5,12 @@ import type { AgentEventItem, AgentRunEntry, ToolItem } from '@inspector/chat-co
 import { ContextCompactionDivider } from '../agent-items/ContextCompactionDivider'
 import { AgentEventPayloadWrapper } from '../agent-items/AgentEventPayloadWrapper'
 import { extractPlanDocumentPayload } from '../tools/PlanDocument/payload'
-import { isCompactionTool, isQuestionTool } from '../tools/helpers'
+import { isCompactionTool } from '../tools/helpers'
 import { useAsyncQuestionControls } from '../tools/AsyncQuestionChip'
 import { isQuestionAnswerSteering } from './chatTurnSteeringPresentation'
 import { CopyAgentResponseButton } from './CopyAgentResponseButton'
 import { PlanningTransition } from '../agent-items/PlanningTransition'
+import { isInterleavedToolVisible } from '../agent-items/interleavedToolVisibility'
 import { AgentStreamingContext } from '../contexts/AgentStreamingContext'
 import { ChatVirtualRowGeometryContext } from '../contexts/ChatVirtualRowGeometryContext'
 import type { ChatTranscriptUserEntry } from '../contexts/ChatTranscriptUserEntry'
@@ -135,12 +136,9 @@ function hasRenderableAgentItemSurface(item: AgentEventItem): boolean {
     case 'thinking':
       return item.text.trim().length > 0 || Boolean(item.children?.some(hasRenderableAgentItemSurface))
     case 'interleaved-explore':
-      return item.items.some((interleavedItem) => {
-        if (interleavedItem.kind === 'thinking-segment') {
-          return interleavedItem.text.trim().length > 0
-        }
-        return hasRenderableAgentItemSurface(interleavedItem)
-      })
+      return item.items.some((interleavedItem) =>
+        interleavedItem.kind !== 'thinking-segment' && hasRenderableAgentItemSurface(interleavedItem),
+      )
     case 'explore':
       return item.items.some(hasRenderableAgentItemSurface)
     case 'system':
@@ -150,7 +148,7 @@ function hasRenderableAgentItemSurface(item: AgentEventItem): boolean {
     case 'log':
       return item.text.trim().length > 0
     case 'tool':
-      return true
+      return item.toolName?.toLowerCase() !== 'toolsearch'
   }
 }
 
@@ -159,7 +157,7 @@ function hasRenderableAgentItemSurface(item: AgentEventItem): boolean {
  * context markers, not work: like the ContextCompactionDivider they stay
  * visible in the transcript instead of collapsing into "Worked for Xs".
  */
-function isCompactionToolItem(item: AgentEventItem): boolean {
+function isCompactionToolItem(item: AgentEventItem): item is ToolItem {
   return item.kind === 'tool' && isCompactionTool(item)
 }
 
@@ -220,27 +218,75 @@ function workItemHasLiveTool(item: AgentEventItem): boolean {
   return false
 }
 
-function hasRenderableWorkSurface(item: AgentEventItem): boolean {
-  // Transition notices stay in the collapsible work region alongside tool calls.
-  if (isSteeringTranscriptStatusItem(item) || isReconnectTranscriptStatusItem(item)) return true
+function isChronologicalAssistantProse(
+  item: AgentEventItem,
+): item is Extract<AgentEventItem, { kind: 'assistant' }> {
   return (
-    hasRenderableAgentItemSurface(item) &&
-    !isTranscriptStatusItem(item) &&
-    !isContextCompactionItem(item) &&
-    !isCompactionToolItem(item) &&
-    !isPlanDocumentItem(item) &&
-    item.kind !== 'assistant'
+    item.kind === 'assistant' &&
+    !item.asyncQuestions?.length &&
+    item.delivery !== 'async' &&
+    item.text.trim().length > 0
   )
 }
 
-function nextRenderableWorkIndex(
-  items: AgentEventItem[],
-  originalIdx: number,
-): number {
-  for (let idx = originalIdx + 1; idx < items.length; idx += 1) {
-    if (hasRenderableWorkSurface(normalizeInterleavedWork(items[idx]))) return idx
+function hasPendingTool(item: AgentEventItem): boolean {
+  if (item.kind === 'tool') return item.status === 'pending'
+  if (item.kind === 'explore' || item.kind === 'interleaved-explore') {
+    return item.items.some((child) => child.kind === 'tool' && child.status === 'pending')
   }
-  return items.length
+  if (item.kind === 'thinking') {
+    return Boolean(item.children?.some(hasPendingTool))
+  }
+  return false
+}
+
+function isVisibleRunningTailItem(item: AgentEventItem): boolean {
+  if (item.kind === 'tool') {
+    return item.toolName?.toLowerCase() !== 'toolsearch' && isLiveToolStatus(item.status)
+  }
+  if (item.kind === 'interleaved-explore') {
+    return item.items.some(
+      (child) =>
+        child.kind === 'tool' &&
+        isLiveToolStatus(child.status) &&
+        isInterleavedToolVisible(child),
+    )
+  }
+  if (item.kind === 'explore') {
+    return item.items.some((child) => child.kind === 'tool' && isLiveToolStatus(child.status))
+  }
+  if (item.kind === 'thinking') {
+    return Boolean(
+      item.children?.some(
+        (child) =>
+          (child.kind === 'tool' && isLiveToolStatus(child.status)) ||
+          (child.kind === 'explore' &&
+            child.items.some((tool) => tool.kind === 'tool' && isLiveToolStatus(tool.status))),
+      ),
+    )
+  }
+  return false
+}
+
+function isMeaningfulTailCandidate(item: AgentEventItem): boolean {
+  if (item.kind === 'tool' && item.toolName?.toLowerCase() === 'toolsearch') return false
+  if (item.kind === 'assistant') {
+    return Boolean(item.asyncQuestions?.length) || item.text.trim().length > 0
+  }
+  if (item.kind === 'thinking') {
+    return item.text.trim().length > 0 || Boolean(item.children?.length)
+  }
+  if (item.kind === 'interleaved-explore') {
+    return item.items.some((child) =>
+      child.kind === 'thinking-segment'
+        ? child.text.trim().length > 0
+        : isMeaningfulTailCandidate(child),
+    )
+  }
+  if (item.kind === 'explore') return item.items.some(isMeaningfulTailCandidate)
+  if (item.kind === 'system' || item.kind === 'error') return item.message.trim().length > 0
+  if (item.kind === 'log') return item.text.trim().length > 0
+  return true
 }
 
 // ----------------------------------------------------------------------------
@@ -458,13 +504,6 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
     'pb-2',
     dimmedClasses,
   )
-  const lastAssistantTextIndex = React.useMemo(() => {
-    for (let idx = item.entry.items.length - 1; idx >= 0; idx -= 1) {
-      const agentItem = item.entry.items[idx]
-      if (agentItem.kind === 'assistant' && agentItem.text.trim().length > 0) return idx
-    }
-    return -1
-  }, [item.entry.items])
   // Contract: the `isLast` flag we pass to `renderAgentItem` is gated on
   // `isStreaming` here so callers can safely forward it as their own
   // `isStreaming` prop without re-anding it (and without taking a dep on
@@ -478,15 +517,14 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
     isWorkItem: boolean
   }> = []
 
-  // Adjacent completed segments share the next work item, or the end of
-  // the run. Work inside an expanded item still follows its local order.
-  let nextWork = -1
-  for (let originalIdx = 0; originalIdx < item.entry.items.length; originalIdx += 1) {
-    const agentItem = normalizeInterleavedWork(item.entry.items[originalIdx])
+  const normalizedItems = item.entry.items.map(normalizeInterleavedWork)
+
+  for (let originalIdx = 0; originalIdx < normalizedItems.length; originalIdx += 1) {
+    const agentItem = normalizedItems[originalIdx]
     if (!hasRenderableAgentItemSurface(agentItem)) continue
 
     if (isContextCompactionItem(agentItem)) {
-      const hasLaterVisibleActivity = item.entry.items
+      const hasLaterVisibleActivity = normalizedItems
         .slice(originalIdx + 1)
         .some((laterItem) => !isContextCompactionItem(laterItem) && hasRenderableAgentItemSurface(laterItem))
       const isActiveCompaction =
@@ -515,32 +553,18 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
       continue
     }
 
-    // Scan each suffix only once, and only for possible answers.
-    const hasLaterWork = () => {
-      if (nextWork <= originalIdx) nextWork = nextRenderableWorkIndex(item.entry.items, originalIdx)
-      return nextWork < item.entry.items.length
-    }
-    // Only an explicit provider final-answer phase can settle live work.
-    // isFinal means this text segment completed, which is also true for
-    // commentary. Untagged messages retain the completed-turn fallback.
-    const isFinalAssistantText =
+    // Chronological ACP rendering: user-facing assistant prose always renders
+    // in place at top level in arrival order and never enters WorkedActivityDisclosure.
+    const isPendingAsyncQuestion =
       agentItem.kind === 'assistant' &&
-      !agentItem.asyncQuestions?.length &&
-      agentItem.delivery !== 'async' &&
-      agentItem.text.trim().length > 0 &&
-      (agentItem.isFinal || originalIdx === lastAssistantTextIndex) &&
-      (!(isStreaming && isLastAgentRun) ||
-        (agentItem.phase === 'final_answer' && originalIdx === lastAssistantTextIndex)) &&
-      !hasLaterWork()
+      Boolean(agentItem.asyncQuestions?.length) &&
+      asyncQuestionControls?.state(agentItem) === 'pending'
+    const isAssistantProse = isChronologicalAssistantProse(agentItem)
     const isWorkItem =
-      !isFinalAssistantText &&
-      !(agentItem.kind === 'assistant' && agentItem.phase === 'partial_answer'
-        && agentItem.delivery !== 'async' && !agentItem.asyncQuestions?.length
-        && agentItem.text.trim().length > 0) &&
+      !isAssistantProse &&
       // Only the recovery action stays outside work. Open and answered
       // questions are normal activity, not permanent transcript badges.
-      !(agentItem.kind === 'assistant' && agentItem.asyncQuestions?.length
-        && asyncQuestionControls?.state(agentItem) === 'pending') &&
+      !isPendingAsyncQuestion &&
       !isPlanDocumentItem(agentItem) &&
       !isCompactionToolItem(agentItem) &&
       // Steering and reconnect notices belong to the active work region;
@@ -555,7 +579,7 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
         agentItem={agentItem}
         isLast={isStreaming && isLastAgentRun && originalIdx === itemCount - 1}
         allowOffscreenCulling={isWorkItem}
-        largeAnswerPart={isFinalAssistantText && originalIdx >= largeAnswerStart}
+        largeAnswerPart={isAssistantProse && originalIdx >= largeAnswerStart}
         visualStyle={visualStyle}
         dimmedClasses={dimmedClasses}
         dimmedStyle={dimmedStyle}
@@ -573,24 +597,29 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
 
   const workEntries = renderedEntries.filter((entry) => entry.isWorkItem && !isSteeringTranscriptStatusItem(entry.agentItem))
   const finalEntries = renderedEntries.filter((entry) => !entry.isWorkItem)
-  const finalAgentResponseParts: string[] = []
-  let finalAnswerStartedAtMs: number | undefined
-  let hasFinalText = false
-  for (const entry of finalEntries) {
-    if (entry.agentItem.kind !== 'assistant' || entry.agentItem.asyncQuestions?.length || entry.agentItem.delivery === 'async') continue
-    const responsePart = entry.agentItem.text.trim()
-    if (responsePart) {
-      finalAgentResponseParts.push(responsePart)
-      // A visible partial answer contributes to copy/review, but must not stop
-      // the live work timer or collapse the following tool activity.
-      if (entry.agentItem.phase !== 'partial_answer' || !(isStreaming && isLastAgentRun)) {
-        hasFinalText = true
-        if (entry.agentItem.phase !== 'partial_answer') {
-          finalAnswerStartedAtMs = entry.agentItem.startedAtMs ?? finalAnswerStartedAtMs
-        }
-      }
+  let lastWorkRenderedIdx = -1
+  for (let idx = renderedEntries.length - 1; idx >= 0; idx -= 1) {
+    if (renderedEntries[idx].isWorkItem) {
+      lastWorkRenderedIdx = idx
+      break
     }
   }
+  const finalAgentResponseParts: string[] = []
+  let tailPostWorkProse: Extract<AgentEventItem, { kind: 'assistant' }> | null = null
+  for (let idx = 0; idx < renderedEntries.length; idx += 1) {
+    const entry = renderedEntries[idx]
+    if (entry.isWorkItem || !isChronologicalAssistantProse(entry.agentItem)) continue
+    const isPartial = entry.agentItem.phase === 'partial_answer'
+    const isAfterLastWork = idx > lastWorkRenderedIdx
+    if (!isPartial && !isAfterLastWork) continue
+    finalAgentResponseParts.push(entry.agentItem.text.trim())
+    if (isAfterLastWork) {
+      tailPostWorkProse = entry.agentItem
+    }
+  }
+  const hasFinalText =
+    finalAgentResponseParts.length > 0 &&
+    (!(isStreaming && isLastAgentRun) || tailPostWorkProse?.phase === 'final_answer')
   const hasErrorWorkItem = workEntries.some((entry) => entry.agentItem.kind === 'error')
   const hasCompactionBoundary = finalEntries.some(
     (entry) => isContextCompactionItem(entry.agentItem) || isCompactionToolItem(entry.agentItem),
@@ -667,9 +696,11 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
   let nextIntraTurnUserEntryIndex = 0
   let lastRenderedContentKind: 'agent' | 'intra-turn-user' | null = null
 
-  const lastWorkEntry = workEntries.length > 0 ? workEntries[workEntries.length - 1] : undefined
-
-  const flushWorkEntries = (hasFollowingContent: boolean) => {
+  const flushWorkEntries = (
+    hasFollowingContent: boolean,
+    flushedByFollowingItem: boolean,
+    closingStartedAtMs?: number,
+  ) => {
     if (pendingSegments.length === 0) return
     const segs = pendingSegments.splice(0, pendingSegments.length)
     const workEntriesInBlock = segs.flatMap((seg) =>
@@ -686,18 +717,21 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
       return
     }
 
-    // A known final answer settles the last work block before hooks finish.
-    // Commentary and async questions cannot settle it. Earlier blocks superseded by later work do
-    // collapse once their successor block exists — unless they still contain a
-    // live tool (a background subagent keeps its block "Working" from a prior
-    // position within the current run). Only the last run can be active: a
-    // background row left 'started' by a cancelled turn must not re-expand its
-    // block whenever a later turn streams. The isStreaming gate protects
-    // against stuck-started items on history rehydration.
-    const containsLastWorkEntry = lastWorkEntry !== undefined && workEntriesInBlock.includes(lastWorkEntry)
+    // Chronological active rule: a work block flushed by a following top-level
+    // item (e.g. assistant prose or plan document) settles immediately unless
+    // it still contains a live tool (such as a background subagent) or an open
+    // async question awaiting user input. The trailing work block remains active
+    // while the turn is streaming so tool-to-tool reasoning gaps do not collapse
+    // and reopen the drawer.
     const blockHasLiveToolChild = workEntriesInBlock.some((entry) => workItemHasLiveTool(entry.agentItem))
+    const blockHasLiveAsyncQuestion = workEntriesInBlock.some(
+      (entry) =>
+        entry.agentItem.kind === 'assistant' &&
+        Boolean(entry.agentItem.asyncQuestions?.length) &&
+        asyncQuestionControls?.state(entry.agentItem) === 'open',
+    )
     const isActiveWorkBlock = isStreaming && isLastAgentRun &&
-      ((containsLastWorkEntry && !hasFinalText) || blockHasLiveToolChild)
+      (!flushedByFollowingItem || blockHasLiveToolChild || blockHasLiveAsyncQuestion)
 
     // Coalesce consecutive work entries into one collapsible body; pinned
     // transition content breaks the body run but keeps one shared header/toggle.
@@ -743,7 +777,7 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
       >
         <WorkedActivityDisclosure
           workItems={workEntriesInBlock.map((entry) => entry.agentItem)}
-          finalAnswerStartedAtMs={containsLastWorkEntry ? finalAnswerStartedAtMs : undefined}
+          finalAnswerStartedAtMs={closingStartedAtMs}
           isActive={isActiveWorkBlock}
           defaultOpen={isActiveWorkBlock}
           hasError={hasErrorWorkItem}
@@ -836,12 +870,14 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
       continue
     }
 
-    flushWorkEntries(true)
+    const closingStartedAtMs =
+      isChronologicalAssistantProse(entry.agentItem) ? entry.agentItem.startedAtMs : undefined
+    flushWorkEntries(true, true, closingStartedAtMs)
     renderedItems.push(entry.content)
     lastRenderedContentKind = 'agent'
   }
 
-  flushWorkEntries(Boolean(fileChangeSummary))
+  flushWorkEntries(Boolean(fileChangeSummary), false)
   // Steer bubbles whose "Steered conversation" notice has not arrived yet
   // (optimistic, pre-round-trip) render top-level at the tail.
   while (nextIntraTurnUserEntryIndex < intraTurnUserEntries.length) {
@@ -868,9 +904,39 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
     )
   }
 
-  const hasPendingQuestion = workEntries.some(({ agentItem }) =>
-    agentItem.kind === 'tool' && agentItem.status === 'pending' && isQuestionTool(agentItem))
-  const showPlanningDuringGap = isLastAgentRun && (isAwaitingAgentEvent || isCompacting) && !hasCompactionBoundary && !hasPendingQuestion
+  // Single-source turn-tail "Thinking" / compaction status:
+  // Shown only for the active turn when no pending user input is blocking and
+  // the tail item is neither streaming text nor a visible running tool.
+  const hasPendingToolInput = normalizedItems.some(hasPendingTool)
+  let tailItem: AgentEventItem | undefined
+  for (let idx = normalizedItems.length - 1; idx >= 0; idx -= 1) {
+    if (isMeaningfulTailCandidate(normalizedItems[idx])) {
+      tailItem = normalizedItems[idx]
+      break
+    }
+  }
+  const isActiveTurn = isLastAgentRun && (isStreaming || isAwaitingAgentEvent || isCompacting)
+  const tailIsActiveCompaction =
+    tailItem !== undefined &&
+    (isContextCompactionItem(tailItem) ||
+      (isCompactionToolItem(tailItem) && isLiveToolStatus(tailItem.status)))
+  const tailIsStreamingOrFinalProse =
+    tailItem !== undefined &&
+    isChronologicalAssistantProse(tailItem) &&
+    (!tailItem.isFinal || tailItem.phase === 'final_answer')
+  const tailSuppressesThinking =
+    tailItem !== undefined &&
+    (tailIsActiveCompaction ||
+      tailIsStreamingOrFinalProse ||
+      isVisibleRunningTailItem(tailItem) ||
+      tailItem.kind === 'error' ||
+      isReconnectTranscriptStatusItem(tailItem))
+  const showPlanningDuringGap =
+    isActiveTurn &&
+    !hasPendingToolInput &&
+    (isCompacting
+      ? !hasCompactionBoundary
+      : !tailSuppressesThinking)
 
   return (
     <AgentRunContent

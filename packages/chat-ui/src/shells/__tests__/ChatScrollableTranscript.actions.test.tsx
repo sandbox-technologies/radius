@@ -1058,6 +1058,10 @@ describe('ChatScrollableTranscript assistant actions', () => {
     const run = steeringBoundaryRun('mixed', 0, questionSource)
     const normalSteer = steeringBoundaryRun('normal', 0, 'user').items[1]
     run.items.splice(3, 0, normalSteer)
+    if (isStreaming) {
+      // An active work disclosure has not been flushed by a following reply yet.
+      run.items = run.items.filter((item) => item.kind !== 'assistant')
+    }
     await act(async () => root.render(<ChatScrollableTranscript
       userMessageEntries={[
         userEntry('user', 0, 1_000),
@@ -1181,9 +1185,6 @@ describe('ChatScrollableTranscript assistant actions', () => {
     })
 
     it.each([
-      { name: 'completed commentary', changes: { phase: 'commentary', isFinal: true } },
-      { name: 'completed partial answer', changes: { phase: 'partial_answer', isFinal: true } },
-      { name: 'untagged completed text', changes: { phase: undefined, isFinal: true } },
       { name: 'async delivery', changes: { delivery: 'async', isFinal: true } },
       { name: 'async question', changes: { asyncQuestions: [{ question: 'Which?', header: 'Choice', options: [] }] } },
       { name: 'empty final answer', changes: { text: '  ' } },
@@ -1192,6 +1193,27 @@ describe('ChatScrollableTranscript assistant actions', () => {
       await act(async () => { vi.advanceTimersByTime(2_000) })
       expect(container.textContent).toContain('Working for 6m 16s')
       expect(container.querySelector('[data-streaming-style-part="worked-disclosure-button"]')).toBeNull()
+    })
+
+    it.each([
+      { name: 'untagged ACP streaming text', changes: { phase: undefined, isFinal: false }, expectThinking: false },
+      { name: 'completed commentary', changes: { phase: 'commentary', isFinal: true }, expectThinking: true },
+      { name: 'completed partial answer', changes: { phase: 'partial_answer', isFinal: true }, expectThinking: true },
+      { name: 'untagged completed text', changes: { phase: undefined, isFinal: true }, expectThinking: true },
+    ] as const)('renders $name chronologically outside work and settles preceding work immediately', async ({ changes, expectThinking }) => {
+      await render([work, { ...answer, ...changes } as AgentEventItem])
+      expect(container.textContent).toContain('Worked for 6m 14s')
+      expect(container.querySelector('[data-streaming-style-part="worked-disclosure-button"]')).not.toBeNull()
+      const proseNode = container.querySelector('[data-chat-agent-item-key="answer"]')
+      expect(proseNode).not.toBeNull()
+      expect(proseNode?.closest('[data-streaming-style-part="worked-disclosure"]')).toBeNull()
+      const thinkingLabels = container.querySelectorAll('[data-streaming-style-part="planning-label"]')
+      expect(thinkingLabels).toHaveLength(expectThinking ? 1 : 0)
+
+      // Turn completion must keep the exact same prose node mounted in place.
+      await render([work, { ...answer, ...changes, isFinal: true } as AgentEventItem], false)
+      expect(container.querySelector('[data-chat-agent-item-key="answer"]')).toBe(proseNode)
+      expect(container.querySelectorAll('[data-streaming-style-part="planning-label"]')).toHaveLength(0)
     })
 
     it('keeps partial answers visible in order between collapsed work blocks', async () => {
@@ -1270,16 +1292,20 @@ describe('ChatScrollableTranscript assistant actions', () => {
       expect(container.textContent).toContain('Worked for 6m 16s')
     })
 
-    it.each(['tool', 'steering'] as const)('resumes working if later %s activity arrives', async (kind) => {
+    it.each(['tool', 'steering'] as const)('keeps earlier prose in place and opens a fresh Working block if later %s activity arrives', async (kind) => {
       await render([work, answer])
       expect(container.textContent).toContain('Worked for 6m 14s')
+      const proseNode = container.querySelector('[data-chat-agent-item-key="answer"]')
       await act(async () => { vi.advanceTimersByTime(2_000) })
       const later: AgentEventItem = kind === 'tool'
         ? { ...work, key: 'later', callId: 'later', startedAtMs: Date.now(), completedAtMs: undefined, status: 'streaming' }
         : { kind: 'system', key: 'steer', runId: 'run-1', level: 'info', message: 'Steered conversation', display: 'status', presentation: 'steering' }
       await render([work, answer, later])
-      expect(container.textContent).toContain('Working for 6m 16s')
-      expect(container.querySelector('[data-streaming-style-part="worked-disclosure-button"]')).toBeNull()
+      expect(container.textContent).toContain('Worked for 6m 14s')
+      expect(container.textContent).toContain('Working for 1s')
+      expect(container.querySelector('[data-chat-agent-item-key="answer"]')).toBe(proseNode)
+      expect(container.querySelectorAll('[data-streaming-style-part="worked-disclosure-button"]')).toHaveLength(1)
+      expect(container.querySelectorAll('[data-streaming-style-part="worked-disclosure-status"]')).toHaveLength(1)
     })
   })
 
@@ -1473,11 +1499,11 @@ describe('ChatScrollableTranscript assistant actions', () => {
     expect(disclosureButton()?.getAttribute('aria-expanded')).toBe('true')
     expect(disclosureBodies().length).toBeGreaterThan(0)
     const reopenedStyles = [...disclosureBodies()].map((body) => ({
-      height: body.style.height,
+      gridTemplateRows: body.style.gridTemplateRows,
       opacity: body.style.opacity,
     }))
     expect(
-      reopenedStyles.some(({ height, opacity }) => height === '0px' && opacity === '0'),
+      reopenedStyles.some(({ gridTemplateRows, opacity }) => gridTemplateRows === '0fr' && opacity === '0'),
       `reopened styles: ${JSON.stringify(reopenedStyles)}`,
     ).toBe(true)
   })
@@ -1600,7 +1626,7 @@ describe('ChatScrollableTranscript assistant actions', () => {
     expect(animations[0]?.textContent).toBe('New foreground text')
   })
 
-  it('keeps the same summary and one fixed-height activity line between tools', async () => {
+  it('keeps the same summary and switches cleanly between single-source Thinking and running tool activity', async () => {
     const command = (key: string, status: 'completed' | 'streaming') => ({
       kind: 'tool' as const, key, callId: key, runId: 'mixed', label: key, status,
       toolName: 'CodexCommandExec',
@@ -1624,23 +1650,32 @@ describe('ChatScrollableTranscript assistant actions', () => {
         />,
       ))
       expect(container.querySelectorAll('[data-agent-event-kind]')).toHaveLength(1)
-      const rows = container.querySelectorAll('[data-streaming-style-part="interleaved-button"], [data-streaming-style-part="interleaved-activity"]')
-      expect(rows).toHaveLength(2)
-      expect(rows[1].classList.contains('h-6')).toBe(true)
       expect(container.textContent).not.toContain('private reasoning')
-      return rows
+      return {
+        summary: container.querySelector('[data-streaming-style-part="interleaved-button"]')!,
+        activity: container.querySelector('[data-streaming-style-part="interleaved-activity"]'),
+        thinking: container.querySelectorAll('[data-streaming-style-part="planning-label"]'),
+      }
     }
-    const [summary, activity] = await render([done])
-    for (const [items, title, count] of [
-      [[done, thinking], 'Thinking', 'Ran 1 command'],
-      [[done, thinking, command('printf world', 'streaming')], 'Running printf world', 'Ran 1 command'],
-      [[done, thinking, command('printf world', 'completed'), { ...thinking, key: 'next' }], 'Thinking', 'Ran 2 commands'],
-    ] as [Group['items'], string, string][]) {
-      const rows = await render(items)
-      expect(rows[0]).toBe(summary)
-      expect(rows[1]).toBe(activity)
+    const { summary } = await render([done])
+    for (const [items, runningTitle, count, expectThinking] of [
+      [[done, thinking], null, 'Ran 1 command', true],
+      [[done, thinking, command('printf world', 'streaming')], 'Running printf world', 'Ran 1 command', false],
+      [[done, thinking, command('printf world', 'completed'), { ...thinking, key: 'next' }], null, 'Ran 2 commands', true],
+    ] as [Group['items'], string | null, string, boolean][]) {
+      const state = await render(items)
+      expect(state.summary).toBe(summary)
       expect(summary.textContent).toBe(count)
-      expect(activity.textContent).toBe(title)
+      if (runningTitle) {
+        expect(state.activity?.textContent).toBe(runningTitle)
+        expect(state.activity?.classList.contains('h-6')).toBe(true)
+      } else {
+        expect(state.activity).toBeNull()
+      }
+      expect(state.thinking).toHaveLength(expectThinking ? 1 : 0)
+      if (expectThinking) {
+        expect(state.thinking[0]?.textContent).toBe('Thinking')
+      }
     }
   })
 
@@ -2225,11 +2260,15 @@ describe('ChatScrollableTranscript assistant actions', () => {
 
     try {
       const userMessageEntries = [userEntry('user-0', 0, Date.UTC(2026, 5, 11, 18, 20))]
-      const agentRunEntries = [steeringBoundaryRun('run-0', 0)]
+      const settledRun = steeringBoundaryRun('run-0', 0)
+      const activeRun: AgentRunEntry = {
+        ...settledRun,
+        items: settledRun.items.filter((item) => item.kind !== 'assistant'),
+      }
       const renderTranscript = (isStreaming: boolean) => root.render(
         <ChatScrollableTranscript
           userMessageEntries={userMessageEntries}
-          agentRunEntries={agentRunEntries}
+          agentRunEntries={[isStreaming ? activeRun : settledRun]}
           renderUserMessage={(entry) => <div>{entry.text}</div>}
           renderAgentItem={renderAgentItem}
           visualStyle="inline-start"
@@ -3673,8 +3712,10 @@ describe('ChatScrollableTranscript assistant actions', () => {
     await renderSubagentTranscript('started')
     // Upstream 6922386e7 fences activity to the last run: a cancelled or
     // restored run can retain a started tool without still being live.
-    expect(container.textContent).toContain('Working')
+    // The later run's streaming prose renders directly outside any work drawer.
     expect(container.textContent).toContain('Worked')
+    expect(container.textContent).toContain('Looking into it.')
+    expect(container.querySelector('[data-chat-agent-item-key="run-2-assistant"]')?.closest('[data-streaming-style-part="worked-disclosure"]')).toBeNull()
     const disclosures = container.querySelectorAll('[data-streaming-style-part="worked-disclosure-button"]')
     expect(disclosures[0]?.textContent).toContain('Worked')
     expect(disclosures).toHaveLength(1)
@@ -3683,5 +3724,81 @@ describe('ChatScrollableTranscript assistant actions', () => {
   it('collapses the prior work block to "Worked" once the subagent completed', async () => {
     await renderSubagentTranscript('completed')
     expect(container.textContent).toContain('Worked')
+  })
+
+  it('computes single-source Thinking across unclassified tools, reasoning-only groups, and ACP prose without empty drawers', async () => {
+    const unclassifiedTool: AgentEventItem = {
+      kind: 'interleaved-explore',
+      key: 'unclassified',
+      runId: 'acp-run',
+      isActive: true,
+      items: [
+        { kind: 'thinking-segment', key: 'ts-1', text: 'hidden chain of thought' },
+        {
+          kind: 'tool',
+          key: 'tool-unclassified',
+          callId: 'tool-unclassified',
+          runId: 'acp-run',
+          label: '',
+          status: 'started',
+          toolName: 'CodexCommandExec',
+          tool: { kind: 'terminal', protocol: 'bash', isExploreLike: true },
+          payload: { args: {} },
+        },
+      ],
+    }
+    const thinkingOnlyGroup: AgentEventItem = {
+      kind: 'interleaved-explore',
+      key: 'thinking-only',
+      runId: 'acp-run',
+      isActive: true,
+      items: [{ kind: 'thinking-segment', key: 'ts-only', text: 'internal reasoning' }],
+    }
+    const renderAcp = async (items: AgentEventItem[], isStreaming: boolean) => {
+      await act(async () => {
+        root.render(
+          <ChatScrollableTranscript
+            userMessageEntries={[userEntry('u-acp', 0, Date.UTC(2026, 11, 20, 16, 0))]}
+            agentRunEntries={[{ key: 'acp-run', runId: 'acp-run', turnIndex: 0, items }]}
+            renderUserMessage={(entry) => <div>{entry.text}</div>}
+            renderAgentItem={(item, isLast) =>
+              item.kind === 'interleaved-explore'
+                ? <SharedInterleavedExploreView item={item} isStreaming={isLast} />
+                : <SharedAgentItemRenderer item={item} isStreaming={isLast} />
+            }
+            isStreaming={isStreaming}
+            visualStyle="inline-start"
+            suppressEmptyState
+          />,
+        )
+      })
+    }
+
+    // 1. Thinking-only interleaved group produces no empty Worked drawer and exactly one Thinking label.
+    await renderAcp([thinkingOnlyGroup], true)
+    expect(container.querySelectorAll('[data-streaming-style-part="worked-disclosure"]')).toHaveLength(0)
+    expect(container.querySelectorAll('[data-streaming-style-part="planning-label"]')).toHaveLength(1)
+    expect(container.querySelectorAll('[data-streaming-style-part="thinking-shimmer"]')).toHaveLength(0)
+    expect(container.textContent).not.toContain('internal reasoning')
+
+    // 2. Unclassified started tool still shows single-source Thinking so transcript is never blank.
+    await renderAcp([unclassifiedTool], true)
+    expect(container.querySelectorAll('[data-streaming-style-part="planning-label"]')).toHaveLength(1)
+
+    // 3. Streaming untagged ACP prose suppresses Thinking immediately and renders outside any drawer.
+    await renderAcp([
+      thinkingOnlyGroup,
+      {
+        kind: 'assistant',
+        key: 'acp-prose',
+        runId: 'acp-run',
+        segmentId: 'acp-prose',
+        text: 'Streaming directly without a phase tag.',
+        isFinal: false,
+      },
+    ], true)
+    expect(container.querySelectorAll('[data-streaming-style-part="worked-disclosure"]')).toHaveLength(0)
+    expect(container.querySelectorAll('[data-streaming-style-part="planning-label"]')).toHaveLength(0)
+    expect(container.textContent).toContain('Streaming directly without a phase tag.')
   })
 })

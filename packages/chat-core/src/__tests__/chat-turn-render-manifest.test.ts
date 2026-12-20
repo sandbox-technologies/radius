@@ -10,7 +10,7 @@ import {
 } from '../index'
 
 describe('chat turn render manifest', () => {
-  it('advances past each work boundary and preserves adjacent answers after the last one', () => {
+  it('preserves assistant prose chronologically across work boundaries', () => {
     const text = (key: string) => ({
       kind: 'assistant' as const, key, runId: 'r', segmentId: key, text: key, isFinal: true,
     })
@@ -21,8 +21,16 @@ describe('chat turn render manifest', () => {
       key: 'r', runId: 'r', turnIndex: 0,
       items: [text('a'), text('b'), tool('one'), text('c'), tool('two'), text('d'), text('e')],
     }])
-    expect(source.finalAssistantBlocks).toEqual(['d', 'e'])
-    expect(source.orderedBlocks.map(block => block.kind)).toEqual(['work', 'final-assistant', 'final-assistant'])
+    expect(source.finalAssistantBlocks).toEqual(['a', 'b', 'c', 'd', 'e'])
+    expect(source.orderedBlocks.map(block => block.kind)).toEqual([
+      'final-assistant',
+      'final-assistant',
+      'work',
+      'final-assistant',
+      'work',
+      'final-assistant',
+      'final-assistant',
+    ])
   })
 
   it('restores partial answers outside work in their original order', () => {
