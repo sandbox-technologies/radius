@@ -15,6 +15,8 @@ import {
   isMainFrameNavigationEvent,
   resolveSidePanelRightInsetLayout,
   shrinkRectForRightEdgeSidePanel,
+  translateBrowserTabIdToShellHandle,
+  translateShellHandleToBrowserTabId,
   type ExtensionSidePanelSurfaceHandle,
 } from '../../src/main/features/browser-extensions/lib/side-panel-controller.ts'
 
@@ -583,6 +585,66 @@ test('isMainFrameNavigationEvent ignores embedded iframe redirects while confini
   assert.equal(isMainFrameNavigationEvent({}, undefined), true)
 })
 
+test('translateShellHandleToBrowserTabId and translateBrowserTabIdToShellHandle bridge distinct viewport and Chromium tab IDs', () => {
+  const { controller } = createControllerHarness()
+  const extA = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+  const nativeTabs = [
+    { id: 101, webContentsHandleId: 11, active: true },
+    { id: 202, webContents: { id: 12 }, active: false },
+    { id: 901, webContentsHandleId: 99, browserSurfaceHosted: true },
+  ]
+
+  // Tab-scoped panel opened under Chromium browserTabId 101
+  controller.open(
+    'persist:default',
+    normalizeSidePanelOpenRequest({
+      extensionId: extA,
+      windowId: 1,
+      tabId: 101,
+      path: 'tab101.html',
+    })!,
+    { activeTabId: 101 },
+  )
+
+  // Native shell state reports activeTabId = 11 (viewport handle), which translates to 101
+  const activeBrowserTabId = translateShellHandleToBrowserTabId(11, nativeTabs, null)
+  assert.equal(activeBrowserTabId, 101)
+  const resolved = controller.resolveVisibleRecord(1, activeBrowserTabId)
+  assert.equal(resolved?.entry.path, 'tab101.html')
+
+  // Reverse translation maps resolved.entry.tabId (101) back to viewport handle 11 for splitViewports filtering
+  const scopedShellId = translateBrowserTabIdToShellHandle(resolved?.entry.tabId, nativeTabs)
+  assert.equal(scopedShellId, 11)
+  assert.equal(translateBrowserTabIdToShellHandle(202, nativeTabs), 12)
+
+  // Split pane keyed by shell handle 11 matches scopedTabId: 11
+  const pane11 = { x: 0, y: 28, width: 496, height: 772 }
+  const pane12 = { x: 504, y: 28, width: 496, height: 772 }
+  const layout = resolveSidePanelRightInsetLayout(
+    { x: 0, y: 0, width: 1000, height: 800 },
+    [pane11, pane12],
+    360,
+    {
+      splitPanes: [
+        { cellId: 'cell-11', tabId: 11, targetWebContentsId: 11, viewportRect: pane11 },
+        { cellId: 'cell-12', tabId: 12, targetWebContentsId: 12, viewportRect: pane12 },
+      ],
+      focusedCellId: 'cell-11',
+      activeTabId: 11,
+      scopedTabId: scopedShellId,
+    },
+  )
+  assert.deepEqual(layout, {
+    contentRect: pane11,
+    panelWidth: 216,
+    isSplitPaneHost: true,
+  })
+
+  // Hosted auxiliary surface IDs (browserSurfaceHosted: true) are ignored, and unified-fork equal IDs still pass through
+  assert.equal(translateShellHandleToBrowserTabId(99, nativeTabs, 101), 99)
+  assert.equal(translateShellHandleToBrowserTabId(null, nativeTabs, 101), 101)
+})
+
 test('ExtensionSidePanelController retires crashed surface and allows identical reopen to allocate a fresh surface', () => {
   const { controller, liveSurfaceIds, opened, closed } = createControllerHarness()
   const extA = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
@@ -779,6 +841,8 @@ test('Radius wires chrome.sidePanel across main, native-shell, preload, and rend
   assert.match(viewportHostSource, /removeListener\('will-redirect', onPanelWillRedirect\)/)
   assert.match(viewportHostSource, /resolveSidePanelRightInsetLayout/)
   assert.match(viewportHostSource, /shrinkRectForRightEdgeSidePanel/)
+  assert.match(viewportHostSource, /translateShellHandleToBrowserTabId/)
+  assert.match(viewportHostSource, /translateBrowserTabIdToShellHandle/)
 
   assert.match(nativeShellSource, /augmentNativeBrowserTabViewportsForExtensionSidePanel/)
   assert.match(nativeShellSource, /setExtensionSidePanelLayoutReconciler/)

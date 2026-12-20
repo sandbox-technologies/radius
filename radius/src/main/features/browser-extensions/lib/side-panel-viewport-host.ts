@@ -33,7 +33,10 @@ import {
   MIN_EXTENSION_SIDE_PANEL_WIDTH_PX,
   resolveSidePanelRightInsetLayout,
   shrinkRectForRightEdgeSidePanel,
+  translateBrowserTabIdToShellHandle,
+  translateShellHandleToBrowserTabId,
   type ExtensionSidePanelSurfaceHandle,
+  type SidePanelNativeTabIdentity,
 } from './side-panel-controller'
 
 export { EXTENSION_SIDE_PANEL_HEADER_HEIGHT_PX }
@@ -44,7 +47,13 @@ type SidePanelCapableBrowserWindow = BrowserWindow & {
   hasBrowserTab?: (tabId: number) => boolean
   getBrowserTab?: (tabId: number) => { id?: number; webContents?: WebContents | null } | null
   getActiveBrowserTabId?: () => number | null
-  getBrowserTabs?: () => Array<{ id: number; browserSurfaceHosted?: boolean }>
+  getBrowserTabs?: () => Array<{
+    id: number
+    webContentsHandleId?: number
+    webContents?: WebContents | null
+    active?: boolean
+    browserSurfaceHosted?: boolean
+  }>
   createBrowserTab?: (options: {
     url: string
     active?: boolean
@@ -250,6 +259,18 @@ export function findBrowserWindowForExtensionSidePanel(
   return null
 }
 
+function readWindowNativeTabIdentities(window: BrowserWindow | null): SidePanelNativeTabIdentity[] {
+  if (!window || window.isDestroyed()) return []
+  const capable = window as SidePanelCapableBrowserWindow
+  if (typeof capable.getBrowserTabs !== 'function') return []
+  try {
+    const tabs = capable.getBrowserTabs()
+    return Array.isArray(tabs) ? tabs : []
+  } catch {
+    return []
+  }
+}
+
 export function activeBrowserTabIdForWindow(
   window: BrowserWindow | null,
   fallbackTabId?: number | null,
@@ -263,7 +284,10 @@ export function activeBrowserTabIdForWindow(
   } catch {
     // Ignore transient native query errors during teardown.
   }
-  return null
+  const activeSnapshot = readWindowNativeTabIdentities(window).find(
+    (tab) => !tab.browserSurfaceHosted && tab.active && typeof tab.id === 'number' && tab.id > 0,
+  )
+  return activeSnapshot?.id ?? null
 }
 
 interface HostedSidePanelSurface extends ExtensionSidePanelSurfaceHandle {
@@ -767,7 +791,13 @@ function resolveActiveSidePanelLayout(
     return null
   }
   const windowId = extensionWindowIdForBrowserWindow(window)
-  const resolved = extensionSidePanelController.resolveVisibleRecord(windowId, state.activeTabId)
+  const nativeTabs = readWindowNativeTabIdentities(window)
+  const activeBrowserTabId = translateShellHandleToBrowserTabId(
+    state.activeTabId,
+    nativeTabs,
+    activeBrowserTabIdForWindow(window),
+  )
+  const resolved = extensionSidePanelController.resolveVisibleRecord(windowId, activeBrowserTabId)
   if (!resolved) return null
 
   const hosted = resolved.handle as Partial<HostedSidePanelSurface>
@@ -783,6 +813,10 @@ function resolveActiveSidePanelLayout(
     splitViewports.length > 0
       ? splitViewports.map((pane) => pane.viewportRect)
       : (tabViewports ?? []).filter((vp) => vp.visible).map((vp) => vp.bounds)
+  const scopedShellTabId =
+    resolved.entry.tabId !== undefined
+      ? translateBrowserTabIdToShellHandle(resolved.entry.tabId, nativeTabs)
+      : null
 
   const insetLayout = resolveSidePanelRightInsetLayout(
     contentRect,
@@ -796,7 +830,7 @@ function resolveActiveSidePanelLayout(
             splitPanes: splitViewports,
             focusedCellId: state.splitLayout?.focusedCellId ?? null,
             activeTabId: state.activeTabId,
-            scopedTabId: resolved.entry.tabId ?? null,
+            scopedTabId: scopedShellTabId,
           }
         : {}),
     },

@@ -17,6 +17,14 @@ export const EXTENSION_SIDE_PANEL_HEADER_HEIGHT_PX = 36
 export const MIN_EXTENSION_SIDE_PANEL_WIDTH_PX = 180
 export const MIN_EXTENSION_SIDE_PANEL_MAIN_CONTENT_WIDTH_PX = 280
 
+export interface SidePanelNativeTabIdentity {
+  readonly id?: number | null
+  readonly webContentsHandleId?: number | null
+  readonly webContents?: { readonly id?: number | null } | null
+  readonly browserSurfaceHosted?: boolean
+  readonly active?: boolean
+}
+
 export interface SidePanelSplitPaneCandidate {
   readonly cellId?: string | null
   readonly tabId?: number | null
@@ -28,6 +36,66 @@ export interface ResolvedSidePanelRightInsetLayout {
   readonly contentRect: NativeBrowserShellRect
   readonly panelWidth: number
   readonly isSplitPaneHost: boolean
+}
+
+/**
+ * Translates a native-shell viewport handle ID (`state.activeTabId`, which matches
+ * `webContentsHandleId` / `webContents.id`) into the Chromium `browserTabId`
+ * (`tab.id`) used to key tab-scoped `ExtensionSidePanelController` records.
+ */
+export function translateShellHandleToBrowserTabId(
+  shellTabId: number | null | undefined,
+  tabs: readonly SidePanelNativeTabIdentity[],
+  fallbackActiveBrowserTabId?: number | null,
+): number | null {
+  if (typeof shellTabId === 'number' && shellTabId > 0) {
+    for (const tab of tabs) {
+      if (tab.browserSurfaceHosted) continue
+      const handleId =
+        typeof tab.webContentsHandleId === 'number' && tab.webContentsHandleId > 0
+          ? tab.webContentsHandleId
+          : typeof tab.webContents?.id === 'number' && tab.webContents.id > 0
+            ? tab.webContents.id
+            : null
+      if (handleId === shellTabId && typeof tab.id === 'number' && tab.id > 0) {
+        return tab.id
+      }
+    }
+    for (const tab of tabs) {
+      if (!tab.browserSurfaceHosted && tab.id === shellTabId) {
+        return tab.id
+      }
+    }
+    return shellTabId
+  }
+  return typeof fallbackActiveBrowserTabId === 'number' && fallbackActiveBrowserTabId > 0
+    ? fallbackActiveBrowserTabId
+    : null
+}
+
+/**
+ * Translates a Chromium `browserTabId` (`entry.tabId`) back into the native-shell
+ * viewport handle ID (`webContentsHandleId` / `webContents.id`) used by
+ * `geometry.splitViewports` entries.
+ */
+export function translateBrowserTabIdToShellHandle(
+  browserTabId: number | null | undefined,
+  tabs: readonly SidePanelNativeTabIdentity[],
+): number | null {
+  if (typeof browserTabId !== 'number' || browserTabId <= 0) {
+    return null
+  }
+  for (const tab of tabs) {
+    if (tab.browserSurfaceHosted || tab.id !== browserTabId) continue
+    if (typeof tab.webContentsHandleId === 'number' && tab.webContentsHandleId > 0) {
+      return tab.webContentsHandleId
+    }
+    if (typeof tab.webContents?.id === 'number' && tab.webContents.id > 0) {
+      return tab.webContents.id
+    }
+    return tab.id
+  }
+  return browserTabId
 }
 
 /**
@@ -82,7 +150,11 @@ export function resolveSidePanelRightInsetLayout(
   if (splitPanes.length > 0) {
     const candidateSplitPanes =
       typeof options.scopedTabId === 'number'
-        ? splitPanes.filter((pane) => pane.tabId === options.scopedTabId)
+        ? splitPanes.filter(
+            (pane) =>
+              pane.tabId === options.scopedTabId ||
+              pane.targetWebContentsId === options.scopedTabId,
+          )
         : splitPanes
     const eligiblePanes = candidateSplitPanes.filter(
       (pane) =>
