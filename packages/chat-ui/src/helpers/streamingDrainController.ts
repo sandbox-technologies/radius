@@ -11,7 +11,7 @@ export interface StreamingDrainOptions {
 export const DEFAULT_STREAMING_DRAIN_OPTIONS: Required<StreamingDrainOptions> = {
   minRate: 30,
   maxRate: Infinity,
-  proportionalK: 5,
+  proportionalK: 0.45,
   flushTimeMs: 0,
 }
 
@@ -31,9 +31,9 @@ export interface NextDisplayLenResult {
   arrivalRate: number
 }
 
-// Estimate input over a short time window. Sampling once per frame coalesces
-// synchronous deltas and keeps the estimate independent of the refresh rate.
-const ARRIVAL_WINDOW_MS = 100
+// Estimate input over a provider burst interval. Each new character contributes
+// about 1 / 1.5 chars/s regardless of the frame on which it arrived.
+const ARRIVAL_WINDOW_MS = 1500
 
 export function nextDisplayLen({
   displayLen, sourceLen, isFinal, dtMs, previous, opts,
@@ -47,7 +47,7 @@ export function nextDisplayLen({
   const seconds = dtMs / 1000
   const arrived = Math.max(0, sourceLen - (previous?.sourceLen ?? displayLen))
   const weight = -Math.expm1(-dtMs / ARRIVAL_WINDOW_MS)
-  const arrivalRate = (previous?.arrivalRate ?? 0) * (1 - weight) + weight * arrived / seconds
+  const arrivalRate = (previous?.arrivalRate ?? 0) * (1 - weight) + arrived * 1000 / ARRIVAL_WINDOW_MS
   // Match the producer, then spend extra capacity on the backlog. A burst
   // raises both terms and the arrival estimate decays naturally during gaps.
   const drainRate = isFinal

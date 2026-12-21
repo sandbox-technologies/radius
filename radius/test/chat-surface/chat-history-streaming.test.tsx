@@ -126,7 +126,7 @@ it('retains settled rows through live updates, retries, child turns and steers',
     expect(retry.surfaceAgentRuns).toEqual([settled, replacement])
     expect(retry.userMessageEntries.map(entry => entry.turnId)).toEqual(['prior', 'retry', 'retry'])
     bridge.pendingUserMessages = [{
-      clientMessageId: 'queue-steer-next', displayText: 'Next', delivery: 'steer', createdAt: 100, imageAttachments: [],
+      clientMessageId: 'next', displayText: 'Next', delivery: 'steer', createdAt: 100, imageAttachments: [],
     }]
     const pending = await render(settled, replacement)
     expect(pending.userMessageEntries.at(-1)).toMatchObject({ turnIndex: 1, text: 'Next' })

@@ -220,7 +220,7 @@ export function useChatHistory({ bridge, composerState }: {
   const shouldRenderStartComposerControls = isStartSurface && !isStartSubmitPending
 
   return {
-    surfaceTurns, isStreaming, surfaceAgentRuns, userMessageEntries, promptHistoryEntries,
+    surfaceTurns, isStreaming, surfaceAgentRuns, userMessageEntries, promptHistoryEntries, confirmedClientMessageIds,
     modelChangeEvents, canSteerActiveTurn, pendingPermissionSurface, asyncQuestion,
     transcriptAgentRuns, transcriptIsStreaming, planProgressState, visibleTranscriptAgentRuns,
     transcriptVirtualization, citationSources, messageAttachmentPreviewUrls, visibleError,

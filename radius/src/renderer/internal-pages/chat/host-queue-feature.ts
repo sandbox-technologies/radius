@@ -5,6 +5,7 @@ import type { ChatPageBridge } from './use-chat-page-bridge'
 type HostQueueOptions = Pick<ChatPageBridge,
   'hostQueuedMessages' | 'pendingUserMessages' | 'setPendingUserMessages' | 'resolvedChatId' | 'postChatCommand'
 > & {
+  confirmedClientMessageIds: ReadonlySet<string>
   isStreaming: boolean
   canSteerActiveTurn: boolean
   activeTurnId?: string | null
@@ -12,18 +13,18 @@ type HostQueueOptions = Pick<ChatPageBridge,
   restoreQueuedMessage: (message: ChatPageQueuedMessageSnapshot) => void
 }
 
-export function showQueuedSteer(
+// Hold only display references until confirmation. The queue removal and the
+// transcript update can reach this surface in either order.
+function showQueuedSteer(
   queued: ChatPageQueuedMessageSnapshot,
-  clientMessageId: string,
   { setPendingUserMessages, activeTurnId, activeTurnIndex }: Pick<HostQueueOptions,
     'setPendingUserMessages' | 'activeTurnId' | 'activeTurnIndex'>,
 ) {
   const createdAt = Date.now()
-  setPendingUserMessages(current => current.some(message => message.clientMessageId === clientMessageId)
+  setPendingUserMessages(current => current.some(message => message.clientMessageId === queued.id)
     ? current
     : [...current, {
-        clientMessageId,
-        queuedMessageId: queued.id,
+        clientMessageId: queued.id,
         displayText: queued.text,
         htmlContent: queued.html.trim() ? queued.html : undefined,
         createdAt,
@@ -39,15 +40,18 @@ export function showQueuedSteer(
 
 export function createHostQueueFeature({
   hostQueuedMessages, pendingUserMessages, setPendingUserMessages, resolvedChatId, postChatCommand,
-  isStreaming, canSteerActiveTurn, activeTurnId, activeTurnIndex, restoreQueuedMessage,
+  confirmedClientMessageIds, isStreaming, canSteerActiveTurn, activeTurnId, activeTurnIndex, restoreQueuedMessage,
 }: HostQueueOptions): ChatInputQueueFeature {
   // Host-owned queue: chips project the host store; every mutation is a
   // command. Edits restore the host's sanitized composer snapshot into
   // this surface's local draft and attachment state. The full prepared
   // send remains host-side for queue draining and steering.
+  const canSteer = resolvedChatId && isStreaming && canSteerActiveTurn &&
+    !pendingUserMessages.some(message => message.delivery === 'steer')
   return {
     messages: (hostQueuedMessages ?? [])
-      .filter(message => !pendingUserMessages.some(pending => pending.queuedMessageId === message.id))
+      .filter(message => !confirmedClientMessageIds.has(message.id) &&
+        !pendingUserMessages.some(pending => pending.clientMessageId === message.id))
       .map((message) => ({
         id: message.id,
         text: message.text,
@@ -64,17 +68,10 @@ export function createHostQueueFeature({
       postChatCommand({ type: 'queue-remove', chatId: resolvedChatId, queuedMessageId: id })
       restoreQueuedMessage(queued)
     },
-    onSteer: (id: string) => {
+    onSteer: !canSteer ? undefined : (id: string) => {
       const queued = hostQueuedMessages?.find((message) => message.id === id)
-      if (!queued || !resolvedChatId) return
-      if (isStreaming && !canSteerActiveTurn) {
-        // Turn is settling — leave it queued to drain as the next turn.
-        return
-      }
-      const clientMessageId = `queue-steer-${id}`
-      if (isStreaming) showQueuedSteer(queued, clientMessageId, {
-        setPendingUserMessages, activeTurnId, activeTurnIndex,
-      })
+      if (!queued || queued.steerBlockedReason || !resolvedChatId || confirmedClientMessageIds.has(id)) return
+      showQueuedSteer(queued, { setPendingUserMessages, activeTurnId, activeTurnIndex })
       postChatCommand({
         type: 'queue-steer',
         chatId: resolvedChatId,

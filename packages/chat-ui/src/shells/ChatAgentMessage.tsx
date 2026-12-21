@@ -1,6 +1,5 @@
 import * as React from 'react'
 import clsx from 'clsx'
-import { Redo2 } from 'lucide-react'
 import type { AgentEventItem, AgentRunEntry, ToolItem } from '@inspector/chat-core'
 import { ContextCompactionDivider } from '../agent-items/ContextCompactionDivider'
 import { AgentEventPayloadWrapper } from '../agent-items/AgentEventPayloadWrapper'
@@ -756,7 +755,7 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
     lastRenderedContentKind = 'agent'
   }
 
-  const renderIntraTurnUserEntry = (entry: TUser, showSteerIntent = false): React.ReactNode => (
+  const renderIntraTurnUserEntry = (entry: TUser): React.ReactNode => (
     <div
       key={`user-${entry.key}`}
       data-message-key={`user-${entry.key}`}
@@ -766,12 +765,6 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
       )}
       style={dimmedStyle}
     >
-      {showSteerIntent && entry.delivery === 'steer' && !isQuestionAnswerSteering(undefined, entry) ? (
-        <div data-chat-steer-intent className="mb-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Redo2 size={12} aria-hidden="true" />
-          <span>Steer</span>
-        </div>
-      ) : null}
       {renderUserMessage(entry, {
         index: userMessageIndex,
         isDimmed: userMessageDimmed,
@@ -785,7 +778,7 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
     const entry = intraTurnUserEntries[nextIntraTurnUserEntryIndex]
     if (!entry) return
     nextIntraTurnUserEntryIndex += 1
-    renderedItems.push(renderIntraTurnUserEntry(entry, true))
+    renderedItems.push(renderIntraTurnUserEntry(entry))
     lastRenderedContentKind = 'intra-turn-user'
   }
 

@@ -62,3 +62,16 @@ it.each([true, false])('targets the original request with mixed attachments and 
     expect(f.fallback).toMatchObject([{ clientMessageId: 'files', imageAttachments }])
   }
 })
+
+it.each([true, false])('only rolls back the original queued ID on refusal (accepted=%s)', async accepted => {
+  const commands: unknown[] = []
+  const f = fixture(async command => {
+    commands.push(command)
+    return accepted
+  })
+  f.queue({ type: 'queue-steer', chatId: 'chat', queuedMessageId: 'original' })
+  await setImmediate()
+  expect(commands).toEqual([{ action: 'steer', conversationId: 'chat', id: 'original' }])
+  expect(f.results).toEqual(accepted ? [] : [{ clientMessageId: 'original', ok: false, queued: true }])
+  expect(f.fallback).toHaveLength(0)
+})

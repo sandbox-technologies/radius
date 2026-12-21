@@ -109,6 +109,7 @@ function idle() {
 const server = createServer((socket) => {
   clearTimeout(shutdown)
   let accepted = false
+  let handoff: NodeJS.Timeout | undefined
   let compressSnapshots = false
   const subscriptions = new Map<string, Subscription & { unsubscribe?: () => void }>()
   const pending = new Set<string>()
@@ -165,15 +166,20 @@ const server = createServer((socket) => {
         publish(key)
       }
     } catch (error) {
+      report('drain', error)
       socket.destroy(error as Error)
     }
   }
   const handshake = setTimeout(() => socket.destroy(), 5000)
-  const onError = () => socket.destroy()
+  const onError = (error: unknown) => {
+    report('socket', error)
+    socket.destroy()
+  }
   socket.on('drain', drain)
   socket.once('error', onError)
   socket.once('close', () => {
     clearTimeout(handshake)
+    clearInterval(handoff)
     socket.off('error', onError)
     socket.off('drain', drain)
     if (accepted) clients--
@@ -192,9 +198,10 @@ const server = createServer((socket) => {
       if (message.op !== 'hello' || closing) return void socket.destroy()
       const compatible = message.protocol === hello.protocol
       const replace = (!compatible || message.build !== hello.build) && !clients && !inflight && !execution?.turns.busy
+      const idleHandoff = message.idleHandoff && message.build !== hello.build
       send(socket, {
         hello: replace ? 'replacing' : compatible ? 'accepted' : 'incompatible',
-        protocol: hello.protocol, build: hello.build,
+        protocol: hello.protocol, build: hello.build, idleHandoff,
       })
       if (replace) close()
       if (replace || !compatible) return void socket.end()
@@ -202,6 +209,14 @@ const server = createServer((socket) => {
       compressSnapshots = message.zstd === true
       accepted = true
       clients++
+      // Only a desktop waiting on a different build needs an idle signal.
+      // Never close its socket unilaterally: commands may already be in transit.
+      if (idleHandoff) {
+        handoff = setInterval(() => {
+          if (clients === 1 && !inflight && !execution?.turns.busy && !socket.destroyed && !socket.writableNeedDrain)
+            send(socket, { idle: true })
+        }, 1000)
+      }
       return
     }
     switch (message.op) {
@@ -241,6 +256,7 @@ const server = createServer((socket) => {
             try {
               publish(key, appendedTurn)
             } catch (error) {
+              report('publish', error)
               socket.destroy(error as Error)
             }
           })

@@ -915,6 +915,33 @@ test('main window style cannot be replaced by stale UI presentation', () => {
   assert.equal(projectAppKitWindow(model, presentation, 3, { ...stale, pagePopup: true }).pagePopup, false)
 })
 
+test('restored chat rows and the active pill retain saved titles through boot and accept same-chat renames', () => {
+  const f = setup()
+  const active = { id: 11, url: 'radius://chat/?id=chat%3Alive&radiusPresentationSeed=seed', title: 'Live turn' }
+  const inactive = { id: 22, url: 'radius://chat/?id=other', title: 'Completed turn' }
+  f.change({ states: [active, inactive] })
+  const saved = f.states.at(-1)!
+  assert.deepEqual(saved.tabs.map(tab => tab.title), ['Live turn', 'Completed turn'])
+  assert.equal(saved.addressBarPresentation.displayTitle, 'Live turn')
+  const url = 'radius://chat/?id=chat%3Alive'
+  f.change({ states: [{ ...active, url, title: 'New Chat' }, inactive] })
+  assert.equal(f.states.at(-1)!.tabs[0].title, 'Live turn')
+  assert.equal(f.states.at(-1)!.addressBarPresentation.displayTitle, 'Live turn')
+  const present = (title: string, route: string) => f.adapter.present({
+    ...saved,
+    tabs: [{ ...saved.tabs[0], title, url: route }, saved.tabs[1]],
+    addressBarPresentation: { ...saved.addressBarPresentation, displayTitle: title, url: route },
+  })
+  present('Renamed', active.url)
+  present('Child', url + '&subagent=child')
+  assert.equal(f.states.at(-1)!.tabs[0].title, 'Renamed')
+  assert.equal(f.states.at(-1)!.addressBarPresentation.displayTitle, 'Renamed')
+  f.change({ states: [{ ...active, url: 'radius://chat/?id=another', title: 'New Chat' }, inactive] })
+  assert.equal(f.states.at(-1)!.tabs[0].title, 'New Chat')
+  assert.equal(f.states.at(-1)!.addressBarPresentation.displayTitle, 'New Chat')
+  f.adapter.dispose(); f.session.dispose()
+})
+
 test('chat chrome never uses a URL or the previous document header while the renderer attaches', () => {
   const f = setup()
   const url = 'radius://chat/?id=old'

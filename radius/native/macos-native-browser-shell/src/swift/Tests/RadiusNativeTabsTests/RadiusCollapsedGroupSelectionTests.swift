@@ -5,10 +5,10 @@ import XCTest
 @MainActor
 final class RadiusCollapsedGroupSelectionTests: XCTestCase {
   private func state(active: Int? = 2, collapsed: Bool = true, split: Bool = false,
-                     project: Bool = false) -> RadiusNativeBrowserShellState {
+                     project: Bool = false, closed: Int? = nil) -> RadiusNativeBrowserShellState {
     .init(shellId: "collapsed-selection", activeTabId: active, sidebarWidth: 290,
-      tabs: (1...4).map { .init(tabId: $0, title: "Tab \($0)", active: $0 == active) },
-      tabGroups: [.init(id: "g", name: "Research", tabIds: [1, 2, 3], collapsed: collapsed,
+      tabs: (1...4).filter { $0 != closed }.map { .init(tabId: $0, title: "Tab \($0)", active: $0 == active) },
+      tabGroups: [.init(id: "g", name: "Research", tabIds: [1, 2, 3].filter { $0 != closed }, collapsed: collapsed,
         pinned: project, kind: project ? "project-chat" : nil, projectId: project ? "project" : nil)],
       splitLayout: split ? .init(slots: [.init(id: "pair", root: .split(id: "split", axis: .horizontal,
         children: [.leaf(id: "a", tabId: 1), .leaf(id: "b", tabId: 2)], sizes: [0.3, 0.7]))],
@@ -81,6 +81,50 @@ final class RadiusCollapsedGroupSelectionTests: XCTestCase {
     let rows = scene(input).rows
     XCTAssertEqual(rows.map(\.id), ["group:g", "slot:tab:2", "group-spacer:g",
       "group:empty", "group-empty:empty", "group-spacer:empty", "slot:tab:4"])
+  }
+
+  func testClosingLastProjectRowClipsItsDetachedFillAboveTabs() throws {
+    let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 900, height: 650),
+      styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let canvas = try XCTUnwrap(window.contentView)
+    let source = NSView(frame: canvas.bounds)
+    canvas.addSubview(source)
+    var time = 0.0
+    let clock = RadiusRowAnimationClock(now: { time }, automaticallyDriven: false)
+    let suite = "RadiusProjectClose.\(UUID().uuidString)"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let controller = RadiusNativeBrowserShellController(sourceView: source,
+      state: state(active: 3, collapsed: false, project: true),
+      intentDelivery: .legacyJSON { _ in }, sidebarPreferenceStore: .init(defaults: defaults),
+      motionCoordinator: .init(rowClock: clock))
+    controller.debugSetReducedMotion(false)
+    XCTAssertTrue(controller.attach())
+    defer { controller.detach() }
+    canvas.layoutSubtreeIfNeeded()
+    func descendants(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + descendants($0) } }
+    let views = descendants(canvas)
+    let row = try XCTUnwrap(views.compactMap { $0 as? RadiusNativeTabRowView }.first { $0.item.id == "slot:tab:3" })
+    let fill = try XCTUnwrap(row.detachedBackgroundView)
+    let surface = try XCTUnwrap(views.first { $0.identifier?.rawValue == "radius.native-shell.group-surface.g" })
+    controller.update(state: state(active: 2, collapsed: false, project: true, closed: 3))
+    var clipped = false
+    for _ in 0..<24 {
+      time += 0.005
+      clock.advance()
+      canvas.layoutSubtreeIfNeeded()
+      guard row.superview != nil else { break }
+      for view in [row, fill] {
+        let band = view.layer?.mask.map { view.convertFromLayer($0.frame) } ?? view.bounds
+        XCTAssertLessThanOrEqual(view.convert(band, to: surface).maxY, surface.bounds.maxY + 0.5)
+        clipped = clipped || view.layer?.mask != nil
+      }
+    }
+    XCTAssertTrue(clipped)
+    XCTAssertNil(row.superview)
+    XCTAssertNil(fill.window)
   }
 
   func testCollapseRetainsTheActualRowFocusAndInterruptibleDrawerMotion() throws {
