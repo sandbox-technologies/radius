@@ -15,6 +15,7 @@ import {
   type ChatLastUsedRuntimeMemory,
 } from '@shared/chat/last-used-runtime'
 import { findConversationById } from './browser-shell-chat-host-selectors'
+import { buildChatConversationIndexEntries } from './chat-conversation-index-sync'
 import { isChatCreationUrl } from '@shared/chat/chat-creation-seed'
 import { debugHarnessSelection } from '../debug/harness-selection-debug-log'
 import type { BrowserShellChatHostState } from './browser-shell-chat-host-state'
@@ -283,7 +284,7 @@ export class RendererChatRuntimeService {
   readonly setRuntimeSelection = (
     conversationId: string,
     patch: Partial<BrowserShellRuntimeSelection>,
-    notifyLiveSession = true,
+    commit = true,
   ): void => {
     const current = this.state.getSnapshot().runtimeByConversationId[conversationId] ?? null
     debugHarnessSelection('chat-runtime-service:set-runtime-selection', {
@@ -294,9 +295,29 @@ export class RendererChatRuntimeService {
       patch,
     })
     this.state.dispatch({ kind: 'setRuntimeSelection', conversationId, patch })
-    if (notifyLiveSession && patch.permissionMode && typeof window !== 'undefined') {
-      void window.browserShell?.chatSetPermissionMode?.(conversationId, patch.permissionMode).catch(() => {})
-    }
+    // Execution mode follows the workspace and is never saved with the chat.
+    if (commit && Object.keys(patch).some(key => key !== 'agentExecutionMode')) this.commitRuntimeSelection(conversationId)
+  }
+
+  /** Index publication only fills missing selections. A choice made by the shell
+   * must commit in radiusd, or the next metadata update restores the old one. */
+  private commitRuntimeSelection(conversationId: string): void {
+    const write = typeof window === 'undefined' ? undefined : window.browserShell?.chatWrite
+    if (!write) return
+    const state = this.state.getSnapshot()
+    const browserTabId = Number(Object.keys(state.activeConversationIdByBrowserTabId)
+      .find(id => state.activeConversationIdByBrowserTabId[Number(id)] === conversationId) ?? -1)
+    const entry = buildChatConversationIndexEntries(state, { [browserTabId]: this.tabExtras.getExtras(browserTabId) })
+      .find(value => value.conversationId === conversationId)
+    if (!entry) return
+    const { sessionId, scopeId, persistenceRootPath, profileId } = entry
+    void write({
+      type: 'select-runtime',
+      identity: { browserTabId, conversationId, sessionId, scopeId, persistenceRootPath, profileId },
+      runtime: this.getRuntimeSelection(conversationId),
+    }).then(result => {
+      if (!result.ok) console.warn('[chat] could not save the runtime selection', result.error)
+    }, error => console.warn('[chat] could not save the runtime selection', error))
   }
 
   readonly beginConversationTurn = (

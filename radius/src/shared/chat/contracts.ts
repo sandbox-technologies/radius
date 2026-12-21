@@ -21,7 +21,6 @@ import type { HarnessFailureDetails } from './harness-failure'
 
 export const CHAT_PICK_PROJECT_DIRECTORY_CHANNEL = 'browser-shell:agent-chat:pick-project-directory'
 export const CHAT_PICK_FILES_CHANNEL = 'browser-shell:agent-chat:pick-files'
-export const CHAT_SET_PERMISSION_MODE_CHANNEL = 'browser-shell:agent-chat:set-permission-mode'
 export const CHAT_DIFF_READY_EVENT = 'chat:diff-ready'
 export const CHAT_AUTH_FALLBACK_EVENT = 'browser-shell:agent-chat:auth-fallback'
 export const BROWSER_SHELL_CLIPBOARD_READ_TEXT_CHANNEL = 'browser-shell:clipboard:read-text'

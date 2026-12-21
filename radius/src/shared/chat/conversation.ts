@@ -124,6 +124,8 @@ export interface ConversationUpdate {
   metadata?: Pick<import('./history-contracts').BrowserShellChatConversationIndexEntry,
     'label' | 'updatedAt' | 'lastMessageAt' | 'userTitle' | 'runtime'>
   queued?: ChatPageQueuedMessageSnapshot[]
+  /** Negotiated per subscription. Reuse its last queue; [] explicitly clears it. */
+  queueUnchanged?: true
   /** The command target belongs to the conversation, even in a second window. */
   active?: { turnId: string; requestId: string } | null
   conversationId: string
@@ -140,8 +142,6 @@ export const CONVERSATION_PAGE_SIZE = 8
 // Keep the transcript opaque through Electron, preload and the surface bridge.
 // Only the receiving document consumes the rows. The host uses routing fields.
 export type ConversationFrame = Omit<ConversationUpdate, 'changed' | 'itemPatches'> & {
-  /** Negotiated per subscription. Reuse its last host queue; [] explicitly clears it. */
-  queueUnchanged?: true
   itemPatches?: string[]
   changed: string[]
   /** A single opaque full replacement, not a delta. Absent for multi-row frames. */

@@ -873,7 +873,6 @@ import {
   BROWSER_SHELL_CLIPBOARD_READ_TEXT_CHANNEL,
   BROWSER_SHELL_CLIPBOARD_WRITE_TEXT_CHANNEL,
   BROWSER_SHELL_SAVE_TEXT_FILE_CHANNEL,
-  CHAT_SET_PERMISSION_MODE_CHANNEL,
   CHAT_PICK_FILES_CHANNEL,
   CHAT_PICK_PROJECT_DIRECTORY_CHANNEL,
   CHAT_BLOB_GET_CHANNEL,
@@ -900,7 +899,6 @@ import {
   type BrowserShellChatTurnControlAttachRequest,
   type BrowserShellChatTurnControlDetachRequest,
   type BrowserShellChatTurnActiveForConversationRequest,
-  type BrowserShellPermissionMode,
   type BrowserShellSaveTextFileRequest,
   type BrowserShellSaveTextFileResponse,
   type BrowserShellPickProjectDirectoryResponse,
@@ -8976,17 +8974,6 @@ app.whenReady().then(async () => {
       } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : String(err) }
       }
-    },
-  )
-  ipcMain.handle(
-    CHAT_SET_PERMISSION_MODE_CHANNEL,
-    async (_event, payload: { conversationId?: string; permissionMode?: BrowserShellPermissionMode }): Promise<boolean> => {
-      const conversationId = typeof payload?.conversationId === 'string' ? payload.conversationId.trim() : ''
-      const mode = payload?.permissionMode
-      if (!conversationId || (mode !== 'default' && mode !== 'ask' && mode !== 'auto-approve' && mode !== 'bypass')) {
-        return false
-      }
-      return await call('setPermissionMode', conversationId, mode)
     },
   )
   registerFindInPageHandlers()

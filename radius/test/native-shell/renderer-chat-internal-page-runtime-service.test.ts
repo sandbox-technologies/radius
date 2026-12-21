@@ -163,7 +163,7 @@ test('every page dependency still propagates while unrelated chat bookkeeping is
   h.service.bind(owner, h.binding)
   const changes: Array<Partial<BrowserShellChatHostState>> = [
     { activeBrowserViewContext: { id: 'view', slotId: 'slot', focusedBrowserTabId: 7, visibleBrowserTabIds: [7] } },
-    { browserTabs: [] }, { conversationFaviconStatusById: {} },
+    { browserTabs: [] },
     { pendingSeedByBrowserTabId: {} }, { pendingSeedHtmlContentByBrowserTabId: {} },
     { pendingSeedImageAttachmentsByBrowserTabId: {} }, { pendingSeedMentionContextsByBrowserTabId: {} },
     { runtimeSelectionRevision: 1 },
@@ -174,6 +174,8 @@ test('every page dependency still propagates while unrelated chat bookkeeping is
     assert.equal(h.updates.length, count + 1, Object.keys(change).join(','))
   }
   const count = h.updates.length
+  h.chatState.publish({ ...h.chatState.getSnapshot(), conversationFaviconStatusById: {} })
+  assert.equal(h.updates.length, count, 'the page reads its own activity from its conversation subscription')
   h.tabs.publish(h.tabs.getSnapshot())
   h.appearance.publish(h.appearance.getSnapshot())
   h.profiles.publish(h.profiles.getSnapshot())

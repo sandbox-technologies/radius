@@ -14,7 +14,6 @@ import {
   type BrowserShellChatSubagentsGetRequest,
   type BrowserShellSubagentMessageRequest,
   type BrowserShellPlanReplyPayload,
-  type BrowserShellPermissionMode,
 } from '@shared/chat/contracts'
 
 async function subagents(request: BrowserShellChatSubagentsGetRequest) {
@@ -193,8 +192,6 @@ export const commands = {
   backgroundTasks: (id: string) => claudeSessionRuntime.peek()?.getBackgroundTasks(id) ?? [],
   stopBackgroundTask: (id: string, task: string) =>
     claudeSessionRuntime.ifStarted((service) => service.stopBackgroundTask(id, task), 'unreachable' as const),
-  setPermissionMode: (id: string, mode: BrowserShellPermissionMode) =>
-    claudeSessionRuntime.ifStarted((service) => service.setLivePermissionMode(id, mode), false),
   stopSession: (id: string, reason: string) => claudeSessionRuntime.stopSession(id, reason),
   async replyToPlan(payload: BrowserShellPlanReplyPayload) {
     const response = await respondToRuntimeManagedAgentPlan(payload)

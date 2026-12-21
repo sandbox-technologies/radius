@@ -91,8 +91,8 @@ test('composer send, queue and edit paths keep the seed in exactly one place', (
   assert.equal((main.match(/consumePageContext\(mentionContexts\)/g) ?? []).length, 3,
     'start, ordinary send and the shared enqueue path each consume their snapshot once')
   assert.match(main, /pageReferences,\s+providerId:/)
-  assert.equal((main.match(/echoUserMessage\(clientMessageId\)/g) ?? []).length, 2,
-    'both optimistic send branches use the same page reference')
+  assert.equal((main.match(/echoUserMessage\(clientMessageId\)/g) ?? []).length, 3,
+    'start, ordinary send and its retry use the same page reference')
   assert.match(main, /const shouldClearComposer = \(\) => options\.clearComposerOnSend !== false && !heldDraftChanged\(\)/)
   assert.match(main, /if \(!shouldClearComposer\(\)\) return[\s\S]*if \(options\.includeComposerAttachments !== false\) \{[^}]+consumePageContext\(mentionContexts\)/)
   assert.match(main, /if \(clearComposer && options\.includeComposerAttachments !== false\) \{\s+consumePageContext\(mentionContexts\)/)

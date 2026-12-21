@@ -417,7 +417,6 @@ import {
   BROWSER_SHELL_CLIPBOARD_READ_TEXT_CHANNEL,
   BROWSER_SHELL_CLIPBOARD_WRITE_TEXT_CHANNEL,
   BROWSER_SHELL_SAVE_TEXT_FILE_CHANNEL,
-  CHAT_SET_PERMISSION_MODE_CHANNEL,
   CHAT_PICK_FILES_CHANNEL,
   CHAT_PICK_PROJECT_DIRECTORY_CHANNEL,
   CHAT_BLOB_GET_CHANNEL,
@@ -3017,12 +3016,6 @@ export const browserShell = {
   /** Reply to a permission prompt and wait for the owning harness to accept it. */
   chatPermissionReply: (payload: BrowserShellPermissionReplyPayload) => {
     return ipcRenderer.invoke(CHAT_WRITE_CHANNEL, { type: 'replyToPermission', payload }) as Promise<BrowserShellPermissionReplyResponse>
-  },
-  chatSetPermissionMode: (conversationId: string, permissionMode: BrowserShellPermissionMode) => {
-    return ipcRenderer.invoke(
-      CHAT_SET_PERMISSION_MODE_CHANNEL,
-      { conversationId, permissionMode },
-    ) as Promise<boolean>
   },
   chatQuestionResolve: (payload: BrowserShellQuestionResolvePayload) => {
     return ipcRenderer.invoke(CHAT_WRITE_CHANNEL, { type: 'resolveQuestion', payload }) as Promise<BrowserShellPermissionReplyResponse>
