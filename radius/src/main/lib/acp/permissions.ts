@@ -4,6 +4,7 @@ import type { AgentPermissionDecisionId } from '@inspector/chat-core'
 import type { RuntimeAgentTurnStartInput } from '@main/lib/agent-runtime/extensions/types.ts'
 import { buildQuestionPermissionRequest } from '@main/lib/agent-runtime/user-questions.ts'
 import type { BrowserShellPermissionReplyPayload } from '@shared/chat/contracts'
+import { radiusBrowserToolCall } from './browser-mcp.ts'
 import type { AcpTranscript } from './transcript.ts'
 import { acpEditStaysInWorkspace } from './workspace-edits.ts'
 
@@ -22,13 +23,25 @@ export async function requestAcpPermission(
   isActive: () => boolean,
   options: { provider: string },
 ): Promise<RequestPermissionResponse> {
-  const mode = input.request.context.runtime.permissionMode
+  const { permissionMode: mode, chatMode } = input.request.context.runtime
+  const refusal = params.options.find(option => option.kind === 'reject_once')
+  // An agent that asks to start on its plan mid-turn gets a no: Radius shows
+  // the plan when the turn ends, where it can be edited, revised or accepted.
+  if (chatMode === 'plan' && refusal && transcript.reviewPlan(params.toolCall)) {
+    return { outcome: { outcome: 'selected', optionId: refusal.optionId } }
+  }
   const isQuestion = params.toolCall.toolCallId.startsWith('interaction_')
   const tracked = transcript.trackedToolCall(params.toolCall.toolCallId)
   const kind = params.toolCall.kind ?? tracked?.kind
+  // Radius's own tools: the browser asks for itself what needs asking.
+  const isBrowser = radiusBrowserToolCall(tracked?.rawInput) !== undefined
+  if (isBrowser && chatMode === 'plan' && refusal) {
+    return { outcome: { outcome: 'selected', optionId: refusal.optionId } }
+  }
   const isRead = kind === 'read' || kind === 'search' || kind === 'think'
   const allow = !isQuestion && (
     mode === 'bypass'
+    || isBrowser
     || ((mode === undefined || mode === 'default' || mode === 'auto-accept-edits') && isRead)
     || (mode === 'auto-accept-edits' && await acpEditStaysInWorkspace(input.cwd, params.toolCall, tracked))
   )

@@ -24,7 +24,7 @@ import { startAcpBrowserMcp, type AcpBrowserMcp } from './browser-mcp.ts'
 import { acpPrompt, hasAcpPromptInput } from './input.ts'
 import { requestAcpPermission, type PermissionReply } from './permissions.ts'
 import { AcpSession, type AcpSpawn } from './session.ts'
-import { applyAcpApprovalMode, applyAcpModel } from './session-config.ts'
+import { applyAcpApprovalMode, applyAcpModel, applyAcpOptions, type AcpSessionOption } from './session-config.ts'
 import { AcpTranscript } from './transcript.ts'
 
 type StartAgentTurn = typeof import('@main/lib/chat/chat-turn-service.ts').chatTurnService.startAgentInitiatedTurn
@@ -46,6 +46,12 @@ export interface AcpTurnOptions {
   onAuthRequired?: () => Promise<void>
   startAgentTurn?: StartAgentTurn
   supportsSteering?: (initialized: InitializeResponse) => boolean
+  /** How a steer reaches the agent: as a second prompt, or through the `_session/steering` extension. */
+  steering?: 'prompt' | 'extension'
+  /** Options to set before each turn, in order, in place of the shared mapping of modes and models. */
+  sessionOptions?: readonly AcpSessionOption[]
+  /** What the process was started with besides the environment. A turn with another value gets a new process. */
+  launchKey?: string
   supportsHttpMcp?: (initialized: InitializeResponse) => boolean
   createBackgroundWork?: () => AcpBackgroundWork
   /**
@@ -155,6 +161,10 @@ export function replyToAcpPermission(input: BrowserShellPermissionReplyPayload):
   if (!reply) return false
   reply(input)
   return true
+}
+
+export function hasAcpTurn(requestId: string): boolean {
+  return activeRuns.has(requestId)
 }
 
 export function abortAcpTurn(requestId: string): void {
@@ -337,7 +347,7 @@ export async function runAcpTurn(input: RuntimeAgentTurnStartInput, options: Acp
   const background = options.createBackgroundWork?.()
   const key = JSON.stringify([provider, defaultAgentChatDbPath(), request.conversationId, cwd])
   const environmentKey = createHash('sha256')
-    .update(JSON.stringify(Object.entries(input.environment ?? {}).sort(([a], [b]) => a.localeCompare(b))))
+    .update(JSON.stringify([options.launchKey, Object.entries(input.environment ?? {}).sort(([a], [b]) => a.localeCompare(b))]))
     .digest('hex')
   let releaseCheckout: (() => void) | undefined
   let sessionId: string | undefined
@@ -360,6 +370,15 @@ export async function runAcpTurn(input: RuntimeAgentTurnStartInput, options: Acp
       if (permissions.size || steering) throw new Error(`${label} is waiting for a response.`)
       const allowImages = peer?.promptCapabilities === undefined || peer.promptCapabilities.image === true
       const steerImages = allowImages ? (images ?? []) : []
+      if (options.steering === 'extension' && peer && sessionId) {
+        steering = true
+        try {
+          await peer.acp.steer(sessionId, [{ type: 'text', text: message }, ...steerImages])
+        } finally {
+          steering = false
+        }
+        return
+      }
       const previous = latestPrompt
       const replacement = prompt([{ type: 'text', text: message }, ...steerImages])
       // Give the chat service a chance to record the accepted steer before
@@ -472,17 +491,22 @@ export async function runAcpTurn(input: RuntimeAgentTurnStartInput, options: Acp
       }
       return requestAcpPermission(params, input, transcript, permissions, () => streaming && !aborted, { provider })
     }
-    currentPeer.configuration = await applyAcpApprovalMode(
-      acp,
-      sessionId,
-      currentPeer.configuration,
-      request.context.runtime.permissionMode,
-      planMode ? 'plan' : undefined,
-    )
-    currentPeer.configuration = await applyAcpModel(acp, sessionId, currentPeer.configuration,
-      request.context.runtime.model?.trim() || request.request.model?.trim(),
-      request.context.runtime.intelligenceLevel,
-      { provider, label, allowLegacyVariants: options.allowLegacyModelVariants })
+    if (options.sessionOptions) {
+      currentPeer.configuration = await applyAcpOptions(
+        acp, sessionId, currentPeer.configuration, options.sessionOptions, label)
+    } else {
+      currentPeer.configuration = await applyAcpApprovalMode(
+        acp,
+        sessionId,
+        currentPeer.configuration,
+        request.context.runtime.permissionMode,
+        planMode ? 'plan' : undefined,
+      )
+      currentPeer.configuration = await applyAcpModel(acp, sessionId, currentPeer.configuration,
+        request.context.runtime.model?.trim() || request.request.model?.trim(),
+        request.context.runtime.intelligenceLevel,
+        { provider, label, allowLegacyVariants: options.allowLegacyModelVariants })
+    }
     if (aborted) throw new Error(`${label} turn cancelled.`)
     streaming = true
     const activeSessionId = sessionId

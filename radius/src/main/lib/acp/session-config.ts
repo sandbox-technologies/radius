@@ -70,6 +70,34 @@ export async function applyAcpModel(
   return { ...session, configOptions: config }
 }
 
+export interface AcpSessionOption {
+  id: string
+  value: string
+  /** Skip a value the agent does not offer. Otherwise it fails the turn, so none runs with other permissions. */
+  optional?: boolean
+}
+
+export async function applyAcpOptions(
+  acp: Pick<AcpClient, 'setSessionConfigOption'>,
+  sessionId: string,
+  session: LoadSessionResponse,
+  options: readonly AcpSessionOption[],
+  label: string,
+): Promise<LoadSessionResponse> {
+  let config = session.configOptions
+  for (const { id: configId, value, optional } of options) {
+    const option = acpSelectConfig(config?.filter(({ id }) => id === configId), configId)
+    if (option?.currentValue === value) continue
+    if (!option?.options.some(choice => choice.value === value)) {
+      if (optional) continue
+      if (configId === 'model') throw unavailableModel(label)
+      throw new Error(`${label} does not offer "${value}" for ${configId}.`)
+    }
+    config = (await acp.setSessionConfigOption({ sessionId, configId, value })).configOptions
+  }
+  return { ...session, configOptions: config }
+}
+
 function unavailableModel(label: string): Error {
   return new Error(`This model is no longer available for this ${label} session. Choose another model and try again.`)
 }

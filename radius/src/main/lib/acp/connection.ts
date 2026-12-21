@@ -9,6 +9,7 @@ import {
   type AgentRequestMethod,
   type AgentRequestParamsByMethod,
   type AgentRequestResponsesByMethod,
+  type ContentBlock,
   type InitializeResponse,
   type RequestPermissionRequest,
   type RequestPermissionResponse,
@@ -37,14 +38,16 @@ export function connectAcp(child: ChildProcessWithoutNullStreams, options: AcpCl
       Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>,
     ))
 
+  const untilExit = <Response>(response: Promise<Response>): Promise<Response> =>
+    Promise.race([exited, response.catch(async (error: unknown) => {
+      // Output ends just before the process does. Its exit says more than
+      // "connection closed", so give it a moment to arrive.
+      if (connection.signal.aborted) await Promise.race([exited, delay(1000)])
+      throw error
+    })])
   const send = <Method extends AgentRequestMethod>(method: Method) =>
     (params: AgentRequestParamsByMethod[Method]): Promise<AgentRequestResponsesByMethod[Method]> =>
-      Promise.race([exited, connection.agent.request(method, params).catch(async (error: unknown) => {
-        // Output ends just before the process does. Its exit says more than
-        // "connection closed", so give it a moment to arrive.
-        if (connection.signal.aborted) await Promise.race([exited, delay(1000)])
-        throw error
-      })])
+      untilExit(connection.agent.request(method, params))
   const initialize = send(methods.agent.initialize)
 
   return {
@@ -64,6 +67,16 @@ export function connectAcp(child: ChildProcessWithoutNullStreams, options: AcpCl
     setSessionMode: send(methods.agent.session.setMode),
     setSessionConfigOption: send(methods.agent.session.setConfigOption),
     prompt: send(methods.agent.session.prompt),
+    /** Adds a message to the running turn. Not part of ACP: agents advertise it in `_meta.steering`. */
+    async steer(sessionId: string, prompt: ContentBlock[]): Promise<void> {
+      const { outcome } = await untilExit(connection.agent.request<{ outcome?: string }>('_session/steering', {
+        sessionId,
+        prompt,
+        // Without this the agent answers a late message in a turn Radius did not start.
+        _meta: { steering: { idleBehavior: 'promptRequired' } },
+      }))
+      if (outcome !== 'injected') throw new Error(`${label} has no active prompt that accepts steering.`)
+    },
     cancel: (params: { sessionId: string }) => connection.agent.notify(methods.agent.session.cancel, params),
   }
 }

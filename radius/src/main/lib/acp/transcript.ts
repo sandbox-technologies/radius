@@ -9,6 +9,7 @@ import type {
   ToolMetadata,
 } from '@inspector/chat-core'
 import * as canonicalEvents from '@inspector/chat-core/agent/canonical-radius-events'
+import { radiusBrowserToolCall } from './browser-mcp.ts'
 import type { RuntimeAgentCanonicalEventInput, RuntimeAgentTurnStartInput } from '@main/lib/agent-runtime/extensions/types.ts'
 
 const { filePatchFromPayload } = (Reflect.get(canonicalEvents, 'default') ?? canonicalEvents) as typeof canonicalEvents
@@ -36,12 +37,31 @@ export class AcpTranscript {
   private readonly diffs = new Map<string, NonNullable<ToolCallUpdate['content']>>()
   private readonly tools = new Map<string, ToolCallUpdate>()
   private planMarkdown: string | undefined
+  private planReviewId: string | undefined
 
   constructor(
     private readonly input: RuntimeAgentTurnStartInput,
     private readonly runId: string,
     private readonly options: AcpTranscriptOptions,
   ) {}
+
+  /** Takes the plan out of an agent's request to start on it. False when the request is about something else. */
+  reviewPlan(tool: ToolCallUpdate): boolean {
+    const plan = tool.kind === 'switch_mode' && tool.rawInput && typeof tool.rawInput === 'object'
+      ? (tool.rawInput as { plan?: unknown }).plan
+      : undefined
+    if (typeof plan !== 'string' || !plan.trim()) return false
+    this.planReviewId = tool.toolCallId
+    this.showPlan(plan)
+    return true
+  }
+
+  private showPlan(markdown: string): void {
+    this.closeThinking()
+    this.closeMessage()
+    this.planMarkdown = markdown
+    this.emit('tool.started', this.planPayload(markdown), 'running', this.planToolId)
+  }
 
   trackedToolCall(toolCallId: string): ToolCallUpdate | undefined {
     return this.tools.get(toolCallId)
@@ -133,6 +153,7 @@ export class AcpTranscript {
         break
       case 'tool_call':
       case 'tool_call_update':
+        if (update.toolCallId === this.planReviewId) break
         this.closeThinking()
         this.closeMessage()
         this.updateTool(update)
@@ -149,10 +170,7 @@ export class AcpTranscript {
           this.emit('system.notice', { level: 'info', message: markdown })
           break
         }
-        this.closeThinking()
-        this.closeMessage()
-        this.planMarkdown = markdown
-        this.emit('tool.started', this.planPayload(markdown), 'running', this.planToolId)
+        this.showPlan(markdown)
         break
       }
       case 'usage_update':
@@ -219,6 +237,8 @@ export class AcpTranscript {
     const args = typeof tool.rawInput === 'object' && tool.rawInput !== null ? tool.rawInput : undefined
     const output = tool.content?.flatMap((content) =>
       content?.type === 'content' && content.content?.type === 'text' ? [content.content.text] : []).join('\n')
+    const browser = radiusBrowserToolCall(tool.rawInput)
+    if (browser) return this.browserPayload(tool, browser)
     const kind: ToolMetadata['kind'] = tool.kind === 'execute' ? 'terminal'
       : tool.kind === 'move' || tool.kind === 'delete' ? 'edit'
         : tool.kind === 'fetch' ? 'browser'
@@ -240,6 +260,29 @@ export class AcpTranscript {
       args,
       text: output,
       result: output || tool.rawOutput,
+    }
+  }
+
+  private browserPayload(tool: ToolCallUpdate, { tool: name, args }: { tool: string; args: unknown }) {
+    const { result, error } = (tool.rawOutput ?? {}) as {
+      result?: { content?: Array<{ text?: unknown }> } | null
+      error?: { message?: unknown } | null
+    }
+    const text = typeof error?.message === 'string' ? error.message
+      : result?.content?.flatMap(item => typeof item.text === 'string' ? [item.text] : []).join('\n')
+    const metadata: ToolMetadata = {
+      kind: 'browser', protocol: 'mcp', isExploreLike: false, provider: this.options.provider,
+    }
+    return {
+      tool: metadata,
+      projectPath: this.input.cwd,
+      toolId: tool.toolCallId,
+      toolName: name,
+      name,
+      label: tool.title ?? name,
+      args,
+      text,
+      result: text,
     }
   }
 

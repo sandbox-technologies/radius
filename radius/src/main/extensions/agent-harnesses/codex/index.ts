@@ -173,17 +173,34 @@ function clearCachedCodexAuthStatus(homeMode?: CodexHomeMode): void {
   else cachedCodexAuthStatuses.clear()
 }
 
+/** The Codex path over ACP, when this process has it switched on. */
+async function codexAcp() {
+  if (process.env.RADIUS_CODEX_ACP !== '1') return undefined
+  return await import('../../../lib/codex/acp-turn.ts')
+}
+
+/** The ACP path runs Codex on this Mac only. */
+async function runsOnAnotherMac(input: RuntimeAgentTurnStartInput): Promise<boolean> {
+  const { codexThreadLocationAtStart } = await import('../../../lib/codex/codex-bridge-runner.ts')
+  return Boolean(codexThreadLocationAtStart(input.request.conversationId, input.cwd))
+}
+
 /** The values Codex takes for `model_reasoning_effort` in config.toml and for a turn's effort alike. */
 const defaultDependencies: CodexRuntimeExtensionDependencies = {
   startTurn: async (input) => {
+    const acp = await codexAcp()
+    if (acp && !await runsOnAnotherMac(input)) return await acp.runCodexAcpTurn(input)
     const { runCodexBridgeChat } = await import('../../../lib/codex/codex-bridge-runner.ts')
     await runCodexBridgeChat(input)
   },
   abortTurn: async (requestId) => {
+    ;(await codexAcp())?.abortCodexAcpTurn(requestId)
     const { abortCodexBridgeRun } = await import('../../../lib/codex/codex-bridge-runner.ts')
     abortCodexBridgeRun(requestId)
   },
   steerTurn: async (input) => {
+    const acp = await codexAcp()
+    if (acp?.hasCodexAcpTurn(input.requestId)) return await acp.steerCodexAcpTurn(input)
     const { steerCodexBridgeRun } = await import('../../../lib/codex/codex-bridge-runner.ts')
     await steerCodexBridgeRun(input.requestId, input.message, input.images)
   },
@@ -416,6 +433,7 @@ export function createCodexRuntimeExtension(
     permissions: {
       respond: async (input) => {
         host?.requireCapability('permissions.radius-ui')
+        if ((await codexAcp())?.replyToCodexAcpPermission(input)) return true
         const { resolvePermissionReply } = await import('../../../lib/agent-runtime/permission-router.ts')
         return resolvePermissionReply(input)
       },
