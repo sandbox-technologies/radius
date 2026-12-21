@@ -518,15 +518,70 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
   }> = []
 
   const normalizedItems = item.entry.items.map(normalizeInterleavedWork)
+  const classifiedItems: Array<{
+    originalIdx: number
+    agentItem: AgentEventItem
+    isCompaction: boolean
+    isAssistantProse: boolean
+    isWorkItem: boolean
+  }> = []
+  let lastWorkRenderedIdx = -1
 
   for (let originalIdx = 0; originalIdx < normalizedItems.length; originalIdx += 1) {
     const agentItem = normalizedItems[originalIdx]
     if (!hasRenderableAgentItemSurface(agentItem)) continue
 
     if (isContextCompactionItem(agentItem)) {
-      const hasLaterVisibleActivity = normalizedItems
-        .slice(originalIdx + 1)
-        .some((laterItem) => !isContextCompactionItem(laterItem) && hasRenderableAgentItemSurface(laterItem))
+      classifiedItems.push({
+        originalIdx,
+        agentItem,
+        isCompaction: true,
+        isAssistantProse: false,
+        isWorkItem: false,
+      })
+      continue
+    }
+
+    // Chronological ACP rendering: user-facing assistant prose always renders
+    // in place at top level in arrival order and never enters WorkedActivityDisclosure.
+    const isPendingAsyncQuestion =
+      agentItem.kind === 'assistant' &&
+      Boolean(agentItem.asyncQuestions?.length) &&
+      asyncQuestionControls?.state(agentItem) === 'pending'
+    const isAssistantProse = isChronologicalAssistantProse(agentItem)
+    const isWorkItem =
+      !isAssistantProse &&
+      // Only the recovery action stays outside work. Open and answered
+      // questions are normal activity, not permanent transcript badges.
+      !isPendingAsyncQuestion &&
+      !isPlanDocumentItem(agentItem) &&
+      !isCompactionToolItem(agentItem) &&
+      // Steering and reconnect notices belong to the active work region;
+      // other status notices (stopped, provider-backoff) stay top-level.
+      (!isTranscriptStatusItem(agentItem) ||
+        isSteeringTranscriptStatusItem(agentItem) ||
+        isReconnectTranscriptStatusItem(agentItem))
+
+    if (isWorkItem) {
+      lastWorkRenderedIdx = classifiedItems.length
+    }
+    classifiedItems.push({
+      originalIdx,
+      agentItem,
+      isCompaction: false,
+      isAssistantProse,
+      isWorkItem,
+    })
+  }
+
+  for (let renderedIdx = 0; renderedIdx < classifiedItems.length; renderedIdx += 1) {
+    const { originalIdx, agentItem, isCompaction, isAssistantProse, isWorkItem } =
+      classifiedItems[renderedIdx]
+
+    if (isCompaction) {
+      const hasLaterVisibleActivity = classifiedItems
+        .slice(renderedIdx + 1)
+        .some((laterItem) => !laterItem.isCompaction)
       const isActiveCompaction =
         isLastAgentRun &&
         (isCompacting || (isStreaming && !hasLaterVisibleActivity))
@@ -553,32 +608,24 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
       continue
     }
 
-    // Chronological ACP rendering: user-facing assistant prose always renders
-    // in place at top level in arrival order and never enters WorkedActivityDisclosure.
-    const isPendingAsyncQuestion =
+    // Keep chronological placement outside WorkedActivityDisclosure while
+    // preserving item-level offscreen culling for older completed commentary
+    // (prose before later work, or explicit commentary before later items).
+    // Trailing final responses stay non-cullable so virtual rows never flash blank.
+    const isCullableCommentaryProse =
+      isAssistantProse &&
       agentItem.kind === 'assistant' &&
-      Boolean(agentItem.asyncQuestions?.length) &&
-      asyncQuestionControls?.state(agentItem) === 'pending'
-    const isAssistantProse = isChronologicalAssistantProse(agentItem)
-    const isWorkItem =
-      !isAssistantProse &&
-      // Only the recovery action stays outside work. Open and answered
-      // questions are normal activity, not permanent transcript badges.
-      !isPendingAsyncQuestion &&
-      !isPlanDocumentItem(agentItem) &&
-      !isCompactionToolItem(agentItem) &&
-      // Steering and reconnect notices belong to the active work region;
-      // other status notices (stopped, provider-backoff) stay top-level.
-      (!isTranscriptStatusItem(agentItem) ||
-        isSteeringTranscriptStatusItem(agentItem) ||
-        isReconnectTranscriptStatusItem(agentItem))
+      agentItem.phase !== 'partial_answer' &&
+      (agentItem.isFinal || !(isStreaming && isLastAgentRun)) &&
+      (renderedIdx < lastWorkRenderedIdx ||
+        (agentItem.phase === 'commentary' && renderedIdx < classifiedItems.length - 1))
     const itemReactKey = (agentItem as { key?: string }).key ?? originalIdx
     const content = (
       <AgentItemContentShell
         key={itemReactKey}
         agentItem={agentItem}
         isLast={isStreaming && isLastAgentRun && originalIdx === itemCount - 1}
-        allowOffscreenCulling={isWorkItem}
+        allowOffscreenCulling={isWorkItem || isCullableCommentaryProse}
         largeAnswerPart={isAssistantProse && originalIdx >= largeAnswerStart}
         visualStyle={visualStyle}
         dimmedClasses={dimmedClasses}
@@ -597,13 +644,6 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
 
   const workEntries = renderedEntries.filter((entry) => entry.isWorkItem && !isSteeringTranscriptStatusItem(entry.agentItem))
   const finalEntries = renderedEntries.filter((entry) => !entry.isWorkItem)
-  let lastWorkRenderedIdx = -1
-  for (let idx = renderedEntries.length - 1; idx >= 0; idx -= 1) {
-    if (renderedEntries[idx].isWorkItem) {
-      lastWorkRenderedIdx = idx
-      break
-    }
-  }
   const finalAgentResponseParts: string[] = []
   let tailPostWorkProse: Extract<AgentEventItem, { kind: 'assistant' }> | null = null
   for (let idx = 0; idx < renderedEntries.length; idx += 1) {

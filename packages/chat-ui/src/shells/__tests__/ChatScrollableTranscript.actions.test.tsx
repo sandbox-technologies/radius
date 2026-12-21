@@ -2584,6 +2584,192 @@ describe('ChatScrollableTranscript assistant actions', () => {
     }
   })
 
+  it('culls offscreen completed commentary prose in long chronological turns while keeping the trailing response mounted', async () => {
+    const originalOffsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+      configurable: true,
+      get: () => 100,
+    })
+
+    const observers: ControllableIntersectionObserver[] = []
+    class ControllableIntersectionObserver implements IntersectionObserver {
+      readonly root = null
+      readonly rootMargin = '1200px 0px 1200px 0px'
+      readonly thresholds = [0]
+      private disconnected = false
+      private element: Element | null = null
+      constructor(private readonly callback: IntersectionObserverCallback) {
+        observers.push(this)
+      }
+      observe(element: Element) {
+        this.element = element
+      }
+      setIntersecting(isIntersecting: boolean) {
+        if (this.disconnected || !this.element) return
+        this.callback(
+          [{ target: this.element, isIntersecting } as IntersectionObserverEntry],
+          this,
+        )
+      }
+      get itemKey() {
+        return this.element?.getAttribute('data-chat-agent-item-key') ?? null
+      }
+      get isActive() {
+        return !this.disconnected && this.element !== null
+      }
+      unobserve(element: Element) {
+        if (this.element === element) this.element = null
+      }
+      disconnect() {
+        this.disconnected = true
+      }
+      takeRecords(): IntersectionObserverEntry[] {
+        return []
+      }
+    }
+    ;(globalThis as unknown as { IntersectionObserver: unknown }).IntersectionObserver =
+      ControllableIntersectionObserver
+
+    const pairItems: AgentEventItem[] = []
+    for (let index = 0; index < 70; index += 1) {
+      pairItems.push({
+        kind: 'assistant',
+        key: `commentary-${index}`,
+        runId: 'long-turn',
+        segmentId: `commentary-${index}`,
+        text: `Progress commentary ${index}`,
+        isFinal: true,
+        ...(index % 2 === 0 ? { phase: 'commentary' as const } : {}),
+      })
+      pairItems.push({
+        kind: 'tool',
+        key: `tool-${index}`,
+        runId: 'long-turn',
+        callId: `tool-${index}`,
+        toolName: 'Read',
+        label: `Read file ${index}`,
+        status: index === 69 ? 'started' : 'completed',
+      })
+    }
+
+    const renderLongTurn = async (items: AgentEventItem[], isStreaming: boolean) => {
+      await act(async () => {
+        root.render(
+          <ChatScrollableTranscript
+            userMessageEntries={[userEntry('user-long', 0, Date.UTC(2026, 5, 11, 18, 20))]}
+            agentRunEntries={[{ key: 'long-turn', turnIndex: 0, runId: 'long-turn', items }]}
+            renderUserMessage={(entry) => <div>{entry.text}</div>}
+            renderAgentItem={(item) =>
+              item.kind === 'assistant'
+                ? <p>{item.text}</p>
+                : item.kind === 'tool'
+                  ? <span>{item.label}</span>
+                  : null}
+            visualStyle="inline-start"
+            isStreaming={isStreaming}
+            suppressEmptyState
+          />,
+        )
+      })
+    }
+
+    try {
+      // 1. Live 70-pair turn: all 70 completed commentary segments render top-level
+      //    chronologically AND remain cullable when scrolled offscreen.
+      await renderLongTurn(pairItems, true)
+      for (let index = 0; index < 70; index += 1) {
+        const shell = container.querySelector(`[data-chat-agent-item-key="commentary-${index}"]`)
+        expect(shell).not.toBeNull()
+        expect(shell?.closest('[data-streaming-style-part="worked-disclosure"]')).toBeNull()
+      }
+
+      await act(async () => {
+        observers.forEach((observer) => observer.setIntersecting(false))
+      })
+      const culledCommentaryCount = Array.from(
+        container.querySelectorAll('[data-chat-agent-item-culled="true"]'),
+      ).filter((element) =>
+        element.getAttribute('data-chat-agent-item-key')?.startsWith('commentary-'),
+      ).length
+      expect(culledCommentaryCount).toBe(70)
+
+      // Scrolling a culled commentary segment back into view remounts its content.
+      await act(async () => {
+        observers
+          .filter((observer) => observer.isActive && observer.itemKey === 'commentary-0')
+          .forEach((observer) => observer.setIntersecting(true))
+      })
+      expect(
+        container.querySelector('[data-chat-agent-item-key="commentary-0"]')?.getAttribute('data-chat-agent-item-culled'),
+      ).toBeNull()
+      expect(
+        container.querySelector('[data-chat-agent-item-key="commentary-0"]')?.textContent,
+      ).toContain('Progress commentary 0')
+
+      // 2. Settled turn with partial_answer, post-work commentary, and trailing final answer:
+      //    older commentary culls; partial_answer and trailing final answer stay mounted.
+      const settledItems: AgentEventItem[] = [
+        ...pairItems.slice(0, -1),
+        {
+          kind: 'assistant',
+          key: 'partial-before-work',
+          runId: 'long-turn',
+          segmentId: 'partial-before-work',
+          text: 'Partial update',
+          isFinal: true,
+          phase: 'partial_answer',
+        },
+        {
+          kind: 'tool',
+          key: 'tool-69',
+          runId: 'long-turn',
+          callId: 'tool-69',
+          toolName: 'Read',
+          label: 'Read file 69',
+          status: 'completed',
+        },
+        {
+          kind: 'assistant',
+          key: 'post-work-commentary',
+          runId: 'long-turn',
+          segmentId: 'post-work-commentary',
+          text: 'Wrapping up checks',
+          isFinal: true,
+          phase: 'commentary',
+        },
+        {
+          kind: 'assistant',
+          key: 'final-answer',
+          runId: 'long-turn',
+          segmentId: 'final-answer',
+          text: 'All done.',
+          isFinal: true,
+          phase: 'final_answer',
+        },
+      ]
+      await renderLongTurn(settledItems, false)
+      await act(async () => {
+        observers.forEach((observer) => observer.setIntersecting(false))
+      })
+
+      expect(
+        container.querySelector('[data-chat-agent-item-key="commentary-0"]')?.getAttribute('data-chat-agent-item-culled'),
+      ).toBe('true')
+      expect(
+        container.querySelector('[data-chat-agent-item-key="post-work-commentary"]')?.getAttribute('data-chat-agent-item-culled'),
+      ).toBe('true')
+      expect(
+        container.querySelector('[data-chat-agent-item-key="partial-before-work"]')?.getAttribute('data-chat-agent-item-culled'),
+      ).toBeNull()
+      expect(
+        container.querySelector('[data-chat-agent-item-key="final-answer"]')?.getAttribute('data-chat-agent-item-culled'),
+      ).toBeNull()
+      expect(container.textContent).toContain('All done.')
+    } finally {
+      restorePropertyDescriptor(HTMLElement.prototype, 'offsetHeight', originalOffsetHeight)
+    }
+  })
+
   it.each([true, false])('avoids rescanning later segments (streaming: %s)', async (isStreaming) => {
     const run = assistantRun('long', 0)
     const items = Array.from({ length: 256 }, (_, i): AgentEventItem => ({
