@@ -165,7 +165,8 @@ describe('UserMessage copy button', () => {
     })
 
     const copyButton = container.querySelector<HTMLButtonElement>('button[aria-label="Copy message"]')
-    expect(copyButton).not.toBeNull()
+    expect(copyButton?.classList).toContain('size-6')
+    expect(copyButton?.parentElement?.classList).toContain('h-3')
     await act(async () => {
       copyButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
