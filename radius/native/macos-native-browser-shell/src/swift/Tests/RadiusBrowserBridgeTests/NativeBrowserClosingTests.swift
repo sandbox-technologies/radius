@@ -1,6 +1,6 @@
 import CElectronNativeBrowser
 import XCTest
-@testable import RadiusBrowserBridge
+@testable import ElectronBrowser
 
 // Explicitly controlled ABI double: no claim about Chromium beforeunload or
 // committed tab membership. The linked probe covers those native behaviors.

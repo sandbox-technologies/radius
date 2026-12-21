@@ -1,6 +1,6 @@
 import CElectronNativeBrowser
 import XCTest
-@testable import RadiusBrowserBridge
+@testable import ElectronBrowser
 
 // Controlled ABI transport double only. Chromium decision routing, native UI,
 // and actual PWA window creation require isolated linked/runtime verification.

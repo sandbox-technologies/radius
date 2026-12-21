@@ -1,5 +1,5 @@
 import Foundation
-import RadiusBrowserBridge
+import ElectronBrowser
 
 public enum NativeSessionPersistenceError: Error, Equatable, Sendable {
   case privateSession

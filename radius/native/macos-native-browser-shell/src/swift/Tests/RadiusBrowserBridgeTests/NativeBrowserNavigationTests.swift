@@ -1,7 +1,7 @@
 import CElectronNativeBrowser
 import Foundation
 import XCTest
-@testable import RadiusBrowserBridge
+@testable import ElectronBrowser
 
 // ABI doubles only. They do not certify Chromium navigation event ordering.
 final class FakeNavigationControls {

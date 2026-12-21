@@ -1,7 +1,7 @@
 import CoreGraphics
 import CElectronNativeBrowser
 import XCTest
-@testable import RadiusBrowserBridge
+@testable import ElectronBrowser
 @testable import RadiusNativeTabs
 
 /// Pure presentation/transport tests. Real AppKit controls and viewports are

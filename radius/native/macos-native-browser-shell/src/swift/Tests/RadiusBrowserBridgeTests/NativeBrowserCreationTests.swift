@@ -1,6 +1,6 @@
 import CElectronNativeBrowser
 import XCTest
-@testable import RadiusBrowserBridge
+@testable import ElectronBrowser
 
 final class NativeBrowserCreationTests: XCTestCase {
   func testOrdinaryCreateHasNoInferredOpenerOrGroupAndUsesSharedSequence() async throws {
