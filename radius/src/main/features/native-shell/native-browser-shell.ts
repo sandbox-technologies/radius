@@ -60,7 +60,6 @@ import {
   NativeBrowserShellMainRendererGeometryController,
   NativeBrowserShellViewportGeometryController,
   type NativeBrowserShellMainRendererTarget,
-  type NativeBrowserShellViewportHostTarget,
 } from '@shared/native-shell/viewport-geometry-controller'
 import type {
   NativeTearOutTargetPresentationEvent,
@@ -68,15 +67,9 @@ import type {
 } from '@shared/tabs/tab-tearout'
 import { resolveNativeBrowserShellViewportRect, resolveNativeBrowserShellPreviewVisibility } from './native-browser-shell-viewport-geometry'
 import { resolvePageWindowDragRect } from '../window/page-window-drag-policy'
-import {
-  NativeBrowserShellViewportFocusController,
-  type NativeViewportFocusTarget,
-} from './native-browser-shell-viewport-focus'
 
 type NativeShellBrowserWindow = BrowserWindow
   & Partial<NativeBrowserShellMainRendererTarget>
-  & Partial<NativeBrowserShellViewportHostTarget>
-  & Partial<NativeViewportFocusTarget>
   & {
   getMainWebContentsViewBounds?: () => NativeBrowserShellRect | null
   attachDetachedBrowserSurface?: (webContentsHandleId: number) => boolean
@@ -93,7 +86,6 @@ type NativeBrowserShellOwner = {
   state: NativeBrowserShellState
   mainRendererGeometry: NativeBrowserShellMainRendererGeometryController
   viewportGeometry: NativeBrowserShellViewportGeometryController
-  viewportFocus: NativeBrowserShellViewportFocusController
   agentControlFocus: NativeAgentControlFocusController
   geometryRetryTimer: ReturnType<typeof setTimeout> | null
   geometryRetryAttempts: number
@@ -114,7 +106,7 @@ export function requestNativeBrowserShellSelectionFocus(window: BrowserWindow,
   tabId: number | null, authorize: () => boolean, complete: () => void, removedHandleId?: number): void {
   const owner = [...owners.values()].find(candidate => candidate.sourceWindow === window)
   if (!owner || owner.sender.isDestroyed() || window.isDestroyed()) throw Error('Native viewport focus owner is unavailable')
-  owner.viewportFocus.requestFocus(tabId, authorize, complete, removedHandleId)
+  owner.sourceWindow.tabs.requestFocus(tabId, authorize, complete, removedHandleId)
 }
 
 /** Trusted in-process adapter. A document may enrich presentation, never own it. */
@@ -395,12 +387,10 @@ function createMainRendererGeometryController(
 
 function createViewportGeometryController(
   window: NativeShellBrowserWindow,
-  viewportFocus: NativeBrowserShellViewportFocusController,
   onViewportsReady: (receipt: NativeBrowserShellViewportsReady) => void,
   onViewportPresented: (sequence: number, webContentsHandleId: number) => void,
-): NativeBrowserShellViewportGeometryController | null {
-  if (typeof window.setBrowserTabViewports !== 'function') return null
-  const waitForPresentation = window.waitForBrowserTabViewportPresentation?.bind(window)
+): NativeBrowserShellViewportGeometryController {
+  const { tabs } = window
   const paneResize = new NativeBrowserShellPaneResizeController({
     getBrowserTabs: () => window.getBrowserTabs?.() ?? [],
   }, {
@@ -408,18 +398,14 @@ function createViewportGeometryController(
     emit: emitBrowserHarnessPaneResized,
   })
   return new NativeBrowserShellViewportGeometryController({
-    setBrowserTabViewports: (viewports) => {
-      const applied = viewportFocus.setViewports(viewports)
+    setBrowserTabViewports: (viewports, presented) => {
+      const applied = viewports.length
+        ? tabs.setViewports(viewports, presented)
+        : tabs.releaseViewports()
       if (applied) paneResize.publish(viewports)
       return applied
     },
-    focusBrowserTabViewport: (webContentsId) => (
-      window.focusBrowserTabViewport?.(webContentsId) === true
-    ),
-    // Native validates the holder, owning window, visible viewport, contents
-    // lifetime and presentation revision. Re-enumerating every browser tab here
-    // is redundant and confuses a holder ID with a WebContents ID.
-    waitForBrowserTabViewportPresentation: waitForPresentation,
+    cancelPresentation: () => tabs.cancelPresentation(),
   }, onViewportsReady, onViewportPresented)
 }
 
@@ -778,7 +764,6 @@ export function registerNativeBrowserShellHandlers(options: {
       shellReadiness.markDetached(owner.sender)
       options.pageReadinessChanged?.(owner.sourceWindow, false)
       clearGeometryRetry(owner)
-      owner.viewportFocus.release()
       owner.agentControlFocus.release()
       owner.mainRendererGeometry.release()
       owner.viewportGeometry.release()
@@ -817,16 +802,12 @@ export function registerNativeBrowserShellHandlers(options: {
       const nativeSourceWindow = sourceWindow as NativeShellBrowserWindow
       if (typeof nativeSourceWindow.getBrowserTabs !== 'function'
         || typeof nativeSourceWindow.setBrowserTabHighlighted !== 'function'
-        || typeof nativeSourceWindow.setBrowserTabViewports !== 'function') {
+        || typeof nativeSourceWindow.tabs?.setViewports !== 'function') {
         console.error('[native-shell] Required native viewport focus APIs are unavailable.')
         return refuse('viewport-api-unavailable')
       }
-      const viewportFocus = new NativeBrowserShellViewportFocusController(
-        nativeSourceWindow as NativeViewportFocusTarget,
-        (error) => console.error('[native-shell] Failed to activate focused split pane', error),
-      )
       const mainRendererGeometry = createMainRendererGeometryController(nativeSourceWindow)
-      const viewportGeometry = createViewportGeometryController(nativeSourceWindow, viewportFocus, (receipt) => {
+      const viewportGeometry = createViewportGeometryController(nativeSourceWindow, (receipt) => {
         const currentOwner = owners.get(state.shellId)
         if (
           currentOwner?.viewportGeometry !== viewportGeometry
@@ -843,7 +824,7 @@ export function registerNativeBrowserShellHandlers(options: {
           try { listener(id) } catch (error) { console.warn('[native-shell] viewport receipt listener failed', error) }
         }
       })
-      if (!mainRendererGeometry || !viewportGeometry) return refuse('geometry-unavailable')
+      if (!mainRendererGeometry) return refuse('geometry-unavailable')
       const sender = event.sender
       // A host document mints its own shellId. When the renderer reloads (HMR,
       // crash recovery) the old document never hides its shell, so without
@@ -882,7 +863,6 @@ export function registerNativeBrowserShellHandlers(options: {
         state,
         mainRendererGeometry,
         viewportGeometry,
-        viewportFocus,
         agentControlFocus: new NativeAgentControlFocusController(
           () => nativeSourceWindow.isDestroyed() ? [] : nativeSourceWindow.getBrowserTabs(),
           tabId => bridge.focusAgentControls(state.shellId, tabId),
@@ -920,7 +900,7 @@ export function registerNativeBrowserShellHandlers(options: {
         current: () => owners.get(state.shellId) === owner && !sender.isDestroyed()
           && !nativeSourceWindow.isDestroyed() ? owner.state : null,
         activate: (handleId) => {
-          const tab = (nativeSourceWindow as NativeViewportFocusTarget).getBrowserTabs()
+          const tab = nativeSourceWindow.getBrowserTabs()
             .find((candidate) => candidate.webContentsHandleId === handleId)
           if (!tab) return false
           // BrowserWindow mutations use browser-tab identity, not holder IDs.
@@ -1004,9 +984,7 @@ export function registerNativeBrowserShellHandlers(options: {
         if (rampartPreviewPolicy().enabled) bridge.updatePanePreview?.(state.shellId, '', null)
       })
       bridge.setPaneColorCaptureAllowed?.(state.shellId, !rampartPreviewPolicy().enabled)
-      if (typeof nativeSourceWindow.waitForBrowserTabViewportPresentation === 'function') {
-        bridge.enableViewportPresentation(state.shellId, true)
-      }
+      bridge.enableViewportPresentation(state.shellId, true)
       if (stableProfileWindowEnabled && !bridge.setSpacePresented(state.shellId,
         activeProfileSpaceWindow(sourceWindow) === sourceWindow)) {
         releaseOwner(state.shellId, true)

@@ -1,6 +1,6 @@
 import CElectronNativeBrowser
 import XCTest
-@testable import RadiusBrowserBridge
+@testable import ElectronBrowser
 
 final class FakeGrouping {
   var calls: [ElectronNativeBrowserGroupMoveV1] = []

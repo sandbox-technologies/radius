@@ -52,7 +52,7 @@ async function runCase(direction, mode, dark, attempt) {
   report.attempts.push(entry)
   let state, geometry, receipt, recorder
   const presentedIds = new Set()
-  const controller = new NativeBrowserShellViewportGeometryController({ setBrowserTabViewports: viewports => {
+  const controller = new NativeBrowserShellViewportGeometryController({ setBrowserTabViewports: (viewports, presented) => {
     if (!chromiumPresentation && window.isVisible() && viewports.length > 1) {
       entry.coverHitTests = viewports.map(({ webContentsHandleId, bounds }) => ({
         id: webContentsHandleId,
@@ -67,12 +67,12 @@ async function runCase(direction, mode, dark, attempt) {
       }
     }
     for (const id of presentedIds) if (!viewports.some(view => view.visible && view.webContentsHandleId === id)) presentedIds.delete(id)
-    const accepted = window.setBrowserTabViewports(chromiumPresentation
+    const accepted = window.tabs.setViewports(chromiumPresentation
       ? viewports.map(viewport => {
         const descriptor = { ...viewport }; delete descriptor.transitionBackgroundColor; return descriptor
-      }) : [...viewports])
+      }) : viewports, presented)
     entry.batches.push({ time: now(), accepted, viewports }); return accepted
-  }, waitForBrowserTabViewportPresentation: id => window.waitForBrowserTabViewportPresentation(id)
+  }, cancelPresentation: () => window.tabs.cancelPresentation()
   }, value => { receipt = value }, (sequence, id) => {
     entry.presentations ??= []
     entry.presentations.push({ time: now(), sequence, id })
@@ -113,7 +113,9 @@ async function runCase(direction, mode, dark, attempt) {
       'native state updates must deliver their viewport pose before returning to AppKit')
   }
   try {
-    await window.loadURL('radius://split-flash-test/')
+    // The real split service initializes origin-backed UI settings. Use the
+    // same file origin as the production shell, with a calibrated underlay.
+    await window.loadFile(join(dir, 'shell.html'))
     await until(() => window.getBrowserTabs().length === (mode === 'restored' ? 2 : 1)
       && window.getBrowserTabs().every(tab => !tab.loading), 'loaded tabs')
     const ids = window.getBrowserTabs().map(tab => tab.webContentsHandleId)
@@ -122,7 +124,7 @@ async function runCase(direction, mode, dark, attempt) {
     // This does not pre-paint the hidden incoming tab or change product policy.
     for (const tab of window.getBrowserTabs()) tab.webContents?.setBackgroundThrottling(false)
     const runtime = readFileSync(join(dir, 'split-runtime.js'), 'utf8')
-    await window.webContents.executeJavaScript(`(() => {
+    const setupError = await window.webContents.executeJavaScript(`(() => { try {
       ${runtime}
       const ns=window.webContents, manager={list:()=>ns.getAll({adopt:true})};
       manager.list();
@@ -149,7 +151,8 @@ async function runCase(direction, mode, dark, attempt) {
           : `await split.splitTabWithNewTab(${JSON.stringify(direction)},{anchorTabId:${ids[0]}})`};
         return window.splitCommit;
       };
-    })()`)
+    } catch (error) { return error.stack } })()`)
+    assert(!setupError, setupError)
     state = await readState()
     assert(addon.showNativeBrowserShell(shellId, window.getNativeWindowHandle(), JSON.stringify(state), () => {}, raw => {
       geometry = JSON.parse(raw); entry.geometry.push({ time: now(), geometry }); controller.receive(geometry, state)
@@ -176,7 +179,9 @@ async function runCase(direction, mode, dark, attempt) {
       && Number(readFileSync(join(captureDir, 'progress'), 'utf8')) >= 30, '30 delivered pre-roll frames')
     await pause(150)
     entry.start = now(); inspect('before', ids)
-    entry.commit = await window.webContents.executeJavaScript('window.performTestSplit()')
+    entry.commit = mode === 'new' && process.env.RADIUS_SPLIT_FLASH_MANAGED === '1'
+      ? { kind: 'managed', tabId: window.tabs.split(ids[0], { url: page('#247c87'), direction }) }
+      : await window.webContents.executeJavaScript('window.performTestSplit()')
     assert(entry.commit, 'production split service must publish its committed native snapshot')
     ids.splice(0, ids.length, ...window.getBrowserTabs().map(tab => tab.webContentsHandleId))
     if (paneCount === 4) {
@@ -215,12 +220,14 @@ async function runCase(direction, mode, dark, attempt) {
     // Native preferences may restore the sidebar at its minimum. Shrinking
     // there is a no-op, not missing geometry; exercise the available direction.
     const resizeDirection = originalSidebarWidth - 45 >= state.sidebarMinimumWidth ? -1 : 1
+    const right = geometry.sidebarFrame.x > 0
+    const edge = right ? geometry.sidebarFrame.x : originalSidebarWidth
     entry.resizeWidths = []
-    installClock.sidebarPointer(0, originalSidebarWidth)
+    installClock.sidebarPointer(0, edge)
     for (const step of [15, 30, 45, 30, 15, 0]) {
       const delta = step * resizeDirection
       const sequence = geometry.sequence
-      installClock.sidebarPointer(1, originalSidebarWidth + delta)
+      installClock.sidebarPointer(1, edge + (right ? -delta : delta))
       await until(() => geometry.sequence > sequence, 'sidebar resize geometry')
       entry.resizeWidths.push(geometry.sidebarFrame.width)
       for (const viewport of geometry.splitViewports) {
@@ -230,7 +237,7 @@ async function runCase(direction, mode, dark, attempt) {
       }
       await pause(20)
     }
-    installClock.sidebarPointer(2, originalSidebarWidth)
+    installClock.sidebarPointer(2, edge)
     assert(new Set(entry.resizeWidths).size >= 3, 'resize test must actually change native pane geometry')
     assert.equal(await anchorContents.executeJavaScript('document.querySelector("input").value'), 'unsaved text')
     entry.end = now()

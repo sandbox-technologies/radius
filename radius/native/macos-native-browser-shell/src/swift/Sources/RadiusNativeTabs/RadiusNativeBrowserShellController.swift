@@ -2,7 +2,7 @@ import AppKit
 import CElectronNativeBrowser
 import Foundation
 import QuartzCore
-import RadiusBrowserBridge
+import ElectronBrowser
 import RadiusPaneKit
 
 typealias RadiusNativeIntentHandler = ([String: Any]) -> Void

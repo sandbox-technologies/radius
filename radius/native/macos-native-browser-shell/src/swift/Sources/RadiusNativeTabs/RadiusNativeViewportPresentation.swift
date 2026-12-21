@@ -1,5 +1,5 @@
 import AppKit
-import RadiusBrowserBridge
+import ElectronBrowser
 
 /// A newly visible guest needs a presentation receipt. A continuously visible
 /// guest keeps Chromium's retained frame during resize, navigation and reflow.

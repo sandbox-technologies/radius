@@ -34,7 +34,9 @@ test('chat history IPC delegates to asynchronous storage without opening SQLite 
 test('history reads the journal and writes only session metadata', () => {
   assert.match(CHAT_HISTORY_STORE_SOURCE, /providerHistory\(this\.db, request\.sessionId\)/)
   assert.match(CHAT_HISTORY_STORE_SOURCE, /this\.upsertSession\.run/)
-  assert.doesNotMatch(CHAT_HISTORY_STORE_SOURCE, /chat_messages|insertMessage|deleteMessages/)
+  // The store still reads legacy snapshots. Only schema migration may update them.
+  assert.doesNotMatch(CHAT_HISTORY_STORE_SOURCE,
+    /(?:INSERT(?: OR \w+)? INTO|REPLACE INTO|UPDATE(?: OR \w+)?|DELETE FROM)\s+chat_messages\b|insertMessage|deleteMessages/i)
 })
 
 test('chat history keys prefer durable persistence roots over volatile scope ids', () => {

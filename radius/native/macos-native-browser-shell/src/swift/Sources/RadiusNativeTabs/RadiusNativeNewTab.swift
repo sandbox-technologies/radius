@@ -1,4 +1,4 @@
-import RadiusBrowserBridge
+import ElectronBrowser
 
 /// Product content defaults, not browser placement or committed tab state.
 public struct RadiusNativeNewTabContent: Equatable, Sendable {

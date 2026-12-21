@@ -1,6 +1,6 @@
 import CElectronNativeBrowser
 import XCTest
-@testable import RadiusBrowserBridge
+@testable import ElectronBrowser
 
 // Marshaling/lifetime double only. Real placement, focus and exclusive native
 // ownership are verified in the linked engine/window fixture.
