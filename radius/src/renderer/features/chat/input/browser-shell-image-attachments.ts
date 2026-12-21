@@ -964,6 +964,17 @@ export function useBrowserShellImageAttachments() {
     resetAttachmentHistory()
   }, [resetAttachmentHistory])
 
+  /** Put back attachments cleared for a send that never went out. Keeps their
+   * live files, which may be the only copy. */
+  const returnAttachments = React.useCallback((cleared: readonly BrowserShellImageAttachment[]) => {
+    const present = new Set(latestAttachmentsRef.current.map((attachment) => attachment.id))
+    const returned = cleared
+      .filter((attachment) => !present.has(attachment.id))
+      .map((attachment) => reviveAttachmentFromHistory(snapshotAttachmentForHistory(attachment)))
+    setAttachments((current) => [...returned, ...current])
+    returned.forEach(persistAttachmentFile)
+  }, [persistAttachmentFile])
+
   const containsSupportedFiles = React.useCallback((dataTransfer: DataTransfer | null) => {
     if (!dataTransfer) return false
     if (dataTransfer.items && dataTransfer.items.length > 0) {
@@ -1109,6 +1120,7 @@ export function useBrowserShellImageAttachments() {
     readAttachmentText,
     clearAttachments,
     restoreAttachments,
+    returnAttachments,
     removeAttachment,
     undoAttachmentChange,
     redoAttachmentChange,
@@ -1120,7 +1132,7 @@ export function useBrowserShellImageAttachments() {
   }), [
     attachments, attachmentItems, readyAttachments, hasPendingAttachments, isDragOver,
     historyState, addFiles, addPastedText, readAttachmentText, clearAttachments,
-    restoreAttachments, removeAttachment, undoAttachmentChange, redoAttachmentChange,
+    restoreAttachments, returnAttachments, removeAttachment, undoAttachmentChange, redoAttachmentChange,
     handleDragEnter, handleDragOver, handleDragLeave, handleDrop, handlePaste,
   ])
 }

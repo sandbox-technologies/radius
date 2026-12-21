@@ -230,6 +230,7 @@ export function ensureAgentChatSchema(db: AgentChatDatabase): void {
       project_label TEXT,
       profile_id TEXT,
       runtime_json TEXT,
+      user_title INTEGER NOT NULL DEFAULT 0,
       archived INTEGER NOT NULL DEFAULT 0
     );
     CREATE INDEX IF NOT EXISTS idx_agent_chat_conversations_updated_at
@@ -292,6 +293,9 @@ export function ensureAgentChatSchema(db: AgentChatDatabase): void {
     CREATE INDEX IF NOT EXISTS idx_agent_chat_cursor_agent_threads_updated_at
       ON cursor_agent_threads(updated_at DESC);
   `)
+  if (!hasColumn(db, 'chat_conversations', 'user_title')) {
+    db.exec('ALTER TABLE chat_conversations ADD COLUMN user_title INTEGER NOT NULL DEFAULT 0')
+  }
   if (!hasColumn(db, 'chat_conversations', 'runtime_json')) {
     db.transaction(() => {
       if (!hasColumn(db, 'chat_conversations', 'runtime_json')) {

@@ -9,7 +9,7 @@ import { createConnection, type Socket } from 'node:net'
 import { join } from 'node:path'
 import type { App, IpcMain, IpcMainEvent, WebContents } from 'electron'
 import { parseChatPageUrl, parseSubagentPageUrl } from '@shared/chat/chat-url'
-import { CONVERSATION_PAGE_SIZE, CONVERSATION_ATTACH, CONVERSATION_DETACH, conversationChannel } from '@shared/chat/conversation'
+import { CONVERSATION_PAGE_SIZE, RADIUSD_CALL_TIMEOUT_MS, CONVERSATION_ATTACH, CONVERSATION_DETACH, conversationChannel } from '@shared/chat/conversation'
 import type { HostEffect } from './turn-host'
 import { defaultAgentChatDbPath } from './chat-sqlite'
 import { radiusBrowserStatePath } from '../persistence/radius-browser-state'
@@ -76,8 +76,9 @@ export function call<K extends keyof Commands>(
       pending.delete(id)
       cancelIdleRetry()
       desktop?.onEffect({ type: 'daemon-error', operation: 'timeout:' + method, code: 'ETIMEDOUT' })
-      reject(Error('radiusd timed out: ' + method))
-    }, 120_000)
+      // It may still finish. Do not claim the write was refused.
+      reject(Error('The chat did not respond in time. Check the conversation before trying again.'))
+    }, RADIUSD_CALL_TIMEOUT_MS)
     const entry: Pending = {
       request: { op: 'command', id, method, args },
       resolve(value) {
@@ -322,7 +323,7 @@ function scheduleRetry(delay: number) {
 }
 
 export function registerConversations(
-  ipc: IpcMain,
+  ipcMain: IpcMain,
   options?: Desktop,
 ) {
   desktop = options
@@ -396,19 +397,19 @@ export function registerConversations(
     if (socket) attach(key, observer)
     else connect()
     for (const [opening, pending] of observers) {
-      if (pending.opening && pending.id === id) detach(opening)
+      if (limit && pending.opening && pending.id === id) detach(opening)
     }
   }
   function onDetach({ sender }: IpcMainEvent, token: string) {
     detach(sender.id + '/' + token)
   }
   options?.app.on('web-contents-created', onCreated)
-  ipc.on(CONVERSATION_ATTACH, onAttach)
-  ipc.on(CONVERSATION_DETACH, onDetach)
+  ipcMain.on(CONVERSATION_ATTACH, onAttach)
+  ipcMain.on(CONVERSATION_DETACH, onDetach)
   return () => {
     options?.app.off('web-contents-created', onCreated)
-    ipc.off(CONVERSATION_ATTACH, onAttach)
-    ipc.off(CONVERSATION_DETACH, onDetach)
+    ipcMain.off(CONVERSATION_ATTACH, onAttach)
+    ipcMain.off(CONVERSATION_DETACH, onDetach)
     if (socket) desktop?.onDisconnect()
     desktop = undefined
     clearTimeout(retry)

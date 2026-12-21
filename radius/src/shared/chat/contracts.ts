@@ -21,20 +21,36 @@ import type { HarnessFailureDetails } from './harness-failure'
 
 export const CHAT_PICK_PROJECT_DIRECTORY_CHANNEL = 'browser-shell:agent-chat:pick-project-directory'
 export const CHAT_PICK_FILES_CHANNEL = 'browser-shell:agent-chat:pick-files'
-export const CHAT_PERMISSION_REPLY_CHANNEL = 'browser-shell:agent-chat:permission-reply'
-export const CHAT_SET_PERMISSION_MODE_CHANNEL = 'browser-shell:agent-chat:set-permission-mode'
-export const CHAT_QUESTION_RESOLVE_CHANNEL = 'browser-shell:agent-chat:question-resolve'
-export const CHAT_PLAN_REPLY_CHANNEL = 'browser-shell:agent-chat:plan-reply'
+export const CHAT_DIFF_READY_EVENT = 'chat:diff-ready'
 export const CHAT_AUTH_FALLBACK_EVENT = 'browser-shell:agent-chat:auth-fallback'
 export const BROWSER_SHELL_CLIPBOARD_READ_TEXT_CHANNEL = 'browser-shell:clipboard:read-text'
 export const BROWSER_SHELL_CLIPBOARD_WRITE_TEXT_CHANNEL = 'browser-shell:clipboard:write-text'
 export const BROWSER_SHELL_SAVE_TEXT_FILE_CHANNEL = 'browser-shell:file:save-text'
 
-export const CHAT_TURN_START_CHANNEL = 'browser-shell:chat.turn.start'
+export const CHAT_WRITE_CHANNEL = 'browser-shell:chat.conversation.write'
+
+export type ConversationReply =
+  | { type: 'replyToPermission'; payload: BrowserShellPermissionReplyPayload }
+  | { type: 'replyToPlan'; payload: BrowserShellPlanReplyPayload }
+  | { type: 'resolveQuestion'; payload: BrowserShellQuestionResolvePayload }
+
+/** What a chat saves: its own choices, and whether settings still fill in the rest.
+ * `permissionMode` is the resolved mode for a session that is already running. */
+export type ConversationRuntimeChoice = {
+  selection: Partial<BrowserShellRuntimeSelection>
+  status: import('./history-contracts').ConversationRuntimeStatus
+  permissionMode?: BrowserShellPermissionMode
+}
+
+export type ConversationWrite =
+  | ConversationReply
+  | { type: 'submit'; request: BrowserShellChatTurnStartRequest; steer?: { expectedTurnId?: string; strict?: boolean } }
+  | { type: 'select-runtime'; identity: BrowserShellChatIdentity; runtime: ConversationRuntimeChoice }
+  | { type: 'cancel'; conversationId: string }
+  | { type: 'queue'; command: QueueCommand }
+
+export type ConversationWriteResult = BrowserShellChatTurnStartResponse & { queued?: boolean }
 export const CHAT_BLOB_GET_CHANNEL = 'browser-shell:chat.blob.get'
-export const CHAT_TURN_CANCEL_CHANNEL = 'browser-shell:chat.turn.cancel'
-export const CHAT_CONVERSATION_CANCEL_CHANNEL = 'browser-shell:chat.conversation.cancel'
-export const CHAT_TURN_STEER_CHANNEL = 'browser-shell:chat.turn.steer'
 export const CHAT_TURN_CONTROL_ATTACH_CHANNEL = 'browser-shell:chat.turn.control-attach'
 export const CHAT_TURN_CONTROL_DETACH_CHANNEL = 'browser-shell:chat.turn.control-detach'
 export const CHAT_TURN_ACTIVE_FOR_CONVERSATION_CHANNEL = 'browser-shell:chat.turn.active-for-conversation'
@@ -42,7 +58,6 @@ export const CHAT_TURN_RESUME_ADVICE_CHANNEL = 'browser-shell:chat.turn.resume-a
 export const CHAT_TURN_RESUME_WARNING_DISMISS_CHANNEL = 'browser-shell:chat.turn.resume-warning-dismiss'
 export const CHAT_CONVERSATION_CHANGED_EVENT = 'browser-shell:chat.conversation.changed'
 export type ChatConversationChange =
-  | { kind: 'title'; payload: BrowserShellChatConversationTitleUpdatedPayload }
   | { kind: 'background-tasks'; payload: BrowserShellChatBackgroundTasksSnapshot }
 export const CHAT_SUBAGENTS_GET_CHANNEL = 'browser-shell:chat.codex-subagents.get'
 export const CHAT_SUBAGENT_MESSAGE_SEND_CHANNEL = 'browser-shell:chat.subagent-message.send'
@@ -54,32 +69,15 @@ export type BrowserShellChatSubagentsGetRequest = { conversationId: string; thre
 export const CHAT_BACKGROUND_TASKS_GET_CHANNEL = 'browser-shell:chat.background-tasks.get'
 export const CHAT_BACKGROUND_TASK_STOP_CHANNEL = 'browser-shell:chat.background-task.stop'
 
-export const CHAT_QUEUE_CHANNEL = 'browser-shell:chat.queue'
 export type QueueCommand = { conversationId: string } & (
   | { action: 'clear' }
   | { action: 'remove' | 'steer'; id: string }
 )
 
-export type BrowserShellChatConversationTitleSource =
-  | 'harness-native'
-  | 'harness-generated'
-  | 'harness-preview'
-  | (string & {})
-
 export type BrowserShellChatConversationTitleReplacePolicy =
   | 'if-generic'
   | 'if-not-user'
   | 'always'
-
-export interface BrowserShellChatConversationTitleUpdatedPayload {
-  conversationId: string
-  title: string
-  source: BrowserShellChatConversationTitleSource
-  replacePolicy: BrowserShellChatConversationTitleReplacePolicy
-  provider: BrowserShellRuntimeProvider
-  harnessId: string
-  requestId: string
-}
 
 export const CODEX_BRIDGE_RUNTIME_PROVIDER_ID = 'codex-bridge' as const
 export const CLAUDE_CODE_RUNTIME_PROVIDER_ID = 'claude-code' as const
@@ -281,6 +279,8 @@ export interface BrowserShellChatStartRequest {
 }
 
 export type BrowserShellChatTurnStartRequest = BrowserShellChatStartRequest & {
+  /** The user's choice, when this provider has to run with a different one. */
+  selectedPermissionMode?: BrowserShellPermissionMode
   queue?: ChatPageQueuedMessageSnapshot
 }
 
@@ -421,15 +421,6 @@ export interface BrowserShellChatBlobGetResponse {
 export interface BrowserShellChatTurnCancelRequest {
   turnId?: string
   requestId?: string
-}
-
-/**
- * Stop everything running in a conversation. The composer's stop button only
- * knows the chat, and the live turn may be agent-initiated (never started by
- * the renderer) or replaced since the press — cancel by conversation, not turn.
- */
-export interface BrowserShellChatConversationCancelRequest {
-  conversationId: string
 }
 
 export interface BrowserShellChatTurnSteerRequest {

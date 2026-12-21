@@ -10,7 +10,6 @@ import type {
   BrowserShellChatContextPayload,
   BrowserShellChatQuoteAttachment,
   BrowserShellPermissionMode,
-  BrowserShellPermissionReplyPayload,
   BrowserShellRuntimeSelection,
 } from '@shared/chat/contracts'
 import type {
@@ -128,12 +127,6 @@ export interface ChatPageMessagePartsPatch {
   updates: Array<{ index: number; part: ChatMessagePart } | { index: number; baseTextLength: number; textAppend: string }>
 }
 
-export interface ChatPageSessionSnapshot {
-  isStreaming: boolean
-  faviconStatus?: 'streaming' | 'done' | null
-  messageCount?: number
-}
-
 export interface ChatPageSeedSnapshot {
   prompt: string
   mentionContexts?: MentionContextDescriptor[]
@@ -170,14 +163,6 @@ export interface ChatPageComposerSnapshot {
   /** Omitted on the wire only for a negotiated messagePatch.reuseDraft. */
   draft?: string
   pendingSeed?: ChatPageSeedSnapshot
-  /**
-   * Host-owned queued messages for this conversation. Present (possibly
-   * empty) whenever the host owns queueing — the page renders chips from
-   * this list and posts queue/queue-steer/queue-remove/queue-clear commands instead of
-   * keeping a local queue. Absent on older hosts, which tells the page to
-   * fall back to its legacy page-local queue.
-   */
-  queuedMessages?: ChatPageQueuedMessageSnapshot[]
 }
 
 export interface ChatPageProjectSnapshot {
@@ -235,18 +220,46 @@ export interface ChatPageSnapshot {
   conversation?: ChatPageConversationSnapshot
   context?: BrowserShellChatContextPayload
   runtime?: BrowserShellRuntimeSelection
-  session?: ChatPageSessionSnapshot
   composer?: ChatPageComposerSnapshot
   surface?: ChatPageSurfaceSnapshot
 }
 
-export interface ChatPageCommandResult {
-  clientMessageId: string
-  ok: boolean
-  error?: string
-  /** A failed steer is retained by the host queue, not accepted into the turn. */
-  queued?: boolean
+interface ConversationMessage {
+  conversationId: string
+  clientMessageId?: string
+  runtime?: Partial<BrowserShellRuntimeSelection>
+  text: string
+  htmlContent?: string
+  mentionContexts?: MentionContextDescriptor[]
+  imageAttachments?: ChatAttachment[]
+  quoteAttachments?: BrowserShellChatQuoteAttachment[]
+  tabAttachments?: BrowserTabAttachmentDescriptor[]
 }
+
+export type ConversationMutation =
+  | (ConversationMessage & {
+      type: 'send'
+      preserveDraft?: boolean
+      codexContextRecovery?: 'image-limit'
+      resubmit?: {
+        messageIndex: number
+        messageId: string
+      }
+    })
+  | (ConversationMessage & {
+      type: 'steer'
+      preserveDraft?: boolean
+      /** Reject delivery if the originating question turn has ended or changed. */
+      expectedTurnId?: string
+    })
+  | (ConversationMessage & { type: 'queue'; inputText?: string })
+  | { type: 'queue-steer'; conversationId: string; queuedMessageId: string }
+  | { type: 'queue-remove'; conversationId: string; queuedMessageId: string }
+  | { type: 'queue-clear'; conversationId: string }
+  | { type: 'cancel'; conversationId: string }
+  | { type: 'select-runtime'; conversationId: string; runtime: Partial<BrowserShellRuntimeSelection>; userPick?: boolean }
+
+export type MutationResult = { ok: boolean; error?: string; queued?: boolean }
 
 export interface ChatPageReadyCapabilities {
   /** The mounted editor has installed the hidden reset/commit handlers. */
@@ -261,60 +274,6 @@ export type ChatPageCommand =
       presentationGeneration?: string | null
       capabilities?: ChatPageReadyCapabilities
     }
-  | {
-      type: 'send'
-      chatId: string
-      clientMessageId?: string
-      /** Card replies and recovery preserve the composer draft and request a delivery acknowledgement. */
-      preserveDraft?: boolean
-      codexContextRecovery?: 'image-limit'
-      runtime?: Partial<BrowserShellRuntimeSelection>
-      text: string
-      htmlContent?: string
-      mentionContexts?: MentionContextDescriptor[]
-      imageAttachments?: ChatAttachment[]
-      quoteAttachments?: BrowserShellChatQuoteAttachment[]
-      tabAttachments?: BrowserTabAttachmentDescriptor[]
-      resubmit?: {
-        messageIndex: number
-        messageId: string
-      }
-    }
-  | {
-      type: 'steer'
-      chatId: string
-      clientMessageId?: string
-      /** Card replies preserve the independent composer draft and request a delivery acknowledgement. */
-      preserveDraft?: boolean
-      /** Reject delivery if the originating question turn has ended or changed. */
-      expectedTurnId?: string
-      runtime?: Partial<BrowserShellRuntimeSelection>
-      text: string
-      htmlContent?: string
-      mentionContexts?: MentionContextDescriptor[]
-      imageAttachments?: ChatAttachment[]
-      quoteAttachments?: BrowserShellChatQuoteAttachment[]
-      tabAttachments?: BrowserTabAttachmentDescriptor[]
-    }
-  | {
-      type: 'queue'
-      chatId: string
-      clientMessageId?: string
-      runtime?: Partial<BrowserShellRuntimeSelection>
-      /** Final send text (attachment notes already combined in). */
-      text: string
-      /** Raw composer text, echoed back in the snapshot for edit-restore. */
-      inputText?: string
-      htmlContent?: string
-      mentionContexts?: MentionContextDescriptor[]
-      imageAttachments?: ChatAttachment[]
-      quoteAttachments?: BrowserShellChatQuoteAttachment[]
-      tabAttachments?: BrowserTabAttachmentDescriptor[]
-    }
-  | { type: 'queue-steer'; chatId: string; queuedMessageId: string }
-  | { type: 'queue-remove'; chatId: string; queuedMessageId: string }
-  | { type: 'queue-clear'; chatId: string }
-  | { type: 'cancel'; chatId: string }
   | { type: 'preview-tab'; tabId: number | null }
   | { type: 'open-link'; target: ChatLinkNavigationTarget }
   | {
@@ -326,12 +285,9 @@ export type ChatPageCommand =
   // `userPick` marks a model, effort or speed the user chose in the composer.
   // Only those are remembered as the seed for the next new chat.
   | { type: 'select-start-runtime'; runtime: BrowserShellRuntimeSelection; userPick?: boolean }
-  | { type: 'select-runtime'; chatId: string; runtime: Partial<BrowserShellRuntimeSelection>; userPick?: boolean }
-  | { type: 'update-runtime'; chatId: string; runtime: Partial<BrowserShellRuntimeSelection> }
   | { type: 'set-default-chat-model'; model: string }
   | { type: 'set-default-chat-effort'; effort: RuntimeIntelligenceLevel }
   | { type: 'set-default-chat-permissions'; permissionMode: BrowserShellPermissionMode }
-  | { type: 'generate-title'; chatId: string; userMessage: string }
   | { type: 'set-draft'; chatId: string; value: string }
   | {
       type: 'open-review-diff'
@@ -343,7 +299,6 @@ export type ChatPageCommand =
       initialFilePath?: string | null
       files: ChatPageReviewDiffFile[]
     }
-  | { type: 'permission-reply'; payload: BrowserShellPermissionReplyPayload }
   | { type: 'open-settings'; section?: 'chat' | string }
 
 export interface TerminalTogglePayload {
@@ -422,7 +377,6 @@ export const CHAT_PAGE = defineInternalPage({
   },
   hostMessages: {
     'chat:snapshot': channel<ChatPageSnapshot>(),
-    'chat:command-result': channel<ChatPageCommandResult>(),
     'chat:visibility-state': channel<ChatPageVisibilityStatePayload>(),
     'theme:changed': channel<AppearanceSnapshot>(),
     'profiles:updated': channel<{

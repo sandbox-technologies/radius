@@ -1,5 +1,3 @@
-import { observeConversation } from '../chat/transport/active-chat-turns'
-import { startChatSubmissionTrace } from '@renderer/lib/observability/chat-submission-trace'
 import type { DetachedChatDelivery } from './detached-chat-delivery'
 import { readHostChatInspector, refreshChatInspector } from '@renderer/features/chat/inspector/inspector-client'
 import { subscribeChatInspectorOpen } from '@renderer/features/chat/inspector/inspector-navigation'
@@ -103,9 +101,6 @@ const chatConversationScopedPaths = new Set<string>([
   'agent.sendSubagentMessage',
   'agent.getBackgroundTasks',
   'agent.stopBackgroundTask',
-  'agent.replyToPermission',
-  'agent.replyToPlan',
-  'agent.resolveQuestion',
   'agent.focusBrowserPreviewTarget',
   'agent.resumeBrowserPreview',
   'agent.cloudVmAction',
@@ -782,20 +777,18 @@ async function invokeAgentPath(path: string, args: unknown[], scope?: RadiusCore
       scopedArgs[0] as Parameters<typeof browserShell.chatBackgroundTaskStop>[0],
     )
   }
-  if (path === 'agent.replyToPermission') {
-    return await browserShell.chatPermissionReply(
-      scopedArgs[0] as Parameters<typeof browserShell.chatPermissionReply>[0],
-    )
-  }
-  if (path === 'agent.resolveQuestion') {
-    return await browserShell.chatQuestionResolve(
-      scopedArgs[0] as Parameters<typeof browserShell.chatQuestionResolve>[0],
-    )
-  }
-  if (path === 'agent.replyToPlan') {
-    return await browserShell.chatPlanReply(
-      scopedArgs[0] as Parameters<typeof browserShell.chatPlanReply>[0],
-    )
+  if (path === 'agent.mutate') {
+    const id = requireChatConversationId(path, scope)
+    const command = toRecord(args[0])
+    if (command.conversationId !== undefined && command.conversationId !== id) throw Error('Conversation changed')
+    const { type } = command
+    if (type === 'replyToPermission' || type === 'replyToPlan' || type === 'resolveQuestion') {
+      const payload = toRecord(command.payload)
+      if (payload.conversationId !== undefined && payload.conversationId !== id) throw Error('Conversation changed')
+      return browserShell.chatWrite({ type, payload: { ...payload, conversationId: id } } as import('@shared/chat/contracts').ConversationReply)
+    }
+    const { admitConversationMutation } = await import('../chat/transport/submit-page-message')
+    return admitConversationMutation(command, id, scope?.browserTabId)
   }
   if (path === 'agent.focusBrowserPreviewTarget') {
     // Only the tab this chat's own preview shows, never an arbitrary tab id.
@@ -885,20 +878,6 @@ async function invokeAgentPath(path: string, args: unknown[], scope?: RadiusCore
       ...(applicationId ? { applicationId } : {}),
       ...(applicationName ? { applicationName } : {}),
     })
-  }
-  if (path === 'agent.start') {
-    const request = args[0] as Parameters<typeof browserShell.chatTurnStart>[0]
-    const submission = startChatSubmissionTrace(request.requestId)
-    try {
-      const result = await browserShell.chatTurnStart({ ...request, trace: submission.trace })
-      submission.finish(result.ok)
-      return result
-    } catch (error) { submission.finish(false); throw error }
-  }
-  if (path === 'agent.steer') return await browserShell.chatTurnSteer(args[0] as never)
-  if (path === 'agent.stop') {
-    browserShell.chatTurnCancel(args[0] as never)
-    return null
   }
   throw new Error(`Corona agent method unavailable: ${path}`)
 }
@@ -1213,7 +1192,7 @@ export function subscribeRadiusCoreBrowserShellPath(
       const delivery = chatDelivery?.conversation(id, update => {
         if (!disposed && isCurrent()) emit(update)
       })
-      const off = observeConversation(id, limit, known, update => {
+      const off = window.browserShell.onConversation(id, limit, known, update => {
         if (disposed) return
         if ((currentScope ? currentScope() : scope)?.chatConversationId !== id || update.conversationId !== id) return
         const active = update.active?.turnId

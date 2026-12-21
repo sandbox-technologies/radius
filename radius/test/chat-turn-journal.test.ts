@@ -58,7 +58,7 @@ test('journal hints signal durable single-turn appends but never terminal or mix
         status: 'running', model: 'test', activeTurnIndex: id === 'prior' ? 0 : 1, createdAt: 1 })
     }
     const seen: (string | undefined)[] = []
-    const off = observeConversationCommits('conversation-1', id => { seen.push(id) })
+    const off = observeConversationCommits('conversation-1', ({ appendedTurn }) => { seen.push(appendedTurn) })
     try {
       journal.appendEvents([event(1, 'turn.started'), event(2, 'message.delta', { itemId: 'a', text: 'A' })])
       journal.flushAll()

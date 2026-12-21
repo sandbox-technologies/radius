@@ -56,27 +56,30 @@ export class TurnQueue {
     conversationCommitted(id)
   }
 
-  async update(command: QueueCommand): Promise<boolean> {
+  async update(command: QueueCommand) {
     const id = command.conversationId
     const entries = this.entries.get(id) ?? []
     if (command.action === 'clear') {
       for (const entry of entries) this.drop(id, entry)
-      return true
+      return
     }
     const entry = entries.find((e) => e.request.requestId === command.id)
-    if (!entry) return false
+    if (!entry) return { ok: false, error: 'Message is no longer queued.' }
     if (command.action === 'remove') {
       this.drop(id, entry)
-      await this.drain(id)
-      return true
+      void this.drain(id)
+      return
     }
-    if (entry.request.queue?.steerBlockedReason || !this.active(id)) return false
-    return this.drain(id, entry)
+    if (!entry.request.queue?.steerBlockedReason && this.active(id)) {
+      const result = await this.drain(id, entry)
+      if (result) return result
+    }
+    return { ok: false, error: 'Message could not be steered.' }
   }
 
   async drain(id: string, steer?: Entry) {
     const entry = steer ?? this.entries.get(id)?.[0]
-    if (!entry || this.sending.has(id) || (!steer && this.active(id))) return false
+    if (!entry || this.sending.has(id) || (!steer && this.active(id))) return
     this.sending.add(id)
     let result: Result
     try {
@@ -93,11 +96,11 @@ export class TurnQueue {
         entry.request.queue.steerError = result.error ?? 'Message delivery failed.'
         this.entries.set(id, [...entries])
         conversationCommitted(id)
-        if (!steer) return false
+        if (!steer) return result
       }
     }
     // Completion may have arrived while awaiting a steer acknowledgement.
     if (!this.active(id)) void this.drain(id)
-    return result.ok
+    return result
   }
 }

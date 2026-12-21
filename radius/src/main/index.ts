@@ -873,15 +873,9 @@ import {
   BROWSER_SHELL_CLIPBOARD_READ_TEXT_CHANNEL,
   BROWSER_SHELL_CLIPBOARD_WRITE_TEXT_CHANNEL,
   BROWSER_SHELL_SAVE_TEXT_FILE_CHANNEL,
-  CHAT_PERMISSION_REPLY_CHANNEL,
-  CHAT_SET_PERMISSION_MODE_CHANNEL,
-  CHAT_PLAN_REPLY_CHANNEL,
-  CHAT_QUESTION_RESOLVE_CHANNEL,
   CHAT_PICK_FILES_CHANNEL,
   CHAT_PICK_PROJECT_DIRECTORY_CHANNEL,
   CHAT_BLOB_GET_CHANNEL,
-  CHAT_TURN_CANCEL_CHANNEL,
-  CHAT_CONVERSATION_CANCEL_CHANNEL,
   CHAT_TURN_CONTROL_ATTACH_CHANNEL,
   CHAT_TURN_CONTROL_DETACH_CHANNEL,
   CHAT_TURN_ACTIVE_FOR_CONVERSATION_CHANNEL,
@@ -893,10 +887,7 @@ import {
   CHAT_BACKGROUND_TASKS_GET_CHANNEL,
   CHAT_BACKGROUND_TASK_STOP_CHANNEL,
   CHAT_TURN_RESUME_WARNING_DISMISS_CHANNEL,
-  CHAT_TURN_START_CHANNEL,
-  CHAT_QUEUE_CHANNEL,
-  CHAT_TURN_STEER_CHANNEL,
-  type BrowserShellChatConversationCancelRequest,
+  CHAT_WRITE_CHANNEL,
   type BrowserShellChatBackgroundTasksGetRequest,
   type BrowserShellChatBackgroundTasksGetResponse,
   type BrowserShellChatBackgroundTaskStopRequest,
@@ -908,23 +899,12 @@ import {
   type BrowserShellChatTurnControlAttachRequest,
   type BrowserShellChatTurnControlDetachRequest,
   type BrowserShellChatTurnActiveForConversationRequest,
-  type BrowserShellPermissionMode,
-  type BrowserShellPermissionReplyPayload,
-  type BrowserShellPermissionReplyResponse,
-  type BrowserShellPlanReplyPayload,
-  type BrowserShellQuestionResolvePayload,
-  type BrowserShellPlanReplyResponse,
   type BrowserShellSaveTextFileRequest,
   type BrowserShellSaveTextFileResponse,
   type BrowserShellPickProjectDirectoryResponse,
   type BrowserShellPickFilesResponse,
-  type BrowserShellChatTurnCancelRequest,
   type BrowserShellChatBlobGetRequest,
   type BrowserShellChatBlobGetResponse,
-  type BrowserShellChatTurnStartRequest,
-  type BrowserShellChatTurnStartResponse,
-  type BrowserShellChatTurnSteerRequest,
-  type BrowserShellChatTurnSteerResponse,
 } from '@shared/chat/contracts'
 import {
   BROWSER_SHELL_FILE_PREVIEW_MAX_BYTES,
@@ -7734,9 +7714,6 @@ function registerSettingsHandlers(): void {
 }
 
 const BROWSER_SHELL_DEBUG_LOG_PORT = Number(process.env.RADIUS_DEBUG_LOG_PORT || 0)
-const CHAT_SEND_DEBUG_ENABLED =
-  process.env.RADIUS_CHAT_DEBUG === '1' ||
-  process.env.RADIUS_CHAT_SEND_DEBUG === '1'
 
 let workOSAuthRoutingReady = false
 const pendingWorkOSAuthCallbackUrls: string[] = []
@@ -7753,41 +7730,6 @@ function recordBrowserShellDebugLog(payload: BrowserShellDebugLogPayload): void 
   }
   browserShellDebugLogEvents.push(entry)
   if (browserShellDebugLogEvents.length > 1000) browserShellDebugLogEvents.shift()
-}
-
-function recordChatSendDebugEvent(event: string, detail: Record<string, unknown> = {}): void {
-  if (!CHAT_SEND_DEBUG_ENABLED) return
-  console.info('[browser-shell:chat-send-debug]', event, detail)
-}
-
-function summarizeChatTurnStartRequest(request: BrowserShellChatTurnStartRequest): Record<string, unknown> {
-  const messages = request.request.messages ?? []
-  const lastMessage = messages[messages.length - 1]
-  const attachments = (request.request as { attachments?: unknown; imageAttachments?: unknown })
-  const lastTextLength = (lastMessage?.parts ?? []).reduce((total, part) => {
-    if (!part || typeof part !== 'object') return total
-    const typed = part as { type?: unknown; text?: unknown }
-    return total + (typed.type === 'text' && typeof typed.text === 'string' ? typed.text.length : 0)
-  }, 0)
-  return {
-    requestId: request.requestId,
-    conversationId: request.conversationId,
-    sessionId: request.sessionId,
-    scopeId: request.context.identity.scopeId,
-    cwdPath: request.context.identity.cwdPath ?? null,
-    projectPath: request.context.identity.projectPath ?? null,
-    provider: request.context.runtime.provider,
-    model: request.context.runtime.model,
-    credentialSource: request.context.runtime.credentialSource ?? null,
-    intelligenceLevel: request.context.runtime.intelligenceLevel,
-    speed: request.context.runtime.speed,
-    agentExecutionMode: request.context.runtime.agentExecutionMode,
-    messageCount: messages.length,
-    lastRole: lastMessage?.role ?? null,
-    lastTextLength,
-    attachmentCount: Array.isArray(attachments.attachments) ? attachments.attachments.length : 0,
-    imageAttachmentCount: Array.isArray(attachments.imageAttachments) ? attachments.imageAttachments.length : 0,
-  }
 }
 
 app.on('open-url', (event, url) => {
@@ -8928,35 +8870,13 @@ app.whenReady().then(async () => {
       }
     },
   )
-  ipcMain.handle(
-    CHAT_TURN_START_CHANNEL,
-    async (event, request: BrowserShellChatTurnStartRequest): Promise<BrowserShellChatTurnStartResponse> => {
-      const startedAt = Date.now()
-      recordChatSendDebugEvent('main-ipc:chat-turn-start-received', {
-        senderId: event.sender.id,
-        ...summarizeChatTurnStartRequest(request),
-      })
-      try {
-        const response = await chatTurnService.startTurn(request, event.sender)
-        recordChatSendDebugEvent('main-ipc:chat-turn-start-response', {
-          requestId: request.requestId,
-          ok: response.ok,
-          turnId: response.turnId ?? null,
-          error: response.error ?? null,
-          elapsedMs: Date.now() - startedAt,
-        })
-        return response
-      } catch (err) {
-        recordChatSendDebugEvent('main-ipc:chat-turn-start-threw', {
-          requestId: request.requestId,
-          message: err instanceof Error ? err.message : String(err),
-          elapsedMs: Date.now() - startedAt,
-        })
-        return { ok: false, error: err instanceof Error ? err.message : String(err) }
-      }
-    },
-  )
-  ipcMain.handle(CHAT_QUEUE_CHANNEL, (_event, command: import('@shared/chat/contracts').QueueCommand) => call('updateQueue', command))
+  ipcMain.handle(CHAT_WRITE_CHANNEL, async (event, write: import('@shared/chat/contracts').ConversationWrite) => {
+    try {
+      return await chatTurnService.write(write, event.sender)
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  })
   setClaudePreferences(claudeSessionPreferences())
   const disposeConversations = registerConversations(ipcMain, {
     app, onEffect, onDisconnect: onDaemonDisconnect, preferences: claudeSessionPreferences,
@@ -9053,82 +8973,6 @@ app.whenReady().then(async () => {
         return { ok: true, mimeType: blob.mimeType, base64: blob.base64 }
       } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : String(err) }
-      }
-    },
-  )
-  ipcMain.on(CHAT_TURN_CANCEL_CHANNEL, (_event, request: BrowserShellChatTurnCancelRequest) => {
-    recordChatSendDebugEvent('main-ipc:chat-turn-cancel-received', {
-      turnId: request.turnId ?? null,
-      requestId: request.requestId ?? null,
-    })
-    chatTurnService.cancelTurn(request)
-  })
-  ipcMain.on(CHAT_CONVERSATION_CANCEL_CHANNEL, (_event, request: BrowserShellChatConversationCancelRequest) => {
-    recordChatSendDebugEvent('main-ipc:chat-conversation-cancel-received', {
-      conversationId: request?.conversationId ?? null,
-    })
-    chatTurnService.cancelConversation(request?.conversationId ?? '')
-  })
-  ipcMain.handle(
-    CHAT_TURN_STEER_CHANNEL,
-    async (_event, request: BrowserShellChatTurnSteerRequest): Promise<BrowserShellChatTurnSteerResponse> => {
-      const startedAt = Date.now()
-      recordChatSendDebugEvent('main-ipc:chat-turn-steer-received', {
-        turnId: request.turnId,
-        requestId: request.requestId,
-        messageLength: request.message.length,
-        imageCount: request.images?.length ?? 0,
-      })
-      try {
-        const response = await call('steerTurn', request)
-        recordChatSendDebugEvent('main-ipc:chat-turn-steer-response', {
-          turnId: request.turnId,
-          requestId: request.requestId,
-          ok: response.ok,
-          error: response.error ?? null,
-          elapsedMs: Date.now() - startedAt,
-        })
-        return response
-      } catch (err) {
-        recordChatSendDebugEvent('main-ipc:chat-turn-steer-threw', {
-          turnId: request.turnId,
-          requestId: request.requestId,
-          message: err instanceof Error ? err.message : String(err),
-          elapsedMs: Date.now() - startedAt,
-        })
-        return { ok: false, error: err instanceof Error ? err.message : String(err) }
-      }
-    },
-  )
-  ipcMain.handle(
-    CHAT_PERMISSION_REPLY_CHANNEL,
-    async (_event, payload: BrowserShellPermissionReplyPayload): Promise<BrowserShellPermissionReplyResponse> => {
-      return call('replyToChatPermission', payload)
-    },
-  )
-  ipcMain.handle(
-    CHAT_SET_PERMISSION_MODE_CHANNEL,
-    async (_event, payload: { conversationId?: string; permissionMode?: BrowserShellPermissionMode }): Promise<boolean> => {
-      const conversationId = typeof payload?.conversationId === 'string' ? payload.conversationId.trim() : ''
-      const mode = payload?.permissionMode
-      if (!conversationId || (mode !== 'default' && mode !== 'ask' && mode !== 'auto-approve' && mode !== 'bypass')) {
-        return false
-      }
-      return await call('setPermissionMode', conversationId, mode)
-    },
-  )
-  ipcMain.handle(CHAT_QUESTION_RESOLVE_CHANNEL, async (_event, payload: BrowserShellQuestionResolvePayload) => {
-    return await call('resolveAsyncQuestion', payload)
-      ? { ok: true }
-      : { ok: false, error: 'This question is no longer available.' }
-  })
-  ipcMain.handle(
-    CHAT_PLAN_REPLY_CHANNEL,
-    async (_event, payload: BrowserShellPlanReplyPayload): Promise<BrowserShellPlanReplyResponse> => {
-      try {
-        return await call('replyToPlan', payload)
-      } catch (error) {
-        return { ok: false, error: error instanceof Error ? error.message : String(error) }
       }
     },
   )

@@ -1224,10 +1224,9 @@ target = "new-tab"
       const invoke=(channel,request)=>e.ipcMain._invokeHandlers.get(channel)({sender:w.webContents},request);
       const tasks=await invoke('browser-shell:chat.background-tasks.get',{conversationId:'unused-runtime'});
       const stopped=await invoke('browser-shell:chat.background-task.stop',{conversationId:'unused-runtime',taskId:'unused'});
-      const permissions=await invoke('browser-shell:agent-chat:set-permission-mode',{conversationId:'unused-runtime',permissionMode:'default'});
-      return {tasks:tasks.tasks,stopped:stopped.status,permissions};
+      return {tasks:tasks.tasks,stopped:stopped.status};
     })()`)
-    assert.deepEqual(report.agentRuntime.unusedPolling, { tasks: [], stopped: 'unreachable', permissions: false })
+    assert.deepEqual(report.agentRuntime.unusedPolling, { tasks: [], stopped: 'unreachable' })
     report.agentRuntime.loadedAfterPolling = await loadedAgentSDKs()
     assert.deepEqual(report.agentRuntime.loadedAfterPolling, { claude: false, pi: false })
     report.authRuntime = { loadedAtNativeReady: (await inspector.scriptURLs()).some(url => url.includes('/@workos-inc/node/')) }

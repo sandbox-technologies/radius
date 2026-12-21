@@ -51,10 +51,11 @@ for (const fault of ['turn', 'event', 'ignore', 'none']) {
       const action = fault === 'ignore' ? 'IGNORE' : "ABORT, 'disk fault'"
       database.exec(`CREATE TEMP TRIGGER reject BEFORE INSERT ON ${table} BEGIN SELECT RAISE(${action}); END`)
     }
+    const saved: { selection: { permissionMode?: string } }[] = []
     const state = { timers: 0, starts: 0, launches: 0, snapshots: 0, activity: 0 }
     const instance = vm.runInNewContext(code, {
       ...indexes, database, journal, randomUUID, providerHistory, createCanonicalRadiusAgentEvent,
-      history: { touch() {} }, summarizeStartRequest() {}, logChatSendDebug() {},
+      history: { touch: (_identity: unknown, _now: number, _title: unknown, runtime: typeof saved[number]) => { saved.push(runtime) } }, summarizeStartRequest() {}, logChatSendDebug() {},
       blockedWorkspaceActivity: () => false, activeTurnSourceForRequest: () => 'pi',
       modelIdForRequest: () => 'local', runIdPrefixForSource: () => 'pi',
       remoteHostForTurn: () => null, createTurnStallState: () => ({}),
@@ -76,7 +77,7 @@ for (const fault of ['turn', 'event', 'ignore', 'none']) {
         }
       },
     })
-    const request = { requestId: 'retry', conversationId: 'chat', context: { identity: {}, runtime: {} },
+    const request = { requestId: 'retry', conversationId: 'chat', context: { identity: {}, runtime: { permissionMode: 'default' } }, selectedPermissionMode: 'ask',
       request: { replacesMessageId: 'original', messages: [message('edited')] } }
     const start = () => instance.startTurn(request, { cwd: root, privateBrowsing: true })
     if (fault !== 'none') {
@@ -87,6 +88,8 @@ for (const fault of ['turn', 'event', 'ignore', 'none']) {
     } else {
       const result = await start()
       assert.equal(result.ok, true)
+      assert.equal(saved[0].selection.permissionMode, 'ask', 'A provider fallback must not replace the saved choice')
+      assert.equal(request.context.runtime.permissionMode, 'default', 'The provider still runs with a mode it supports')
       const repeated = await start()
       assert.equal(repeated.ok, true)
       assert.equal(repeated.turnId, result.turnId)

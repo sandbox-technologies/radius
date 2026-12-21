@@ -4,6 +4,7 @@ import { createTurnMetrics, collectTurnMetrics, type TurnMetrics } from '../obse
 import { recordBrowserTraceEvents, finishBrowserTraceForTurn } from '@main/features/browser-harness/consolidation'
 import { discardBrowserTraceForTurn } from '@main/features/browser-harness/consolidation/trace-recorder'
 import { TurnQueue } from './turn-queue'
+import { SqliteChatConversationIndexStore } from './chat-conversation-index'
 import { SqliteChatHistoryStore } from './chat-history-store'
 import type { TurnContext, TurnHost } from './turn-host'
 import { conversationCommitted } from './conversation-changes'
@@ -20,10 +21,9 @@ import {
 } from '@inspector/chat-core'
 import {
   CHAT_AUTH_FALLBACK_EVENT,
+  CHAT_DIFF_READY_EVENT,
   type BrowserShellChatAuthFallbackPayload,
   type BrowserShellChatConversationTitleReplacePolicy,
-  type BrowserShellChatConversationTitleSource,
-  type BrowserShellChatConversationTitleUpdatedPayload,
   type BrowserShellChatEndPayload,
   type BrowserShellChatTurnCancelRequest,
   type BrowserShellChatTurnActiveForConversationRequest,
@@ -67,7 +67,7 @@ import type {
 } from '@main/lib/agent-runtime/extensions/types.ts'
 import { normalizeProviderImages } from './image-normalization'
 import { prepareSteerFileAttachments } from './steer-file-attachments'
-import { chatSteerFileAttachments } from '@shared/chat/steer-attachments'
+import { latestUserTextFromRequest, steerImagesFromRequest, steerMessageFromRequest } from '@shared/chat/steer-message'
 import {
   checkTurnStall,
   createTurnStallState,
@@ -138,56 +138,6 @@ function requestHasUserInput(request: BrowserShellChatTurnStartRequest): boolean
   })
 }
 
-function latestUserTextFromRequest(request: BrowserShellChatTurnStartRequest): string {
-  const messages = request.request.messages ?? []
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index]
-    if (message?.role !== 'user') continue
-    const text = (message.parts ?? [])
-      .map((part) => {
-        if (!part || typeof part !== 'object') return ''
-        const typed = part as { type?: unknown; text?: unknown }
-        if (typed.type !== 'text' || typeof typed.text !== 'string') return ''
-        return typed.text
-      })
-      .join('\n')
-      .trim()
-    if (text) return text
-  }
-  return ''
-}
-
-function steerImagesFromRequest(
-  request: BrowserShellChatTurnStartRequest,
-): NonNullable<BrowserShellChatTurnSteerRequest['images']> | undefined {
-  const requestWithAttachments = request.request as { attachments?: unknown; imageAttachments?: unknown }
-  const attachments = Array.isArray(requestWithAttachments.imageAttachments)
-    ? requestWithAttachments.imageAttachments
-    : requestWithAttachments.attachments
-  if (!Array.isArray(attachments)) return undefined
-  const images = attachments.flatMap((attachment) => {
-    if (!attachment || typeof attachment !== 'object') return []
-    const typed = attachment as { attachmentKind?: unknown; dataUrl?: unknown; mimeType?: unknown }
-    const dataUrl = typeof typed.dataUrl === 'string' ? typed.dataUrl : ''
-    const declaredMimeType = typeof typed.mimeType === 'string' ? typed.mimeType : ''
-    const match = /^data:([^;,]+);base64,(.*)$/s.exec(dataUrl)
-    if (!match) return []
-    const mimeType = declaredMimeType || match[1]
-    if (
-      (typeof typed.attachmentKind === 'string' && typed.attachmentKind !== 'image') ||
-      !/^image\//i.test(mimeType)
-    ) {
-      return []
-    }
-    return [{
-      type: 'image' as const,
-      mimeType,
-      data: match[2],
-    }]
-  })
-  return images.length > 0 ? images : undefined
-}
-
 function logChatSendDebug(stage: string, detail: Record<string, unknown> = {}): void {
   if (!CHAT_SEND_DEBUG_ENABLED) return
   console.info('[browser-shell:chat-send-debug]', stage, detail)
@@ -203,13 +153,6 @@ function sanitizeHarnessConversationTitle(title: string): string | null {
   return normalized.length > MAX_HARNESS_CONVERSATION_TITLE_LENGTH
     ? normalized.slice(0, MAX_HARNESS_CONVERSATION_TITLE_LENGTH).trim()
     : normalized
-}
-
-function normalizeHarnessConversationTitleSource(
-  source: RuntimeAgentConversationTitleUpdate['source'],
-): BrowserShellChatConversationTitleSource {
-  const normalized = typeof source === 'string' ? source.trim() : ''
-  return normalized || 'harness-native'
 }
 
 function normalizeHarnessConversationTitleReplacePolicy(
@@ -695,14 +638,14 @@ export class ChatTurnService {
       : null
     try {
       history.touch(request.context.identity, now, title ?? undefined, {
-        selection: request.context.runtime, status: 'conversation-scoped',
+        // Save the choice, not the mode this provider fell back to.
+        selection: { ...request.context.runtime,
+          ...(request.selectedPermissionMode ? { permissionMode: request.selectedPermissionMode } : {}) },
+        status: 'conversation-scoped',
       })
     } catch (error) {
       console.warn('[radiusd] Conversation index update failed', error)
     }
-    if (title) this.broadcastConversationTitleUpdated(active, {
-      title, source: 'radius-generated', replacePolicy: 'if-generic',
-    }, source)
     return {
       ok: true,
       requestId: request.requestId,
@@ -818,25 +761,6 @@ export class ChatTurnService {
     })
 
     return { requestId, turnId, runId, controlLease, sink: this.buildRuntimeExtensionSink(active, args.source) }
-  }
-
-  private broadcastConversationTitleUpdated(
-    active: ActiveTurn,
-    update: RuntimeAgentConversationTitleUpdate,
-    harnessId: string,
-  ): void {
-    const title = sanitizeHarnessConversationTitle(update.title)
-    if (!title) return
-    const payload: BrowserShellChatConversationTitleUpdatedPayload = {
-      conversationId: active.conversationId,
-      title,
-      source: normalizeHarnessConversationTitleSource(update.source),
-      replacePolicy: normalizeHarnessConversationTitleReplacePolicy(update.replacePolicy),
-      provider: active.source,
-      harnessId,
-      requestId: active.requestId,
-    }
-    this.host?.emitHostEffect({ type: 'conversation', change: { kind: 'title', payload } })
   }
 
   browserEndpoint(requestId: string) {
@@ -1365,14 +1289,28 @@ export class ChatTurnService {
     })
   }
 
+  async steerConversation(request: BrowserShellChatTurnStartRequest, host: TurnContext,
+    { strict, expectedTurnId }: { strict?: boolean; expectedTurnId?: string }): Promise<import('@shared/chat/contracts').ConversationWriteResult> {
+    const active = [...this.activeByTurnId.values()].find(turn => turn.conversationId === request.conversationId)
+    if (expectedTurnId !== undefined && expectedTurnId !== active?.turnId) {
+      return { ok: false, error: 'This question is no longer accepting answers.' }
+    }
+    const queued = request.queue
+    const result = active && !queued?.steerBlockedReason
+      ? await this.steerActiveTurnFromStartRequest(active, request)
+      : { ok: false, error: queued?.steerBlockedReason ?? 'No active turn to steer.' }
+    if (result.ok || strict || expectedTurnId !== undefined || !queued) return result
+    queued.steerError = result.error
+    this.queue.add(request, host)
+    return { ok: true, queued: true }
+  }
+
   private async steerActiveTurnFromStartRequest(
     active: ActiveTurn,
     request: BrowserShellChatTurnStartRequest,
   ): Promise<BrowserShellChatTurnStartResponse> {
-    const message = latestUserTextFromRequest(request)
-    const user = (request.request.historyMessages ?? request.request.messages ?? []).findLast(m => m.role === 'user')
-    const images = steerImagesFromRequest(request)
-    const attachments = chatSteerFileAttachments(request.request)
+    const steer = steerMessageFromRequest(request)
+    const { message, images, attachments } = steer
     logChatSendDebug('chat-turn-service:steer-existing-active-from-start', {
       requestId: request.requestId,
       existingRequestId: active.requestId,
@@ -1380,16 +1318,8 @@ export class ChatTurnService {
       messageLength: message.length,
       imageCount: images?.length ?? 0,
     })
-    if (message || images?.length || attachments.length) {
-      const response = await this.steerTurn({
-        turnId: active.turnId,
-        requestId: active.requestId,
-        message,
-        clientMessageId: user?.metadata?.clientMessageId ?? request.requestId,
-        metadata: user?.metadata,
-        ...(images?.length ? { images } : {}),
-        ...(attachments.length ? { attachments } : {}),
-      })
+    if (message || images?.length || attachments?.length) {
+      const response = await this.steerTurn({ turnId: active.turnId, requestId: active.requestId, ...steer })
       if (!response.ok) return { ok: false, error: response.error }
     }
     return {
@@ -1575,7 +1505,8 @@ export class ChatTurnService {
           replacePolicy: update.replacePolicy ?? null,
           titleLength: update.title.length,
         })
-        this.broadcastConversationTitleUpdated(active, update, extensionId)
+        const title = sanitizeHarnessConversationTitle(update.title)
+        if (title) index.setTitle(active.conversationId, title, normalizeHarnessConversationTitleReplacePolicy(update.replacePolicy))
       },
       authFallback: (message) => {
         warnChatSendDebug('chat-turn-service:run-runtime-extension-auth-fallback', {
@@ -1774,10 +1705,10 @@ export class ChatTurnService {
     }
     try {
       if (this.journal.getFileChangeSummariesForTurn(active.turnId, active.cwd).length) {
-      this.host?.emitHostEffect({ type: 'notify', channel: 'chat:diff-ready', payload: {
-        conversationId: active.conversationId, projectPath: active.cwd, turnId: active.turnId,
-        turnIndex: activeTurnIndexForRequest(active.request) ?? 0,
-      } })
+        this.host?.emitHostEffect({ type: 'notify', channel: CHAT_DIFF_READY_EVENT, payload: {
+          conversationId: active.conversationId, projectPath: active.cwd, turnId: active.turnId,
+          turnIndex: activeTurnIndexForRequest(active.request) ?? 0,
+        } })
       }
     } catch (error) { console.warn('[radiusd] Diff notification failed', error) }
     this.host?.emitHostEffect({ type: 'ended', requestId: active.requestId, ok: status === 'completed' })
@@ -1912,5 +1843,6 @@ export class ChatTurnService {
 }
 
 const database = openAgentChatDatabase()
-const history = new SqliteChatHistoryStore(database)
+const index = new SqliteChatConversationIndexStore(database)
+const history = new SqliteChatHistoryStore(database, index)
 export const chatTurnService = new ChatTurnService(openChatTurnJournal({ db: database }))

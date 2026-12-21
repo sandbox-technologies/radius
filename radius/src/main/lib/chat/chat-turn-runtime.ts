@@ -1,4 +1,4 @@
-import { CHAT_CONVERSATION_CHANGED_EVENT } from '@shared/chat/contracts'
+import { CHAT_AUTH_FALLBACK_EVENT, CHAT_CONVERSATION_CHANGED_EVENT, CHAT_DIFF_READY_EVENT } from '@shared/chat/contracts'
 import { reportHarnessEvent } from '../agent-runtime/harness-events'
 import { getNativeSettingsPreferences } from '@main/features/settings/settings-preferences-store'
 import { shouldRecordChatTelemetry } from '../observability/chat-telemetry/config'
@@ -9,6 +9,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { decodeTabId, encodeTabId, encodeWindowId } from '@sandbox-technologies/radius-cli/protocol'
 import { call } from './radiusd-client'
+import { olderRadiusd, queueResult } from './older-radiusd'
 import type { HostEffect } from './turn-host'
 import { BrowserTakeovers } from './browser-takeovers'
 import type {
@@ -128,7 +129,8 @@ export function onEffect(effect: HostEffect) {
     for (const window of BrowserWindow.getAllWindows()) {
       if (window.webContents.isDestroyed()) continue
       if (effect.type === 'conversation') window.webContents.send(CHAT_CONVERSATION_CHANGED_EVENT, effect.change)
-      else window.webContents.send(effect.channel, effect.payload)
+      else if (effect.channel === CHAT_DIFF_READY_EVENT) window.webContents.send(CHAT_DIFF_READY_EVENT, effect.payload)
+      else if (effect.channel === CHAT_AUTH_FALLBACK_EVENT) window.webContents.send(CHAT_AUTH_FALLBACK_EVENT, effect.payload)
     }
     return
   }
@@ -189,7 +191,34 @@ export function onEffect(effect: HostEffect) {
 }
 
 export const chatTurnService = {
-  async startTurn(request: BrowserShellChatTurnStartRequest, sender: WebContents) {
+  async write(write: import('@shared/chat/contracts').ConversationWrite, sender: WebContents) {
+    switch (write.type) {
+      case 'submit': {
+        const { request } = write
+        if (!request.conversationId || request.context.identity.conversationId !== request.conversationId ||
+            request.sessionId !== request.context.identity.sessionId) throw Error('Invalid conversation identity')
+        return this.startTurn(request, sender, write.steer)
+      }
+      case 'replyToPermission': return call('replyToChatPermission', write.payload)
+      case 'replyToPlan': return call('replyToPlan', write.payload)
+      case 'resolveQuestion':
+        return await call('resolveAsyncQuestion', write.payload)
+          ? { ok: true } : { ok: false, error: 'This question is no longer available.' }
+      case 'queue':
+        return queueResult(await call('updateQueue', write.command))
+      case 'cancel':
+        await this.cancelConversation(write.conversationId)
+        break
+      case 'select-runtime':
+        await call('selectRuntime', write.identity, write.runtime)
+          .catch(error => olderRadiusd.selectRuntime(error, write.identity, write.runtime))
+        break
+      default: throw Error('Unknown conversation operation')
+    }
+    return { ok: true }
+  },
+  async startTurn(request: BrowserShellChatTurnStartRequest, sender: WebContents,
+    steer?: { strict?: boolean; expectedTurnId?: string }) {
     const cwd = resolveRuntimeCwd(request)
     let finish!: () => void
     const done = new Promise<void>((resolve) => { finish = resolve })
@@ -214,6 +243,15 @@ export const chatTurnService = {
         environment: environment(request, sender, cwd),
         shareTelemetry: shouldRecordChatTelemetry(getNativeSettingsPreferences().shareChatTelemetry, process.env, { isPackaged: app.isPackaged }),
         privateBrowsing: isPrivateBrowsingProfileId(request.context.identity.profileId),
+      }
+      if (steer) {
+        const result = await call('steerConversation', request, host, steer)
+          .catch(error => olderRadiusd.steerConversation(error, request, host, steer))
+        if (!result.queued) {
+          origins.delete(request.requestId)
+          tabs?.end(result.ok)
+        }
+        return result
       }
       if (request.queue) {
         await call('enqueue', request, host)
@@ -272,7 +310,7 @@ export const chatTurnService = {
   },
   cancelConversation(id: string) {
     for (const pending of preparing.values()) if (pending.id === id) pending.aborted = true
-    void call('cancelConversation', id).catch(console.warn)
+    return call('cancelConversation', id)
   },
   async hasActiveProject(path: string) {
     return (

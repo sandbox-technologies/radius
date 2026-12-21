@@ -347,7 +347,7 @@ function getRadiusCoreSurfaceScope(
 ): RadiusCoreSurfaceScope {
   const resolvedSurfaceName = surfaceName ?? getActiveRadiusCoreSurfaceName(wc)
   let browserTabId: number | undefined
-  if (resolvedSurfaceName === 'dialog-playground') {
+  if (resolvedSurfaceName === 'dialog-playground' || resolvedSurfaceName === 'chat') {
     try {
       // Restored/adopted handles may still cache their old tab identity. Ask
       // the native registry first, including when cancelling a live preview.
