@@ -26,6 +26,8 @@
             "src/swift/Sources/CElectronNativeBrowser/abi.c",
             "src/swift/Sources/CElectronNativeBrowser/include/native_browser_bridge.h",
             "src/swift/Sources/RadiusBrowserBridge/NativeBrowserClient.swift",
+            "src/swift/Sources/RadiusBrowserBridge/BrowserSession.swift",
+            "src/swift/Sources/RadiusBrowserBridge/BrowserViewport.swift",
             "src/swift/Sources/RadiusBrowserBridge/NativeBrowserCatalog.swift",
             "src/swift/Sources/RadiusBrowserBridge/NativeBrowserCreation.swift",
             "src/swift/Sources/RadiusBrowserBridge/NativeBrowserViewports.swift",

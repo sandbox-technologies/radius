@@ -4919,11 +4919,10 @@ function startNativeWindowPersistence(window: BrowserWindow, profileId: string):
       }
       return { revision: nativeAgentTabOwnership.getVersion(), excludedBrowserTabIds: nativeAgentTabOwnership.ownedTabIds() }
     },
-    persist: async (capture, excluded, current) => {
-      const context = writeContext()
-      const fingerprint = JSON.stringify(context)
-      const result = await persistNativeWindow({ ...context, capture, excludedTabIds: [...excluded] }, () =>
-        current() && JSON.stringify(writeContext()) === fingerprint)
+    context: writeContext,
+    persist: async (capture, excluded, current, context: ReturnType<typeof writeContext>) => {
+      if (!context) throw new Error('Missing native session write context')
+      const result = await persistNativeWindow({ ...context, capture, excludedTabIds: [...excluded] }, current)
       if (result === 'written' && !window.isDestroyed()
         && profileWindowManager.getWindowProfileId(window.id) === profileId) didPersistWindowTabSession(window)
       return result

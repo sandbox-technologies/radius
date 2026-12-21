@@ -1,3 +1,4 @@
+import AppKit
 import CElectronNativeBrowser
 import Darwin
 import XCTest
@@ -38,6 +39,33 @@ import XCTest
 // Transport/ownership/observation tests, not an alternate browser model. Real
 // tab/navigation semantics are verified separately against the linked engine.
 final class NativeBrowserWindowTests: XCTestCase {
+  @MainActor func testSDKObservationAttachmentResizeAndTeardown() async throws {
+    let engine = fake()
+    let client = try NativeBrowserClient(nativeContentView: engine.nativeView, api: api)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 401, height: 301),
+                          styleMask: .borderless, backing: .buffered, defer: false)
+    let root = try XCTUnwrap(window.contentView)
+    let view = NSView(frame: NSRect(x: 5, y: 6, width: 300, height: 200))
+    root.addSubview(view)
+    let browser = BrowserSession(client: client, root: root) { XCTFail(String(describing: $0)) }
+    var snapshots = 0
+    let cancel = browser.tabs.observe { _ in snapshots += 1 }
+    XCTAssertThrowsError(try browser.viewport.attach(to: NSView()))
+    try browser.viewport.attach(to: view)
+    try await until { snapshots == 1 }
+    XCTAssertEqual(engine.viewports.received.first?.width, 300)
+    XCTAssertEqual(engine.viewports.received.first?.y, 95)
+    view.setFrameSize(NSSize(width: 301, height: 200))
+    XCTAssertEqual(engine.viewports.received.first?.width, 301)
+    cancel()
+    try browser.viewport.detach()
+    XCTAssertTrue(engine.viewports.received.isEmpty)
+    let count = engine.viewports.presentations
+    view.setFrameSize(NSSize(width: 302, height: 200))
+    XCTAssertEqual(engine.viewports.presentations, count)
+    try await browser.shutdown()
+  }
+
   private enum Deadline: Error { case exceeded }
 
   @MainActor private func until(_ condition: () -> Bool) async throws {
@@ -632,7 +660,7 @@ final class NativeBrowserWindowTests: XCTestCase {
       // Native callbacks have not arrived yet. Repeated AppKit layout work must
       // coalesce one new read, never replay old targets against newer fences.
       for _ in 0..<20 {
-        let result = try session.present(frames,from:shown,expecting:session.readViewportSnapshot())
+        let result = try session.present(frames,from:shown)
         XCTAssertTrue(result.superseded)
         XCTAssertFalse(result.succeeded)
         XCTAssertFalse(result.receipt.command.changed)
@@ -664,7 +692,7 @@ final class NativeBrowserWindowTests: XCTestCase {
       fake.viewports.forcedStatus = UInt32(status)
       fake.viewports.forcedChanged = changed
       fake.state.model_revision += 1
-      let result = try session.present([frame],from:shown,expecting:session.readViewportSnapshot())
+      let result = try session.present([frame],from:shown)
       XCTAssertFalse(result.superseded)
       XCTAssertFalse(result.succeeded)
       XCTAssertEqual(result.receipt.command.changed,changed)

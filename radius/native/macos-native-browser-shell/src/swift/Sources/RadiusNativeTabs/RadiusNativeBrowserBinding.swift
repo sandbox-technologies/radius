@@ -286,7 +286,7 @@ public final class RadiusNativeBrowserBinding {
     guard !stopped, let observation = presentedObservation, let state = controller?.state else { return }
     do {
       let viewports = try RadiusNativeBrowserViewportProjection.make(geometry, state: state, observation: observation)
-      let result = try session.present(viewports, from: observation, expecting: session.readViewportSnapshot())
+      let result = try session.present(viewports, from: observation)
       controller?.acknowledgeBrowserCardGeometry(geometry, succeeded: result.succeeded)
       // A receipt is diagnostics, never a replacement for the engine observation.
       onViewports?(viewports, result.receipt)

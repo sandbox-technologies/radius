@@ -208,7 +208,7 @@ public final class NativeBrowserWindowSession {
   /// read fences pasted over an old row, URL, history entry or layout.
   public func activate(_ id: Int32, from shown: NativeBrowserWindowObservation) throws -> NativeBrowserCommandOutcome {
     try requireRunning()
-    let result = try client.execute(client.activation(of: id, expecting: shown.snapshot))
+    let result = try client.activate(id, expecting: shown.snapshot)
     invalidate()
     return result
   }
@@ -240,7 +240,7 @@ public final class NativeBrowserWindowSession {
   public func create(_ options: NativeBrowserCreateOptions, after webContentsID: Int32? = nil,
                      from shown: NativeBrowserWindowObservation) throws -> NativeBrowserCreationOutcome {
     try requireRunning()
-    let result = try client.execute(client.creation(options, after: webContentsID, expecting: shown.snapshot))
+    let result = try client.create(options, after: webContentsID, expecting: shown.snapshot)
     invalidate()
     return result
   }
@@ -332,21 +332,15 @@ public final class NativeBrowserWindowSession {
     return result
   }
 
-  public func present(_ viewports: [NativeBrowserViewport], from shown: NativeBrowserWindowObservation,
-                      expecting viewport: NativeBrowserViewportSnapshot) throws -> NativeBrowserWindowPresentationOutcome {
+  public func present(_ viewports: [NativeBrowserViewport], from shown: NativeBrowserWindowObservation) throws -> NativeBrowserWindowPresentationOutcome {
     try requireRunning()
-    let receipt = try client.execute(client.presentation(viewports, expecting: shown.snapshot, viewportState: viewport))
+    let receipt = try client.present(viewports, from: shown)
     let result = NativeBrowserWindowPresentationOutcome(receipt: receipt, shown: shown.snapshot)
     // One coalesced read, never a retry/restamp of the rejected geometry. The
     // new native observation must pass decoding and projection before another
     // AppKit layout may prepare a new presentation command.
     if result.superseded { invalidate() }
     return result
-  }
-
-  public func readViewportSnapshot() throws -> NativeBrowserViewportSnapshot {
-    try requireRunning()
-    return try client.readViewportSnapshot()
   }
 
   public func focusPage(from shown: NativeBrowserWindowObservation) throws -> NativeBrowserViewportOutcome {
