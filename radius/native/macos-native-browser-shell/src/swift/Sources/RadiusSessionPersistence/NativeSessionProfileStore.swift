@@ -1,7 +1,7 @@
 import Darwin
 import Dispatch
 import Foundation
-import RadiusBrowserBridge
+import ElectronBrowser
 
 /// Opt-in native owner of the existing BrowserTabSession.json file.
 /// Compose ONLY after application lifecycle has withdrawn every legacy JS

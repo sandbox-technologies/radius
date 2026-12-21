@@ -1,5 +1,5 @@
 import Foundation
-import RadiusBrowserBridge
+import ElectronBrowser
 import RadiusSessionPersistence
 
 public enum NativeBrowserPersistenceShutdownPolicy: Sendable {

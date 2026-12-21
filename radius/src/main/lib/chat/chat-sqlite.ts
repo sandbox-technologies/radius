@@ -1,3 +1,4 @@
+import { migrateLegacyPrompts } from './legacy-prompt-migration.ts'
 import { runtimeHost } from '../runtime-host'
 import {
   openSqliteDatabase,
@@ -364,4 +365,5 @@ export function ensureAgentChatSchema(db: AgentChatDatabase): void {
   if (!hasColumn(db, 'chat_sessions', 'memory_mode')) {
     db.exec("ALTER TABLE chat_sessions ADD COLUMN memory_mode TEXT NOT NULL DEFAULT 'enabled'")
   }
+  migrateLegacyPrompts(db)
 }

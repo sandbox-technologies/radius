@@ -1,6 +1,6 @@
 import AppKit
 import QuartzCore
-import RadiusBrowserBridge
+import ElectronBrowser
 import RadiusPaneKit
 
 /// Sidebar drags borrow the same native surface lease as title drags. This

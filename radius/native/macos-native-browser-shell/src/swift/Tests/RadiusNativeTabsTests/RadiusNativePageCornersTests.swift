@@ -1,5 +1,5 @@
 import XCTest
-import RadiusBrowserBridge
+import ElectronBrowser
 @testable import RadiusNativeTabs
 
 final class RadiusNativePageCornersTests: XCTestCase {

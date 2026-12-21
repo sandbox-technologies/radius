@@ -1,5 +1,5 @@
 import AppKit
-import RadiusBrowserBridge
+import ElectronBrowser
 
 /// Insertion changes existing pages' viewport sizes before Blink can repaint.
 /// Keep those cards at their *old* geometry until their new-size Viz surfaces

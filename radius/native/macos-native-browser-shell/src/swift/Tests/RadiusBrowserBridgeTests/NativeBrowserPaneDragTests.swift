@@ -1,7 +1,7 @@
 import CElectronNativeBrowser
 import CoreGraphics
 import XCTest
-@testable import RadiusBrowserBridge
+@testable import ElectronBrowser
 
 final class FakePaneDrag {
   var bufferAddresses: [UInt] = []

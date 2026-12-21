@@ -197,6 +197,8 @@ function inputFilesFor(addonDir) {
         .map(file => path.join(nativeRoot, 'macos-tab-tearout-preview/src', file)) : []),
     ...(['macos-native-browser-shell', 'macos-settings'].includes(path.basename(addonDir))
       ? [path.join(nativeRoot, 'pane-kit/Package.swift'),
+        path.join(appRoot, 'node_modules/electron/electron-browser/Package.swift'),
+        ...walkSync(path.join(appRoot, 'node_modules/electron/electron-browser/Sources')),
         ...walkSync(path.join(nativeRoot, 'pane-kit/Sources/RadiusPaneKit'))] : []),
     // Sentry's native implementation lives in bindings/, not src/.
     ...(path.basename(addonDir) === 'node-cpu-profiler' ? walkSync(path.join(addonDir, 'bindings')) : []),

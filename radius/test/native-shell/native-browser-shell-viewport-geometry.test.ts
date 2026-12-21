@@ -452,273 +452,48 @@ test('find geometry follows single-pane and fullscreen native ownership', () => 
 })
 
 
-test('presentation receipts are independent per pane and reject superseded layouts', async () => {
-  const pending: Array<{ id: number, resolve: (value: boolean) => void }> = []
+test('presentation receipts retain AppKit layout sequences across pane replacements', () => {
+  const pending: Array<(id: number) => void> = []
   const presented: Array<[number, number]> = []
   const controller = new NativeBrowserShellViewportGeometryController({
-    setBrowserTabViewports: () => true,
-    waitForBrowserTabViewportPresentation: id => new Promise(resolve => pending.push({ id, resolve })),
+    setBrowserTabViewports: (_, presented) => {
+      if (presented) pending.push(presented)
+      return true
+    },
   }, undefined, (sequence, id) => presented.push([sequence, id]))
   const first = manyPanes([2, 3])
-  controller.receive(first.geometry, first.state)
-  await Promise.resolve()
-  assert.equal(pending.length, 2)
-  pending.find(item => item.id === 2)!.resolve(true)
-  await new Promise(resolve => setImmediate(resolve))
-  assert.deepEqual(presented, [[first.geometry.sequence, 2]])
   const second = manyPanes([4], 8)
+  controller.receive(first.geometry, first.state)
+  pending[0](2)
   controller.receive(second.geometry, second.state)
-  await Promise.resolve()
-  pending.find(item => item.id === 3)!.resolve(true)
-  pending.find(item => item.id === 4)!.resolve(true)
-  await new Promise(resolve => setImmediate(resolve))
+  pending[0](3)
+  pending[1](4)
   assert.deepEqual(presented, [[first.geometry.sequence, 2], [second.geometry.sequence, 4]])
 })
 
-for (const ids of [[2], [2, 3]]) {
-  const layout = ids.length === 1 ? 'single pane' : 'split panes'
-
-  test(`rejected presentation waits re-arm on unchanged geometry for ${layout}`, async () => {
-    const pending: Array<{ id: number; resolve(value: boolean): void; reject(error: Error): void }> = []
-    const presented: Array<[number, number]> = []
-    const controller = new NativeBrowserShellViewportGeometryController({
-      setBrowserTabViewports: () => true,
-      waitForBrowserTabViewportPresentation: id => new Promise<boolean>((resolve, reject) => {
-        pending.push({ id, resolve, reject })
-      }),
-    }, undefined, (sequence, id) => presented.push([sequence, id]))
-    const { state, geometry } = manyPanes(ids)
-    try {
-      assert.equal(controller.receive(geometry, state), 'applied')
-      await Promise.resolve()
-      assert.deepEqual(pending.map(request => request.id), ids)
-      for (const request of pending) request.reject(new Error('Native presentation wait rejected'))
-      await new Promise<void>(resolve => setImmediate(resolve))
-      assert.deepEqual(presented, [], 'rejection must never acknowledge presentation')
-
-      // No new geometry sequence, selection, navigation, or Space-resume event.
-      assert.equal(controller.reconcile(state), 'applied')
-      await Promise.resolve()
-      assert.deepEqual(pending.map(request => request.id), [...ids, ...ids],
-        'unchanged geometry must not remain latched to rejected native waits')
-      for (const request of pending.slice(ids.length)) request.resolve(true)
-      await new Promise<void>(resolve => setImmediate(resolve))
-      assert.deepEqual(presented, ids.map(id => [geometry.sequence, id]))
-    } finally {
-      controller.release()
-      for (const request of pending) request.resolve(false)
-    }
-  })
-
-  test(`stale rejected presentation waits cannot clear a newer pending identity for ${layout}`, async () => {
-    const pending: Array<{ id: number; resolve(value: boolean): void; reject(error: Error): void }> = []
-    const presented: Array<[number, number]> = []
-    const controller = new NativeBrowserShellViewportGeometryController({
-      setBrowserTabViewports: () => true,
-      waitForBrowserTabViewportPresentation: id => new Promise<boolean>((resolve, reject) => {
-        pending.push({ id, resolve, reject })
-      }),
-    }, undefined, (sequence, id) => presented.push([sequence, id]))
-    const { state, geometry } = manyPanes(ids)
-    try {
-      assert.equal(controller.receive(geometry, state), 'applied')
-      await Promise.resolve()
-      const stale = pending.slice()
-      // Renew the generation without changing the geometry/identity. Checking
-      // only identity equality cannot distinguish these old and new requests.
-      assert.equal(controller.resumePresentation(state), 'applied')
-      await Promise.resolve()
-      assert.deepEqual(pending.map(request => request.id), [...ids, ...ids])
-      const current = pending.slice(ids.length)
-      for (const request of stale) request.reject(new Error('Superseded native wait rejected'))
-      await new Promise<void>(resolve => setImmediate(resolve))
-      assert.deepEqual(presented, [])
-
-      assert.equal(controller.reconcile(state), 'applied')
-      await Promise.resolve()
-      assert.equal(pending.length, ids.length * 2,
-        'stale rejection must not re-arm or supersede the current pending generation')
-      for (const request of current) request.resolve(true)
-      await new Promise<void>(resolve => setImmediate(resolve))
-      assert.deepEqual(presented, ids.map(id => [geometry.sequence, id]),
-        'the current generation must still be able to acknowledge presentation')
-    } finally {
-      controller.release()
-      for (const request of pending) request.resolve(false)
-    }
-  })
-}
-
-function deferredPresentationFixture() {
-  const pending: Array<{ id: number; resolve(value: boolean): void; reject(error: Error): void }> = []
-  const presented: Array<[number, number]> = []
-  const controller = new NativeBrowserShellViewportGeometryController({
-    setBrowserTabViewports: () => true,
-    waitForBrowserTabViewportPresentation: id => new Promise<boolean>((resolve, reject) => {
-      pending.push({ id, resolve, reject })
-    }),
-  }, undefined, (sequence, id) => presented.push([sequence, id]))
-  return { controller, pending, presented, dispose: () => {
-    controller.release()
-    for (const request of pending) request.resolve(false)
-  } }
-}
-
-test('split rejection re-arms the batch without accepting an obsolete pending sibling success', async t => {
-  const { controller, pending, presented, dispose } = deferredPresentationFixture()
-  t.after(dispose)
-  const { state, geometry } = manyPanes([2, 3])
-  assert.equal(controller.receive(geometry, state), 'applied')
-  await Promise.resolve()
-  assert.deepEqual(pending.map(request => request.id), [2, 3])
-  pending[0]!.reject(new Error('Left pane native wait failed'))
-  await new Promise<void>(resolve => setImmediate(resolve))
-  assert.deepEqual(presented, [])
-
-  assert.equal(controller.reconcile(state), 'applied')
-  await Promise.resolve()
-  assert.deepEqual(pending.map(request => request.id), [2, 3, 2, 3])
-  pending[1]!.resolve(true)
-  await new Promise<void>(resolve => setImmediate(resolve))
-  assert.deepEqual(presented, [], 'the old sibling belongs to the superseded batch')
-  controller.reconcile(state)
-  await Promise.resolve()
-  assert.equal(pending.length, 4, 'obsolete success must not disturb the new pending batch')
-
-  pending[3]!.resolve(true)
-  await new Promise<void>(resolve => setImmediate(resolve))
-  assert.deepEqual(presented, [[geometry.sequence, 3]], 'the new sibling presents independently')
-  pending[2]!.resolve(true)
-  await new Promise<void>(resolve => setImmediate(resolve))
-  assert.deepEqual(presented, [[geometry.sequence, 3], [geometry.sequence, 2]])
-})
-
-test('rejection after release cannot invalidate a newly attached presentation wait', async t => {
-  const { controller, pending, presented, dispose } = deferredPresentationFixture()
-  t.after(dispose)
+test('retained Space activation renews the presentation batch without a new geometry event', () => {
   const { state, geometry } = manyPanes([2])
-  controller.receive(geometry, state)
-  await Promise.resolve()
-  assert.equal(pending.length, 1)
-  controller.release()
-  assert.equal(controller.hasReadyViewports, false)
-  assert.equal(controller.reconcile(state), 'applied')
-  await Promise.resolve()
-  assert.equal(pending.length, 2)
-
-  pending[0]!.reject(new Error('Released native wait failed'))
-  await new Promise<void>(resolve => setImmediate(resolve))
-  assert.deepEqual(presented, [])
-  controller.reconcile(state)
-  await Promise.resolve()
-  assert.equal(pending.length, 2, 'released generation cannot reset the attached request identity')
-  pending[1]!.resolve(true)
-  await new Promise<void>(resolve => setImmediate(resolve))
-  assert.deepEqual(presented, [[geometry.sequence, 2]])
-})
-
-test('rejection with newer unapplied geometry waits for matching state before requesting presentation', async t => {
-  const { controller, pending, presented, dispose } = deferredPresentationFixture()
-  t.after(dispose)
-  const before = manyPanes([2])
-  const after = manyPanes([3], 8)
-  controller.receive(before.geometry, before.state)
-  await Promise.resolve()
-  assert.equal(pending.length, 1)
-  assert.equal(controller.receive(after.geometry, before.state), 'pending')
-  assert.equal(controller.hasReadyViewports, false)
-  pending[0]!.reject(new Error('Old geometry native wait failed'))
-  await new Promise<void>(resolve => setImmediate(resolve))
-  assert.deepEqual(presented, [])
-  assert.equal(controller.reconcile(before.state), 'pending')
-  await Promise.resolve()
-  assert.equal(pending.length, 1, 'unmatched geometry cannot authorize another native wait')
-
-  assert.equal(controller.reconcile(after.state), 'applied')
-  await Promise.resolve()
-  assert.deepEqual(pending.map(request => request.id), [2, 3])
-  controller.reconcile(after.state)
-  await Promise.resolve()
-  assert.equal(pending.length, 2)
-  pending[1]!.resolve(true)
-  await new Promise<void>(resolve => setImmediate(resolve))
-  assert.deepEqual(presented, [[after.geometry.sequence, 3]])
-})
-
-test('a synchronous native presentation throw permits unchanged-geometry reconciliation to retry', async t => {
-  let calls = 0
   const presented: Array<[number, number]> = []
+  let batches = 0
+  let cancelled = 0
+  let acknowledge: ((id: number) => void) | undefined
   const controller = new NativeBrowserShellViewportGeometryController({
-    setBrowserTabViewports: () => true,
-    waitForBrowserTabViewportPresentation: () => {
-      if (++calls === 1) throw new Error('Native wait threw synchronously')
-      return Promise.resolve(true)
+    setBrowserTabViewports: (_, next) => {
+      if (next) batches++
+      acknowledge = next
+      return true
     },
+    cancelPresentation: () => { cancelled++; acknowledge = undefined },
   }, undefined, (sequence, id) => presented.push([sequence, id]))
-  t.after(() => { controller.release() })
-  const { state, geometry } = manyPanes([2])
-  assert.equal(controller.receive(geometry, state), 'applied')
-  await new Promise<void>(resolve => setImmediate(resolve))
-  assert.equal(calls, 1)
-  assert.deepEqual(presented, [])
-  assert.equal(controller.reconcile(state), 'applied')
-  await new Promise<void>(resolve => setImmediate(resolve))
-  assert.equal(calls, 2)
-  assert.deepEqual(presented, [[geometry.sequence, 2]])
-  controller.reconcile(state)
-  await Promise.resolve()
-  assert.equal(calls, 2, 'successful receipt remains idempotent')
-})
-
-test('released and failed presentation requests never expose a pane', async () => {
-  const pending: Array<(value: boolean) => void> = []
-  const presented: number[] = []
-  const controller = new NativeBrowserShellViewportGeometryController({
-    setBrowserTabViewports: () => true,
-    waitForBrowserTabViewportPresentation: () => new Promise(resolve => pending.push(resolve)),
-  }, undefined, (_sequence, id) => presented.push(id))
-  const first = manyPanes([2, 3])
-  controller.receive(first.geometry, first.state)
-  await Promise.resolve()
-  pending[0](false)
-  controller.release()
-  pending[1](true)
-  await new Promise(resolve => setImmediate(resolve))
-  assert.deepEqual(presented, [])
-})
-
-test('retained Space activation renews hidden presentation without a geometry change or reload', async () => {
-  const pending: Array<(value: boolean) => void> = []
-  const presented: Array<[number, number]> = []
-  const controller = new NativeBrowserShellViewportGeometryController({
-    setBrowserTabViewports: () => true,
-    waitForBrowserTabViewportPresentation: () => new Promise(resolve => pending.push(resolve)),
-  }, undefined, (sequence, id) => presented.push([sequence, id]))
-  const { state, geometry } = manyPanes([2])
   controller.receive(geometry, state)
-  await Promise.resolve()
-  pending[0](false) // A prewarmed, hidden Space cannot present yet.
-  await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(presented, [])
   assert.equal(controller.resumePresentation(state), 'applied')
-  await Promise.resolve()
-  assert.equal(pending.length, 2)
-  pending[1](true)
-  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(batches, 2)
+  assert.ok(cancelled)
+  acknowledge!(2)
   assert.deepEqual(presented, [[geometry.sequence, 2]])
-
-  controller.resumePresentation(state)
-  await Promise.resolve()
-  controller.resumePresentation(state) // Rapid A-B-A before the prior wait resolves.
-  await Promise.resolve()
-  pending[2](true)
-  await new Promise(resolve => setImmediate(resolve))
-  assert.equal(presented.length, 1, 'Old activation receipt cannot expose the newly presented Space')
-  pending[3](true)
-  await new Promise(resolve => setImmediate(resolve))
-  assert.equal(presented.length, 2)
   controller.release()
+  assert.equal(acknowledge, undefined)
   assert.equal(controller.resumePresentation({ ...state, shellId: 'other' }), 'ignored')
-  await Promise.resolve()
-  assert.equal(pending.length, 4, 'Wrong-shell geometry cannot authorize presentation')
+  assert.equal(batches, 2)
 })

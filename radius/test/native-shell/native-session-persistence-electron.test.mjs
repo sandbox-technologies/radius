@@ -17,7 +17,6 @@ test('native persistence coordinator writes and restores a real profile without 
   const dir = await mkdtemp(join(tmpdir(), 'radius-native-persistence-'))
   t.diagnostic(`Evidence: ${dir}`)
   await esbuild.build({ entryPoints: {
-    persistence: join(root, 'src/main/features/tabs/native-window-session-persistence.ts'),
     writer: join(root, 'src/main/features/tabs/profile-session-writer.ts'),
     worker: join(root, 'src/main/features/tabs/recently-closed-storage-worker.ts'),
     client: join(root, 'src/main/features/tabs/recently-closed-storage-client.ts'),

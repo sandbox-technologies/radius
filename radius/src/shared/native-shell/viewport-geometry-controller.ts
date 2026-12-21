@@ -7,20 +7,15 @@ import type {
 
 export interface NativeBrowserShellBrowserTabViewport {
   webContentsHandleId: number
-  bounds: NativeBrowserShellRect
+  bounds: { x: number; y: number; width: number; height: number }
   visible: boolean
-  /** Clockwise DIP radii: top-left, top-right, bottom-right, bottom-left. */
   cornerRadii?: [number, number, number, number]
-  /** Opaque compositor coverage for a newly visible pane until presentation. */
   transitionBackgroundColor?: string
 }
 
 export interface NativeBrowserShellViewportHostTarget {
-  setBrowserTabViewports: (
-    viewports: readonly NativeBrowserShellBrowserTabViewport[],
-  ) => boolean
-  focusBrowserTabViewport?: (webContentsHandleId: number) => boolean
-  waitForBrowserTabViewportPresentation?: (webContentsHandleId: number) => Promise<boolean>
+  setBrowserTabViewports: (viewports: NativeBrowserShellBrowserTabViewport[], presented?: (id: number) => void) => boolean
+  cancelPresentation?: () => void
 }
 
 export interface NativeBrowserShellMainRendererTarget {
@@ -37,10 +32,11 @@ export type NativeBrowserGeometryApplyResult =
 
 function setBrowserTabViewports(
   target: NativeBrowserShellViewportHostTarget,
-  viewports: readonly NativeBrowserShellBrowserTabViewport[],
+  viewports: NativeBrowserShellBrowserTabViewport[],
+  presented?: (id: number) => void,
 ): boolean {
   try {
-    return target.setBrowserTabViewports(viewports)
+    return target.setBrowserTabViewports(viewports, presented)
   } catch {
     // A destroyed BrowserWindow has no remaining viewport ownership to
     // release. Every non-empty batch must be retried against a live window.
@@ -204,9 +200,7 @@ export class NativeBrowserShellViewportGeometryController {
   private lastReadyIdentity: string | null = null
   // Presentation only: the last batch actually accepted by the native host.
   // Never use this to infer tab membership, selection, or new pane bounds.
-  private appliedViewports: readonly NativeBrowserShellBrowserTabViewport[] = []
-  private presentationGeneration = 0
-  private presentationIdentity: string | null = null
+  private appliedViewports: NativeBrowserShellBrowserTabViewport[] = []
 
   constructor(
     private readonly target: NativeBrowserShellViewportHostTarget,
@@ -220,8 +214,7 @@ export class NativeBrowserShellViewportGeometryController {
    * receipt using only the existing, validated geometry and tab snapshot.
    */
   resumePresentation(state: NativeBrowserShellState): NativeBrowserGeometryApplyResult {
-    this.presentationGeneration += 1
-    this.presentationIdentity = null
+    this.target.cancelPresentation?.()
     return this.reconcile(state)
   }
 
@@ -384,7 +377,7 @@ export class NativeBrowserShellViewportGeometryController {
           ?? this.lastBoundsByWebContentsId.get(webContentsId)
           ?? { x: 0, y: 0, width: 0, height: 0 },
         visible: visibleIds.has(webContentsId),
-        ...(this.target.waitForBrowserTabViewportPresentation
+        ...(this.onViewportPresented
           ? { transitionBackgroundColor: state.dark ? '#101010' : '#ffffff' }
           : {}),
         cornerRadii: state.contentFullscreen
@@ -399,8 +392,11 @@ export class NativeBrowserShellViewportGeometryController {
       const rightFocused = right.webContentsHandleId === focusedTabId
       return Number(leftFocused) - Number(rightFocused)
     })
-    const applied = this.applyViewports(viewports)
+    const applied = this.applyViewports(viewports, this.onViewportPresented && (id => {
+      if (geometry.sequence === this.latestGeometry?.sequence) this.onViewportPresented?.(geometry.sequence, id)
+    }))
     if (!applied) {
+      this.target.cancelPresentation?.()
       this.lastReadyIdentity = null
       return 'pending'
     }
@@ -419,53 +415,17 @@ export class NativeBrowserShellViewportGeometryController {
       this.lastReadyIdentity = identity
       this.onViewportsReady?.(receipt)
     }
-    this.awaitPresentation(geometry, viewports)
     return 'applied'
   }
 
-  private awaitPresentation(
-    geometry: NativeBrowserShellGeometry,
-    viewports: readonly NativeBrowserShellBrowserTabViewport[],
-  ): void {
-    const wait = this.target.waitForBrowserTabViewportPresentation
-    if (!wait || !this.onViewportPresented) return
-    const identity = JSON.stringify([geometry.sequence, viewports])
-    if (identity === this.presentationIdentity) return
-    this.presentationIdentity = identity
-    const generation = ++this.presentationGeneration
-    for (const viewport of viewports) {
-      if (!viewport.visible) continue
-      const waitStartedAt = Date.now()
-      void Promise.resolve().then(() => generation === this.presentationGeneration
-        ? wait(viewport.webContentsHandleId) : false).then((presented) => {
-        if (typeof process !== 'undefined' && process.env?.RADIUS_NATIVE_SHELL_TRACE === '1') {
-          console.log(`[native-shell-trace] presentation ${JSON.stringify({ tab: viewport.webContentsHandleId, sequence: geometry.sequence, presented, ms: Date.now() - waitStartedAt, staleGeneration: generation !== this.presentationGeneration, staleSequence: geometry.sequence !== this.latestGeometry?.sequence })}`)
-        }
-        if (generation !== this.presentationGeneration || geometry.sequence !== this.latestGeometry?.sequence) return
-        if (!presented) {
-          this.presentationIdentity = null
-          return
-        }
-        this.onViewportPresented?.(geometry.sequence, viewport.webContentsHandleId)
-      }).catch(() => {
-        // Closing a window or losing its compositor cannot expose pending panes.
-        // A transient native failure is not a presentation receipt. Permit the
-        // next reconciliation to wait again even if the pane geometry did not
-        // change. Never let an obsolete rejection invalidate a newer request.
-        if (generation === this.presentationGeneration && geometry.sequence === this.latestGeometry?.sequence) {
-          this.presentationIdentity = null
-        }
-      })
-    }
-  }
-
-  private applyViewports(viewports: readonly NativeBrowserShellBrowserTabViewport[]): boolean {
-    if (!setBrowserTabViewports(this.target, viewports)) return false
+  private applyViewports(viewports: NativeBrowserShellBrowserTabViewport[], presented?: (id: number) => void): boolean {
+    if (!setBrowserTabViewports(this.target, viewports, presented)) return false
     this.appliedViewports = viewports
     return true
   }
 
   private awaitMatchingGeometry(state: NativeBrowserShellState, reason = 'unspecified'): NativeBrowserGeometryApplyResult {
+    this.target.cancelPresentation?.()
     this.lastReadyIdentity = null
     if (typeof process !== 'undefined' && process.env?.RADIUS_NATIVE_SHELL_TRACE === '1') {
       console.log(`[native-shell-trace] await-geometry ${JSON.stringify({ reason, geometryNativeLayoutRevision: this.latestGeometry?.nativeLayoutRevision, stateNativeLayoutRevision: state.nativeLayoutRevision, managed: this.latestGeometry?.managedViewportTargetWebContentsIds, visible: this.latestGeometry?.visibleViewportTargetWebContentsIds, retained: this.appliedViewports.map(v => [v.webContentsHandleId, v.visible]) })}`)
@@ -494,8 +454,7 @@ export class NativeBrowserShellViewportGeometryController {
   }
 
   release(): boolean {
-    this.presentationGeneration += 1
-    this.presentationIdentity = null
+    this.target.cancelPresentation?.()
     this.lastReadyIdentity = null
     this.appliedViewports = []
     return setBrowserTabViewports(this.target, [])

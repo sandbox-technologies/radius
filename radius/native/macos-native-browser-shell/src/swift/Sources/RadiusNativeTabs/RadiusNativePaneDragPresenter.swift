@@ -2,7 +2,7 @@ import AppKit
 import CRadiusPanePreview
 import QuartzCore
 import RadiusPaneKit
-import RadiusBrowserBridge
+import ElectronBrowser
 
 /// Browser-only adapter. It never reparents a guest or installs a preview tree.
 /// Native surface references and the model transaction are owned by Electron.
