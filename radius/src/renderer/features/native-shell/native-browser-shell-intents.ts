@@ -56,7 +56,7 @@ type IntentFor<Action extends NativeBrowserShellIntent['action']> = Extract<
 
 export interface NativeBrowserShellIntentEffects {
   controlAgentTab?: (tabId: number, controlId: string, action: 'take-control' | 'stop') => Promise<boolean>
-  openNewTabSearch: () => Promise<boolean>
+  createChatTab: () => Promise<number | null>
   addProject: () => Promise<ProjectWorkspaceCommandResult<unknown>>
   clearTabs: (
     sourceNativeRevision: number,
@@ -96,6 +96,7 @@ export interface NativeBrowserShellIntentEffects {
   openSplitMenu: (intent: IntentFor<'open-split-menu'>) => Promise<void> | void
   applySplitMenuCommand: (intent: IntentFor<'split-menu-command'>) => Promise<boolean>
   openTabContextMenu: (intent: IntentFor<'open-tab-context-menu'>) => void
+  openCommandPalette?: () => Promise<boolean>
   openTabSearch: (intent: IntentFor<'open-tab-search'>) => void
   previewSplitResize: (intent: IntentFor<'resize-split'>) => boolean
   rejectSplitResize: (sessionId: string) => void
@@ -376,8 +377,7 @@ export async function dispatchNativeBrowserShellIntent({
         : rejected('The tab could not be closed.')
     }
     case 'new-tab': {
-      return await effects.openNewTabSearch()
-        ? accepted() : rejected('New-tab search could not be opened.')
+      return (await effects.createChatTab()) !== null ? accepted() : rejected('The chat tab could not be created.')
     }
     case 'open-extensions': {
       if (intent.tabId !== state.activeTabId) return rejected('The source page changed.')
@@ -689,6 +689,8 @@ export async function dispatchNativeBrowserShellIntent({
       return await effects.runUpdate?.() === true
         ? accepted()
         : rejected('The update action is no longer available.')
+    case 'open-command-palette':
+      return await effects.openCommandPalette?.() ? accepted() : rejected('The command palette is unavailable.')
     case 'open-tab-search':
       effects.openTabSearch(intent)
       return accepted()
@@ -894,6 +896,8 @@ export async function dispatchNativeBrowserShellIntent({
         ? accepted(result.acceptedRevision, result.acceptedLayoutRevision)
         : rejected('The tab move was not committed.')
     }
+    case 'connect-remote-host':
+      return rejected('Remote host connections are handled by the main process.')
     case 'run-app-update':
       return rejected('App updates are handled by the main process.')
     case 'reorder-group':

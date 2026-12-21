@@ -7,6 +7,7 @@ import AppKit
 private enum RadiusNativeNavigationGlyphs {
   static let side: CGFloat = 20
   private static let artwork: [String: String] = [
+    "new-tab": ##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 12h13M12 5.5v13"/></svg>"##,
     "sidebar.left": ##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M3 7C3 5.89543 3.89543 5 5 5H19C20.1046 5 21 5.89543 21 7V17C21 18.1046 20.1046 19 19 19H5C3.89543 19 3 18.1046 3 17V7Z" stroke="#000" stroke-width="1.5" stroke-linejoin="round"/><path d="M10 5V12V19" stroke="#000" stroke-width="1.5" stroke-linejoin="round"/><path d="M6 8.5H7M6 11.5H7" stroke="#000" stroke-width="1.5" stroke-linecap="round"/></svg>"##,
     "arrow.clockwise": ##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M19.5165 14.6667C18.4182 17.7738 15.4549 20 11.9717 20C7.5534 20 3.97168 16.4183 3.97168 12C3.97168 7.58172 7.5534 4 11.9717 4C15.0676 4 17 5.5 19 8" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M19 4V8H15" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>"##,
     "xmark": ##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M5 5L19 19M19 5L5 19" stroke="#000" stroke-width="1.5" stroke-linecap="round"/></svg>"##,
@@ -174,6 +175,7 @@ struct RadiusNativePermissionPromptPresentationGate {
 final class RadiusNativeNavigationButton: NSButton, RadiusNativeSidebarPointerTarget {
   var dark = false { didSet { updatePresentation() } }
   var selected = false { didSet { updatePresentation() } }
+  var selectionTint: NSColor?
   private var pressed = false
   private var hovered = false { didSet { RadiusNativeSidebarPointer.record(self, hovered: hovered) } }
   private var trackingAreaRef: NSTrackingArea?
@@ -190,6 +192,16 @@ final class RadiusNativeNavigationButton: NSButton, RadiusNativeSidebarPointerTa
 
   required init?(coder: NSCoder) {
     fatalError("init(coder:) has not been implemented")
+  }
+
+  func updateReload(activeTab: RadiusNativeTab?) {
+    isEnabled = activeTab != nil
+    let loading = activeTab?.loading == true
+    image = RadiusNativeNavigationGlyphs.image(
+      loading ? "xmark" : "arrow.clockwise", label: loading ? "Stop" : "Reload"
+    )
+    RadiusNativeTooltip.install(on: self, title: loading ? "Stop loading" : "Reload this page")
+    setAccessibilityLabel(loading ? "Stop" : "Reload")
   }
 
   override func updateTrackingAreas() {
@@ -229,7 +241,7 @@ final class RadiusNativeNavigationButton: NSButton, RadiusNativeSidebarPointerTa
 
   // The sidebar row includes vertical click padding around the original glass.
   private var visualBounds: CGRect {
-    guard (superview as? RadiusNativeNavigationControlsView)?.sidebarLayout == true else { return bounds }
+    guard (superview as? RadiusNativeNavigationControlsView)?.sidebarLayout == true || superview is RadiusNativeSidebarToggleHost else { return bounds }
     let size = RadiusNativeNavigationChromeGeometry.buttonSize
     return bounds.insetBy(dx: max(0, bounds.width - size) / 2,
       dy: max(0, bounds.height - size) / 2)
@@ -287,10 +299,16 @@ final class RadiusNativeNavigationButton: NSButton, RadiusNativeSidebarPointerTa
     let ink = NSColor(srgbRed: foreground.red, green: foreground.green,
       blue: foreground.blue, alpha: foreground.alpha)
     alphaValue = isEnabled ? 1 : 0.38
-    contentTintColor = ink.withAlphaComponent(isEnabled ? (selected ? 1 : 0.72) : 0.46)
-    let background = (hovered || pressed) && isEnabled
-      ? ink.withAlphaComponent(dark ? (pressed ? 0.18 : 0.12) : (pressed ? 0.12 : 0.07)).cgColor
-      : NSColor.clear.cgColor
+    let tint = selected ? selectionTint ?? ink : ink
+    contentTintColor = tint.withAlphaComponent(isEnabled ? (selected ? 1 : 0.72) : 0.46)
+    let background: CGColor
+    if selected, let selectionTint {
+      background = selectionTint.withAlphaComponent(pressed ? 0.28 : hovered ? 0.23 : 0.18).cgColor
+    } else if (hovered || pressed) && isEnabled {
+      background = ink.withAlphaComponent(dark ? (pressed ? 0.18 : 0.12) : (pressed ? 0.12 : 0.07)).cgColor
+    } else {
+      background = NSColor.clear.cgColor
+    }
     let previous = layer?.presentation()?.backgroundColor ?? layer?.backgroundColor
     guard layer?.backgroundColor != background else { return }
     CATransaction.begin(); CATransaction.setDisableActions(true)
@@ -317,8 +335,11 @@ extension CALayer {
   }
 }
 
+final class RadiusNativeSidebarToggleHost: RadiusNativeInteractiveView {}
+
 final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
   var sidebarLayout = false { didSet { needsLayout = true } }
+  var showsSidebarPageNavigation = false
   var compactSplit = false { didSet { needsLayout = true } }
   var downloadsControlView: RadiusNativeDownloadsControlView? {
     didSet {
@@ -328,11 +349,17 @@ final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
       needsLayout = true
     }
   }
+  var onNewTab: (() -> Void)?
+  var onNotifications: ((NSView) -> Void)?
   var onToggleSidebar: (() -> Void)?
   var onNavigateBack: (() -> Void)?
   var onNavigateForward: (() -> Void)?
   var onReload: (() -> Void)?
 
+  private let newTabButton = RadiusNativeNavigationButton()
+  private let newTabGlass = RadiusNativeGlassEffectView(placement: .overlay)
+  private let bellButton = RadiusNativeNavigationButton()
+  private let bellGlass = RadiusNativeGlassEffectView(placement: .overlay)
   private let sidebarButton = RadiusNativeNavigationButton()
   private let backButton = RadiusNativeNavigationButton()
   private let forwardButton = RadiusNativeNavigationButton()
@@ -347,7 +374,7 @@ final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
     creationActionsEnabled && !creationPageVisible && abs(creationTranslation) < 0.01
   }
   private var pageActionViews: [NSView] {
-    var views: [NSView] = [backButton, forwardButton, reloadButton]
+    var views: [NSView] = [newTabButton, bellButton, backButton, forwardButton, reloadButton]
     if let downloadsControlView { views.append(downloadsControlView) }
     return views
   }
@@ -356,6 +383,15 @@ final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
     super.init(frame: frameRect)
     sidebarGlass.identifier = .init("radius.toolbar.sidebar-glass")
     navigationGlass.identifier = .init("radius.toolbar.navigation-glass")
+    bellGlass.identifier = .init("radius.toolbar.notifications-glass")
+    newTabGlass.identifier = .init("radius.toolbar.new-tab-glass")
+    addSubview(newTabGlass)
+    configure(newTabButton, symbol: "new-tab", label: "New Tab", identifier: "radius.toolbar.new-tab",
+      action: #selector(newTabPressed))
+    addSubview(bellGlass)
+    bellButton.selectionTint = .systemBlue
+    configure(bellButton, symbol: "bell", label: "Review queue", identifier: "radius.toolbar.notifications",
+      action: #selector(notificationsPressed))
     addSubview(sidebarGlass)
     addSubview(navigationGlass)
     configure(
@@ -414,28 +450,50 @@ final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
       ? [backButton, forwardButton, reloadButton]
       : [sidebarButton, backButton, forwardButton, reloadButton]
     for (index, button) in visibleButtons.enumerated() {
-      button.frame = CGRect(x: CGFloat(index) * step, y: 0, width: size, height: size)
+      if !sidebarLayout && !compactSplit && sidebarButton.isHidden {
+        let pitch = bounds.width / CGFloat(visibleButtons.count)
+        button.frame = CGRect(x: CGFloat(index) * pitch, y: 0, width: pitch, height: bounds.height)
+      } else {
+        button.frame = CGRect(x: CGFloat(index) * step, y: 0, width: size, height: size)
+      }
     }
+    newTabButton.isHidden = true
+    newTabGlass.isHidden = true
+    bellButton.isHidden = !sidebarLayout
+    bellGlass.isHidden = !sidebarLayout
     if sidebarLayout {
       let hitHeight = bounds.height
-      sidebarButton.frame = CGRect(x: bounds.maxX - size, y: 0, width: size, height: hitHeight)
+      sidebarButton.frame = CGRect(x: bounds.minX, y: 0, width: size, height: hitHeight)
       let showsDownloads = downloadsControlView?.isHidden == false
       let gap = RadiusNativeNavigationChromeGeometry.gap
-      let trailingWidth = showsDownloads ? size + gap + size : size
+      let downloadWidth = showsDownloads ? size + gap : 0
+      let bellWidth = size + gap
+      bellButton.frame = CGRect(x: bounds.maxX - size, y: 0, width: size, height: hitHeight)
+      bellGlass.setControlFrame(bellButton.visualFrame)
+      bellGlass.setCornerRadius(RadiusNativeNavigationChromeGeometry.controlCornerRadius)
       let clusterGap = showsDownloads ? gap : 2
+      let minimumNavigation: CGFloat = showsSidebarPageNavigation ? 18 : 0
+      let showsNewTab = onNewTab != nil && bounds.width >= size + downloadWidth + 2 * step + clusterGap + minimumNavigation
+      newTabButton.isHidden = !showsNewTab
+      newTabGlass.isHidden = !showsNewTab
+      newTabButton.frame = bellButton.frame.offsetBy(dx: -step, dy: 0)
+      newTabGlass.setControlFrame(newTabButton.visualFrame)
+      newTabGlass.setCornerRadius(RadiusNativeNavigationChromeGeometry.controlCornerRadius)
+      let toolsWidth = bellWidth + (showsNewTab ? step : 0)
+      let trailingWidth = size + downloadWidth + toolsWidth
       let availableWidth = max(0, bounds.width - trailingWidth - clusterGap)
       // At the minimum sidebar width, retain Downloads and Reload without
       // overlapping hit targets. Restore Back, then Forward as room returns.
-      let navigationButtons = availableWidth >= 54 ? [backButton, forwardButton, reloadButton]
+      let navigationButtons = !showsSidebarPageNavigation ? [] : availableWidth >= 54 ? [backButton, forwardButton, reloadButton]
         : availableWidth >= 36 ? [backButton, reloadButton] : [reloadButton]
       backButton.isHidden = !navigationButtons.contains(backButton)
       forwardButton.isHidden = !navigationButtons.contains(forwardButton)
-      reloadButton.isHidden = false
+      reloadButton.isHidden = navigationButtons.isEmpty
       // Adjacent hit targets tile the same compact pill as the visible controls.
-      let buttonPitch = min(size, availableWidth / CGFloat(navigationButtons.count))
-      downloadsControlView?.frame = CGRect(x: sidebarButton.frame.minX - gap - size, y: (hitHeight - size) / 2, width: size, height: size)
+      let buttonPitch = min(size, availableWidth / CGFloat(max(1, navigationButtons.count)))
+      downloadsControlView?.frame = CGRect(x: bounds.maxX - toolsWidth - size, y: (hitHeight - size) / 2, width: size, height: size)
       for (index, button) in navigationButtons.enumerated() {
-        button.frame = CGRect(x: CGFloat(index) * buttonPitch, y: 0, width: buttonPitch, height: hitHeight)
+        button.frame = CGRect(x: bounds.maxX - toolsWidth - downloadWidth - CGFloat(navigationButtons.count - index) * buttonPitch, y: 0, width: buttonPitch, height: hitHeight)
       }
     } else {
       backButton.isHidden = false
@@ -454,6 +512,18 @@ final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
     navigationGlass.setCornerRadius(min(RadiusNativeNavigationChromeGeometry.controlCornerRadius,
       min(navigationGlass.bounds.width, navigationGlass.bounds.height) / 2))
     applyCreationPresentation()
+  }
+
+  func hostToggle(in host: RadiusNativeSidebarToggleHost?) {
+    let parent: NSView = host ?? self
+    guard sidebarButton.superview !== parent else { return }
+    parent.addSubview(sidebarGlass)
+    parent.addSubview(sidebarButton)
+    if let host {
+      sidebarButton.frame = host.bounds
+      sidebarGlass.setControlFrame(sidebarButton.visualFrame)
+    }
+    needsLayout = true
   }
 
   func presentSpaceCreation(translation: CGFloat, viewport: CGRect? = nil, hidden: Bool, interactive: Bool = true) {
@@ -485,10 +555,10 @@ final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
     } else {
       layer?.mask = nil
     }
-    for view in pageActionViews + [navigationGlass] {
+    for view in pageActionViews + [navigationGlass, newTabGlass, bellGlass] {
       view.layer?.transform = CATransform3DMakeTranslation(creationTranslation, 0, 0)
       if creationPageVisible { view.isHidden = true }
-      view.setAccessibilityHidden(view === navigationGlass || !pageActionsInteractive || view.isHidden)
+      view.setAccessibilityHidden(view === navigationGlass || view === newTabGlass || view === bellGlass || !pageActionsInteractive || view.isHidden)
     }
   }
 
@@ -511,17 +581,15 @@ final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
     sidebarButton.setAccessibilityValue(sidebarCollapsed ? "Collapsed" : "Expanded")
     sidebarButton.selected = !sidebarCollapsed
     sidebarButton.state = sidebarCollapsed ? .off : .on
+    bellGlass.updateControlAppearance(dark: dark)
+    newTabGlass.updateControlAppearance(dark: dark)
+    newTabButton.dark = dark
+    bellButton.dark = dark
     sidebarGlass.updateControlAppearance(dark: dark)
     navigationGlass.updateControlAppearance(dark: dark)
     backButton.isEnabled = activeTab?.canGoBack == true
     forwardButton.isEnabled = activeTab?.canGoForward == true
-    reloadButton.isEnabled = activeTab != nil
-    let loading = activeTab?.loading == true
-    reloadButton.image = RadiusNativeNavigationGlyphs.image(
-      loading ? "xmark" : "arrow.clockwise", label: loading ? "Stop" : "Reload"
-    )
-    RadiusNativeTooltip.install(on: reloadButton, title: loading ? "Stop loading" : "Reload this page")
-    reloadButton.setAccessibilityLabel(loading ? "Stop" : "Reload")
+    reloadButton.updateReload(activeTab: activeTab)
     for button in [sidebarButton, backButton, forwardButton, reloadButton] {
       button.dark = dark
       button.updatePresentation()
@@ -562,6 +630,14 @@ final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
     addSubview(button)
   }
 
+  func setReviewQueueVisible(_ visible: Bool) {
+    bellButton.selected = visible
+    bellButton.state = visible ? .on : .off
+    bellButton.setAccessibilityValue(visible ? "On" : "Off")
+  }
+
+  @objc private func newTabPressed() { if pageActionsInteractive { onNewTab?() } }
+  @objc private func notificationsPressed() { if pageActionsInteractive { onNotifications?(bellButton) } }
   @objc private func toggleSidebarPressed() { onToggleSidebar?() }
   @objc private func navigateBackPressed() { if pageActionsInteractive { onNavigateBack?() } }
   @objc private func navigateForwardPressed() { if pageActionsInteractive { onNavigateForward?() } }
@@ -794,7 +870,8 @@ final class RadiusNativePwaInstallControlView: RadiusNativeInteractiveView {
   }
 }
 
-final class RadiusNativeSiteControlView: RadiusNativeInteractiveView {
+final class RadiusNativeSiteControlView: RadiusNativeInteractiveView, RadiusNativeSiteControlAppearance {
+  func makeDragCopy() -> NSView & RadiusNativeSiteControlAppearance { RadiusNativeSiteControlView(frame: .zero) }
   var onOpenMenu: ((NSView) -> Void)?
   private let button = RadiusNativeURLBarActionButton(kind: .site)
 
@@ -816,6 +893,8 @@ final class RadiusNativeSiteControlView: RadiusNativeInteractiveView {
     super.layout()
     button.frame = bounds
   }
+
+  func setDark(_ dark: Bool) { button.setDark(dark) }
 
   func update(
     dark: Bool,

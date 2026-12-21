@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { initializeContentBlockingForSkippedOnboarding } from '../../src/main/features/content-blocking/content-blocking-startup'
+import { initializeContentBlockingDefaults } from '../../src/main/features/content-blocking/content-blocking-startup'
 
-test('skipped onboarding initializes protection without rewriting category choices', () => {
+test('startup initializes protection without rewriting category choices', () => {
   let prefs = { enabled: false, enabledIsDefault: true, blockAds: false, blockTrackers: true }
   const patches: unknown[] = []
   const browserSession = {
@@ -14,26 +14,25 @@ test('skipped onboarding initializes protection without rewriting category choic
       return true
     },
   }
-  assert.equal(initializeContentBlockingForSkippedOnboarding(browserSession, true), true)
-  assert.equal(initializeContentBlockingForSkippedOnboarding(browserSession, true), false)
+  assert.equal(initializeContentBlockingDefaults(browserSession), true)
+  assert.equal(initializeContentBlockingDefaults(browserSession), false)
   assert.deepEqual(patches, [{ enabled: true }])
   assert.equal(prefs.blockAds, false)
 })
 
-for (const [name, skip, prefs] of [
-  ['normal onboarding', false, { enabled: false, enabledIsDefault: true }],
-  ['explicit opt-out or managed preference', true, { enabled: false, enabledIsDefault: false }],
-  ['already enabled', true, { enabled: true, enabledIsDefault: true }],
-  ['older Electron without preference provenance', true, { enabled: false }],
+for (const [name, prefs] of [
+  ['explicit opt-out or managed preference', { enabled: false, enabledIsDefault: false }],
+  ['already enabled', { enabled: true, enabledIsDefault: true }],
+  ['older Electron without preference provenance', { enabled: false }],
 ] as const) {
   test(`startup preserves ${name}`, () => {
-    assert.equal(initializeContentBlockingForSkippedOnboarding({
+    assert.equal(initializeContentBlockingDefaults({
       getContentBlockingPrefs: () => prefs,
       setContentBlockingPrefs: () => { assert.fail('must not write') },
-    }, skip), false)
+    }), false)
   })
 }
 
 test('startup tolerates a runtime without the native blocker API', () => {
-  assert.equal(initializeContentBlockingForSkippedOnboarding({}, true), false)
+  assert.equal(initializeContentBlockingDefaults({}), false)
 })

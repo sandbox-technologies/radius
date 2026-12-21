@@ -33,8 +33,7 @@ function Collection({ size, title, children }: {
 export interface ChatInspectorProps {
   conversationId: string
   chatTitle?: string
-  // Until the host confirms standalone layout, leave the title to the shell.
-  inSplitPane: boolean | undefined
+  hasPaneHeader?: boolean
   workspacePath?: string
   api: ChatInspectorApi
   agents: SubagentSummary[]
@@ -50,7 +49,8 @@ const branchReview = { mode: 'branch' } as const
 
 export function ChatInspector(props: ChatInspectorProps) {
   const { conversationId, api, workspacePath, agents } = props
-  const showHeader = props.inSplitPane === false
+  // Wait until the host confirms the shell does not own the header.
+  const showHeader = props.hasPaneHeader === false
   const [expanded, setExpanded] = React.useState(false)
   const { snapshot, loading, error, client } = useChatInspector(api, conversationId, workspacePath, expanded ? branchReview : undefined)
   const panel = React.useRef<HTMLElement>(null)

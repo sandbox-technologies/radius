@@ -22,6 +22,7 @@ export function rendererActionContext(
     hasTab: Boolean(tab),
     hasGroup: Boolean(group),
     hasProject: group?.kind === 'project-chat' && Boolean(group.projectId),
+    isWeb: /^https?:\/\//i.test(tab?.url ?? ''),
     isChat: Boolean(tab && isChatComposerSurfaceUrl(tab.url)),
     isNewChat: Boolean(tab && isNewtabUrl(tab.url)),
     profileCount: profiles.profiles.length,

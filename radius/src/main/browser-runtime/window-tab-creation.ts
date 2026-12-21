@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+import { FOCUSED_NEWTAB_URL } from '@shared/internal-pages/urls'
 import { electronWindowDriver, type NativeSessionWindow, type WindowSessionPolicy } from './electron-window-driver'
 import { prepareWindowCreationUrl } from './split-url-policy'
 import { browserShellMetadataWithTabExtras, browserShellTabExtrasFromMetadata } from '@shared/tabs/tab-extras'
@@ -34,7 +36,10 @@ export class WindowTabCreationService {
   async execute(command: string, argument: unknown) {
     if (command !== 'open' || !argument || typeof argument !== 'object' || Array.isArray(argument)) throw Error('Invalid tab creation command')
     const value = argument as Record<string, unknown>
-    if (Object.keys(value).some(key => !['url', 'active', 'afterTabId', 'focus', 'expectedRevision', 'workspace', 'tabExtras'].includes(key))
+    if (Object.keys(value).some(key => !['url', 'active', 'afterTabId', 'focus', 'expectedRevision', 'workspace', 'tabExtras', 'newGroup'].includes(key))
+      || value.newGroup !== undefined && (value.newGroup !== true || value.url !== FOCUSED_NEWTAB_URL
+        || value.focus !== 'chat-composer' || value.active === false || value.afterTabId !== undefined
+        || value.workspace !== undefined || value.tabExtras !== undefined)
       || value.url !== undefined && (typeof value.url !== 'string' || value.url.length > 2 ** 20)
       || value.active !== undefined && typeof value.active !== 'boolean'
       || value.afterTabId !== undefined && (!Number.isSafeInteger(value.afterTabId) || Number(value.afterTabId) <= 0)
@@ -82,14 +87,31 @@ export class WindowTabCreationService {
     if (prepared.transferUrl) throw Error('Terminal transfers require the scoped terminal creation command')
     const destination = mode === 'chat-composer' ? withInitialChatComposerFocus(prepared.url) : prepared.url
     const options = this.port.policy.newTabOptions(destination, placement, placement ? model() : undefined)
-    const driver = electronWindowDriver(this.port.window, { ...this.port.policy, newTabOptions: () => ({ ...options,
-      metadata: browserShellMetadataWithTabExtras(options.metadata, browserShellTabExtrasFromMetadata(prepared.metadata), false),
-    }) })
+    const groupId = value.newGroup ? `group-${randomUUID()}` : undefined
+    const metadata = browserShellMetadataWithTabExtras(options.metadata, browserShellTabExtrasFromMetadata(prepared.metadata), false, groupId)
     if (!current()) throw Error('Tab creation is no longer authorized')
-    const warmId = value.active !== false && !placement && !workspace && value.tabExtras === undefined
-      ? this.port.promoteWarm?.(url) : null
-    const receipt = warmId ? { tabId: warmId } : await driver.execute({ type: 'open', active: value.active !== false,
-      ...(placement ? { placement, expectedRevision: model().revision } : {}) }) as { tabId: number }
+    let receipt: { tabId: number }
+    if (groupId) {
+      // Create both together so the current tab (including any split) stays untouched.
+      const name = `Group ${model().groups.length + 1}`
+      const group = { id: groupId, name, createdAt: Date.now(), kind: 'user', pinned: false }
+      const created = this.port.window.createPlacedBrowserTab?.({
+        ...options, metadata, url: destination, active: true, highlighted: true, pinned: false,
+        expectedRevision: model().revision,
+        placement: { newGroup: { title: name, collapsed: false, index: model().ids.length,
+          metadata: { radius: { group } }, peerMetadata: [] } },
+      })
+      if (!created || !Number.isSafeInteger(created.webContentsHandleId) || created.webContentsHandleId <= 0) {
+        throw Error('Native group creation was rejected')
+      }
+      receipt = { tabId: created.webContentsHandleId }
+    } else {
+      const driver = electronWindowDriver(this.port.window, { ...this.port.policy, newTabOptions: () => ({ ...options, metadata }) })
+      const warmId = value.active !== false && !placement && !workspace && value.tabExtras === undefined
+        ? this.port.promoteWarm?.(url) : null
+      receipt = warmId ? { tabId: warmId } : await driver.execute({ type: 'open', active: value.active !== false,
+        ...(placement ? { placement, expectedRevision: model().revision } : {}) }) as { tabId: number }
+    }
     if (value.active !== false && current() && this.port.window.getBrowserTab(receipt.tabId)?.focused === true) {
       try { await this.port.focus(receipt.tabId, mode) }
       catch (error) {

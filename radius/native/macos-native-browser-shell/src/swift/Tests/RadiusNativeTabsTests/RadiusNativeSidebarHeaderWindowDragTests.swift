@@ -76,11 +76,11 @@ final class RadiusNativeSidebarHeaderWindowDragTests: XCTestCase {
     let toggle = try XCTUnwrap(navigation.subviews.first {
       $0.accessibilityIdentifier() == "radius.toolbar.toggle-sidebar"
     })
-    let reload = try XCTUnwrap(navigation.subviews.first {
-      $0.accessibilityIdentifier() == "radius.toolbar.reload"
-    })
-    XCTAssertGreaterThan(toggle.frame.minX, reload.frame.maxX)
-    return CGPoint(x: (reload.frame.maxX + toggle.frame.minX) / 2, y: navigation.bounds.midY)
+    let next = navigation.subviews.compactMap { $0 as? NSButton }.filter {
+      $0 !== toggle && !$0.isHidden
+    }.map { $0.frame.minX }.min() ?? navigation.bounds.maxX
+    XCTAssertGreaterThan(next, toggle.frame.maxX)
+    return CGPoint(x: (toggle.frame.maxX + next) / 2, y: navigation.bounds.midY)
   }
 
   func testEmptyNavigationSpaceHandsOriginalPressToSidebarWindowDrag() throws {
@@ -138,23 +138,21 @@ final class RadiusNativeSidebarHeaderWindowDragTests: XCTestCase {
             $0.accessibilityIdentifier() == "radius.toolbar.\(identifier)"
           } as? NSButton)
           XCTAssertFalse(button.isEnabled)
-          let down = try event(in: button)
-          XCTAssertTrue(hit(canvas, event: down) === button)
-          sidebar.mouseDown(with: down)
+          XCTAssertTrue(button.isHiddenOrHasHiddenAncestor)
         }
         XCTAssertTrue(window.dragEvents.isEmpty, "Disabled controls are not draggable background")
       }
     }
   }
 
-  func testAddressAndOverlayHitsNeverFallThroughToWindowDragging() throws {
+  func testReloadControlAndOverlayHitsNeverFallThroughToWindowDragging() throws {
     try withShell { _, window, canvas, sidebar, navigation, _ in
-      let address = try XCTUnwrap(descendants(canvas).first {
-        $0.accessibilityIdentifier() == "radius.toolbar.address"
+      let reload = try XCTUnwrap(descendants(canvas).first {
+        $0.accessibilityIdentifier() == "radius.toolbar.reload"
       })
-      let addressDown = try event(in: address, at: .init(x: 20, y: address.bounds.midY))
-      XCTAssertFalse(hit(canvas, event: addressDown) === sidebar)
-      sidebar.mouseDown(with: addressDown)
+      let reloadDown = try event(in: reload)
+      XCTAssertFalse(hit(canvas, event: reloadDown) === sidebar)
+      sidebar.mouseDown(with: reloadDown)
       let down = try event(in: navigation, at: gapPoint(navigation))
       let overlay = NSView(frame: navigation.convert(navigation.bounds, to: canvas))
       canvas.addSubview(overlay, positioned: .above, relativeTo: nil)

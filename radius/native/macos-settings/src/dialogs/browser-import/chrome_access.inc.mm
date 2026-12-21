@@ -1,10 +1,4 @@
 - (void)installChromeAccessViewInView:(FlippedView*)parentView retry:(BOOL)retry {
-  if (self.embeddedInNux) {
-    [self installNuxChromeAccessInView:parentView retry:retry];
-    return;
-  }
-  // Match the split card used by source selection, harness setup, privacy,
-  // and default-browser NUX screens.
   parentView.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
   const CGFloat leftWidth = 560.0;
   const CGFloat contentInset = 34.0;
@@ -19,7 +13,7 @@
   [parentView addSubview:title];
 
   NSTextField* intro = [NSTextField wrappingLabelWithString:@"Radius can securely import logins from your previous browser, so you don't have to enter all of your passwords again."];
-  intro.font = RadiusNuxSansFont(15, NSFontWeightRegular);
+  intro.font = BrowserImportSansFont(15, NSFontWeightRegular);
   intro.textColor = NSColor.secondaryLabelColor;
   intro.preferredMaxLayoutWidth = bodyWidth;
   intro.frame = NSMakeRect(contentInset, 89.0, bodyWidth, 58.0);
@@ -29,7 +23,7 @@
   FlippedView* instructionBox = [[FlippedView alloc] initWithFrame:NSMakeRect(contentInset, 166.0, contentWidth, instructionBoxHeight)];
   instructionBox.wantsLayer = YES;
   instructionBox.layer.backgroundColor = HexColor(0xF5F5F6).CGColor;
-  instructionBox.layer.cornerRadius = RadiusNuxRowCardCornerRadius;
+  instructionBox.layer.cornerRadius = 8.0;
   [parentView addSubview:instructionBox];
 
   NSImageView* infoIcon = [[NSImageView alloc] initWithFrame:NSMakeRect(20.0, floor((instructionBoxHeight - 20.0) / 2.0), 20.0, 20.0)];
@@ -41,7 +35,6 @@
   [instructionBox addSubview:infoIcon];
 
   NSTextField* instructions = [NSTextField wrappingLabelWithString:@"Click ‘Continue’, then ‘Allow Access’ to let Radius fetch your profiles from Google Chrome"];
-  // Instructions use the same body font as the other onboarding screens.
   instructions.font = intro.font;
   instructions.textColor = HexColor(0x303033);
   const CGFloat instructionTextWidth = contentWidth - 72.0;
@@ -63,21 +56,27 @@
   self.chromeAccessErrorLabel = [NSTextField wrappingLabelWithString:retry
                                                                        ? @"Radius still couldn't read Google Chrome data. Click Continue to try again."
                                                                        : @""];
-  self.chromeAccessErrorLabel.font = RadiusNuxSansFont(13, NSFontWeightRegular);
+  self.chromeAccessErrorLabel.font = BrowserImportSansFont(13, NSFontWeightRegular);
   self.chromeAccessErrorLabel.textColor = NSColor.secondaryLabelColor;
   self.chromeAccessErrorLabel.preferredMaxLayoutWidth = contentWidth;
   self.chromeAccessErrorLabel.frame = NSMakeRect(contentInset, 282.0, contentWidth, 54.0);
   [parentView addSubview:self.chromeAccessErrorLabel];
 
   NSButton* skipButton = [NSButton buttonWithTitle:@"Skip Importing" target:self action:@selector(skipChromeImport:)];
-  RadiusNuxStyleSecondaryFilledActionButton(skipButton);
+  skipButton.bordered = NO;
+  skipButton.focusRingType = NSFocusRingTypeNone;
+  skipButton.font = BrowserImportSansFont(16.5, NSFontWeightSemibold);
+  skipButton.wantsLayer = YES;
+  skipButton.layer.cornerRadius = 8.0;
+  skipButton.layer.backgroundColor = HexColor(0xF0F1F3).CGColor;
+  skipButton.contentTintColor = HexColor(0x4E5258);
   skipButton.frame = NSMakeRect(contentInset, 482.0, 146.0, 38.0);
   [parentView addSubview:skipButton];
 
   NSButton* continueButton = [NSButton buttonWithTitle:@"Continue" target:self action:@selector(requestChromeAccess:)];
   continueButton.bordered = NO;
   continueButton.focusRingType = NSFocusRingTypeNone;
-  continueButton.font = RadiusNuxSansFont(16.5, NSFontWeightSemibold);
+  continueButton.font = BrowserImportSansFont(16.5, NSFontWeightSemibold);
   continueButton.wantsLayer = YES;
   continueButton.layer.cornerRadius = 8.0;
   continueButton.layer.backgroundColor = NSColor.blackColor.CGColor;
@@ -98,20 +97,17 @@
   if (self.cancellationRequested) return;
   NSWindow* window = self.chromeAccessContent.window;
   if (!window || self.chromeAccessPanel || !self.chromeAccessContinueButton.enabled || self.currentImportStepContent != self.chromeAccessContent) return;
-  EmitNuxAnalyticsInteraction(@"import_chrome_access_requested", nil);
   EmitChromeImportAccessEvent(@"requested", 0);
   const double requestedAt = NSProcessInfo.processInfo.systemUptime;
   NSOpenPanel* picker = ChromeImportAccessPanel(directoryURL);
   self.chromeAccessPanel = picker;
   self.chromeAccessContinueButton.enabled = NO;
   self.chromeAccessErrorLabel.stringValue = @"";
-  [self refreshEmbeddedNuxNavigation];
   [picker beginSheetModalForWindow:window
                  completionHandler:^(NSModalResponse response) {
                    self.chromeAccessPanel = nil;
                    if (self.cancellationRequested) return;
                    self.chromeAccessContinueButton.enabled = YES;
-                   [self refreshEmbeddedNuxNavigation];
                    [window makeFirstResponder:self.chromeAccessContinueButton];
                    // Cancellation leaves the permission step and its parent modal session intact.
                    if (response != NSModalResponseOK) {
@@ -127,7 +123,6 @@
                    }
                    EmitChromeImportAccessEvent(@"granted", (NSProcessInfo.processInfo.systemUptime - requestedAt) * 1000.0);
                    self.chromeAccessContinueButton.enabled = NO;
-                   [self refreshEmbeddedNuxNavigation];
                    [self finishWithResponse:kBrowserImportChromeAccessGrantedResponse
                                       panel:window
                                  closePanel:NO
@@ -137,7 +132,6 @@
 
 - (void)skipChromeImport:(id)sender {
   if (self.chromeAccessPanel || !self.chromeAccessContinueButton.enabled) return;
-  EmitNuxAnalyticsInteraction(@"import_skipped", nil);
   EmitChromeImportAccessEvent(@"skipped", 0);
   [self finishWithResponse:kBrowserImportSkipResponse
                      panel:self.chromeAccessContent.window

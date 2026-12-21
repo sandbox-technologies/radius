@@ -135,6 +135,18 @@ function hasUsableLegacyAnchorRect(request: OmnibarOverlayShowRequest): boolean 
   )
 }
 
+// Mirror the native index limits on initial publication and live refreshes.
+function boundedCatalog(rows: NonNullable<OmnibarOverlayShowRequest['actions']>) {
+  let commands = 0, destinations = 0
+  return rows.filter(row => {
+    const id = row?.actionId
+    if (typeof id === 'string' && (id.startsWith('palette.tab:') || id.startsWith('palette.space:'))) {
+      return ++destinations <= 2048
+    }
+    return ++commands <= MAX_ACTION_CATALOG_SIZE
+  })
+}
+
 function sanitizeRequest(
   request: OmnibarOverlayShowRequest,
   maxAnchorWidth = 4096,
@@ -181,9 +193,11 @@ function sanitizeRequest(
     defaultActions: Array.isArray(request?.defaultActions)
       ? request.defaultActions.slice(0, MAX_OMNIBAR_SUGGESTION_ROWS)
       : undefined,
-    actions: Array.isArray(request?.actions) ? request.actions.slice(0, MAX_ACTION_CATALOG_SIZE) : undefined,
+    actions: Array.isArray(request?.actions) ? boundedCatalog(request.actions) : undefined,
     siteSearch: request?.siteSearch,
     actionsTabEnabled: request?.actionsTabEnabled === true,
+    headerSearch: request?.headerSearch === true,
+    windowCommandPalette: request?.windowCommandPalette === true,
     initialActionsMode: request?.initialActionsMode === true,
     initialSubaction: request?.initialSubaction && typeof request.initialSubaction.id === 'string'
       && typeof request.initialSubaction.label === 'string' ? {
@@ -277,7 +291,7 @@ export function registerOmnibarOverlayHandlers(): void {
       const useSwiftPresenter = Boolean(
         nativeShellId && nativeShellBridge.isOmniboxAvailable()
       )
-      const hasLegacyFallbackPresentation = hasUsableLegacyAnchorRect(rawRequest)
+      const hasLegacyFallbackPresentation = !rawRequest?.windowCommandPalette && !rawRequest?.headerSearch && hasUsableLegacyAnchorRect(rawRequest)
       if (
         !useSwiftPresenter &&
         (!bridge.isAvailable() || !hasLegacyFallbackPresentation)
@@ -371,7 +385,7 @@ export function registerOmnibarOverlayHandlers(): void {
       })
     }
     if (presenter.kind === 'swift' && Array.isArray(request.actions)) {
-      return nativeShellBridge.updateOmnibox(presenter.shellId, { promptId, suggestions: [], actions: request.actions.slice(0, MAX_ACTION_CATALOG_SIZE) })
+      return nativeShellBridge.updateOmnibox(presenter.shellId, { promptId, suggestions: [], actions: boundedCatalog(request.actions) })
     }
     if (presenter.kind === 'objective-c' && !bridge.isAvailable()) return false
     const suggestions = Array.isArray(request?.suggestions)

@@ -1,6 +1,8 @@
+import { paletteChatActions } from '@shared/actions/catalog'
 import { ensureSavedPageFaviconDataUri } from '@renderer/shared/lib/favicon-cache'
 import type { BrowserTab } from '@renderer/features/tabs/runtime/browser-tab-model'
-import { readActionsConfiguration, readOpenFilePickerWorkspaces, readRendererActionCatalog, performRendererAction, startRendererActions, subscribeRendererActionCatalog } from './renderer-actions-service'
+import { withKeybindingEditor } from '@shared/navigation/omnibox/keybinding-subaction'
+import { readPaletteBindings, readActionsConfiguration, readOpenFilePickerWorkspaces, readRendererActionCatalog, performRendererAction, startRendererActions, subscribeRendererActionCatalog } from './renderer-actions-service'
 import { getMainWindowClient, isMainOwnedWindow } from '@renderer/browser-runtime/window-session'
 import { ACTIONS_SCOPE } from '@shared/actions/contracts'
 import {
@@ -40,7 +42,7 @@ import { rendererNativeBrowserShellTabsBridgeStore } from '@renderer/features/na
 import { FIND_COMMAND_EVENT } from '@renderer/features/shell/lib/find-in-page-result'
 import { rendererTabContentRuntimeService } from '@renderer/features/tabs/runtime/renderer-tab-content-runtime-service'
 import {
-  buildOmnibarDefaultActions, omnibarDefaultActionContext, performOmnibarDefaultAction,
+  omnibarDefaultActionContext, performOmnibarDefaultAction,
   type OmnibarDefaultActionContext,
 } from './renderer-omnibox-default-actions'
 import type { OmnibarDefaultAction } from '@shared/omnibar-overlay/contracts'
@@ -112,10 +114,10 @@ export interface RendererOmniboxWindowControllerHost {
 
 type SurfaceEntry = {
   activationSequence: number
+  pickerMode?: 'search' | 'actions'
   splitPicker?: SplitPicker
-  pendingDestination?: (url: string) => void
-  newTabSession?: boolean
-  initialActionsMode?: boolean
+  pendingDestination?: 'current-tab' | ((url: string) => void)
+  destinationPickerSession?: boolean
   initialSubaction?: OmnibarOverlayShowRequest['initialSubaction']
   activate: (lease: RendererOmniboxFocusedSessionActivationLease) => Promise<boolean>
   binding: RendererOmniboxSurfaceBinding
@@ -133,16 +135,6 @@ type SplitPicker = {
 }
 
 type FocusedSessionFactory = Pick<RendererOmniboxFocusedSessionService, 'createHost'>
-
-function friendlyAddressBarValue(
-  displayTitle: string | null | undefined,
-  displaySubtitle: string | null | undefined,
-): string {
-  const title = displayTitle?.trim()
-  if (!title) return ''
-  const subtitle = displaySubtitle?.trim()
-  return subtitle ? `${title} / ${subtitle}` : title
-}
 
 /**
  * Window-scoped coordinator for native omnibox surfaces.
@@ -214,17 +206,26 @@ export class RendererOmniboxWindowController {
     return this.entries.get(owner)?.focusedSession.activateCurrent() ?? Promise.resolve(false)
   }
 
-  async activateActions(initialSubaction?: OmnibarOverlayShowRequest['initialSubaction']): Promise<boolean> {
+  activatePicker(): Promise<boolean> {
+    return this.openPicker('search')
+  }
+
+  activateActions(initialSubaction?: OmnibarOverlayShowRequest['initialSubaction']): Promise<boolean> {
+    return this.openPicker('actions', initialSubaction)
+  }
+
+  private async openPicker(mode: 'search' | 'actions', initialSubaction?: OmnibarOverlayShowRequest['initialSubaction']): Promise<boolean> {
     if (isMainOwnedWindow()) {
       await getMainWindowClient().execute({ type: 'capability', capability: 'omnibox',
-        command: initialSubaction?.id === 'tabs' ? 'search-tabs' : initialSubaction ? 'files' : 'actions' })
+        command: mode === 'search' ? 'change-tab' : initialSubaction?.id === 'tabs' ? 'search-tabs' : initialSubaction ? 'files' : 'actions' })
       return true
     }
     const entry = [...this.entries.values()].filter(entry => entry.binding.enabled && entry.binding.acceptsFocusRequests)
       .sort((a, b) => b.activationSequence - a.activationSequence)[0]
     if (!entry) return false
-    entry.initialActionsMode = true
+    entry.pickerMode = mode
     entry.initialSubaction = initialSubaction
+    if (entry.binding.activeTabId !== null) return this.activateDestination(entry, 'current-tab')
     return this.activateForNewTab(entry.owner, target => {
       const tabs = rendererNativeBrowserShellTabsBridgeStore.getSnapshot()?.source.getSnapshot()
       void tabs?.addTab(target)
@@ -239,15 +240,19 @@ export class RendererOmniboxWindowController {
       await getMainWindowClient().execute({ type: 'capability', capability: 'omnibox', command: 'new-tab' })
       return true
     }
+    return this.activateDestination(entry, navigate)
+  }
+
+  private async activateDestination(entry: SurfaceEntry, destination: NonNullable<SurfaceEntry['pendingDestination']>): Promise<boolean> {
     const splitPicker = entry.splitPicker
     entry.focusedSession.invalidateForCancellation()
     entry.focusedSession.releaseSession('new-tab-search')
     if (splitPicker) {
       this.finishSplitPicker(entry, splitPicker, false)
       await splitPicker.cleanup
-      if (this.entries.get(owner) !== entry) return false
+      if (this.entries.get(entry.owner) !== entry) return false
     }
-    entry.pendingDestination = navigate
+    entry.pendingDestination = destination
     return entry.focusedSession.activateCurrent()
   }
 
@@ -265,7 +270,7 @@ export class RendererOmniboxWindowController {
     entry.focusedSession.releaseSession('split-picker')
     if (entry.splitPicker) this.finishSplitPicker(entry, entry.splitPicker, false)
     entry.pendingDestination = undefined
-    entry.newTabSession = false
+    entry.destinationPickerSession = false
     const picker: SplitPicker = {
       tabId, cancel, submitting: false, settled: false, accepted: false,
     }
@@ -332,15 +337,16 @@ export class RendererOmniboxWindowController {
     const splitPicker = entry.splitPicker?.tabId === initialBinding.activeTabId
       ? entry.splitPicker : undefined
     const destination = entry.pendingDestination
-    const initialActionsMode = entry.initialActionsMode === true
+    const webSearch = entry.pickerMode === 'search'
+    const destinationPicker = entry.pickerMode === undefined
+    entry.pickerMode = undefined
     const initialSubaction = entry.initialSubaction
     entry.initialSubaction = undefined
-    entry.initialActionsMode = false
     entry.pendingDestination = undefined
-    if (!destination && entry.newTabSession) {
+    if (!destination && entry.destinationPickerSession) {
       entry.focusedSession.releaseSession('edit-current-address')
     }
-    entry.newTabSession = Boolean(destination)
+    entry.destinationPickerSession = Boolean(destination)
     const prepared = lease.prepareSession()
     if (prepared.status === 'stale') return false
     if (prepared.status === 'existing' || prepared.replacedExisting) {
@@ -367,7 +373,7 @@ export class RendererOmniboxWindowController {
     })
     // A Cmd+L/address request can supersede a Cmd+T launch while native
     // availability is pending without changing the host tab identity.
-    if (!available || !lease.isCurrent() || entry.newTabSession !== Boolean(destination)) return false
+    if (!available || !lease.isCurrent() || entry.destinationPickerSession !== Boolean(destination)) return false
 
     const binding = this.currentBinding(entry, lease)
     if (!binding) {
@@ -376,6 +382,7 @@ export class RendererOmniboxWindowController {
       })
       return false
     }
+    const headerSearch = webSearch && /^https?:\/\//i.test(binding.currentUrl)
     const legacyFallbackPresentation =
       binding.measureLegacyFallbackPresentation?.() ?? null
     // The autocomplete source is not a page/focus target and never joins the
@@ -446,32 +453,25 @@ export class RendererOmniboxWindowController {
       this.session.setSearchDescription(searchDescription)
       const actionContext = {
         ...this.host.readDefaultActionContext(binding.activeTabId),
-        opensNewTab: Boolean(destination),
+        replaceCurrentTab: typeof destination !== 'function' && binding.activeTabId !== null,
+        opensNewTab: typeof destination === 'function',
         ...(!destination && binding.currentUrl === 'about:blank'
           ? { replaceBlankTab: true } : {}),
       }
-      const defaultActions = buildOmnibarDefaultActions(promptId, actionContext)
       const launchPlan = buildRendererOmniboxLaunchPlan({
-        addressBarDisplayValue: destination ? '' : friendlyAddressBarValue(
-          binding.displayTitle,
-          binding.displaySubtitle,
-        ),
-        displaySubtitle: binding.displaySubtitle ?? undefined,
-        displayTitle: binding.displayTitle ?? undefined,
+        addressBarDisplayValue: '',
         promptId,
         searchDescription,
-        selectInitialText: true,
+        selectInitialText: headerSearch,
         streamingAvailable: this.session.isStreamingAvailable(suggestionSource),
-        url: destination ? '' : binding.currentUrl,
-        defaultActions,
+        url: headerSearch ? binding.currentUrl : '',
       })
-      if (initialActionsMode) {
-        launchPlan.initialValue = ''
-        launchPlan.selectInitialText = false
-        launchPlan.isShowingFriendlyUrlValue = false
-        launchPlan.suggestions = defaultActions
-      }
-      const readActions = () => readRendererActionCatalog(promptId)
+      const selectedAddress = headerSearch && launchPlan.selectInitialText && !!launchPlan.initialValue
+      if (selectedAddress) launchPlan.suggestions = []
+      const readActions = () => [...paletteChatActions(readRendererActionCatalog(promptId), destinationPicker), {
+        id: promptId + ':palette.search-web', actionId: 'palette.search-web', title: 'Search the Web…',
+        type: 'radius-command', url: '', allowedToBeDefaultMatch: true,
+      }]
       this.host.recordEvent('addressBar.nativeOmnibar.start', {
         activeTabId: binding.activeTabId,
         initialValueLength: launchPlan.initialValue.length,
@@ -483,8 +483,10 @@ export class RendererOmniboxWindowController {
         webContentsId: binding.webContents?.id ?? null,
       })
       this.session.begin({
-        readActions,
-        subactions: combineOmniboxSubactions(createFilePickerSubactions(promptId, {
+        windowCommandPalette: !headerSearch,
+        useNativeSearchDescriptions: true,
+        readActions: headerSearch ? undefined : readActions,
+        subactions: withKeybindingEditor(combineOmniboxSubactions(createFilePickerSubactions(promptId, {
           profileKey: () => rendererProfilesStore.getSnapshot().currentProfile?.id ?? '',
           readWorkspaces: readOpenFilePickerWorkspaces,
           listFiles: request => window.browserShell.listWorkspaceFiles(request),
@@ -504,15 +506,16 @@ export class RendererOmniboxWindowController {
             if (!state) throw new Error('The browser window is no longer available.')
             return state
           },
-        })),
-        performAction: id => performRendererAction(id, binding.activeTabId),
-        initialActionsMode,
+        })), readActions, readPaletteBindings, (id, accelerator) => window.browserShell.setKeybinding(id, accelerator)),
+        performAction: id => id === 'chat.new' || id === 'terminal.new'
+          ? this.host.performDefaultAction(id === 'chat.new' ? 'new-chat' : 'new-terminal', actionContext, false, binding.createTabInGroup)
+          : performRendererAction(id, binding.activeTabId),
+        initialActionsMode: !webSearch,
         activeTabId: binding.activeTabId,
         canUseStreamingSession: launchPlan.canUseStreamingSession,
         captureSearch: this.host.captureSearch,
         currentUrl: binding.currentUrl,
-        opensNewTab: Boolean(destination),
-        defaultActions,
+        opensNewTab: typeof destination === 'function',
         performDefaultAction: (action, commandHeld) => (
           this.host.performDefaultAction(action, actionContext, commandHeld, binding.createTabInGroup)
         ),
@@ -521,7 +524,7 @@ export class RendererOmniboxWindowController {
         isPromptCurrent: (candidatePromptId) =>
           entry.focusedSession.isCurrentPrompt(candidatePromptId),
         isShowingFriendlyUrlValue: launchPlan.isShowingFriendlyUrlValue,
-        navigate: destination ?? ((target) => this.host.navigate(binding.activeTabId, target)),
+        navigate: typeof destination === 'function' ? destination : target => this.host.navigate(binding.activeTabId, target),
         openPageSearch: this.host.openPageSearch,
         promptId,
         readTabs: this.host.readTabs,
@@ -544,25 +547,27 @@ export class RendererOmniboxWindowController {
         return true
       }
 
-      const refreshActions = (actions = readActions()) => {
+      const refreshActions = () => {
         // The native update protocol requires suggestions. Only send this in
         // Actions mode, where native filtering owns rows; never clear a live URL
         // query's Chromium results while a background capability changes.
         if (entry.focusedSession.isCurrentPrompt(promptId) && this.session.scope?.keyword === ACTIONS_SCOPE.keyword) void window.browserShell.updateOmnibarOverlay({
-          promptId, suggestions: [], actions,
+          promptId, suggestions: [], actions: readActions(),
         }).catch(error => console.error('[actions] refresh failed', error))
       }
       const unsubscribeActions = subscribeRendererActionCatalog(promptId, refreshActions)
-      const actionsTabEnabled = !splitPicker && readActionsConfiguration().tab_to_activate !== false
+      const actionsTabEnabled = !headerSearch && !splitPicker && readActionsConfiguration().tab_to_activate !== false
       return await this.interaction.run({
         startedAtMs,
         promptId,
         webContentsId: binding.webContents?.id ?? null,
         canUseStreamingSession: launchPlan.canUseStreamingSession,
         showRequest: {
-          actions: readActions(),
+          headerSearch,
+          windowCommandPalette: !headerSearch,
+          actions: headerSearch ? undefined : readActions(),
           actionsTabEnabled,
-          initialActionsMode,
+          initialActionsMode: !webSearch,
           ...(initialSubaction ? { initialSubaction } : {}),
           promptId,
           ...(binding.activeTabId !== null
@@ -576,7 +581,7 @@ export class RendererOmniboxWindowController {
             : {}),
           initialValue: launchPlan.initialValue,
           selectInitialText: launchPlan.selectInitialText,
-          placeholder: actionsTabEnabled ? 'Search or enter URL. Tab for actions' : 'Search or enter URL',
+          placeholder: webSearch ? 'Search the web' : 'Search or enter URL',
           ...(legacyFallbackPresentation
             ? {
                 anchorRect: legacyFallbackPresentation.anchorRect,
@@ -585,7 +590,6 @@ export class RendererOmniboxWindowController {
             : {}),
           scope: this.session.scope,
           suggestions: launchPlan.suggestions,
-          defaultActions,
         },
         isPromptCurrent: (candidatePromptId) =>
           entry.focusedSession.isCurrentPrompt(candidatePromptId),
@@ -593,7 +597,7 @@ export class RendererOmniboxWindowController {
         bindInputSubscription: (candidatePromptId, unsubscribe) =>
           entry.focusedSession.setInputSubscription(candidatePromptId, unsubscribe),
         showOverlay: this.host.showOverlay,
-        startInitialWork: () => this.session.startInitialWork(promptId),
+        startInitialWork: () => { if (!selectedAddress) this.session.startInitialWork(promptId) },
         onInput: (event) => {
           this.session.handleInput(event)
           if (event.scopeChanged && event.scope?.keyword === ACTIONS_SCOPE.keyword) refreshActions()

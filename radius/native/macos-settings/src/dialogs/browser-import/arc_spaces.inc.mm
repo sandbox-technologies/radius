@@ -52,7 +52,7 @@
   NSString* title = NativeString(DictionaryValue(item, @"title"), @"");
   NSString* fallbackText = title.length > 0 ? [[title substringToIndex:1] uppercaseString] : @"•";
   NSTextField* label = [NSTextField labelWithString:fallbackText];
-  label.font = RadiusNuxSansFont(15.0, NSFontWeightSemibold);
+  label.font = BrowserImportSansFont(15.0, NSFontWeightSemibold);
   label.textColor = HexColor(0x4C4C4E);
   label.alignment = NSTextAlignmentCenter;
   label.frame = NSMakeRect(0, (frame.size.height - 20.0) / 2.0, frame.size.width, 20.0);
@@ -84,7 +84,7 @@
     [row addSubview:imageView];
   } else {
     NSTextField* fallback = [NSTextField labelWithString:title.length > 0 ? [[title substringToIndex:1] uppercaseString] : @"•"];
-    fallback.font = RadiusNuxSansFont(12.0, NSFontWeightSemibold);
+    fallback.font = BrowserImportSansFont(12.0, NSFontWeightSemibold);
     fallback.textColor = textColor ?: HexColor(0x6A3B50);
     fallback.alignment = NSTextAlignmentCenter;
     fallback.frame = NSMakeRect(7.0, 7.0, 18.0, 18.0);
@@ -92,7 +92,7 @@
   }
 
   NSTextField* titleLabel = [NSTextField labelWithString:title];
-  titleLabel.font = RadiusNuxSansFont(12.5, NSFontWeightSemibold);
+  titleLabel.font = BrowserImportSansFont(12.5, NSFontWeightSemibold);
   titleLabel.textColor = textColor ?: HexColor(0x5F3850);
   titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
   titleLabel.frame = NSMakeRect(34.0, 3.0, frame.size.width - 42.0, 16.0);
@@ -100,7 +100,7 @@
 
   if (domain.length > 0) {
     NSTextField* domainLabel = [NSTextField labelWithString:domain];
-    domainLabel.font = RadiusNuxSansFont(10.5, NSFontWeightRegular);
+    domainLabel.font = BrowserImportSansFont(10.5, NSFontWeightRegular);
     domainLabel.textColor = [(textColor ?: HexColor(0x5F3850)) colorWithAlphaComponent:0.68];
     domainLabel.lineBreakMode = NSLineBreakByTruncatingTail;
     domainLabel.frame = NSMakeRect(34.0, 17.0, frame.size.width - 42.0, 14.0);
@@ -221,7 +221,7 @@
 
   if (isPopulated) {
     NSTextField* titleLabel = [NSTextField labelWithString:title.length > 0 ? title : @"Arc Space"];
-    titleLabel.font = RadiusNuxSansFont(13.5, NSFontWeightSemibold);
+    titleLabel.font = BrowserImportSansFont(13.5, NSFontWeightSemibold);
     titleLabel.textColor = HexColor(0x4C4C4E);
     titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
     titleLabel.frame = NSMakeRect(74.0, 15.0, 140.0, 20.0);
@@ -256,7 +256,7 @@
     [folderRow addSubview:folderIcon];
 
     NSTextField* folderLabel = [NSTextField labelWithString:folderName];
-    folderLabel.font = RadiusNuxSansFont(12.0, NSFontWeightSemibold);
+    folderLabel.font = BrowserImportSansFont(12.0, NSFontWeightSemibold);
     folderLabel.textColor = HexColor(0x626266);
     folderLabel.lineBreakMode = NSLineBreakByTruncatingTail;
     folderLabel.frame = NSMakeRect(36.0, 7.0, 158.0, 17.0);
@@ -312,7 +312,7 @@
 
   BOOL hasSelection = selectedIds.count > 0;
   self.arcSpacesImportButton.enabled = hasSelection;
-  self.arcSpacesImportButton.alphaValue = self.embeddedInNux || hasSelection ? 1.0 : 0.42;
+  self.arcSpacesImportButton.alphaValue = hasSelection ? 1.0 : 0.42;
   [self updateProfileButtonForBrowserId:@"arc"];
   [self updateNextButtonState];
   [self renderArcSpacesPreview];
@@ -320,10 +320,6 @@
 
 - (void)installArcSpacesViewInView:(FlippedView*)parentView targetAppName:(NSString*)targetAppName {
   self.targetAppName = targetAppName.length > 0 ? targetAppName : @"Radius";
-  if (self.embeddedInNux) {
-    [self installNuxArcSpacesInView:parentView];
-    return;
-  }
   const CGFloat contentX = 34.0;
 
   NSTextField* title = [NSTextField labelWithString:BrowserImportDisplayTitleText(@"Select spaces to import")];
@@ -334,7 +330,7 @@
 
   NSString* subtitleText = [NSString stringWithFormat:@"Bring Arc spaces, tabs, and folders into %@.", self.targetAppName ?: @"Radius"];
   NSTextField* subtitle = [NSTextField labelWithString:subtitleText];
-  subtitle.font = RadiusNuxSansFont(15.0, NSFontWeightRegular);
+  subtitle.font = BrowserImportSansFont(15.0, NSFontWeightRegular);
   subtitle.textColor = BrowserImportLightSecondaryTextColor();
   subtitle.lineBreakMode = NSLineBreakByTruncatingTail;
   subtitle.frame = NSMakeRect(contentX, 111.0, 470.0, 22.0);
@@ -354,10 +350,10 @@
     NSButton* checkbox = [NSButton checkboxWithTitle:profileName target:self action:@selector(toggleArcSpaceSelection:)];
     checkbox.frame = NSMakeRect(0.0, index * 34.0, 260.0, 30.0);
     checkbox.controlSize = NSControlSizeLarge;
-    checkbox.font = RadiusNuxSansFont(14.5, NSFontWeightSemibold);
+    checkbox.font = BrowserImportSansFont(14.5, NSFontWeightSemibold);
     checkbox.attributedTitle = [[NSAttributedString alloc] initWithString:profileName
                                                                attributes:@{
-                                                                 NSFontAttributeName : RadiusNuxSansFont(14.5, NSFontWeightSemibold),
+                                                                 NSFontAttributeName : BrowserImportSansFont(14.5, NSFontWeightSemibold),
                                                                  NSForegroundColorAttributeName : HexColor(0x6F6F72),
                                                                }];
     checkbox.contentTintColor = BrowserImportLightPrimaryTextColor();
@@ -375,7 +371,7 @@
 
   NSButton* skipButton = [NSButton buttonWithTitle:@"Skip" target:self action:@selector(arcSpacesSkip:)];
   skipButton.bordered = NO;
-  skipButton.font = RadiusNuxSansFont(13, NSFontWeightMedium);
+  skipButton.font = BrowserImportSansFont(13, NSFontWeightMedium);
   skipButton.wantsLayer = YES;
   skipButton.layer.cornerRadius = 9.0;
   skipButton.layer.backgroundColor = HexColor(0xE8E8EA).CGColor;
@@ -385,7 +381,7 @@
 
   NSButton* backButton = [NSButton buttonWithTitle:@"Import from another browser" target:self action:@selector(arcSpacesBack:)];
   backButton.bordered = NO;
-  backButton.font = RadiusNuxSansFont(13, NSFontWeightMedium);
+  backButton.font = BrowserImportSansFont(13, NSFontWeightMedium);
   backButton.wantsLayer = YES;
   backButton.layer.cornerRadius = 9.0;
   backButton.layer.borderWidth = 1.0;
@@ -397,7 +393,7 @@
 
   NSButton* importButton = [NSButton buttonWithTitle:@"Import ↩" target:self action:@selector(arcSpacesImport:)];
   importButton.bordered = NO;
-  importButton.font = RadiusNuxSansFont(14.5, NSFontWeightSemibold);
+  importButton.font = BrowserImportSansFont(14.5, NSFontWeightSemibold);
   importButton.wantsLayer = YES;
   importButton.layer.cornerRadius = 8.0;
   importButton.layer.backgroundColor = HexColor(0x242424).CGColor;
@@ -411,7 +407,6 @@
 }
 
 - (void)showArcSpacesSelectionScreen {
-  if (self.embeddedInNux) { [self renderNuxProfileSelection:@"arc"]; return; }
   if (!self.arcSpacesSelectionPrepared) {
     NSMutableSet<NSString*>* selectedIds = self.selectedProfileIdsByBrowser[@"arc"];
     if (!selectedIds) {
@@ -431,7 +426,6 @@
 }
 
 - (void)toggleArcSpaceSelection:(id)sender {
-  if (self.embeddedInNux) return; // NUX routes every source through the universal profile rows.
   NSString* profileId = objc_getAssociatedObject(sender, "profileId");
   if (profileId.length == 0) return;
   NSMutableSet<NSString*>* selectedIds = self.selectedProfileIdsByBrowser[@"arc"];
@@ -444,37 +438,22 @@
   } else {
     [selectedIds removeObject:profileId];
   }
-  EmitNuxAnalyticsInteraction(@"import_arc_space_toggled", @{
-    @"source" : @"arc",
-    @"enabled" : @([selectedIds containsObject:profileId]),
-  });
   [self updateArcSpacesSelectionUI];
 }
 
 - (void)arcSpacesImport:(id)sender {
-  if (self.embeddedInNux) return;
   if ([self.selectedProfileIdsByBrowser[@"arc"] count] == 0) return;
-  EmitNuxAnalyticsInteraction(@"import_arc_spaces_confirmed", @{
-    @"source" : @"arc",
-  });
   NSWindow* panel = [sender window];
   [self finishWithResponse:kBrowserImportArcSpacesResponse panel:panel closePanel:NO importPasswords:NO];
 }
 
 - (void)arcSpacesBack:(id)sender {
-  if (self.embeddedInNux) { [self nuxSpacesBack:sender]; return; }
-  EmitNuxAnalyticsInteraction(@"import_arc_spaces_back", @{
-    @"source" : @"arc",
-  });
   NSWindow* panel = [sender window];
   [self showImportStepView:self.sourceContent direction:-1.0 animated:YES];
   [self finishWithResponse:kBrowserImportBackResponse panel:panel closePanel:NO importPasswords:NO];
 }
 
 - (void)arcSpacesSkip:(id)sender {
-  EmitNuxAnalyticsInteraction(@"import_arc_spaces_skipped", @{
-    @"source" : @"arc",
-  });
   NSWindow* panel = [sender window];
   [self finishWithResponse:NSModalResponseCancel panel:panel closePanel:YES importPasswords:NO];
 }

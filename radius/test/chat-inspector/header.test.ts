@@ -14,14 +14,14 @@ const { ChatInspector } = await import('../../src/renderer/features/chat/inspect
 hooks.deregister()
 
 test('only confirmed standalone chats render a page title and Summary toggle', () => {
-  for (const inSplitPane of [undefined, true, false]) {
+  for (const hasPaneHeader of [undefined, true, false]) {
     const html = renderToStaticMarkup(createElement(ChatInspector, {
-      conversationId: 'chat', inSplitPane, agents: [],
+      conversationId: 'chat', hasPaneHeader, agents: [],
       api: async () => { throw new Error('unexpected inspector request') },
       onOpenSubagent() {}, onOpenTarget() {},
     }))
-    assert.equal(html.includes('class="chat-inspector-header"'), inSplitPane === false)
-    assert.equal(html.includes('class="chat-inspector-toggle"'), inSplitPane === false)
+    assert.equal(html.includes('class="chat-inspector-header"'), hasPaneHeader === false)
+    assert.equal(html.includes('class="chat-inspector-toggle"'), hasPaneHeader === false)
     assert.ok(html.includes('class="chat-inspector"'))
   }
 })

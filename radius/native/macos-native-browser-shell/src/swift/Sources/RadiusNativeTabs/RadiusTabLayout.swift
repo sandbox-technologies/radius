@@ -325,7 +325,7 @@ public enum RadiusTabLayoutEngine {
     }
 
     var items: [RadiusTabPresentationItem] = []
-    var y = CGFloat(metrics.listTopInset)
+    var y = CGFloat(pinnedSlots.isEmpty ? metrics.listTopInset : metrics.pinnedSectionTopInset)
 
     if !pinnedSlots.isEmpty {
       let leftInset = CGFloat(metrics.normalLeftInset)

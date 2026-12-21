@@ -173,7 +173,7 @@ test('ordinary ungrouped New Tab may consume warm surface while grouped creation
   assert.match(groupedAdd, /focus: 'preserve'/)
   assert.match(groupedAdd, /placement,/)
   assert.match(groupedAdd, /activeContentViewRegistry\.setActiveCellId\(nextLayout\.focusedCellId/)
-  assert.match(groupedAdd, /scheduleGroupedTabFocus\(\{[\s\S]*focusMode: \(rawValue\?\.trim\(\) \?\? ''\) === '' \? 'chat-composer' : undefined/)
+  assert.match(groupedAdd, /scheduleGroupedTabFocus\(\{[\s\S]*focusMode: focusComposer \? 'chat-composer' : undefined/)
 })
 
 test('adopted surface preserves placement and selects durable omnibox or composer focus', () => {

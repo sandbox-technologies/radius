@@ -13,12 +13,13 @@ import type { OmnibarOverlayInputEvent, OmnibarOverlayShowRequest, OmnibarOverla
 import { ACTIONS_SCOPE } from '@shared/actions/contracts'
 import type { BrowserShortcutId } from '@shared/shortcuts/contracts'
 
-export type MainOmniboxCommand = 'new-tab' | 'focus-address' | 'focus-split' | 'actions' | 'search-tabs' | 'files'
+export type MainOmniboxCommand = 'new-tab' | 'change-tab' | 'focus-address' | 'focus-split' | 'actions' | 'search-tabs' | 'files'
 
 export interface MainOmniboxTarget {
   /** Captures profile/auth generation and native tab ownership, not UI state. */
   isCurrent(): boolean
   ports: Omit<OmniboxSessionPorts, 'isPromptCurrent'>
+  headerSearch?: boolean
   siteSearch?: SiteSearchStore
   displayTitle?: string
   displaySubtitle?: string
@@ -96,7 +97,7 @@ export class MainOmniboxService {
 
   async execute(command: string, argument?: unknown): Promise<{ promptId: string }> {
     if (this.disposed) throw Error('The window omnibox is disposed')
-    if (!['new-tab', 'focus-address', 'focus-split', 'actions', 'search-tabs', 'files'].includes(command)) throw Error('Unknown omnibox command')
+    if (!['new-tab', 'change-tab', 'focus-address', 'focus-split', 'actions', 'search-tabs', 'files'].includes(command)) throw Error('Unknown omnibox command')
     const generation = ++this.launchGeneration
     const promptId = randomUUID()
     let target = this.host.resolve(command as MainOmniboxCommand, argument, promptId, () => !this.disposed)
@@ -130,9 +131,14 @@ export class MainOmniboxService {
     const launch = buildOmniboxLaunchPlan({
       promptId: prompt.id, addressBarDisplayValue: '', displayTitle: target.displayTitle,
       displaySubtitle: target.displaySubtitle, searchDescription: `${ports.searchProvider.name} Search`,
-      streamingAvailable: true, url: ports.opensNewTab ? '' : ports.currentUrl,
+      streamingAvailable: true, url: command === 'change-tab' && target.headerSearch ? ports.currentUrl
+        : target.headerSearch || command === 'change-tab' || ports.opensNewTab ? '' : ports.currentUrl,
       defaultActions: ports.defaultActions,
     })
+    // Selecting the current address is not a query. handleInput starts
+    // suggestions on the first edit, including the streaming provider.
+    const selectedAddress = target.headerSearch && launch.selectInitialText && !!launch.initialValue
+    if (selectedAddress) launch.suggestions = []
     if (ports.initialActionsMode) {
       launch.initialValue = ''
       launch.selectInitialText = false
@@ -140,7 +146,8 @@ export class MainOmniboxService {
       launch.suggestions = [...(ports.defaultActions ?? [])]
     }
     this.controller.setSearchDescription(`${ports.searchProvider.name} Search`)
-    this.controller.begin({ ...ports, ...launch, promptId: prompt.id,
+    const windowCommandPalette = !target.headerSearch && (ports.initialActionsMode || command === 'change-tab')
+    this.controller.begin({ ...ports, ...launch, promptId: prompt.id, windowCommandPalette,
       webContents: guardedSource, isPromptCurrent: current,
       navigate: url => { requireCurrent(); return ports.navigate(url) },
       reload: ports.reload && (() => { requireCurrent(); ports.reload?.() }),
@@ -171,7 +178,9 @@ export class MainOmniboxService {
     }
     const request: OmnibarOverlayShowRequest = {
       promptId: prompt.id, initialValue: launch.initialValue,
-      selectInitialText: launch.selectInitialText, placeholder: launch.placeholder,
+      headerSearch: target.headerSearch,
+      windowCommandPalette,
+      selectInitialText: launch.selectInitialText, placeholder: target.headerSearch || command === 'change-tab' ? 'Search the web' : launch.placeholder,
       actions: ports.readActions ? [...ports.readActions()] : undefined,
       actionsTabEnabled: target.actionsTabEnabled ?? Boolean(ports.readActions), initialActionsMode: ports.initialActionsMode,
       siteSearch: target.siteSearch?.catalog(this.host.siteIconDirectory, this.host.favicons.getCachedFavicon),
@@ -194,7 +203,7 @@ export class MainOmniboxService {
       const releaseActions = target.observeActions?.(refreshActions) ?? (() => {})
       if (this.active === prompt) prompt.off = () => { try { off() } finally { releaseActions() } }
       else releaseActions()
-      if (current()) this.controller.startInitialWork(prompt.id)
+      if (current() && !selectedAddress) this.controller.startInitialWork(prompt.id)
     } catch (error) { this.cancel(); throw error }
     return { promptId: prompt.id }
   }

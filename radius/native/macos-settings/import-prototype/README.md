@@ -51,7 +51,7 @@ the key name. Chat/terminal split icons use the same glyphs as their native
 quick actions rather than generic favicon placeholders.
 
 The terminal demo labels each shortcut above the physical keycaps. Return opens
-New Terminal in Group, ⌘Return opens it in a split, and ⌘J splits below. The native split
+New Terminal, Return opens it in the current tab, and ⌘J splits below. The native split
 geometry, cards, headers, and grouped sidebar row render both arrangements.
 The existing terminal stays on the left, a second opens on the right, and a
 third opens below the right-hand terminal. All use the same passive renderer;

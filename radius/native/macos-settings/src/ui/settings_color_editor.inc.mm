@@ -389,5 +389,3 @@ static NSPoint RadiusLookPointForColor(NSColor* color) {
   if(self.onSizeChange)self.onSizeChange(size);else self.frameSize=size;
 }
 @end
-
-#import "settings_nux_color_editor.inc.mm"

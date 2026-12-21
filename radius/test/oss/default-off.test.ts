@@ -4,8 +4,6 @@ import { resolve } from 'node:path'
 import test from 'node:test'
 
 import { amikaControlPlaneUrl, cloudAgentsBaseUrl } from '../../src/main/lib/cloud-agents/client.ts'
-import { startupNativeAuthMode } from '../../src/main/features/nux/nux-returning-auth.ts'
-import { createNuxSkipController } from '../../src/main/features/nux/nux-skip.ts'
 import { shouldRecordChatTelemetry } from '../../src/main/lib/observability/chat-telemetry/config.ts'
 import { readRadiusBrowserBuildMetadata } from '../../build/radius-build-metadata.ts'
 import {
@@ -44,15 +42,6 @@ test('Amika access is off in a build without hosted sign-in, and on for signed-i
   assert.equal(amikaControlPlaneUrl({ RADIUS_AMIKA: '0' }, { signInConfigured: true }), null)
   assert.equal(amikaControlPlaneUrl({ RADIUS_CLOUD_AGENTS_ENABLED: '0' }, { signInConfigured: true }), null)
   assert.equal(amikaControlPlaneUrl({ RADIUS_CLOUD_AGENTS_URL: 'https://custom.example.com/' }, { signInConfigured: true }), 'https://custom.example.com')
-})
-
-test('NUX returning-auth never triggers reauth when WorkOS auth is disabled', async () => {
-  const mode = await startupNativeAuthMode({
-    skip: false,
-    onboarding: false,
-    session: async () => ({ authenticated: false, authDisabled: true }),
-  })
-  assert.equal(mode, null)
 })
 
 test('Dead NUX stamp backend and website stamp bundle are removed while card-opening frames stay', () => {
@@ -113,22 +102,6 @@ test('ReleaseKit update checks stay OFF in dev and unsigned OSS builds, and ON f
     if (saved.enabled !== undefined) process.env.RELEASE_KIT_UPDATE_CHECKS_ENABLED = saved.enabled
     if (saved.rEnabled !== undefined) process.env.RADIUS_BROWSER_UPDATE_CHECKS_ENABLED = saved.rEnabled
   }
-})
-
-test('NUX skip controller allows completion when WorkOS auth is disabled', async () => {
-  let completed = false
-  let showedAuth = false
-  const skip = createNuxSkipController({
-    authBusy: () => false,
-    getSession: async () => ({ authenticated: false, authDisabled: true, expiresAt: null }),
-    showAuth: () => { showedAuth = true },
-    settleOptionalSetup: async () => {},
-    complete: async () => { completed = true },
-    showError: () => { throw new Error('unexpected error') },
-  })
-  await skip.request()
-  assert.equal(showedAuth, false)
-  assert.equal(completed, true)
 })
 
 test('AuthGate allows access when WorkOS auth is disabled in local/OSS mode', () => {

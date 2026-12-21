@@ -142,6 +142,8 @@ export function parseNativeBrowserShellIntent(raw: string): NativeBrowserShellIn
         !Number.isInteger(tabId) || tabId <= 0 ||
         cellId === '' ||
         typeof command !== 'string' ||
+        (value.chatCompanion !== undefined && (typeof value.chatCompanion !== 'boolean' ||
+          !['add-left-split', 'add-right-split', 'add-up-split', 'add-down-split'].includes(command))) ||
         !SPLIT_WITH_TAB_MENU_MUTATION_ACTIONS.includes(
           command as SplitWithTabMenuMutationAction,
         ) ||
@@ -155,6 +157,7 @@ export function parseNativeBrowserShellIntent(raw: string): NativeBrowserShellIn
         tabId,
         cellId,
         command: command as SplitWithTabMenuMutationAction,
+        ...(value.chatCompanion === true ? { chatCompanion: true } : {}),
         targetTabId,
       }
     }
@@ -348,6 +351,8 @@ export function parseNativeBrowserShellIntent(raw: string): NativeBrowserShellIn
     }
     if (
       value.action === 'new-tab' ||
+      value.action === 'open-command-palette' ||
+      value.action === 'connect-remote-host' ||
       value.action === 'add-project' ||
       value.action === 'clear-tabs' ||
       value.action === 'run-update'

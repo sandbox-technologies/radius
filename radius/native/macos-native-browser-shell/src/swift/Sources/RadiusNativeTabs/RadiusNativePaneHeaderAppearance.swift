@@ -13,8 +13,11 @@ struct RadiusNativePaneHeaderAppearance: Equatable {
 
   let argb: UInt32
   var background: NSColor {
-    NSColor(srgbRed: Double((argb >> 16) & 255) / 255,
-      green: Double((argb >> 8) & 255) / 255, blue: Double(argb & 255) / 255, alpha: 1)
+    color.omniboxNSColor
+  }
+  var color: RadiusNativeRGBA {
+    .init(red: Double((argb >> 16) & 255) / 255, green: Double((argb >> 8) & 255) / 255,
+      blue: Double(argb & 255) / 255)
   }
   var luminance: Double {
     func linear(_ byte: UInt32) -> Double {

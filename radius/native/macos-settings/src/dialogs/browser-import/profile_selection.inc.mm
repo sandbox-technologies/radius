@@ -1,9 +1,5 @@
 - (void)installProfileSelectionOverlayInView:(NSView*)parentView targetAppName:(NSString*)targetAppName {
   self.targetAppName = targetAppName.length > 0 ? targetAppName : @"Radius";
-  if (self.embeddedInNux) {
-    [self installNuxProfileSelectionInView:parentView];
-    return;
-  }
 
   ModalScrimView* overlay = [[ModalScrimView alloc] initWithFrame:parentView.bounds];
   overlay.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
@@ -30,7 +26,7 @@
   self.profileSelectionModal = modal;
 
   NSTextField* title = [NSTextField labelWithString:@"Import from browser"];
-  title.font = RadiusNuxSansFont(23, NSFontWeightSemibold);
+  title.font = BrowserImportSansFont(23, NSFontWeightSemibold);
   title.textColor = BrowserImportLightPrimaryTextColor();
   title.lineBreakMode = NSLineBreakByTruncatingTail;
   title.frame = NSMakeRect(28, 27, 396, 30);
@@ -38,7 +34,7 @@
   self.profileSelectionTitle = title;
 
   NSTextField* subtitle = [NSTextField labelWithString:@""];
-  subtitle.font = RadiusNuxSansFont(14, NSFontWeightRegular);
+  subtitle.font = BrowserImportSansFont(14, NSFontWeightRegular);
   subtitle.textColor = BrowserImportLightSecondaryTextColor();
   subtitle.lineBreakMode = NSLineBreakByTruncatingTail;
   subtitle.frame = NSMakeRect(28, 60, 396, 22);
@@ -61,7 +57,7 @@
   NSButton* doneButton = [NSButton buttonWithTitle:@"Done ↩" target:self action:@selector(hideProfileSelection:)];
   doneButton.bordered = NO;
   doneButton.keyEquivalent = @"\r";
-  doneButton.font = RadiusNuxSansFont(14.5, NSFontWeightSemibold);
+  doneButton.font = BrowserImportSansFont(14.5, NSFontWeightSemibold);
   doneButton.wantsLayer = YES;
   doneButton.layer.cornerRadius = 8.0;
   doneButton.layer.backgroundColor = HexColor(0x242424).CGColor;
@@ -83,39 +79,20 @@
 - (void)showProfileSelection:(id)sender {
   NSString* browserId = objc_getAssociatedObject(sender, kBrowserImportBrowserIdKey);
   if (browserId.length == 0) return;
-  if (self.embeddedInNux) {
-    if ([self.selectedBrowserIds.firstObject isEqual:browserId]) [self renderNuxProfileSelection:browserId];
-    return;
-  }
   if ([browserId isEqualToString:@"arc"]) {
     [self setBrowserId:browserId selected:YES];
-    EmitNuxAnalyticsInteraction(@"import_source_selected", @{
-      @"source" : browserId,
-      @"enabled" : @YES,
-    });
     return;
   }
   if (![self.selectedBrowserIdSet containsObject:browserId]) {
     [self setBrowserId:browserId selected:YES];
-    EmitNuxAnalyticsInteraction(@"import_source_selected", @{
-      @"source" : browserId,
-      @"enabled" : @YES,
-    });
     return;
   }
   [self setBrowserId:browserId selected:YES];
   self.profileSelectionBrowserId = browserId;
-  EmitNuxAnalyticsInteraction(@"import_profile_picker_opened", @{
-    @"source" : browserId,
-  });
 
   NSString* browserName = self.browserNames[browserId] ?: @"Browser";
   self.profileSelectionTitle.stringValue = [NSString stringWithFormat:@"Import from %@", browserName];
   self.profileSelectionSubtitle.stringValue = [NSString stringWithFormat:@"Choose which profiles to bring into %@.", self.targetAppName ?: @"Radius"];
-  if (self.embeddedInNux) {
-    [self renderNuxProfileSelection:browserId];
-    return;
-  }
 
   for (NSView* subview in [self.profileSelectionList.subviews copy]) {
     [subview removeFromSuperview];
@@ -163,7 +140,7 @@
     if (profileId.length > 0) self.profileSelectionCheckboxes[profileId] = checkbox;
 
     NSTextField* nameLabel = [NSTextField labelWithString:profileName];
-    nameLabel.font = RadiusNuxSansFont(15, NSFontWeightSemibold);
+    nameLabel.font = BrowserImportSansFont(15, NSFontWeightSemibold);
     nameLabel.textColor = BrowserImportLightPrimaryTextColor();
     nameLabel.lineBreakMode = NSLineBreakByTruncatingTail;
     CGFloat nameWidth = profileDetail.length > 0 ? MIN(120.0, MAX(68.0, profileName.length * 8.0)) : 300.0;
@@ -172,7 +149,7 @@
 
     if (profileDetail.length > 0) {
       NSTextField* detailLabel = [NSTextField labelWithString:profileDetail];
-      detailLabel.font = RadiusNuxSansFont(14, NSFontWeightRegular);
+      detailLabel.font = BrowserImportSansFont(14, NSFontWeightRegular);
       detailLabel.textColor = BrowserImportLightSecondaryTextColor();
       detailLabel.lineBreakMode = NSLineBreakByTruncatingTail;
       detailLabel.frame = NSMakeRect(52 + nameWidth + 8, 18, rowWidth - nameWidth - 72, 22);
@@ -186,16 +163,11 @@
 }
 
 - (void)hideProfileSelection:(id)sender {
-  EmitNuxAnalyticsInteraction(@"import_profile_picker_closed", @{
-    @"source" : self.profileSelectionBrowserId ?: @"",
-  });
   self.profileSelectionBrowserId = nil;
   [self hideImportOverlay:self.profileSelectionOverlay
-                   modal:self.embeddedInNux ? nil : self.profileSelectionModal
-                animated:YES
-              completion:^{
-                if (self.embeddedInNux) [self.sourceContent.window makeFirstResponder:self.nuxProfileButton];
-              }];
+                    modal:self.profileSelectionModal
+                 animated:YES
+               completion:^{}];
 }
 
 - (NSString*)overwriteConfirmationDetailForProfileNames:(NSArray<NSString*>*)profileNames
@@ -236,10 +208,9 @@
 }
 
 - (void)addNewProfileFromOverwriteConfirmation:(id)sender {
-  EmitNuxAnalyticsInteraction(@"import_overwrite_add_new_selected", nil);
   self.overwriteConfirmationAccepted = NO;
   [self hideImportOverlay:self.overwriteConfirmationOverlay
-                    modal:self.embeddedInNux ? nil : self.overwriteConfirmationOverlay.subviews.firstObject
+                    modal:self.overwriteConfirmationOverlay.subviews.firstObject
                  animated:YES
                completion:^{
                  [NSApp stopModalWithCode:NSModalResponseCancel];
@@ -247,10 +218,9 @@
 }
 
 - (void)confirmOverwriteConfirmation:(id)sender {
-  EmitNuxAnalyticsInteraction(@"import_overwrite_confirmed", nil);
   self.overwriteConfirmationAccepted = YES;
   [self hideImportOverlay:self.overwriteConfirmationOverlay
-                    modal:self.embeddedInNux ? nil : self.overwriteConfirmationOverlay.subviews.firstObject
+                    modal:self.overwriteConfirmationOverlay.subviews.firstObject
                  animated:YES
                completion:^{
                  [NSApp stopModalWithCode:NSModalResponseOK];
@@ -266,7 +236,6 @@
   self.overwriteConfirmationOverlay = nil;
   self.overwriteConfirmationAccepted = NO;
 
-  if (self.embeddedInNux) return [self showNuxOverwriteConfirmation:profileNames inPanel:panel targetAppName:targetAppName];
 
   NSView* parentView = panel.contentView;
   ClearCustomHoverStateInView(parentView);
@@ -295,7 +264,7 @@
   [overlay addSubview:modal];
 
   NSTextField* title = [NSTextField labelWithString:@"Overwrite existing profile?"];
-  title.font = RadiusNuxSansFont(23, NSFontWeightSemibold);
+  title.font = BrowserImportSansFont(23, NSFontWeightSemibold);
   title.textColor = BrowserImportLightPrimaryTextColor();
   title.lineBreakMode = NSLineBreakByTruncatingTail;
   title.frame = NSMakeRect(28, 28, modalWidth - 56, 30);
@@ -303,7 +272,7 @@
 
   NSTextField* detail = [NSTextField wrappingLabelWithString:[self overwriteConfirmationDetailForProfileNames:profileNames
                                                                                                 targetAppName:targetAppName]];
-  detail.font = RadiusNuxSansFont(14, NSFontWeightRegular);
+  detail.font = BrowserImportSansFont(14, NSFontWeightRegular);
   detail.textColor = BrowserImportLightSecondaryTextColor();
   detail.preferredMaxLayoutWidth = modalWidth - 56;
   detail.frame = NSMakeRect(28, 77, modalWidth - 56, 86);
@@ -318,7 +287,7 @@
 
   NSButton* addNewButton = [NSButton buttonWithTitle:@"Add New Profile" target:self action:@selector(addNewProfileFromOverwriteConfirmation:)];
   addNewButton.bordered = NO;
-  addNewButton.font = RadiusNuxSansFont(14.5, NSFontWeightMedium);
+  addNewButton.font = BrowserImportSansFont(14.5, NSFontWeightMedium);
   addNewButton.wantsLayer = YES;
   addNewButton.layer.cornerRadius = 8.0;
   addNewButton.layer.backgroundColor = HexColor(0xE8E8ED).CGColor;
@@ -328,7 +297,7 @@
 
   NSButton* overwriteButton = [NSButton buttonWithTitle:@"Overwrite" target:self action:@selector(confirmOverwriteConfirmation:)];
   overwriteButton.bordered = NO;
-  overwriteButton.font = RadiusNuxSansFont(14.5, NSFontWeightSemibold);
+  overwriteButton.font = BrowserImportSansFont(14.5, NSFontWeightSemibold);
   overwriteButton.wantsLayer = YES;
   overwriteButton.layer.cornerRadius = 8.0;
   overwriteButton.layer.backgroundColor = HexColor(0x242424).CGColor;
@@ -352,8 +321,6 @@
   NSString* browserId = objc_getAssociatedObject(sender, "browserId");
   NSString* profileId = objc_getAssociatedObject(sender, "profileId");
   if (browserId.length == 0 || profileId.length == 0) return;
-  if (self.embeddedInNux && (self.nuxImportRequested || self.profileSelectionOverlay.hidden || ![browserId isEqual:self.profileSelectionBrowserId] ||
-      sender != self.profileSelectionCheckboxes[profileId])) return;
 
   NSMutableSet<NSString*>* selectedProfileIds = self.selectedProfileIdsByBrowser[browserId];
   if (!selectedProfileIds) {
@@ -365,18 +332,10 @@
   } else {
     [selectedProfileIds addObject:profileId];
   }
-  EmitNuxAnalyticsInteraction(@"import_profile_toggled", @{
-    @"source" : browserId,
-    @"enabled" : @([selectedProfileIds containsObject:profileId]),
-  });
 
   NSButton* checkbox = self.profileSelectionCheckboxes[profileId];
   checkbox.state = [selectedProfileIds containsObject:profileId] ? NSControlStateValueOn : NSControlStateValueOff;
   checkbox.needsDisplay = YES;
-  if (self.embeddedInNux) {
-    self.nuxPreviewProfileId = profileId;
-    [self updateNuxWorkspacePreview];
-  }
   [self updateProfileButtonForBrowserId:browserId];
   [self updateNextButtonState];
 }

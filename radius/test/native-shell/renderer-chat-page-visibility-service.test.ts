@@ -1,3 +1,4 @@
+import { rendererNativeBrowserShellModeStore } from '../../src/renderer/features/native-shell/native-browser-shell-mode'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -22,6 +23,7 @@ test('chat visibility payload preserves native WebContents visibility signals', 
   ), {
     browserTabId: 7,
     inSplitPane: false,
+    hasPaneHeader: false,
     active: true,
     pageVisible: true,
     viewportVisible: false,
@@ -91,6 +93,12 @@ test('chat visibility service follows the authoritative source without React', a
 
   assert.ok(sent.length >= 2)
   assert.equal((sent[0]?.payload as { active?: boolean }).active, true)
+  rendererNativeBrowserShellModeStore.configure({ platform: 'darwin', isStandaloneWindow: false })
+  assert.equal((sent.at(-1)?.payload as { hasPaneHeader?: boolean }).hasPaneHeader, true)
+  assert.equal((sent.at(-1)?.payload as { inSplitPane?: boolean }).inSplitPane, false)
+  rendererNativeBrowserShellModeStore.configure({ platform: 'darwin', isStandaloneWindow: true, pagePopupWindow: true })
+  assert.equal((sent.at(-1)?.payload as { hasPaneHeader?: boolean }).hasPaneHeader, false)
+  rendererNativeBrowserShellModeStore.configure({ platform: 'unknown', isStandaloneWindow: false })
   const sentAfterReady = sent.length
   readyListener?.({ browserTabId: 7 })
   assert.equal(sent.length, sentAfterReady + 1)

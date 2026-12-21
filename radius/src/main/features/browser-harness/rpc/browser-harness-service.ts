@@ -1,3 +1,4 @@
+import { handleAgentImport } from '../../settings/import-data/agent-import'
 import { observeBrowserTool } from '../telemetry/production.ts'
 import type { RadiusAgentHostBrowserHarnessContext } from '@shared/agent-runtime/agent-host-contracts'
 
@@ -33,6 +34,11 @@ class BrowserHarnessService {
     const context = payload.params?.context
     const input = payload.params?.input
     const method = payload.method ?? ''
+    if (method === 'browser_import_plan' || method === 'browser_import_run' || method === 'browser_import_status') {
+      const assertActive = () => assertBrowserHarnessControlLeaseActive(context?.controlLease, method)
+      assertActive()
+      return handleAgentImport(context?.identity?.conversationId ?? '', method, input, assertActive)
+    }
     if (method === 'chat_inspector') {
       assertBrowserHarnessControlLeaseActive(context?.controlLease, method)
       const conversationId = context?.identity?.conversationId

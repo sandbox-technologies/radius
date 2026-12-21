@@ -28,9 +28,6 @@ function createDeps(options: {
       events.push('run-wizard')
       return options.profiles
     },
-    setDefaultProfile(profileId) {
-      events.push(`set-default:${profileId}`)
-    },
     openProfileWindow(profileId) {
       events.push(`open:${profileId}`)
       return { windowId: options.openedWindowId ?? 1 }
@@ -56,7 +53,7 @@ test('in-app browser import opens the imported profile and closes the source win
   const imported = profile('imported-chrome')
   const { deps, events } = createDeps({ profiles: [imported], openedWindowId: 42 })
 
-  const result = await runBrowserImportLaunch({ mode: 'in-app' }, deps)
+  const result = await runBrowserImportLaunch(deps)
 
   assert.deepEqual(result, {
     importedProfileId: imported.id,
@@ -70,38 +67,14 @@ test('in-app browser import opens the imported profile and closes the source win
   ])
 })
 
-test('NUX browser import makes the imported profile default without opening it yet', async () => {
-  const imported = profile('imported-chrome')
-  const { deps, events } = createDeps({
-    profiles: [imported],
-  })
-
-  const result = await runBrowserImportLaunch({ mode: 'nux' }, deps)
-
-  assert.deepEqual(result, {
-    importedProfileId: imported.id,
-  })
-  assert.deepEqual(events, [
-    'run-wizard',
-    `set-default:${imported.id}`,
-    'refresh-menu',
-    `refresh-settings:${imported.id}:profiles`,
-  ])
-})
-
 test('browser import launch does not mutate anything when the wizard imports no profiles', async () => {
   const { deps: inAppDeps, events: inAppEvents } = createDeps({
     profiles: [],
   })
-  const { deps: nuxDeps, events: nuxEvents } = createDeps({
-    profiles: [],
-  })
 
-  assert.equal(await runBrowserImportLaunch({ mode: 'in-app' }, inAppDeps), null)
-  assert.equal(await runBrowserImportLaunch({ mode: 'nux' }, nuxDeps), null)
+  assert.equal(await runBrowserImportLaunch(inAppDeps), null)
 
   assert.deepEqual(inAppEvents, ['run-wizard'])
-  assert.deepEqual(nuxEvents, ['run-wizard'])
 })
 
 test('browser import source-window cleanup only closes an existing profile source window', () => {

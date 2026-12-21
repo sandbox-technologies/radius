@@ -77,7 +77,7 @@ static NSTextField* RadiusNuxTimingLabel(NSString* value, NSRect frame, BOOL sma
     @[ @"⌘L   Command palette", @[ @"⌘", @"L" ], @"Command palette opens" ],
     @[ @"Tab ⇥   Find an action", @[ @"⇥" ], @"Actions appear" ],
     @[ @"⌘⇧E   Chat with this page", @[ @"⌘", @"⇧", @"E" ], @"Chat opens" ],
-    @[ @"Return ↵   New Terminal in Group", @[ @"↵" ], @"Terminal opens in the tab group" ],
+    @[ @"Return ↵   New Terminal", @[ @"↵" ], @"Terminal opens in the tab group" ],
     @[ @"⌘J   Terminal below", @[ @"⌘", @"J" ], @"Terminal opens below" ],
     @[ @"⌥⌘→   Switch space", @[ @"⌥", @"⌘", @"→" ], @"Space switches" ],
   ];

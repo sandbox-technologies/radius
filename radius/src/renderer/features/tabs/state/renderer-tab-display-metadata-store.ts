@@ -38,6 +38,7 @@ function normalizeMetadata(
     ? {
         ...(displayTitle ? { displayTitle } : {}),
         displayTitleSource: metadata?.displayTitleSource ?? null,
+        ...(metadata?.lastMessageAt ? { lastMessageAt: metadata.lastMessageAt } : {}),
         faviconOverride,
         faviconStatus,
         faviconBadgeColor,
@@ -57,6 +58,7 @@ function metadataEqual(
     && JSON.stringify(left?.chatIndicators ?? null) === JSON.stringify(right?.chatIndicators ?? null)
     && (left?.displayTitleSource ?? null) === (right?.displayTitleSource ?? null)
     && (left?.faviconOverride ?? null) === (right?.faviconOverride ?? null)
+    && left?.lastMessageAt === right?.lastMessageAt
     && (left?.faviconStatus ?? null) === (right?.faviconStatus ?? null)
     && (left?.faviconBadgeColor ?? null) === (right?.faviconBadgeColor ?? null)
     && (left?.faviconTheme ?? null) === (right?.faviconTheme ?? null)

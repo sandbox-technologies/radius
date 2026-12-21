@@ -71,15 +71,20 @@ enum RadiusNativeBrowserProjection {
     let navigation = observation.activeNavigation
     let tabs = observation.catalog.tabs.map { tab in
       let nav = navigation?.webContentsID == tab.webContentsID ? navigation : nil
+      let url = nav?.visibleURL ?? tab.url
+      let annotation = annotations[Int(tab.webContentsID)]
       return RadiusNativeTab(tabId: Int(tab.webContentsID), title: tab.title,
-        url: nav?.visibleURL ?? tab.url, active: tab.flags.contains(.active),
+        url: url, active: tab.flags.contains(.active),
         pinned: tab.flags.contains(.pinned), loading: nav?.flags.contains(.loading) ?? tab.flags.contains(.loading),
         canGoBack: nav?.flags.contains(.backButtonEnabled) ?? false,
         canGoForward: nav?.flags.contains(.forwardButtonEnabled) ?? false,
         audible: tab.flags.contains(.audible), muted: tab.flags.contains(.muted),
         favicons: annotations[Int(tab.webContentsID)]?.favicons ?? [],
+        needsAttention: tab.flags.contains(.needsAttention) || annotation?.needsAttention == true,
+        lastMessageAt: annotation?.lastMessageAt,
         faviconStatus: annotations[Int(tab.webContentsID)]?.faviconStatus,
         agentControlId: annotations[Int(tab.webContentsID)]?.agentControlId,
+        isChatPane: annotation?.url == url ? annotation?.isChatPane : nil,
         chatInspectorAvailable: annotations[Int(tab.webContentsID)]?.chatInspectorAvailable,
         chatIndicators: annotations[Int(tab.webContentsID)]?.chatIndicators)
     }

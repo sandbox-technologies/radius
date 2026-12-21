@@ -169,6 +169,7 @@ function mainRestoreFixture(update: boolean) {
   const unpersisted = new Set<number>()
   const context: Record<string, unknown> = {
     console, startupDebug() {}, recordUpdateRestartReadiness() {}, spaceRegistry: registry,
+    createdSpaceDrafts: new Map(),
     externalLinkWindowHistory: { observe() {} },
     getSpaceSessionRouter: () => router, getTabSessionWindowId: (id: number) => sessionIds.get(id),
     profileRegistry: { getProfile: (id: string) => profiles.find(p => p.id === id), markOpened() {} },

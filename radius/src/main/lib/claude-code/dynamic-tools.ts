@@ -1,3 +1,4 @@
+import { createBrowserImportTools } from '../browser-use/import-tools.ts'
 import { browserHarnessRpcRequest } from '../browser-use/rpc'
 import { z } from 'zod'
 
@@ -59,6 +60,7 @@ export function createClaudeCodeBrowserToolDefinitions(
   return [
     ...createBrowserHarnessToolDefinitions(executor),
     ...createFigmaBrowserToolDefinitions(executor),
+    ...createBrowserImportTools(executor),
   ]
 }
 

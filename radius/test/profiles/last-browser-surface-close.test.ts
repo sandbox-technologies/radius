@@ -43,7 +43,7 @@ function fixture(surfaceCount: number, spacesPerSurface: number, neutral: boolea
   }
   const context = vm.createContext({
     quitDiagnostics: { begin() {} },
-    appQuitRequested: false, updateRestartWindowCloseGuarded: false, startupNativeNuxInProgress: false,
+    appQuitRequested: false, updateRestartWindowCloseGuarded: false,
     deletingSpaceIds: new Set<string>(), changingSpaceProfileIds: new Set<string>(),
     spaceIdsByWindow: new Map(windows.map(window => [window.id, `space-${window.id}`])),
     BrowserWindow: { getAllWindows: () => windows },
@@ -102,7 +102,7 @@ for (const neutral of [false, true]) for (const spaces of [1, 2, 4]) {
   })
 }
 
-for (const flag of ['appQuitRequested', 'updateRestartWindowCloseGuarded', 'startupNativeNuxInProgress']) {
+for (const flag of ['appQuitRequested', 'updateRestartWindowCloseGuarded']) {
   test(`${flag} keeps its existing close coordination`, () => {
     const f = fixture(1, 4, true)
     f.context[flag] = true

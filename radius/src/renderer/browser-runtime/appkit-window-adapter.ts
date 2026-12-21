@@ -167,9 +167,13 @@ export class AppKitWindowAdapter {
         if (!result.closedTabIds.includes(intent.tabId)) return this.rejected('The page declined to close.')
         break
       }
-      case 'new-tab':
-        await this.runtime.openTab(this.presentation.newTabOptions)
+      case 'new-tab': {
+        const groupId = current.states.find(tab => tab.id === current.activeTabId)?.groupId
+        await this.runtime.openTab({ ...this.presentation.newTabOptions,
+          ...(groupId && groupId > 0 ? { placement: { group: { id: groupId } } } : {}),
+        })
         break
+      }
       case 'navigate-back': tab?.goBack(); break
       case 'navigate-forward': tab?.goForward(); break
       case 'reload-active-tab':

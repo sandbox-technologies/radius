@@ -68,6 +68,7 @@ public enum RadiusNativeShellProtocol {
       "muted",
       "favicons",
       "agentControlId",
+      "needsAttention",
     ],
     "tabGroup": [
       "id",
@@ -405,7 +406,10 @@ public enum RadiusNativeShellProtocol {
       "cellId",
       "command",
       "targetTabId",
+      "chatCompanion",
     ],
+    "open-command-palette": [],
+    "connect-remote-host": [],
     "add-project": [],
     "clear-tabs": [],
     "open-space-context-menu": [
@@ -531,6 +535,8 @@ public enum RadiusNativeIntentAction: String, Codable, CaseIterable, Sendable {
   case openExtensionActionContextMenu = "open-extension-action-context-menu"
   case openSplitMenu = "open-split-menu"
   case splitMenuCommand = "split-menu-command"
+  case openCommandPalette = "open-command-palette"
+  case connectRemoteHost = "connect-remote-host"
   case addProject = "add-project"
   case clearTabs = "clear-tabs"
   case openSpaceContextMenu = "open-space-context-menu"
@@ -579,6 +585,7 @@ public enum RadiusNativeTabCommand: String, Codable, CaseIterable, Sendable {
 public enum RadiusNativeGroupCommand: String, Codable, CaseIterable, Sendable {
   case toggleCollapsed = "toggle-collapsed"
   case newTabInGroup = "new-tab-in-group"
+  case clearGroup = "clear-group"
   case renameGroup = "rename-group"
   case pinGroup = "pin-group"
   case unpinGroup = "unpin-group"

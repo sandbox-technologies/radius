@@ -293,7 +293,7 @@ const tabNumberSwitchEntries: BrowserShortcutDefinition[] = Array.from(
 )
 
 export const BROWSER_SHORTCUTS: readonly BrowserShortcutDefinition[] = [
-  { id: 'actions.open', label: 'Actions', description: 'Search and run Radius actions.', category: 'radius', accelerator: 'CommandOrControl+Shift+P', target: 'main' },
+  { id: 'actions.open', label: 'Command Palette', description: 'Search commands, spaces, and tabs.', category: 'radius', accelerator: 'CommandOrControl+Shift+P', target: 'main' },
   { id: 'app.open-config', label: 'Open config.toml', description: 'Edit settings, shortcuts and Actions in one file.', category: 'radius', accelerator: null, target: 'main' },
   { id: 'help.contact', label: 'Contact the Team', description: 'Get help with Radius.', category: 'help', accelerator: null },
   {
@@ -317,8 +317,8 @@ export const BROWSER_SHORTCUTS: readonly BrowserShortcutDefinition[] = [
   {
     id: 'tabs.new',
     accelerator: 'CommandOrControl+T',
-    label: 'New Tab',
-    description: 'Create a new tab.',
+    label: 'New Chat Tab',
+    description: 'Open a new chat in the active tab group, or on its own.',
     category: 'file',
     target: 'main',
     menu: { menuId: 'file', order: 10 },
@@ -443,7 +443,7 @@ export const BROWSER_SHORTCUTS: readonly BrowserShortcutDefinition[] = [
     accelerator: null,
     defaultAccelerators: { darwin: 'Command+Shift+D' },
     label: 'Add Split Below',
-    description: 'Open and focus a new tab below the active pane.',
+    description: 'Open a new chat below the active pane and focus its composer.',
     category: 'tabs',
     target: 'renderer',
     menu: { menuId: 'view', order: 27 },
@@ -635,8 +635,8 @@ export const BROWSER_SHORTCUTS: readonly BrowserShortcutDefinition[] = [
   {
     id: 'address-bar.focus',
     accelerator: 'CommandOrControl+L',
-    label: 'Focus Address Bar',
-    description: 'Focus the address bar.',
+    label: 'Search the Web',
+    description: 'Search the web or enter a URL in the focused pane.',
     category: 'view',
     menu: { menuId: 'view', order: 50 },
   },

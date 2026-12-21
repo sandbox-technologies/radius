@@ -147,6 +147,7 @@ export interface OmniboxResultMapOptions {
   result: OmniboxSuggestionResult
   input: string
   promptId: string
+  useNativeSearchDescriptions?: boolean
   preserveNativeAuthority?: boolean
   searchProvider: SearchProvider
   webContents: OmniboxContentSource | null
@@ -232,7 +233,7 @@ export class OmniboxResultMapper {
                 ? keywordLabel
                 : item.type === 'search-suggest-tail'
                   ? ''
-                  : isGenericSearch
+                  : isGenericSearch && !options.useNativeSearchDescriptions
                     ? `${options.searchProvider.name} Search`
                     : item.description
       if (isSearch && subtitle) searchDescription = subtitle

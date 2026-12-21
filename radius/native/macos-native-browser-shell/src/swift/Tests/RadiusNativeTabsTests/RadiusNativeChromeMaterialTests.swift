@@ -11,11 +11,12 @@ final class RadiusNativeChromeMaterialTests: XCTestCase {
     defer { window.close() }
     let controls = RadiusNativeNavigationControlsView()
     controls.sidebarLayout = true
+    controls.showsSidebarPageNavigation = true
     let downloads = RadiusNativeDownloadsControlView()
     controls.downloadsControlView = downloads
     window.contentView?.addSubview(controls)
     let glasses = controls.subviews.compactMap { $0 as? RadiusNativeGlassEffectView }
-    XCTAssertEqual(glasses.count, 2)
+    XCTAssertEqual(glasses.count, 3)
     let sidebar = try XCTUnwrap(glasses.first { $0.identifier?.rawValue == "radius.toolbar.sidebar-glass" })
     let navigation = try XCTUnwrap(glasses.first { $0.identifier?.rawValue == "radius.toolbar.navigation-glass" })
     for dark in [false, true] { for collapsed in [false, true] { for width: CGFloat in [180, 220, 360] {
@@ -30,8 +31,9 @@ final class RadiusNativeChromeMaterialTests: XCTestCase {
         XCTAssertFalse(sidebar.frame.intersects(navigation.frame))
         XCTAssertEqual(navigation.cornerRadius, min(10, min(navigation.frame.width, navigation.frame.height) / 2))
         XCTAssertEqual(sidebar.cornerRadius, 10)
-        XCTAssertEqual(controls.frame.minX + navigation.frame.minX,
-          RadiusNativeSidebarBrowserGeometry.address(sidebarWidth: width).minX)
+        let bell = try XCTUnwrap(glasses.first { $0.identifier?.rawValue == "radius.toolbar.notifications-glass" })
+        XCTAssertEqual(bell.frame.maxX, controls.bounds.maxX)
+        XCTAssertLessThanOrEqual(navigation.frame.maxX, bell.frame.minX)
         XCTAssertTrue(glasses.elementsEqual(controls.subviews.compactMap { $0 as? RadiusNativeGlassEffectView }, by: { $0 === $1 }))
         let toggle = try XCTUnwrap(controls.subviews.compactMap { $0 as? NSButton }.first {
           $0.accessibilityIdentifier() == "radius.toolbar.toggle-sidebar"

@@ -1,3 +1,4 @@
+import { FOCUSED_NEWTAB_URL } from '@shared/internal-pages/urls'
 import { rendererTabContentRuntimeService } from '@renderer/features/tabs/runtime/renderer-tab-content-runtime-service'
 import { getMainWindowClient, isMainOwnedWindow } from '@renderer/browser-runtime/window-session'
 import type { BrowserWindowCloseBatchResult } from '@shared/browser-runtime/window-session'
@@ -195,7 +196,6 @@ function readCollapsedSidebarSectionIds(): ReadonlySet<SidebarSectionId> {
     if (!Array.isArray(parsed)) return new Set()
     return new Set(parsed.filter((value): value is SidebarSectionId =>
       value === 'pinned-tabs' ||
-      value === 'pinned-tab-groups' ||
       value === 'normal-tabs' ||
       (typeof value === 'string' && value.startsWith('project:')),
     ))
@@ -349,7 +349,7 @@ export interface NativeBrowserShellApplicationEnvironment {
     open: (intent: Extract<NativeBrowserShellIntent, { action: 'open-downloads' }>) => Promise<boolean>
   }
   updates?: Pick<RendererUpdatesPresentationService, 'getSnapshot' | 'subscribe' | 'retain' | 'release' | 'runUpdate'>
-  omnibox: Pick<RendererOmniboxWindowController, 'release' | 'update' | 'activateForNewTab' | 'activateForSplit'>
+  omnibox: Pick<RendererOmniboxWindowController, 'release' | 'update' | 'activateForSplit'>
   profiles: {
     getSnapshot: () => { currentProfile: BrowserShellProfileRecord | null; profiles?: readonly BrowserShellProfileRecord[] }
     subscribe: (listener: () => void) => () => void
@@ -594,7 +594,7 @@ export class NativeBrowserShellApplicationController {
         focusAddress: (tabId) => {
           rendererOmniboxFocusedSessionService.requestFocus(tabId)
         },
-        openNewTabSearch: this.openNewTabSearch,
+        createChatTab: this.createChatTab,
         nativeListsTab: (tabId) => nativeWindowListsTab(() => {
           if (!window.webContents) throw new Error('Native WebContents namespace is unavailable')
           return window.webContents.getCurrentWindowSnapshot()
@@ -688,8 +688,14 @@ export class NativeBrowserShellApplicationController {
         openSplitMenu: (menuIntent) => this.services.splitMenu.open(menuIntent),
         applySplitMenuCommand: async (menuIntent) => {
           if (['new-tab', 'add-left-split', 'add-right-split', 'add-down-split', 'add-up-split'].includes(menuIntent.command)) {
-            const id = await binding.actions.splitTabWithNewTab(
-              menuIntent.command === 'add-up-split' ? 'up' : menuIntent.command === 'add-down-split' ? 'down' : menuIntent.command === 'add-left-split' ? 'left' : 'right',
+            const direction = menuIntent.command === 'add-up-split' ? 'up' : menuIntent.command === 'add-down-split' ? 'down' : menuIntent.command === 'add-left-split' ? 'left' : 'right'
+            if (menuIntent.chatCompanion) {
+              const snapshot = binding.tabsSource.getSnapshot()
+              if (snapshot.nativeRevision !== menuIntent.sourceNativeRevision ||
+                snapshot.nativeLayoutRevision !== menuIntent.sourceNativeLayoutRevision) return false
+              return (await binding.actions.splitTabWithUrl(FOCUSED_NEWTAB_URL, direction, { anchorTabId: menuIntent.tabId })) !== null
+            }
+            const id = await binding.actions.splitTabWithNewTab(direction,
               { anchorTabId: menuIntent.tabId, expectedRevision: menuIntent.sourceNativeRevision,
                 expectedLayoutRevision: menuIntent.sourceNativeLayoutRevision })
             return id !== null
@@ -705,6 +711,7 @@ export class NativeBrowserShellApplicationController {
           )
         },
         openTabContextMenu: (menuIntent) => this.services.contextMenu.openTab(menuIntent),
+        openCommandPalette: () => getWindowRendererOmniboxWindowController().activateActions(),
         openTabSearch: (searchIntent) => this.services.tabSearch.open(searchIntent),
         previewSplitResize: (resizeIntent) => (
           nativeSplitResizeSessionService.apply(resizeIntent)
@@ -736,18 +743,10 @@ export class NativeBrowserShellApplicationController {
     return group ? this.addTabToGroupRight(group.id) : null
   }
 
-  readonly openNewTabSearch = async (): Promise<boolean> => {
-    // A native command acknowledges the request, not the entire edit session.
-    // Waiting for Escape/Return here would time out the native command queue.
-    void this.environment.omnibox.activateForNewTab(this.omniboxSurfaceOwner, (url) => {
-      if (!this.active) return
-      void this.currentRuntimeBinding().actions.addTab(url).catch((error) => {
-        console.error('[native-browser-shell] new-tab search failed', error)
-      })
-    }).then((opened) => {
-      if (!opened && this.active) console.error('[native-browser-shell] new-tab search could not acquire its native target')
-    }).catch((error) => console.error('[native-browser-shell] new-tab search failed', error))
-    return true
+  readonly createChatTab = async (): Promise<number | null> => {
+    const { actions } = this.currentRuntimeBinding()
+    const group = actions.tabGroups.find(group => group.tabIds.includes(actions.activeTabId ?? -1))
+    return group ? this.addTabToGroupRight(group.id, FOCUSED_NEWTAB_URL) : actions.addTab(FOCUSED_NEWTAB_URL)
   }
 
   readonly willHide = (): void => {
@@ -795,18 +794,18 @@ export class NativeBrowserShellApplicationController {
     async (groupId, url, options) => {
       const binding = this.currentRuntimeBinding()
       const tabs = binding.tabsSource.getSnapshot()
-      if (url || options) return tabs.addTabToGroupRight(groupId, url, options)
+      if ((url && url !== FOCUSED_NEWTAB_URL) || options) return tabs.addTabToGroupRight(groupId, url, options)
 
       const group = tabs.tabGroups.find((candidate) => candidate.id === groupId)
       const project = group?.projectId
         ? this.environment.chatShell.getSnapshot().projectsById[group.projectId]
         : null
       if (!group || !project || !isProjectFolderTabGroup(group)) {
-        return tabs.addTabToGroupRight(groupId)
+        return tabs.addTabToGroupRight(groupId, url)
       }
 
       const workspace = projectToWorkspaceTabDescriptor(project)
-      return tabs.addTabToGroupRight(groupId, undefined, {
+      return tabs.addTabToGroupRight(groupId, url, {
         tabExtras: {
           projectPath: workspace.rootPath,
           projectLabel: workspace.label,

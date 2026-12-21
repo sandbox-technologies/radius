@@ -45,6 +45,7 @@ export interface OmnibarOverlaySuggestion {
   /** Enter another action list without closing the native palette. */
   subaction?: { id: string; label: string; placeholder?: string }
   actionId?: string
+  canChangeKeybinding?: boolean
   actionKeywords?: string[]
   actionDisabledReason?: string
   paletteAction?: OmnibarDefaultAction
@@ -105,6 +106,8 @@ export interface OmnibarOverlayShowRequest {
   siteSearch?: { space: boolean; sites: import('../navigation/site-search').AddressFieldSite[] }
   actions?: OmnibarOverlaySuggestion[]
   actionsTabEnabled?: boolean
+  headerSearch?: boolean
+  windowCommandPalette?: boolean
   initialActionsMode?: boolean
   /** Open a child action immediately, before the native editor's first paint. */
   initialSubaction?: NonNullable<OmnibarOverlaySuggestion['subaction']>

@@ -134,6 +134,7 @@ test('renderer mode store owns runtime fallback and split-control policy', () =>
     preference: 'native',
     reason: 'forced-native',
     nativeSplitControlEnabled: true,
+    nativePaneHeaders: true,
     revision: 1,
   })
 
@@ -143,6 +144,7 @@ test('renderer mode store owns runtime fallback and split-control policy', () =>
     preference: 'native',
     reason: 'runtime-unavailable',
     nativeSplitControlEnabled: false,
+    nativePaneHeaders: false,
     revision: 2,
   })
   assert.equal(store.reportUnavailable('native addon missing'), false)
@@ -163,6 +165,7 @@ test('renderer mode store does not expose the legacy sidebar outside test mode',
     preference: 'react',
     reason: 'react-fallback-disabled',
     nativeSplitControlEnabled: true,
+    nativePaneHeaders: true,
     revision: 1,
   })
 
@@ -177,6 +180,7 @@ test('renderer mode store does not expose the legacy sidebar outside test mode',
     preference: 'react',
     reason: 'forced-react',
     nativeSplitControlEnabled: false,
+    nativePaneHeaders: false,
     revision: 2,
   })
 })

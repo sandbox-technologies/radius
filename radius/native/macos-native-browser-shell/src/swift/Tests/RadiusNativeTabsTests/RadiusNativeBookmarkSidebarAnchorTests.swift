@@ -24,7 +24,7 @@ final class RadiusNativeBookmarkSidebarAnchorTests: XCTestCase {
             bookmarkActionVisible: true, bookmarkActionEnabled: true, siteMenuVisible: true),
           .init(cellId: "right", tabId: 12, addressBarPresentation: .init(tabId: 12, url: "https://other.test")),
         ] : [],
-        tabs: [.init(tabId: 11, title: "Example", active: true), .init(tabId: 12, title: "Other")],
+        tabs: [.init(tabId: 11, title: "Example", url: "https://example.test/", active: true), .init(tabId: 12, title: "Other", url: "https://other.test/")],
         splitLayout: layout)
       let controller = RadiusNativeBrowserShellController(sourceView: source, state: state, intentHandler: { _ in })
       XCTAssertTrue(controller.attach())

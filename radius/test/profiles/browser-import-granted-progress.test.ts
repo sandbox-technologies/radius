@@ -5,7 +5,7 @@ import test from 'node:test'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import * as importSources from '../../src/shared/profiles/import-sources'
-import * as outcomeHelpers from '../../src/main/features/nux/nux-import-outcome'
+import * as outcomeHelpers from '../../src/main/features/settings/import-data/browser-import-outcome'
 import * as importSkip from '../../src/main/features/profiles/import/browser-import-skip'
 
 import type { runBrowserImportWizard } from '../../src/main/features/profiles/import/browser-import-dialog.ts'
@@ -61,7 +61,7 @@ function harness(results: DialogResult[], scans: Array<() => Promise<DiscoverBro
     '@main/features/profiles/registry/space-store': { getSpaceRegistry: () => ({ list: () => [] }) },
     '@shared/profiles/space-look': {},
     '@shared/profiles/import-sources': importSources,
-    '@main/features/nux/nux-import-outcome': outcomeHelpers,
+    '@main/features/settings/import-data/browser-import-outcome': outcomeHelpers,
     '@main/lib/observability/native-modal-interval': { duringNativeModal: <T,>(run: () => T) => run() },
     '@main/features/settings/import-data/context': { ImportContext: class {
       async key() { events.push('keychain'); return Buffer.alloc(16, 7) }
@@ -112,7 +112,7 @@ function harness(results: DialogResult[], scans: Array<() => Promise<DiscoverBro
     },
     setTimeout: (callback: () => void) => setImmediate(() => { events.push('paint'); callback() }),
   })
-  return { events, telemetry, dialogs, progress, imports, run: (mode: 'nux' | 'standalone' = 'nux') => exports.runBrowserImportWizard({ discovered: denied, presentationMode: mode }) }
+  return { events, telemetry, dialogs, progress, imports, run: () => exports.runBrowserImportWizard({ discovered: denied }) }
 }
 
 test('post-grant metadata discovery returns to explicit spaces selection before import', async () => {
@@ -121,7 +121,7 @@ test('post-grant metadata discovery returns to explicit spaces selection before 
   const h = harness([granted, confirmed], [() => pendingScan])
   const run = h.run()
   await new Promise(setImmediate)
-  assert.deepEqual(h.events, ['consent', 'paint', 'scan'])
+  assert.deepEqual(h.events, ['consent', 'progress', 'paint', 'scan'])
   assert.equal(h.imports.length, 0)
   assert.equal(h.dialogs.length, 1)
   finishScan({ profiles: [chrome, { ...chrome, id: 'chrome-second', profileName: 'Second', profilePath: '/fixture/Chrome/Profile 1' }], warnings: [] })
@@ -130,7 +130,7 @@ test('post-grant metadata discovery returns to explicit spaces selection before 
   assert.equal(h.dialogs[1].resumeChromeImport, true)
   assert.equal(h.imports[0].profiles.length, 1, 'Only the explicitly selected profile is imported, not every discovered profile')
   assert.equal(h.imports[0].profiles[0].importOptions?.passwords, true)
-  assert.equal(h.progress[0].stage, 'keychain')
+  assert.equal(h.progress[0].includeSecrets, false)
   assert.equal(h.progress[1].importItems?.some(item => item.id === 'passwords'), true)
   assert.equal(h.events.at(-1), 'close')
 })
@@ -176,7 +176,7 @@ test('a failed scan closes the loading UI without importing', async () => {
   const h = harness([granted], [async () => { throw new Error('worker failed') }])
   await assert.rejects(h.run(), /worker failed/)
   assert.equal(h.telemetry.at(-1)?.outcome, 'failed')
-  assert.deepEqual(h.events, ['consent', 'paint', 'scan', 'close'])
+  assert.deepEqual(h.events, ['consent', 'progress', 'paint', 'scan', 'close'])
   assert.equal(h.imports.length, 0)
 })
 
@@ -184,7 +184,7 @@ test('standalone encrypted session keys still require separate explicit unlock c
   const locked = { ...chrome, warnings: ['chromium-session-locked: encrypted session'] }
   for (const response of [0, 1]) {
     const h = harness([granted, confirmed], [async () => ({ profiles: [locked], warnings: [] })], [], response)
-    await h.run('standalone')
+    await h.run()
     assert.equal(h.events.filter(event => event === 'unlock-tabs').length, response)
     assert.ok(h.events.indexOf('message') < h.events.indexOf('import'))
     assert.equal(h.imports.length, 1)
@@ -193,8 +193,8 @@ test('standalone encrypted session keys still require separate explicit unlock c
 
 test('known semantic losses require confirmation before destination import and cancel closes progress', async () => {
   for (const response of [0, 1]) {
-    const h = harness([granted], [async () => ({ profiles: [chrome], warnings: [] })], [], response, ['Source windows cannot be preserved exactly.'])
-    await h.run('standalone')
+    const h = harness([granted, confirmed], [async () => ({ profiles: [chrome], warnings: [] })], [], response, ['Source windows cannot be preserved exactly.'])
+    await h.run()
     assert.equal(h.imports.length, response)
     assert.ok(h.events.includes('message'))
     assert.equal(h.events.at(-1), 'close')

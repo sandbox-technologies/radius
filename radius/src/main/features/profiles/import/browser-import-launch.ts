@@ -1,7 +1,5 @@
 import type { BrowserShellProfileRecord } from '@shared/profiles/contracts'
 
-export type BrowserImportLaunchMode = 'nux' | 'in-app'
-
 export type BrowserImportLaunchResult = {
   importedProfileId: string
 }
@@ -12,7 +10,6 @@ export type BrowserImportOpenedWindow = {
 
 export type BrowserImportLaunchDeps = {
   runBrowserImportWizard: () => Promise<BrowserShellProfileRecord[]>
-  setDefaultProfile: (profileId: string) => void
   openProfileWindow: (profileId: string) => BrowserImportOpenedWindow | void
   closeSourceWindow?: (options: { importedProfileId: string; importedWindowId: number | null }) => void
   refreshApplicationMenu: () => void
@@ -20,32 +17,19 @@ export type BrowserImportLaunchDeps = {
 }
 
 export async function runBrowserImportLaunch(
-  options: { mode: BrowserImportLaunchMode },
   deps: BrowserImportLaunchDeps,
 ): Promise<BrowserImportLaunchResult | null> {
-  const shouldSetDefaultProfile = options.mode === 'nux'
-  const shouldOpenProfileWindow = options.mode === 'in-app'
   const profiles = await deps.runBrowserImportWizard()
   const preferredProfile = profiles[0]
   if (!preferredProfile) {
     return null
   }
 
-  if (shouldSetDefaultProfile) {
-    deps.setDefaultProfile(preferredProfile.id)
-  }
-  const openResult = shouldOpenProfileWindow
-    ? deps.openProfileWindow(preferredProfile.id)
-    : undefined
+  const openResult = deps.openProfileWindow(preferredProfile.id)
   const importedWindowId = openResult && typeof openResult.windowId === 'number'
     ? openResult.windowId
     : null
-  if (options.mode === 'in-app') {
-    deps.closeSourceWindow?.({
-      importedProfileId: preferredProfile.id,
-      importedWindowId,
-    })
-  }
+  deps.closeSourceWindow?.({ importedProfileId: preferredProfile.id, importedWindowId })
   deps.refreshApplicationMenu()
   deps.refreshSettingsWindow({ profileId: preferredProfile.id, section: 'profiles' })
 

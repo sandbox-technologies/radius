@@ -128,10 +128,11 @@ final class RadiusNativeBlankPageHintView: NSView {
     // top to a label frame. AppKit keeps it attached to the line's baseline.
     attachment.bounds = CGRect(x: 0, y: (font.capHeight - size.height) / 2, width: size.width, height: size.height)
     text.append(NSAttributedString(attachment: attachment))
-    text.append(NSAttributedString(string: " to search, start a chat, or open a terminal.", attributes: attributes))
+    let action = shortcut == "⌘T" ? " to start a new chat." : " to open the control panel."
+    text.append(NSAttributedString(string: action, attributes: attributes))
     text.addAttributes(attributes, range: NSRange(location: 0, length: text.length))
     label.attributedStringValue = text
-    setAccessibilityLabel("Press \(shortcut) to search, start a chat, or open a terminal.")
+    setAccessibilityLabel("Press \(shortcut)\(action)")
     needsLayout = true
   }
 

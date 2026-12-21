@@ -7,7 +7,7 @@ import ts from 'typescript'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { discoverBrowserProfiles } from '../../../packages/profile-extractor/src/profile-extractor'
-import { browserImportOutcomeFromRun, nuxImportResultMessage } from '../../src/main/features/nux/nux-import-outcome'
+import { browserImportOutcomeFromRun, settingsImportResultMessage } from '../../src/main/features/settings/import-data/browser-import-outcome'
 import { diaOutcomeFixture, DIA_COMPATIBILITY_NOTE } from './fixtures/dia-import-outcomes'
 import { toRadiusDiscoveredBrowserImportProfile, toRadiusImportBrowserProfileInput } from '../../src/main/features/profiles/import/lib/profile-extractor-radius-adapter'
 import { classifyBrowserImportFidelityWarnings, prepareBrowserImportSource } from '../../src/main/features/profiles/import/browser-import-source-read'
@@ -79,7 +79,7 @@ test('successful Dia import is not partial merely because discovery supplies com
 })
 
 test('Settings success is compact and does not imply unknown totals or zero failures are errors', () => {
-  const message = nuxImportResultMessage(browserImportOutcomeFromRun(diaOutcomeFixture(), 5), 'settings')
+  const message = settingsImportResultMessage(browserImportOutcomeFromRun(diaOutcomeFixture(), 5))
   assert.equal(message.message, 'Browser import completed')
   assert.match(message.detail, /5 profiles imported/)
   assert.doesNotMatch(message.detail, /unavailable|0 profiles could not|warnings|try another/i)
@@ -90,7 +90,7 @@ test('one rejected cookie keeps production diagnostics without inventing another
   const outcome = browserImportOutcomeFromRun(diaOutcomeFixture('cookie-warning'), 5)
   assert.equal(outcome.status, 'partial')
   assert.equal(outcome.warningCount, 3, 'rejection, skipped summary, and verification warning; not three affected cookies')
-  const message = nuxImportResultMessage(outcome, 'settings')
+  const message = settingsImportResultMessage(outcome)
   assert.match(message.detail, /Cookies: 1 .*review/)
   assert.match(message.detail, /sign in again/i)
   assert.match(message.detail, /Skipped or rejected records:/)
@@ -106,14 +106,14 @@ test('counted summaries classify only with their exact known structured reason a
     run.profiles[0].summary.warningDetails = [{ surface, count: 2, reason: 'skipped by the browser import API' }]
     run.warnings = run.profiles.flatMap(p => p.summary.warnings)
     run.warningDetails = run.profiles[0].summary.warningDetails
-    let message = nuxImportResultMessage(browserImportOutcomeFromRun(run, 5), 'settings')
+    let message = settingsImportResultMessage(browserImportOutcomeFromRun(run, 5))
     assert.doesNotMatch(message.detail, /Other warning:/)
     run.profiles[0].summary.warningDetails[0].count = 3
-    message = nuxImportResultMessage(browserImportOutcomeFromRun(run, 5), 'settings')
+    message = settingsImportResultMessage(browserImportOutcomeFromRun(run, 5))
     assert.match(message.detail, /Other warning:/, 'mismatched counts are not paired')
     run.profiles[0].summary.warningDetails[0].count = 2
     run.profiles[0].summary.warningDetails[0].reason = 'New unknown reason'
-    message = nuxImportResultMessage(browserImportOutcomeFromRun(run, 5), 'settings')
+    message = settingsImportResultMessage(browserImportOutcomeFromRun(run, 5))
     assert.match(message.detail, /Other warning:/, 'unknown structured reasons remain visible')
   }
 })
@@ -127,7 +127,7 @@ test('an independent unknown is never swallowed by a known rejected-cookie pair'
     else run.warnings.push('Unknown independent diagnostic')
     const outcome = browserImportOutcomeFromRun(run, 5)
     assert.equal(outcome.status, 'partial')
-    const message = nuxImportResultMessage(outcome, 'settings')
+    const message = settingsImportResultMessage(outcome)
     assert.match(message.detail, /Other warning:/, level)
     assert.match(message.detail, /Skipped or rejected records:/, level)
   }
@@ -138,13 +138,13 @@ test('counted-summary near matches and cross-profile borrowed details stay uncla
     const run = diaOutcomeFixture('cookie-warning')
     run.profiles[0].summary.warnings[2] = text
     run.warnings = run.profiles.flatMap(p => p.summary.warnings)
-    assert.match(nuxImportResultMessage(browserImportOutcomeFromRun(run, 5), 'settings').detail, /Other warning:/)
+    assert.match(settingsImportResultMessage(browserImportOutcomeFromRun(run, 5)).detail, /Other warning:/)
   }
   const run = diaOutcomeFixture('cookie-warning')
   run.profiles[0].summary.warningDetails = []
   run.profiles[1].summary.warningDetails = [{ surface: 'cookies', count: 1, reason: 'skipped by the browser import API' }]
   run.warningDetails = run.profiles[1].summary.warningDetails
-  assert.match(nuxImportResultMessage(browserImportOutcomeFromRun(run, 5), 'settings').detail, /Other warning:/)
+  assert.match(settingsImportResultMessage(browserImportOutcomeFromRun(run, 5)).detail, /Other warning:/)
 })
 
 test('unsupported, unknown, invalid, and no-op diagnostics are never broadly discarded', () => {
@@ -164,7 +164,7 @@ test('profile failures, additional warnings and structured affected items cannot
   const failure = browserImportOutcomeFromRun(diaOutcomeFixture('failed-profile'), 5)
   assert.equal(failure.status, 'partial')
   assert.equal(failure.failedProfileCount, 1)
-  assert.match(nuxImportResultMessage(failure, 'settings').detail, /1 profile could not be imported/)
+  assert.match(settingsImportResultMessage(failure).detail, /1 profile could not be imported/)
   assert.equal(browserImportOutcomeFromRun(diaOutcomeFixture(), 5, 1).status, 'partial')
   const run = diaOutcomeFixture()
   run.profiles[0].summary.warningDetails = [{ surface: 'tabs', count: 3, reason: DIA_COMPATIBILITY_NOTE }]
@@ -184,7 +184,7 @@ test('top-level-only and unknown-count failures remain visible without inventing
   ]
   run.warningDetails = run.profiles[0].summary.warningDetails
   outcome = browserImportOutcomeFromRun(run, 5)
-  const message = nuxImportResultMessage(outcome, 'settings')
+  const message = settingsImportResultMessage(outcome)
   assert.match(message.detail, /Passwords: At least 2 reported items need review/)
   assert.doesNotMatch(message.detail, /Passwords: 2 reported items need review/)
 })
@@ -195,7 +195,7 @@ test('no committed profiles cannot become success when every diagnostic is infor
   const outcome = browserImportOutcomeFromRun(run, 5)
   assert.equal(outcome.status, 'failed')
   assert.equal(outcome.failedProfileCount, 5)
-  assert.equal(nuxImportResultMessage(outcome, 'settings').message, 'Browser import failed')
+  assert.equal(settingsImportResultMessage(outcome).message, 'Browser import failed')
 })
 
 test('Settings exposes bounded reason categories and actions for exact production diagnostics', () => {
@@ -213,7 +213,7 @@ test('Settings exposes bounded reason categories and actions for exact productio
     run.warningDetails = run.profiles[0].summary.warningDetails
     const original = structuredClone(run)
     const outcome = browserImportOutcomeFromRun(run, 5)
-    const message = nuxImportResultMessage(outcome, 'settings')
+    const message = settingsImportResultMessage(outcome)
     assert.equal(outcome.status, 'partial')
     assert.equal(outcome.warningCount, 1)
     assert.ok(message.detail.includes(label), reason)
@@ -230,7 +230,7 @@ test('unknown diagnostics give a private-safe next step and never become a succe
   run.warnings.push(privateReason)
   const outcome = browserImportOutcomeFromRun(run, 5)
   assert.equal(outcome.status, 'partial')
-  const message = nuxImportResultMessage(outcome, 'settings')
+  const message = settingsImportResultMessage(outcome)
   assert.match(message.detail, /Other warning:.*unclassified issue/)
   assert.match(message.detail, /contact Radius support before retrying/)
   assert.doesNotMatch(JSON.stringify({ outcome, message }), /private|token=secret|Login Data|fixture-private/)
@@ -242,7 +242,7 @@ test('76 unknown warnings remain 76 warnings with one bounded reason row, not 76
   run.profiles[0].summary.warnings.push(...warnings)
   run.warnings.push(...warnings)
   const outcome = browserImportOutcomeFromRun(run, 5)
-  const message = nuxImportResultMessage(outcome, 'settings')
+  const message = settingsImportResultMessage(outcome)
   assert.equal(outcome.status, 'partial')
   assert.equal(outcome.warningCount, 76)
   assert.equal(message.detail.match(/Other warning:/g)?.length, 1)
@@ -252,10 +252,10 @@ test('76 unknown warnings remain 76 warnings with one bounded reason row, not 76
 
 test('count-only legacy outcomes and additional warnings get the unclassified fallback', () => {
   const outcome = browserImportOutcomeFromRun(diaOutcomeFixture(), 5, 1)
-  assert.match(nuxImportResultMessage(outcome, 'settings').detail, /Other warning:/)
+  assert.match(settingsImportResultMessage(outcome).detail, /Other warning:/)
   const legacy = { status: 'partial' as const, importedProfileIds: ['one'], importedProfileCount: 1,
     failedProfileCount: 0, warningCount: 1, categories: [] }
-  assert.match(nuxImportResultMessage(legacy, 'settings').detail, /Other warning:/)
+  assert.match(settingsImportResultMessage(legacy).detail, /Other warning:/)
 })
 
 test('near-match diagnostics and structured compatibility text are not assigned a reassuring known category', () => {
@@ -263,7 +263,7 @@ test('near-match diagnostics and structured compatibility text are not assigned 
     const run = diaOutcomeFixture()
     run.profiles[0].summary.warningDetails = [{ surface: 'cookies', count: 1, reason }]
     const outcome = browserImportOutcomeFromRun(run, 5)
-    const message = nuxImportResultMessage(outcome, 'settings')
+    const message = settingsImportResultMessage(outcome)
     assert.equal(outcome.status, 'partial')
     assert.match(message.detail, /Other warning:/)
     assert.doesNotMatch(message.detail, /Destination rejected data:|\/private/)

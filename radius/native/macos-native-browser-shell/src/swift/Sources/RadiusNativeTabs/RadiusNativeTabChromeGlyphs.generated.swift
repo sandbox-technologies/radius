@@ -6,7 +6,7 @@
 import CoreGraphics
 
 enum RadiusNativeTabChromeGlyph: CaseIterable, Sendable {
-  case sidebarClose, chevronDown, folderOpen, folderClosed, squarePen, groupClose, worktreeSplit, addressSplit, addressBookmark, addressDownload, addressSearch, profileUserRound, gitPullRequest, gitPullRequestDraft, gitPullRequestClosed, gitMerge, workflow, addressSettings, privateHatGlasses
+  case sidebarClose, chevronDown, folderOpen, folderClosed, squarePen, groupPlus, groupClose, worktreeSplit, addressSplit, addressBookmark, addressDownload, addressSearch, profileUserRound, gitPullRequest, gitPullRequestDraft, gitPullRequestClosed, gitMerge, workflow, addressSettings, privateHatGlasses
   var viewBox: CGFloat {
     switch self { case .sidebarClose: 8; case .addressSettings: 256; default: 24 }
   }
@@ -86,6 +86,11 @@ enum RadiusNativeTabChromeGlyph: CaseIterable, Sendable {
       path.addLine(to: CGPoint(x: 8.856, y: 12.491))
       path.addArc(center: .zero, radius: 1, startAngle: -2.8560117516515757, endAngle: -2.355334148104056, clockwise: false, transform: CGAffineTransform(a: 2, b: 0, c: 0, d: 2, tx: 10.774996331681374, ty: 13.054429746280253))
       path.closeSubpath()
+    case .groupPlus:
+      path.move(to: CGPoint(x: 5, y: 12))
+      path.addLine(to: CGPoint(x: 19, y: 12))
+      path.move(to: CGPoint(x: 12, y: 5))
+      path.addLine(to: CGPoint(x: 12, y: 19))
     case .groupClose:
       path.move(to: CGPoint(x: 18, y: 6))
       path.addLine(to: CGPoint(x: 6, y: 18))
