@@ -120,12 +120,12 @@ public struct RadiusTabPresentationItem: Equatable, Identifiable, Sendable {
   }
 }
 
-private struct RadiusTabSlotLeafDescriptor {
+struct RadiusTabSlotLeafDescriptor {
   let id: String
   let tabId: Int
 }
 
-private struct RadiusTabSlotDescriptor {
+struct RadiusTabSlotDescriptor {
   let id: String
   let leaves: [RadiusTabSlotLeafDescriptor]
   let tabIds: [Int]
@@ -156,22 +156,10 @@ public enum RadiusTabMotionInstruction: Equatable, Sendable {
 }
 
 public enum RadiusTabLayoutEngine {
-  public static func presentationItems(
-    state: RadiusNativeBrowserShellState,
-    contentWidth: CGFloat,
-    metrics: RadiusNativeTabMetrics = RadiusNativeTabStyle.radius.metrics(sidebarWidth: 220),
-    previewEmptyGroupIds: Set<String> = []
-  ) -> [RadiusTabPresentationItem] {
-    let tabsById = state.tabs.reduce(into: [Int: RadiusNativeTab]()) { result, tab in
-      if result[tab.tabId] == nil { result[tab.tabId] = tab }
-    }
+  static func slotOrder(in state: RadiusNativeBrowserShellState) -> (slots: [RadiusTabSlotDescriptor], tabOrder: [Int: Int]) {
     let tabOrder = state.tabs.enumerated().reduce(into: [Int: Int]()) { result, pair in
       if result[pair.element.tabId] == nil { result[pair.element.tabId] = pair.offset }
     }
-    let groupsByTabId = state.tabGroups.reduce(into: [Int: RadiusNativeTabGroup]()) { result, group in
-      for tabId in group.tabIds { result[tabId] = group }
-    }
-
     let slotDescriptors: [RadiusTabSlotDescriptor]
     if state.splitLayout.slots.isEmpty {
       slotDescriptors = state.tabs.map {
@@ -198,9 +186,26 @@ public enum RadiusTabLayoutEngine {
     let sortedSlots = slotDescriptors.map { slot in
       (slot: slot, rank: slot.tabIds.compactMap { tabOrder[$0] }.min() ?? Int.max)
     }.sorted { $0.rank < $1.rank }.map(\.slot)
+    return (sortedSlots, tabOrder)
+  }
+
+  public static func presentationItems(
+    state: RadiusNativeBrowserShellState,
+    contentWidth: CGFloat,
+    metrics: RadiusNativeTabMetrics = RadiusNativeTabStyle.radius.metrics(sidebarWidth: 220),
+    previewEmptyGroupIds: Set<String> = []
+  ) -> [RadiusTabPresentationItem] {
+    let tabsById = state.tabs.reduce(into: [Int: RadiusNativeTab]()) { result, tab in
+      if result[tab.tabId] == nil { result[tab.tabId] = tab }
+    }
+    let groupsByTabId = state.tabGroups.reduce(into: [Int: RadiusNativeTabGroup]()) { result, group in
+      for tabId in group.tabIds { result[tabId] = group }
+    }
+
+    let (sortedSlots, tabOrder) = slotOrder(in: state)
     // Preserve native order and the first descriptor for a given ID, without
     // searching the entire slot list again for every row and group header.
-    let slotsByID = slotDescriptors.reduce(into: [String: RadiusTabSlotDescriptor]()) {
+    let slotsByID = sortedSlots.reduce(into: [String: RadiusTabSlotDescriptor]()) {
       if $0[$1.id] == nil { $0[$1.id] = $1 }
     }
     var groupIDsByTabID: [Int: Set<String>] = [:]

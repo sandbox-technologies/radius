@@ -574,6 +574,29 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
     }
   }
 
+  func testReviewSplitKeepsChatTitleWhenWebsiteIsFocused() throws {
+    try withController { controller, canvas, _, _ in
+      let bell = try XCTUnwrap(descendants(canvas).first {
+        $0.accessibilityIdentifier() == "radius.toolbar.notifications"
+      } as? RadiusNativeNavigationButton)
+      bell.performClick(nil)
+      for stacked in [false, true] {
+        controller.update(state: .init(revision: stacked ? 3 : 2, shellId: controller.state.shellId,
+          stackSplitTabFavicons: stacked, activeTabId: 11,
+          tabs: [.init(tabId: 11, title: "Website", active: true), .init(tabId: 12, title: "Plan", isChatPane: true)],
+          splitLayout: .init(slots: [.init(id: "slot", root: .split(id: "split", axis: .horizontal,
+            children: [.leaf(id: "web", tabId: 11), .leaf(id: "chat", tabId: 12)],
+            sizes: [0.5, 0.5]))], activeSlotId: "slot", focusedCellId: "web")), animated: false)
+        canvas.layoutSubtreeIfNeeded()
+        let row = try XCTUnwrap(descendants(canvas).compactMap { $0 as? RadiusNativeTabRowView }
+          .first { $0.item.tabIds == [11, 12] && !$0.isHiddenOrHasHiddenAncestor })
+        let titles = descendants(row).compactMap { $0 as? RadiusNativeInlineTabTitle }
+          .filter { !$0.isHiddenOrHasHiddenAncestor }
+        XCTAssertEqual(titles.map(\.stringValue), ["Plan"])
+      }
+    }
+  }
+
   func testBellTogglesReviewQueueAndBlueSelection() throws {
     try withController { controller, canvas, _, _ in
       let bell = try XCTUnwrap(descendants(canvas).first {

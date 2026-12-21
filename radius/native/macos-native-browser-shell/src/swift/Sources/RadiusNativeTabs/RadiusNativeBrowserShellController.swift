@@ -1974,7 +1974,8 @@ final class RadiusNativeTabRowView: RadiusNativeInteractiveView, RadiusNativeTab
     let isSplit = showsSplitSegments
     reconcileSplitSegments()
     iconView.isHidden = isSpacer || isEmpty
-    titleLabel.stringValue = showsFaviconStack
+    // Review rows have one slot title even when a different pane fronts the stack.
+    titleLabel.stringValue = showsFaviconStack && (isPinnedTile || !item.segments.isEmpty)
       ? tab.flatMap { $0.title.isEmpty ? nil : $0.title } ?? "New Tab"
       : item.title
     chatIndicatorsView.apply(isSplit || isHeader || isSpacer || isEmpty || titleLabel.isEditing ? nil : tab?.chatIndicators)

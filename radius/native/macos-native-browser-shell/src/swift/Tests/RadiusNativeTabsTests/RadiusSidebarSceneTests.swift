@@ -24,6 +24,24 @@ final class RadiusSidebarSceneTests: XCTestCase {
     XCTAssertEqual(scene.pinnedRows.flatMap(\.tabIds), [1])
   }
 
+  func testReviewQueueRanksCollapsedSplitOnceAndShowsOnlyChatTitles() {
+    let state = RadiusNativeBrowserShellState(shellId: "review", activeTabId: 2,
+      tabs: [.init(tabId: 1, title: "Finished", faviconStatus: .done),
+        .init(tabId: 2, title: "Docs"), .init(tabId: 3, title: "Plan", isChatPane: true),
+        .init(tabId: 4, title: "Build", url: "radius://chat/4", needsAttention: true)],
+      tabGroups: [.init(id: "g", name: "Group", tabIds: [2, 3, 4], collapsed: true)],
+      splitLayout: .init(slots: [.init(id: "slot", root: .split(id: "split", axis: .horizontal,
+        children: [.leaf(id: "docs", tabId: 2), .leaf(id: "plan", tabId: 3), .leaf(id: "build", tabId: 4)],
+        sizes: [0.3, 0.3, 0.4]))], activeSlotId: "slot", focusedCellId: "docs"))
+    let scene = RadiusSidebarSceneBuilder.reviewQueue(state: state, firstSeen: [:],
+      base: RadiusSidebarSceneBuilder.build(state: state, style: .sidebarBrowser),
+      metrics: RadiusNativeTabStyle.sidebarBrowser.metrics)
+    XCTAssertEqual(scene.chromeItems.map(\.title), ["Priority"])
+    XCTAssertEqual(scene.rows.map(\.tabIds), [[2, 3, 4], [1]])
+    XCTAssertEqual(scene.rows.map(\.title), ["Plan  ·  Build", "Finished"])
+    XCTAssertEqual(scene.rows.map(\.active), [true, false])
+  }
+
   func testInterleavedWorktreeGroupsRemainInsideTheirProjectSpace() throws {
     for pinned in [false, true] {
       for collapsed in [false, true] {

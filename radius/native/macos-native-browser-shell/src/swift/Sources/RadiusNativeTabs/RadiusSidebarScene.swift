@@ -262,14 +262,31 @@ public enum RadiusSidebarSceneBuilder {
       if tab.faviconStatus == .streaming { return 1 }
       return pinnedGroupTabs.contains(tab.tabId) ? 0 : -1
     }
-    let tabs = state.tabs.enumerated().filter { !shelfIDs.contains($0.element.tabId) }.sorted { lhs, rhs in
-      let left = lhs.element, right = rhs.element
-      if priority(left) != priority(right) { return priority(left) > priority(right) }
-      let leftDate = activityDate(left), rightDate = activityDate(right)
-      return leftDate == rightDate ? lhs.offset < rhs.offset : leftDate > rightDate
-    }.map(\.element)
-    let sections = Dictionary(grouping: tabs) { tab in
-      priority(tab) >= 0 ? 0 : calendar.component(.weekday, from: activityDate(tab))
+    struct ReviewSlot {
+      let id: String
+      let tabIds: [Int]
+      let title: String
+      let priority: Int
+      let date: Date
+      let pinned: Bool
+    }
+    let tabsByID = Dictionary(state.tabs.map { ($0.tabId, $0) }, uniquingKeysWith: { first, _ in first })
+    // Read slots directly so collapsed groups still contribute their chats.
+    let slots = RadiusTabLayoutEngine.slotOrder(in: state).slots.compactMap { slot -> ReviewSlot? in
+      let panes = slot.tabIds.compactMap { tabsByID[$0] }
+      guard let first = panes.first, shelfIDs.isDisjoint(with: slot.tabIds) else { return nil }
+      let chats = panes.filter { $0.isChatPane == true || $0.url.hasPrefix("radius://chat/") }
+      let displayed = chats.isEmpty ? panes : chats
+      let rank = displayed.map(priority).max() ?? -1
+      let date = displayed.filter { priority($0) == rank }.map(activityDate).max() ?? now
+      let title = displayed.map(\.title).filter { !$0.isEmpty }.joined(separator: "  ·  ")
+      return ReviewSlot(id: "review-tab-\(slot.id)", tabIds: panes.map(\.tabId),
+        title: title.isEmpty ? "New Tab" : title, priority: rank, date: date, pinned: first.pinned)
+    }.sorted { lhs, rhs in
+      lhs.priority == rhs.priority ? lhs.date > rhs.date : lhs.priority > rhs.priority
+    }
+    let sections = Dictionary(grouping: slots) { slot in
+      slot.priority >= 0 ? 0 : calendar.component(.weekday, from: slot.date)
     }
     let today = calendar.component(.weekday, from: now)
     let order = [0] + (0..<7).map { (today - 1 - $0 + 7) % 7 + 1 }
@@ -284,9 +301,9 @@ public enum RadiusSidebarSceneBuilder {
       let title = section == 0 ? "Priority" : calendar.standaloneWeekdaySymbols[section - 1]
       headers.append(.init(id: "review-section-\(section)", kind: .reviewHeader,
         frame: frame(height: metrics.groupHeaderHeight), title: title))
-      for tab in sections[section] ?? [] {
-        rows.append(.init(id: "review-tab-\(tab.tabId)", kind: .tab, tabIds: [tab.tabId], groupId: nil,
-          title: tab.title, active: tab.tabId == state.activeTabId, pinned: tab.pinned, collapsed: false,
+      for slot in sections[section] ?? [] {
+        rows.append(.init(id: slot.id, kind: .tab, tabIds: slot.tabIds, groupId: nil,
+          title: slot.title, active: slot.tabIds.contains(state.activeTabId ?? -1), pinned: slot.pinned, collapsed: false,
           frame: frame(height: metrics.rowHeight)))
       }
     }
