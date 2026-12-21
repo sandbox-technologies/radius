@@ -1,5 +1,5 @@
 import { isChatPageUrl, parseChatPageUrl } from '../chat/chat-url'
-import { DEFAULT_CHAT_CHROME_TITLE } from '../tabs/browser-tab-title'
+import { CHAT_NOT_FOUND_CHROME_TITLE, conversationTitle, DEFAULT_CHAT_CHROME_TITLE, sameChatRoute } from '../tabs/browser-tab-title'
 import { activeSlotPanes } from '../tabs/adjacent-split-pane'
 import { runtimeModelIconName } from '../chat/runtime-model-icon'
 import { isChatCreationUrl } from '../chat/chat-creation-seed'
@@ -169,6 +169,15 @@ export class AppKitProjectionCache {
     return row
   }
 
+  restoredChatTitle(tab: TabState) {
+    const previous = this.rows.get(tab.id)
+    // A navigation can retain the old document title until its first commit.
+    const nativeTitle = conversationTitle(tab.title)
+    if (!previous?.state || (nativeTitle && previous.state.title !== tab.title)) return nativeTitle
+    if (!sameChatRoute(tab.url, previous.state.url)) return null
+    return tabTitleOverrideFromMetadata(previous.state.metadata) ? nativeTitle : conversationTitle(previous.row.title)
+  }
+
   retain(ids: readonly number[]) {
     const live = new Set(ids)
     for (const id of this.rows.keys()) if (!live.has(id)) this.rows.delete(id)
@@ -302,24 +311,28 @@ export function projectAppKitWindow(model: BrowserWindowModel, presentation: Win
     ? new Map(supplemental.splitPaneToolbars.map(toolbar => [`${toolbar.tabId}:${toolbar.cellId}`, toolbar]))
     : null
   const chatTitle = (tab: TabState, candidate?: string | null) => {
-    // WebContents may retain the previous document title during navigation.
     // A draft has no conversation whose title could be inherited.
     if (!parseChatPageUrl(tab.url)) return DEFAULT_CHAT_CHROME_TITLE
-    const title = candidate?.trim()
-    return title && !isChatPageUrl(title) ? title : DEFAULT_CHAT_CHROME_TITLE
+    // The initial HTML title can arrive between native restore and host hydration.
+    // The renderer also reports "Chat not found" until its chat list loads, so a
+    // saved title wins over it.
+    return conversationTitle(candidate) ?? (cache ? cache.restoredChatTitle(tab) : conversationTitle(tab.title))
+      ?? (candidate === CHAT_NOT_FOUND_CHROME_TITLE ? candidate : DEFAULT_CHAT_CHROME_TITLE)
   }
   const address = (tabId: number | null) => {
     const tab = tabId === null ? undefined : states.get(tabId)
     const address = supplemental?.addressBarPresentation
     const chat = tab && isChatPageUrl(tab.url)
-    const extra = address?.tabId === tabId && (!chat ||
-      (parseChatPageUrl(tab.url) && toUserFacingInternalPageUrl(address.url) === toUserFacingInternalPageUrl(tab.url)))
-      ? address : null
+    const extra = address?.tabId === tabId && (!chat || sameChatRoute(tab.url, address.url)) ? address : null
+    const row = chat ? supplemental?.tabs.find(value => value.tabId === tab.id) : null
+    const rowTitle = chat && row && sameChatRoute(tab.url, row.url) ? row.title : null
     return {
       displaySubtitle: null, displayPathLabel: null, displayPathLabelTrailingSlash: false,
       zoomPercent: null, zoomSequence: null, zoomCommand: null, zoomOccurredAtMs: null,
       ...extra,
-      displayTitle: chat ? chatTitle(tab, extra?.displayTitle ?? (extraTabs?.get(tab.id)?.url === toUserFacingInternalPageUrl(tab.url) ? extraTabs?.get(tab.id)?.title : null)) : extra?.displayTitle ?? null,
+      displayTitle: chat
+        ? chatTitle(tab, conversationTitle(extra?.displayTitle) ?? rowTitle ?? extra?.displayTitle)
+        : extra?.displayTitle ?? null,
       tabId, url: tab?.url ?? '', loading: Boolean(tab?.loading), loadProgress: tab?.loadProgress ?? 0,
     }
   }
@@ -335,8 +348,9 @@ export function projectAppKitWindow(model: BrowserWindowModel, presentation: Win
     const tab = states.get(tabId)
     const project = (): TabRow => {
       // Native durable titles override optional renderer conversation labels.
-      const surfaceExtra = extra && extra.url === toUserFacingInternalPageUrl(tab?.url) ? extra : undefined
       const surface = isChatPageUrl(tab?.url) ? 'chat' : parseRadiusCoreSurfaceUrl(tab?.url)?.surfaceName
+      const surfaceExtra = extra && (extra.url === toUserFacingInternalPageUrl(tab?.url)
+        || (surface === 'chat' && sameChatRoute(tab?.url, extra.url))) ? extra : undefined
       const surfaceTitle = (surface === 'chat' || surface === 'terminal') ? surfaceExtra?.title.trim() : null
       const title = tabTitleOverrideFromMetadata(tab?.metadata) ?? (tab && surface === 'chat'
         ? chatTitle(tab, surfaceTitle)

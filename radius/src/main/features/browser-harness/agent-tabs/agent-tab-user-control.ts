@@ -12,6 +12,7 @@ import { browserSessions } from '../session/index'
 
 export function registerAgentTabUserControl(
   cancelTurn: (request: { requestId: string; turnId: string }) => void,
+  onTakeControl?: (request: { requestId: string; turnId: string }) => void,
 ): void {
   ipcMain.handle(AGENT_TABS_USER_CONTROL_CHANNEL, async (event, request: AgentTabUserControlRequest): Promise<AgentTabUserControlResponse> => {
     if (!request || (request.action !== 'take-control' && request.action !== 'stop')) return { ok: false }
@@ -23,6 +24,7 @@ export function registerAgentTabUserControl(
     // Revoke before any async cleanup: even input already waiting for cursor
     // arrival must fail its final lease check. Chat reconnection cannot revive it.
     if (!takeOverBrowserHarnessControlLease(lease)) return { ok: false }
+    onTakeControl?.(lease)
     unregisterBrowserHarnessCursorTurn(lease)
     const restoringPresentation = browserSessions.restorePagePresentationForOwner(lease)
     if (request.action === 'stop') cancelTurn(lease)

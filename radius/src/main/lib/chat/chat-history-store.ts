@@ -66,6 +66,7 @@ export class SqliteChatHistoryStore {
   private readonly conversationIndex: SqliteChatConversationIndexStore
   private readonly selectSession: StatementLike
   private readonly upsertSession: StatementLike
+  private readonly estimateSessionBytes: StatementLike
   constructor(
     db: AgentChatDatabase = openAgentChatDatabase(),
     conversationIndex = new SqliteChatConversationIndexStore(db),
@@ -76,6 +77,20 @@ export class SqliteChatHistoryStore {
     this.selectSession = this.db.prepare(`
       SELECT updated_at FROM chat_sessions
       WHERE scope_hash = ? AND session_hash = ?
+    `)
+    this.estimateSessionBytes = this.db.prepare(`
+      SELECT COALESCE(SUM(CASE WHEN completed THEN total - deltas ELSE total END), 0) AS total_bytes
+      FROM (
+        SELECT
+          SUM(LENGTH(e.payload_json)) AS total,
+          SUM(CASE WHEN e.kind = 'message.delta' THEN LENGTH(e.payload_json) ELSE 0 END) AS deltas,
+          MAX(e.kind = 'message.completed') AS completed
+        FROM turns t
+        JOIN events e ON e.turn_id = t.id
+        WHERE t.conversation_id = ?
+          AND e.kind IN ('turn.started', 'system.notice', 'message.completed', 'message.delta')
+        GROUP BY t.id
+      )
     `)
     this.upsertSession = this.db.prepare(`
       INSERT INTO chat_sessions (
@@ -134,7 +149,8 @@ export class SqliteChatHistoryStore {
       `).get(key.scopeHash, key.sessionHash) as { bytes: number }
       return row.bytes
     }
-    return Buffer.byteLength(JSON.stringify(providerHistory(this.db, request.sessionId)))
+    const row = this.estimateSessionBytes.get(request.sessionId) as { total_bytes?: number } | undefined
+    return Number(row?.total_bytes ?? 0)
   }
 
   async load(request: SqliteChatHistoryLoadRequest): Promise<SqlitePersistedChatSession> {

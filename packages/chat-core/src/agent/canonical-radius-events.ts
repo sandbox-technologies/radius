@@ -279,9 +279,12 @@ function textFromToolContent(value: unknown): string {
 
 function inferPatchPathFromToolText(text: string): string {
   if (!text) return ''
-  const candidates = text.match(/\b(?:in|to|from)\s+([A-Za-z0-9_./@+-]+\/[A-Za-z0-9_./@+-]+)(?=[\s.)]|$)/g) ?? []
+  const candidates = text.match(/\b(?:in|to|from)\s+(\/?[A-Za-z0-9_.@+-]+(?:\/[A-Za-z0-9_.@+-]+)+)(?=[\s.)]|$)/g) ?? []
   for (let index = candidates.length - 1; index >= 0; index--) {
-    const candidate = candidates[index].replace(/^(?:in|to|from)\s+/, '').replace(/[.)]+$/, '')
+    let candidate = candidates[index].replace(/^(?:in|to|from)\s+/, '')
+    let end = candidate.length
+    while (end > 0 && (candidate[end - 1] === '.' || candidate[end - 1] === ')')) end--
+    candidate = candidate.slice(0, end)
     const path = normalizePatchPath(candidate)
     if (path) return path
   }
