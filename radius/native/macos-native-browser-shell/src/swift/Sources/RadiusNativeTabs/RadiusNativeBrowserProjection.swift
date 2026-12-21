@@ -1,5 +1,5 @@
 import Foundation
-import RadiusBrowserBridge
+import ElectronBrowser
 
 public enum RadiusNativeBrowserBindingError: Error, Equatable {
   case invalidPresentation(String)

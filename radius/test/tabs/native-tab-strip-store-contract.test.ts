@@ -99,8 +99,22 @@ test('native selection is authoritative for active and highlighted state', () =>
     'bool WebContentsHolder::ApplyTabStripModelSelectionSideEffects(',
     'bool WebContentsHolder::ApplyTabStripModelSelectionStateDeferred(',
   )
-  assertIncludes(selectionEffects, 'highlighted_ = selected;')
-  assertIncludes(selectionEffects, 'SetIsActiveTab(web_contents_,')
+  assertOrder(
+    selectionEffects,
+    ['highlighted_ = selected;', 'PushActiveTabLiveState();'],
+    'publish selection only after updating the local highlight',
+  )
+  const liveState = sliceBetween(
+    holder,
+    'void WebContentsHolder::PushActiveTabLiveState()',
+    'void WebContentsHolder::PushAutoDiscardableLiveState()',
+  )
+  assertIncludes(liveState, 'GetPresentationTarget(web_contents_.get())')
+  // A retained Space can preserve its selection without being foreground.
+  assertIncludes(
+    liveState.replace(/\s+/g, ''),
+    'SetIsActiveTab(web_contents_,highlighted_&&(!presentation||!presentation->window||presentation->active))',
+  )
   assertIncludes(selectionEffects, 'FocusTabLayoutForEmbedder(')
   assertNotIncludes(selectionEffects, 'SetHighlighted(')
 })
@@ -266,8 +280,13 @@ test('group enumeration merges native live collections with explicit empty proje
   assertIncludes(groups, 'Empty Sol project groups are semantic window records')
   assertNotIncludes(groups, 'FirstLiveHolderForTabGroupFromHolderFallback')
   const service = readWorkspaceFile('electron-dev/src/electron/shell/browser/api/electron_api_web_contents_service.cc')
-  const projection = sliceBetween(service, 'std::string CurrentWindowTabGroupsJson(', 'bool IsProjectGroupOrderTrace(')
-  assertIncludes(projection, 'GetTabGroupsForEmbedder(embedder)')
+  const projection = sliceBetween(service, 'base::Value::List CurrentWindowTabGroupsValue(', 'bool IsProjectGroupOrderTrace(')
+  assertOrder(projection, [
+    'GetTabGroupsForEmbedder(embedder)',
+    'groups.Append(CurrentWindowTabGroupToValue(details))',
+    'std::string CurrentWindowTabGroupsJson(',
+    'JsonFromValue(base::Value(CurrentWindowTabGroupsValue(embedder)))',
+  ], 'serialize the canonical group collection')
   assertNotIncludes(projection, 'GetIdsForEmbedder(')
 })
 
@@ -367,10 +386,16 @@ test('native model observers publish structural changes; sidecar-only changes pu
 
   const observer = sliceBetween(
     browserWindow,
-    'void ElectronBrowserWindowInterface::ScheduleCurrentWindowModelObserverEmit()',
+    'void ElectronBrowserWindowInterface::ScheduleCurrentWindowModelObserverEmit(',
     'void ElectronBrowserWindowInterface::OnTabStripModelDestroyed(',
   )
-  assertIncludes(observer, 'OnTabStripModelChanged(')
+  assertOrder(observer, [
+    '++native_model_revision_;',
+    'NotifyNativePresentationChanged(change);',
+    'ScheduleCurrentWindowWebContentsChanged(embedder);',
+    'OnTabStripModelChanged(',
+    'ScheduleCurrentWindowModelObserverEmit(observation);',
+  ], 'publish native revision before deferred renderer notification and forward model changes')
   assertIncludes(observer, 'OnTabPinnedStateChanged(')
   assertIncludes(observer, 'TabGroupedStateChanged(')
   assertIncludes(observer, 'OnTabGroupChanged(')

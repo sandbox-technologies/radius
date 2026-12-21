@@ -1,10 +1,10 @@
 import type { ClaudeCodeSessionManager } from './session-manager'
 import type { BrowserShellChatBackgroundTasksSnapshot } from '@shared/chat/contracts'
-import { isPathWithinWorkspace } from '@main/features/worktrees/workspace-activity-guard'
+import { isPathWithinWorkspace } from '@main/lib/workspace-activity-guard'
 
 export type ClaudeSessionService = Pick<ClaudeCodeSessionManager,
   'startTurn' | 'interruptTurn' | 'steerTurn' | 'stopSession' | 'closeAll' |
-  'subscribeBackgroundTasks' | 'getBackgroundTasks' | 'stopBackgroundTask' | 'hasActiveProject' | 'stopProject' |
+  'hasBackgroundWork' | 'subscribeBackgroundTasks' | 'getBackgroundTasks' | 'stopBackgroundTask' | 'hasActiveProject' | 'stopProject' |
   'setInitialRemoteLocation' | 'getRemoteLocation' | 'subagentMessagingCapability' |
   'sendSubagentMessage' | 'setLivePermissionMode' | 'recordConversationActivity' | 'prepareRefusalRetry'>
 type StartInput = Parameters<ClaudeSessionService['startTurn']>[0]

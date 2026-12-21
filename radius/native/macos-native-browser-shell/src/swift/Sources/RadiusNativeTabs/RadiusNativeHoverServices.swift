@@ -1,5 +1,5 @@
 import Foundation
-import RadiusBrowserBridge
+import ElectronBrowser
 
 /// Feature data is supplied explicitly by native product services. These values
 /// cannot replace the engine's tab identity, order, URL, pin or split membership.

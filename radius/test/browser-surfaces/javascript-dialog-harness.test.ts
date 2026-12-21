@@ -6,6 +6,7 @@ import { resolve } from 'node:path'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
+import * as windowLifetime from '../../src/main/browser-runtime/window-lifetime.ts'
 import * as contracts from '../../src/shared/dialogs/contracts.ts'
 import * as failureResponse from '../../src/shared/dialogs/failure-response.ts'
 import { JavaScriptDialogRegistry } from '../../src/main/features/dialogs/javascript-dialog-registry.ts'
@@ -41,6 +42,7 @@ function harness(closing = false) {
   }
   const dependencies: Record<string, unknown> = {
     '../../windows/close-diagnostic-events': { traceClose: () => {} },
+    '../../browser-runtime/window-lifetime': windowLifetime,
     electron: {
       BrowserWindow: { fromWebContents: () => parent },
       ipcMain: { on: (_channel: string, callback: typeof updateBounds) => { updateBounds = callback },

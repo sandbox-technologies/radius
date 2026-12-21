@@ -19,8 +19,8 @@ import type {
 } from '@shared/chat/contracts'
 import { isBrowserShellPermissionMode } from '@shared/chat/agent-permission-settings'
 import {
-  isPiCodexIntelligenceLevel,
-} from '@shared/pi/codex-runtime-settings'
+  isRuntimeIntelligenceLevel,
+} from '@shared/agent-runtime/model-controls'
 import { normalizeRuntimeSelection } from '@shared/internal-pages/newtab-presentation-seed'
 
 type InternalPageMessagePayload = Record<string, unknown>
@@ -199,19 +199,12 @@ export function toChatPageCommand(payload: unknown): ChatPageCommand | null {
     const rawCapabilities = message.capabilities && typeof message.capabilities === 'object'
       ? message.capabilities as Record<string, unknown>
       : null
-    const surfaceOwnedTurnHydration = rawCapabilities?.surfaceOwnedTurnHydration
     const capabilities: ChatPageReadyCapabilities | undefined =
-      typeof surfaceOwnedTurnHydration === 'number' && Number.isFinite(surfaceOwnedTurnHydration)
-        ? {
-            surfaceOwnedTurnHydration: Math.max(0, Math.floor(surfaceOwnedTurnHydration)),
-            messageReferences: rawCapabilities?.messageReferences === true,
-          }
-        : undefined
+      rawCapabilities?.warmNewtabReset === 1 ? { warmNewtabReset: 1 } : undefined
     return {
       type,
       chatId: typeof message.chatId === 'string' ? message.chatId : null,
       ...(capabilities ? { capabilities } : {}),
-      ...(message.requireMessages === true ? { requireMessages: true } : {}),
     }
   }
   if (type === 'preview-tab') {
@@ -268,12 +261,12 @@ export function toChatPageCommand(payload: unknown): ChatPageCommand | null {
         ...(typeof message.expectedTurnId === 'string' ? { expectedTurnId: message.expectedTurnId } : {}),
       }
     }
-    const { messageIndex } = toMessagePayload(message.resubmit)
+    const { messageIndex, messageId } = toMessagePayload(message.resubmit)
     return {
       type, ...content, ...preserveDraft,
       ...(message.codexContextRecovery === 'image-limit' ? { codexContextRecovery: 'image-limit' as const } : {}),
       ...(typeof messageIndex === 'number'
-        ? { resubmit: { messageIndex: Math.max(0, Math.floor(messageIndex)) } }
+        ? { resubmit: { messageId: typeof messageId === 'string' ? messageId : '', messageIndex: Math.max(0, Math.floor(messageIndex)) } }
         : {}),
     }
   }
@@ -290,7 +283,6 @@ export function toChatPageCommand(payload: unknown): ChatPageCommand | null {
   if (
     (
       type === 'cancel' ||
-      type === 'continue' ||
       type === 'set-draft' ||
       type === 'select-runtime' ||
       type === 'update-runtime' ||
@@ -325,7 +317,7 @@ export function toChatPageCommand(payload: unknown): ChatPageCommand | null {
     return { type, model }
   }
   if (type === 'set-default-chat-effort') {
-    if (typeof message.effort !== 'string' || !isPiCodexIntelligenceLevel(message.effort)) return null
+    if (typeof message.effort !== 'string' || !isRuntimeIntelligenceLevel(message.effort)) return null
     return { type, effort: message.effort }
   }
   if (type === 'set-default-chat-permissions') {

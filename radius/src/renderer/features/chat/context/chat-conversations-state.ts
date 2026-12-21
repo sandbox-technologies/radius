@@ -38,6 +38,16 @@ export type BrowserShellChatConversationLabelSource =
   | 'harness'
   | 'user'
 
+/** Local recovery data, never a durable conversation or a selectable transcript.
+ * A profile-scoped lookup can omit a deleted or transferred-away record. Keep
+ * its passive draft losslessly without replaying its former write authority. */
+export type UnavailableChatConversations = Record<string, Array<{
+  scopeId: string
+  location: 'open' | 'history'
+  conversation: BrowserShellChatConversation
+}>>
+const EMPTY_UNAVAILABLE_CONVERSATIONS: UnavailableChatConversations = Object.freeze({})
+
 export interface BrowserShellChatConversationLabelUpdateOptions {
   source?: BrowserShellChatConversationLabelSource
   replacePolicy?: BrowserShellChatConversationTitleReplacePolicy
@@ -69,6 +79,7 @@ export type ChatConversationsState = {
   projectsById: Record<string, ProjectRecord>
   conversationsByScopeId: Record<string, BrowserShellChatConversation[]>
   conversationHistoryByScopeId: Record<string, BrowserShellChatConversation[]>
+  unavailableConversationsById?: UnavailableChatConversations
   activeConversationIdByBrowserTabId: Record<number, string>
   tabExtrasById: Record<number, BrowserShellChatTabExtras>
   runtimeByConversationId: Record<string, Partial<BrowserShellRuntimeSelection>>
@@ -86,6 +97,7 @@ export function createEmptyChatConversationsState(): ChatConversationsState {
     projectsById: {},
     conversationsByScopeId: {},
     conversationHistoryByScopeId: {},
+    unavailableConversationsById: {},
     activeConversationIdByBrowserTabId: {},
     tabExtrasById: {},
     runtimeByConversationId: {},
@@ -99,6 +111,17 @@ function readObjectRecord<T>(value: unknown): Record<string, T> {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? value as Record<string, T>
     : {}
+}
+
+function readUnavailableConversations(value: unknown): UnavailableChatConversations {
+  return Object.fromEntries(Object.entries(readObjectRecord<unknown>(value)).flatMap(([id, records]) => {
+    if (!id || id === '__proto__' || id === 'constructor' || id === 'prototype' || !Array.isArray(records)) return []
+    const valid = records.every(item => {
+      const record = readObjectRecord<unknown>(item), conversation = readObjectRecord<unknown>(record.conversation)
+      return typeof record.scopeId === 'string' && (record.location === 'open' || record.location === 'history') && conversation.id === id
+    })
+    return valid ? [[id, records as UnavailableChatConversations[string]]] : []
+  }))
 }
 
 function readRuntimeSelections(value: unknown): Record<string, Partial<BrowserShellRuntimeSelection>> {
@@ -204,6 +227,7 @@ export function loadInitialChatConversationsState(): ChatConversationsState {
           : {},
       conversationsByScopeId,
       conversationHistoryByScopeId,
+      unavailableConversationsById: readUnavailableConversations(parsed.unavailableConversationsById),
       activeConversationIdByBrowserTabId: {},
       tabExtrasById:
         parsed.tabExtrasById && typeof parsed.tabExtrasById === 'object'
@@ -231,11 +255,30 @@ export function loadInitialChatConversationsState(): ChatConversationsState {
   }
 }
 
-export function persistChatConversationsState(state: ChatConversationsState): void {
+/** Explicit durable schema. A host state may also contain live tab projections,
+ * pending attachments and other transient fields which are not restored here. */
+export function chatConversationsPersistenceState(state: ChatConversationsState): ChatConversationsState {
+  return {
+    projectsById: state.projectsById,
+    conversationsByScopeId: state.conversationsByScopeId,
+    conversationHistoryByScopeId: state.conversationHistoryByScopeId,
+    unavailableConversationsById: state.unavailableConversationsById ?? EMPTY_UNAVAILABLE_CONVERSATIONS,
+    activeConversationIdByBrowserTabId: state.activeConversationIdByBrowserTabId,
+    tabExtrasById: state.tabExtrasById,
+    runtimeByConversationId: state.runtimeByConversationId,
+    runtimeStatusByConversationId: state.runtimeStatusByConversationId,
+    dismissedCurrentTabByConversationId: state.dismissedCurrentTabByConversationId,
+    displayedCurrentTabByConversationId: state.displayedCurrentTabByConversationId,
+  }
+}
+
+export function persistChatConversationsState(state: ChatConversationsState): boolean {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(chatConversationsPersistenceState(state)))
+    return true
   } catch {
-    // Persistence is best-effort; chat still works in memory.
+    // Chat still works in memory, but callers must not memoize a failed save.
+    return false
   }
 }
 

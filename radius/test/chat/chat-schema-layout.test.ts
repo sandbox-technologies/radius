@@ -35,6 +35,43 @@ function subagentEvent(turnId: string, seq: number, agentThreadId: string): Cano
   } as CanonicalRadiusAgentEvent
 }
 
+test('fresh journals use the sequence primary key for ordered replay without a duplicate index', async () => {
+  await withDatabase((db) => {
+    ensureAgentChatSchema(db)
+    ensureAgentChatSchema(db)
+    const indexes = db.prepare("SELECT name, origin FROM pragma_index_list('events')").all() as Array<{ name: string; origin: string }>
+    const primary = indexes.find(index => index.origin === 'pk')
+    assert.ok(primary)
+    const matching = indexes.filter(index => {
+      const columns = db.prepare('SELECT name FROM pragma_index_info(?) ORDER BY seqno').all(index.name)
+      return columns.map(column => (column as { name: string }).name).join(',') === 'turn_id,seq'
+    })
+    assert.deepEqual(matching, [primary])
+    for (const limit of ['', ' LIMIT 25']) {
+      const plan = db.prepare(`EXPLAIN QUERY PLAN SELECT payload_json FROM events
+        WHERE turn_id = ? AND seq > ? ORDER BY seq ASC${limit}`).all('turn', 1) as Array<{ detail: string }>
+      assert.ok(plan.some(row => String(row.detail).includes(primary.name)))
+      assert.ok(!plan.some(row => String(row.detail).includes('TEMP B-TREE')))
+    }
+  })
+})
+
+test('schema initialization preserves the sequence index and events written by older builds', async () => {
+  await withDatabase((db) => {
+    ensureAgentChatSchema(db)
+    db.exec('CREATE INDEX IF NOT EXISTS idx_agent_chat_events_turn_seq ON events(turn_id, seq)')
+    const insert = db.prepare("INSERT INTO events VALUES ('turn', ?, ?, 'tool.completed', 1, '{}')")
+    insert.run(2, 'second')
+    insert.run(1, 'first')
+    ensureAgentChatSchema(db)
+    assert.ok(db.prepare("SELECT 1 FROM pragma_index_list('events') WHERE name = 'idx_agent_chat_events_turn_seq'").get())
+    assert.throws(() => insert.run(1, 'other'), /UNIQUE/)
+    assert.throws(() => insert.run(3, 'first'), /UNIQUE/)
+    assert.deepEqual(db.prepare("SELECT event_id FROM events WHERE turn_id = 'turn' ORDER BY seq").all()
+      .map(row => (row as { event_id: string }).event_id), ['first', 'second'])
+  })
+})
+
 test('legacy turn_file_changes is rebuilt with patch text stored last', async () => {
   await withDatabase((db) => {
     // The original layout; display_diff, first_changed_line and snapshot_scope

@@ -9,6 +9,8 @@
  * incremental diffing and state tracking for efficient streaming.
  */
 
+import { assistantSegmentKey } from './agent/assistant-segment-key'
+import { appendedPayload } from './agent/tool-output-append'
 import type {
   AgentEvent,
   AgentThinkingEvent,
@@ -28,7 +30,7 @@ import { groupInterleavedBatches, parseItemKeyNum } from './agent/group-interlea
 import { isCompactionItem, isPlanItem, isSubagentItem } from './agent/tool-semantics'
 import { legacyInterleavedModeForSource, type InterleavedToolGrouping } from './agent/legacy-harness-compat'
 import { reconcileText } from './agent/reconcile-text'
-import { isTurnFilePatchEvent, mergeFilePatchSnapshot, type FilePatchPayload, type TurnFileSnapshot } from './agent/file-patch-snapshot'
+import { applyItemDelta, type FilePatchPayload } from './agent/file-delta'
 
 import type {
   ThinkingItem,
@@ -132,17 +134,15 @@ export class IncrementalAgentProcessor {
   // Item state maps (keyed by unique identifiers)
   private thinkingByRunId = new Map<string, ThinkingItem>()
   private thinkingListByRunId = new Map<string, ThinkingItem[]>()
-  private assistantBySegmentId = new Map<string, AssistantItem>()
+  private assistantBySegmentKey = new Map<string, AssistantItem>()
+  // A tool boundary can also mark an item final without completing the message.
+  private completedAssistants = new WeakSet<AssistantItem>()
   private assistantListByRunId = new Map<string, AssistantItem[]>()
   private activeAssistantByRunId = new Map<string, AssistantItem>()
   private assistantBoundaryPrefixBySegmentKey = new Map<string, string>()
   private toolByCallId = new Map<string, ToolItem>()
   // Track which tools belong to which thinking item (for nesting) - legacy, kept for reference
   private toolParentThinkingKey = new Map<string, string>()
-  // The latest turn-wide file snapshot per turn, shared by the edit tools of
-  // that turn (see mergeFilePatchSnapshot).
-  private turnFileSnapshotByTurnId = new Map<string, TurnFileSnapshot>()
-  
   // Adapter tracking for agent-specific behavior
   private adapterId: string | undefined
   // Harness-declared interleaved grouping mode (turn.started payload); when
@@ -212,6 +212,15 @@ export class IncrementalAgentProcessor {
    * Returns the full list of items (can be used with diff-based rendering).
    */
   processEvents(events: AgentEvent[], options?: IncrementalProcessorOptions): ProcessedAgentData {
+    return this.process(events, options, false)
+  }
+
+  /** For a durable cursor, the caller supplies only the unseen suffix. */
+  appendEvents(events: AgentEvent[], options?: IncrementalProcessorOptions): ProcessedAgentData {
+    return this.process(events, options, true)
+  }
+
+  private process(events: AgentEvent[], options: IncrementalProcessorOptions | undefined, append: boolean): ProcessedAgentData {
     let optionsChanged = false
     // Store adapterId for use in nesting logic
     if (options?.adapterId !== undefined && options.adapterId !== this.adapterId) {
@@ -251,7 +260,7 @@ export class IncrementalAgentProcessor {
     }
 
     // Fast path: no new events
-    if (events.length === this.processedEventCount && !this.isDirty) {
+    if (!append && events.length === this.processedEventCount && !this.isDirty) {
       return {
         events: this.allEvents,
         items: this.cachedItems ?? [],
@@ -272,17 +281,19 @@ export class IncrementalAgentProcessor {
     this.batchDirtyBatches.clear()
 
     // Process only new events without allocating a sliced copy
-    for (let i = this.processedEventCount; i < events.length; i++) {
+    for (let i = append ? 0 : this.processedEventCount; i < events.length; i++) {
       this.applyEvent(events[i])
     }
 
-    this.allEvents = events
-    this.processedEventCount = events.length
+    if (!append) {
+      this.allEvents = events
+      this.processedEventCount = events.length
+    }
     this.isDirty = true
 
     // Finalize if not streaming
     if (!options?.isStreaming) {
-      this.finalizeActiveItems()
+      this.finalizeActiveItems(events.at(-1)?.timestampMs)
     }
 
     // Patch cached outputs in-place when only existing items/batches mutated;
@@ -329,13 +340,12 @@ export class IncrementalAgentProcessor {
     this.allEvents = []
     this.thinkingByRunId.clear()
     this.thinkingListByRunId.clear()
-    this.assistantBySegmentId.clear()
+    this.assistantBySegmentKey.clear()
     this.assistantListByRunId.clear()
     this.activeAssistantByRunId.clear()
     this.assistantBoundaryPrefixBySegmentKey.clear()
     this.toolByCallId.clear()
     this.toolParentThinkingKey.clear()
-    this.turnFileSnapshotByTurnId.clear()
     this.interleavedBatchesByRunId.clear()
     this.toolsInInterleaved.clear()
     this.interleavedBatchByToolKey.clear()
@@ -542,7 +552,7 @@ export class IncrementalAgentProcessor {
         this.applyThinkingEvent(evt as AgentThinkingEvent, runId)
         break
       case 'question_resolved': {
-        const item = this.assistantBySegmentId.get(evt.itemId)
+        const item = this.assistantBySegmentKey.get(assistantSegmentKey(runId, evt.itemId))
         if (item?.asyncQuestions) {
           item.questionResolution = evt.resolution
           this.batchDirtyItems.set(item.key, item)
@@ -700,10 +710,6 @@ export class IncrementalAgentProcessor {
     return `${runId}-segment-${next}`
   }
 
-  private assistantSegmentKey(runId: string, segmentId: string): string {
-    return `${runId}::${segmentId}`
-  }
-
   private splitActiveAssistantAtCurrentItem(runId: string): void {
     const activeAssistant = this.activeAssistantByRunId.get(runId)
     if (!activeAssistant?.text) return
@@ -711,18 +717,18 @@ export class IncrementalAgentProcessor {
     activeAssistant.isFinal = true
     this.activeAssistantByRunId.delete(runId)
 
-    const segmentKey = this.assistantSegmentKey(runId, activeAssistant.segmentId)
+    const segmentKey = assistantSegmentKey(runId, activeAssistant.segmentId)
     const previousPrefix = this.assistantBoundaryPrefixBySegmentKey.get(segmentKey) ?? ''
     const nextPrefix = activeAssistant.text.startsWith(previousPrefix)
       ? activeAssistant.text
       : `${previousPrefix}${activeAssistant.text}`
     this.assistantBoundaryPrefixBySegmentKey.set(segmentKey, nextPrefix)
-    this.assistantBySegmentId.delete(activeAssistant.segmentId)
+    this.assistantBySegmentKey.delete(segmentKey)
   }
 
   private stripAssistantBoundaryPrefix(runId: string, modelCallId: string | undefined, text: string): string {
     if (!modelCallId) return text
-    const prefix = this.assistantBoundaryPrefixBySegmentKey.get(this.assistantSegmentKey(runId, modelCallId))
+    const prefix = this.assistantBoundaryPrefixBySegmentKey.get(assistantSegmentKey(runId, modelCallId))
     if (!prefix || !text.startsWith(prefix)) return text
     return text.slice(prefix.length)
   }
@@ -735,11 +741,6 @@ export class IncrementalAgentProcessor {
   }
 
   private ensureAssistant(runId: string, modelCallId?: string): AssistantItem {
-    if (modelCallId) {
-      const existing = this.assistantBySegmentId.get(modelCallId)
-      if (existing) return existing
-    }
-
     let activeItem = this.activeAssistantByRunId.get(runId)
 
     if (!activeItem || activeItem.isFinal) {
@@ -753,7 +754,7 @@ export class IncrementalAgentProcessor {
         isFinal: false,
       }
       this.activeAssistantByRunId.set(runId, activeItem)
-      this.assistantBySegmentId.set(segmentId, activeItem)
+      this.assistantBySegmentKey.set(assistantSegmentKey(runId, segmentId), activeItem)
       const list = this.assistantListByRunId.get(runId) ?? []
       list.push(activeItem)
       this.assistantListByRunId.set(runId, list)
@@ -778,16 +779,16 @@ export class IncrementalAgentProcessor {
           isFinal: false,
         }
         this.activeAssistantByRunId.set(runId, activeItem)
-        this.assistantBySegmentId.set(modelCallId, activeItem)
+        this.assistantBySegmentKey.set(assistantSegmentKey(runId, modelCallId), activeItem)
         const list = this.assistantListByRunId.get(runId) ?? []
         list.push(activeItem)
         this.assistantListByRunId.set(runId, list)
         this.batchStructureChanged = true
       } else {
         // Item was just created with no text — safe to remap its segmentId
-        this.assistantBySegmentId.delete(activeItem.segmentId)
+        this.assistantBySegmentKey.delete(assistantSegmentKey(runId, activeItem.segmentId))
         activeItem.segmentId = modelCallId
-        this.assistantBySegmentId.set(modelCallId, activeItem)
+        this.assistantBySegmentKey.set(assistantSegmentKey(runId, modelCallId), activeItem)
       }
     }
 
@@ -795,6 +796,12 @@ export class IncrementalAgentProcessor {
   }
 
   private applyAssistantEvent(evt: AgentAssistantEvent, runId: string): void {
+    const existing = evt.modelCallId
+      ? this.assistantBySegmentKey.get(assistantSegmentKey(runId, evt.modelCallId))
+      : undefined
+    // A late delta must not reopen a completed item or disturb a newer segment.
+    if (evt.delta && !evt.isFinal && existing && this.completedAssistants.has(existing)) return
+
     // Implicitly complete thinking when assistant text arrives
     this.completeActiveThinking(runId, evt.timestampMs)
 
@@ -811,7 +818,7 @@ export class IncrementalAgentProcessor {
       this.closeCurrentInterleavedBatch(runId, evt.timestampMs)
     }
 
-    const item = this.ensureAssistant(runId, evt.modelCallId)
+    const item = existing ?? this.ensureAssistant(runId, evt.modelCallId)
     if (evt.startedAtMs !== undefined) {
       item.startedAtMs = evt.startedAtMs
     } else if (item.startedAtMs === undefined) {
@@ -840,9 +847,10 @@ export class IncrementalAgentProcessor {
       // `reconcileText` below.
       item.text = text
       item.isFinal = true
-      this.activeAssistantByRunId.delete(runId)
+      this.completedAssistants.add(item)
+      if (this.activeAssistantByRunId.get(runId) === item) this.activeAssistantByRunId.delete(runId)
     } else {
-      item.text = reconcileText(item.text, text)
+      item.text = evt.delta ? item.text + text : reconcileText(item.text, text)
       item.isFinal = false
     }
     this.batchDirtyItems.set(item.key, item)
@@ -1087,21 +1095,15 @@ export class IncrementalAgentProcessor {
       const rawRecord = recordValue(evt.raw)
       const rawType = rawRecord?.type ?? rawRecord?.kind
       const isFilePatchSnapshot = rawType === 'file.patch.updated'
-      const nextStreamingOutput = isFilePatchSnapshot
-        ? (evt.streamingOutput ?? '')
-        : existingOutput + (evt.streamingOutput ?? '')
-      if (isFilePatchSnapshot) {
-        const turnKey = typeof rawRecord?.turnId === 'string' && rawRecord.turnId ? rawRecord.turnId : runId
-        const merged = mergeFilePatchSnapshot(existingPayload, evt, this.turnFileSnapshotByTurnId.get(turnKey))
-        if (isTurnFilePatchEvent(evt) && merged.turnFileSnapshot) {
-          this.turnFileSnapshotByTurnId.set(turnKey, merged.turnFileSnapshot)
-        }
-        item.payload = merged
+      if (evt.changeTotals) {
+        item.changeTotals = evt.changeTotals
+      } else if (isFilePatchSnapshot) {
+        item.payload = applyItemDelta(existingPayload, evt)
       } else {
-        item.payload = {
+        item.payload = appendedPayload(existingPayload, {
           ...existingPayload,
-          streamingOutput: nextStreamingOutput,
-        }
+          streamingOutput: existingOutput + (evt.streamingOutput ?? ''),
+        }, evt.streamingOutput ?? '')
       }
       // Set status to streaming to show streaming content in UI
       if (item.status !== 'completed') {
@@ -1211,7 +1213,6 @@ export class IncrementalAgentProcessor {
           ? { projectPath: evt.projectPath ?? existingPayload.projectPath }
           : {}),
         result: evt.result,
-        ...(existingPayload.turnFileSnapshot ? { turnFileSnapshot: existingPayload.turnFileSnapshot } : {}),
         ...(existingPayload.streamingOutput ? { streamingOutput: existingPayload.streamingOutput } : {}),
       }
     } else if (evt.subtype === 'cancelled' || evt.subtype === 'skipped') {
@@ -1226,7 +1227,6 @@ export class IncrementalAgentProcessor {
       const mergedArgs = { ...existingArgs, ...newArgs }
       item.payload = {
         args: mergedArgs,
-        ...(existingPayload.turnFileSnapshot ? { turnFileSnapshot: existingPayload.turnFileSnapshot } : {}),
         ...(evt.projectPath || existingPayload.projectPath
           ? { projectPath: evt.projectPath ?? existingPayload.projectPath }
           : {}),
@@ -1388,13 +1388,13 @@ export class IncrementalAgentProcessor {
   // Private: Cache Rebuilding
   // ============================================================================
 
-  private finalizeActiveItems(): void {
+  private finalizeActiveItems(timestampMs?: number): void {
     // Complete any remaining active thinking items
     for (const [_runId, thinkingItem] of this.thinkingByRunId.entries()) {
       if (!thinkingItem.isComplete) {
         thinkingItem.isComplete = true
         if (!thinkingItem.completedAtMs) {
-          thinkingItem.completedAtMs = Date.now()
+          thinkingItem.completedAtMs = timestampMs ?? thinkingItem.startedAtMs
         }
       }
     }
@@ -1407,7 +1407,7 @@ export class IncrementalAgentProcessor {
         if (!batch.isComplete && batch.items.length > 0) {
           batch.isComplete = true
           if (!batch.completedAtMs) {
-            batch.completedAtMs = batch.lastActivityAtMs ?? Date.now()
+            batch.completedAtMs = batch.lastActivityAtMs ?? timestampMs ?? batch.startedAtMs
           }
         }
       }
@@ -1456,7 +1456,8 @@ export class IncrementalAgentProcessor {
         kind: 'interleaved-explore',
         key: meta.key,
         runId: meta.runId,
-        items: [...batch.items],
+        // Keep the last published tool payload stable across in-place updates.
+        items: batch.items.map(item => ({ ...item })),
         isActive: !batch.isComplete,
         startedAtMs: batch.startedAtMs,
         completedAtMs: batch.completedAtMs,

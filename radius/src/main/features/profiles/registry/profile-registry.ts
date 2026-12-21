@@ -1,7 +1,7 @@
 import type { BrowserShellProfileRecord } from '@shared/profiles/contracts'
 import { isProfileColorId } from '@shared/profiles/palette'
 
-import { loadProfiles, saveProfiles, saveProfileRuntimeState } from './profile-store'
+import { loadProfiles, saveProfiles, scheduleProfileRuntimeState } from './profile-store'
 import { configuredProfile, configuredDefaultProfile } from '@main/features/settings/profile-config'
 import type { ProfileStoreData } from './types'
 import { nuxProfileDebug } from '@main/features/nux/nux-profile-debug'
@@ -175,9 +175,11 @@ export function createProfileRegistry(
       if (existing.lastOpenedAtMs === openedAtMs) return view(existing)
       const next = { ...existing, lastOpenedAtMs: openedAtMs }
       profiles[index] = next
-      ;(options.persist ?? saveProfileRuntimeState)({
+      const snapshot = (): ProfileStoreData => ({
         version: 1, profiles, defaultProfileId: defaultProfileId ?? undefined,
       })
+      if (options.persist) options.persist(snapshot())
+      else scheduleProfileRuntimeState(snapshot)
       return view(next)
     },
   }

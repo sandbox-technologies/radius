@@ -1,21 +1,9 @@
-import type { ChatAttachment, MentionContextDescriptor } from '@inspector/contracts'
-import type { ChatInputModelSelection } from '@inspector/chat-ui'
+import type { ChatAttachment } from '@inspector/contracts'
 import { createInternalPageStateStore } from '../shared/page-state-store'
 
 export interface PersistedQuoteAttachment {
   id: string
   text: string
-}
-
-export interface PersistedQueuedComposerMessage {
-  id: string
-  text: string
-  inputText: string
-  html: string
-  modelSelection?: ChatInputModelSelection
-  mentionContexts: MentionContextDescriptor[]
-  imageAttachments: ChatAttachment[]
-  quoteAttachments: PersistedQuoteAttachment[]
 }
 
 export interface PersistedChatPageState {
@@ -24,7 +12,6 @@ export interface PersistedChatPageState {
   updatedAt: number
   composer: {
     draft: string
-    queuedMessages: PersistedQueuedComposerMessage[]
     imageAttachments: ChatAttachment[]
     quoteAttachments: PersistedQuoteAttachment[]
     dismissedPageContextId?: string
@@ -62,12 +49,6 @@ function readAttachments(value: unknown): ChatAttachment[] {
     : []
 }
 
-function readMentionContexts(value: unknown): MentionContextDescriptor[] {
-  return Array.isArray(value)
-    ? value.filter((item): item is MentionContextDescriptor => isRecord(item))
-    : []
-}
-
 function readQuoteAttachments(value: unknown): PersistedQuoteAttachment[] {
   if (!Array.isArray(value)) return []
   return value.flatMap((item) => {
@@ -78,47 +59,6 @@ function readQuoteAttachments(value: unknown): PersistedQuoteAttachment[] {
   })
 }
 
-function readQueuedMessages(value: unknown): PersistedQueuedComposerMessage[] {
-  if (!Array.isArray(value)) return []
-  return value
-    .map((item): PersistedQueuedComposerMessage | null => {
-      if (!isRecord(item)) return null
-      const id = readString(item.id)
-      const inputText = readString(item.inputText)
-      const imageAttachments = readAttachments(item.imageAttachments)
-      const quoteAttachments = readQuoteAttachments(item.quoteAttachments)
-      if (!id || (!inputText.trim() && imageAttachments.length === 0 && quoteAttachments.length === 0)) {
-        return null
-      }
-      return {
-        id,
-        text: readString(item.text) || inputText,
-        inputText,
-        html: readString(item.html),
-        ...(isRecord(item.modelSelection)
-          ? {
-              modelSelection: {
-                model: readString(item.modelSelection.model),
-                ...(readString(item.modelSelection.provider)
-                  ? { provider: readString(item.modelSelection.provider) }
-                  : {}),
-                ...(readString(item.modelSelection.credentialSource)
-                  ? { credentialSource: readString(item.modelSelection.credentialSource) }
-                  : {}),
-                ...(readString(item.modelSelection.groupId)
-                  ? { groupId: readString(item.modelSelection.groupId) }
-                  : {}),
-              },
-            }
-          : {}),
-        mentionContexts: readMentionContexts(item.mentionContexts),
-        imageAttachments,
-        quoteAttachments,
-      }
-    })
-    .filter((item): item is PersistedQueuedComposerMessage => item !== null)
-}
-
 function emptyState(chatId: string): PersistedChatPageState {
   return {
     version: 1,
@@ -126,7 +66,6 @@ function emptyState(chatId: string): PersistedChatPageState {
     updatedAt: 0,
     composer: {
       draft: '',
-      queuedMessages: [],
       imageAttachments: [],
       quoteAttachments: [],
     },
@@ -151,7 +90,6 @@ export function normalizeChatPageState(chatId: string, value: unknown): Persiste
     updatedAt: readPositiveNumber(value.updatedAt, 0),
     composer: {
       draft: readString(composer.draft),
-      queuedMessages: readQueuedMessages(composer.queuedMessages),
       imageAttachments: readAttachments(composer.imageAttachments),
       quoteAttachments: readQuoteAttachments(composer.quoteAttachments),
       ...(readString(composer.dismissedPageContextId)

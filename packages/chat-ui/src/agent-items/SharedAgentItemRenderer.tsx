@@ -31,7 +31,6 @@ import { createAssistantMarkdownComponents } from '../markdown/assistantMarkdown
 import {
   bytesWrittenFromToolContent,
   deriveFileResultViewModel,
-  deriveIsNewFile,
   extractFileResults,
   fileContentFromToolContent,
   getDomain,
@@ -376,33 +375,24 @@ function SharedToolItemView({
       (args as { file_path?: unknown }).file_path ??
       (success as { path?: unknown }).path ??
       '')
-    const diffString = toolContentToString((success as { diffString?: unknown }).diffString) ||
-      toolContentToString((success as { diff?: unknown }).diff) ||
-      undefined
+    const patch = toolContentToString(success.patch)
     const streamingOutput = fileContentFromToolContent(payload.streamingOutput)
-    const beforeContent = toolContentToString((success as { beforeFullFileContent?: unknown }).beforeFullFileContent)
-    const content =
-      toolContentToString((success as { afterFullFileContent?: unknown }).afterFullFileContent) ||
-      fileContentFromToolContent((success as { content?: unknown }).content) ||
-      streamingOutput ||
-      undefined
-
     const leading = <ChatPathIcon path={filePath} />
     const linesAdded = typeof success.linesAdded === 'number' ? success.linesAdded : undefined
     const linesRemoved = typeof success.linesRemoved === 'number' ? success.linesRemoved : undefined
     const replacements = typeof success.replacements === 'number' ? success.replacements : undefined
-    const isNewFile = deriveIsNewFile(beforeContent, content, (success as { newFile?: unknown }).newFile)
+    const isNewFile = success.kind === 'add'
 
-    if (diffString || content || streamingOutput) {
+    if (patch || streamingOutput) {
       return (
         <EditToolPresentation
           active={active}
           wasCancelled={wasCancelled}
           fileName={getFileName(filePath || 'file')}
           language={normalizeLanguage(filePath.split('.').pop() || 'text')}
-          diffContent={diffString}
-          oldContent={beforeContent}
-          newContent={content}
+          diffContent={patch}
+          oldContent=""
+          newContent={streamingOutput}
           streamingOutput={streamingOutput}
           hasError={hasError}
           leading={leading}

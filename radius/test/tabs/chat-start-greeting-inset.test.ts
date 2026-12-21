@@ -14,10 +14,9 @@ test('the start greeting is centered above the composer, not above the default-b
   assert.equal(getStartGreetingBottomInsetPx(182, -5), 182)
 })
 
-test('boot shell and React publish the same greeting inset and the greeting uses it', () => {
+test('React publishes the greeting inset and the greeting uses it', () => {
   const read = (path: string) => readFileSync(new URL(`../../src/renderer/${path}`, import.meta.url), 'utf8')
   const publish = /syncChatInputFrameGeometry\(surface, inputFrame(?:, bottomInsetExtra)?\)/
-  assert.match(read('internal-pages/chat/boot-shell.ts'), publish)
   assert.match(read('features/chat/host/hooks/use-input-frame-height-var.ts'), publish)
   assert.match(
     read('shared/styles/browser-shell.css'),

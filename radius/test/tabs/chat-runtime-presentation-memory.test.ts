@@ -136,16 +136,14 @@ test('storage failures never throw into the boot path', () => {
 test('the chat page paints and keeps a restored chat on its remembered runtime', () => {
   const read = (path: string) => readFileSync(new URL(`../../src/renderer/internal-pages/chat/${path}`, import.meta.url), 'utf8')
   const boot = read('boot.ts')
-  const bootShell = read('boot-shell.ts')
   const selection = read('use-chat-runtime-selection.ts')
   const controls = read('use-chat-model-controls.ts')
   const submission = read('use-chat-submission.ts')
 
-  // Boot: read before the shell paints; an inherited split keeps its birth seed.
+  // An inherited split keeps its birth seed.
   assert.match(boot, /if \(!bootChatId \|\| inheritedRuntimeSeed\) return null/)
   assert.match(boot, /readChatRuntimePresentation\(presentationSeedStorage, bootChatId\)/)
-  assert.match(boot, /chatRuntime: chatBootRuntime\?\.runtime,/)
-  assert.match(bootShell, /options\.chatRuntime \? \{ runtime: options\.chatRuntime \} : options\.presentationSeed/)
+  assert.match(boot, /__radiusChatBootRuntime = chatBootRuntime/)
 
   // React: the remembered runtime outranks the shared default, never a snapshot.
   assert.match(selection, /BOOT_CHAT_RUNTIME\.chatId === \(resolvedChatId \?\? null\)/)

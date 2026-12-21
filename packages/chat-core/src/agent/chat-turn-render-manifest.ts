@@ -4,7 +4,6 @@ import { isCompactionItem, isPlanItem } from './tool-semantics'
 const MAX_TEXT_BLOCKS = 64
 const MAX_CODE_BLOCKS_PER_TEXT = 32
 const MAX_WORK_BLOCKS = 32
-const TURN_WORKTREE_DIFF_TOOL_NAME = 'turnworktreediff'
 
 /** Compact, string-free markdown geometry used by historical turn placeholders. */
 export interface ChatTextRenderManifest {
@@ -195,28 +194,7 @@ function planMarkdown(item: ToolItem): string | null {
   return value
 }
 
-function isTurnDiffTool(item: ToolItem): boolean {
-  return item.toolName?.trim().toLowerCase() === TURN_WORKTREE_DIFF_TOOL_NAME
-}
-
-function isTurnDiffSurface(item: AgentEventItem): boolean {
-  if (item.kind === 'tool') return isTurnDiffTool(item)
-  if (item.kind === 'explore') return item.items.length > 0 && item.items.every(isTurnDiffTool)
-  if (item.kind !== 'interleaved-explore') return false
-  let found = false
-  for (const child of item.items) {
-    if (child.kind === 'thinking-segment') {
-      if (child.text.trim()) return false
-      continue
-    }
-    if (!isTurnDiffTool(child)) return false
-    found = true
-  }
-  return found
-}
-
 function isRenderable(item: AgentEventItem): boolean {
-  if (isTurnDiffSurface(item)) return false
   switch (item.kind) {
     case 'assistant':
       return Boolean(item.asyncQuestions?.length) || item.text.trim().length > 0
@@ -262,8 +240,7 @@ function isFileChangeTool(item: ToolItem): boolean {
   const { failed } = toolPayload(item)
   if (failed) return false
   const name = item.toolName?.toLowerCase() ?? ''
-  return isTurnDiffTool(item)
-    || item.tool?.kind === 'edit'
+  return item.tool?.kind === 'edit'
     || item.tool?.kind === 'write'
     || /(?:^|_)(write|create|edit|patch|applypatch|filechange)(?:$|_)/.test(name)
     || name === 'str_replace'
@@ -276,10 +253,8 @@ function fileChangeCount(items: readonly AgentEventItem[]): number {
   for (const item of items) visitTools(item, (tool) => {
     if (isFileChangeTool(tool)) tools.push(tool)
   })
-  const turnSnapshots = tools.filter((tool) => toolPayload(tool).success.snapshotScope === 'turn')
-  const summaryTools = turnSnapshots.length > 0 ? [turnSnapshots[turnSnapshots.length - 1]] : tools
   const paths = new Set<string>()
-  summaryTools.forEach((tool, toolIndex) => {
+  tools.forEach((tool, toolIndex) => {
     const { args, success } = toolPayload(tool)
     const files = Array.isArray(success.files) ? success.files.filter(isPlainObject) : []
     if (files.length > 0) {
@@ -337,16 +312,16 @@ function collectExpandedWorkSource(item: AgentEventItem, block: ChatWorkBlockRen
   if (item.kind === 'error') block.hasError = true
 }
 
-function hasLaterWork(items: readonly AgentEventItem[], afterIndex: number): boolean {
+function nextWorkIndex(items: readonly AgentEventItem[], afterIndex: number): number {
   for (let index = afterIndex + 1; index < items.length; index += 1) {
     const item = items[index]
-    if (!isRenderable(item) || isTurnDiffSurface(item)) continue
+    if (!isRenderable(item)) continue
     if (isContextCompactionItem(item)) continue
     if (item.kind === 'tool' && (isCompactionItem(item.tool, item.toolName) || planMarkdown(item))) continue
     if (isStatusItem(item) && !isSteeringStatus(item) && !isReconnectStatus(item)) continue
-    if (item.kind !== 'assistant') return true
+    if (item.kind !== 'assistant') return index
   }
-  return false
+  return items.length
 }
 
 function itemTiming(item: AgentEventItem): { startedAtMs?: number; completedAtMs?: number } {
@@ -385,6 +360,13 @@ function appendRunSource(
   state: { nextSteerOrdinal: number },
 ): void {
   const items = run.items
+  // The forward pass asks in increasing index order. Reuse each match
+  // until we pass it; items.length also caches an exhausted suffix.
+  let nextWork = -1
+  const hasLaterWork = (index: number) => {
+    if (nextWork <= index) nextWork = nextWorkIndex(items, index)
+    return nextWork < items.length
+  }
   const firstRunWorkBlockIndex = source.workBlocks.length
   let lastAssistantIndex = -1
   for (let index = items.length - 1; index >= 0; index -= 1) {
@@ -499,7 +481,7 @@ function appendRunSource(
       && item.delivery !== 'async'
       && item.text.trim().length > 0
       && (item.phase === 'partial_answer'
-        || ((item.isFinal || index === lastAssistantIndex) && !hasLaterWork(items, index)))) {
+        || ((item.isFinal || index === lastAssistantIndex) && !hasLaterWork(index)))) {
       flushWork()
       const blockIndex = source.finalAssistantBlocks.length
       boundedPush(source.finalAssistantBlocks, item.text, MAX_TEXT_BLOCKS)
@@ -551,7 +533,7 @@ function appendRunSource(
   }
 
   if (runHasFinalAssistant) {
-    const count = fileChangeCount(items)
+    const count = run.fileDeltas?.length ?? fileChangeCount(items)
     if (count > 0) {
       const blockIndex = source.fileSummaryCounts.length
       source.fileSummaryCounts.push(count)

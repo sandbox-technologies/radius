@@ -1,23 +1,5 @@
 import { chatCreationSeed } from './creation-bootstrap'
-/**
- * Chat surface boot entry — the only JavaScript on the critical
- * first-paint path of the Radius newtab (the radius-core chat surface).
- *
- * Responsibilities, in order:
- *   1. Pull in the page stylesheet (extracted to CSS at build time, so it
- *      still loads as a <link> before first paint).
- *   2. Buffer any errors thrown before Sentry initializes in the app chunk.
- *   3. Paint the boot shell: canvas, glows, greeting logo and a real,
- *      focused composer placeholder that buffers keystrokes (see
- *      `boot-shell.ts` / `prelaunch-composer.ts`).
- *   4. Kick off the dynamic import of the full chat app (`./main`), which
- *      self-renders into #app and dismisses the shell once its TipTap
- *      composer has adopted the buffered input.
- *
- * Everything heavy (React, TipTap, chat-ui, xterm, Sentry, provider SDKs)
- * lives behind the `import('./main')` boundary.
- */
-
+// Establish subscriptions and focus as soon as the page bridge is available.
 import '@renderer/shared/styles/browser-shell.css'
 
 import {
@@ -40,17 +22,12 @@ import { applyInternalPagePrivateState } from '@renderer/lib/internal-pages/them
 import { readChatRuntimePresentation } from '@shared/chat/chat-runtime-presentation-memory'
 import type { ChatBootRuntime } from './chat-boot-runtime'
 
-import { mountChatBootShell } from './boot-shell'
-import { initialProjectAttachmentSource, parseProjectAttachmentFromQuery } from '../newtab/project-attachment-seed'
+import { installRadiusCoreSurfaceBrowserShellShim } from '@renderer/features/radius-core-surfaces/browser-shell-shim'
 import { chatBootstrapSnapshot } from './bootstrap-snapshot'
 import { chatPageContextBootstrap } from './page-context-bootstrap'
-import { pageContextForChat } from '@shared/chat/chat-page-context'
-import { dismissPrelaunchBootShell, isPrelaunchBootShellDismissed } from './prelaunch-composer'
-
-// If the app never signals handoff (crash before the composer mounts,
-// benchmark-like routes, "chat not found"), reveal whatever the app managed
-// to render rather than keeping the shell on screen.
-const BOOT_SHELL_FORCE_DISMISS_MS = 3000
+import { internalPageLoadingMarkup } from '../shared/loading-placeholder'
+import { bindConversation } from './conversation-store'
+import { captureInitialInput } from './initial-input'
 
 type ChatBootErrorEntry = {
   message: string
@@ -155,41 +132,22 @@ if (anyUrlPresentationSeed || initialComposerFocus) {
   }
 }
 
-// Mirrors isChatRenderBenchmarkMode in ./chat-render-benchmark.tsx without
-// importing it (that module drags the transcript/render graph into the
-// critical chunk). The benchmark page has no composer, so no shell.
-function isChatRenderBenchmarkUrl(): boolean {
-  try {
-    const url = new URL(window.location.href)
-    return (
-      url.searchParams.get('benchmark') === 'render'
-      || url.searchParams.get('chatRenderBenchmark') === '1'
-    )
-  } catch {
-    return false
-  }
-}
-
-// Child pages never mount a composer, including during the initial bundle load.
 const isSubagentPage = parseSubagentPageUrl(window.location.href) !== null
-if (isChatRenderBenchmarkUrl() || isSubagentPage) {
-  dismissPrelaunchBootShell()
-} else {
-  // A new page-chat split already has an id, but its birth seed identifies it
-  // as a pristine start surface. Only existing conversations wait at the
-  // bottom for their transcript; boot and React must make the same decision.
-  mountChatBootShell({
-    creationSeed: chatCreationSeed,
-    projectAttachment: parseProjectAttachmentFromQuery(initialProjectAttachmentSource(null, window.location.search)),
-    initialComposerFocus,
-    startSurface: chatPageContextBootstrap.read().fresh || parseChatPageUrl(window.location.href) === null,
-    presentationSeed,
-    chatRuntime: chatBootRuntime?.runtime,
-    pageContext: pageContextForChat(chatPageContextBootstrap.read().seed,
-      parseChatPageUrl(window.location.href), chatPageContextBootstrap.read().dismissedPageContextId),
-    onRemovePageContext: chatPageContextBootstrap.dismiss,
-  })
+const benchmark = new URLSearchParams(window.location.search)
+if (!isSubagentPage && benchmark.get('benchmark') !== 'render' && benchmark.get('chatRenderBenchmark') !== '1') {
+  // The first React commit replaces this data-free loading state. Keep the
+  // native early-input buffer separate so replacing #app cannot discard it.
+  const root = document.getElementById('app')
+  if (bootChatId && !chatPageContextBootstrap.read().fresh && root && !root.hasChildNodes()) {
+    root.innerHTML = internalPageLoadingMarkup('chat')
+  }
+  captureInitialInput(initialComposerFocus)
 }
+installRadiusCoreSurfaceBrowserShellShim()
+// A restored document already knows the route. Start its read alongside
+// the host metadata handshake and the React import. The host enforces scope.
+if (bootChatId && !isSubagentPage) bindConversation(bootChatId)
+chatBootstrapSnapshot.subscribe(snapshot => bindConversation(snapshot.route.chatId))
 
 const connectBootstrapSnapshot = () => chatBootstrapSnapshot.connect(
   window.contentViewPage,
@@ -201,18 +159,6 @@ if (!isSubagentPage) {
   connectBootstrapSnapshot()
 }
 
-// Start fetching/parsing the app immediately behind first paint. The build
-// also emits a <link rel="modulepreload"> for this chunk so the fetch begins
-// during HTML parse.
-import('./main')
-  .then(() => {
-    window.setTimeout(() => {
-      if (isPrelaunchBootShellDismissed()) return
-      console.warn('[radius-chat-boot] composer handoff did not complete; force-dismissing boot shell')
-      dismissPrelaunchBootShell()
-    }, BOOT_SHELL_FORCE_DISMISS_MS)
-  })
-  .catch((error) => {
-    console.error('[radius-chat-boot] failed to load the chat app module', error)
-    dismissPrelaunchBootShell()
-  })
+void import('./main').catch(error => {
+  console.error('[radius-chat] failed to load the chat app module', error)
+})

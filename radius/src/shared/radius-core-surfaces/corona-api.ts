@@ -358,12 +358,8 @@ export const CORONA_DOMAIN_REGISTRY = {
   agent: {
     actions: {
       start: 'agent.start',
-      send: 'agent.send',
       steer: 'agent.steer',
       stop: 'agent.stop',
-      resumeTurn: 'agent.resumeTurn',
-      activeTurnForConversation: 'agent.activeTurnForConversation',
-      hydrateConversation: 'agent.hydrateConversation',
       resumeAdvice: 'agent.resumeAdvice',
       dismissResumeWarning: 'agent.dismissResumeWarning',
       connectAuth: 'agent.connectAuth',
@@ -381,9 +377,7 @@ export const CORONA_DOMAIN_REGISTRY = {
       cloudVmAction: 'agent.cloudVmAction',
     },
     subscriptions: {
-      turnEvents: 'agent.turnEvents',
-      turnEnd: 'agent.turnEnd',
-      turnStarted: 'agent.turnStarted',
+      conversation: 'agent.conversation',
       backgroundTasksChanged: 'agent.backgroundTasksChanged',
       inspectorOpen: 'agent.inspectorOpen',
       browserPreview: 'agent.browserPreview',

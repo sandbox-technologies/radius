@@ -84,8 +84,8 @@ test('chat file review emits debug logs around target resolution and split open'
 
 test('open last-turn diff follows host-owned completed file-change turns', () => {
   assert.doesNotMatch(INTERNAL_CHAT_SOURCE, /publishProjectGitDiffLiveTurnUpdate/)
-  assert.match(LIVE_TURN_PUBLISHER_SOURCE, /browserShellRadiusTurnStore\.subscribeTurnCompleted/)
-  assert.match(LIVE_TURN_PUBLISHER_SOURCE, /event\.kind === 'file\.patch\.updated'/)
+  assert.match(LIVE_TURN_PUBLISHER_SOURCE, /window\.browserShell\.onChatDiffReady/)
+  assert.match(CHAT_TURN_SERVICE_SOURCE, /getFileChangeSummariesForTurn\(active\.turnId, active\.cwd\)\.length[\s\S]*'chat:diff-ready'/)
   assert.match(
     LIVE_TURN_RELAY_SOURCE,
     /fanOutInternalPageMessage\([\s\S]*?webContents,[\s\S]*?PROJECT_GIT_DIFF_LIVE_TURN_CHANNEL,[\s\S]*?update,[\s\S]*?\)/,
@@ -98,7 +98,7 @@ test('open last-turn diff follows host-owned completed file-change turns', () =>
 
 test('terminal-driven file deletions are synthesized before the turn completes', () => {
   assert.match(CHAT_TURN_SERVICE_SOURCE, /await this\.appendWorktreeSnapshotChanges\(active\)/)
-  assert.match(CHAT_TURN_SERVICE_SOURCE, /kind: 'tool\.completed',[\s\S]*?toolName: 'TurnWorktreeDiff'/)
+  assert.doesNotMatch(CHAT_TURN_SERVICE_SOURCE, /toolName: 'TurnWorktreeDiff'/)
   assert.match(CHAT_TURN_SERVICE_SOURCE, /kind: 'file\.patch\.updated'/)
   assert.match(CHAT_TURN_SERVICE_SOURCE, /snapshotScope: 'turn'/)
   assert.match(CHAT_TURN_SERVICE_SOURCE, /snapshotComplete: true/)

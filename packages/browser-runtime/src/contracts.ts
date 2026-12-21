@@ -55,6 +55,13 @@ export interface BrowserWindowSnapshot {
   revision: number
   model: BrowserWindowModel
 }
+/** Native-owned observation history. Deltas replace complete changed records;
+ * topology changes recover with a full snapshot until native supplies them. */
+export type BrowserWindowObservation =
+  | { kind: 'snapshot'; cursor: string; snapshot: BrowserWindowModel }
+  | { kind: 'delta'; cursor: string; previousCursor: string; revision: number;
+      layoutRevision: number; activeTabId: number | null;
+      states: BrowserTabObservation[]; layout?: BrowserWindowLayout }
 export type BrowserWindowChange = {
   revision: number
   previousRevision: number
@@ -66,10 +73,25 @@ export type BrowserWindowChange = {
   removed: number[]
   groups?: BrowserGroupObservation[]
   layout?: BrowserWindowLayout
+  /** Native journal certifies that record order/membership was retained. */
+  tabOrderUnchanged?: true
 }
 export type BrowserWindowEvent =
   | { type: 'snapshot'; snapshot: BrowserWindowSnapshot }
   | { type: 'change'; change: BrowserWindowChange }
+/** Fork-owned immutable observations. Radius adds permissions/capabilities, not
+ * journal cursors, record reconciliation or a second native model. */
+export interface BrowserTabStoreSnapshot {
+  revision: number
+  model: BrowserWindowModel
+  change?: BrowserWindowChange
+}
+export interface BrowserTabStore {
+  getSnapshot(): BrowserTabStoreSnapshot
+  synchronize(): BrowserTabStoreSnapshot
+  subscribe(listener: (snapshot: BrowserTabStoreSnapshot) => void): () => void
+  dispose(): void
+}
 export type BrowserTabPlacement =
   | { afterTabId: number }
   | { groupId: number }

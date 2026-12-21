@@ -34,3 +34,20 @@ test('renderer window context store publishes the resolved native window kind', 
   assert.equal(notifications, 1)
   unsubscribe()
 })
+
+test('window bootstrap and native shell share one context IPC and retry failures', async () => {
+  const store = new RendererWindowContextStore()
+  await assert.rejects(store.load(async () => { throw Error('unavailable') }))
+  let reads = 0
+  const read = async () => {
+    reads++
+    return { mode: 'browser' as const }
+  }
+  const early = store.load(read)
+  assert.equal(store.load(read), early)
+  const context = await early
+  assert.equal(await store.load(read), context)
+  store.resolve(context)
+  assert.equal(await store.load(read), context)
+  assert.equal(reads, 1)
+})

@@ -125,7 +125,8 @@ export interface AgentHarnessExtensionModule {
 
 export interface BundledAgentHarnessExtensionDefinition {
   manifestYaml: string
-  module: AgentHarnessExtensionModule
+  /** Only in-process extensions load their implementation in the host. */
+  module?: AgentHarnessExtensionModule
   sourceLabel: string
   modelCatalog?(input?: AgentHarnessModelCatalogListInput): AgentHarnessRuntimeProviderRuntimeCatalog
 }

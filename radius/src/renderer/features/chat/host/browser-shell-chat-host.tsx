@@ -11,7 +11,6 @@ import {
 import type { ChatAttachment, MentionContextDescriptor } from '@inspector/contracts'
 import type {
   BrowserShellBrowserViewContext,
-  BrowserShellChatConversationTitleUpdatedPayload,
   BrowserShellPermissionMode,
   BrowserShellRuntimeProvider as SharedBrowserShellRuntimeProvider,
   BrowserShellRuntimeSelection as SharedBrowserShellRuntimeSelection,
@@ -60,7 +59,6 @@ import {
 import {
   chatPageSurfaceBinding,
   normalizeConversationLabel,
-  patchConversationLabel,
   rendererChatConversationService,
 } from './renderer-chat-conversation-service'
 import {
@@ -87,10 +85,6 @@ export type {
 } from './renderer-chat-context-service'
 
 export type { BrowserShellHostBrowserTab } from './browser-shell-chat-host-state'
-
-function logChatTitleDebug(_stage: string, _detail: Record<string, unknown> = {}): void {
-  // Intentionally disabled so conversation titles are not printed to renderer logs.
-}
 
 export type {
   ChatSurfaceBinding,
@@ -163,7 +157,6 @@ export interface ChatHostActions {
     label: string,
     options?: BrowserShellChatConversationLabelUpdateOptions,
   ) => void
-  markConversationMessageActivity: (scopeId: string, conversationId: string, timestamp?: number) => void
   updateConversationInputState: (
     scopeId: string,
     conversationId: string,
@@ -661,93 +654,6 @@ export function BrowserShellChatHostProvider({ children }: { children: React.Rea
 
   const updateConversationLabel = rendererChatConversationService.updateConversationLabel
 
-  const applyConversationTitleUpdated = React.useCallback((
-    payload: BrowserShellChatConversationTitleUpdatedPayload,
-  ) => {
-    const conversationId = payload.conversationId.trim()
-    const normalizedLabel = normalizeConversationLabel(payload.title)
-    if (!conversationId || !normalizedLabel) return
-    logChatTitleDebug('renderer:title-event-received', {
-      requestId: payload.requestId,
-      conversationId,
-      provider: payload.provider,
-      harnessId: payload.harnessId,
-      source: payload.source,
-      replacePolicy: payload.replacePolicy,
-      titleLength: normalizedLabel.length,
-      titlePreview: normalizedLabel.slice(0, 80),
-    })
-    const options: BrowserShellChatConversationLabelUpdateOptions = {
-      source: 'harness',
-      replacePolicy: payload.replacePolicy,
-    }
-    setChatHostState((prev) => {
-      let changed = false
-      const patchConversationList = (
-        scopeId: string,
-        list: BrowserShellChatConversation[],
-      ): BrowserShellChatConversation[] => {
-        let listChanged = false
-        const nextList = list.map((conversation) => {
-          if (conversation.id !== conversationId) return conversation
-          const nextConversation = patchConversationLabel(conversation, normalizedLabel, options)
-          if (nextConversation !== conversation) {
-            listChanged = true
-            logChatTitleDebug('renderer:title-label-applied', {
-              requestId: payload.requestId,
-              conversationId,
-              scopeId,
-              previousLabel: conversation.label,
-              previousLabelSource: conversation.labelSource ?? null,
-              nextLabel: nextConversation.label,
-              nextLabelSource: nextConversation.labelSource ?? null,
-              replacePolicy: payload.replacePolicy,
-            })
-          } else {
-            logChatTitleDebug('renderer:title-label-skipped', {
-              requestId: payload.requestId,
-              conversationId,
-              scopeId,
-              currentLabel: conversation.label,
-              currentLabelSource: conversation.labelSource ?? null,
-              incomingTitle: normalizedLabel,
-              replacePolicy: payload.replacePolicy,
-              reason: conversation.labelSource === 'user'
-                ? 'user-label-protected'
-                : 'policy-or-duplicate',
-            })
-          }
-          return nextConversation
-        })
-        if (listChanged) changed = true
-        return listChanged ? nextList : list
-      }
-      const conversationsByScopeId = Object.fromEntries(
-        Object.entries(prev.conversationsByScopeId).map(([scopeId, conversations]) => [
-          scopeId,
-          patchConversationList(scopeId, conversations),
-        ]),
-      )
-      const conversationHistoryByScopeId = Object.fromEntries(
-        Object.entries(prev.conversationHistoryByScopeId).map(([scopeId, conversations]) => [
-          scopeId,
-          patchConversationList(scopeId, conversations),
-        ]),
-      )
-      if (!changed) return prev
-      return {
-        ...prev,
-        conversationsByScopeId,
-        conversationHistoryByScopeId,
-      }
-    })
-  }, [])
-
-  React.useEffect(() => {
-    return window.browserShell.onChatConversationTitleUpdated(applyConversationTitleUpdated)
-  }, [applyConversationTitleUpdated])
-
-  const markConversationMessageActivity = rendererChatConversationService.markConversationMessageActivity
   const updateConversationInputState = rendererChatConversationService.updateConversationInputState
 
   const reorderConversationsForScope = React.useCallback((scopeId: string, conversations: BrowserShellChatConversation[]) => {
@@ -1067,7 +973,6 @@ export function BrowserShellChatHostProvider({ children }: { children: React.Rea
       openConversationFromHistory,
       removeConversationFromHistory,
       updateConversationLabel,
-      markConversationMessageActivity,
       updateConversationInputState,
       getConversationInputState: (scopeId, conversationId) =>
         stateRef.current.conversationsByScopeId[scopeId]?.find((conversation) => conversation.id === conversationId)?.inputState,
@@ -1118,7 +1023,6 @@ export function BrowserShellChatHostProvider({ children }: { children: React.Rea
       ensureConversationForTab,
       findConversationForTab,
       getSelectedConversationForTab,
-      markConversationMessageActivity,
       getBrowserTabChatTransfer,
       getRuntimeSelection,
       migrateActiveConversationToScope,
