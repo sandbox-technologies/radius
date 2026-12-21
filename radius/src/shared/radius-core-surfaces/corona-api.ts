@@ -1,7 +1,15 @@
+import { RADIUSD_CALL_TIMEOUT_MS } from '../chat/conversation'
+
 export const CORONA_API_VERSION = 1
 
 export const CORONA_READY_TIMEOUT_MS = 10_000
 export const CORONA_REQUEST_TIMEOUT_MS = 15_000
+/** Requests whose owner may take longer than an ordinary call. A chat write must
+ * outlast radiusd: giving up first reports a failure for a message that can still arrive. */
+export const CORONA_SLOW_REQUEST_TIMEOUT_MS: Readonly<Record<string, number>> = {
+  'agent.sendSubagentMessage': 330_000,
+  'agent.mutate': RADIUSD_CALL_TIMEOUT_MS + 10_000,
+}
 
 export const CORONA_ERROR_CODES = [
   'HOST_NOT_READY',

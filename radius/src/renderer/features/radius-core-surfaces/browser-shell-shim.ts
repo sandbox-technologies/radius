@@ -28,6 +28,7 @@ import {
   CORONA_API_VERSION,
   CORONA_READY_TIMEOUT_MS,
   CORONA_REQUEST_TIMEOUT_MS,
+  CORONA_SLOW_REQUEST_TIMEOUT_MS,
   CoronaApiError,
   getCoronaActionPath,
   getCoronaStatePaths,
@@ -505,7 +506,7 @@ function installCoronaBridgeClient(bridge = getBridge()): CoronaBridgeClient {
       })
       lastError = serializeError(error)
       reject(error)
-    }, path === 'agent.sendSubagentMessage' ? 330_000 : CORONA_REQUEST_TIMEOUT_MS)
+    }, CORONA_SLOW_REQUEST_TIMEOUT_MS[path] ?? CORONA_REQUEST_TIMEOUT_MS)
     const retryTimeoutIds: number[] = []
     pendingRequests.set(requestId, {
       requestId,

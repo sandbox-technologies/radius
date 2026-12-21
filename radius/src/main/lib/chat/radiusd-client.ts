@@ -9,7 +9,7 @@ import { createConnection, type Socket } from 'node:net'
 import { join } from 'node:path'
 import type { App, IpcMain, IpcMainEvent, WebContents } from 'electron'
 import { parseChatPageUrl, parseSubagentPageUrl } from '@shared/chat/chat-url'
-import { CONVERSATION_PAGE_SIZE, CONVERSATION_ATTACH, CONVERSATION_DETACH, conversationChannel } from '@shared/chat/conversation'
+import { CONVERSATION_PAGE_SIZE, RADIUSD_CALL_TIMEOUT_MS, CONVERSATION_ATTACH, CONVERSATION_DETACH, conversationChannel } from '@shared/chat/conversation'
 import type { HostEffect } from './turn-host'
 import { defaultAgentChatDbPath } from './chat-sqlite'
 import { radiusBrowserStatePath } from '../persistence/radius-browser-state'
@@ -76,8 +76,9 @@ export function call<K extends keyof Commands>(
       pending.delete(id)
       cancelIdleRetry()
       desktop?.onEffect({ type: 'daemon-error', operation: 'timeout:' + method, code: 'ETIMEDOUT' })
-      reject(Error('radiusd timed out: ' + method))
-    }, 120_000)
+      // It may still finish. Do not claim the write was refused.
+      reject(Error('The chat did not respond in time. Check the conversation before trying again.'))
+    }, RADIUSD_CALL_TIMEOUT_MS)
     const entry: Pending = {
       request: { op: 'command', id, method, args },
       resolve(value) {

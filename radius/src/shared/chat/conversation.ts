@@ -138,6 +138,8 @@ export const CONVERSATION_ATTACH = 'radius:conversation:attach'
 export const CONVERSATION_DETACH = 'radius:conversation:detach'
 export const conversationChannel = (id: string) => 'radius:conversation:' + id
 export const CONVERSATION_PAGE_SIZE = 8
+/** How long radiusd may take to answer, such as a steer waiting for a provider to start. */
+export const RADIUSD_CALL_TIMEOUT_MS = 120_000
 
 // Keep the transcript opaque through Electron, preload and the surface bridge.
 // Only the receiving document consumes the rows. The host uses routing fields.
