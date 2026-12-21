@@ -37,7 +37,7 @@ export function useChatQueue({
   attachmentState: Pick<ChatAttachments, 'getMentionContexts' | 'consumePageContext' | 'updateDraft' | 'restoreQueuedPageContext'>
   composerState: ChatComposerState
   focus: Pick<ChatFocus, 'editorRef' | 'omnibarFocusLeaseRef'>
-  history: Pick<ChatHistory, 'isStreaming' | 'canSteerActiveTurn'>
+  history: Pick<ChatHistory, 'isStreaming' | 'canSteerActiveTurn' | 'confirmedClientMessageIds'>
   controls: Pick<ChatModelControls, 'handleModelChange'>
 }) {
   const {
@@ -52,7 +52,7 @@ export function useChatQueue({
     attachments, quoteAttachments, clearQuoteAttachments, draftHtmlRef, setQuoteAttachments, setRecoveryRetryError,
   } = composerState
   const { editorRef, omnibarFocusLeaseRef } = focus
-  const { isStreaming, canSteerActiveTurn } = history
+  const { isStreaming, canSteerActiveTurn, confirmedClientMessageIds } = history
   const { handleModelChange } = controls
 
   // Keep the original input alongside the prepared message for queue edits.
@@ -340,10 +340,10 @@ export function useChatQueue({
 
   const queueFeature = React.useMemo(() => createHostQueueFeature({
     hostQueuedMessages, pendingUserMessages, setPendingUserMessages, resolvedChatId, mutateConversation,
-    isStreaming, canSteerActiveTurn, restoreQueuedMessage, activeTurnId, activeTurnIndex,
+    isStreaming, canSteerActiveTurn, confirmedClientMessageIds, restoreQueuedMessage, activeTurnId, activeTurnIndex,
   }), [
     hostQueuedMessages, pendingUserMessages, setPendingUserMessages, resolvedChatId, mutateConversation,
-    isStreaming, canSteerActiveTurn, restoreQueuedMessage, activeTurnId, activeTurnIndex,
+    isStreaming, canSteerActiveTurn, confirmedClientMessageIds, restoreQueuedMessage, activeTurnId, activeTurnIndex,
   ])
 
   return { postQueueCommand, queueContent, steerContent, queueFeature }

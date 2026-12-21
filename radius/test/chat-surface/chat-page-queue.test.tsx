@@ -18,7 +18,7 @@ it('attaching two surfaces to the same queue never drains it from a page', async
     const { queueFeature } = useChatQueue({
       bridge: { resolvedChatId: 'chat', hostQueuedMessages: [message('Next')], surfaceTurns: {}, mutateConversation, pendingUserMessages: [] },
       composerState: { attachments: { attachments: [] } },
-      selection: {}, attachmentState: {}, controls: {}, focus: {}, history: { isStreaming: false },
+      selection: {}, attachmentState: {}, controls: {}, focus: {}, history: { confirmedClientMessageIds: new Set(), isStreaming: false },
     } as unknown as Parameters<typeof useChatQueue>[0])
     return <div>{queueFeature.messages[0].text}</div>
   }
@@ -43,7 +43,7 @@ it('shows a local queued steer with the posted ID before the host replies', asyn
       composerState: { attachments: { attachments: [] } },
       selection: { runtimeForModelSelection: () => ({ provider: 'codex-bridge', model: 'test' }) },
       attachmentState: {}, controls: {}, focus: {}, submission: {},
-      history: { isStreaming: true, canSteerActiveTurn: true },
+      history: { confirmedClientMessageIds: new Set(), isStreaming: true, canSteerActiveTurn: true },
     } as unknown as Parameters<typeof useChatQueue>[0]).queueFeature
     return null
   }
@@ -51,6 +51,7 @@ it('shows a local queued steer with the posted ID before the host replies', asyn
     await act(async () => root.render(<Page />))
     await act(async () => queue.onSteer?.('Next'))
     expect(queue.messages).toHaveLength(0)
+    expect(queue.onSteer).toBeUndefined()
     expect(mutateConversation).toHaveBeenCalledOnce()
     expect(pending).toMatchObject([{
       clientMessageId: mutateConversation.mock.calls[0][0].queuedMessageId, displayText: 'Next', delivery: 'steer', turnId: 'live', turnIndex: 8,
@@ -78,7 +79,7 @@ it.each(['queueContent', 'steerContent'] as const)('%s clears at once and puts a
       attachmentState: { getMentionContexts: () => [], consumePageContext: vi.fn(), updateDraft, restoreQueuedPageContext },
       selection: { runtimeForModelSelection: () => ({ provider: 'codex-bridge', model: 'codex-bridge/gpt-5.4' }) },
       controls: {}, focus: { editorRef: { current: null }, omnibarFocusLeaseRef: { current: { isActive: () => true } } },
-      history: { isStreaming: true, canSteerActiveTurn: true },
+      history: { confirmedClientMessageIds: new Set(), isStreaming: true, canSteerActiveTurn: true },
     } as unknown as Parameters<typeof useChatQueue>[0])
     return null
   }
@@ -123,7 +124,7 @@ it.each(['queueContent', 'steerContent'] as const)('%s keeps text typed while an
       attachmentState: { getMentionContexts: () => [], consumePageContext: vi.fn(), updateDraft: (next: string) => { draft = next }, restoreQueuedPageContext: vi.fn() },
       selection: { runtimeForModelSelection: () => ({ provider: 'codex-bridge', model: 'codex-bridge/gpt-5.4' }) },
       controls: {}, focus: { editorRef: { current: null }, omnibarFocusLeaseRef: { current: { isActive: () => true } } },
-      history: { isStreaming: true, canSteerActiveTurn: true },
+      history: { confirmedClientMessageIds: new Set(), isStreaming: true, canSteerActiveTurn: true },
     } as unknown as Parameters<typeof useChatQueue>[0])
     return null
   }
@@ -172,7 +173,7 @@ it.each(['queueContent', 'steerContent'] as const)('%s sends nothing and returns
       attachmentState: { getMentionContexts: () => [], consumePageContext: vi.fn(), updateDraft: vi.fn(), restoreQueuedPageContext: vi.fn() },
       selection: { runtimeForModelSelection: () => ({ provider: 'codex-bridge', model: 'codex-bridge/gpt-5.4' }) },
       controls: {}, focus: { editorRef: { current: null }, omnibarFocusLeaseRef: { current: { isActive: () => true } } },
-      history: { isStreaming: true, canSteerActiveTurn: true },
+      history: { confirmedClientMessageIds: new Set(), isStreaming: true, canSteerActiveTurn: true },
     } as unknown as Parameters<typeof useChatQueue>[0])
     return null
   }

@@ -30,7 +30,7 @@ test('Radius connects both streaming actions and the configured Enter preference
   assert.match(inputSource, /QueuedMessagesPanel/)
   assert.doesNotMatch(inputSource, /message\.imageCount/)
   assert.match(queuedPanelSource, /data-chat-queued-message/)
-  assert.match(queuedPanelSource, /mx-auto w-\[calc\(100%-24px\)\] max-w-\[752px\]/)
+  assert.match(queuedPanelSource, /mx-auto w-\[calc\(100%-56px\)\] max-w-\[752px\]/)
   assert.match(queuedPanelSource, /className="relative shrink-0 pr-0\.5"/)
   assert.match(queuedPanelSource, /const \[openMenuId, setOpenMenuId\]/)
   assert.match(queuedPanelSource, /data-chat-queued-message-menu-content/)
@@ -61,7 +61,7 @@ test('the confirmed queue steer stays anchored to its stamped turn when a later 
   }
   const steer: ChatMessage = {
     id: 's', role: 'user', parts: [{ type: 'text', text: 'Adjust' }],
-    metadata: { delivery: 'steer', turnId: 'turn-4', clientMessageId: 'queue-steer-s' },
+    metadata: { delivery: 'steer', turnId: 'turn-4', clientMessageId: 's' },
   }
   const runs = [4, 6].map(turnIndex => ({
     key: String(turnIndex), runId: String(turnIndex), turnId: 'turn-' + turnIndex, turnIndex, items: [],
