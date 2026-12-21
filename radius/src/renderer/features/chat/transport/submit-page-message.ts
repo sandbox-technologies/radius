@@ -66,6 +66,8 @@ export async function submitPageMessage(
       sessionId,
       conversationId,
       context: { ...context, runtime },
+      ...(runtime.permissionMode !== context.runtime.permissionMode
+        ? { selectedPermissionMode: context.runtime.permissionMode } : {}),
       trace: trace.trace,
       chatTitle: message.displayText.slice(0, 100),
       request: {

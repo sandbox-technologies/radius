@@ -688,7 +688,10 @@ export class ChatTurnService {
       : null
     try {
       history.touch(request.context.identity, now, title ?? undefined, {
-        selection: request.context.runtime, status: 'conversation-scoped',
+        // Save the choice, not the mode this provider fell back to.
+        selection: { ...request.context.runtime,
+          ...(request.selectedPermissionMode ? { permissionMode: request.selectedPermissionMode } : {}) },
+        status: 'conversation-scoped',
       })
     } catch (error) {
       console.warn('[radiusd] Conversation index update failed', error)

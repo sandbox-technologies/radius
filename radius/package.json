@@ -81,7 +81,7 @@
     "test:first-submit-motion": "tsx --tsconfig tsconfig.test.json --test test/chat-streaming/browser/first-submit-motion.test.ts",
     "test:first-submit-feedback": "tsx --tsconfig tsconfig.test.json --test test/chat-streaming/browser/first-submit-feedback.test.ts",
     "test:reconnect-geometry": "tsx --tsconfig tsconfig.test.json --test test/chat-streaming/browser/reconnect-geometry.test.ts",
-    "test:chat-pages": "tsx --tsconfig tsconfig.test.json --test test/chat-conversations/chat-page-route-change.test.tsx test/chat-conversations/page-chat-split.test.ts test/chat-conversations/chat-workspace-inheritance.test.ts test/chat-provider/thinking-level-isolation.test.ts",
+    "test:chat-pages": "tsx --tsconfig tsconfig.test.json --test test/chat-conversations/page-context-send.test.ts test/chat-conversations/chat-page-route-change.test.tsx test/chat-conversations/page-chat-split.test.ts test/chat-conversations/chat-workspace-inheritance.test.ts test/chat-provider/thinking-level-isolation.test.ts",
     "test:chat-delivery": "node --test test/chat-input/send-hover.test.mjs && tsx --tsconfig tsconfig.test.json --test test/internal-pages/channel-coverage.test.ts test/internal-pages/first-chat-submit.test.ts test/internal-pages/newtab-host-bridge.test.ts test/chat-input/conversation-mutation.test.ts",
     "test:chat-receipts-e2e": "RADIUS_CHAT_RECEIPTS_E2E=1 node --test test/internal-pages/chat-receipts-electron.test.mjs",
     "test:chat-blobs": "tsx --tsconfig tsconfig.test.json --test test/chat-blob-store.test.ts test/chat/*.test.ts && node --test test/chat-surface/visualization-child-lifecycle.test.mjs",

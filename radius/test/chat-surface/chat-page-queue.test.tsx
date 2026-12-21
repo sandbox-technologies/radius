@@ -59,30 +59,39 @@ it('shows a local queued steer with the posted ID before the host replies', asyn
   }
 })
 
-it('keeps edits made while queue admission is pending', async () => {
+it.each(['queueContent', 'steerContent'] as const)('%s clears at once and puts a rejected draft back ahead of newer text', async (send) => {
   const root = createRoot(document.createElement('div'))
   const receipt = Promise.withResolvers<{ ok: boolean }>()
   const mutateConversation = vi.fn(() => receipt.promise)
-  const updateDraft = vi.fn()
-  let version = 1
+  let draft = 'Original'
+  const updateDraft = vi.fn((next: string) => { draft = next })
+  const clearAttachments = vi.fn()
+  const restoreQueuedPageContext = vi.fn()
   let queue!: ReturnType<typeof useChatQueue>
   function Page() {
     queue = useChatQueue({
-      bridge: { resolvedChatId: 'chat', surfaceTurns: {}, mutateConversation, pendingUserMessages: [] },
-      composerState: { attachments: { attachments: [] }, quoteAttachments: [], agentConnectGateRef: { current: { draftVersion: () => version } } },
-      attachmentState: { getMentionContexts: () => [], updateDraft },
-      selection: {}, controls: {}, focus: {}, history: { isStreaming: true },
+      bridge: { resolvedChatId: 'chat', surfaceTurns: {}, mutateConversation, pendingUserMessages: [],
+        setPendingUserMessages: vi.fn(), pageDraft: { getSnapshot: () => draft } },
+      composerState: { attachments: { attachments: [], clearAttachments }, quoteAttachments: [], clearQuoteAttachments: vi.fn(),
+        setQuoteAttachments: vi.fn(), setRecoveryRetryError: vi.fn(), draftHtmlRef: { current: '' } },
+      attachmentState: { getMentionContexts: () => [], consumePageContext: vi.fn(), updateDraft, restoreQueuedPageContext },
+      selection: { runtimeForModelSelection: () => ({ provider: 'codex-bridge', model: 'codex-bridge/gpt-5.4' }) },
+      controls: {}, focus: { editorRef: { current: null }, omnibarFocusLeaseRef: { current: { isActive: () => true } } },
+      history: { isStreaming: true, canSteerActiveTurn: true },
     } as unknown as Parameters<typeof useChatQueue>[0])
     return null
   }
   try {
     await act(async () => root.render(<Page />))
-    const pending = queue.queueContent({ text: 'Original', html: '<p>Original</p>' })
+    const pending = queue[send]({ text: 'Original', html: '<p>Original</p>' })
     await vi.waitFor(() => expect(mutateConversation).toHaveBeenCalledOnce())
-    version++
-    receipt.resolve({ ok: true })
-    await pending
-    expect(updateDraft).not.toHaveBeenCalled()
+    expect(draft).toBe('')
+    // A second Enter now sees an empty composer, so it has nothing to send.
+    await queue[send]({ text: draft, html: '' })
+    expect(mutateConversation).toHaveBeenCalledOnce()
+    draft = 'Typed since'
+    await act(async () => { receipt.resolve({ ok: false }); await pending })
+    expect(draft).toBe('Original\n\nTyped since')
   } finally {
     await act(async () => root.unmount())
   }

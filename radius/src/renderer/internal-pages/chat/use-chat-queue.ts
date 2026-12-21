@@ -45,7 +45,7 @@ export function useChatQueue({
     getMentionContexts, consumePageContext, updateDraft, restoreQueuedPageContext,
   } = attachmentState
   const {
-    attachments, quoteAttachments, clearQuoteAttachments, draftHtmlRef, setQuoteAttachments, agentConnectGateRef, setRecoveryRetryError,
+    attachments, quoteAttachments, clearQuoteAttachments, draftHtmlRef, setQuoteAttachments, setRecoveryRetryError,
   } = composerState
   const { editorRef, omnibarFocusLeaseRef } = focus
   const { isStreaming, canSteerActiveTurn } = history
@@ -83,161 +83,8 @@ export function useChatQueue({
     return result.ok
   }, [mutateConversation, resolvedChatId, runtimeForModelSelection, setRecoveryRetryError])
 
-  const enqueueContent = React.useCallback(async (
-    content: ChatInputEditorContent,
-    mentionContexts: QueuedComposerMessage['mentionContexts'],
-    imageAttachments: ChatAttachment[],
-    version: number | undefined,
-  ) => {
-    const inputText = content.text.trim()
-    if (!inputText && !imageAttachments.length && !quoteAttachments.length) return
-    const queued = {
-      inputText,
-      html: content.html,
-      ...(content.modelSelection ? { modelSelection: content.modelSelection } : {}),
-      mentionContexts,
-      imageAttachments,
-      quoteAttachments: [...quoteAttachments],
-    }
-    if (!await postQueueCommand(queued) || version !== agentConnectGateRef.current?.draftVersion()) return
-    consumePageContext(mentionContexts)
-    updateDraft('')
-    clearEditorContent(editorRef.current)
-    attachments.clearAttachments()
-    clearQuoteAttachments()
-  }, [
-    quoteAttachments,
-    agentConnectGateRef,
-    postQueueCommand,
-    consumePageContext,
-    updateDraft,
-    editorRef,
-    attachments,
-    clearQuoteAttachments,
-  ])
-
-  const queueContent = React.useCallback(async (content: ChatInputEditorContent) => {
-    const version = agentConnectGateRef.current?.draftVersion()
-    const mentionContexts = getMentionContexts()
-    let imageAttachments: ChatAttachment[]
-    try {
-      imageAttachments = await materializeImageAttachmentsForSend(attachments.attachments)
-    } catch (error) {
-      warnChatSend('internal-page:queue-materialize-attachments-failed', {
-        message: error instanceof Error ? error.message : String(error),
-      })
-      return
-    }
-
-    await enqueueContent(content, mentionContexts, imageAttachments, version)
-  }, [agentConnectGateRef, attachments.attachments, enqueueContent, getMentionContexts])
-
-  const steerContent = React.useCallback(async (content: ChatInputEditorContent) => {
-    const trimmed = content.text.trim()
-    if (!resolvedChatId) return
-
-    if (isStreaming && !canSteerActiveTurn) {
-      // Turn is settling — queue instead of steering so it drains as the next turn.
-      await queueContent(content)
-      return
-    }
-
-    const version = agentConnectGateRef.current?.draftVersion()
-    const mentionContexts = getMentionContexts()
-    let liveAttachments: ChatAttachment[]
-    try {
-      liveAttachments = await materializeImageAttachmentsForSend(attachments.attachments)
-    } catch (error) {
-      warnChatSend('internal-page:steer-materialize-attachments-failed', {
-        message: error instanceof Error ? error.message : String(error),
-      })
-      return
-    }
-    const tabAttachments = buildTabAttachments(mentionContexts)
-    if (chatSteerBlockReason({
-      attachments: liveAttachments,
-      mentionContexts,
-      tabAttachments,
-    })) {
-      // Explicit context requires normal-turn preparation; files are prepared
-      // by the steer service without changing the active turn's permissions.
-      await enqueueContent(content, mentionContexts, liveAttachments, version)
-      return
-    }
-    const { imageAttachmentMetadata, attachmentNote, combinedMessage } =
-      prepareChatMessage(trimmed, liveAttachments, quoteAttachments)
-    if (!combinedMessage) return
-    const clientMessageId = createClientMessageId()
-    const sendRuntime = runtimeForModelSelection(content.modelSelection)
-    // Optimistically render the steer bubble inline in the active turn so it
-    // shows the instant you steer — parity with the send path. Without this the
-    // bubble only appears after the host injects it and streams the notice back,
-    // by which time Pi's post-steer "Thinking" shimmer is already on screen
-    // above where the bubble belongs (the reported initial flash). Reconciled
-    // away by clientMessageId once the injected message arrives.
-    setPendingUserMessages((current) => [
-      ...current,
-      {
-        clientMessageId,
-        displayText: trimmed || attachmentNote || 'Selected text',
-        htmlContent: content.html.trim() ? content.html : undefined,
-        createdAt: Date.now(),
-        imageAttachments: imageAttachmentMetadata,
-        quoteAttachments: [...quoteAttachments],
-        pageReferences: pageReferencesFromTabAttachments(tabAttachments),
-        providerId: sendRuntime.provider,
-        modelId: sendRuntime.model,
-        delivery: 'steer',
-        turnId: activeTurnId ?? undefined,
-        turnIndex: activeTurnIndex ?? undefined,
-      },
-    ])
-    const result = await mutateConversation({
-      type: 'steer',
-      conversationId: resolvedChatId,
-      clientMessageId,
-      runtime: runtimeCommandSnapshot(sendRuntime),
-      text: combinedMessage,
-      ...(content.html.trim() ? { htmlContent: content.html } : {}),
-      ...(mentionContexts.length ? { mentionContexts } : {}),
-      ...(liveAttachments.length ? { imageAttachments: liveAttachments } : {}),
-      ...(quoteAttachments.length ? { quoteAttachments: [...quoteAttachments] } : {}),
-      ...(tabAttachments.length ? { tabAttachments } : {}),
-    })
-    if (result.queued || !result.ok) {
-      setPendingUserMessages(current => current.filter(message => message.clientMessageId !== clientMessageId))
-    }
-    if (!result.ok) {
-      setRecoveryRetryError({ chatId: resolvedChatId, message: result.error ?? 'Could not steer conversation.' })
-      return
-    }
-    if (version !== agentConnectGateRef.current?.draftVersion()) return
-    updateDraft('')
-    clearEditorContent(editorRef.current)
-    attachments.clearAttachments()
-    clearQuoteAttachments()
-  }, [
-    attachments,
-    agentConnectGateRef,
-    setRecoveryRetryError,
-    canSteerActiveTurn,
-    clearQuoteAttachments,
-    editorRef,
-    getMentionContexts,
-    isStreaming,
-    mutateConversation,
-    queueContent,
-    enqueueContent,
-    quoteAttachments,
-    resolvedChatId,
-    runtimeForModelSelection,
-    setPendingUserMessages,
-    activeTurnId,
-    activeTurnIndex,
-    updateDraft,
-  ])
-
-  const restoreQueuedMessage = React.useCallback((queued: ChatPageQueuedMessageSnapshot) => {
+  /** Put a message back in the composer, ahead of anything typed since. */
+  const restoreQueuedMessage = React.useCallback((queued: Omit<ChatPageQueuedMessageSnapshot, 'id' | 'text'>) => {
     const draft = pageDraft.getSnapshot()
     const nextDraft = [queued.inputText, draft]
       .map(part => part.trim())
@@ -273,6 +120,170 @@ export function useChatQueue({
   }, [
     attachments, draftHtmlRef, editorRef, handleModelChange, omnibarFocusLeaseRef,
     pageDraft, restoreQueuedPageContext, setQuoteAttachments, updateDraft,
+  ])
+
+  const enqueueContent = React.useCallback(async (
+    content: ChatInputEditorContent,
+    mentionContexts: QueuedComposerMessage['mentionContexts'],
+    imageAttachments: ChatAttachment[],
+  ) => {
+    const inputText = content.text.trim()
+    if (!inputText && !imageAttachments.length && !quoteAttachments.length) return
+    const queued = {
+      inputText,
+      html: content.html,
+      ...(content.modelSelection ? { modelSelection: content.modelSelection } : {}),
+      mentionContexts,
+      imageAttachments,
+      quoteAttachments: [...quoteAttachments],
+    }
+    // Clear before waiting. Otherwise a second Enter sends the same draft again.
+    const posted = postQueueCommand(queued)
+    consumePageContext(mentionContexts)
+    updateDraft('')
+    clearEditorContent(editorRef.current)
+    attachments.clearAttachments()
+    clearQuoteAttachments()
+    if (await posted) return
+    restoreQueuedMessage({
+      ...queued,
+      ...(queued.modelSelection ? { runtime: runtimeForModelSelection(queued.modelSelection) } : {}),
+    })
+  }, [
+    quoteAttachments,
+    restoreQueuedMessage,
+    runtimeForModelSelection,
+    postQueueCommand,
+    consumePageContext,
+    updateDraft,
+    editorRef,
+    attachments,
+    clearQuoteAttachments,
+  ])
+
+  const queueContent = React.useCallback(async (content: ChatInputEditorContent) => {
+    const mentionContexts = getMentionContexts()
+    let imageAttachments: ChatAttachment[]
+    try {
+      imageAttachments = await materializeImageAttachmentsForSend(attachments.attachments)
+    } catch (error) {
+      warnChatSend('internal-page:queue-materialize-attachments-failed', {
+        message: error instanceof Error ? error.message : String(error),
+      })
+      return
+    }
+
+    await enqueueContent(content, mentionContexts, imageAttachments)
+  }, [attachments.attachments, enqueueContent, getMentionContexts])
+
+  const steerContent = React.useCallback(async (content: ChatInputEditorContent) => {
+    const trimmed = content.text.trim()
+    if (!resolvedChatId) return
+
+    if (isStreaming && !canSteerActiveTurn) {
+      // Turn is settling — queue instead of steering so it drains as the next turn.
+      await queueContent(content)
+      return
+    }
+
+    const mentionContexts = getMentionContexts()
+    let liveAttachments: ChatAttachment[]
+    try {
+      liveAttachments = await materializeImageAttachmentsForSend(attachments.attachments)
+    } catch (error) {
+      warnChatSend('internal-page:steer-materialize-attachments-failed', {
+        message: error instanceof Error ? error.message : String(error),
+      })
+      return
+    }
+    const tabAttachments = buildTabAttachments(mentionContexts)
+    if (chatSteerBlockReason({
+      attachments: liveAttachments,
+      mentionContexts,
+      tabAttachments,
+    })) {
+      // Explicit context requires normal-turn preparation; files are prepared
+      // by the steer service without changing the active turn's permissions.
+      await enqueueContent(content, mentionContexts, liveAttachments)
+      return
+    }
+    const { imageAttachmentMetadata, attachmentNote, combinedMessage } =
+      prepareChatMessage(trimmed, liveAttachments, quoteAttachments)
+    if (!combinedMessage) return
+    const clientMessageId = createClientMessageId()
+    const sendRuntime = runtimeForModelSelection(content.modelSelection)
+    // Optimistically render the steer bubble inline in the active turn so it
+    // shows the instant you steer — parity with the send path. Without this the
+    // bubble only appears after the host injects it and streams the notice back,
+    // by which time Pi's post-steer "Thinking" shimmer is already on screen
+    // above where the bubble belongs (the reported initial flash). Reconciled
+    // away by clientMessageId once the injected message arrives.
+    setPendingUserMessages((current) => [
+      ...current,
+      {
+        clientMessageId,
+        displayText: trimmed || attachmentNote || 'Selected text',
+        htmlContent: content.html.trim() ? content.html : undefined,
+        createdAt: Date.now(),
+        imageAttachments: imageAttachmentMetadata,
+        quoteAttachments: [...quoteAttachments],
+        pageReferences: pageReferencesFromTabAttachments(tabAttachments),
+        providerId: sendRuntime.provider,
+        modelId: sendRuntime.model,
+        delivery: 'steer',
+        turnId: activeTurnId ?? undefined,
+        turnIndex: activeTurnIndex ?? undefined,
+      },
+    ])
+    const steering = mutateConversation({
+      type: 'steer',
+      conversationId: resolvedChatId,
+      clientMessageId,
+      runtime: runtimeCommandSnapshot(sendRuntime),
+      text: combinedMessage,
+      ...(content.html.trim() ? { htmlContent: content.html } : {}),
+      ...(mentionContexts.length ? { mentionContexts } : {}),
+      ...(liveAttachments.length ? { imageAttachments: liveAttachments } : {}),
+      ...(quoteAttachments.length ? { quoteAttachments: [...quoteAttachments] } : {}),
+      ...(tabAttachments.length ? { tabAttachments } : {}),
+    })
+    updateDraft('')
+    clearEditorContent(editorRef.current)
+    attachments.clearAttachments()
+    clearQuoteAttachments()
+    const result = await steering
+    if (result.queued || !result.ok) {
+      setPendingUserMessages(current => current.filter(message => message.clientMessageId !== clientMessageId))
+    }
+    if (!result.ok) {
+      setRecoveryRetryError({ chatId: resolvedChatId, message: result.error ?? 'Could not steer conversation.' })
+      restoreQueuedMessage({
+        inputText: trimmed,
+        html: content.html,
+        imageAttachments: liveAttachments,
+        quoteAttachments: [...quoteAttachments],
+        ...(content.modelSelection ? { runtime: sendRuntime } : {}),
+      })
+    }
+  }, [
+    attachments,
+    restoreQueuedMessage,
+    setRecoveryRetryError,
+    canSteerActiveTurn,
+    clearQuoteAttachments,
+    editorRef,
+    getMentionContexts,
+    isStreaming,
+    mutateConversation,
+    queueContent,
+    enqueueContent,
+    quoteAttachments,
+    resolvedChatId,
+    runtimeForModelSelection,
+    setPendingUserMessages,
+    activeTurnId,
+    activeTurnIndex,
+    updateDraft,
   ])
 
   const queueFeature = React.useMemo(() => createHostQueueFeature({

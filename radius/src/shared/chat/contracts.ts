@@ -271,6 +271,8 @@ export interface BrowserShellChatStartRequest {
 }
 
 export type BrowserShellChatTurnStartRequest = BrowserShellChatStartRequest & {
+  /** The user's choice, when this provider has to run with a different one. */
+  selectedPermissionMode?: BrowserShellPermissionMode
   queue?: ChatPageQueuedMessageSnapshot
 }
 
