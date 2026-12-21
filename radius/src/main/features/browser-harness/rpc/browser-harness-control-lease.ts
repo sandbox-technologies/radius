@@ -58,8 +58,16 @@ export function createBrowserHarnessControlLease(input: {
   return lease
 }
 
-export function adoptBrowserHarnessControlLease(lease: RadiusAgentHostBrowserHarnessControlLease, provider: string) {
-  leasesByKey.set(leaseKey(lease), { ...lease, provider, lastRefreshAt: Date.now(), state: 'active' })
+export function adoptBrowserHarnessControlLease(
+  lease: RadiusAgentHostBrowserHarnessControlLease,
+  provider: string,
+  state: BrowserHarnessControlLeaseState = 'active',
+) {
+  const key = leaseKey(lease)
+  const existing = leasesByKey.get(key)
+  const resolvedState: BrowserHarnessControlLeaseState =
+    existing?.state === 'user-takeover' || state === 'user-takeover' ? 'user-takeover' : state
+  leasesByKey.set(key, { ...lease, provider, lastRefreshAt: Date.now(), state: resolvedState })
 }
 
 export function refreshBrowserHarnessControlLease(

@@ -8827,7 +8827,10 @@ app.whenReady().then(async () => {
   // recent-workspaces output but originate outside the recent-workspaces store.
   setWorktreeMetadataChangeListener(broadcastRecentWorkspacesChanged)
   registerTerminalHandlers()
-  registerBrowserHarnessFeature((request) => chatTurnService.cancelTurn(request))
+  registerBrowserHarnessFeature(
+    (request) => chatTurnService.cancelTurn(request),
+    (request) => chatTurnService.takeOverTurn(request),
+  )
   registerCloudVmHandlers()
   onAppQuit(app, stopCloudVmRuntime)
   onAppQuit(app, stopAmikaAccess)
