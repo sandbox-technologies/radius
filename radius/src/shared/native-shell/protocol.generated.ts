@@ -100,6 +100,7 @@ export const NATIVE_BROWSER_SHELL_INTENT_ACTIONS = [
   'open-command-palette',
   'connect-remote-host',
   'add-project',
+  'clear-recent-tabs',
   'clear-tabs',
   'open-space-context-menu',
   'reorder-spaces',
@@ -526,6 +527,7 @@ export const NATIVE_BROWSER_SHELL_INTENT_FIELDS = {
   'open-command-palette': [],
   'connect-remote-host': [],
   'add-project': [],
+  'clear-recent-tabs': [],
   'clear-tabs': [],
   'open-space-context-menu': [
     'spaceId',

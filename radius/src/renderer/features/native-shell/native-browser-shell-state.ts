@@ -57,10 +57,11 @@ export interface NativeBrowserShellSnapshotInput {
 export function nativeBrowserShellClearableTabIds(
   tabs: readonly BrowserTab[],
   tabGroups: readonly TabGroup[],
+  recentOnly = false,
 ): number[] {
   const excluded = new Set<number>(tabs.filter((tab) => tab.pinned).map((tab) => tab.tabId))
   for (const group of tabGroups) {
-    if (!group.pinned) continue
+    if (!recentOnly && !group.pinned) continue
     for (const tabId of group.tabIds) excluded.add(tabId)
   }
   return tabs.flatMap((tab) => excluded.has(tab.tabId) ? [] : [tab.tabId])

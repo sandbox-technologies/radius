@@ -355,6 +355,7 @@ export function parseNativeBrowserShellIntent(raw: string): NativeBrowserShellIn
       value.action === 'connect-remote-host' ||
       value.action === 'add-project' ||
       value.action === 'clear-tabs' ||
+      value.action === 'clear-recent-tabs' ||
       value.action === 'run-update'
     ) {
       return { ...envelope, action: value.action }

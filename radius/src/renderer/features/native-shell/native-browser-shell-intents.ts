@@ -60,6 +60,7 @@ export interface NativeBrowserShellIntentEffects {
   addProject: () => Promise<ProjectWorkspaceCommandResult<unknown>>
   clearTabs: (
     sourceNativeRevision: number,
+    recentOnly: boolean,
   ) => Promise<{ acceptedRevision: number; acceptedLayoutRevision: number } | null>
     | { acceptedRevision: number; acceptedLayoutRevision: number }
     | null
@@ -696,8 +697,9 @@ export async function dispatchNativeBrowserShellIntent({
       return accepted()
     case 'add-project':
       return projectCommandOutcome(await effects.addProject())
+    case 'clear-recent-tabs':
     case 'clear-tabs': {
-      const result = await effects.clearTabs(intent.sourceNativeRevision)
+      const result = await effects.clearTabs(intent.sourceNativeRevision, intent.action === 'clear-recent-tabs')
       return result
         ? accepted(result.acceptedRevision, result.acceptedLayoutRevision)
         : accepted()

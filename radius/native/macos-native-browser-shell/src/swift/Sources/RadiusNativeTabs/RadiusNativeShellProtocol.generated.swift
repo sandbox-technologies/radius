@@ -411,6 +411,7 @@ public enum RadiusNativeShellProtocol {
     "open-command-palette": [],
     "connect-remote-host": [],
     "add-project": [],
+    "clear-recent-tabs": [],
     "clear-tabs": [],
     "open-space-context-menu": [
       "spaceId",
@@ -538,6 +539,7 @@ public enum RadiusNativeIntentAction: String, Codable, CaseIterable, Sendable {
   case openCommandPalette = "open-command-palette"
   case connectRemoteHost = "connect-remote-host"
   case addProject = "add-project"
+  case clearRecentTabs = "clear-recent-tabs"
   case clearTabs = "clear-tabs"
   case openSpaceContextMenu = "open-space-context-menu"
   case reorderSpaces = "reorder-spaces"

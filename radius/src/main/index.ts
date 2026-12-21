@@ -3181,7 +3181,10 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
         },
           dispose: () => { stopObservingSites(); service.dispose(); find.dispose(); if (emptySource && !emptySource.isDestroyed()) emptySource.close() } }
       } },
-      { descriptor: { id: 'tabs', title: 'Tabs', commands: [{ id: 'clear', title: 'Clear unpinned tabs' }] },
+      { descriptor: { id: 'tabs', title: 'Tabs', commands: [
+        { id: 'clear', title: 'Clear unpinned tabs' },
+        { id: 'clear-recent', title: 'Clear recent tabs' },
+      ] },
         load: async () => {
           const { NativeClearTabsService, requireNativeClearTabsWindow } = await import('./features/tabs/native-clear-tabs-service')
           return new NativeClearTabsService(requireNativeClearTabsWindow(createdWindow), command => runtime.session.execute(command))

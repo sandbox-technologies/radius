@@ -167,7 +167,7 @@ public enum RadiusSidebarSceneBuilder {
           if emittedDefaultGroup { continue }
           emittedDefaultGroup = true
           appendChrome(id: "default-group", kind: .defaultGroupHeader, height: metrics.groupHeaderHeight,
-            title: "Recent")
+            title: "Recent", enabled: !clearTabsPending)
           for looseRow in sectionRows where looseRow.groupId == nil { appendRow(looseRow) }
         } else {
           appendRow(item)

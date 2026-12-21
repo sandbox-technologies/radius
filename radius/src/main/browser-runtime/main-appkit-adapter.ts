@@ -271,7 +271,9 @@ export class MainAppKitAdapter {
         } }
         break
       }
-      case 'clear-tabs': command = { type: 'capability', capability: 'tabs', command: 'clear',
+      case 'clear-recent-tabs':
+      case 'clear-tabs': command = { type: 'capability', capability: 'tabs',
+        command: intent.action === 'clear-recent-tabs' ? 'clear-recent' : 'clear',
         argument: { expectedRevision: intent.sourceNativeRevision } }; break
       case 'activate-tab': command = { type: 'select', target: { kind: 'tab', tabId: intent.tabId } }; break
       case 'focus-split-cell': command = { type: 'select', target: { kind: 'tab', tabId: intent.tabId, cellId: intent.cellId } }; break
@@ -412,7 +414,7 @@ export class MainAppKitAdapter {
         this.reply(intent, 'failed', result.warning)
         return
       }
-      const cancelled = command.type === 'capability' && command.capability === 'tabs' && command.command === 'clear'
+      const cancelled = command.type === 'capability' && command.capability === 'tabs' && (command.command === 'clear' || command.command === 'clear-recent')
         ? (result as BrowserWindowCloseBatchResult).blockedTabIds.length > 0
         : command.type === 'close' ? (result as { closed: boolean }).closed === false
         : (command.type === 'close-other' || command.type === 'close-right'

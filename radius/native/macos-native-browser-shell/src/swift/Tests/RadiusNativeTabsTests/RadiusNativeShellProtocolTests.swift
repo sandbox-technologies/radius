@@ -207,6 +207,7 @@ final class RadiusNativeShellProtocolTests: XCTestCase {
       ),
       .addProject,
       .clearTabs,
+      .clearRecentTabs,
       .openProfileMenu(anchorRect: rect),
       .warmSpace(spaceId: "work"),
       .selectSpace(spaceId: "work"),

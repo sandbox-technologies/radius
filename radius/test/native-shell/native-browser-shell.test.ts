@@ -553,6 +553,13 @@ test('native sanitizer preserves inactive split-pane site, permission, PWA, term
   assert.equal(inactiveToolbar?.diffActionEnabled, true)
 })
 
+test('Recent leaves unpinned groups intact without changing the full Clear Tabs command', () => {
+  const { group, tabs } = nativeShellTestState()
+  const groups = [{ ...group, pinned: false }]
+  assert.deepEqual(nativeBrowserShellClearableTabIds(tabs, groups, true), [3])
+  assert.deepEqual(nativeBrowserShellClearableTabIds(tabs, groups), [2, 3])
+})
+
 test('native sidebar snapshot selector is deterministic and preserves ownership boundaries', () => {
   const { input, state, tabs } = nativeShellTestState()
 

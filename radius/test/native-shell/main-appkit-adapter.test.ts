@@ -313,7 +313,10 @@ function setup(result: unknown = { closed: false }, clearCapability = false) {
       }, dispose() {} }) }, { descriptor: { id: 'tab-metadata', title: 'Tab annotations', commands: [{ id: 'set-title', title: 'Title' }] },
       load: async () => ({ execute: async (command, argument) => {
         commands.push({ type: 'capability', capability: 'tab-metadata', command, argument }); return result
-      }, dispose() {} }) }, ...(clearCapability ? [{ descriptor: { id: 'tabs', title: 'Tabs', commands: [{ id: 'clear', title: 'Clear' }] },
+      }, dispose() {} }) }, ...(clearCapability ? [{ descriptor: { id: 'tabs', title: 'Tabs', commands: [
+        { id: 'clear', title: 'Clear' },
+        { id: 'clear-recent', title: 'Clear recent tabs' },
+      ] },
       load: async () => ({ execute: async (command, argument) => {
         commands.push({ type: 'capability', capability: 'tabs', command, argument }); return result
       }, dispose() {} }) }] : [])],
@@ -343,7 +346,7 @@ function setup(result: unknown = { closed: false }, clearCapability = false) {
     structure: () => nativeTabMoveStructure(model),
     dispatch: (intent: NativeBrowserShellIntent) => onIntent(intent),
     change(patch: Partial<BrowserWindowModel>) { model = { ...model, ...patch }; changed() },
-    intent(action: 'reorder-group' | 'reorder-tab' | 'activate-tab' | 'focus-split-cell' | 'tab-tear-out' | 'new-tab' | 'open-command-palette' | 'open-tab-search' | 'open-split-menu' | 'split-menu-command' | 'clear-tabs' | 'close-tab' | 'close-split-cell' | 'reload-active-tab' | 'focus-address' | 'open-extensions' | 'tab-command' | 'open-tab-context-menu' | 'open-group-context-menu' | 'group-command',
+    intent(action: 'reorder-group' | 'reorder-tab' | 'activate-tab' | 'focus-split-cell' | 'tab-tear-out' | 'new-tab' | 'open-command-palette' | 'open-tab-search' | 'open-split-menu' | 'split-menu-command' | 'clear-tabs' | 'clear-recent-tabs' | 'close-tab' | 'close-split-cell' | 'reload-active-tab' | 'focus-address' | 'open-extensions' | 'tab-command' | 'open-tab-context-menu' | 'open-group-context-menu' | 'group-command',
       commandId: string = action, tabCommand = 'duplicate', groupId = 'native-7') {
       const state = states.at(-1)!
       const intent = { protocolVersion: state.protocolVersion, shellId: state.shellId, commandId,
@@ -649,6 +652,15 @@ test('resize rejection identifies the captured and current revision fences', () 
   assert.deepEqual(f.commands, [])
   assert.equal(f.replies.at(-1)?.status, 'rejected')
   assert.match(f.replies.at(-1)?.message ?? '', /begin; model 1\/2; layout 1\/2/)
+  f.adapter.dispose(); f.session.dispose()
+})
+
+test('AppKit Recent uses the scoped native close policy', async () => {
+  const f = setup({ blockedTabIds: [] }, true)
+  f.intent('clear-recent-tabs')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(f.commands, [{ type: 'capability', capability: 'tabs', command: 'clear-recent', argument: { expectedRevision: 1 } }])
+  assert.equal(f.replies[0].status, 'accepted')
   f.adapter.dispose(); f.session.dispose()
 })
 

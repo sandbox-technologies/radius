@@ -22,7 +22,8 @@ export class NativeClearTabsService implements WindowCapability {
 
   async execute(command: string, argument: unknown): Promise<unknown> {
     if (this.disposed) throw Error('Clear-tabs capability is disposed')
-    if (command !== 'clear') throw Error('Unsupported tab policy command')
+    const recentOnly = command === 'clear-recent'
+    if (!recentOnly && command !== 'clear') throw Error('Unsupported tab policy command')
     let expectedRevision: number | undefined
     if (argument !== undefined) {
       if (!argument || typeof argument !== 'object' || Array.isArray(argument)
@@ -34,6 +35,7 @@ export class NativeClearTabsService implements WindowCapability {
     const model = this.window.getBrowserTabModelSnapshot()
     if (expectedRevision !== undefined && expectedRevision !== model.revision) throw Error('Clear-tabs revision is stale')
     const excluded = new Set(model.groups.filter(group => {
+      if (recentOnly) return true
       const metadata = JSON.parse(group.metadataJson || '{}')
       if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) throw Error('Invalid native group metadata')
       return metadata.radius?.group?.pinned === true
@@ -56,7 +58,7 @@ export class NativeClearTabsService implements WindowCapability {
     const states = new Map(model.states.map(state => [state.id, state]))
     for (const id of plan.tabIds) {
       const state = states.get(id)
-      if (!state || state.pinned || excluded.has(state.groupId ?? -1)) throw Error('Invalid protected clear-tabs target')
+      if (!state || state.pinned || (recentOnly && state.groupId != null) || excluded.has(state.groupId ?? -1)) throw Error('Invalid protected clear-tabs target')
     }
     return this.executeClose({ type: 'close-tabs', tabIds: [...plan.tabIds],
       expectedModelRevision: plan.expectedModelRevision,

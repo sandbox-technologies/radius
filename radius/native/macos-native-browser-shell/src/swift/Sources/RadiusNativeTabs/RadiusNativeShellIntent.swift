@@ -107,6 +107,7 @@ public enum RadiusNativeShellIntent: Sendable {
   case openCommandPalette
   case connectRemoteHost
   case clearTabs
+  case clearRecentTabs
   case openProfileMenu(anchorRect: CGRect)
   case openSpaceContextMenu(spaceId: String, anchorRect: CGRect)
   case reorderSpaces(spaceIds: [String])
@@ -191,6 +192,7 @@ public enum RadiusNativeShellIntent: Sendable {
     case .connectRemoteHost: .connectRemoteHost
     case .addProject: .addProject
     case .clearTabs: .clearTabs
+    case .clearRecentTabs: .clearRecentTabs
     case .openProfileMenu: .openProfileMenu
     case .openSpaceContextMenu: .openSpaceContextMenu
     case .reorderSpaces: .reorderSpaces
@@ -254,6 +256,7 @@ public enum RadiusNativeShellIntent: Sendable {
       .connectRemoteHost,
       .addProject,
       .clearTabs,
+      .clearRecentTabs,
       .openProfileMenu,
       .openSpaceContextMenu,
       .reorderSpaces,
@@ -316,7 +319,8 @@ public enum RadiusNativeShellIntent: Sendable {
       .connectRemoteHost,
       .addProject,
       .runUpdate,
-      .clearTabs:
+      .clearTabs,
+      .clearRecentTabs:
       break
     case .navigateBack(let tabId),
       .navigateForward(let tabId),

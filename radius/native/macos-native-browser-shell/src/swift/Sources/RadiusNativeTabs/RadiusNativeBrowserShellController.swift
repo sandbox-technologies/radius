@@ -499,7 +499,7 @@ private final class RadiusNativeSidebarChromeRowView: RadiusNativeInteractiveVie
   init(item: RadiusSidebarChromeItem) {
     self.item = item
     switch item.kind {
-    case .tabsHeader: actionButton = RadiusNativePaddedSidebarActionButton()
+    case .tabsHeader, .defaultGroupHeader: actionButton = RadiusNativePaddedSidebarActionButton()
     default: actionButton = RadiusNativeSidebarActionButton()
     }
     super.init(frame: item.frame)
@@ -607,13 +607,14 @@ private final class RadiusNativeSidebarChromeRowView: RadiusNativeInteractiveVie
       projectButton?.frame = bounds
     case .projectsBoundary:
       break
-    case .defaultGroupHeader, .reviewHeader:
+    case .reviewHeader:
       titleLabel.frame = bounds.insetBy(dx: RadiusNativeGroupHeaderChrome.sectionInset, dy: 0)
-    case .tabsHeader:
+    case .tabsHeader, .defaultGroupHeader:
+      let inset: CGFloat = item.kind == .defaultGroupHeader ? RadiusNativeGroupHeaderChrome.sectionInset : 6
       titleLabel.frame = CGRect(
-        x: 6, y: 0, width: max(0, bounds.width - 72), height: bounds.height)
+        x: inset, y: 0, width: max(0, bounds.width - inset - 68), height: bounds.height)
       let clearWidth = 57 + actionButton.leadingContentInset
-      actionButton.frame = CGRect(x: max(0, bounds.width - 9 - clearWidth), y: 4,
+      actionButton.frame = CGRect(x: max(0, bounds.width - 9 - clearWidth), y: floor((bounds.height - 22) / 2),
         width: clearWidth + actionButton.trailingContentInset, height: 22)
     case .newTab:
       let geometry = RadiusTabChromeLayoutEngine.layout(
@@ -624,6 +625,25 @@ private final class RadiusNativeSidebarChromeRowView: RadiusNativeInteractiveVie
       iconView.frame = geometry.iconFrame
       titleLabel.frame = geometry.titleFrame
     }
+  }
+
+  private func configureClearButton() {
+    actionButton.title = "Clear"
+    actionButton.image = NSImage(systemSymbolName: "arrow.down", accessibilityDescription: nil)
+    actionButton.imagePosition = .imageLeading
+    // Match the extra 1pt arrow inset with trailing breathing room. Extend
+    // only the background/hit rectangle, keeping both glyphs in place.
+    actionButton.leadingContentInset = 2.5
+    actionButton.trailingContentInset = 1
+    actionButton.font = .systemFont(ofSize: CGFloat(visualStyle.headerFontSize), weight: .regular)
+    let secondary = visualStyle.secondaryText(dark: dark)
+    actionButton.contentTintColor = secondary.nsColor.withAlphaComponent(
+      CGFloat(secondary.alpha) * CGFloat(item.enabled ? 1 : 0.45)
+    )
+    let recent = item.kind == .defaultGroupHeader
+    actionButton.setAccessibilityLabel(recent ? "Clear recent tabs" : "Clear tabs")
+    actionButton.setAccessibilityIdentifier(recent ? "radius.native-shell.clear-recent-tabs" : "radius.native-shell.clear-tabs")
+    setAccessibilityElement(false)
   }
 
   @objc private func secondaryPressed() {
@@ -649,7 +669,7 @@ private final class RadiusNativeSidebarChromeRowView: RadiusNativeInteractiveVie
     projectButton?.isEnabled = item.enabled && !addingProject
     projectButton?.interactionReducedMotion = reducedMotion
     projectButton?.update(dark: dark, surface: .placeholder)
-    actionButton.isHidden = item.kind != .tabsHeader
+    actionButton.isHidden = item.kind != .tabsHeader && item.kind != .defaultGroupHeader
     actionButton.isEnabled = item.enabled
     actionButton.update(dark: dark)
     titleLabel.stringValue = item.title
@@ -663,27 +683,17 @@ private final class RadiusNativeSidebarChromeRowView: RadiusNativeInteractiveVie
       titleLabel.font = .systemFont(ofSize: RadiusNativeGroupHeaderChrome.sectionFontSize, weight: .medium)
       titleLabel.textColor = .secondaryLabelColor
       titleLabel.lineBreakMode = .byTruncatingTail
-      setAccessibilityElement(true)
-      setAccessibilityRole(.staticText)
-      setAccessibilityLabel(item.title)
+      if item.kind == .reviewHeader {
+        setAccessibilityElement(true)
+        setAccessibilityRole(.staticText)
+        setAccessibilityLabel(item.title)
+      } else {
+        configureClearButton()
+      }
     case .tabsHeader:
       titleLabel.font = .systemFont(ofSize: CGFloat(visualStyle.headerFontSize), weight: .regular)
       titleLabel.textColor = visualStyle.secondaryText(dark: dark).nsColor
-      actionButton.title = "Clear"
-      actionButton.image = NSImage(systemSymbolName: "arrow.down", accessibilityDescription: nil)
-      actionButton.imagePosition = .imageLeading
-      // Match the extra 1pt arrow inset with trailing breathing room. Extend
-      // only the background/hit rectangle, keeping both glyphs in place.
-      actionButton.leadingContentInset = 2.5
-      actionButton.trailingContentInset = 1
-      actionButton.font = .systemFont(ofSize: CGFloat(visualStyle.headerFontSize), weight: .regular)
-      let secondary = visualStyle.secondaryText(dark: dark)
-      actionButton.contentTintColor = secondary.nsColor.withAlphaComponent(
-        CGFloat(secondary.alpha) * CGFloat(item.enabled ? 1 : 0.45)
-      )
-      actionButton.setAccessibilityLabel("Clear tabs")
-      actionButton.setAccessibilityIdentifier("radius.native-shell.clear-tabs")
-      setAccessibilityElement(false)
+      configureClearButton()
     case .newTab:
       titleLabel.font = .systemFont(ofSize: CGFloat(visualStyle.tabTitleFontSize), weight: .regular)
       titleLabel.textColor =
@@ -3636,7 +3646,7 @@ final class RadiusNativeBrowserShellController: NSObject {
       state: sidebarPresentationState.applying(to: state),
       style: style,
       previewEmptyGroupIds: previewEmptyGroupIds,
-      clearTabsPending: isCommandPending(.clearTabs)
+      clearTabsPending: isCommandPending(.clearTabs) || isCommandPending(.clearRecentTabs)
     )
     guard reviewQueueVisible else { return base }
     return RadiusSidebarSceneBuilder.reviewQueue(state: state, firstSeen: firstSeenByTab, base: base, metrics: metrics)
@@ -3668,7 +3678,7 @@ final class RadiusNativeBrowserShellController: NSObject {
     if action == .addProject {
       chromeViews["projects-empty"]?.addingProject = isCommandPending(.addProject)
     }
-    if action == .clearTabs {
+    if action == .clearTabs || action == .clearRecentTabs {
       layoutChrome(animated: animated)
     }
     if action == .openBookmarkEditor ||
@@ -9918,7 +9928,9 @@ final class RadiusNativeBrowserShellController: NSObject {
     switch item.kind {
     case .tabsHeader:
       emit(.clearTabs)
-    case .projectsEmpty, .projectsBoundary, .newTab, .defaultGroupHeader, .reviewHeader:
+    case .defaultGroupHeader:
+      emit(.clearRecentTabs)
+    case .projectsEmpty, .projectsBoundary, .newTab, .reviewHeader:
       break
     }
   }

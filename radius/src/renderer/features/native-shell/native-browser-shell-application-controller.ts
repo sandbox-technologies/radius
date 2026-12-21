@@ -756,11 +756,11 @@ export class NativeBrowserShellApplicationController {
   }
 
   private readonly handleClearTabs: NativeBrowserShellIntentEffects['clearTabs'] = async (
-    sourceNativeRevision,
+    sourceNativeRevision, recentOnly,
   ) => {
     const { actions } = this.currentRuntimeBinding()
     if (isMainOwnedWindow()) {
-      const result = await getMainWindowClient().execute({ type: 'capability', capability: 'tabs', command: 'clear',
+      const result = await getMainWindowClient().execute({ type: 'capability', capability: 'tabs', command: recentOnly ? 'clear-recent' : 'clear',
         argument: { expectedRevision: sourceNativeRevision } }) as BrowserWindowCloseBatchResult
       const cancelled = result.blockedTabIds.some(id => result.results[id]?.reason === 'beforeunload-cancelled')
       const failures = result.blockedTabIds.map(id => result.results[id]?.reason ?? 'unknown-close-failure')
@@ -768,7 +768,7 @@ export class NativeBrowserShellApplicationController {
       if (failures.length) throw Error(`Some tabs were not closed (${[...new Set(failures)].join(', ')}).`)
       return { acceptedRevision: result.acceptedRevision, acceptedLayoutRevision: result.acceptedLayoutRevision }
     }
-    const clearableTabIds = nativeBrowserShellClearableTabIds(actions.tabs, actions.tabGroups)
+    const clearableTabIds = nativeBrowserShellClearableTabIds(actions.tabs, actions.tabGroups, recentOnly)
     if (clearableTabIds.length === 0) return null
     const result = await actions.closeTabs(clearableTabIds, {
       causeLabel: 'native-shell.clear-tabs',

@@ -69,3 +69,15 @@ test('missing native clear APIs, unsupported commands and disposed capabilities 
   await assert.rejects(f.service.execute('clear', undefined), /disposed/)
   assert.deepEqual(f.commands, [])
 })
+
+test('Recent excludes every group and rejects a grouped target even in a stale plan', async () => {
+  const f = setup()
+  await assert.rejects(f.service.execute('clear-recent', { expectedRevision: 8 }), /stale/)
+  await assert.rejects(f.service.execute('clear-recent', { expectedRevision: 9 }), /protected/)
+  assert.deepEqual(f.commands, [])
+  assert.deepEqual(f.exclusions, [[2, 3]])
+  f.plan.tabIds = [4]
+  f.plan.expectedGroupMetadata = {}
+  await f.service.execute('clear-recent', { expectedRevision: 9 })
+  assert.deepEqual(f.commands, [{ type: 'close-tabs', ...f.plan, expectedRevision: 9 }])
+})

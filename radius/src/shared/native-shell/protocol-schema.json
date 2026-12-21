@@ -1183,6 +1183,11 @@
       "example": {}
     },
     {
+      "action": "clear-recent-tabs",
+      "fields": [],
+      "example": {}
+    },
+    {
       "action": "clear-tabs",
       "fields": [],
       "example": {}
