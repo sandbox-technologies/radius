@@ -340,10 +340,10 @@ export function useChatQueue({
 
   const queueFeature = React.useMemo(() => createHostQueueFeature({
     hostQueuedMessages, pendingUserMessages, setPendingUserMessages, resolvedChatId, mutateConversation,
-    isStreaming, canSteerActiveTurn, confirmedClientMessageIds, restoreQueuedMessage, activeTurnId, activeTurnIndex,
+    isStreaming, canSteerActiveTurn, confirmedClientMessageIds, restoreQueuedMessage: returnDraft, activeTurnId, activeTurnIndex,
   }), [
     hostQueuedMessages, pendingUserMessages, setPendingUserMessages, resolvedChatId, mutateConversation,
-    isStreaming, canSteerActiveTurn, confirmedClientMessageIds, restoreQueuedMessage, activeTurnId, activeTurnIndex,
+    isStreaming, canSteerActiveTurn, confirmedClientMessageIds, returnDraft, activeTurnId, activeTurnIndex,
   ])
 
   return { postQueueCommand, queueContent, steerContent, queueFeature }

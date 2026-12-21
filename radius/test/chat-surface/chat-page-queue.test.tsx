@@ -188,3 +188,33 @@ it.each(['queueContent', 'steerContent'] as const)('%s sends nothing and returns
     await act(async () => root.unmount())
   }
 })
+
+it('returns an edited queued message to its own chat when the page has moved on', async () => {
+  const root = createRoot(document.createElement('div'))
+  const removal = Promise.withResolvers<{ ok: boolean }>()
+  let chat = 'edit-a'
+  let draft = ''
+  let queue!: ReturnType<typeof useChatQueue>['queueFeature']
+  function Page() {
+    queue = useChatQueue({
+      bridge: { resolvedChatId: chat, surfaceId: null, hostQueuedMessages: [message('Queued in A')], surfaceTurns: {}, mutateConversation: () => removal.promise,
+        pendingUserMessages: [], pageDraft: { getSnapshot: () => draft } },
+      composerState: { attachments: { attachments: [] }, quoteAttachments: [] },
+      attachmentState: { updateDraft: (next: string) => { draft = next } },
+      selection: {}, controls: {}, focus: {}, history: { confirmedClientMessageIds: new Set(), isStreaming: true, canSteerActiveTurn: true },
+    } as unknown as Parameters<typeof useChatQueue>[0]).queueFeature
+    return null
+  }
+  try {
+    await act(async () => root.render(<Page />))
+    const editing = queue.onEdit?.('Queued in A')
+    chat = 'edit-b'
+    draft = 'Draft in B'
+    await act(async () => root.render(<Page />))
+    await act(async () => { removal.resolve({ ok: true }); await editing })
+    expect(draft).toBe('Draft in B')
+    await vi.waitFor(() => expect(loadChatPageState('edit-a')?.composer.draft).toBe('Queued in A'))
+  } finally {
+    await act(async () => root.unmount())
+  }
+})
