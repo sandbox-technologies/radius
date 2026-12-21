@@ -85,9 +85,10 @@ export function acpCatalogFromModels(
   if (!session) return undefined
   const { models: nativeModels, configOptions, availableCommands } = session
   const commands = acpSlashCommands(availableCommands)
-  const chatModes = acpCatalogChatModes(catalog.chatModes, session)
+  const { chatModes: manifestChatModes, ...catalogWithoutChatModes } = catalog
+  const chatModes = acpCatalogChatModes(manifestChatModes, session)
   const discovered: AgentHarnessRuntimeProviderModelCatalog = {
-    ...catalog,
+    ...catalogWithoutChatModes,
     ...(chatModes ? { chatModes } : {}),
     permissions: acpSupportsAuto(session) ? undefined : { unsupportedModes: ['auto-approve'] },
     ...(commands ? { commands } : {}),

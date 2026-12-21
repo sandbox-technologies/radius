@@ -766,6 +766,11 @@ test('ACP Plan mode is opt-in per harness manifest and hidden when the session d
   assert.deepEqual(acpCatalogFromModels(catalog(['agent', 'plan']), sessionAdvertisesPlan)?.chatModes, ['agent', 'plan'])
   // Manifest opts in but the live session has no plan mode.
   assert.deepEqual(acpCatalogFromModels(catalog(['agent', 'plan']), sessionWithoutPlan)?.chatModes, ['agent'])
+  // Plan-only manifest keeps plan when supported and clears chatModes when unsupported.
+  assert.deepEqual(acpCatalogFromModels(catalog(['plan']), sessionAdvertisesPlan)?.chatModes, ['plan'])
+  const planOnlyUnsupported = acpCatalogFromModels(catalog(['plan']), sessionWithoutPlan)
+  assert.equal(planOnlyUnsupported?.chatModes, undefined)
+  assert.equal(planOnlyUnsupported ? 'chatModes' in planOnlyUnsupported : true, false)
 })
 
 test('runAcpTurn only switches an ACP session into Plan mode when the harness opts in', async () => {
@@ -912,7 +917,12 @@ test('respondToAcpPlan hands approved or revised plans to the next turn in the m
   assert.deepEqual(respondToAcpPlan({ ...base, actionId: 'implement' }), {
     ok: true,
     resolution: 'accepted',
-    continuation: { kind: 'next-turn', chatMode: 'agent', message: 'Implement the approved plan.' },
+    continuation: { kind: 'next-turn', chatMode: 'agent', message: 'Implement this approved plan:\n\n- [ ] Do the work' },
+  })
+  assert.deepEqual(respondToAcpPlan({ ...base, markdown: '   ', actionId: 'implement' }).continuation, {
+    kind: 'next-turn',
+    chatMode: 'agent',
+    message: 'Implement the approved plan.',
   })
   assert.deepEqual(respondToAcpPlan({ ...base, actionId: 'implement', editedMarkdown: '- [ ] Smaller work' }).continuation, {
     kind: 'next-turn',
@@ -922,7 +932,24 @@ test('respondToAcpPlan hands approved or revised plans to the next turn in the m
   assert.deepEqual(respondToAcpPlan({ ...base, actionId: 'revise', guidance: 'add tests' }), {
     ok: true,
     resolution: 'revision-requested',
-    continuation: { kind: 'next-turn', chatMode: 'plan', message: 'Revise the plan using this feedback:\n\nadd tests' },
+    continuation: {
+      kind: 'next-turn',
+      chatMode: 'plan',
+      message: 'Revise this plan using the feedback below.\n\nPlan:\n\n- [ ] Do the work\n\nFeedback:\n\nadd tests',
+    },
+  })
+  assert.deepEqual(
+    respondToAcpPlan({ ...base, actionId: 'revise', editedMarkdown: '- [ ] Smaller work', guidance: 'add tests' }).continuation,
+    {
+      kind: 'next-turn',
+      chatMode: 'plan',
+      message: 'Revise this edited plan using the feedback below.\n\nEdited plan:\n\n- [ ] Smaller work\n\nFeedback:\n\nadd tests',
+    },
+  )
+  assert.deepEqual(respondToAcpPlan({ ...base, markdown: '   ', actionId: 'revise', guidance: 'add tests' }).continuation, {
+    kind: 'next-turn',
+    chatMode: 'plan',
+    message: 'Revise the plan using this feedback:\n\nadd tests',
   })
   assert.throws(() => respondToAcpPlan({ ...base, actionId: 'revise' }), /requires guidance/)
   assert.deepEqual(respondToAcpPlan({ ...base, actionId: 'dismiss' }), {

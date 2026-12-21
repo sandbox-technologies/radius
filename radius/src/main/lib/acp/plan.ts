@@ -13,10 +13,11 @@ export function respondToAcpPlan(input: RuntimeAgentPlanResponseInput): RuntimeA
   if (input.actionId === 'dismiss') {
     return { ok: true, resolution: 'dismissed', continuation: { kind: 'none' } }
   }
+  const editedPlan = input.editedMarkdown?.trim()
+  const plan = editedPlan || input.markdown?.trim()
   if (input.actionId === 'revise') {
     const guidance = input.guidance?.trim()
     if (!guidance) throw new Error('Plan revision requires guidance.')
-    const editedPlan = input.editedMarkdown?.trim()
     return {
       ok: true,
       resolution: 'revision-requested',
@@ -25,20 +26,21 @@ export function respondToAcpPlan(input: RuntimeAgentPlanResponseInput): RuntimeA
         chatMode: 'plan',
         message: editedPlan
           ? `Revise this edited plan using the feedback below.\n\nEdited plan:\n\n${editedPlan}\n\nFeedback:\n\n${guidance}`
-          : `Revise the plan using this feedback:\n\n${guidance}`,
+          : plan
+            ? `Revise this plan using the feedback below.\n\nPlan:\n\n${plan}\n\nFeedback:\n\n${guidance}`
+            : `Revise the plan using this feedback:\n\n${guidance}`,
       },
     }
   }
   if (input.actionId !== 'implement') throw new Error(`Unsupported ACP plan action: ${input.actionId}`)
-  const editedPlan = input.editedMarkdown?.trim()
   return {
     ok: true,
     resolution: 'accepted',
     continuation: {
       kind: 'next-turn',
       chatMode: 'agent',
-      message: editedPlan
-        ? `Implement this approved plan:\n\n${editedPlan}`
+      message: plan
+        ? `Implement this approved plan:\n\n${plan}`
         : 'Implement the approved plan.',
     },
   }
