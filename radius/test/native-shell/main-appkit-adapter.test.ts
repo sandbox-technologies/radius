@@ -988,7 +988,7 @@ test('chat chrome never uses a URL or the previous document header while the ren
   f.adapter.dispose(); f.session.dispose()
 })
 
-test('Clear targets the group without deleting it', async () => {
+test('Clear targets the selected group at the displayed revision', async () => {
   const f = setup()
   f.change({ revision: 2, groups: [{ id: 7, collapsed: false }], states: [{ id: 11, groupId: 7 }, { id: 22 }] })
   f.intent('group-command', 'clear', 'clear-group')

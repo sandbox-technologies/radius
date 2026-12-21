@@ -59,7 +59,7 @@ export function SharedThinkingView({
   return (
     <div
       data-streaming-style-part="thinking-inline"
-      className="space-y-1 text-sm leading-6 text-(--chat-message-text)"
+      className="space-y-1 text-sm leading-5 text-(--chat-message-text)"
     >
       {hasChildren && childItems!.map((childItem) => (
         <ThinkingChildRenderer
@@ -71,7 +71,7 @@ export function SharedThinkingView({
         />
       ))}
       {isActive && (
-        <div className="inline-flex max-w-full items-center gap-1 text-left text-[15px] leading-6 text-neutral-400 dark:text-neutral-500">
+        <div className="flex w-fit max-w-full items-center gap-1 text-left text-sm leading-5 text-neutral-400 dark:text-neutral-500">
           <span data-streaming-style-part="thinking-shimmer" className="shimmer-text min-w-0 select-none truncate font-normal">
             Thinking
           </span>
