@@ -394,7 +394,23 @@ export function registerExtensionActionHandlers(
   ): boolean => {
     const normalized = normalizeSidePanelCloseRequest(rawRequest)
     if (!normalized) return false
-    const closed = extensionSidePanelController.closeRequested(partition, normalized)
+    let scopedRequest = normalized
+    if (normalized.windowId === undefined && normalized.tabId !== undefined) {
+      const ownerWindow = findBrowserWindowForExtensionSidePanel(undefined, normalized.tabId)
+      if (ownerWindow) {
+        if (
+          options.allowExtensionsForWindow?.(ownerWindow) === false ||
+          options.resolvePartitionForWindow(ownerWindow) !== partition
+        ) {
+          return false
+        }
+        scopedRequest = {
+          ...normalized,
+          windowId: extensionWindowIdForBrowserWindow(ownerWindow),
+        }
+      }
+    }
+    const closed = extensionSidePanelController.closeRequested(partition, scopedRequest)
     if (closed) {
       sidePanelDispatcher.noteCloseHandled()
     }

@@ -183,7 +183,9 @@ test('normalizeSidePanelOpenRequest and normalizeSidePanelCloseRequest validate 
   })
 })
 
-function createControllerHarness() {
+function createControllerHarness(options: {
+  resolveWindowIdForTab?: (tabId: number, partition: string) => number | null
+} = {}) {
   let nextId = 1
   const liveSurfaceIds = new Set<number>()
   const opened: Array<{ partition: string; options: ExtensionSidePanelNotificationOptions }> = []
@@ -215,6 +217,9 @@ function createControllerHarness() {
     onWindowStateChanged: (windowId, reason) => {
       changes.push({ windowId, reason })
     },
+    ...(options.resolveWindowIdForTab
+      ? { resolveWindowIdForTab: options.resolveWindowIdForTab }
+      : {}),
   })
 
   return { controller, liveSurfaceIds, opened, closed, changes }
@@ -335,6 +340,100 @@ test('ExtensionSidePanelController cleans up on extension unload and active clos
   assert.equal(closed.length, 2)
   assert.equal(closed[1]?.options.tabId, 21)
   assert.equal(liveSurfaceIds.size, 0)
+})
+
+test('ExtensionSidePanelController restricts tab-only closeRequested to the tab owning window', () => {
+  const extA = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+  const tabOwners = new Map<number, number>([
+    [11, 1],
+    [22, 2],
+    [33, 3],
+  ])
+  const { controller, liveSurfaceIds, closed, changes } = createControllerHarness({
+    resolveWindowIdForTab: (tabId) => tabOwners.get(tabId) ?? null,
+  })
+
+  // Open window-scoped Ext A panels in two same-profile windows (Window 1 and Window 2)
+  controller.open(
+    'persist:default',
+    normalizeSidePanelOpenRequest({ extensionId: extA, windowId: 1, path: 'panel.html' })!,
+    { activeTabId: 11 },
+  )
+  controller.open(
+    'persist:default',
+    normalizeSidePanelOpenRequest({ extensionId: extA, windowId: 2, path: 'panel.html' })!,
+    { activeTabId: 22 },
+  )
+  assert.equal(liveSurfaceIds.size, 2)
+
+  // 1. Tab-only close for tab 11 (owned by Window 1) closes ONLY Window 1's window-scoped panel
+  const closeTab11 = normalizeSidePanelCloseRequest({ extensionId: extA, tabId: 11 })!
+  assert.equal(closeTab11.windowId, undefined)
+  assert.equal(controller.closeRequested('persist:default', closeTab11), true)
+  assert.equal(controller.getState(1, 11).panel, null)
+  assert.equal(controller.getState(2, 22).panel?.windowId, 2)
+  assert.equal(liveSurfaceIds.size, 1)
+  assert.equal(closed.length, 1)
+  assert.deepEqual(closed[0], {
+    partition: 'persist:default',
+    options: { extensionId: extA, windowId: 1, path: 'panel.html' },
+  })
+  assert.equal(changes.filter((change) => change.reason === 'closed').length, 1)
+
+  // 2. Tab-only close for tab 33 (owned by Window 3, which has no panel) leaves Window 2 untouched
+  assert.equal(
+    controller.closeRequested(
+      'persist:default',
+      normalizeSidePanelCloseRequest({ extensionId: extA, tabId: 33 })!,
+    ),
+    false,
+  )
+  assert.equal(controller.getState(2, 22).panel?.windowId, 2)
+  assert.equal(liveSurfaceIds.size, 1)
+
+  // 3. When a tab's owning window cannot be resolved (e.g. tab already closed),
+  //    never fall back to destroying unrelated window-scoped panels, while still
+  //    retiring an exact tab-scoped match if one exists.
+  const unresolved = createControllerHarness()
+  unresolved.controller.open(
+    'persist:default',
+    normalizeSidePanelOpenRequest({ extensionId: extA, windowId: 1, path: 'panel.html' })!,
+    { activeTabId: 11 },
+  )
+  unresolved.controller.open(
+    'persist:default',
+    normalizeSidePanelOpenRequest({ extensionId: extA, windowId: 2, path: 'panel.html' })!,
+    { activeTabId: 22 },
+  )
+  assert.equal(
+    unresolved.controller.closeRequested(
+      'persist:default',
+      normalizeSidePanelCloseRequest({ extensionId: extA, tabId: 999 })!,
+    ),
+    false,
+  )
+  assert.equal(unresolved.liveSurfaceIds.size, 2)
+  assert.equal(unresolved.closed.length, 0)
+
+  // Exact tab-scoped match in Window 1 closes without touching Window 2's window panel
+  unresolved.controller.open(
+    'persist:default',
+    normalizeSidePanelOpenRequest({ extensionId: extA, windowId: 1, tabId: 44, path: 'tab44.html' })!,
+    { activeTabId: 44 },
+  )
+  assert.equal(unresolved.liveSurfaceIds.size, 3)
+  assert.equal(
+    unresolved.controller.closeRequested(
+      'persist:default',
+      normalizeSidePanelCloseRequest({ extensionId: extA, tabId: 44 })!,
+    ),
+    true,
+  )
+  assert.equal(unresolved.controller.getState(1, 44).panel?.path, 'panel.html')
+  assert.equal(unresolved.controller.getState(2, 22).panel?.path, 'panel.html')
+  assert.equal(unresolved.liveSurfaceIds.size, 2)
+  assert.equal(unresolved.closed.length, 1)
+  assert.equal(unresolved.closed[0]?.options.tabId, 44)
 })
 
 test('ExtensionSidePanelController guards async icon updates, closeBySurfaceId, and pruneMissingTabs', () => {
@@ -854,12 +953,14 @@ test('Radius wires chrome.sidePanel across main, native-shell, preload, and rend
 
   assert.match(actionsSource, /eventName: 'extension-side-panel-open-requested'/)
   assert.match(actionsSource, /eventName: 'extension-side-panel-close-requested'/)
+  assert.match(actionsSource, /findBrowserWindowForExtensionSidePanel\(undefined, normalized\.tabId\)/)
   assert.match(actionsSource, /EXTENSION_ACTIONS_GET_SIDE_PANEL_CHANNEL/)
   assert.match(actionsSource, /EXTENSION_ACTIONS_CLOSE_SIDE_PANEL_CHANNEL/)
   assert.match(actionsSource, /ExtensionActionSidePanelDispatcher/)
 
   assert.match(viewportHostSource, /notifySidePanelOpened/)
   assert.match(viewportHostSource, /notifySidePanelClosed/)
+  assert.match(viewportHostSource, /resolveWindowIdForTab:/)
   assert.match(viewportHostSource, /createDetachedBrowserSurface/)
   assert.match(viewportHostSource, /attachDetachedBrowserSurface/)
   assert.match(viewportHostSource, /once\('render-process-gone'/)

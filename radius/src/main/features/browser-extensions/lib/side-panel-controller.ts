@@ -400,6 +400,7 @@ export interface ExtensionSidePanelControllerHost {
     windowId: number,
     reason: BrowserShellExtensionSidePanelChangedReason,
   ) => void
+  resolveWindowIdForTab?: (tabId: number, partition: string) => number | null
 }
 
 interface StoredSidePanelRecord {
@@ -568,8 +569,16 @@ export class ExtensionSidePanelController {
     partition: string,
     request: NormalizedExtensionSidePanelCloseRequest,
   ): boolean {
-    const targetWindowIds = request.windowId !== undefined
-      ? [request.windowId]
+    let resolvedWindowId = request.windowId
+    if (resolvedWindowId === undefined && request.tabId !== undefined) {
+      const candidate = this.host.resolveWindowIdForTab?.(request.tabId, partition)
+      if (typeof candidate === 'number' && Number.isSafeInteger(candidate) && candidate > 0) {
+        resolvedWindowId = candidate
+      }
+    }
+
+    const targetWindowIds = resolvedWindowId !== undefined
+      ? [resolvedWindowId]
       : Array.from(this.windows.keys())
 
     let closedAny = false
@@ -589,12 +598,14 @@ export class ExtensionSidePanelController {
           this.retireRecord(tabRecord)
           closedInWindow = true
         } else if (
+          resolvedWindowId !== undefined &&
           slots.windowPanel &&
           slots.windowPanel.partition === partition &&
           slots.windowPanel.entry.extensionId === request.extensionId
         ) {
           // Some extensions pass the active tab's id when closing a panel that
-          // was opened at window scope; honor the close request for the same extension.
+          // was opened at window scope; honor the close request only within the
+          // tab's resolved owning window so unrelated windows stay untouched.
           const winRecord = slots.windowPanel
           slots.windowPanel = null
           this.retireRecord(winRecord)
@@ -627,6 +638,7 @@ export class ExtensionSidePanelController {
         closedAny = true
         this.cleanupWindowSlotsIfEmpty(windowId)
         this.emitWindowChanged(windowId, 'closed')
+        if (request.tabId !== undefined) break
       }
     }
     return closedAny

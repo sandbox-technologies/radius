@@ -736,6 +736,10 @@ export const extensionSidePanelController = new ExtensionSidePanelController({
   notifyOpened: (partition, options) => notifySessionSidePanel('opened', partition, options),
   notifyClosed: (partition, options) => notifySessionSidePanel('closed', partition, options),
   onWindowStateChanged: broadcastWindowSidePanelState,
+  resolveWindowIdForTab: (tabId) => {
+    const ownerWindow = findBrowserWindowForExtensionSidePanel(undefined, tabId)
+    return ownerWindow ? extensionWindowIdForBrowserWindow(ownerWindow) : null
+  },
 })
 
 export function getExtensionSidePanelStateForWindow(
