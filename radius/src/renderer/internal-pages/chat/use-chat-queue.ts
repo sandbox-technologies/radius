@@ -236,10 +236,12 @@ export function useChatQueue({
     consumePageContext,
   ])
 
-  const queueContent = React.useCallback(async (content: ChatInputEditorContent) => {
+  /** `before` runs once the composer is taken, so text typed while it waits stays. */
+  const queueContent = React.useCallback(async (content: ChatInputEditorContent, before?: () => Promise<unknown>) => {
     const mentionContexts = getMentionContexts()
     const imageAttachments = await takeComposer(content, mentionContexts)
     if (!imageAttachments) return
+    await before?.()
     await enqueueContent(content, mentionContexts, imageAttachments)
   }, [enqueueContent, getMentionContexts, takeComposer])
 

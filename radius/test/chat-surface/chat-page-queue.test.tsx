@@ -3,6 +3,7 @@ import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
 import { loadChatPageState, saveChatPageState } from '../../src/renderer/internal-pages/chat/chat-page-state'
+import { useChatSendGates } from '../../src/renderer/internal-pages/chat/use-chat-send-gates'
 import { useChatQueue } from '../../src/renderer/internal-pages/chat/use-chat-queue'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
@@ -95,6 +96,57 @@ it.each(['queueContent', 'steerContent'] as const)('%s clears at once and puts a
     await act(async () => { receipt.resolve({ ok: false }); await pending })
     expect(draft).toBe('Original\n\nTyped since')
   } finally {
+    await act(async () => root.unmount())
+  }
+})
+
+it.each([true, false])('resuming from a summary queues it first and keeps text typed meanwhile (accepted: %s)', async (accepted) => {
+  const root = createRoot(document.createElement('div'))
+  const summary = Promise.withResolvers<{ ok: boolean }>()
+  const mutateConversation = vi.fn((command: { text: string }) =>
+    command.text === '/compact' ? summary.promise : Promise.resolve({ ok: true }))
+  let draft = 'Original'
+  let gates!: ReturnType<typeof useChatSendGates>
+  function Page() {
+    const attachments = { attachments: [], clearAttachments: vi.fn() }
+    const queue = useChatQueue({
+      bridge: { resolvedChatId: 'chat', surfaceTurns: {}, mutateConversation, pendingUserMessages: [],
+        setPendingUserMessages: vi.fn(), pageDraft: { getSnapshot: () => draft } },
+      composerState: { attachments, quoteAttachments: [], clearQuoteAttachments: vi.fn(),
+        setQuoteAttachments: vi.fn(), setRecoveryRetryError: vi.fn(), draftHtmlRef: { current: '' } },
+      attachmentState: { getMentionContexts: () => [], consumePageContext: vi.fn(),
+        updateDraft: (next: string) => { draft = next }, restoreQueuedPageContext: vi.fn() },
+      selection: { runtimeForModelSelection: () => ({ provider: 'claude-code', model: 'test' }) },
+      controls: {}, focus: { editorRef: { current: null }, omnibarFocusLeaseRef: { current: { isActive: () => true } } },
+      history: { confirmedClientMessageIds: new Set(), isStreaming: false },
+    } as unknown as Parameters<typeof useChatQueue>[0])
+    gates = useChatSendGates({
+      submission: { submitContent: vi.fn() }, bridge: { resolvedChatId: 'chat' }, queue,
+      composerState: { staleResumeGateRef: { current: null }, agentConnectGateRef: { current: null }, setDismissedErrorMessage: vi.fn(),
+        attachments, quoteAttachments: [], noteComposerDraftChanged: vi.fn() },
+      project: { projectPath: null }, history: { visibleError: null }, controls: { providerConnectionStatus: {} },
+    } as unknown as Parameters<typeof useChatSendGates>[0])
+    return null
+  }
+  const globals = window as unknown as { chrome?: unknown }
+  const previous = globals.chrome
+  globals.chrome = { corona: { agent: { resumeAdvice: async () => ({ warn: true, summarizeCommand: '/compact' }) } } }
+  try {
+    await act(async () => root.render(<Page />))
+    await act(async () => {
+      await gates.staleResumeGate.gate({ content: { text: 'Original', html: '<p>Original</p>' }, options: {} } as never, 'chat', 'claude-code')
+    })
+    const { notice } = gates.staleResumeGate
+    if (!notice) throw Error('Expected the stale session warning')
+    await act(async () => notice.onSelect('resume-from-summary'))
+    expect(mutateConversation.mock.calls.map(([command]) => command.text)).toEqual(['/compact'])
+    expect(draft).toBe('')
+    draft = 'Typed since'
+    await act(async () => { summary.resolve({ ok: accepted }) })
+    await vi.waitFor(() => expect(mutateConversation.mock.calls.map(([command]) => command.text)).toEqual(['/compact', 'Original']))
+    expect(draft).toBe('Typed since')
+  } finally {
+    globals.chrome = previous
     await act(async () => root.unmount())
   }
 })
