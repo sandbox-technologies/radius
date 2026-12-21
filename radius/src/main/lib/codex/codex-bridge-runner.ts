@@ -96,10 +96,9 @@ import {
 } from '@main/lib/agent-runtime/harness-debug-log.ts'
 
 // Codex app-server stderr carries the provider SSE stream at trace level as
-// "SSE event: {json}". Only its type/size are logged unless raw logging is
-// requested for a debugging session (INSPECTOR_CODEX_SSE_RAW_LOG=1).
+// "SSE event: {json}". Only its type and size are logged so raw model output
+// does not land in persisted process logs or eval artifacts.
 const CODEX_SSE_EVENT_MARKER = 'SSE event: '
-const CODEX_SSE_RAW_LOG = process.env.INSPECTOR_CODEX_SSE_RAW_LOG === '1'
 
 export interface CodexBridgeChatSink {
   readyForSteer?(): void
@@ -964,10 +963,9 @@ async function runCodexBridgeChatWithLease(opts: RunOptions, continuation?: Cont
       if (!spanNoise) {
         // SSE event JSON carries the model's raw output items. The process log
         // is persisted and copied into eval artifacts, and the redactor does
-        // not cover arbitrary model text, so by default keep only the event
-        // type and size; the raw payload is an explicit debugging opt-in.
+        // not cover arbitrary model text, so keep only the event type and size.
         const sseAt = line.indexOf(CODEX_SSE_EVENT_MARKER)
-        if (sseAt >= 0 && !CODEX_SSE_RAW_LOG) {
+        if (sseAt >= 0) {
           const payload = line.slice(sseAt + CODEX_SSE_EVENT_MARKER.length)
           const eventType = /"type"\s*:\s*"([^"]+)"/u.exec(payload)?.[1] ?? 'unknown'
           logFirstTurnTiming('codex-app-server', 'stderr', {
@@ -975,7 +973,7 @@ async function runCodexBridgeChatWithLease(opts: RunOptions, continuation?: Cont
             line: `${line.slice(0, sseAt)}${CODEX_SSE_EVENT_MARKER}${eventType} (${payload.length} bytes)`,
           })
         } else {
-          logFirstTurnTiming('codex-app-server', 'stderr', { requestId, line: line.slice(0, sseAt >= 0 ? 6000 : 600) })
+          logFirstTurnTiming('codex-app-server', 'stderr', { requestId, line: line.slice(0, 600) })
         }
       }
     })

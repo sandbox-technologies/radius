@@ -26,7 +26,6 @@ import { nuxLegalDocumentUrl } from '@shared/nux/legal-document'
 
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { createServer, type Server } from 'node:http'
 import { release as osRelease } from 'node:os'
 import { textFileRevision, writeBrowserShellTextFile } from '@main/lib/files/write-text-file'
 import { existsSync, mkdirSync, promises as fsPromises, readFileSync, writeFileSync, type Dirent, type Stats } from 'node:fs'
@@ -140,10 +139,6 @@ configureDevElectronSecurityWarningNoise()
 configureLocalElectronBlinkWorkarounds()
 appendUniqueCommaSeparatedSwitch('enable-features', RADIUS_ENABLED_CHROMIUM_FEATURES)
 appendUniqueCommaSeparatedSwitch('enable-blink-features', RADIUS_ENABLED_BLINK_FEATURES)
-if (process.env.RADIUS_DEBUG_INPUT_ROUTING === '1') {
-  app.commandLine.appendSwitch('enable-logging', 'stderr')
-  app.commandLine.appendSwitch('v', '1')
-}
 if (!app.isPackaged && process.env.RADIUS_REMOTE_DEBUG_PORT) {
   app.commandLine.appendSwitch('remote-debugging-port', process.env.RADIUS_REMOTE_DEBUG_PORT)
 }
@@ -623,7 +618,6 @@ import type {
 import { PROFILES_UPDATED_EVENT } from '@shared/profiles/channels'
 import {
   DEBUG_LOG_RECORD_CHANNEL,
-  type BrowserShellDebugLogPayload,
 } from '@shared/debug-log/contracts'
 import { profileAllowsExtensionAccess } from '@shared/profiles/extension-access'
 import {
@@ -719,7 +713,6 @@ import {
   openDefaultBrowserUrl,
   registerDefaultBrowserHandlers,
   setDefaultBrowser,
-  startDefaultBrowserDebugServer,
 } from '@main/features/default-browser/default-browser'
 import { ExternalLinkWindowHistory } from '@main/features/default-browser/external-link-window-history'
 import { ExternalLinkDeliveryQueue } from '@main/features/default-browser/external-link-delivery-queue'
@@ -2984,44 +2977,6 @@ function applyHarnessContentBlockingIfRequested(): void {
   if (process.env.INSPECTOR_AGENT_HARNESS !== '1' || process.env.INSPECTOR_HARNESS_CONTENT_BLOCKING !== '1') return
   applyNativeNuxContentBlockingChoice(true)
   console.info('[agent-harness] content blocking enabled for this profile (ads + trackers)')
-}
-
-// EXPERIMENT (Sep 25 2026): Chrome sends the low-entropy UA client hints on every
-// request; Electron does not (ElectronBrowserContext::GetClientHintsControllerDelegate
-// returns nullptr), which leaves a "Chrome UA without Sec-CH-UA" fingerprint that
-// AWS WAF / Cloudflare challenged on fresh profiles. Inject headers consistent with
-// navigator.userAgentData so the effect can be measured before the fork fix lands.
-function applyClientHintHeaderExperimentIfRequested(): void {
-  if (process.env.RADIUS_EXPERIMENT_UA_CH_HEADERS !== '1') return
-  const major = (process.versions.chrome ?? '').split('.')[0] || '152'
-  const brands = `"Chromium";v="${major}", "Not?A_Brand";v="24", "Google Chrome";v="${major}"`
-  const platform = process.platform === 'darwin' ? '"macOS"' : process.platform === 'win32' ? '"Windows"' : '"Linux"'
-  const sessions = new Map<string, Electron.Session>()
-  sessions.set('default', session.defaultSession)
-  for (const profile of profileRegistry.listProfiles()) {
-    if (profile.partition) sessions.set(profile.partition, session.fromPartition(profile.partition))
-  }
-  for (const browserSession of sessions.values()) {
-    // Chrome expands the UI locale into "en-US,en;q=0.9" for Accept-Language and
-    // navigator.languages; Electron sends the bare locale ("en-US"), a
-    // single-entry language list being another Electron tell.
-    if (process.env.RADIUS_EXPERIMENT_ACCEPT_LANGUAGE !== '0') {
-      const locale = app.getLocale() || 'en-US'
-      const base = locale.split('-')[0]
-      browserSession.setUserAgent(browserSession.getUserAgent(), base && base !== locale ? `${locale},${base};q=0.9` : locale)
-    }
-    browserSession.webRequest.onBeforeSendHeaders((details, callback) => {
-      const headers = { ...details.requestHeaders }
-      const has = (name: string) => Object.keys(headers).some((key) => key.toLowerCase() === name)
-      if (/^https?:/.test(details.url)) {
-        if (!has('sec-ch-ua')) headers['sec-ch-ua'] = brands
-        if (!has('sec-ch-ua-mobile')) headers['sec-ch-ua-mobile'] = '?0'
-        if (!has('sec-ch-ua-platform')) headers['sec-ch-ua-platform'] = platform
-      }
-      callback({ requestHeaders: headers })
-    })
-  }
-  console.info('[experiment] UA client-hint headers injected on', sessions.size, 'sessions')
 }
 
 let devForceChromeImportAccess = false
@@ -5801,12 +5756,6 @@ async function confirmExtensionPermissionRequest(
   sourceWindow: BrowserWindow | null,
   request: ExtensionPermissionRequest,
 ): Promise<boolean> {
-  if (!app.isPackaged) {
-    const autoConfirm = process.env.BROWSER_SHELL_AUTO_CONFIRM_EXTENSION_PERMISSION?.trim()
-    if (autoConfirm === '1') return true
-    if (autoConfirm === '0') return false
-  }
-
   const extensionName = String(request.extensionName || '').trim() || 'This extension'
   const appName = getBrowserDisplayName()
   const warnings = stringArrayFromUnknown(request.warnings)
@@ -7379,9 +7328,6 @@ function restoreRecentlyClosedWindowEntry(
 
 
 function getBrowserDisplayName(): string {
-  const configuredName = String(process.env.BROWSER_SHELL_BROWSER_NAME || '').trim()
-  if (configuredName && configuredName !== 'Dia') return configuredName
-
   const appName = String(app.getName() || app.name || '').trim()
   if (appName === BROWSER_SHELL_APP_NAME) return appName
   if (appName && appName !== 'Electron' && appName !== 'browser-shell' && appName !== 'radiusbrowser' && appName !== 'Dia') {
@@ -7394,12 +7340,6 @@ async function confirmInstallExtension(
   sourceWindow: BrowserWindow | null,
   request: BrowserShellExtensionInstallConfirmRequest,
 ): Promise<BrowserShellExtensionInstallConfirmResponse> {
-  if (!app.isPackaged) {
-    const autoConfirm = process.env.BROWSER_SHELL_AUTO_CONFIRM_EXTENSION_INSTALL?.trim()
-    if (autoConfirm === '1') return { install: true }
-    if (autoConfirm === '0') return { install: false }
-  }
-
   const appName = getBrowserDisplayName()
   return showExtensionInstallDialog(sourceWindow, request, appName)
 }
@@ -7733,27 +7673,12 @@ function registerSettingsHandlers(): void {
   })
 }
 
-const BROWSER_SHELL_DEBUG_LOG_PORT = Number(process.env.RADIUS_DEBUG_LOG_PORT || 0)
 const CHAT_SEND_DEBUG_ENABLED =
   process.env.RADIUS_CHAT_DEBUG === '1' ||
   process.env.RADIUS_CHAT_SEND_DEBUG === '1'
 
 let workOSAuthRoutingReady = false
 const pendingWorkOSAuthCallbackUrls: string[] = []
-let browserShellDebugLogServer: Server | null = null
-const browserShellDebugLogEvents: Array<{
-  timestamp: string
-  payload: BrowserShellDebugLogPayload
-}> = []
-
-function recordBrowserShellDebugLog(payload: BrowserShellDebugLogPayload): void {
-  const entry = {
-    timestamp: new Date().toISOString(),
-    payload,
-  }
-  browserShellDebugLogEvents.push(entry)
-  if (browserShellDebugLogEvents.length > 1000) browserShellDebugLogEvents.shift()
-}
 
 function recordChatSendDebugEvent(event: string, detail: Record<string, unknown> = {}): void {
   if (!CHAT_SEND_DEBUG_ENABLED) return
@@ -7847,53 +7772,7 @@ function extractWorkOSAuthCallbackUrlsFromArgv(argv: readonly string[]): string[
 }
 
 function registerBrowserShellDebugLogHandlers(): void {
-  // The buffer is only readable through the dev-only debug-log server, so skip
-  // it otherwise instead of retaining up to 1000 payloads nobody reads.
-  const bufferDebugLogs = !app.isPackaged && BROWSER_SHELL_DEBUG_LOG_PORT > 0
-  ipcMain.handle(DEBUG_LOG_RECORD_CHANNEL, (_event, payload: BrowserShellDebugLogPayload): boolean => {
-    if (bufferDebugLogs) recordBrowserShellDebugLog(payload)
-    return true
-  })
-}
-
-function startBrowserShellDebugLogServer(): void {
-  if (app.isPackaged || !BROWSER_SHELL_DEBUG_LOG_PORT || browserShellDebugLogServer) return
-  browserShellDebugLogServer = createServer((request, response) => {
-    const url = new URL(request.url ?? '/', `http://${request.headers.host ?? '127.0.0.1'}`)
-    if (url.pathname === '/clear') {
-      browserShellDebugLogEvents.splice(0, browserShellDebugLogEvents.length)
-      response.writeHead(204, {
-        'cache-control': 'no-store',
-      })
-      response.end()
-      return
-    }
-    const runId = url.searchParams.get('runId')
-    const events = runId
-      ? browserShellDebugLogEvents.filter((entry) => entry.payload.runId === runId)
-      : browserShellDebugLogEvents
-    const payload = JSON.stringify({
-      events,
-    }, null, 2)
-    response.writeHead(200, {
-      'content-type': 'application/json; charset=utf-8',
-      'cache-control': 'no-store',
-    })
-    response.end(payload)
-  })
-  browserShellDebugLogServer.on('listening', () => {
-    console.info('[browser-shell:debug-log] listening', {
-      port: BROWSER_SHELL_DEBUG_LOG_PORT,
-    })
-  })
-  browserShellDebugLogServer.on('error', (error) => {
-    console.warn('[browser-shell:debug-log] failed to listen', {
-      port: BROWSER_SHELL_DEBUG_LOG_PORT,
-      error: error instanceof Error ? error.message : String(error),
-    })
-    browserShellDebugLogServer = null
-  })
-  browserShellDebugLogServer.listen(BROWSER_SHELL_DEBUG_LOG_PORT, '127.0.0.1')
+  ipcMain.handle(DEBUG_LOG_RECORD_CHANNEL, (): boolean => true)
 }
 
 function registerPwaHandlers(): void {
@@ -8167,7 +8046,6 @@ app.whenReady().then(async () => {
   }
   enableChromeInternalPagesForAllProfiles(profileRegistry)
   applyHarnessContentBlockingIfRequested()
-  applyClientHintHeaderExperimentIfRequested()
   startupDebug('main:profiles-and-internal-pages-prep', {
     hasStoredProfilesBeforeBootstrap,
     profileCount: profileRegistry.listProfiles().length,
@@ -8413,7 +8291,6 @@ app.whenReady().then(async () => {
   registerSettingsHandlers()
   registerProductAnalyticsHandlers()
   registerBrowserShellDebugLogHandlers()
-  startBrowserShellDebugLogServer()
   registerDefaultBrowserHandlers()
   registerWorkOSAuthIpcHandlers({
     openAuthWindow: openWorkOSAuthPagePopup,
@@ -8450,7 +8327,6 @@ app.whenReady().then(async () => {
   for (const filePath of extractExternalFilePathsFromArgv(process.argv)) {
     openExternalFilePath(filePath, { openUrlInProfile, resolveProfileId: resolveExternalLinkProfileId })
   }
-  startDefaultBrowserDebugServer()
   registerContentBlockingHandlers({
     enableConfiguredBlockingForWindow: (window) => {
       const profile = resolveBrowserShellProfileForWindow(window)
