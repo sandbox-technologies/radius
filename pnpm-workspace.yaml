@@ -3,7 +3,7 @@ packages:
   - "packages/*"
 
 minimumReleaseAgeExclude:
-  - '@sandbox-technologies/electron@45.7.0-sandbox.2.0.66'
+  - '@sandbox-technologies/electron@45.7.0-sandbox.2.0.69'
 
 onlyBuiltDependencies:
   - "@sandbox-technologies/electron"
