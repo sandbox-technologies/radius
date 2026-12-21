@@ -319,7 +319,7 @@ const watch = (id, limit = 8) =>
         // The actual chat page must still reconstruct and render it on reveal.
         receivedTail ||= [...u.changed, ...(u.itemPatches ?? [])].some(row => row.includes('Streamed paragraph 64'))
         window.last = {
-          order: u.order, active: u.active, queued: u.queued, more: u.hasEarlier, receivedTail,
+          order: u.order, active: u.active, queued: u.queueUnchanged ? window.last?.queued : u.queued, more: u.hasEarlier, receivedTail,
           states: u.order.map(id => rows[id].status), transcript: JSON.stringify(u.order.map(id => rows[id]))
         }
       })
