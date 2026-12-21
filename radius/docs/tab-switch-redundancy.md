@@ -1,6 +1,6 @@
 # Tab-switch projection and observation
 
-Radius pins Electron fork `45.7.0-sandbox.2.0.69`, which provides
+Radius pins Electron fork `45.7.0-sandbox.2.0.70`, which provides
 `BrowserWindow.getBrowserTabObservationToken()`.
 There is no model-revision-only fallback: same-revision title, favicon, loading
 and lifecycle changes still require native invalidation.

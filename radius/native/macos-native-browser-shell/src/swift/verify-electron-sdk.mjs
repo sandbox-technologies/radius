@@ -7,7 +7,7 @@ import { join } from 'node:path'
 const root = process.argv[2]
 assert(root, 'Expected the path to a local Electron checkout')
 for (const [sdk, local] of [['ElectronBrowser', 'RadiusBrowserBridge'], ['CElectronNativeBrowser', 'CElectronNativeBrowser']]) {
-  const source = join(root, 'swift/Sources', sdk)
+  const source = join(root, 'npm/electron-browser/Sources', sdk)
   const copy = join(import.meta.dirname, 'Sources', local)
   const files = dir => readdirSync(dir, { recursive: true, withFileTypes: true })
     .filter(entry => entry.isFile() && /\.(swift|c|h)$/.test(entry.name))
