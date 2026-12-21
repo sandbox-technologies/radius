@@ -5,8 +5,7 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { BrowserImportSkipped, createBrowserImportSkip } from '../../src/main/features/profiles/import/browser-import-skip'
 import { ImportContext } from '../../src/main/features/settings/import-data/context'
-import type { BrowserImportWizardOutcome } from '../../src/main/features/nux/nux-import-coordinator'
-import { runNuxImportAttempt } from '../../src/main/features/nux/nux-import-coordinator'
+import type { BrowserImportWizardOutcome } from '../../src/main/features/profiles/import/browser-import-dialog'
 
 const deferred = <T,>() => {
   let resolve!: (value: T) => void
@@ -59,7 +58,7 @@ function fixture(overrides: Record<string, unknown> = {}) {
     preferredChromeImportProfile:()=>profile,
     isChromiumImportSource:()=>true,
     targetImportProfileName:()=> 'Work', sourcePathForImportInput:()=>'/fixture',
-    createPreparedBrowserImport:()=>prepared,
+    chooseBrowserImportRecovery:async()=>({}),getSpaceRegistry:()=>prepared.spaces,
     prepareBrowserImportSource:(value:unknown)=>value,browserImportFidelityWarnings:()=>[],
     runBrowserImport:async()=>{events.push('transfer');return {profiles:[{profile:imported,spaceId:'space',summary:{success:true}}],warnings:[]}},
     readImportInBackground:async()=>({maps:new Map(),arc:new Map()}),
@@ -71,7 +70,7 @@ function fixture(overrides: Record<string, unknown> = {}) {
   }
   runInNewContext(code,context)
   const run = () => (context.exports as {runBrowserImportWizardWithOutcome:(options:unknown)=>Promise<BrowserImportWizardOutcome>})
-    .runBrowserImportWizardWithOutcome({presentationMode:'nux',skipSignal:controller.signal,isCurrent:()=>current})
+    .runBrowserImportWizardWithOutcome({skipSignal:controller.signal,isCurrent:()=>current})
   return {events,controller,bridge,prepared,discovered,imported,run,setCurrent:(value:boolean)=>{current=value}}
 }
 
@@ -92,45 +91,21 @@ test('Skip cancels source selection synchronously and never starts transfer',asy
   assert.equal((await f.run()).outcome.status,'cancelled')
   assert.deepEqual(f.events,['choose','cancel-native','dispose-context'])
 })
-test('active executor is not interrupted; staging and native cancellation drain before resolution',async()=>{
-  const transfer=deferred<unknown>(),cleanup=deferred<void>(),native=deferred<boolean>()
-  let finished=false
-  const f=fixture({runBrowserImport:()=>transfer.promise})
-  f.prepared.dispose=()=>{f.events.push('dispose-staging');return cleanup.promise}
-  f.bridge.cancelBrowserImportDialog=()=>{f.events.push('cancel-native');return native.promise}
-  const running=f.run().then(result=>{finished=true;return result})
-  await tick();f.controller.abort();await tick();assert(!finished)
-  transfer.resolve({profiles:[],warnings:[]});await tick()
-  assert(f.events.includes('dispose-staging'));assert(!finished);assert(!f.events.includes('review'))
-  cleanup.resolve();await tick();assert(!finished)
+test('stop drains the current executor and native cancellation and reports committed profiles', async () => {
+  const transfer = deferred<unknown>(), native = deferred<boolean>()
+  let finished = false
+  const f = fixture({ runBrowserImport: () => transfer.promise })
+  f.bridge.cancelBrowserImportDialog = () => native.promise
+  const running = f.run().then(result => { finished = true; return result })
+  await tick()
+  f.controller.abort()
+  transfer.resolve({profiles:[{profile:f.imported,summary:{success:true}}],warnings:[]})
+  await tick()
+  assert(!finished)
   native.resolve(true)
-  const result=await running
-  assert.equal(result.outcome.status,'cancelled');assert.equal(result.profiles.length,0);assert(!f.events.includes('publish'))
-})
-test('review cancellation does not publish and cannot reopen review',async()=>{
-  const f=fixture(),show=f.bridge.showBrowserImportDialog
-  f.bridge.showBrowserImportDialog=()=>{const result=show();if(f.events.includes('review'))f.controller.abort();return result}
-  const result=await f.run()
-  assert.equal(result.outcome.status,'cancelled');assert(!f.events.includes('publish'))
-  assert.equal(f.events.filter(e=>e==='review').length,1);assert(f.events.includes('dispose-staging'))
-})
-test('Skip during final cleanup retains explicitly published identities',async()=>{
-  const f=fixture()
-  f.prepared.dispose=async()=>{f.events.push('dispose-staging');f.controller.abort()}
-  const result=await f.run()
-  assert.equal(result.outcome.status,'cancelled');assert(f.events.includes('publish'))
-  assert.equal(result.profiles[0].id,'imported')
-})
-test('the real NUX coordinator receives published IDs when Skip arrives during cleanup',async()=>{
-  const f=fixture(),prepared:string[]=[]
-  f.prepared.dispose=async()=>{f.controller.abort()}
-  const result=await runNuxImportAttempt({
-    runWizard:f.run,
-    prepareProfiles:async profiles=>{prepared.push(...profiles.map(profile=>profile.id))},
-    analytics:{interaction:()=>{},stepFailed:()=>{}},
-  })
-  assert.equal(result.outcome.status,'cancelled')
-  assert.deepEqual(prepared,['imported'])
+  const result = await running
+  assert.equal(result.outcome.status, 'cancelled')
+  assert.equal(result.profiles[0].id, 'imported')
 })
 test('ownership invalidation remains separate while cancellation drains',async()=>{
   const wait=deferred<unknown>(),f=fixture({discoverBrowserImportsInBackground:()=>wait.promise})

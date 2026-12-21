@@ -9,20 +9,17 @@
   [view addSubview:badge];
 
   NSTextField* numberLabel = [NSTextField labelWithString:[NSString stringWithFormat:@"%lu", (unsigned long)index]];
-  numberLabel.font = RadiusNuxSansFont(11.0, NSFontWeightBold);
+  numberLabel.font = BrowserImportSansFont(11.0, NSFontWeightBold);
   numberLabel.textColor = NSColor.whiteColor;
   numberLabel.alignment = NSTextAlignmentCenter;
   numberLabel.frame = NSMakeRect(0.0, 1.0, 18.0, 15.0);
   [badge addSubview:numberLabel];
 
   NSTextField* stepLabel = [NSTextField labelWithString:text];
-  // Radius's own type in onboarding too; the smaller size keeps the embedded
-  // column's two-line wrap.
-  stepLabel.font = RadiusNuxSansFont(self.embeddedInNux ? 13.0 : 14.5, NSFontWeightRegular);
+  stepLabel.font = BrowserImportSansFont(14.5, NSFontWeightRegular);
   stepLabel.textColor = BrowserImportLightSecondaryTextColor();
   stepLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-  stepLabel.frame = NSMakeRect(30.0, y - 1.0, self.embeddedInNux ? MAX(0,NSWidth(view.bounds)-30) : 430.0, 36.0);
-  if(self.embeddedInNux){stepLabel.maximumNumberOfLines=2;stepLabel.cell.wraps=YES;stepLabel.lineBreakMode=NSLineBreakByWordWrapping;}
+  stepLabel.frame = NSMakeRect(30.0, y - 1.0, 430.0, 36.0);
   [view addSubview:stepLabel];
 }
 
@@ -30,11 +27,6 @@
                             imagePath:(NSString*)imagePath
                         targetAppName:(NSString*)targetAppName {
   self.targetAppName = targetAppName.length > 0 ? targetAppName : @"Radius";
-  if (self.embeddedInNux) {
-    self.nuxSafariExportImagePath = imagePath;
-    [self installNuxSafariInView:parentView];
-    return;
-  }
 
   NSTextField* title = [NSTextField labelWithString:BrowserImportDisplayTitleText(@"Import from Safari")];
   title.font = BrowserImportDisplayTitleFont(25.0, NSFontWeightSemibold);
@@ -44,7 +36,7 @@
 
   NSString* introText = [NSString stringWithFormat:@"Open Safari, export your browsing data, and bring passwords, history, and bookmarks into %@.", self.targetAppName ?: @"Radius"];
   NSTextField* intro = [NSTextField wrappingLabelWithString:introText];
-  intro.font = RadiusNuxSansFont(16.0, NSFontWeightRegular);
+  intro.font = BrowserImportSansFont(16.0, NSFontWeightRegular);
   intro.textColor = BrowserImportLightSecondaryTextColor();
   intro.preferredMaxLayoutWidth = 438.0;
   intro.frame = NSMakeRect(35.0, 112.0, 438.0, 56.0);
@@ -79,7 +71,7 @@
 
   NSButton* cancelButton = [NSButton buttonWithTitle:@"Cancel" target:self action:@selector(safariCancel:)];
   cancelButton.bordered = NO;
-  cancelButton.font = RadiusNuxSansFont(13.0, NSFontWeightMedium);
+  cancelButton.font = BrowserImportSansFont(13.0, NSFontWeightMedium);
   cancelButton.wantsLayer = YES;
   cancelButton.layer.cornerRadius = 9.0;
   cancelButton.layer.backgroundColor = HexColor(0xE8E8EA).CGColor;
@@ -89,7 +81,7 @@
 
   NSButton* chooseButton = [NSButton buttonWithTitle:@"Choose File... ↩" target:self action:@selector(safariChooseArchive:)];
   chooseButton.bordered = NO;
-  chooseButton.font = RadiusNuxSansFont(14.5, NSFontWeightSemibold);
+  chooseButton.font = BrowserImportSansFont(14.5, NSFontWeightSemibold);
   chooseButton.wantsLayer = YES;
   chooseButton.layer.cornerRadius = 8.0;
   chooseButton.layer.backgroundColor = HexColor(0x242424).CGColor;
@@ -106,25 +98,13 @@
 
 - (void)finishSafariArchiveSelection:(NSString*)path fromWindow:(NSWindow*)panel {
   if (path.length == 0) return;
-  if (self.embeddedInNux && (self.nuxImportRequested || self.currentImportStepContent != self.safariContent)) return;
-  EmitNuxAnalyticsInteraction(@"import_safari_archive_selected", @{
-    @"source" : @"safari",
-  });
   self.safariArchivePath = path;
   [self.safariDropZone setArchivePath:path];
-  if (self.embeddedInNux) {
-    self.nuxSafariButton.enabled = YES;
-    [self refreshEmbeddedNuxNavigation];
-    return; // Choosing an archive is not the final explicit Import action.
-  }
   [self finishWithResponse:kBrowserImportSafariArchiveResponse panel:panel closePanel:NO importPasswords:NO];
 }
 
 - (void)safariChooseArchive:(id)sender {
   if (self.cancellationRequested || self.safariArchivePanel) return;
-  EmitNuxAnalyticsInteraction(@"import_safari_file_picker_opened", @{
-    @"source" : @"safari",
-  });
   NSWindow* panel = [sender window];
   NSOpenPanel* openPanel = [NSOpenPanel openPanel];
   openPanel.canChooseFiles = YES;
@@ -150,9 +130,6 @@
 }
 
 - (void)safariCancel:(id)sender {
-  EmitNuxAnalyticsInteraction(@"import_safari_cancelled", @{
-    @"source" : @"safari",
-  });
   NSWindow* panel = [sender window];
   [self finishWithResponse:NSModalResponseCancel panel:panel closePanel:YES importPasswords:NO];
 }
@@ -203,7 +180,7 @@
   [card addSubview:symbolView];
 
   NSTextField* labelField = [NSTextField labelWithString:label];
-  labelField.font = RadiusNuxSansFont(15, NSFontWeightSemibold);
+  labelField.font = BrowserImportSansFont(15, NSFontWeightSemibold);
   labelField.textColor = BrowserImportLightPrimaryTextColor();
   labelField.lineBreakMode = NSLineBreakByTruncatingTail;
   labelField.frame = NSMakeRect(20, 56, frame.size.width - 40, 22);
@@ -229,7 +206,7 @@
   // The browser-selection hero can contain large browser artwork near the right
   // edge. Do not crossfade it underneath the progress hero, or that outgoing
   // Chrome mark reads as a mispositioned progress icon.
-  [self showImportStepView:self.importContent direction:1.0 animated:self.embeddedInNux];
+  [self showImportStepView:self.importContent direction:1.0 animated:NO];
 
   if (self.importFlowView) {
     [self.importFlowView stopAnimation];
@@ -247,10 +224,6 @@
   NSArray<NSDictionary*>* importItems = [self visibleImportItemsForBrowserId:browserId
                                                               includeSecrets:includeSecrets
                                                                importItemIds:importItemIds];
-  if (self.embeddedInNux) {
-    [self renderNuxProgress:importItems browserId:browserId];
-    return;
-  }
 
   const CGFloat leftWidth = 540.0;
   const CGFloat panelHeight = self.importContent.bounds.size.height;
@@ -294,7 +267,7 @@
   [self.importContent addSubview:spinner];
 
   NSTextField* status = [NSTextField labelWithString:@"Importing..."];
-  status.font = RadiusNuxSansFont(16, NSFontWeightMedium);
+  status.font = BrowserImportSansFont(16, NSFontWeightMedium);
   status.textColor = BrowserImportLightSecondaryTextColor();
   status.frame = NSMakeRect(78, 130, 180, 22);
   [self.importContent addSubview:status];
@@ -326,44 +299,33 @@
   self.importPasswords = importPasswords;
   [NSApp stopModalWithCode:response];
   if (closePanel) {
-    if (self.embeddedInNux) {
-      return;
-    }
     [panel orderOut:nil];
     [panel close];
   }
 }
 
 - (void)next:(id)sender {
-  if (self.embeddedInNux && self.nuxImportRequested) return;
   if (self.selectedBrowserIds.count == 0 || !self.nextButton.enabled) return;
-  EmitNuxAnalyticsInteraction(@"import_next_selected", nil);
   NSWindow* panel = [sender window];
   [self finishWithResponse:kBrowserImportNextResponse panel:panel closePanel:NO importPasswords:NO];
 }
 
 - (void)rediscover:(id)sender {
-  EmitNuxAnalyticsInteraction(@"import_rediscovery_requested", nil);
   NSWindow* panel = [sender window];
   [self finishWithResponse:kBrowserImportRediscoverResponse panel:panel closePanel:YES importPasswords:NO];
 }
 
 - (void)cancel:(id)sender {
-  EmitNuxAnalyticsInteraction(@"import_cancelled", nil);
   NSWindow* panel = [sender window];
   [self finishWithResponse:NSModalResponseCancel panel:panel closePanel:YES importPasswords:NO];
 }
 
 - (void)skipPasswordImport:(id)sender {
-  if (self.embeddedInNux) return;
-  EmitNuxAnalyticsInteraction(@"import_passwords_skipped", nil);
   NSWindow* panel = [sender window];
   [self finishWithResponse:NSModalResponseOK panel:panel closePanel:NO importPasswords:NO];
 }
 
 - (void)confirmPasswordImport:(id)sender {
-  if (self.embeddedInNux) return;
-  EmitNuxAnalyticsInteraction(@"import_passwords_confirmed", nil);
   NSWindow* panel = [sender window];
   if ([sender respondsToSelector:@selector(setEnabled:)]) {
     [sender setEnabled:NO];
@@ -384,19 +346,4 @@
   }
 }
 
-- (BOOL)windowShouldClose:(id)sender {
-  if (!self.embeddedInNux) return YES;
-  if ([sender isKindOfClass:NSWindow.class]) {
-    [self finishWithResponse:NSModalResponseCancel
-                       panel:(NSWindow*)sender
-                  closePanel:NO
-             importPasswords:NO];
-  }
-  return NO;
-}
-
 @end
-
-// Keep the NUX-only presentation outside BrowserImportDialogHelper's implementation.
-// The standalone Settings importer continues to use ImportFlowAnimationView unchanged.
-#import "../../ui/nux_import_transfer.inc.mm"

@@ -1,115 +1,171 @@
-import assert from 'node:assert/strict'
 import test from 'node:test'
-import { runSettingsBrowserImport } from '../../src/main/features/settings/import-data/browser-session'
-import { nuxImportResultMessage, type BrowserImportOutcome } from '../../src/main/features/nux/nux-import-outcome'
-import type { BrowserShellProfileRecord } from '../../src/shared/profiles/contracts'
-const cancelled = { profiles: [], outcome: { status: 'cancelled' as const } }
+import assert from 'node:assert/strict'
+import { setImmediate } from 'node:timers/promises'
+import { createAgentImports } from '../../src/main/features/settings/import-data/agent-import'
+import {
+  SettingsImportFlow,
+  ImportAccessRequiredError,
+  type ImportJob,
+} from '../../src/main/features/settings/import-data/flow'
+import { createBrowserImportTools } from '../../src/main/lib/browser-use/import-tools'
 
-function setup() {
-  const calls: string[] = []
-  let close!: () => void
-  let isCurrent!: () => boolean
-  const bridge = {
-    showNuxInSettingsWindow: (data: { phase?: string }, callbacks?: { onClose?: (completed: boolean) => void }) => {
-      calls.push(`show:${data.phase}`); close = () => callbacks?.onClose?.(false); return true
-    },
-    closeBrowserImportDialog: () => { calls.push('close-dialog'); return true },
-    closeNuxWindow: () => { calls.push('close-host'); close(); return true },
-    focusNuxWindow: () => { calls.push('focus'); return true },
+function harness(pause?: () => Promise<void>, lateCancel = false) {
+  const jobs: ImportJob[] = []
+  const options = { allow: true, access: true, fail: false, targets: [{ id: 'private-id', name: 'Work' }] }
+  const handle = createAgentImports({
+    createFlow: () =>
+      new SettingsImportFlow({
+        discover: async (_, source) => {
+          if (!options.access) throw new ImportAccessRequiredError([])
+          return ['First', 'Second'].map((name) => ({
+            name,
+            id: '/private/' + name,
+            source,
+            profilePath: '/private/' + name,
+            detail: '/private/path',
+            data: { url: 'private-url' },
+          }))
+        },
+        import: async (job) => {
+          jobs.push(job)
+          await pause?.()
+          return { label: 'private-label', count: 3, warnings: options.fail ? ['private-warning'] : [] }
+        },
+        requestAccess: async () => (options.access = true),
+        chooseFile: async () => '/private/file.csv',
+        destinations: () => options.targets,
+        openSafari: async () => {},
+        exportBookmarks: async () => false,
+        trash: async () => {},
+        refresh() {},
+      }),
+    confirm: async () => options.allow,
+    full: async () =>
+      lateCancel
+        ? { status: 'cancelled', importedProfileIds: ['private-id'] }
+        : {
+            status: 'completed',
+            importedProfileIds: ['private-id'],
+            importedProfileCount: 1,
+            failedProfileCount: 0,
+            warningCount: 0,
+            categories: [],
+          },
+    refresh() {},
+  })
+  const tools = createBrowserImportTools(async (method, input) => {
+    const result = await handle('chat', method, input, () => {})
+    assert.doesNotMatch(JSON.stringify(result), /private/)
+    return { content: [], details: result }
+  })
+  async function call(operation: string, input: Record<string, unknown>) {
+    const tool = tools.find((t) => t.name === 'browser_import_' + operation)!
+    const response = await tool.execute('test', tool.prepareArguments(input))
+    await setImmediate()
+    return response.details as { status: string; planId: string; jobs: { count: number }[] }
   }
-  const runWizard = async (options: { presentationMode?: string; isCurrent?: () => boolean }) => {
-    calls.push(`wizard:${options.presentationMode}`)
-    isCurrent = options.isCurrent!
-    assert.equal(isCurrent(), true)
-    return cancelled
-  }
-  return { bridge, runWizard, calls, reportOutcome: async () => { calls.push('report') }, close: () => close(), current: () => isCurrent() }
+  return { jobs, options, handle, call }
 }
 
-test('cancel/empty import restores Settings and invalidates late discovery', async () => {
-  const h = setup()
-  assert.deepEqual(await runSettingsBrowserImport(h), [])
-  assert.deepEqual(h.calls, ['show:import', 'wizard:nux', 'close-dialog', 'close-host'])
-  assert.equal(h.current(), false)
+test('plan, consent, selected profile and destination, one use, redacted result', async () => {
+  const { jobs, call, handle } = harness()
+  const { planId } = await call('plan', { kind: 'history', source: 'chrome' })
+  assert.equal(jobs.length, 0)
+  await assert.rejects(handle('other', 'browser_import_status', { planId }, () => {}))
+  await assert.rejects(call('run', { planId, choices: [2] }))
+  await assert.rejects(call('run', { planId, choices: [3], destination: 1 }))
+  await call('run', { planId, choices: [2], destination: 1, keepHistoryUpdated: true })
+  assert.equal(jobs[0].candidate.name, 'Second')
+  assert.equal(jobs[0].destination, 'private-id')
+  assert.equal(jobs[0].keepHistoryUpdated, true)
+  const status = await call('status', { planId })
+  assert.equal(status.status, 'completed')
+  assert.equal(status.jobs[0].count, 3)
+  await assert.rejects(call('run', { planId, choices: [1], destination: 1 }))
+  await assert.rejects(call('status', { planId, action: 'retry' }))
+})
+test('native refusal, stale destination and bad routes never write', async () => {
+  const { jobs, call, options } = harness()
+  await assert.rejects(call('plan', { kind: 'passwords', source: 'bookmark-file' }))
+  await assert.rejects(call('plan', { kind: 'passwords', source: 'password-file', path: 'bad' }))
+  const input = { kind: 'passwords', source: 'password-file' }
+  const { planId } = await call('plan', input)
+  options.allow = false
+  await call('run', { planId, destination: 1 })
+  assert.equal((await call('status', { planId })).status, 'cancelled')
+  options.allow = true
+  const next = await call('plan', input)
+  options.targets = [{ id: 'other', name: 'Other' }]
+  await call('run', { planId: next.planId, destination: 1 })
+  assert.equal((await call('status', { planId: next.planId })).status, 'failed')
+  assert.equal(jobs.length, 0)
+})
+test('folder access and Space selection preserve tab scope on explicit retry', async () => {
+  const { call, jobs, options } = harness()
+  options.access = false
+  const route = { kind: 'tabs', source: 'chrome' }
+  assert.equal((await call('plan', route)).status, 'access-required')
+  const { planId } = await call('plan', { ...route, requestAccess: true })
+  options.fail = true
+  await call('run', { planId, choices: [1], includeOpenTabs: false })
+  assert.equal((await call('status', { planId })).status, 'failed')
+  options.fail = false
+  await call('status', { planId, action: 'retry' })
+  assert.equal(jobs[0], jobs[1])
+  assert.equal(jobs[0].includeOpenTabs, false)
+  assert.equal((await call('status', { planId })).status, 'completed')
+})
+test('combined picker accepts no injected scope and omits profile IDs', async () => {
+  const { call } = harness()
+  const { planId } = await call('plan', { kind: 'full' })
+  await assert.rejects(call('run', { planId, choices: [1] }))
+  await call('run', { planId })
+  assert.equal((await call('status', { planId })).status, 'completed')
 })
 
-test('successful imports report completion and return profiles without setting defaults or opening/closing browser windows', async () => {
-  const h = setup()
-  const profiles: BrowserShellProfileRecord[] = [{ id: 'new-profile', name: 'Synthetic', avatar: '', partition: 'persist:fixture', createdAtMs: 1 }]
-  const result = await runSettingsBrowserImport({ ...h, runWizard: async options => { await h.runWizard(options); return { profiles, outcome: { status: 'completed', importedProfileIds: ['new-profile'], importedProfileCount: 1, failedProfileCount: 0, warningCount: 0, categories: [] } } } })
-  assert.equal(result, profiles)
-  assert.deepEqual(h.calls, ['show:import', 'wizard:nux', 'report', 'close-dialog', 'close-host'])
+test('stop finishes the in-flight job and retry only starts remaining jobs', async () => {
+  const { promise, resolve } = Promise.withResolvers<void>()
+  const { call, jobs } = harness(() => promise)
+  const { planId } = await call('plan', { kind: 'history', source: 'chrome' })
+  const other = await call('plan', { kind: 'full' })
+  await call('run', { planId, choices: [1, 2], destination: 1 })
+  assert.equal((await call('run', { planId: other.planId })).status, 'busy')
+  assert.equal((await call('status', { planId, action: 'stop' })).status, 'stopping')
+  resolve()
+  await setImmediate()
+  assert.equal((await call('status', { planId })).status, 'stopped')
+  assert.equal(jobs.length, 1)
+  await call('status', { planId, action: 'retry' })
+  assert.equal((await call('status', { planId })).status, 'completed')
+  assert.deepEqual(
+    jobs.map((job) => job.candidate.name),
+    ['First', 'Second'],
+  )
 })
 
-test('permission/parser/executor failures release both modal and host, allowing retry', async () => {
-  for (const reason of ['permission denied', 'invalid archive', 'executor failed']) {
-    const h = setup()
-    await assert.rejects(runSettingsBrowserImport({ ...h, runWizard: async () => { throw new Error(reason) } }), { message: reason })
-    assert.deepEqual(h.calls, ['show:import', 'close-dialog', 'close-host'])
-    await runSettingsBrowserImport(setup())
-  }
+test('late cancellation reports committed profiles without their identifiers', async () => {
+  const { call } = harness(undefined, true)
+  const { planId } = await call('plan', { kind: 'full' })
+  await call('run', { planId })
+  const result = await call('status', { planId })
+  assert.equal(result.status, 'partial')
+  assert.equal(Reflect.get(result, 'profiles'), 1)
 })
 
-test('closing the host invalidates pending work without closing another owner', async () => {
-  const h = setup()
-  await runSettingsBrowserImport({ ...h, runWizard: async options => {
-    await h.runWizard(options); h.close(); assert.equal(options.isCurrent!(), false); return cancelled
-  } })
-  assert.deepEqual(h.calls, ['show:import', 'wizard:nux'])
-})
-
-test('a rejected host does not start discovery or close active onboarding', async () => {
-  const h = setup()
-  h.bridge.showNuxInSettingsWindow = () => false
-  await assert.rejects(runSettingsBrowserImport(h), /Unable to open import/)
-  assert.deepEqual(h.calls, [])
-  await runSettingsBrowserImport(setup())
-})
-
-test('repeated clicks focus the current import rather than create a second wizard', async () => {
-  const h = setup()
-  let done!: () => void
-  const waiting = new Promise<void>(resolve => { done = resolve })
-  const first = runSettingsBrowserImport({ ...h, runWizard: async options => { await h.runWizard(options); await waiting; return cancelled } })
-  await runSettingsBrowserImport(h)
-  assert.deepEqual(h.calls, ['show:import', 'wizard:nux', 'focus'])
-  done(); await first
-})
-
-test('cleanup failure still releases the host and re-entry lock', async () => {
-  const h = setup()
-  h.bridge.closeBrowserImportDialog = () => { throw new Error('dialog cleanup') }
-  await assert.rejects(runSettingsBrowserImport(h), /dialog cleanup/)
-  assert.equal(h.calls.at(-1), 'close-host')
-  await runSettingsBrowserImport(setup())
-})
-
-test('resolved failed and partial imports keep their result details visible before closing', async () => {
-  for (const status of ['failed', 'partial'] as const) {
-    const h = setup()
-    const outcome: BrowserImportOutcome = { status, reason: 'import-failed', importedProfileIds: [], importedProfileCount: 0, failedProfileCount: 2, warningCount: 3, categories: [{ profileId: null, surface: 'tabs', warningCount: 3 }] }
-    let reported: BrowserImportOutcome | undefined
-    await runSettingsBrowserImport({ ...h, runWizard: async () => ({ profiles: [], outcome }), reportOutcome: async value => {
-      reported = value; assert.deepEqual(h.calls, ['show:import'])
-    } })
-    assert.equal(reported, outcome)
-    const notice = nuxImportResultMessage(outcome, 'settings')
-    assert.match(notice.detail, /2 profiles could not be imported/)
-    assert.match(notice.detail, /3 import warnings/)
-    assert.match(notice.detail, /Tabs/)
-    assert.match(notice.detail, /try another import from Settings/)
-    assert.doesNotMatch(notice.detail, /continue setup/)
-    assert.deepEqual(h.calls, ['show:import', 'close-dialog', 'close-host'])
-  }
-})
-
-test('closing Settings during discovery or immediate Reduced Motion dismissal cancels quietly', async () => {
-  for (const error of ['This browser import is no longer active.', 'late reader failure']) {
-    const h = setup()
-    assert.deepEqual(await runSettingsBrowserImport({ ...h, runWizard: async () => {
-      h.close(); throw new Error(error)
-    } }), [])
-    assert.deepEqual(h.calls, ['show:import'])
-    await runSettingsBrowserImport(setup())
+test('both agent tool registries expose all three browser import operations', async () => {
+  const { createRadiusBrowserToolDefinitions } = await import('../../src/main/lib/browser-use/definitions')
+  const { createClaudeCodeBrowserToolDefinitions } = await import(
+    '../../src/main/lib/claude-code/dynamic-tools'
+  )
+  for (const tools of [
+    createRadiusBrowserToolDefinitions({} as never, {}),
+    createClaudeCodeBrowserToolDefinitions(() => {
+      throw Error('unexpected execution')
+    }),
+  ]) {
+    assert.deepEqual(
+      tools.map((t) => t.name).filter((name) => name.startsWith('browser_import_')),
+      ['browser_import_plan', 'browser_import_run', 'browser_import_status'],
+    )
   }
 })

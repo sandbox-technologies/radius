@@ -1,6 +1,5 @@
 static napi_value Init(napi_env env, napi_value exports) {
   napi_add_env_cleanup_hook(env, SpaceThemeCleanup, nullptr);
-  napi_add_env_cleanup_hook(env, NuxHostCleanup, nullptr);
   napi_property_descriptor descriptors[] = {
     {"showSpaceThemeEditor", nullptr, ShowSpaceThemeEditor, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"closeSpaceThemeEditor", nullptr, CloseSpaceThemeEditor, nullptr, nullptr, nullptr, napi_default, nullptr},
@@ -24,14 +23,6 @@ static napi_value Init(napi_env env, napi_value exports) {
     {"closeBrowserImportDialog", nullptr, CloseBrowserImportDialog, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"cancelBrowserImportDialog", nullptr, CancelBrowserImportDialog, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"showBrowserImportPrompt", nullptr, ShowBrowserImportPrompt, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"showNuxWindow", nullptr, ShowNuxWindow, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"showNuxInBrowserWindow", nullptr, ShowNuxInBrowserWindow, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"showNuxInSettingsWindow", nullptr, ShowNuxInSettingsWindow, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"completeNuxInBrowserWindow", nullptr, CompleteNuxInBrowserWindow, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"showNuxConfirmation", nullptr, ShowNuxConfirmation, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"updateNuxWindow", nullptr, UpdateNuxWindow, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"focusNuxWindow", nullptr, FocusNuxWindow, nullptr, nullptr, nullptr, napi_default, nullptr},
-    {"closeNuxWindow", nullptr, CloseNuxWindow, nullptr, nullptr, nullptr, napi_default, nullptr},
   };
   napi_define_properties(env, exports, sizeof(descriptors) / sizeof(descriptors[0]), descriptors);
   return exports;

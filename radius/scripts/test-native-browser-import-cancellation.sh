@@ -3,8 +3,8 @@
 # regressions, run inside virtual-display-run with
 # RADIUS_TEST_STANDALONE_IMPORT_CLOSE=1, BROWSER_SHELL_SUPPRESS_WINDOW_ACTIVATION=1,
 # and BROWSER_SHELL_INITIAL_WINDOW_BOUNDS=x,y,width,height from that lease's
-# CODEX_VIRTUAL_DISPLAY_BOUNDS_* values. This also exercises the real Settings
-# host with nested import waits. The fixture refuses an absent/stale lease.
+# CODEX_VIRTUAL_DISPLAY_BOUNDS_* values.
+# The fixture refuses an absent/stale lease.
 set -euo pipefail
 radius_root="$(cd "$(dirname "$0")/.." && pwd)"
 default_headers="$(dirname "$(command -v node)")/../include/node"

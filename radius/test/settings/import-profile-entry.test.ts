@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { settingsImportRow } from '../../src/shared/settings/import-presentation'
 
-test('Import Profile enters the NUX wizard instead of the per-data import picker', () => {
+test('Import Profile enters the standalone wizard instead of the per-data import picker', () => {
   const row = settingsImportRow('browser', 'Bring in profiles')
   assert.deepEqual(row.actionPayload, { type: 'import-chrome-profile' })
   assert.equal(row.buttonLabel, 'Bring In…')

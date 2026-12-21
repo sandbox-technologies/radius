@@ -64,9 +64,6 @@ static void CheckAccessScreen() {
   Check(helper.currentImportStepContent == helper.chromeAccessContent, @"Denied Chrome shows access step");
   Check(helper.chromeAccessContinueButton.enabled, @"Continue is available on the access step");
   Check(helper.chromeAccessContent.window == originalPanel, @"Access step retains the source window");
-  if (helper.embeddedInNux) {
-    Check([helper currentEmbeddedNuxForwardButton] == helper.chromeAccessContinueButton, @"NUX arrow forwards to Continue");
-  }
 }
 
 static void StopOnPasswordScreen() {
@@ -74,18 +71,6 @@ static void StopOnPasswordScreen() {
   Check(helper.currentImportStepContent == helper.passwordContent, @"Readable source resumes the existing password consent step");
   Check(helper.passwordContent.window == originalPanel, @"Rediscovery retains the same window");
   [helper skipPasswordImport:helper.passwordContent];
-}
-
-static void FinishConsentAfterPicker(NSUInteger attempts) {
-  Later(^{
-    if (Helper().chromeAccessPanel && attempts > 0) {
-      FinishConsentAfterPicker(attempts - 1);
-      return;
-    }
-    Check(Helper().chromeAccessErrorLabel.stringValue.length == 0, @"Grant has no separate discovery status");
-    Capture(@"grant-consent");
-    StopOnPasswordScreen();
-  });
 }
 
 // A fast native transition test: deliver the same grant result as the picker,
@@ -97,38 +82,34 @@ static napi_value RunGrantedProgressSmoke(napi_env env, napi_callback_info info)
   evidenceDirectory = GetStringArgument(env, argv[0]);
   failures = [NSMutableArray array];
   PreferencesWindowController* controller = [PreferencesWindowController sharedController];
-  for (NSString* mode in @[ @"standalone", @"nux" ]) {
-    if ([mode isEqualToString:@"nux"]) {
-      [[RadiusNuxWindowController sharedController] showWithData:@{@"phase" : @"import"}];
-    }
+  for (NSString* mode in @[ @"standalone" ]) {
     Later(^{
       ChooseSource(@"chrome");
       Later(^{
         CheckAccessScreen();
         [Helper() finishWithResponse:kBrowserImportChromeAccessGrantedResponse
                                panel:originalPanel closePanel:NO importPasswords:NO];
-        Later(^{
-          Check(Helper().chromeAccessErrorLabel.stringValue.length == 0, @"No checking-profiles status after permission");
-          Capture([mode stringByAppendingString:@"-consent"]);
-          StopOnPasswordScreen();
-        });
       });
     });
     NSDictionary* result = [controller showBrowserImportDialogWithData:DialogData(YES, NO, mode, @"chrome")];
-    Check([result[@"confirmed"] boolValue] && [result[@"chromeAccessGranted"] boolValue], @"Consent returns the grant for deferred discovery");
-    Check([result[@"selectedProfileIds"] count] == 0, @"Consent does not need discovered profiles");
+    Check([result[@"confirmed"] boolValue] && [result[@"chromeAccessGranted"] boolValue], @"Grant returns for discovery");
+    Check([result[@"selectedProfileIds"] count] == 0, @"Grant selects no profiles");
     [controller showBrowserImportProgressWithData:@{@"includeSecrets" : @NO}];
     Check(Helper().currentImportStepContent == Helper().importContent, @"Loading is visible while discovery is pending");
-    Check(controller.browserImportPanel == originalPanel, @"Grant, consent and loading use the same window");
-    [controller showBrowserImportProgressWithData:@{
-      @"includeSecrets" : @NO,
-      @"importItemIds" : @[ @"bookmarks" ],
-      @"importItems" : @[ @{@"id" : @"bookmarks", @"label" : @"Bookmarks", @"symbolName" : @"bookmark"} ],
-    }];
-    Check([Helper().browserImportItems[@"chrome"] count] == 1, @"Completed discovery refreshes progress details without repeating consent");
+    Check(controller.browserImportPanel == originalPanel, @"Grant and loading use the same window");
     Capture([mode stringByAppendingString:@"-progress"]);
+    Later(^{
+      Check(Helper().currentImportStepContent == Helper().sourceContent, @"Grant returns to profile selection");
+      Check(controller.browserImportPanel == originalPanel, @"Profile selection retains the panel");
+      ChooseSource(@"chrome");
+      Later(^{
+        Capture([mode stringByAppendingString:@"-consent"]);
+        StopOnPasswordScreen();
+      });
+    });
+    NSDictionary* selected = [controller showBrowserImportDialogWithData:DialogData(NO, YES, mode, @"chrome")];
+    Check([selected[@"selectedProfileIds"] count] == 1, @"Consent uses the reviewed selection");
     [controller closeBrowserImportDialog];
-    if ([mode isEqualToString:@"nux"]) [[RadiusNuxWindowController sharedController] close];
   }
   NSString* report = JsonString(@{@"failures" : failures, @"pass" : @(failures.count == 0)});
   napi_value result;
@@ -151,10 +132,7 @@ static napi_value RunSmoke(napi_env env, napi_callback_info info) {
   Method defaultsMethod = class_getClassMethod(NSUserDefaults.class, @selector(standardUserDefaults));
   IMP originalDefaults = method_setImplementation(defaultsMethod, (IMP)SmokeStandardDefaults);
 
-  for (NSString* mode in @[ @"standalone", @"nux" ]) {
-    if ([mode isEqualToString:@"nux"]) {
-      [[RadiusNuxWindowController sharedController] showWithData:@{@"phase" : @"import"}];
-    }
+  for (NSString* mode in @[ @"standalone" ]) {
     // Actual native sheet, user cancellation, same access screen, then skip.
     Later(^{
       ChooseSource(@"chrome");
@@ -178,7 +156,6 @@ static napi_value RunSmoke(napi_env env, napi_callback_info info) {
     NSDictionary* skipped = [controller showBrowserImportDialogWithData:DialogData(YES, NO, mode, @"chrome")];
     Check([skipped[@"confirmed"] boolValue] && [skipped[@"selectedBrowsers"] count] == 0, @"Skip completes with no selected profiles");
     [controller closeBrowserImportDialog];
-    if ([mode isEqualToString:@"nux"]) Check([RadiusNuxWindowController sharedController].isVisible, @"Skip leaves the NUX window open");
 
     // Actual successful picker and saved bookmark, using only the temp fixture.
     Later(^{
@@ -186,13 +163,12 @@ static napi_value RunSmoke(napi_env env, napi_callback_info info) {
       Later(^{
         CheckAccessScreen();
         [Helper() requestChromeAccessAtURL:fixtureURL];
-        FinishConsentAfterPicker(600);
         fprintf(stderr, "FIXTURE_PICKER_READY\n");
       });
     });
     NSDictionary* granted = [controller showBrowserImportDialogWithData:DialogData(YES, NO, mode, @"chrome")];
     Check([granted[@"chromeAccessGranted"] boolValue], @"Picker returns an access grant");
-    Check([granted[@"confirmed"] boolValue], @"Grant advances immediately through password consent");
+    Check([granted[@"confirmed"] boolValue], @"Grant returns for profile discovery");
     Check(Helper().chromeAccessErrorLabel.stringValue.length == 0, @"Grant has no separate discovery status");
     Check(controller.browserImportPanel == originalPanel, @"Grant retains host for rediscovery");
     Check(StartChromeImportAccessWithBookmark([[NSUserDefaults standardUserDefaults] dataForKey:kChromeImportBookmarkDefaultsKey]), @"Saved fixture access can be restored");
@@ -204,7 +180,6 @@ static napi_value RunSmoke(napi_env env, napi_callback_info info) {
       Check(Helper().chromeAccessErrorLabel.stringValue.length > 0, @"Failed rescan explains retry");
       Check(Helper().chromeAccessPanel == nil, @"Failed rescan waits for Continue");
       [Helper() requestChromeAccessAtURL:fixtureURL];
-      FinishConsentAfterPicker(600);
       fprintf(stderr, "FIXTURE_PICKER_READY\n");
     });
     NSDictionary* retried = [controller showBrowserImportDialogWithData:DialogData(YES, YES, mode, @"chrome")];
@@ -227,7 +202,6 @@ static napi_value RunSmoke(napi_env env, napi_callback_info info) {
       Check([result[@"confirmed"] boolValue], @"Readable sources import without Chrome permission screen");
       [controller closeBrowserImportDialog];
     }
-    if ([mode isEqualToString:@"nux"]) [[RadiusNuxWindowController sharedController] close];
   }
   // Selecting an unrelated directory cannot replace the saved Chrome grant.
   Check(SaveChromeImportAccess(fixtureURL.URLByDeletingLastPathComponent, fixtureURL) != nil, @"Wrong folder is rejected");

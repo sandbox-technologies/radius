@@ -163,35 +163,6 @@ function inputFilesFor(addonDir) {
   const usesSharedDialogStyle = ['macos-worktree-delete-dialog', 'macos-password-save-prompt', 'macos-chooser-dialog'].includes(path.basename(addonDir))
   const sharedDialogInputs = ['dialog-style.h', 'dialog-button.inc.h'].map((file) => path.join(nativeRoot, file)).filter(existsSync)
   return [bindingGyp, ...walkSync(srcDir),
-    // NUX embeds the existing Spaces prototype and production browser chrome.
-    // They live outside src/ and must invalidate the addon's cached build too.
-    ...(path.basename(addonDir) === 'macos-settings' ? [
-      ...walkSync(path.join(addonDir, 'import-prototype')),
-      ...walkSync(path.join(nativeRoot, 'macos-native-browser-shell', 'src', 'swift', 'Sources', 'RadiusNativeTabs')),
-      ...['passive-nux-terminal.ts', 'terminal-presentation.ts', 'terminal-engine.ts', 'terminal-constants.ts'].map((file) =>
-        path.resolve(nativeRoot, '../src/renderer/features/terminal', file)),
-      ...walkSync(path.resolve(nativeRoot, '../../packages/ghostty-terminal')),
-      ...walkSync(path.resolve(nativeRoot, '../src/renderer/features/chat/preview')),
-      ...walkSync(path.resolve(nativeRoot, '../../packages/chat-ui/src')),
-      ...walkSync(path.resolve(nativeRoot, '../../packages/ui/src')),
-      path.resolve(nativeRoot, '../src/renderer/shared/styles/browser-shell.css'),
-      path.resolve(nativeRoot, '../build/radius-vite-aliases.ts'),
-      ...walkSync(path.resolve(nativeRoot, '../../packages/brand/src/css')),
-      ...walkSync(path.resolve(nativeRoot, '../../packages/chat-core/src')),
-      ...['project-folder-picker-light.png', 'project-folder-picker-dark.png'].map((file) =>
-        path.resolve(nativeRoot, '../assets/settings/nux', file)),
-      // Artwork and sources the NUX preview build copies or evaluates
-      // (build-nux-preview.sh, prepare-resources.py). A restored release cache
-      // would otherwise ship stale images after an artwork-only change.
-      ...walkSync(path.resolve(nativeRoot, '../assets/settings/browser-import')),
-      path.resolve(nativeRoot, '../assets/app-icons/default.png'),
-      path.resolve(nativeRoot, '../../packages/brand/src/assets/logos/logomark-solid.png'),
-      path.resolve(nativeRoot, '../src/renderer/features/tabs/lib/chat-page-favicon.ts'),
-      path.resolve(nativeRoot, '../tsconfig.web.json'),
-      path.resolve(nativeRoot, '../src/renderer/features/navigation/services/renderer-omnibox-default-actions.ts'),
-      path.resolve(nativeRoot, '../src/shared/navigation/omnibox/default-actions.ts'),
-      path.resolve(nativeRoot, '../src/shared/shortcuts/contracts.ts'),
-    ] : []),
     ...(path.basename(addonDir) === 'macos-native-browser-shell'
       ? ['preview_chrome.h', 'preview_image_layout.h', 'preview_path_geometry.h']
         .map(file => path.join(nativeRoot, 'macos-tab-tearout-preview/src', file)) : []),
@@ -331,13 +302,6 @@ function staleReason(addonDir, fingerprint) {
 function staleOutputReason(addonDir, fingerprint) {
   const productPath = path.join(addonDir, 'build', 'Release', `${fingerprint.targetName}.node`)
   if (!existsSync(productPath)) return 'native binary missing'
-  if (path.basename(addonDir) === 'macos-settings' && [
-    'libradius-nux-preview.dylib', 'RadiusNuxPreviewResources.bundle/Contents/Info.plist',
-    'RadiusNuxPreviewResources.bundle/Contents/Resources/TerminalPreview.html',
-    'RadiusNuxPreviewResources.bundle/Contents/Resources/ChatPreview.html',
-  ].some(file => !existsSync(path.join(addonDir, 'build', 'Release', file)))) {
-    return 'NUX browser preview or resources missing'
-  }
   if (path.basename(addonDir) === 'macos-native-browser-shell'
     && !existsSync(path.join(addonDir, 'build', 'Release', 'libRadiusNativeTabs.dylib'))) {
     return 'Swift library missing'
@@ -365,11 +329,7 @@ function verifyBuiltAddonOutputs(addonDir, targetName) {
   const addonName = path.basename(addonDir)
   const requiredDylibByAddon = {
     'macos-native-browser-shell': 'libRadiusNativeTabs.dylib',
-    'macos-settings': 'libradius-nux-preview.dylib',
   }
-  // macos-settings loads libradius-nux-preview.dylib dynamically via dlopen/dlsym
-  // rather than linking it at build time, so only macos-native-browser-shell must
-  // carry an LC_LOAD_DYLIB entry.
   const requiredLinkedDylibByAddon = {
     'macos-native-browser-shell': 'libRadiusNativeTabs.dylib',
   }

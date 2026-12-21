@@ -14,10 +14,7 @@
     // were readable. Populate the progress details from the completed scan.
     helper.browserImportItems[browserId] = importItems;
   }
-  if([NativeString(DictionaryValue(data,@"stage"),@"") isEqual:@"keychain"]){
-    if(!helper.embeddedInNux||!helper.passwordContent)return NO;
-    [helper showNuxKeychainPreparation];
-  }else [helper showImportProgressWithPasswords:includeSecrets importItemIds:importItemIds];
+  [helper showImportProgressWithPasswords:includeSecrets importItemIds:importItemIds];
   [panel makeKeyAndOrderFront:nil];
   return YES;
 }
@@ -66,10 +63,6 @@
   self.browserImportPanel = nil;
   self.browserImportDialogHelper = nil;
   if (!panel) return NO;
-  RadiusNuxWindowController* nuxController = [RadiusNuxWindowController sharedController];
-  if (nuxController.panel == panel) {
-    return [nuxController dismissImportContentAnimated:YES closeWindow:NO];
-  }
   [panel orderOut:nil];
   [panel close];
   return YES;

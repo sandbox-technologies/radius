@@ -10,7 +10,7 @@ import * as startup from '../../src/shared/profiles/imported-tabs-startup.ts'
 import type { BrowserImportSource, BrowserShellProfileRecord, ImportBrowserProfileInput } from '../../src/shared/profiles/contracts.ts'
 import type { findMatchingBrowserImport, runBrowserImport } from '../../src/main/features/profiles/import/browser-import-orchestrator.ts'
 import { BrowserImportReceiptStore, importPlanFingerprint, reuseImportResult, storeImportResult } from '../../src/main/features/profiles/import/browser-import-receipts.ts'
-import { browserImportOutcomeFromRun, countBrowserImportWarnings, nuxImportResultMessage } from '../../src/main/features/nux/nux-import-outcome'
+import { browserImportOutcomeFromRun, countBrowserImportWarnings, settingsImportResultMessage } from '../../src/main/features/settings/import-data/browser-import-outcome'
 import { diaOutcomeFixture, DIA_COMPATIBILITY_NOTE } from './fixtures/dia-import-outcomes'
 
 const temporaryDirectories: string[] = []
@@ -156,7 +156,7 @@ test('actual single-account orchestrator produces the filmed cookie diagnostics 
   const outcome = browserImportOutcomeFromRun(result, 1)
   assert.equal(outcome.status, 'partial')
   assert.equal(outcome.warningCount, 3, 'three diagnostic messages about one affected cookie')
-  const message = nuxImportResultMessage(outcome, 'settings')
+  const message = settingsImportResultMessage(outcome)
   assert.match(message.detail, /Cookies: 1 reported item needs review/)
   assert.match(message.detail, /Skipped or rejected records:/)
   assert.match(message.detail, /Saving not confirmed:/)

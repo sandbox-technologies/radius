@@ -133,7 +133,6 @@ extraResources:
     filter:
       - '*/build/Release/*.node'
       - '*/build/Release/*.dylib'
-      - 'macos-settings/build/Release/RadiusNuxPreviewResources.bundle/**'
   - from: resources/agent-binaries.yaml
     to: agent-runtimes/manifest.yaml
 asarUnpack:

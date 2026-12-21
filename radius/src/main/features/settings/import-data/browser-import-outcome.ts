@@ -2,7 +2,7 @@ import type {
   BrowserImportRunResult,
   BrowserImportSurface,
   BrowserImportWarningDetail,
-} from '../../../shared/profiles/contracts'
+} from '@shared/profiles/contracts'
 
 export type BrowserImportCategoryOutcome = {
   profileId: string | null
@@ -226,20 +226,6 @@ export function browserImportTelemetryOutcome(
   return outcome.failedProfileCount > 0 || warnings.loss > 0 ? 'partial' : 'completed'
 }
 
-export type NuxImportDecision = 'continue' | 'choose-source'
-
-export function canAdvanceNuxImport(outcome: BrowserImportOutcome, decision?: NuxImportDecision): boolean {
-  switch (outcome.status) {
-    case 'completed':
-    case 'skipped':
-      return true
-    case 'cancelled':
-    case 'partial':
-    case 'failed':
-      return decision === 'continue'
-  }
-}
-
 const IMPORT_SURFACE_LABELS: Record<BrowserImportSurface, string> = {
   tabs: 'Tabs', tabGroups: 'Tab groups', bookmarks: 'Bookmarks', history: 'History',
   cookies: 'Cookies', passwords: 'Passwords', creditCards: 'Credit cards', autofill: 'Autofill',
@@ -248,7 +234,7 @@ const IMPORT_SURFACE_LABELS: Record<BrowserImportSurface, string> = {
 }
 
 /** Fixed at one row per known surface, independent of the number of profiles. */
-function categorySummaryLines(categories: BrowserImportCategoryOutcome[]): string[] {
+export function categorySummaryLines(categories: BrowserImportCategoryOutcome[]): string[] {
   const totals = new Map<BrowserImportSurface, {
     imported: bigint; knownImported: boolean; unknownImported: boolean
     affected: bigint; knownAffected: boolean; unknownAffected: boolean
@@ -285,7 +271,7 @@ function categorySummaryLines(categories: BrowserImportCategoryOutcome[]): strin
 /** Settings reports issues, not a diagnostic inventory of every enabled store.
  * Missing imported counts are not evidence of lost data. Keep those facts on
  * the outcome/receipt rather than presenting unavailable totals as failures. */
-function settingsImportResultMessage(outcome: Exclude<BrowserImportOutcome, { status: 'cancelled' | 'skipped' }>): { message: string; detail: string } {
+export function settingsImportResultMessage(outcome: Exclude<BrowserImportOutcome, { status: 'cancelled' | 'skipped' }>): { message: string; detail: string } {
   const lines: string[] = []
   if (outcome.importedProfileCount !== undefined) {
     lines.push(`${outcome.importedProfileCount} ${outcome.importedProfileCount === 1 ? 'profile' : 'profiles'} imported.`)
@@ -335,30 +321,4 @@ function settingsImportResultMessage(outcome: Exclude<BrowserImportOutcome, { st
   }
   lines.push('Review the affected data before you try another import from Settings. Imported data is kept.')
   return { message: outcome.status === 'failed' ? 'Browser import failed' : 'Import completed with items to review', detail: lines.join('\n') }
-}
-
-export function nuxImportResultMessage(outcome: BrowserImportOutcome, context: 'onboarding' | 'settings' = 'onboarding'): { message: string; detail: string } {
-  if (outcome.status === 'cancelled') {
-    return { message: 'Browser import cancelled', detail: 'This attempt was cancelled before importing. Previously imported data is kept. Choose a source or continue setup with the current data.' }
-  }
-  if (outcome.status === 'skipped') {
-    return { message: 'Browser import skipped', detail: 'No browser data was selected for import.' }
-  }
-  if (context === 'settings') return settingsImportResultMessage(outcome)
-  const message = outcome.status === 'completed' ? 'Browser import completed'
-    : outcome.status === 'partial' ? 'Browser import partially completed' : 'Browser import failed'
-  const lines: string[] = []
-  if (outcome.importedProfileCount !== undefined) lines.push(`${outcome.importedProfileCount} profiles imported.`)
-  if (outcome.failedProfileCount !== undefined) lines.push(`${outcome.failedProfileCount} profiles could not be imported.`)
-  if (outcome.preservedProfileCount) lines.push(`${outcome.preservedProfileCount} existing profiles kept because replacement was incomplete.`)
-  lines.push(...categorySummaryLines(outcome.categories ?? []))
-  if (outcome.warningCount) lines.push(`${outcome.warningCount} import warnings reported.`)
-  if (outcome.status === 'failed' && outcome.reason === 'unexpected-error') {
-    lines.push('The import did not finish normally. Any data already imported is kept; completion counts are unavailable.')
-  }
-  if (outcome.status === 'failed' && outcome.reason === 'setup-failed') {
-    lines.push('The import returned these results, but Radius could not finish preparing the imported profiles for setup.')
-  }
-  if (outcome.status !== 'completed') lines.push('Choose a source to review another import, or explicitly continue setup with the current data. Imported data is kept.')
-  return { message, detail: lines.join('\n') }
 }

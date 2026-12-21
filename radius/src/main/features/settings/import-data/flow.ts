@@ -138,6 +138,10 @@ export class SettingsImportFlow {
     return this.kind === 'browser' || this.kind === 'tabs'
   }
 
+  destinations() {
+    return this.deps.destinations()
+  }
+
   private destinationRow(): Row {
     const options = this.deps.destinations()
     const id = options.some((p) => p.id === this.destination)
