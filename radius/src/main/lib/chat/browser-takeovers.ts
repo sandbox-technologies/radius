@@ -7,40 +7,43 @@ const FILE = 'browser-takeovers.json'
 const LIMIT = 100
 
 /** Turns whose browser the user took over. Saved by the desktop, so a restart
- * keeps the takeover whichever radiusd build is still running the turn. */
+ * keeps the takeover whichever radiusd build is still running the turn. The
+ * file is read each time because an overlapping desktop can write it too. */
 export class BrowserTakeovers {
-  private ids?: Set<string>
+  // Still denies the agent in this process if the file cannot be written.
+  private readonly local = new Set<string>()
 
-  private load() {
-    if (this.ids) return this.ids
-    let saved: unknown
+  private read(): string[] {
     try {
-      saved = JSON.parse(readFileSync(radiusBrowserStatePath(FILE), 'utf8'))
+      const saved: unknown = JSON.parse(readFileSync(radiusBrowserStatePath(FILE), 'utf8'))
+      return Array.isArray(saved) ? saved.filter(id => typeof id === 'string') : []
     } catch {
       // Nothing saved yet, or an unreadable file.
+      return []
     }
-    return this.ids = new Set(Array.isArray(saved) ? saved.filter(id => typeof id === 'string') : [])
   }
 
-  private save(ids: Set<string>) {
+  private write(ids: string[]) {
     try {
-      writeJsonAtomic(radiusBrowserStatePath(FILE), [...ids].slice(-LIMIT))
+      writeJsonAtomic(radiusBrowserStatePath(FILE), ids.slice(-LIMIT))
     } catch (error) {
       console.warn('[browser] Could not save takeover', error)
     }
   }
 
   has(turnId: string) {
-    return this.load().has(turnId)
+    return this.local.has(turnId) || this.read().includes(turnId)
   }
 
   add(turnId: string) {
-    const ids = this.load()
-    if (!ids.has(turnId)) this.save(ids.add(turnId))
+    this.local.add(turnId)
+    const ids = this.read()
+    if (!ids.includes(turnId)) this.write([...ids, turnId])
   }
 
   delete(turnId: string) {
-    const ids = this.load()
-    if (ids.delete(turnId)) this.save(ids)
+    this.local.delete(turnId)
+    const ids = this.read()
+    if (ids.includes(turnId)) this.write(ids.filter(id => id !== turnId))
   }
 }
