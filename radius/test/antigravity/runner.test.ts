@@ -27,6 +27,7 @@ test('Antigravity offers its own default model and Google sign-in on supported M
     assert.equal(catalog?.defaultModel, 'antigravity-default')
     assert.equal(settings?.setupLanes[0]?.primaryActionId, 'antigravity.login')
     assert.equal(typeof registry.getByProvider('antigravity')?.turn.start, 'function')
+    assert.equal(typeof registry.getByProvider('antigravity')?.plan?.respond, 'function')
   } else {
     assert.equal(catalog, undefined)
     assert.equal(settings, undefined)

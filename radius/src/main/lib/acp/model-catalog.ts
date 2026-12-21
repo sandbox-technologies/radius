@@ -6,10 +6,12 @@ import {
   PROTOCOL_VERSION,
   ndJsonStream,
   type AvailableCommand,
+  type LoadSessionResponse,
   type NewSessionResponse,
 } from '@agentclientprotocol/sdk'
 import { acpRuntimeModelId } from '@shared/agent-runtime/acp-model-id.ts'
 import type { AgentHarnessRuntimeProviderModelCatalog } from '@shared/agent-runtime/harness-model-catalog.ts'
+import type { BrowserShellChatMode } from '@shared/chat/contracts.ts'
 import {
   normalizeAgentHarnessSlashCommands,
   type AgentHarnessSlashCommand,
@@ -60,6 +62,22 @@ export function acpSlashCommands(
   return normalizeAgentHarnessSlashCommands(candidates)
 }
 
+/**
+ * Plan mode is opt-in per harness manifest. A server advertising a `plan`
+ * mode must not add the composer toggle to a harness whose manifest only
+ * declares `[agent]`; a manifest that opts in still loses `plan` when the
+ * live session does not advertise it.
+ */
+export function acpCatalogChatModes(
+  chatModes: readonly BrowserShellChatMode[] | undefined,
+  session: Pick<LoadSessionResponse, 'modes' | 'configOptions'>,
+): readonly BrowserShellChatMode[] | undefined {
+  if (!chatModes?.length) return chatModes
+  if (!chatModes.includes('plan') || acpSupportsPlan(session)) return chatModes
+  const remaining = chatModes.filter(mode => mode !== 'plan')
+  return remaining.length > 0 ? remaining : undefined
+}
+
 export function acpCatalogFromModels(
   catalog: AgentHarnessRuntimeProviderModelCatalog,
   session?: AcpSessionCatalog,
@@ -67,12 +85,10 @@ export function acpCatalogFromModels(
   if (!session) return undefined
   const { models: nativeModels, configOptions, availableCommands } = session
   const commands = acpSlashCommands(availableCommands)
-  const supportsPlan = acpSupportsPlan(session)
-  const chatModes = supportsPlan && !catalog.chatModes?.includes('plan')
-    ? [...(catalog.chatModes ?? ['agent']), 'plan' as const]
-    : catalog.chatModes
+  const { chatModes: manifestChatModes, ...catalogWithoutChatModes } = catalog
+  const chatModes = acpCatalogChatModes(manifestChatModes, session)
   const discovered: AgentHarnessRuntimeProviderModelCatalog = {
-    ...catalog,
+    ...catalogWithoutChatModes,
     ...(chatModes ? { chatModes } : {}),
     permissions: acpSupportsAuto(session) ? undefined : { unsupportedModes: ['auto-approve'] },
     ...(commands ? { commands } : {}),

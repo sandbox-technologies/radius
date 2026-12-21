@@ -16,6 +16,7 @@ capabilities:
   - chat.turn.steer
   - chat.turn.abort
   - permissions.radius-ui
+  - chat.plan.respond
   - browser.dynamic-tools
 binaries:
   - agent: antigravity

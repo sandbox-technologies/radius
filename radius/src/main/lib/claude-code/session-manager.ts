@@ -2608,8 +2608,13 @@ export class ClaudeCodeSessionManager {
 
     // Normalize exactly once per message (the normalizer carries cross-turn tool
     // state); emit only when a turn is attached to receive the events.
-    const events = session.subagents.observe(message, session.normalizer.normalize(message),
+    const normalized = session.subagents.observe(message, session.normalizer.normalize(message),
       session.currentTurn?.requestId ?? session.lastStartRequest.requestId)
+    // Stop can produce an error result during prompt_check. Keep cleanup events
+    // and let handleResult settle the interrupted turn without a second failure row.
+    const events = message.type === 'result' && session.currentTurn?.aborted
+      ? normalized.filter(event => event.kind !== 'turn.error')
+      : normalized
     emitTurnDiagnostic(session.currentTurn?.sink.reportDiagnostic, { kind: 'sdk.normalized', canonicalCount: events.length })
     if (message.type === 'system' && (message.subtype === 'model_refusal_fallback' || message.subtype === 'model_refusal_no_fallback')) {
       const uuid = message.refused_user_message_uuid

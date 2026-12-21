@@ -330,6 +330,15 @@ export function normalizeAgentHarnessModelCatalogs(
   )
 }
 
+export function cachedCatalogForRuntime(
+  cached: AgentHarnessRuntimeProviderModelCatalog,
+  runtime: AgentHarnessRuntimeProviderRuntimeCatalog,
+): AgentHarnessRuntimeProviderModelCatalog {
+  // Older discovery results could advertise Plan without a harness opt-in.
+  if (!cached.chatModes?.includes('plan') || runtime.chatModes?.includes('plan')) return cached
+  return { ...cached, chatModes: cached.chatModes.filter(mode => mode !== 'plan') }
+}
+
 export function agentHarnessModelCatalogCacheScope(provider: string, credentialSource?: string): string {
   return `${provider}:${credentialSource?.trim() || 'default'}`
 }
