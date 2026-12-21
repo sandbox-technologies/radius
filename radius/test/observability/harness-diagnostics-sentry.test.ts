@@ -9,7 +9,6 @@ import {
 } from '../../src/main/lib/agent-runtime/harness-diagnostics.ts'
 import { buildHarnessDiagnosticBreadcrumb } from '../../src/main/lib/agent-runtime/harness-diagnostics-sentry.ts'
 import { buildTurnStallEvent } from '../../src/main/lib/observability/agent-turn-stall-event.ts'
-import { buildHarnessFailureReport } from '../../src/main/lib/observability/agent-harness-failure-data.ts'
 import { selectHarnessFailureDetails } from '../../src/shared/chat/harness-failure.ts'
 import { CliLoginDiagnostics } from '../../src/main/lib/agent-runtime/cli-login-diagnostics.ts'
 import { buildClaudeLoginFailureReport } from '../../src/main/lib/observability/cli-login-failure-data.ts'
@@ -81,23 +80,18 @@ test('terminal failure reports survive scrubbing and ignore worker content and c
     failureCode: 'sqlite_state_init_failed', phase: 'startup', exitCode: 1, signal: null, processAgeMs: 5304,
     sqliteCause: 'locked', runId: 'wrong-run', requestId: 'wrong-request', path: '/Users/private-name/.codex', password: 'fake-secret',
   })
-  const report = buildHarnessFailureReport({ ok: false, reason: 'error', message: 'unsafe arbitrary message', harnessFailure: failure }, context)
-  assert.ok(report)
-  assert.equal(report.options.extra.runId, context.runId)
-  assert.equal(report.options.extra.sqliteCause, 'unknown')
-  assert.deepEqual(passwordFilter(report), report)
-  assert.doesNotMatch(JSON.stringify(report), /private-name|fake-secret|wrong-|unsafe|locked/)
-  assert.equal(buildHarnessFailureReport({ ok: true, harnessFailure: failure }, context), null)
-  assert.equal(buildHarnessFailureReport({ ok: false, reason: 'aborted', harnessFailure: failure }, context), null)
-  assert.equal(buildHarnessFailureReport({ ok: false, reason: 'error' }, context), null)
+  assert.ok(failure)
+  assert.equal(failure.sqliteCause, 'unknown')
+  assert.deepEqual(passwordFilter(failure), failure)
+  assert.doesNotMatch(JSON.stringify(failure), /private-name|fake-secret|wrong-|locked/)
   for (const invalid of [
     { signal: 'SIGSECRET' }, { exitCode: NaN }, { exitCode: '1' }, { processAgeMs: Infinity },
     { processAgeMs: -1 }, { phase: 'unknown' }, { failureCode: 'password=value' },
   ]) assert.equal(selectHarnessFailureDetails({ ...failure, ...invalid }), undefined)
 })
 
-test('automatic SQLite snapshots retain attribution and file metadata as shallow Sentry extras', () => {
-  const report = buildHarnessFailureReport({ ok: false, reason: 'error', harnessFailure: {
+test('automatic SQLite snapshots retain attribution and file metadata through the worker boundary', () => {
+  const failure = selectHarnessFailureDetails({
     failureCode: 'sqlite_state_init_failed', phase: 'startup', exitCode: 1, signal: null, processAgeMs: 5310,
     sqliteDiagnostics: { childPid: 123, hostPid: 12, snapshots: [{
       stage: 'startup-wait', atMs: 2001, durationMs: 240, status: 'collected', rootSource: 'child-open-file',
@@ -105,14 +99,14 @@ test('automatic SQLite snapshots retain attribution and file metadata as shallow
       processes: [{ pid: 456, parentPid: 45, owner: 'codex-desktop', currentChild: false, files: ['state_5.sqlite', 'state_5.sqlite-wal'] }],
       files: [{ file: 'state_5.sqlite', kind: 'file', bytes: 4096, mode: 0o600 }],
     }] },
-  } }, context)
-  assert.ok(report)
-  assert.equal(report.options.extra.sqliteCause, 'unknown', 'open descriptors do not prove lock ownership')
-  assert.equal(report.options.extra.sqliteChildPid, 123)
-  assert.deepEqual(report.options.extra.sqliteStartupProcesses, [{ pid: 456, parentPid: 45, owner: 'codex-desktop', currentChild: false, files: 'state_5.sqlite,state_5.sqlite-wal' }])
-  assert.deepEqual(report.options.extra.sqliteStartupFiles, [{ file: 'state_5.sqlite', kind: 'file', bytes: 4096, mode: 0o600 }])
-  assert.equal('sqliteDiagnostics' in report.options.extra, false)
-  assert.deepEqual(passwordFilter(report), report)
+  })
+  assert.ok(failure?.sqliteDiagnostics)
+  assert.equal(failure.sqliteCause, 'unknown', 'open descriptors do not prove lock ownership')
+  assert.equal(failure.sqliteDiagnostics.childPid, 123)
+  const [snapshot] = failure.sqliteDiagnostics.snapshots
+  assert.deepEqual(snapshot.processes, [{ pid: 456, parentPid: 45, owner: 'codex-desktop', currentChild: false, files: ['state_5.sqlite', 'state_5.sqlite-wal'] }])
+  assert.deepEqual(snapshot.files, [{ file: 'state_5.sqlite', kind: 'file', bytes: 4096, mode: 0o600 }])
+  assert.deepEqual(passwordFilter(failure), failure)
 })
 
 function breadcrumbFor(line: string) {

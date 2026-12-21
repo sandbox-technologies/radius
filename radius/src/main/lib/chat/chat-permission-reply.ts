@@ -5,7 +5,7 @@ import type {
   BrowserShellPermissionReplyResponse,
 } from '@shared/chat/contracts'
 
-import { chatTurnService } from './chat-turn-runtime'
+import { chatTurnService } from './chat-turn-service'
 
 /**
  * Delivers one answer to a permission prompt and journals it. Every way of
@@ -16,6 +16,9 @@ export async function replyToChatPermission(
   payload: BrowserShellPermissionReplyPayload,
 ): Promise<BrowserShellPermissionReplyResponse> {
   try {
+    const { replyToSubagentPermission } = await import('./subagent-store')
+    const child = replyToSubagentPermission(payload)
+    if (child) return child.ok ? { ok: true } : { ok: false, error: child.error ?? 'Child permission was not accepted.' }
     const provider = await chatTurnService.pendingPermissionProvider(payload.requestId, payload.permissionId)
     if (!provider) {
       return { ok: false, error: 'This request is no longer awaiting a response.' }

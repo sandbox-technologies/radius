@@ -9,6 +9,7 @@ vi.mock('@lobehub/icons', () => ({ Claude: () => null }))
 vi.mock('../brandMarks', () => ({ brandMarkFor: () => () => null }))
 
 import { CodexReadTool } from '../CodexRead/Container'
+import { ToolHostProvider } from '../ToolHostContext'
 import { CodexSearchTool } from '../CodexSearch/Container'
 import { CodexLsTool } from '../CodexLs/Container'
 import { BashLsTool } from '../BashLs/Container'
@@ -22,6 +23,27 @@ const item: ToolItem = {
   kind: 'tool', key: 'command', runId: 'run', callId: 'command',
   label: 'Command', status: 'completed', toolName: 'CodexCommandExec',
 }
+
+it('reads output only when a completed read displays its line count', async () => {
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  const read = vi.fn(() => 'first\nsecond')
+  const render = (command: string, status: ToolItem['status']) => act(async () => root.render(
+    <ToolHostProvider value={{ isGlobalStreaming: true, pendingMcpToolCalls: [], approvalMode: 'run_everything' }}>
+      <CodexReadTool item={{ ...item, status }} payload={{ args: { command }, get streamingOutput() { return read() } }} />
+    </ToolHostProvider>,
+  ))
+  try {
+    await render('cat example.txt', 'streaming')
+    await render('head -n 2 example.txt', 'completed')
+    expect(read).not.toHaveBeenCalled()
+    await render('cat example.txt', 'completed')
+    expect(read).toHaveBeenCalled()
+    expect(container.textContent).toContain('2 lines')
+  } finally {
+    await act(async () => root.unmount())
+  }
+})
 
 const cases = [
   { name: 'read', Tool: CodexReadTool, command: 'cat example.txt', early: 'EARLY\n', late: 'LATE\n', summary: '2 lines', fallback: '1 line' },

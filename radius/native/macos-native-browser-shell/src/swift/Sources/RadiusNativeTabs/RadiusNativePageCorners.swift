@@ -1,5 +1,5 @@
 import CoreGraphics
-import RadiusBrowserBridge
+import ElectronBrowser
 
 /// One shape for the native page card and its engine-owned content surface.
 /// A split's toolbar supplies the top corners; the inset guest supplies the

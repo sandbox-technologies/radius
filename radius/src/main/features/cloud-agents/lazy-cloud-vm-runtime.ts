@@ -140,7 +140,7 @@ const lazy = createLazyCloudVmRuntime({
     isPackaged: app.isPackaged, releaseChannel: getRadiusBrowserBuildMetadata().releaseChannel,
   }) !== null,
   bridge: registerCloudHostBridge,
-  execution: getCloudExecutionBridge,
+  execution: () => getCloudExecutionBridge(async () => (await import('./cloud-vm-controller')).cloudVmController),
   stopExecution: stopCloudExecutionBridge,
   report: error => console.warn('[cloud-vm] Deferred initialization failed', error),
 })

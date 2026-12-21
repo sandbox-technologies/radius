@@ -168,7 +168,10 @@ export class AcpSession {
     this.usedExistingSession = false
   }
 
+  cwd = ''
+
   async initialize(cwd: string, resumeId?: string): Promise<void> {
+    this.cwd = cwd
     const initialized = await this.call(this.acp.initialize({
       protocolVersion: PROTOCOL_VERSION,
       clientInfo: { name: 'radius', title: 'Radius', version: '1' },

@@ -82,8 +82,6 @@ test('fullscreen chat terminal button lives in chrome beside the address bar', (
 
 test('fullscreen chat does not inherit the newtab bookmarks bar', () => {
   const cellTopBarSource = readBrowserShellSource('src/renderer/features/shell/components/browser-cell-top-bar.tsx')
-  const chatHostSource = readBrowserShellSource('src/renderer/features/chat/host/browser-shell-chat-host.tsx')
-  const chatContextSource = readBrowserShellSource('src/renderer/features/chat/context/chat-conversations-context.tsx')
   const chatSelectorsSource = readBrowserShellSource('src/renderer/features/chat/host/browser-shell-chat-host-selectors.ts')
   const chatChromeStateSource = readBrowserShellSource('src/renderer/features/chat/host/hooks/use-chat-chrome-state.ts')
   const chatCommandBridgeSource = readBrowserShellSource('src/renderer/features/tabs/hooks/chat-command-bridge.ts')
@@ -107,15 +105,11 @@ test('fullscreen chat does not inherit the newtab bookmarks bar', () => {
   assert.match(chatChromeStateSource, /deriveChatAddressBarDisplayMetadata/)
   assert.match(chatChromeStateSource, /conversationHasMessageActivity\(chatHostState, surfaceConversationId\)/)
   assert.doesNotMatch(chatChromeStateSource, /tabExtrasById\[browserTabId\]\?\.activeConversationId/)
-  assert.match(chatHostSource, /markConversationMessageActivity: \(scopeId: string, conversationId: string, timestamp\?: number\) => void/)
-  assert.match(chatHostSource, /const markConversationMessageActivity = rendererChatConversationService\.markConversationMessageActivity/)
-  assert.match(chatContextSource, /markConversationMessageActivity: host\.markConversationMessageActivity/)
   assert.match(chatSelectorsSource, /export function conversationHasMessageActivity/)
   assert.match(chatSelectorsSource, /return typeof found\?\.conversation\.lastMessageAt === 'number'/)
-  assert.match(chatCommandBridgeSource, /mergeRestoredChatHistory\([\s\S]*?if \(messages\.length\) getDeps\(\)\.markConversationMessageActivity\(context\.identity\.scopeId, selected\.conversation\.id\)/)
   // Sends mark activity through beginConversationTurn, which stamps lastMessageAt.
   assert.match(chatHostReducerSource, /case 'beginConversationTurn': \{[\s\S]*?lastMessageAt: action\.timestamp/)
-  assert.match(chatCommandBridgeSource, /beginConversationTurn\(\s*session\.identity\.scopeId,\s*session\.identity\.conversation\.id,\s*session\.context\.runtime,\s*\)[\s\S]*BrowserShellStreamingSessionService\.sendMessage/)
+  assert.match(chatCommandBridgeSource, /beginConversationTurn\([\s\S]*submitPageMessage/)
   assert.doesNotMatch(cellTopBarSource, /useBookmarksBarItems\(newtab \? cell\.webContents : null\)/)
   assert.doesNotMatch(cellTopBarSource, /const showNewtabBookmarks = newtab && chatAddressBarDisplay === null/)
   assert.equal(isNewtabUrl('radius://chat/?id=chat-1'), false)

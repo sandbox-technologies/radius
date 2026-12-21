@@ -40,7 +40,7 @@ export interface ChatDeliveryContext {
   conversationId?: string | null
   turnId?: string
   operationId?: string
-  operation?: 'question-answer' | 'resubmit' | 'context-recovery'
+  operation?: 'question-answer' | 'resubmit' | 'context-recovery' | 'send'
   channel?: string
   groupId?: string | null
   attempt?: number

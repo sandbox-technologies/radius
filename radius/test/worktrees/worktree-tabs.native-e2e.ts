@@ -81,7 +81,6 @@ async function run(): Promise<void> {
     setup: { hasActive: () => false, stop: async () => undefined },
     terminal: { hasActiveProject: () => false, stopProject: async () => idle },
     chat: { hasActiveProject: () => false, stopProject: async () => idle },
-    claude: { hasActiveProject: () => false, stopProject: async () => idle },
     projectGit: { hasActiveProjectGitChangeWatch: () => false, closeProjectGitChangeWatches: async () => 0 },
   })
   const first = await createWindow()

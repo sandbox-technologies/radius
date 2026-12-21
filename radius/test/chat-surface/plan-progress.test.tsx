@@ -251,7 +251,7 @@ test('rebuilds the same Claude plan from out-of-order journal events', () => {
   const replay = new RadiusAgentEventReducer()
 
   replay.apply([events[events.length - 1]], { isStreaming: true })
-  const replayed = replay.apply(events.slice(0, -1), { isStreaming: true })
+  const replayed = replay.apply(events.slice(0, -1), { isStreaming: true, readJournal: () => events })
 
   assert.deepEqual(replayed.planProgress, reference.planProgress)
 })

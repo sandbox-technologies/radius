@@ -179,7 +179,7 @@ test('native window event service owns the accepted native tab projection', () =
   assert.equal(accepted.revision, 4)
   assert.equal(accepted.statesById.get(2)?.title, 'two')
 
-  const createdState = { id: 3, title: 'three' } as WebContentsObservedState
+  const createdState = { id: 3, title: 'three' } as WebContentsObservedState & { id: number }
   const created = port.acceptCreateProjection([1, 2, 3], [createdState], 5)
   assert.ok(created)
   assert.deepEqual(created.ids, [1, 2, 3])
@@ -206,6 +206,46 @@ test('native window event service owns the accepted native tab projection', () =
   assert.equal(service.release(owner), true)
   assert.deepEqual(port.readAcceptedProjection(fallback), fallback)
   assert.equal(port.acceptCompleteSnapshot(complete), null)
+})
+
+test('unrevisioned compact creates preserve the native tuple and reject inconsistent orders', () => {
+  const service = new RendererNativeTabWindowEventService({
+    subscribeSnapshot: () => () => {},
+    subscribeWindowChanged: () => () => {},
+  })
+  const owner = {}
+  service.bind(owner, {
+    enabled: true,
+    onSnapshotReconcile: () => {},
+    onWindowChanged: () => {},
+    prepareSnapshotReconcile: () => false,
+    revalidateSnapshot: () => false,
+  })
+  const port = service.forOwner(owner)
+  const before = snapshot(7)
+  before.ids = [1, 2]
+  before.states = [{ id: 1, title: 'one' }, { id: 2, title: 'two' }] as typeof before.states
+  port.acceptCompleteSnapshot(before)
+  const three = { id: 3, title: 'three' } as WebContentsObservedState & { id: number }
+  const created = port.acceptCreateProjection([1, 3, 2], [three], null)
+  assert.deepEqual(created?.ids, [1, 3, 2])
+  assert.equal(created?.statesById.get(3), three)
+  assert.equal(created?.statesById.get(2)?.title, 'two')
+  assert.equal(created?.revision, 7)
+  assert.deepEqual(port.acceptCompleteSnapshot(before)?.ids, [1, 3, 2])
+  const four = { id: 4, title: 'four' } as WebContentsObservedState & { id: number }
+  for (const ids of [[1, 2, 4], [1, 3, 2, 4, 4], [2, 3, 1, 4], [1, 3, 2, 5]]) {
+    assert.equal(port.acceptCreateProjection(ids, [four], null), null)
+  }
+  assert.equal(port.acceptCreateProjection([1, 3, 2], [three], null), null)
+  const burst = port.acceptCreateProjection([1, 3, 2, 4], [four], null)
+  assert.equal(burst?.statesById.get(3), three)
+  assert.equal(burst?.revision, 7)
+  const canonical = { ...before, revision: 9, ids: [2, 1] }
+  assert.deepEqual(port.acceptCompleteSnapshot(canonical)?.ids, [2, 1])
+  assert.equal(port.acceptCompleteSnapshot(canonical)?.statesById.has(3), false)
+  service.release(owner)
+  assert.equal(port.acceptCreateProjection([2, 1, 3], [three], null), null)
 })
 
 test('native window event service cannot regress its accepted projection', () => {
@@ -252,7 +292,7 @@ test('native window event service cannot regress its accepted projection', () =>
   assert.equal(workspaceProjection.revision, 10)
   assert.deepEqual(workspaceProjection.ids, [8, 9, 10])
 
-  const createdState = { id: 11, title: 'eleven' } as WebContentsObservedState
+  const createdState = { id: 11, title: 'eleven' } as WebContentsObservedState & { id: number }
   const created = port.acceptCreateProjection([8, 9, 10, 11], [createdState], 11)
   assert.ok(created)
   assert.equal(created.revision, 11)

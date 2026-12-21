@@ -3,65 +3,54 @@ import test from 'node:test'
 import { JSDOM } from 'jsdom'
 import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
-import { useChatViewport } from '../../src/renderer/internal-pages/chat/use-chat-viewport'
+import { bindConversation, type WatchConversation } from '../../src/renderer/internal-pages/chat/conversation-store'
+import { useConversation } from '../../src/renderer/internal-pages/chat/use-conversation'
 
-test('visible turns load immediately while speculative work follows only the last settled viewport', async (t) => {
+test('React adopts the early subscription and preserves mounted rows across activation and settlement', async t => {
   const dom = new JSDOM('<div id="root"></div>')
   const globals = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
   const previous = { window: globalThis.window, document: globalThis.document, IS_REACT_ACT_ENVIRONMENT: globals.IS_REACT_ACT_ENVIRONMENT }
   Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true })
-  const timers = new Map<number, () => void>()
-  let timerId = 0
-  t.mock.method(window, 'setTimeout', (callback: () => void) => {
-    timers.set(++timerId, callback)
-    return timerId
-  })
-  t.mock.method(window, 'clearTimeout', (id: number) => timers.delete(id))
-  const visible: number[] = []
-  const preloads: Array<{ first: number; count: number; width?: number }> = []
-  const entries = Array.from({ length: 200 }, (_, turnIndex) => ({ turnIndex }))
-  let notify!: ReturnType<typeof useChatViewport>
-  function Page({ chatId, active }: { chatId: string; active: boolean }) {
-    notify = useChatViewport({
-      chatId, entries, canPreloadLayoutPlans: active,
-      ensureRichSurfaceTurns: async indexes => visible.push(indexes[0]),
-      preloadSurfaceTurnLayoutPlans: async (indexes, options) => {
-        if (indexes.length) preloads.push({ first: indexes[0], count: indexes.length, width: options?.layoutWidth })
-        return indexes.length
-      },
-    })
-    return null
-  }
   const root = createRoot(document.getElementById('root')!)
-  const render = (id: string, active = true) => act(async () => root.render(<Page chatId={id} active={active} />))
-  const move = (index: number, isScrolling = false, width = 760) => notify({
-    visibleTurnIndexes: [index], prefetchTurnIndexes: [index, index + 1],
-    direction: 'up', layoutWidth: width, isScrolling, includeAgentRunActions: true,
-  })
-  try {
-    await render('a')
-    move(190)
-    move(101, true)
-    assert.deepEqual(visible, [190, 101])
-    assert.equal(timers.size, 0)
-    move(100)
-    move(99, false, 540)
-    assert.equal(timers.size, 1)
-    for (const callback of timers.values()) callback()
-    timers.clear()
-    assert.deepEqual(preloads, [{ first: 99, count: 14, width: 540 }])
-    move(90)
-    await render('a', false)
-    assert.equal(timers.size, 0)
-    await render('a')
-    move(70)
-    await render('b')
-    assert.equal(timers.size, 0)
-    move(10)
-  } finally {
+  t.after(async () => {
     await act(async () => root.unmount())
+    bindConversation(null)
     Object.assign(globalThis, previous)
     dom.window.close()
+  })
+  const listeners: Parameters<WatchConversation>[1][] = []
+  let detached = 0
+  const onConversation: WatchConversation = (_limit, receive) => {
+    listeners.push(receive)
+    return () => { detached++ }
   }
-  assert.equal(timers.size, 0)
+  Object.assign(window, { chrome: { corona: { agent: { onConversation } } } })
+  function Page({ id, visible }: { id: string; visible: boolean }) {
+    const model = useConversation(id)
+    return <section hidden={!visible}>{model.turns.map(turn => <div key={turn.id}>{turn.status}</div>)}</section>
+  }
+  const render = (id: string, visible = true) => act(async () => root.render(<Page id={id} visible={visible} />))
+  const publish = (seq: number, status: 'running' | 'completed') => listeners[0]({
+    conversationId: 'a', hasEarlier: false, order: ['one'],
+    changed: [{ id: 'one', index: 0, seq, status, messages: [], runs: [], plans: [] }],
+  })
+  bindConversation('a')
+  publish(1, 'running')
+  await render('a')
+  const row = document.querySelector('section div')
+  assert.equal(row?.textContent, 'running')
+  await render('a', false)
+  bindConversation('a')
+  await act(async () => publish(2, 'completed'))
+  await render('a')
+  assert.equal(listeners.length, 1)
+  assert.equal(document.querySelector('section div'), row)
+  assert.equal(row?.textContent, 'completed')
+  await render('b')
+  assert.equal(listeners.length, 1, 'React does not create a second subscription while the host binds')
+  await act(async () => bindConversation('b'))
+  assert.equal(listeners.length, 2)
+  assert.equal(detached, 1)
+  publish(3, 'running')
+  assert.equal(document.querySelector('section div'), null)
 })

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import console from 'node:console'
-import { access, mkdtemp, readFile, unlink, writeFile } from 'node:fs/promises'
+import { access, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { basename, join, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import process from 'node:process'
 import test from 'node:test'
 import { clearTimeout, setTimeout } from 'node:timers'
@@ -60,27 +60,19 @@ test('retained Space pages paint without reloads or lost drafts', {
   skip: process.platform !== 'darwin' || !process.env.RADIUS_ELECTRON_EXEC_PATH
     || !process.env.RADIUS_SPACE_PAINT_BUILD || !process.env.CODEX_VIRTUAL_DISPLAY_ID,
   timeout: 180_000,
-}, async t => {
+}, async () => {
   const radius = resolve(import.meta.dirname, '../..')
   const dir = await mkdtemp(join(tmpdir(), 'radius-space-page-paint-'))
   const build = resolve(process.env.RADIUS_SPACE_PAINT_BUILD)
-  await access(join(build, 'main/main.js'))
-  // Instrument only a test-owned sibling of the bundle, so relative imports
-  // keep working without changing production code or adding a debug IPC API.
-  const compiled = await readFile(join(build, 'main/main.js'), 'utf8')
-  assert(compiled.includes('spaceIdsByWindow'), 'Build Radius with its Space registration map')
-  const instrumented = join(build, 'main', `.${basename(dir)}.mjs`)
-  await writeFile(instrumented, compiled + `\nglobalThis.__radiusSpacePaint = {
-    runtimeIds: () => [...spaceIdsByWindow.keys()], host: profileSpaceHost, active: activeProfileSpaceWindow,
-  };\n`, { flag: 'wx' })
-  t.after(() => unlink(instrumented))
+  const main = join(build, 'main/main.js')
+  await access(main)
   const headers = process.env.RADIUS_NODE_HEADERS
     ?? join(homedir(), 'Library/Caches/node-gyp/44.2.0/include/node')
   execFileSync('/usr/bin/clang++', ['-std=c++17', '-shared', '-fPIC', '-undefined', 'dynamic_lookup', '-fobjc-arc',
     '-framework', 'AppKit', '-I', headers, join(import.meta.dirname, 'fixtures/space-activation-guard.mm'),
     '-o', join(dir, 'activation-guard.node')])
   const env = { ...process.env, RADIUS_SPACES_TEST_DIR: dir,
-    RADIUS_SPACE_PAINT_ROOT: radius, RADIUS_SPACE_PAINT_BUILD: build, RADIUS_SPACE_PAINT_MAIN: instrumented,
+    RADIUS_SPACE_PAINT_ROOT: radius, RADIUS_SPACE_PAINT_BUILD: build, RADIUS_SPACE_PAINT_MAIN: main,
     // This test runs an SDK executable, not a packaged Radius app.
     ELECTRON_EARLY_REGISTER_SCHEMES: JSON.stringify([{ scheme: 'radius', privileges: {
       standard: true, secure: true, supportFetchAPI: true, corsEnabled: true,
@@ -106,8 +98,8 @@ test('retained Space pages paint without reloads or lost drafts', {
   }))
   assert.equal(code, 0, report.error)
   assert.equal(report.passed, true)
-  assert.equal(report.startupRuntimeCount, report.spaceCount)
-  assert.equal(report.firstShow.runtimes.length, report.spaceCount)
+  assert(report.firstShow.runtimes.some(runtime => runtime.id === report.selectedAtStartup && runtime.viewports > 0))
+  assert.equal(report.warmedRuntimes.length, report.spaceCount)
   assert.equal(report.crashes.length, 0)
   assert(report.samples.length >= report.spaceCount * 2)
   assert(report.samples.every(sample => sample.paintedFraction > 0.2))

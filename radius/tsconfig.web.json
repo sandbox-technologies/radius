@@ -45,7 +45,6 @@
       "@inspector/chat-ui": ["../packages/chat-ui/src/index.ts"],
       "@inspector/chat-ui/tools": ["../packages/chat-ui/src/tools/index.ts"],
       "@inspector/chat-ui/contexts": ["../packages/chat-ui/src/contexts/index.ts"],
-      "@inspector/chat-ui/hooks": ["../packages/chat-ui/src/hooks/index.ts"],
       "@inspector/chat-ui/helpers": ["../packages/chat-ui/src/helpers/index.ts"],
       "@inspector/chat-ui/styles": ["../packages/chat-ui/src/styles/index.ts"],
       "@inspector/chat-ui/components": ["../packages/chat-ui/src/components/index.ts"],

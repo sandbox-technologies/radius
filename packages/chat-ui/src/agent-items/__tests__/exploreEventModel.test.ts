@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { BookOpenText, Globe, Layers, LayoutGrid, Pencil, Search, SquareTerminal } from 'lucide-react'
-import type { ToolItem } from '@inspector/chat-core'
+import { filePatchFromPayload, type ToolItem } from '@inspector/chat-core'
 import { getBrowserHarnessTranscriptTitle } from '@inspector/chat-core/agent/browser-harness'
 
 vi.mock('@lobehub/icons', () => ({ Claude: () => null }))
@@ -423,12 +423,15 @@ describe('explore event model', () => {
           args: { path: 'src/app.tsx' },
           result: {
             success: {
-              content: [{ type: 'text', text: 'Successfully replaced 1 block in src/app.tsx.' }],
-              details: {
-                diff,
-                beforeFullFileContent: 'old\n',
-                afterFullFileContent: 'new\n',
-              },
+              files: [filePatchFromPayload({
+                path: 'src/app.tsx',
+                content: [{ type: 'text', text: 'Successfully replaced 1 block in src/app.tsx.' }],
+                details: {
+                  diff,
+                  beforeFullFileContent: 'old\n',
+                  afterFullFileContent: 'new\n',
+                },
+              })],
             },
           },
         },
@@ -475,11 +478,14 @@ describe('explore event model', () => {
           args: { path: 'src/renderer/features/agents/components/agent-send-button.tsx' },
           result: {
             success: {
-              content: [{ type: 'text', text: 'Successfully replaced 2 block(s) in src/renderer/features/agents/components/agent-send-button.tsx.' }],
-              details: {
-                diff,
-                firstChangedLine: 37,
-              },
+              files: [filePatchFromPayload({
+                path: 'src/renderer/features/agents/components/agent-send-button.tsx',
+                content: [{ type: 'text', text: 'Successfully replaced 2 block(s) in src/renderer/features/agents/components/agent-send-button.tsx.' }],
+                details: {
+                  diff,
+                  firstChangedLine: 37,
+                },
+              })],
             },
           },
         },
@@ -561,15 +567,18 @@ describe('explore event model', () => {
           },
           result: {
             success: {
-              newFile: true,
-              diffString: [
-                'diff --git a/src/generated/new-fixture.ts b/src/generated/new-fixture.ts',
-                '--- /dev/null',
-                '+++ b/src/generated/new-fixture.ts',
-                '@@ -0,0 +1 @@',
-                "+export const source = 'created-file'",
-              ].join('\n'),
-              afterFullFileContent: "export const source = 'created-file'\n",
+              files: [filePatchFromPayload({
+                path: 'src/generated/new-fixture.ts',
+                newFile: true,
+                diffString: [
+                  'diff --git a/src/generated/new-fixture.ts b/src/generated/new-fixture.ts',
+                  '--- /dev/null',
+                  '+++ b/src/generated/new-fixture.ts',
+                  '@@ -0,0 +1 @@',
+                  "+export const source = 'created-file'",
+                ].join('\n'),
+                afterFullFileContent: "export const source = 'created-file'\n",
+              })],
             },
           },
         },

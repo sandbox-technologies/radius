@@ -182,6 +182,14 @@ export function commandOutputToString(value: unknown): string {
   return toolContentToString(value)
 }
 
+export function singleFileSuccess(success: Record<string, unknown>): Record<string, unknown> {
+  if (!Array.isArray(success.files) || success.files.length !== 1) return success
+  const [file] = success.files
+  return file && typeof file === 'object' && !Array.isArray(file)
+    ? { ...(file as Record<string, unknown>), ...success }
+    : success
+}
+
 export function mergeToolResultDetails(value: unknown): unknown {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return value
   const record = value as Record<string, unknown>
@@ -229,19 +237,12 @@ export function deriveFileResultViewModel(
   index: number,
 ): FileResultViewModel {
   const filePath = String(fileSuccess.path ?? `file-${index + 1}`)
-  const beforeContent = toolContentToString(fileSuccess.beforeFullFileContent)
-  const afterContent =
-    toolContentToString(fileSuccess.afterFullFileContent) ||
-    fileContentFromToolContent(fileSuccess.content)
-  const diffContent =
-    readString(fileSuccess, 'diffString') ?? readString(fileSuccess, 'diff') ?? ''
-
   return {
     filePath,
-    beforeContent,
-    afterContent,
-    diffContent,
-    isNewFile: deriveIsNewFile(beforeContent, afterContent, fileSuccess.newFile),
+    beforeContent: '',
+    afterContent: '',
+    diffContent: readString(fileSuccess, 'patch') ?? '',
+    isNewFile: fileSuccess.kind === 'add',
     linesAdded: readNumber(fileSuccess, 'linesAdded'),
     linesRemoved: readNumber(fileSuccess, 'linesRemoved'),
     replacements: readNumber(fileSuccess, 'replacements'),

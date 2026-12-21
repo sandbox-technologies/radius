@@ -19,6 +19,18 @@ const INITIAL_SNAPSHOT: RendererWindowContextSnapshot = {
  */
 export class RendererWindowContextStore {
   private snapshot = INITIAL_SNAPSHOT
+  private loading?: Promise<PwaWindowContext>
+
+  // The window session starts this IPC before loading the renderer UI.
+  // Native shell initialization consumes the same document's result.
+  load(read: () => Promise<PwaWindowContext>): Promise<PwaWindowContext> {
+    if (this.snapshot.ready) return Promise.resolve(this.snapshot.context)
+    return this.loading ??= read().catch(error => {
+      this.loading = undefined
+      throw error
+    })
+  }
+
   private readonly listeners = new Set<() => void>()
 
   readonly getSnapshot = (): RendererWindowContextSnapshot => this.snapshot
@@ -29,6 +41,7 @@ export class RendererWindowContextStore {
   }
 
   resolve(context: PwaWindowContext): boolean {
+    this.loading = undefined
     if (this.snapshot.ready && this.snapshot.context === context) return false
     this.snapshot = {
       context,

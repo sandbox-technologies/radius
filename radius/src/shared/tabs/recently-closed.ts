@@ -208,7 +208,7 @@ export function normalizeBrowserShellRecentlyClosedWindowEntry(
   const closedAt = finiteNumberValue(record['closedAt'])
   if (!id || typeof closedAt !== 'number') return null
   const profileSnapshot = normalizeBrowserShellProfileTabSessionSnapshot({
-    version: 2,
+    version: 3,
     windows: [record['window']],
     lastActiveWindowId: (record['window'] as Record<string, unknown> | undefined)?.['id'],
   }, { maxWindows: 1 })
@@ -348,7 +348,7 @@ export function tabSessionSnapshotForRecentlyClosedTab(
   group?: BrowserShellPersistedTabGroup,
 ): BrowserShellTabSessionSnapshot {
   return {
-    version: 2,
+    version: 3,
     tabs: [recentlyClosedTabToPersistedTab(tab)],
     groups: group && group.id === tab.groupId ? [{ ...group, tabIds: ['tab-0'] }] : [],
     activeTabId: 'tab-0',
@@ -360,7 +360,7 @@ export function tabSessionSnapshotForRecentlyClosedTabGroup(
   currentGroup?: BrowserShellPersistedTabGroup,
 ): BrowserShellTabSessionSnapshot {
   return {
-    version: 2,
+    version: 3,
     tabs: group.tabs.map((tab, index) => recentlyClosedTabToPersistedTab(tab, index, group.tabs.length)),
     groups: [{
       id: group.groupId,

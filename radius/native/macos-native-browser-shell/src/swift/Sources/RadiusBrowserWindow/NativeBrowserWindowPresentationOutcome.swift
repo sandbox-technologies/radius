@@ -1,4 +1,4 @@
-import RadiusBrowserBridge
+import ElectronBrowser
 
 /// A geometry update is not a user command. Only a fresh, nonmutating rejection
 /// proving that the native model advanced may be replaced by newly projected

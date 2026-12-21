@@ -1,7 +1,7 @@
 import CElectronNativeBrowser
 import Foundation
 import XCTest
-@testable import RadiusBrowserBridge
+@testable import ElectronBrowser
 
 // Owns a test ABI allocation, just as the fork catalog owns its immutable data.
 final class FakeCatalog {

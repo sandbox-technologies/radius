@@ -1,23 +1,23 @@
 import path from 'node:path'
-import type { AgentEventItem, AgentRunEntry } from '@inspector/chat-core'
+import type { AgentEventItem, AgentRunEntry, FileDelta } from '@inspector/chat-core'
 
 import * as canonicalModule from '@inspector/chat-core/agent/canonical-radius-events'
 
 const { filePatchesFromToolCompletion } = (Reflect.get(canonicalModule, 'default') ?? canonicalModule) as typeof canonicalModule
 
-export function childFileChanges(changes: readonly { path: string; linesAdded: number; linesRemoved: number; kind: string; patch?: string }[], cwd?: string): Pick<AgentRunEntry, 'changedFiles'> {
-  const changedFiles = changes.flatMap(file => {
+export function childFileChanges(changes: readonly FileDelta[], cwd?: string): Pick<AgentRunEntry, 'fileDeltas'> {
+  const fileDeltas = changes.flatMap(file => {
     if (!file.path || file.path.includes('\0') || (!path.isAbsolute(file.path) && !cwd)) return []
-    return [{ path: path.resolve(cwd ?? '/', file.path), additions: file.linesAdded, deletions: file.linesRemoved, kind: file.kind, patch: file.patch }]
+    return [{ path: path.resolve(cwd ?? '/', file.path), linesAdded: file.linesAdded, linesRemoved: file.linesRemoved, kind: file.kind, patch: file.patch }]
   })
-  return { changedFiles }
+  return { fileDeltas }
 }
 
 // Older child captures kept the tool receipts in the transcript only. Recover
 // paths that those receipts identify without inferring a historical cwd.
-export function capturedChildFiles(run: AgentRunEntry): NonNullable<AgentRunEntry['changedFiles']> {
-  if (run.changedFiles) return run.changedFiles
-  const changes: NonNullable<AgentRunEntry['changedFiles']> = []
+export function capturedChildFiles(run: AgentRunEntry): FileDelta[] {
+  if (run.fileDeltas) return run.fileDeltas
+  const changes: FileDelta[] = []
   function visit(item: AgentEventItem) {
     if (item.kind === 'thinking') return item.children?.forEach(visit)
     if (item.kind === 'explore') return item.items.forEach(visit)
@@ -32,8 +32,8 @@ export function capturedChildFiles(run: AgentRunEntry): NonNullable<AgentRunEntr
       const argument = patches.length === 1 ? payload.args?.file_path ?? payload.args?.path : undefined
       const source = file.sourcePath ?? (typeof argument === 'string' && path.isAbsolute(argument) ? argument : file.path)
       if (!path.isAbsolute(source) && !payload.projectPath) continue
-      changes.push({ path: path.resolve(payload.projectPath ?? '/', source), additions: file.linesAdded ?? 0,
-        deletions: file.linesRemoved ?? 0, patch: file.patch, kind: file.kind })
+      changes.push({ path: path.resolve(payload.projectPath ?? '/', source), linesAdded: file.linesAdded ?? 0,
+        linesRemoved: file.linesRemoved ?? 0, patch: file.patch, kind: file.kind })
     }
   }
   run.items.forEach(visit)

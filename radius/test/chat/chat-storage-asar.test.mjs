@@ -9,9 +9,9 @@ import test from 'node:test'
 const radius = resolve(import.meta.dirname, '../..')
 const require = createRequire(join(radius, 'package.json'))
 
-// Narrow ASAR boundary test for the shipped worker and its real emitted chunks.
+// Narrow ASAR boundary test for the shipped daemon and its real emitted chunks.
 // This does not substitute for a signed full-Radius package acceptance run.
-test('built chat storage worker starts and drains from app.asar on the selected Electron', { timeout: 30000 }, async t => {
+test('built radiusd serves a SQLite command from app.asar on the selected Electron', { timeout: 30000 }, async t => {
   const executable = process.env.RADIUS_ELECTRON_EXEC_PATH
   assert(executable, 'RADIUS_ELECTRON_EXEC_PATH must name the exact validated lane')
   const dir = await mkdtemp(join(tmpdir(), 'radius-chat-storage-asar-'))
@@ -22,30 +22,49 @@ test('built chat storage worker starts and drains from app.asar on the selected 
   await writeFile(join(app, 'package.json'), JSON.stringify({ name: 'chat-storage-asar-test', version: '1.0.0', type: 'module', main: 'bootstrap.cjs' }))
   await writeFile(join(app, 'bootstrap.cjs'), `
     const { app } = require('electron');
-    const { Worker } = require('node:worker_threads');
+    const { spawn } = require('node:child_process');
+    const { createConnection } = require('node:net');
+    const { serialize, deserialize } = require('node:v8');
+    const { once } = require('node:events');
     const { join } = require('node:path');
     const { writeFileSync } = require('node:fs');
     app.setPath('userData', process.env.CHAT_STORAGE_TEST_PROFILE);
     app.whenReady().then(async () => {
-      const workerPath = join(__dirname, 'out/main/chat-storage-worker.js');
-      const worker = new Worker(workerPath);
-      const pending = new Map(); let id = 0;
-      worker.on('message', reply => {
-        const value = pending.get(reply.id); pending.delete(reply.id);
-        if (reply.ok) value.resolve(reply.value); else value.reject(Error(reply.error));
+      const entry = join(__dirname, 'out/main/radiusd.js');
+      const socket = join(app.getPath('userData'), 'radiusd.sock');
+      const child = spawn(process.helperExecPath || process.execPath, [entry, socket, join(app.getPath('userData'), 'chat.sqlite')], {
+        stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+        env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', RADIUS_USER_DATA_PATH: app.getPath('userData') }
       });
-      worker.on('error', error => { console.error(error); app.exit(1); });
-      const call = (method, ...args) => new Promise((resolve, reject) => {
-        pending.set(++id, {resolve,reject}); worker.postMessage({id,method,args});
-      });
-      const key = {scopeId:'scope:asar',sessionId:'asar-chat'};
-      await call('saveHistory', {...key,state:{messages:[{id:'one',role:'user',parts:[{type:'text',text:'ASAR worker'}]}]}});
-      const result = await call('loadHistory', key);
-      if(result.messages[0]?.parts[0]?.text!=='ASAR worker')throw Error('ASAR history mismatch');
-      const exited = new Promise(resolve => worker.once('exit', resolve));
-      await call('close');
-      if(await exited !== 0)throw Error('ASAR worker did not exit cleanly');
-      writeFileSync(process.env.CHAT_STORAGE_TEST_RESULT, JSON.stringify({workerPath,history:true,drained:true,versions:process.versions}));
+      try {
+        const [ready] = await Promise.race([
+          once(child, 'message'),
+          once(child, 'exit').then(([code]) => { throw Error('radiusd exited ' + code) })
+        ]);
+        if (!ready.ready) throw Error('radiusd did not start');
+        const client = createConnection(socket);
+        function write(message) {
+          const body = serialize(message);
+          const prefix = Buffer.alloc(4);
+          prefix.writeUInt32BE(body.length);
+          client.write(Buffer.concat([prefix, body]));
+        }
+        write(ready.hello);
+        let data = Buffer.alloc(0);
+        let result;
+        for await (const chunk of client) {
+          data = Buffer.concat([data, chunk]);
+          if (data.length < 4 || data.length < data.readUInt32BE(0) + 4) continue;
+          result = deserialize(data.subarray(4));
+          if (result.hello !== 'accepted') break;
+          data = Buffer.alloc(0);
+          write({ op: 'command', id: 1, method: 'listRecent', args: [1] });
+        }
+        if (result.id !== 1 || !Array.isArray(result.value) || result.value.length) throw Error('Unexpected reply: ' + result.error);
+        writeFileSync(process.env.CHAT_STORAGE_TEST_RESULT, JSON.stringify({entry,history:true,versions:process.versions}));
+      } finally {
+        child.kill();
+      }
       app.quit();
     }).catch(error => {console.error(error);app.exit(1);});
   `)
@@ -66,7 +85,6 @@ test('built chat storage worker starts and drains from app.asar on the selected 
   await writeFile(join(dir, 'electron.log'), log)
   assert.equal(code, 0, log)
   const result = JSON.parse(await readFile(join(dir, 'result.json'), 'utf8'))
-  assert(result.workerPath.includes('app.asar/'))
+  assert(result.entry.includes('app.asar/'))
   assert.equal(result.history, true)
-  assert.equal(result.drained, true)
 })

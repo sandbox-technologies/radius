@@ -1,60 +1,49 @@
-/**
- * Host-renderer view of which conversations currently have a live turn with a
- * mounted surface. Fed by the turn observer / control-attachment lifecycles in
- * `browser-shell-chat-turn-subscription.ts`, so it needs no extra IPC: a
- * conversation counts as active from the moment a surface asks to observe or
- * control one of its turns until that surface releases.
- *
- * Consumers use it for UI policy only (for example: a page-forwarded Escape
- * must not close the side chat while its agent is mid-turn). Authority still
- * lives in main's control lease.
- */
-const activeTurnRefsByConversation = new Map<string, Map<string, number>>()
-const listeners = new Set<() => void>()
+import type { ConversationFrame } from '@shared/chat/conversation'
 
-function emit(): void {
-  for (const listener of listeners) listener()
+type Target = Pick<ConversationFrame, 'active' | 'queued'> & { count: number }
+const targets = new Map<string, Target>()
+const listeners = new Map<string, Set<() => void>>()
+
+export function activeChatTarget(id: string) {
+  return targets.get(id)
 }
 
-export function retainActiveChatTurn(conversationId: string, turnId: string): () => void {
-  if (!conversationId || !turnId) return () => {}
-  let turns = activeTurnRefsByConversation.get(conversationId)
-  if (!turns) {
-    turns = new Map()
-    activeTurnRefsByConversation.set(conversationId, turns)
-  }
-  const wasActive = turns.size > 0
-  turns.set(turnId, (turns.get(turnId) ?? 0) + 1)
-  if (!wasActive) emit()
-  let released = false
+export function watchConversation(id: string, listener: () => void) {
+  const set = listeners.get(id) ?? new Set()
+  listeners.set(id, set)
+  set.add(listener)
   return () => {
-    if (released) return
-    released = true
-    const current = activeTurnRefsByConversation.get(conversationId)
-    if (!current) return
-    const count = current.get(turnId) ?? 0
-    if (count <= 1) current.delete(turnId)
-    else current.set(turnId, count - 1)
-    if (current.size === 0) {
-      activeTurnRefsByConversation.delete(conversationId)
-      emit()
+    set.delete(listener)
+    if (!set.size) {
+      listeners.delete(id)
+      targets.delete(id)
     }
   }
 }
 
-export function hasActiveChatTurn(conversationId: string | null | undefined): boolean {
-  if (!conversationId) return false
-  const turns = activeTurnRefsByConversation.get(conversationId)
-  return Boolean(turns && turns.size > 0)
-}
-
-export function subscribeActiveChatTurns(listener: () => void): () => void {
-  listeners.add(listener)
-  return () => {
-    listeners.delete(listener)
-  }
-}
-
-export function resetActiveChatTurnsForTest(): void {
-  activeTurnRefsByConversation.clear()
+/** The host only consumes routing metadata from the page's subscription. */
+export function observeConversation(
+  id: string,
+  limit: number,
+  known: [string, string][],
+  receive: (update: ConversationFrame) => void,
+) {
+  // The host owns queue chips. Never borrow another observer's queue as a base.
+  let queued: ConversationFrame['queued']
+  return window.browserShell.onConversation(id, limit, known, (update) => {
+    if (update.conversationId !== id) return
+    if (!update.queueUnchanged) queued = update.queued
+    receive(update)
+    const before = targets.get(id)
+    const { active, order } = update
+    if (
+      before &&
+      before.active?.turnId === active?.turnId &&
+      before.count === order.length &&
+      (before.queued === queued || JSON.stringify(before.queued) === JSON.stringify(queued))
+    )
+      return
+    targets.set(id, { active, count: order.length, queued })
+    listeners.get(id)?.forEach((listener) => listener())
+  })
 }

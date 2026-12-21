@@ -1,3 +1,4 @@
+import { onWindowClosed } from '../../browser-runtime/window-lifetime'
 import type { BrowserWindow } from 'electron'
 
 /** Focus history is independent of registration/prewarm order and survives blur/hide. */
@@ -11,7 +12,7 @@ export class ExternalLinkWindowHistory {
       this.focusedWindows.set(window.id, window)
     }
     window.on('focus', focused)
-    window.once('closed', () => {
+    onWindowClosed(window, () => {
       this.focusedWindows.delete(window.id)
       window.removeListener('focus', focused)
     })

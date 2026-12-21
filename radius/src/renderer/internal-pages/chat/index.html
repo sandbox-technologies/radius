@@ -5,11 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
     <title>New Chat</title>
+    <style>
+      html { background: #fafafa }
+      @media (prefers-color-scheme: dark) { html { background: #1b1b1b } }
+    </style>
   </head>
   <body>
     <div id="app"></div>
-    <!-- boot.ts is the tiny critical-path entry; it paints the shell and
-         dynamically imports ./main.tsx (the full chat app). -->
     <script type="module" src="./boot.ts"></script>
   </body>
 </html>

@@ -33,7 +33,7 @@ test('Try again and its shortcut preserve failed work and append one Codex recov
   const element = dom.window.document.getElementById('root')!
   const root = createRoot(element)
   const h = harness()
-  h.sandbox.snapshot.session.errorMessage = JSON.stringify({ error: { message: failure, type: 'invalid_request_error' } })
+  h.sandbox.surfaceTurns.lastTurnEnd.message = JSON.stringify({ error: { message: failure, type: 'invalid_request_error' } })
   const original = JSON.stringify(h.history)
   function Surface() {
     return <BrowserShellChatErrorBanner error={h.visibleError()!} onRetry={h.sandbox.retry} onDismiss={() => {}} />
@@ -51,7 +51,7 @@ test('Try again and its shortcut preserve failed work and append one Codex recov
     assert.equal(h.sends.length, 1, 'duplicate clicks and shortcuts cannot start competing recoveries')
     assert.equal(h.resubmits.length, 0, 'does not replace the turn or invoke the revert/resubmit path')
     assert.equal(JSON.stringify(h.history), original)
-    assert.equal(h.sends[0]!.input.metadata.codexContextRecovery, 'image-limit')
+    assert.equal(h.sends[0]!.options.codexContextRecovery, 'image-limit')
     assert.equal(h.commands[0]?.preserveDraft, true)
     assert.match(h.sends[0]!.input.text, /do not repeat actions that already succeeded/)
     await act(async () => { h.accept() })
@@ -63,7 +63,7 @@ test('Try again and its shortcut preserve failed work and append one Codex recov
     await act(async () => { h.accept() })
     for (const [provider, error] of [['claude-code', failure], ['codex-bridge', 'An unrelated failure']]) {
       h.sandbox.runtime.provider = provider!
-      h.sandbox.snapshot.session.errorMessage = error!
+      h.sandbox.surfaceTurns.lastTurnEnd.message = error!
       await act(async () => { root.render(<Surface />) })
       await act(async () => { button.click() })
     }

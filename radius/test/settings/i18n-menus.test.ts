@@ -109,12 +109,28 @@ function loadApplicationMenuHarness(
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText
 
-  let installedAppMenu: Array<Record<string, unknown>> = []
-  let installedDockMenu: Array<Record<string, unknown>> = []
-  const findUpdateItem = (items: Array<Record<string, unknown>>): Record<string, unknown> | undefined =>
-    items
-      .flatMap((item) => [item, ...(Array.isArray(item.submenu) ? (item.submenu as Array<Record<string, unknown>>) : [])])
-      .find((item) => item.id === 'radius-update')
+  // Model Electron's Menu/Submenu objects, not raw template arrays. The
+  // production profile-radio index must traverse the same shape it gets from
+  // Electron; the assertions below still inspect plain template projections.
+  type NativeMenu = { items: Array<Record<string, unknown>> }
+  let installedAppMenu: NativeMenu = { items: [] }
+  let installedDockMenu: NativeMenu = { items: [] }
+  const buildMenu = (template: Array<Record<string, unknown>>): NativeMenu => ({
+    items: template.map(item => ({ ...item,
+      ...(Array.isArray(item.submenu) ? { submenu: buildMenu(item.submenu) } : {}),
+    })),
+  })
+  const toTemplate = (menu: NativeMenu): Array<Record<string, unknown>> => menu.items.map(item => ({
+    ...item, ...(item.submenu ? { submenu: toTemplate(item.submenu as NativeMenu) } : {}),
+  }))
+  const findUpdateItem = (menu: NativeMenu): Record<string, unknown> | undefined => {
+    for (const item of menu.items) {
+      if (item.id === 'radius-update') return item
+      const nested = item.submenu && findUpdateItem(item.submenu as NativeMenu)
+      if (nested) return nested as Record<string, unknown>
+    }
+    return undefined
+  }
 
   const exports = {} as {
     installApplicationMenu: (deps: ApplicationMenuDeps) => void
@@ -139,16 +155,16 @@ function loadApplicationMenuHarness(
             isPackaged: true,
             showAboutPanel: () => {},
             dock: {
-              setMenu: (template: Array<Record<string, unknown>>) => {
-                installedDockMenu = template
+              setMenu: (menu: NativeMenu) => {
+                installedDockMenu = menu
               },
             },
           },
           webContents: { getFocusedWebContents: () => null },
           Menu: {
-            buildFromTemplate: (template: Array<Record<string, unknown>>) => template,
-            setApplicationMenu: (template: Array<Record<string, unknown>>) => {
-              installedAppMenu = template
+            buildFromTemplate: buildMenu,
+            setApplicationMenu: (menu: NativeMenu) => {
+              installedAppMenu = menu
             },
             getApplicationMenu: () => ({
               getMenuItemById: (id: string) =>
@@ -177,8 +193,8 @@ function loadApplicationMenuHarness(
     installApplicationMenu: exports.installApplicationMenu,
     refreshApplicationMenu: exports.refreshApplicationMenu,
     syncApplicationUpdateMenu: exports.syncApplicationUpdateMenu,
-    getAppMenu: () => installedAppMenu,
-    getDockMenu: () => installedDockMenu,
+    getAppMenu: () => toTemplate(installedAppMenu),
+    getDockMenu: () => toTemplate(installedDockMenu),
     getUpdateItem: () => findUpdateItem(installedAppMenu),
   }
 }

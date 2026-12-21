@@ -1,3 +1,4 @@
+import { onWindowClosed } from '../../src/main/browser-runtime/window-lifetime.ts'
 import { PRODUCT_ANALYTICS_NUX_STEPS } from '../../src/shared/product-analytics/contracts'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -287,6 +288,7 @@ for (const mode of ['onboarding', 'reauth'] as const) for (const outcome of ['co
     let current = true
     const state = {
       exports: {} as { start: (mode: 'onboarding' | 'reauth') => Promise<boolean> },
+      onWindowClosed,
       console: { warn: () => {} },
       suppressBrowserPrompts,
       startupNativeNuxAuthOnly: false,

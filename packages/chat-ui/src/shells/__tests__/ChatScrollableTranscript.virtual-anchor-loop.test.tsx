@@ -591,9 +591,11 @@ describe('ChatScrollableTranscript virtual scroll-anchor correction loop', () =>
     expect(scrollTopWrites).toBeLessThanOrEqual(3)
   })
 
-  async function mountDetachedTranscript(intents: ChatVirtualTurnRangeIntent[]) {
-    const { users, runs } = makeTurns(100)
-    await act(async () => {
+  async function mountDetachedTranscript(intents: ChatVirtualTurnRangeIntent[], olderCount = 0) {
+    const all = makeTurns(100 + olderCount)
+    let users = all.users.slice(olderCount)
+    let runs = all.runs.slice(olderCount)
+    const render = async () => act(async () => {
       root.render(
         <ChatScrollableTranscript
           userMessageEntries={users}
@@ -606,12 +608,18 @@ describe('ChatScrollableTranscript virtual scroll-anchor correction loop', () =>
         />,
       )
     })
+    await render()
     const scroll = container.querySelector<HTMLElement>('[data-streaming-style-part="chat-scroll-container"]')
     if (!scroll) throw new Error('Transcript did not mount')
     await detachAndSettle(scroll, 5010)
     const visible = intents.at(-1)?.visibleTurnIndexes
     if (!visible?.length) throw new Error('Expected visible turns after settling')
-    return { scroll, visible }
+    const prepend = () => {
+      users = all.users
+      runs = all.runs
+      return render()
+    }
+    return { scroll, visible, render, prepend }
   }
 
   it('publishes a deferred scrolling intent even when only scrollTop changes on sync', async () => {
@@ -628,6 +636,30 @@ describe('ChatScrollableTranscript virtual scroll-anchor correction loop', () =>
     expect(intents).toMatchObject([{ isScrolling: true, visibleTurnIndexes: visible }])
     await act(async () => { vi.advanceTimersByTime(150) })
     expect(intents.map(intent => intent.isScrolling)).toEqual([true, false])
+  })
+
+  it.each(['resize', 'prepend'])('keeps corrected rows mounted on a render before viewport sync after %s', async (change) => {
+    const { scroll, visible, render, prepend } = await mountDetachedTranscript([], change === 'prepend' ? 32 : 0)
+    const first = scroll.querySelector<HTMLElement>('[data-chat-virtual-row="true"]')!
+    const initialTop = scroll.scrollTop
+    const rows = visible.map(turn => scroll.querySelector(`[data-chat-virtual-row-key="user-${turn}"]`))
+    expect(rows.every(Boolean)).toBe(true)
+    resetTracking()
+    if (change === 'prepend') {
+      await prepend()
+    } else {
+      await act(async () => {
+        reportRowResize(first.dataset.chatVirtualRowKey!, Number.parseFloat(first.style.height) + 7000)
+      })
+    }
+    const corrected = scroll.scrollTop
+    expect(corrected - initialTop).toBeGreaterThan(1200)
+    await render()
+    expect(viewportUpdateTracker.calls).toBe(0)
+    expect(scroll.scrollTop).toBe(corrected)
+    for (const row of rows) expect(scroll.contains(row)).toBe(true)
+    await pumpFrames(5)
+    for (const row of rows) expect(scroll.contains(row)).toBe(true)
   })
 
   it('keeps the corrected viewport mounted before the next frame when growth exceeds overscan', async () => {

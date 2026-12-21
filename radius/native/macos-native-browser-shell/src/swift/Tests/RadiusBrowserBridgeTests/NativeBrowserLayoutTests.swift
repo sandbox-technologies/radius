@@ -1,7 +1,7 @@
 import CElectronNativeBrowser
 import Foundation
 import XCTest
-@testable import RadiusBrowserBridge
+@testable import ElectronBrowser
 
 final class FakeLayoutControls {
   var status = UInt32(ELECTRON_NATIVE_BROWSER_OK)

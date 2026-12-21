@@ -12,9 +12,9 @@ import { useSettleStreamingTokenFades } from '../useSettleStreamingTokenFades'
 
 function StreamingProbe({ text }: { text: string }) {
   const containerRef = React.useRef<HTMLDivElement | null>(null)
-  const { displayText, settledVersion } = useStreamingDrain({ text, isFinal: false, segmentKey: 'visibility-test' })
+  const { displayText, settledVersion, revealVersion } = useStreamingDrain({ text, isFinal: false, segmentKey: 'visibility-test' })
   useSettleStreamingTokenFades(containerRef, settledVersion, Boolean(text))
-  return <div ref={containerRef} data-settled-version={settledVersion}>
+  return <div ref={containerRef} data-settled-version={settledVersion} data-reveal-version={revealVersion}>
     {displayText.split('').map((character, index) => <span key={index}>{character}</span>)}
   </div>
 }
@@ -73,6 +73,40 @@ describe('hidden text settlement and foreground streaming', () => {
     else Reflect.deleteProperty(document, 'visibilityState')
     vi.unstubAllGlobals()
     vi.useRealTimers()
+  })
+
+  it('refreshes deferred Markdown once on return even with reduced motion', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    const render = (text: string) => root.render(<StreamingProbe text={text} />)
+    await act(async () => render('before'))
+    await act(async () => setVisibility('hidden'))
+    await act(async () => {
+      setVisibility('visible')
+      render('before and after')
+    })
+    expect(container.firstElementChild?.getAttribute('data-reveal-version')).toBe('1')
+    await act(async () => render('before and after plus more'))
+    expect(container.textContent).toBe('before and after plus more')
+    expect(container.firstElementChild?.getAttribute('data-reveal-version')).toBe('1')
+  })
+
+  it('settles a deferred transcript on reveal and drains only subsequent foreground tokens', async () => {
+    const text = 'First'
+    const backlog = text + ' hidden'.repeat(64)
+    await act(async () => root.render(<StreamingProbe text={text} />))
+    await act(async () => setVisibility('hidden'))
+    expect(container.textContent).toBe(text)
+    finishToken.mockClear()
+    await act(async () => {
+      setVisibility('visible')
+      root.render(<StreamingProbe text={backlog} />)
+    })
+    expect(container.textContent).toBe(backlog)
+    expect(finishToken).toHaveBeenCalled()
+    await act(async () => root.render(<StreamingProbe text={backlog + ' foreground'.repeat(12)} />))
+    expect(container.textContent).toBe(backlog)
+    await advanceFrame()
+    expect(container.textContent!.length).toBeGreaterThan(backlog.length)
   })
 
   it.each([80, 120, 400])('settles all %i hidden characters while preserving animation for new foreground text', async (hiddenChars) => {

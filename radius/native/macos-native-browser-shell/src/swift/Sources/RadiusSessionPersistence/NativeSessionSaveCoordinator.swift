@@ -1,5 +1,5 @@
 import Foundation
-import RadiusBrowserBridge
+import ElectronBrowser
 
 /// One native save queue per explicitly owned profile. This is not default
 /// application wiring: legacy writers must be withdrawn before composition.

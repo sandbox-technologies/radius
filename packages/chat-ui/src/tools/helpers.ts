@@ -217,10 +217,8 @@ export function hasEditableContent(payload?: unknown): boolean {
   const result = p.result as Record<string, unknown> | undefined
   const success = result?.success as Record<string, unknown> | undefined
   if (!success) return false
-  const hasFullContent = typeof success.afterFullFileContent === 'string'
-  const hasLineChanges = typeof success.linesAdded === 'number' || typeof success.linesRemoved === 'number'
-  const hasDiff = typeof success.diffString === 'string' || typeof success.diff === 'string'
-  return hasFullContent || hasLineChanges || hasDiff
+  return Array.isArray(success.files) || typeof success.linesAdded === 'number' ||
+    typeof success.linesRemoved === 'number' || typeof success.patch === 'string'
 }
 
 export function parseMcpToolName(toolName?: string): { serverName: string; mcpToolName: string } | null {

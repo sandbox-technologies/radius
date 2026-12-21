@@ -81,8 +81,8 @@ test('Radius plan actions replace the composer input and queue the correct mode'
   const planReplyFlowSource = readSource(
     resolve(radiusRoot, 'src/renderer/features/chat/components/use-plan-reply-flow.ts'),
   )
-  const transportSource = readSource(
-    resolve(radiusRoot, 'src/renderer/features/chat/transport/browser-shell-chat-transport.ts'),
+  const turnServiceSource = readSource(
+    resolve(radiusRoot, 'src/main/lib/chat/chat-turn-service.ts'),
   )
 
   assert.doesNotMatch(internalChatPageSource, /handlePlanDismiss/)
@@ -96,8 +96,8 @@ test('Radius plan actions replace the composer input and queue the correct mode'
   assert.match(planReplyFlowSource, /\(runtimeChatMode \?\? 'agent'\) !== pendingPlanFollowup\.chatMode/)
   assert.match(planReplyFlowSource, /lastTurnEnd/)
   assert.match(planReplyFlowSource, /shouldOfferCompletedPlanReply/)
-  assert.match(transportSource, /endAbortedTurnInStore/)
-  assert.match(transportSource, /end: \{ ok: false, reason: 'aborted' \}/)
+  assert.match(turnServiceSource, /cancelActiveTurn/)
+  assert.match(turnServiceSource, /this\.endTurn\(active, \{ ok: false, reason: 'aborted' \}/)
   assert.match(planReplyFlowSource, /setPendingSeedForBrowserTab\(\s*pendingPlanFollowup\.browserTabId/s)
   assert.match(internalChatPageSource, /proposal=\{activePlanReply\.proposal\}/)
   assert.match(internalChatPageSource, /usePlanReplyFlow/)
@@ -110,8 +110,9 @@ test('Radius plan actions replace the composer input and queue the correct mode'
   assert.match(internalChatBridgeSource, /installChatCommandBridge/)
   assert.match(chatCommandBridgeSource, /runtimeSelectionsEqual/)
   assert.match(chatCommandBridgeSource, /runtimeSelectionsEqual\(currentSelectedSession\.context\.runtime, context\.runtime\)/)
-  assert.match(chatCommandBridgeSource, /lastTurnEnd: radiusTurnSnapshot\?\.end \?\? null/)
-  assert.match(internalChatContractSource, /lastTurnEnd\?: BrowserShellChatEndPayload \| null/)
+  assert.doesNotMatch(chatCommandBridgeSource, /lastTurnEnd/)
+  assert.doesNotMatch(internalChatContractSource, /lastTurnEnd/)
+  assert.match(internalChatPageSource, /lastTurnEnd: bridge.surfaceTurns.lastTurnEnd/)
 })
 
 test('Radius derives the latest unresolved native plan proposal from agent runs', () => {
