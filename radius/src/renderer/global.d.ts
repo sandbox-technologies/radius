@@ -2794,7 +2794,7 @@ declare global {
       localGroupTitles: import('./browser-runtime/group-title-provider').LocalGroupTitleProviderPort
 
       chatTurnStart: (request: BrowserShellChatTurnStartRequest) => Promise<BrowserShellChatTurnStartResponse>
-      chatQueue: (command: import('@shared/chat/contracts').QueueCommand) => Promise<void>
+      chatQueue: (command: import('@shared/chat/contracts').QueueCommand) => Promise<boolean>
       chatTurnControlAttach: (
         request: BrowserShellChatTurnControlAttachRequest,
       ) => Promise<BrowserShellChatTurnControlAttachResponse>
