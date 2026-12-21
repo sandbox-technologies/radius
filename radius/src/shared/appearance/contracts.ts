@@ -19,10 +19,11 @@ export function parseAppearanceSnapshot(value: unknown): AppearanceSnapshot | nu
     return null
   }
   if (candidate.resolvedTheme !== 'light' && candidate.resolvedTheme !== 'dark') return null
-  if (!Number.isSafeInteger(candidate.revision) || (candidate.revision ?? -1) < 0) return null
+  const { revision } = candidate
+  if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) return null
   return {
     preference: candidate.preference,
     resolvedTheme: candidate.resolvedTheme,
-    revision: candidate.revision,
+    revision,
   }
 }

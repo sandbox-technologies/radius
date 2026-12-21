@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest'
-import { classifyChatError, type ChatErrorCategory } from '../chat-error-classifier'
+import { classifyChatError } from '../chat-error-classifier'
 
 function makeError(message: string): Error {
   return new Error(message)

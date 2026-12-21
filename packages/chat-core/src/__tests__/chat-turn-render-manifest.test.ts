@@ -79,7 +79,7 @@ describe('chat turn render manifest', () => {
     const source = buildChatTurnRenderSource([{
       key: 'r', runId: 'r', turnIndex: 0, items: [{
         kind: 'assistant', key: 'q', runId: 'r', segmentId: 'q', text: '', isFinal: true,
-        questionResolution: 'answered', asyncQuestions: [{ question: 'Which format?', options: [] }],
+        questionResolution: 'answered', asyncQuestions: [{ question: 'Which format?', header: 'Format', options: [] }],
       }],
     }])
     expect(source.orderedBlocks.map((block) => block.kind)).toEqual(['work'])
@@ -150,7 +150,7 @@ describe('chat turn render manifest', () => {
           callId: 'plan',
           label: 'Plan',
           toolName: 'CodexPlan',
-          tool: { kind: 'plan' },
+          tool: { kind: 'plan', protocol: 'native', isExploreLike: false },
           status: 'completed',
           payload: { args: { markdown: '## Plan\n\n1. Ship it' } },
         },

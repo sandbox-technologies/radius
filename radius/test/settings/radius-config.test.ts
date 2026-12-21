@@ -237,3 +237,22 @@ test('model favorites persist quoted identities and merge concurrent entry patch
   assert.deepEqual(stored, { [codex]: false, [claude]: true })
   assert.throws(() => validateRadiusConfiguration({ preferences: { chat_model_favorites: { bad: 'yes' } } }), /booleans/)
 })
+
+test('leftover removed preferences never block a config, whatever their value', t => {
+  const home = mkdtempSync(join(tmpdir(), 'radius-removed-prefs-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const file = new RadiusConfigFile(join(home, 'config.toml'))
+  // Each value has the wrong type for its old setting, so this fails if any key is still validated.
+  writeFileSync(file.path, `version = 1
+[preferences]
+keep_mac_awake = true
+suppress_nextjs_overlay = "yes"
+enabled_cursor_models = "cursor-small"
+arrow_keys_move_element = "no"
+share_content_data = "no"
+dev_server_port = "3000"
+default_clone_directory = 7
+`)
+  assert.equal(file.read().preferences?.keep_mac_awake, true)
+  assert.equal(file.diagnostic, null)
+})
