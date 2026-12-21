@@ -17,7 +17,7 @@ it('attaching two surfaces to the same queue never drains it from a page', async
     const { queueFeature } = useChatQueue({
       bridge: { resolvedChatId: 'chat', hostQueuedMessages: [message('Next')], surfaceTurns: {}, postChatCommand, pendingUserMessages: [] },
       composerState: { attachments: { attachments: [] } },
-      selection: {}, attachmentState: {}, controls: {}, focus: {}, history: { isStreaming: false },
+      selection: {}, attachmentState: {}, controls: {}, focus: {}, history: { confirmedClientMessageIds: new Set(), isStreaming: false },
     } as unknown as Parameters<typeof useChatQueue>[0])
     return <div>{queueFeature.messages[0].text}</div>
   }
@@ -42,7 +42,7 @@ it('shows a local queued steer with the posted ID before the host replies', asyn
       composerState: { attachments: { attachments: [] } },
       selection: { runtimeForModelSelection: () => ({ provider: 'codex-bridge', model: 'test' }) },
       attachmentState: {}, controls: {}, focus: {}, submission: {},
-      history: { isStreaming: true, canSteerActiveTurn: true },
+      history: { confirmedClientMessageIds: new Set(), isStreaming: true, canSteerActiveTurn: true },
     } as unknown as Parameters<typeof useChatQueue>[0]).queueFeature
     return null
   }
@@ -50,9 +50,10 @@ it('shows a local queued steer with the posted ID before the host replies', asyn
     await act(async () => root.render(<Page />))
     await act(async () => queue.onSteer?.('Next'))
     expect(queue.messages).toHaveLength(0)
+    expect(queue.onSteer).toBeUndefined()
     expect(postChatCommand).toHaveBeenCalledOnce()
     expect(pending).toMatchObject([{
-      clientMessageId: 'queue-steer-' + postChatCommand.mock.calls[0][0].queuedMessageId, displayText: 'Next', delivery: 'steer', turnId: 'live', turnIndex: 8,
+      clientMessageId: postChatCommand.mock.calls[0][0].queuedMessageId, displayText: 'Next', delivery: 'steer', turnId: 'live', turnIndex: 8,
     }])
   } finally {
     await act(async () => root.unmount())

@@ -5,7 +5,7 @@ export function spaceDeletionDialog(name: string): NativeBrowserDialogPayload {
     title: `Delete “${name}”?`,
     detail: 'Its tabs will close and its settings will be removed. The Profile and its sign-ins will stay.',
     primaryLabel: 'Delete', primaryKind: 'danger', cancelLabel: 'Cancel',
-    defaultAction: 'cancel', dismissesOnOutsideClick: false, dialogStyle: 'settings-modal',
+    defaultAction: 'primary', dismissesOnOutsideClick: false, dialogStyle: 'settings-modal',
   }
 }
 

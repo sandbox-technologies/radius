@@ -1288,12 +1288,26 @@ export function installChatCommandBridge(
   }
 
   const updateQueue = (command: Extract<ChatPageCommand, { type: 'queue-steer' | 'queue-clear' | 'queue-remove' }>): CommandOutcome => {
+    // Success reconciles through the transcript. Only a refusal needs a page reply.
+    const restoreQueuedSteer = () => {
+      if (command.type !== 'queue-steer') return
+      fanOutInternalPageMessage(wc, 'chat:command-result', {
+        clientMessageId: command.queuedMessageId, ok: false, queued: true,
+      } satisfies ChatPageCommandResult)
+    }
     const session = ensureCommandSession(command.chatId)
-    if (!session) return { handled: false, reason: 'queue: no session for chat' }
+    if (!session) {
+      restoreQueuedSteer()
+      return { handled: false, reason: 'queue: no session for chat' }
+    }
     const conversationId = session.identity.conversation.id
     void window.browserShell.chatQueue(command.type === 'queue-clear'
       ? { conversationId, action: 'clear' }
-      : { conversationId, action: command.type === 'queue-steer' ? 'steer' : 'remove', id: command.queuedMessageId }).catch(console.error)
+      : { conversationId, action: command.type === 'queue-steer' ? 'steer' : 'remove', id: command.queuedMessageId })
+      .then(accepted => { if (accepted === false) restoreQueuedSteer() }, error => {
+        restoreQueuedSteer()
+        console.error(error)
+      })
     return { handled: true }
   }
 

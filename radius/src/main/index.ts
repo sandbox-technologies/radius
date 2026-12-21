@@ -8678,7 +8678,7 @@ app.whenReady().then(async () => {
               if (source.isDestroyed() || window.isDestroyed()) return false
               const fallback = await dialog.showMessageBox(window, {
                 type: 'warning', message: payload.title, detail: payload.detail,
-                buttons: ['Cancel', 'Delete'], defaultId: 0, cancelId: 0, noLink: true,
+                buttons: ['Cancel', 'Delete'], defaultId: 1, cancelId: 0, noLink: true,
               })
               return fallback.response === 1
             },
@@ -8827,7 +8827,10 @@ app.whenReady().then(async () => {
   // recent-workspaces output but originate outside the recent-workspaces store.
   setWorktreeMetadataChangeListener(broadcastRecentWorkspacesChanged)
   registerTerminalHandlers()
-  registerBrowserHarnessFeature((request) => chatTurnService.cancelTurn(request))
+  registerBrowserHarnessFeature(
+    (request) => chatTurnService.cancelTurn(request),
+    (request) => chatTurnService.takeOverTurn(request),
+  )
   registerCloudVmHandlers()
   onAppQuit(app, stopCloudVmRuntime)
   onAppQuit(app, stopAmikaAccess)
