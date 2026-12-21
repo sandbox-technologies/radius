@@ -488,8 +488,9 @@ function AddressBar({
           return
         }
         case 'show-certificate': {
+          if (activeTabId == null) return
           try {
-            const result = await window.browserShell.showSiteCertificatePanel({ url })
+            const result = await window.browserShell.showSiteCertificatePanel({ tabId: activeTabId })
             if (!result.shown) {
               console.warn('[address-bar] certificate panel not shown', result.reason)
             }
@@ -501,6 +502,7 @@ function AddressBar({
       }
     },
     [
+      activeTabId,
       getAdsBlocked,
       getAutoPipEnabled,
       onClearCache,
@@ -511,7 +513,6 @@ function AddressBar({
       onShare,
       setAdsBlocked,
       setAutoPipEnabled,
-      url,
       webContents,
     ],
   )
