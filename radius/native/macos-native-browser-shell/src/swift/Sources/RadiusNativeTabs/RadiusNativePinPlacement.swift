@@ -1,5 +1,5 @@
 import Foundation
-import RadiusBrowserBridge
+import ElectronBrowser
 
 /// Translate only the shown drag target to a native pin command. This contains
 /// no committed browser state and cannot invent split membership or repair order.

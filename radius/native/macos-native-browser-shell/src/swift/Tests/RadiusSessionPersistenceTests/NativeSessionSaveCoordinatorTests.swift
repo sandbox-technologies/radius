@@ -3,7 +3,7 @@ import Darwin
 import Foundation
 import os
 import XCTest
-@testable import RadiusBrowserBridge
+@testable import ElectronBrowser
 @testable import RadiusSessionPersistence
 
 @MainActor private final class SaveSource: NativeSessionSaveSource {

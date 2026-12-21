@@ -1,5 +1,5 @@
 import CoreGraphics
-import RadiusBrowserBridge
+import ElectronBrowser
 
 /// The same rounded guest shape sent to the native viewport bridge. A bounding
 /// rectangle is too broad: it erases card/focus-ring ink in transparent corners.

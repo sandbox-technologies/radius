@@ -107,6 +107,20 @@ jobs:
           sudo xcode-select -s "$xcode/Contents/Developer"
           xcrun swift --version
 
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 10.24.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install pinned Electron Swift SDK
+        run: pnpm --filter ./radius install --frozen-lockfile --ignore-scripts
+
       - name: Resolve Swift packages
         run: xcrun swift package resolve --package-path "$SWIFT_PACKAGE" --scratch-path "$RUNNER_TEMP/swift-scratch"
 

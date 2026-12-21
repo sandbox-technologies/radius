@@ -2,7 +2,7 @@ import AppKit
 import CElectronNativeBrowser
 import Darwin
 import XCTest
-@testable import RadiusBrowserBridge
+@testable import ElectronBrowser
 @testable import RadiusBrowserWindow
 @testable import RadiusSessionPersistence
 

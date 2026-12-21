@@ -1,6 +1,10 @@
 # Radius Native Tabs
 
-Build toolchain: **Swift 6.2 or newer**. `RadiusBrowserBridge` uses Swift 6
+Run `pnpm install --frozen-lockfile` at the repository root before invoking SwiftPM.
+The Electron npm dependency supplies the local `ElectronBrowser` Swift package
+and C ABI. Update the Electron pin and lockfile together; no SDK checkout is needed.
+
+Build toolchain: **Swift 6.2 or newer**. `ElectronBrowser` uses Swift 6
 language mode and an explicitly owned main-actor teardown lifetime; the older presentation
 target remains in Swift 5 mode during migration. The deployment target remains
 macOS 13. Packaged/runtime compatibility across supported macOS versions still
@@ -306,7 +310,7 @@ pnpm check:native-shell-protocol
 `RadiusBrowserWindow.NativeBrowserWindowSession` owns a window-scoped native
 bridge handle, coherent catalog/active-navigation observations, exclusive
 viewport/decision leases and command shutdown. It depends on
-`RadiusBrowserBridge`, not renderer services. Both modules use Swift 6 complete
+`ElectronBrowser`, not renderer services. Both modules use Swift 6 complete
 concurrency in linked verification. Commands are fenced to the observation
 shown to the user; receipts do not become an alternate tab or history model.
 
