@@ -212,7 +212,7 @@ test('chat host store starts once and publishes synchronous state updates outsid
   assert.equal(store.dispose(), false)
 })
 
-test('changing the composer publishes the model without a turn or a metadata change', async () => {
+test('host metadata can only backfill a missing composer model', async () => {
   const state = initialState()
   const conversation = { id: 'chat:model', label: 'Chat', createdAt: 1, lastUsedAt: 1 }
   state.conversationsByScopeId.scope = [conversation]
@@ -231,15 +231,15 @@ test('changing the composer publishes the model without a turn or a metadata cha
   store.dispatch({ kind: 'setRuntimeSelection', conversationId: conversation.id, patch: { provider, model } })
   await new Promise<void>(resolve => setImmediate(resolve))
   assert.equal(published[1]?.[0][0]?.runtime?.selection.model, model)
-  assert.equal(published[1]?.[1], false)
+  assert.equal(published[1]?.[1], true)
   store.setState(previous => ({
     ...previous, conversationsByScopeId: { scope: [{ ...conversation, label: 'Renamed' }] },
   }))
-  assert.equal(published[2]?.[0][0]?.runtime, undefined)
+  assert.equal(published[2]?.[0][0]?.runtime?.selection.model, model)
   store.dispose()
 })
 
-test('a rename queued during a failed model save retries the model with the latest metadata', async () => {
+test('a rename queued during failed backfill retries with the latest metadata', async () => {
   const state = initialState()
   const chat = { id: 'chat:one', label: 'New chat', createdAt: 1, lastUsedAt: 1 }
   state.conversationsByScopeId.scope = [chat]
@@ -262,7 +262,7 @@ test('a rename queued during a failed model save retries the model with the late
   await new Promise<void>(resolve => setImmediate(resolve))
   assert.equal(batches[2]?.[0][0]?.label, 'Renamed')
   assert.equal(batches[2]?.[0][0]?.runtime?.selection.model, model)
-  assert.equal(batches[2]?.[1], false)
+  assert.equal(batches[2]?.[1], true)
   store.dispose()
 })
 

@@ -107,9 +107,10 @@ test('fullscreen chat does not inherit the newtab bookmarks bar', () => {
   assert.doesNotMatch(chatChromeStateSource, /tabExtrasById\[browserTabId\]\?\.activeConversationId/)
   assert.match(chatSelectorsSource, /export function conversationHasMessageActivity/)
   assert.match(chatSelectorsSource, /return typeof found\?\.conversation\.lastMessageAt === 'number'/)
-  // Sends mark activity through beginConversationTurn, which stamps lastMessageAt.
   assert.match(chatHostReducerSource, /case 'beginConversationTurn': \{[\s\S]*?lastMessageAt: action\.timestamp/)
-  assert.match(chatCommandBridgeSource, /beginConversationTurn\([\s\S]*submitPageMessage/)
+  assert.doesNotMatch(chatCommandBridgeSource, /submitPageMessage/)
+  const metadata = readBrowserShellSource('src/renderer/features/chat/host/renderer-chat-conversation-service.ts')
+  assert.match(metadata, /lastMessageAt: metadata\.lastMessageAt/)
   assert.doesNotMatch(cellTopBarSource, /useBookmarksBarItems\(newtab \? cell\.webContents : null\)/)
   assert.doesNotMatch(cellTopBarSource, /const showNewtabBookmarks = newtab && chatAddressBarDisplay === null/)
   assert.equal(isNewtabUrl('radius://chat/?id=chat-1'), false)

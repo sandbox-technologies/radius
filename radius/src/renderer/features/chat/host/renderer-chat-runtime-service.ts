@@ -283,6 +283,7 @@ export class RendererChatRuntimeService {
   readonly setRuntimeSelection = (
     conversationId: string,
     patch: Partial<BrowserShellRuntimeSelection>,
+    notifyLiveSession = true,
   ): void => {
     const current = this.state.getSnapshot().runtimeByConversationId[conversationId] ?? null
     debugHarnessSelection('chat-runtime-service:set-runtime-selection', {
@@ -293,7 +294,7 @@ export class RendererChatRuntimeService {
       patch,
     })
     this.state.dispatch({ kind: 'setRuntimeSelection', conversationId, patch })
-    if (patch.permissionMode && typeof window !== 'undefined') {
+    if (notifyLiveSession && patch.permissionMode && typeof window !== 'undefined') {
       void window.browserShell?.chatSetPermissionMode?.(conversationId, patch.permissionMode).catch(() => {})
     }
   }

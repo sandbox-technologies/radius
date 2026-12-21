@@ -59,7 +59,7 @@ export function useChatSendGates({
       sendEvenIfDraftChanged: true,
     }).catch(() => undefined)
   }, [submitContent])
-  const summarizeThenSendHeldSubmit = React.useCallback((held: StaleHeldSubmit, summarizeCommand: string) => {
+  const summarizeThenSendHeldSubmit = React.useCallback(async (held: StaleHeldSubmit, summarizeCommand: string) => {
     if (!held.content.text.trim()) {
       proceedHeldStaleSubmit(held)
       return
@@ -68,7 +68,7 @@ export function useChatSendGates({
       // Sequencing rides the host-owned queue: post the compact command ahead
       // of the held message; the store drains in order, waiting for the
       // compact turn to settle before delivering the message.
-      const compactPosted = postQueueCommand({
+      const compactPosted = await postQueueCommand({
         inputText: summarizeCommand,
         html: '',
         ...(held.content.modelSelection ? { modelSelection: held.content.modelSelection } : {}),

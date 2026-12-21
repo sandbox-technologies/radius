@@ -37,7 +37,7 @@ export function useChatQueue({
   controls: Pick<ChatModelControls, 'handleModelChange'>
 }) {
   const {
-    resolvedChatId, postChatCommand, setPendingUserMessages, surfaceTurns: { activeTurnId, activeTurnIndex },
+    resolvedChatId, mutateConversation, setPendingUserMessages, surfaceTurns: { activeTurnId, activeTurnIndex },
     hostQueuedMessages, pendingUserMessages, pageDraft,
   } = bridge
   const { runtimeForModelSelection } = selection
@@ -45,27 +45,25 @@ export function useChatQueue({
     getMentionContexts, consumePageContext, updateDraft, restoreQueuedPageContext,
   } = attachmentState
   const {
-    attachments, quoteAttachments, clearQuoteAttachments, draftHtmlRef, setQuoteAttachments,
+    attachments, quoteAttachments, clearQuoteAttachments, draftHtmlRef, setQuoteAttachments, agentConnectGateRef, setRecoveryRetryError,
   } = composerState
   const { editorRef, omnibarFocusLeaseRef } = focus
   const { isStreaming, canSteerActiveTurn } = history
   const { handleModelChange } = controls
 
-  // Ship a queued message to the host-owned queue. Combines attachment notes
-  // into the send text the same way submitContent does, and echoes the raw
-  // inputText so the snapshot chip can edit-restore.
-  const postQueueCommand = React.useCallback((
+  // Keep the original input alongside the prepared message for queue edits.
+  const postQueueCommand = React.useCallback(async (
     queued: QueuedComposerMessage,
-  ): boolean => {
+  ): Promise<boolean> => {
     if (!resolvedChatId) return false
     const { combinedMessage } = prepareChatMessage(
       queued.inputText, queued.imageAttachments, queued.quoteAttachments,
     )
     if (!combinedMessage) return false
     const tabAttachments = buildTabAttachments(queued.mentionContexts)
-    postChatCommand({
+    const result = await mutateConversation({
       type: 'queue',
-      chatId: resolvedChatId,
+      conversationId: resolvedChatId,
       clientMessageId: createClientMessageId(),
       // Only stamp a runtime for an explicit per-message model pick. The host
       // snapshots its session runtime at enqueue anyway; presence here is the
@@ -81,13 +79,15 @@ export function useChatQueue({
       ...(queued.quoteAttachments.length ? { quoteAttachments: queued.quoteAttachments } : {}),
       ...(tabAttachments.length ? { tabAttachments } : {}),
     })
-    return true
-  }, [postChatCommand, resolvedChatId, runtimeForModelSelection])
+    if (!result.ok) setRecoveryRetryError({ chatId: resolvedChatId, message: result.error ?? 'Could not queue message.' })
+    return result.ok
+  }, [mutateConversation, resolvedChatId, runtimeForModelSelection, setRecoveryRetryError])
 
-  const enqueueContent = React.useCallback((
+  const enqueueContent = React.useCallback(async (
     content: ChatInputEditorContent,
     mentionContexts: QueuedComposerMessage['mentionContexts'],
     imageAttachments: ChatAttachment[],
+    version: number | undefined,
   ) => {
     const inputText = content.text.trim()
     if (!inputText && !imageAttachments.length && !quoteAttachments.length) return
@@ -99,7 +99,7 @@ export function useChatQueue({
       imageAttachments,
       quoteAttachments: [...quoteAttachments],
     }
-    if (!postQueueCommand(queued)) return
+    if (!await postQueueCommand(queued) || version !== agentConnectGateRef.current?.draftVersion()) return
     consumePageContext(mentionContexts)
     updateDraft('')
     clearEditorContent(editorRef.current)
@@ -107,6 +107,7 @@ export function useChatQueue({
     clearQuoteAttachments()
   }, [
     quoteAttachments,
+    agentConnectGateRef,
     postQueueCommand,
     consumePageContext,
     updateDraft,
@@ -116,6 +117,7 @@ export function useChatQueue({
   ])
 
   const queueContent = React.useCallback(async (content: ChatInputEditorContent) => {
+    const version = agentConnectGateRef.current?.draftVersion()
     const mentionContexts = getMentionContexts()
     let imageAttachments: ChatAttachment[]
     try {
@@ -127,8 +129,8 @@ export function useChatQueue({
       return
     }
 
-    enqueueContent(content, mentionContexts, imageAttachments)
-  }, [attachments.attachments, enqueueContent, getMentionContexts])
+    await enqueueContent(content, mentionContexts, imageAttachments, version)
+  }, [agentConnectGateRef, attachments.attachments, enqueueContent, getMentionContexts])
 
   const steerContent = React.useCallback(async (content: ChatInputEditorContent) => {
     const trimmed = content.text.trim()
@@ -140,6 +142,7 @@ export function useChatQueue({
       return
     }
 
+    const version = agentConnectGateRef.current?.draftVersion()
     const mentionContexts = getMentionContexts()
     let liveAttachments: ChatAttachment[]
     try {
@@ -158,7 +161,7 @@ export function useChatQueue({
     })) {
       // Explicit context requires normal-turn preparation; files are prepared
       // by the steer service without changing the active turn's permissions.
-      enqueueContent(content, mentionContexts, liveAttachments)
+      await enqueueContent(content, mentionContexts, liveAttachments, version)
       return
     }
     const { imageAttachmentMetadata, attachmentNote, combinedMessage } =
@@ -189,9 +192,9 @@ export function useChatQueue({
         turnIndex: activeTurnIndex ?? undefined,
       },
     ])
-    postChatCommand({
+    const result = await mutateConversation({
       type: 'steer',
-      chatId: resolvedChatId,
+      conversationId: resolvedChatId,
       clientMessageId,
       runtime: runtimeCommandSnapshot(sendRuntime),
       text: combinedMessage,
@@ -201,18 +204,28 @@ export function useChatQueue({
       ...(quoteAttachments.length ? { quoteAttachments: [...quoteAttachments] } : {}),
       ...(tabAttachments.length ? { tabAttachments } : {}),
     })
+    if (result.queued || !result.ok) {
+      setPendingUserMessages(current => current.filter(message => message.clientMessageId !== clientMessageId))
+    }
+    if (!result.ok) {
+      setRecoveryRetryError({ chatId: resolvedChatId, message: result.error ?? 'Could not steer conversation.' })
+      return
+    }
+    if (version !== agentConnectGateRef.current?.draftVersion()) return
     updateDraft('')
     clearEditorContent(editorRef.current)
     attachments.clearAttachments()
     clearQuoteAttachments()
   }, [
     attachments,
+    agentConnectGateRef,
+    setRecoveryRetryError,
     canSteerActiveTurn,
     clearQuoteAttachments,
     editorRef,
     getMentionContexts,
     isStreaming,
-    postChatCommand,
+    mutateConversation,
     queueContent,
     enqueueContent,
     quoteAttachments,
@@ -263,10 +276,10 @@ export function useChatQueue({
   ])
 
   const queueFeature = React.useMemo(() => createHostQueueFeature({
-    hostQueuedMessages, pendingUserMessages, setPendingUserMessages, resolvedChatId, postChatCommand,
+    hostQueuedMessages, pendingUserMessages, setPendingUserMessages, resolvedChatId, mutateConversation,
     isStreaming, canSteerActiveTurn, restoreQueuedMessage, activeTurnId, activeTurnIndex,
   }), [
-    hostQueuedMessages, pendingUserMessages, setPendingUserMessages, resolvedChatId, postChatCommand,
+    hostQueuedMessages, pendingUserMessages, setPendingUserMessages, resolvedChatId, mutateConversation,
     isStreaming, canSteerActiveTurn, restoreQueuedMessage, activeTurnId, activeTurnIndex,
   ])
 

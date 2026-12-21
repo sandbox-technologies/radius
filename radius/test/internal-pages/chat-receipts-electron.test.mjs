@@ -37,7 +37,7 @@ test('generated manifests deliver chat receipts and scoped messages once through
   manifest.bundles.push({ ...originalChat, name: 'chat-negative', patterns: ['/chat-negative'],
     directory: 'pages/chat-negative', bridge: { ...originalChat.bridge,
       allowedEmbedderChannels: originalChat.bridge.allowedEmbedderChannels.filter(channel =>
-        !['newtab:start-chat-result', 'chat:command-result', 'chat:visibility-state'].includes(channel)) } })
+        !['newtab:start-chat-result', 'chat:visibility-state'].includes(channel)) } })
   for (const bundle of manifest.bundles) {
     const surfaceDirectory = join(directory, bundle.directory)
     await mkdir(surfaceDirectory, { recursive: true })

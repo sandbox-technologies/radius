@@ -25,9 +25,9 @@ export function useChatHistory({ bridge, composerState }: {
   composerState: ChatComposerState
 }) {
   const {
-    resolvedChatId, snapshot, firstChatSubmit, chatCommandResultWaiter,
+    resolvedChatId, snapshot, firstChatSubmit,
     setPendingUserMessages, isStartingChat, pendingUserMessages, isInternalChatPageVisible,
-    hostVisibilityState, post, postChatCommand, startSubmitError,
+    hostVisibilityState, post, mutateConversation, startSubmitError,
     pageContextBootstrap, state,
   } = bridge
   const {
@@ -49,9 +49,8 @@ export function useChatHistory({ bridge, composerState }: {
     if (typeof tabId === 'number') {
       firstChatSubmit.reconcile(confirmedClientMessageIds, resolvedChatId, tabId)
     }
-    chatCommandResultWaiter.reconcile(confirmedClientMessageIds, resolvedChatId)
   }, [confirmedClientMessageIds, resolvedChatId, snapshot?.conversation?.browserTabId,
-    firstChatSubmit, chatCommandResultWaiter])
+    firstChatSubmit])
 
   React.useEffect(() => {
     setPendingUserMessages((current) => {
@@ -130,18 +129,9 @@ export function useChatHistory({ bridge, composerState }: {
   const sendAsyncQuestionAnswer = React.useCallback(async (text: string, expectedTurnId: string) => {
     if (!resolvedChatId) throw new Error('No conversation is available.')
     const clientMessageId = createClientMessageId()
-    const result = chatCommandResultWaiter.wait(clientMessageId, {
-      operation: 'question-answer', conversationId: resolvedChatId, turnId: expectedTurnId,
-    })
-    try {
-      postChatCommand({ type: 'steer', chatId: resolvedChatId, clientMessageId, text, preserveDraft: true, expectedTurnId })
-    } catch (error) {
-      chatCommandResultWaiter.settle({ clientMessageId, ok: false,
-        error: error instanceof Error ? error.message : String(error) })
-    }
-    const response = await result
+    const response = await mutateConversation({ type: 'steer', conversationId: resolvedChatId, clientMessageId, text, preserveDraft: true, expectedTurnId })
     if (!response.ok) throw new Error(response.error ?? 'Your answer could not be delivered.')
-  }, [chatCommandResultWaiter, postChatCommand, resolvedChatId])
+  }, [mutateConversation, resolvedChatId])
   const asyncQuestion = useAsyncQuestionFlow({
     conversationId: resolvedChatId ?? '',
     isStreaming,

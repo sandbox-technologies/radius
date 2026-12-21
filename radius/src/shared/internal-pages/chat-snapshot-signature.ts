@@ -8,7 +8,6 @@ export function sameChatSnapshot(previous: ChatSnapshotSignature | undefined, ne
 }
 
 export function computeChatSnapshotSignature(payload: ChatPageSnapshot): ChatSnapshotSignature {
-  const s = payload.session
   const g = payload.surface?.git
   const seed = payload.composer?.pendingSeed
   const fields: Field[] = [
@@ -17,8 +16,6 @@ export function computeChatSnapshotSignature(payload: ChatPageSnapshot): ChatSna
     payload.route?.label ?? '',
     payload.presentation?.surfaceId, payload.presentation?.surfaceKind,
     payload.presentation?.browserTabId, payload.presentation?.browserViewId,
-    s?.messageCount, s?.isStreaming ? 1 : 0,
-    s?.faviconStatus ?? '',
     payload.composer?.draft, seed?.prompt, seed?.htmlContent,
     seed?.mentionContexts?.length, seed?.imageAttachments?.length,
     payload.surface?.project?.projectPath, g?.currentBranch, g?.status, g?.branches?.length,
@@ -40,12 +37,6 @@ export function computeChatSnapshotSignature(payload: ChatPageSnapshot): ChatSna
   ]
   for (const tab of payload.context?.openBrowserTabs ?? []) {
     openTabs.push(tab.tabId, tab.browserTabId, tab.title, tab.url, tab.favicon)
-  }
-  fields.push(payload.composer?.queuedMessages?.length)
-  for (const entry of payload.composer?.queuedMessages ?? []) {
-    fields.push(entry.id, entry.text, entry.inputText, entry.html, entry.steerError,
-      entry.steerBlockedReason, entry.imageAttachments?.length, entry.quoteAttachments?.length,
-      entry.mentionContexts?.length, entry.runtime?.provider, entry.runtime?.model)
   }
   return fields.concat(openTabs)
 }

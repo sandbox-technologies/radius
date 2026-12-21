@@ -23,19 +23,14 @@ type ChatInternalPageSource = Pick<NativeBrowserShellTabsSource, 'getSnapshot' |
 
 type ChatInternalPageStaticDeps = Pick<
   ChatCommandBridgeDeps,
-  | 'beginConversationTurn'
-  | 'clearPendingSeedForBrowserTab'
   | 'getBrowserTabExtras'
   | 'openChatInCurrentTab'
   | 'openChatLink'
   | 'openChatSplit'
   | 'resolveChatContext'
   | 'selectConversationForTab'
-  | 'setConversationFaviconStatus'
   | 'setConversationHoverPreviewText'
   | 'setPopoverPreviewTabId'
-  | 'setRuntimeSelection'
-  | 'updateConversationLabel'
   | 'updateConversationInputState'
 >
 
@@ -58,13 +53,12 @@ export interface RendererChatInternalPageRuntimeDependencies {
   chatState: RendererChatInternalPageStateSource<BrowserShellChatHostState>
   profiles: RendererChatInternalPageStateSource<RendererProfilesSnapshot>
   staticDeps: ChatInternalPageStaticDeps
-  subscribeTitles: () => () => void
 }
 
 // Only these fields cross into page command dependencies. Transcript/history
 // bookkeeping must not rescan the native tab list and reconcile every bridge.
 const projectedChatKeys = [
-  'activeBrowserViewContext', 'browserTabs', 'conversationFaviconStatusById',
+  'activeBrowserViewContext', 'browserTabs',
   'pendingSeedByBrowserTabId', 'pendingSeedHtmlContentByBrowserTabId',
   'pendingSeedImageAttachmentsByBrowserTabId', 'pendingSeedMentionContextsByBrowserTabId',
   'runtimeSelectionRevision',
@@ -107,9 +101,6 @@ export class RendererChatInternalPageRuntimeService {
       const lifetime: ChatRuntimeLifetime = { owner, binding, releases: [], projectedChatState: null, refreshRevision: 0 }
       this.lifetime = lifetime
       try {
-        const releaseTitles = this.dependencies.subscribeTitles()
-        if (this.lifetime === lifetime) lifetime.releases.push(releaseTitles)
-        else releaseTitles()
         for (const source of [binding.source, this.dependencies.appearance,
           this.dependencies.chatState, this.dependencies.profiles]) {
           if (this.lifetime !== lifetime) return
@@ -178,7 +169,6 @@ export class RendererChatInternalPageRuntimeService {
         activeBrowserViewContext: chatState.activeBrowserViewContext,
         appearanceSnapshot,
         browserTabs: chatState.browserTabs,
-        conversationFaviconStatusById: chatState.conversationFaviconStatusById,
         currentProfileId: currentProfile?.id ?? null,
         focusContentViewGuestForTab: binding.focusContentViewGuestForTab,
         getWebContentsById: snapshot.getWebContentsById,

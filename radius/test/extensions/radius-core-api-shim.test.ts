@@ -1040,12 +1040,12 @@ test('Corona shim acknowledges permission replies through the host API', async (
       permissionId: 'permission-1',
       decision: 'allow_once',
     })
-    const permissionRequest = await findApiRequest(page, 'agent.replyToPermission')
-    assert.deepEqual(permissionRequest.args, [{
+    const permissionRequest = await findApiRequest(page, 'agent.mutate')
+    assert.deepEqual(permissionRequest.args, [{ type: 'replyToPermission', payload: {
       requestId: 'request-1',
       permissionId: 'permission-1',
       decision: 'allow_once',
-    }])
+    } }])
     page.dispatch(RADIUS_CORE_API_RESPONSE_CHANNEL, {
       requestId: permissionRequest.requestId,
       success: true,

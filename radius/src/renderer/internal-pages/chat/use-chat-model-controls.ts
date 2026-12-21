@@ -40,7 +40,7 @@ export function useChatModelControls({ selection, bridge, history, composerState
     stageNextTabRuntimeDefaults,
   } = selection
   const {
-    snapshot, resolvedChatId, runtimeDefaultsReady, newtabGlobalSnapshot, postChatCommand,
+    snapshot, resolvedChatId, runtimeDefaultsReady, newtabGlobalSnapshot, postChatCommand, mutateConversation,
   } = bridge
   const { shouldUpdateSharedRuntimeDefaults } = history
   const { agentConnectGateRef } = composerState
@@ -140,15 +140,15 @@ export function useChatModelControls({ selection, bridge, history, composerState
     })
     applyOptimisticRuntimePatch(runtimePatch, 'model')
     if (!resolvedChatId) return
-    postChatCommand({
+    mutateConversation({
       type: 'select-runtime',
-      chatId: resolvedChatId,
+      conversationId: resolvedChatId,
       runtime: runtimePatch,
       userPick: true,
     })
   }, [
     applyOptimisticRuntimePatch,
-    postChatCommand,
+    mutateConversation,
     resolvedChatId,
     runtime.intelligenceLevel,
     runtime.model,
@@ -172,13 +172,13 @@ export function useChatModelControls({ selection, bridge, history, composerState
     // Writing the shared default here changes other untouched split panes.
     // Unbound start pages carry their local override into the first send.
     if (!resolvedChatId) return
-    postChatCommand({
+    mutateConversation({
       type: 'select-runtime',
-      chatId: resolvedChatId,
+      conversationId: resolvedChatId,
       runtime: runtimePatch,
       userPick: true,
     })
-  }, [applyOptimisticRuntimePatch, postChatCommand, resolvedChatId, runtime.model])
+  }, [applyOptimisticRuntimePatch, mutateConversation, resolvedChatId, runtime.model])
 
   const handleSpeedChange = React.useCallback((nextSpeed: string) => {
     if (!isRuntimeSpeed(nextSpeed)) return
@@ -187,13 +187,13 @@ export function useChatModelControls({ selection, bridge, history, composerState
     }
     applyOptimisticRuntimePatch(runtimePatch, 'speed')
     if (!resolvedChatId) return
-    postChatCommand({
+    mutateConversation({
       type: 'select-runtime',
-      chatId: resolvedChatId,
+      conversationId: resolvedChatId,
       runtime: runtimePatch,
       userPick: true,
     })
-  }, [applyOptimisticRuntimePatch, postChatCommand, resolvedChatId, runtime.model])
+  }, [applyOptimisticRuntimePatch, mutateConversation, resolvedChatId, runtime.model])
 
   const handlePermissionModeChange = React.useCallback((nextPermissionMode: string) => {
     if (!isBrowserShellPermissionMode(nextPermissionMode)) return
@@ -208,12 +208,12 @@ export function useChatModelControls({ selection, bridge, history, composerState
     }
     // Keep a pre-bound blank conversation aligned with the default it changed.
     if (!resolvedChatId) return
-    postChatCommand({
+    mutateConversation({
       type: 'select-runtime',
-      chatId: resolvedChatId,
+      conversationId: resolvedChatId,
       runtime: runtimePatch,
     })
-  }, [applyOptimisticRuntimePatch, postChatCommand, resolvedChatId, shouldUpdateSharedRuntimeDefaults, stageNextTabRuntimeDefaults])
+  }, [applyOptimisticRuntimePatch, mutateConversation, postChatCommand, resolvedChatId, shouldUpdateSharedRuntimeDefaults, stageNextTabRuntimeDefaults])
 
   const handleChatModeChange = React.useCallback((nextMode: string) => {
     if (nextMode !== 'agent' && nextMode !== 'plan') return
@@ -226,8 +226,8 @@ export function useChatModelControls({ selection, bridge, history, composerState
     })
     applyOptimisticRuntimePatch({ chatMode: nextMode }, 'chat-mode')
     if (!resolvedChatId) return
-    postChatCommand({ type: 'select-runtime', chatId: resolvedChatId, runtime: { chatMode: nextMode } })
-  }, [applyOptimisticRuntimePatch, postChatCommand, resolvedChatId, runtime.chatMode, runtime.model, runtime.provider])
+    mutateConversation({ type: 'select-runtime', conversationId: resolvedChatId, runtime: { chatMode: nextMode } })
+  }, [applyOptimisticRuntimePatch, mutateConversation, resolvedChatId, runtime.chatMode, runtime.model, runtime.provider])
 
   const chatModeOptions = React.useMemo(
     () => chatModeOptionsForProvider(runtime.provider),
