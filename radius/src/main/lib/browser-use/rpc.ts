@@ -34,6 +34,7 @@ interface RpcResponse {
 // client timeout than the default.
 const DEFAULT_RPC_TIMEOUT_MS = 35_000
 const SLOW_RPC_METHOD_TIMEOUTS: Record<string, number> = {
+  browser_import_plan: 180_000,
   browser_claim_tab: 45_000,
   browser_navigate: 45_000,
   figma_copy_svg: 120_000,

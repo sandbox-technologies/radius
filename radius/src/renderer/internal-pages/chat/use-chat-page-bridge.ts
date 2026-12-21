@@ -195,8 +195,15 @@ export function useChatPageBridge({ chatId, surfaceId, focus }: {
   const [defaultBrowserPromptState, setDefaultBrowserPromptState] =
     React.useState<DefaultBrowserPromptState>(chatCreationSeed?.defaultBrowserPrompt ?? 'unknown')
 
-  const [hostVisibilityState, setHostVisibilityState] =
-    React.useState<ChatPageVisibilityStatePayload | null>(null)
+  const [hostVisibilityState, setHostVisibilityState] = React.useState(chatBootstrapSnapshot.readVisibility)
+  // Replay any change between render and subscription before the first paint.
+  React.useLayoutEffect(() => chatBootstrapSnapshot.subscribeVisibility(payload => {
+    recordChatDeliveryDiagnostic('page.visibility', {
+      pageVisible: payload.pageVisible, active: payload.active, reason: 'native-tab',
+      clientMessageId: firstChatSubmit.pendingClientMessageId,
+    })
+    setHostVisibilityState(payload)
+  }), [firstChatSubmit])
 
   const newtabSnapshotHandlersRef = React.useRef<ChatPageNewtabSnapshotHandlers | null>(null)
 
@@ -224,13 +231,6 @@ export function useChatPageBridge({ chatId, surfaceId, focus }: {
     'profiles:updated': updateProfile,
     'chat:toggle-terminal': (payload) => {
       toggleTerminalRef.current({ focusIfOpen: payload.focusIfOpen === true })
-    },
-    'chat:visibility-state': (payload) => {
-      recordChatDeliveryDiagnostic('page.visibility', {
-        pageVisible: payload.pageVisible, active: payload.active, reason: 'native-tab',
-        clientMessageId: firstChatSubmit.pendingClientMessageId,
-      })
-      setHostVisibilityState(payload)
     },
     'chat:command-result': (payload) => {
       chatCommandResultWaiter.settle(payload)

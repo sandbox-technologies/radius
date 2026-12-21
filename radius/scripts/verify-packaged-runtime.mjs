@@ -329,14 +329,11 @@ function assertPackagedNativeAddons(resourcesPath, arch) {
     ['macos-native-browser-shell/build/Release/native_browser_shell_bridge.node', 'macOS native browser shell binding'],
     ['macos-native-browser-shell/build/Release/libRadiusNativeTabs.dylib', 'macOS native browser shell Swift library'],
     ['macos-settings/build/Release/macos_settings_bridge.node', 'macOS Settings native binding'],
-    ['macos-settings/build/Release/libradius-nux-preview.dylib', 'macOS NUX preview Swift library'],
   ]
   for (const [relativePath, label] of requiredFiles) {
     assertFile(path.join(nativeRoot, relativePath), label, 32)
   }
 
-  // macos-settings loads libradius-nux-preview.dylib via dlopen/dlsym, so only
-  // macos-native-browser-shell links its Swift dylib at build time.
   const requiredDylibLinks = new Map([
     ['macos-native-browser-shell/build/Release/native_browser_shell_bridge.node', '@rpath/libRadiusNativeTabs.dylib'],
   ])
@@ -947,7 +944,6 @@ function makeFixture(root, arch, extraAsarFiles = []) {
     ['macos-native-browser-shell/build/Release/native_browser_shell_bridge.node', ['@rpath/libRadiusNativeTabs.dylib']],
     ['macos-native-browser-shell/build/Release/libRadiusNativeTabs.dylib', []],
     ['macos-settings/build/Release/macos_settings_bridge.node', []],
-    ['macos-settings/build/Release/libradius-nux-preview.dylib', []],
   ]) {
     const filePath = path.join(resourcesPath, 'native', relativePath)
     mkdirSync(path.dirname(filePath), { recursive: true })

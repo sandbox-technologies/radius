@@ -6,33 +6,21 @@ import vm from 'node:vm'
 import ts from 'typescript'
 
 const source = ts.createSourceFile('main.ts', readFileSync(new URL('../../src/main/index.ts', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true)
-let harness: ts.FunctionDeclaration | undefined, wizard: ts.ArrowFunction | undefined
+let harness: ts.FunctionDeclaration | undefined
 const visit = (node: ts.Node) => {
   if (ts.isFunctionDeclaration(node) && node.name?.text === 'runHarnessChromeCookieSeedIfRequested') harness = node
-  if (ts.isPropertyAssignment(node) && node.name.getText(source) === 'runWizard'
-    && ts.isArrowFunction(node.initializer) && node.initializer.getText(source).includes('appQuitRequested')) wizard = node.initializer
   ts.forEachChild(node, visit)
 }
 visit(source)
-assert(harness && wizard)
+assert(harness)
 const executable = (source: string) => ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText
 const harnessCode = executable(harness.getText(source))
-const wizardCode = executable('const run = ' + wizard.getText(source)) + '\nrun'
 
-test('speculative import discovery belongs to explicit onboarding/replay, not ordinary app readiness', () => {
-  const owners: string[] = []
-  const visit = (node: ts.Node) => {
-    if (ts.isCallExpression(node) && node.expression.getText(source) === 'nativeNuxBrowserImportDiscovery.prewarm') {
-      let owner: ts.Node | undefined = node.parent
-      while (owner && !ts.isFunctionDeclaration(owner)) owner = owner.parent
-      owners.push(owner && ts.isFunctionDeclaration(owner) ? owner.name?.text ?? '' : '')
-    }
-    ts.forEachChild(node, visit)
-  }
-  visit(source)
-  assert.deepEqual(owners.sort(), ['playStartupNativeNux', 'replayNuxFromDevMenu'])
+test('startup restores browser windows without onboarding, tutorial seeding or import discovery', () => {
+  assert.match(source.text, /await restoreInitialBrowserWindows\(\)/)
+  assert.doesNotMatch(source.text, /startupNativeNux|playStartupNativeNux|seedGettingStartedTabs|discoverBrowserImportsInBackground|replayNuxFromDevMenu/)
 })
 
 test('ordinary startup cannot load credential import helpers or seed a profile', async () => {
@@ -67,21 +55,4 @@ test('explicit harness seed still uses its exact requested source and retains it
   assert.deepEqual(JSON.parse(JSON.stringify(imports)), [{ sourceBrowser: 'chrome', sourceProfilePath: '/isolated/source', cookieDbPath: '/isolated/source/Cookies', profile }])
   assert.deepEqual(writes, [{ path: '/isolated/destination/.harness-chrome-import.json', result: { ok: true,
     profileId: 'isolated', partition: 'persist:isolated', importedCount: 3, skippedCount: 1, warnings: [] } }])
-})
-
-for (const cancel of ['none', 'closed', 'quit'] as const) test(`settings import demand preserves its coordinator lifetime: ${cancel}`, async () => {
-  let calls = 0, current = true
-  const options = { presentationMode: 'nux', isCurrent: () => current }
-  const context = vm.createContext({ appQuitRequested: false, devForceChromeImportAccess: true, require: () => ({
-    runBrowserImportWizardWithOutcome: (value: { forceChromeAccess: boolean; isCurrent: () => boolean }) => {
-      calls++; assert.equal(value.forceChromeAccess, true); assert.equal(value.isCurrent, options.isCurrent); return 'result'
-    },
-  }) })
-  const run = vm.runInContext(wizardCode, context) as (options: unknown) => Promise<unknown>
-  const request = run(options)
-  if (cancel === 'closed') current = false
-  if (cancel === 'quit') context.appQuitRequested = true
-  if (cancel === 'none') assert.equal(await request, 'result')
-  else await assert.rejects(request, /no longer active/)
-  assert.equal(calls, cancel === 'none' ? 1 : 0)
 })

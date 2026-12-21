@@ -73,43 +73,6 @@ test('app quit/update restart bypass custom surface close coordination', async (
   assert.deepEqual(closed, [2])
 })
 
-test('live NUX handoff fixture passes ordinary-close intent without invoking its error callback', async () => {
-  const source = readFileSync(new URL('../../src/main/features/profiles/window-manager/profile-space-presentation.ts', import.meta.url), 'utf8')
-  const tree = ts.createSourceFile('presentation.ts', source, ts.ScriptTarget.Latest, true)
-  const handler = tree.statements.find(node => ts.isFunctionDeclaration(node)
-    && node.name?.text === 'installProfileSurfaceCloseHandler')
-  assert(handler)
-  const fixtureSource = readFileSync(new URL('./fixtures/nux-password-setup/browser-handoff.cjs', import.meta.url), 'utf8')
-  const fixtureTree = ts.createSourceFile('fixture.cjs', fixtureSource, ts.ScriptTarget.Latest, true)
-  const calls: ts.CallExpression[] = []
-  function collect(node: ts.Node) {
-    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
-      && node.expression.name.text === 'installProfileSurfaceCloseHandler') calls.push(node)
-    ts.forEachChild(node, collect)
-  }
-  collect(fixtureTree)
-  assert.equal(calls.length, 1)
-  let closes = 0
-  const context = vm.createContext({
-    presentation: { isUncoordinatedBackingClose: () => false, isNeutralHost: () => true, interceptClose: () => true, members: () => [],
-      close: async () => { closes++; return false } },
-    retainWindowSessionsDuringClose: () => assert.fail('The live fixture uses an ordinary close, not quit'),
-    registerWindowCloseDeferral() {},
-  })
-  vm.runInContext(ts.transpileModule(handler.getText(tree).replace(/^export /, ''), {
-    compilerOptions: { target: ts.ScriptTarget.ES2022 },
-  }).outputText, context)
-  const host = new EventEmitter()
-  vm.runInNewContext(calls[0].getText(fixtureTree), {
-    host, presentation: { installProfileSurfaceCloseHandler: context.installProfileSurfaceCloseHandler },
-  })
-  const event = { defaultPrevented: false, preventDefault() { this.defaultPrevented = true } }
-  assert.doesNotThrow(() => host.emit('close', event))
-  await new Promise(resolve => setImmediate(resolve))
-  assert.equal(event.defaultPrevented, true)
-  assert.equal(closes, 1)
-})
-
 for (const active of [false, true]) {
   test(`closing an exposed backing window preserves its tabs (active=${active})`, async () => {
     const source = readFileSync(new URL('../../src/main/features/profiles/window-manager/profile-space-presentation.ts', import.meta.url), 'utf8')

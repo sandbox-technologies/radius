@@ -323,14 +323,6 @@ async function stopApp(child) {
 }
 
 async function seedUserData(userDataDir) {
-  await writeFile(
-    path.join(userDataDir, 'native-nux-startup-state.json'),
-    JSON.stringify({
-      version: 1,
-      startedAtMs: Date.now() - 2_000,
-      completedAtMs: Date.now() - 1_000,
-    }),
-  )
   const authStorePath = process.env.RADIUS_PACKAGED_SMOKE_AUTH_STORE?.trim()
   if (!authStorePath) return false
   if (!existsSync(authStorePath)) fail(`RADIUS_PACKAGED_SMOKE_AUTH_STORE does not exist: ${authStorePath}`)
@@ -473,7 +465,6 @@ async function runScenario({ appPath, disableWarm, verifyLegacyAlias, verifyRest
     ...process.env,
     BROWSER_SHELL_USER_DATA_DIR: userDataDir,
     RADIUS_HOME: path.join(userDataDir, 'radius-home'),
-    BROWSER_SHELL_SKIP_STARTUP_NUX: '1',
     ELECTRON_ENABLE_LOGGING: '1',
     ELECTRON_OS_CRYPT_APP_NAME:
       process.env.RADIUS_PACKAGED_SMOKE_OS_CRYPT_APP_NAME?.trim() || 'Radius Packaged Chat Smoke',

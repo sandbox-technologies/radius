@@ -84,7 +84,6 @@ async function presentBeforeImport(): Promise<void> {
 }
 let flow: SettingsImportFlow | undefined
 let chromeAccessActive = false
-let activeContext: ImportContext | undefined
 const createdProfiles = new WeakMap<ImportJob, BrowserShellProfileRecord>()
 const historyCursors = new WeakMap<ImportJob, number>()
 const jobProgress = new WeakMap<ImportJob, ImportProgress>()
@@ -329,10 +328,10 @@ async function importHistory(
 function observed(run: () => void): void {
   try { run() } catch { /* Best-effort. */ }
 }
-async function importJob(job: ImportJob): Promise<ImportOutcome> {
+async function importJob(job: ImportJob, context?: ImportContext): Promise<ImportOutcome> {
   const startedAt = performance.now()
   try {
-    return await runImportJob(job)
+    return await runImportJob(job, context)
   } catch (error) {
     observed(() => recordImportJobFailure(job, error))
     throw error
@@ -340,10 +339,9 @@ async function importJob(job: ImportJob): Promise<ImportOutcome> {
     observed(() => flushImportDiagnostics(job, performance.now() - startedAt))
   }
 }
-async function runImportJob(job: ImportJob): Promise<ImportOutcome> {
+async function runImportJob(job: ImportJob, context?: ImportContext): Promise<ImportOutcome> {
   const candidate = job.candidate
   const source = candidate.source
-  const context = activeContext
   if (!context) throw new Error('Start the import before reading source data.')
   let progress = jobProgress.get(job)
   if (!progress) {
@@ -521,7 +519,14 @@ async function runImportJob(job: ImportJob): Promise<ImportOutcome> {
 }
 
 export function getSettingsImportFlow(): SettingsImportFlow {
-  return (flow ??= new SettingsImportFlow({
+  return (flow ??= createImportFlow(presentBeforeImport))
+}
+
+// Each chat owns its own selection, progress and key lifetime. Never drive the
+// Settings singleton from an agent while the user is editing a selection.
+export function createImportFlow(present?: () => Promise<void>): SettingsImportFlow {
+  let activeContext: ImportContext | undefined
+  return new SettingsImportFlow({
     discover,
     historySources: () => getHistoryImportService().list(),
     setHistoryEnabled: (id, enabled) =>
@@ -529,7 +534,7 @@ export function getSettingsImportFlow(): SettingsImportFlow {
     begin: () => {
       activeContext = new ImportContext()
     },
-    present: presentBeforeImport,
+    present,
     end: async () => {
       const context = activeContext
       activeContext = undefined
@@ -547,7 +552,7 @@ export function getSettingsImportFlow(): SettingsImportFlow {
         )
       return chromeAccessActive
     },
-    import: importJob,
+    import: job => importJob(job, activeContext),
     refresh: () => refresh(),
     destinations: () =>
       getProfileRegistry()
@@ -592,5 +597,5 @@ export function getSettingsImportFlow(): SettingsImportFlow {
       await writeFile(result.filePath, bookmarksHTML(nodes), { mode: 0o600 })
       return true
     },
-  }))
+  })
 }

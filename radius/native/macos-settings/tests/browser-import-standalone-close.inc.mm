@@ -172,39 +172,6 @@ static void TestStandaloneImportClose(void (^check)(BOOL, NSString*)) {
     @"Old drain and close preserve the replacement controller owner");
   [controller closeBrowserImportDialog];
 
-  // Embedded N03 uses the same drain but dismisses only import content. It must
-  // retain its NUX host and transfer the delegate back to the NUX controller.
-  RadiusNuxWindowController* nux = RadiusNuxWindowController.sharedController;
-  NSPanel* host = panel(@"Synthetic retained NUX host");
-  BrowserImportDialogHelper* embedded = [BrowserImportDialogHelper new];
-  embedded.importOwnerId = @"embedded";
-  embedded.embeddedInNux = YES;
-  host.delegate = embedded;
-  nux.panel = host;
-  controller.browserImportPanel = host;
-  controller.browserImportDialogHelper = embedded;
-  __block NSUInteger hostCloses = 0;
-  observer = [NSNotificationCenter.defaultCenter addObserverForName:NSWindowWillCloseNotification
-                                                             object:host
-                                                              queue:nil
-                                                         usingBlock:^(NSNotification*) { hostCloses++; }];
-  foreign = panel(@"Synthetic unrelated embedded modal");
-  [foreign orderFront:nil];
-  verify(foreign);
-  session = [NSApp beginModalSessionForWindow:foreign];
-  verify(foreign);
-  [controller cancelBrowserImportDialogForOwner:embedded.importOwnerId
-                                     completion:^(BOOL cancelled) {
-                                       check(cancelled, @"Embedded cancellation completes");
-                                     }];
-  check(nux.panel == host && hostCloses == 0 && host.delegate == nux, @"Embedded drain retains the host and restores its delegate");
-  check([NSApp runModalSession:session] == NSModalResponseContinue, @"Embedded drain preserves the foreign modal");
-  [NSApp endModalSession:session];
-  [foreign close];
-  [NSNotificationCenter.defaultCenter removeObserver:observer];
-  nux.panel = nil;
-  host.delegate = nil;
-  [host close];
   check(NSApp.modalWindow == nil, @"All test-owned modal sessions have ended");
 
   // Exercise the actual chooser's returning call stack, not just a retained

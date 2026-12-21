@@ -40,7 +40,7 @@ test('default-browser URL handoff opens incoming http URLs as Radius tabs', () =
     'incoming default-browser URLs should route through the tab-opening bridge',
   )
 
-  const restoreIndex = mainSource.indexOf('await restoreStartupNuxOrInitialBrowserWindows(hasStoredProfilesBeforeBootstrap)')
+  const restoreIndex = mainSource.indexOf('await restoreInitialBrowserWindows()')
   const readyIndex = mainSource.indexOf('markDefaultBrowserUrlRoutingReady({ openUrlInProfile, resolveProfileId: resolveExternalLinkProfileId })')
   assert.ok(restoreIndex >= 0, 'startup window restore should still exist')
   assert.ok(readyIndex > restoreIndex, 'default-browser URLs should wait until initial windows are restored')

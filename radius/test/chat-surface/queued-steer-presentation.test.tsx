@@ -13,7 +13,7 @@ import type { ChatPageQueuedMessageSnapshot } from '../../src/shared/internal-pa
 
 vi.mock('@lobehub/icons', () => ({ Claude: () => null }))
 
-it.each(['accepted', 'rejected'])('clicking Steer immediately replaces the queue chip and reconciles when %s', async result => {
+it.each(['queue clears first', 'confirmation arrives first', 'rejected'])('clicking Steer immediately replaces the queue chip and reconciles when %s', async result => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('requestAnimationFrame', () => 0)
   vi.stubGlobal('cancelAnimationFrame', () => {})
@@ -26,7 +26,7 @@ it.each(['accepted', 'rejected'])('clicking Steer immediately replaces the queue
   const initial: ChatMessage = { id: 'original', role: 'user', parts: [{ type: 'text', text: 'Initial message' }] }
   function Harness({ messages, queue }: { messages: ChatMessage[]; queue: ChatPageQueuedMessageSnapshot[] }) {
     const [pending, setPending] = React.useState<PendingUserMessage[]>([])
-    reject = () => setPending(current => current.filter(message => message.clientMessageId !== 'queue-steer-queued'))
+    reject = () => setPending(current => current.filter(message => message.clientMessageId !== 'queued'))
     const confirmedIds = getConfirmedUserMessageIds(messages)
     React.useEffect(() => {
       setPending(current => current.filter(message => !isPendingUserMessageConfirmed(message, confirmedIds)))
@@ -35,7 +35,7 @@ it.each(['accepted', 'rejected'])('clicking Steer immediately replaces the queue
     const visible = [...entries, ...pending.filter(message => !isPendingUserMessageConfirmed(message, confirmedIds))
       .map((message, index) => pendingMessageToEntry(message, messages.length + index, entries.length))]
     const queueFeature = createHostQueueFeature({
-      hostQueuedMessages: queue, pendingUserMessages: pending, setPendingUserMessages: setPending,
+      confirmedClientMessageIds: confirmedIds, hostQueuedMessages: queue, pendingUserMessages: pending, setPendingUserMessages: setPending,
       isStreaming: true, canSteerActiveTurn: true, resolvedChatId: 'chat',
       restoreQueuedMessage: vi.fn(), postChatCommand,
     })
@@ -52,18 +52,37 @@ it.each(['accepted', 'rejected'])('clicking Steer immediately replaces the queue
     // No host reply or native turn ID exists yet.
     expect(postChatCommand).toHaveBeenCalledExactlyOnceWith({ type: 'queue-steer', chatId: 'chat', queuedMessageId: 'queued' })
     expect(container.querySelector('[data-chat-queued-message]')).toBeNull()
-    expect(container.querySelectorAll('[data-user="queue-steer-queued"]')).toHaveLength(1)
-    expect(container.querySelector('[data-user="queue-steer-queued"]')?.textContent).toBe(queued.text)
-    expect(container.querySelector('[data-chat-steer-intent]')?.textContent).toBe('Steer')
-    if (result === 'accepted') {
-      const steer: ChatMessage = { id: 'confirmed', role: 'user', parts: [{ type: 'text', text: queued.text }], metadata: { clientMessageId: 'queue-steer-queued', delivery: 'steer' } }
-      await act(async () => root.render(<Harness messages={[initial, steer]} queue={[]} />))
-      expect(container.querySelectorAll('[data-user="queue-steer-queued"]')).toHaveLength(1)
+    expect(container.querySelectorAll('[data-user="queued"]')).toHaveLength(1)
+    expect(container.querySelector('[data-user="queued"]')?.textContent).toBe(queued.text)
+    expect(container.textContent).not.toContain('Steer')
+    // Identical content with a different ID stays queued while delivery is busy.
+    const second = { ...queued, id: 'another' }
+    await act(async () => root.render(<Harness messages={[initial]} queue={[queued, second]} />))
+    const next = container.querySelector<HTMLButtonElement>('[aria-label="Steer with queued message"]')!
+    expect(next.disabled).toBe(true)
+    next.click()
+    expect(postChatCommand).toHaveBeenCalledOnce()
+    if (result !== 'rejected') {
+      const steer: ChatMessage = { id: queued.id, role: 'user', parts: [{ type: 'text', text: queued.text }], metadata: { clientMessageId: queued.id, delivery: 'steer' } }
+      const confirmed = [initial, steer]
+      await act(async () => root.render(result === 'queue clears first'
+        ? <Harness messages={[initial]} queue={[]} />
+        : <Harness messages={confirmed} queue={[queued]} />))
+      expect(container.querySelectorAll('[data-user]')).toHaveLength(2)
+      expect(container.querySelector('[data-user="queued"]')?.textContent).toBe(queued.text)
+      expect(container.querySelector('[data-chat-queued-message]')).toBeNull()
+      await act(async () => root.render(<Harness messages={confirmed} queue={[]} />))
+      expect(container.querySelectorAll('[data-user]')).toHaveLength(2)
+      expect(container.querySelectorAll('[data-user="queued"]')).toHaveLength(1)
       expect(container.querySelector('[data-chat-queued-message]')).toBeNull()
     } else {
+      await act(async () => root.render(<Harness messages={[initial]} queue={[queued]} />))
       await act(async () => reject())
-      expect(container.querySelector('[data-user="queue-steer-queued"]')).toBeNull()
+      expect(container.querySelector('[data-user="queued"]')).toBeNull()
       expect(container.querySelector('[data-chat-queued-message]')?.textContent).toContain(queued.text)
+      await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Steer with queued message"]')!.click())
+      expect(postChatCommand).toHaveBeenCalledTimes(2)
+      expect(container.querySelectorAll('[data-user="queued"]')).toHaveLength(1)
     }
   } finally {
     await act(async () => root.unmount())
@@ -80,11 +99,11 @@ it('edits only the newest queued message and restores the original snapshot once
   }
   const latest = { ...older, id: 'last', text: 'Later', inputText: 'Later', html: '<p>Later</p>' }
   const feature = createHostQueueFeature({
-    hostQueuedMessages: [older, latest], pendingUserMessages: [], setPendingUserMessages: vi.fn(),
+    confirmedClientMessageIds: new Set(), hostQueuedMessages: [older, latest], pendingUserMessages: [], setPendingUserMessages: vi.fn(),
     resolvedChatId: 'chat', postChatCommand, restoreQueuedMessage, isStreaming: true, canSteerActiveTurn: false,
   })
   feature.onEdit?.(older.id)
-  feature.onSteer?.(latest.id)
+  expect(feature.onSteer).toBeUndefined()
   expect(postChatCommand).not.toHaveBeenCalled()
   expect(restoreQueuedMessage).not.toHaveBeenCalled()
 

@@ -152,7 +152,7 @@ test('macOS app menu has no terminal command entry and there is no CLI NUX page'
   assert.doesNotMatch(menuSource, /Repair Terminal Command|repairTerminalCommand/)
   assert.doesNotMatch(mainSource, /showRadiusTerminalCommandRepair/)
   assert.doesNotMatch(mainSource, /scheduleRadiusCommandInstallPrompt/)
-  assert.match(menuSource, /NUX 10: Stamp/)
+  assert.doesNotMatch(menuSource, /replayNux|unboxNux|populateEducationTabs/)
   assert.doesNotMatch(menuSource, /Command Line Tool/)
   assert.doesNotMatch(mainSource, /phase: 'command-line-tool'/)
 })

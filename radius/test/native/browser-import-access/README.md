@@ -2,7 +2,7 @@
 
 This harness compiles the actual native settings implementation with a test
 entrypoint, then runs it in the selected Electron lane. It checks standalone
-and NUX source selection, attached picker cancellation, skip, fixture folder
+source selection, attached picker cancellation, skip, fixture folder
 approval, bookmark restoration, preserved window ownership, password consent,
 failed-rescan retry, and import progress. It also checks readable Chrome and Firefox bypass the
 extra screen and rejects invalid folder selections.

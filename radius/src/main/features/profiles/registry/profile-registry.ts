@@ -4,7 +4,6 @@ import { isProfileColorId } from '@shared/profiles/palette'
 import { loadProfiles, saveProfiles, scheduleProfileRuntimeState } from './profile-store'
 import { configuredProfile, configuredDefaultProfile } from '@main/features/settings/profile-config'
 import type { ProfileStoreData } from './types'
-import { nuxProfileDebug } from '@main/features/nux/nux-profile-debug'
 
 export type ProfileRegistry = {
   hasProfile: (profileId: string) => boolean
@@ -66,10 +65,6 @@ export function createProfileRegistry(
   }
 
   const persist = () => {
-    nuxProfileDebug('registry:persist-start', () => ({ defaultProfileId,
-      profiles: profiles.map(profile => ({ id: profile.id, createdAtMs: profile.createdAtMs,
-        defaultName: profile.name === 'Default', imported: !!profile.importedFrom })),
-      caller: new Error().stack?.split('\n').slice(2, 8) }))
     defaultProfileId = resolveDefaultProfileId(profiles, defaultProfileId ?? undefined)
     profiles = sortProfiles(profiles, defaultProfileId)
     ;(options.persist ?? saveProfiles)({
@@ -77,7 +72,6 @@ export function createProfileRegistry(
       profiles,
       defaultProfileId: defaultProfileId ?? undefined,
     })
-    nuxProfileDebug('registry:persist-done', () => ({ defaultProfileId, profileIds: profiles.map(profile => profile.id) }))
   }
 
   return {

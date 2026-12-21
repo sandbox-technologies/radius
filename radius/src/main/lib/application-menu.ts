@@ -25,17 +25,6 @@ import {
   type NativeUpdatePresentation,
 } from '@shared/updates/native-update-presentation'
 
-export type DevNuxReplaySection =
-  | 'splash'
-  | 'intro'
-  | 'auth'
-  | 'welcome'
-  | 'postcard'
-  | 'import'
-  | 'subscription'
-  | 'default-browser'
-  | 'stamp'
-
 export type ApplicationMenuDeps = {
   createWindow: (profileId?: string) => void
   createPrivateWindow: () => void
@@ -61,10 +50,7 @@ export type ApplicationMenuDeps = {
     openJavaScriptDialogPlayground?: () => void
     worktreeCreationDebugScenario: BrowserShellWorktreeCreationDebugScenario
     setWorktreeCreationDebugScenario: (scenario: BrowserShellWorktreeCreationDebugScenario) => void
-    populateNewUserEducationTabs: () => void
     openFileViewerLab?: () => void
-    unboxNux?: () => void
-    replayNux?: (section: DevNuxReplaySection) => void
     forceChromeImportAccess?: boolean
     setForceChromeImportAccess?: (enabled: boolean) => void
   }
@@ -291,20 +277,6 @@ function buildChatHistoryMenuItems(
   }
   return menuItems
 }
-
-const DEV_NUX_REPLAY_SECTIONS: Array<{
-  key: RadiusPlainTranslationKey
-  section: DevNuxReplaySection
-}> = [
-  { key: 'appMenu.devMenu.nuxSplash', section: 'splash' },
-  { key: 'appMenu.devMenu.nuxIntro', section: 'intro' },
-  { key: 'appMenu.devMenu.nuxCreateAccount', section: 'auth' },
-  { key: 'appMenu.devMenu.nuxEnvelope', section: 'welcome' },
-  { key: 'appMenu.devMenu.nuxPostcard', section: 'postcard' },
-  { key: 'appMenu.devMenu.nuxImport', section: 'import' },
-  { key: 'appMenu.devMenu.nuxSubscription', section: 'subscription' },
-  { key: 'appMenu.devMenu.nuxDefaultBrowser', section: 'default-browser' },
-]
 
 const DEV_WORKTREE_CREATION_SCENARIOS: Array<{
   key: RadiusPlainTranslationKey
@@ -664,12 +636,6 @@ export function buildApplicationMenuTemplate(
             },
           })),
         },
-        {
-          label: t('appMenu.devMenu.populateEducationTabs'),
-          click: () => {
-            deps.dev?.populateNewUserEducationTabs()
-          },
-        },
         ...(deps.dev?.openFileViewerLab
           ? [
               {
@@ -677,31 +643,6 @@ export function buildApplicationMenuTemplate(
                 click: () => {
                   deps.dev?.openFileViewerLab?.()
                 },
-              },
-            ]
-          : []),
-        ...(deps.dev?.unboxNux
-          ? [
-              { type: 'separator' as const },
-              {
-                label: t('appMenu.devMenu.nuxUnboxing'),
-                click: () => {
-                  deps.dev?.unboxNux?.()
-                },
-              },
-            ]
-          : []),
-        ...(deps.dev?.replayNux
-          ? [
-              ...(deps.dev?.unboxNux ? [] : [{ type: 'separator' as const }]),
-              {
-                label: t('appMenu.devMenu.replayNux'),
-                submenu: DEV_NUX_REPLAY_SECTIONS.map((item) => ({
-                  label: t(item.key),
-                  click: () => {
-                    deps.dev?.replayNux?.(item.section)
-                  },
-                })),
               },
             ]
           : []),

@@ -2,15 +2,6 @@
 // RadiusNativeMotionConfiguration.interactionDurationMilliseconds.
 static constexpr CFTimeInterval RadiusInteractionDuration = 80.0 / 1000.0;
 
-// Onboarding narrative exception (user requested smoother explanatory motion,
-// 2026-11-16): page changes and demonstrations need time to be followed, unlike
-// hover/selection feedback. See docs/imports/nux-story-motion-2026-11-16.md.
-// These durations never delay an action, focus change, or import operation.
-static constexpr CFTimeInterval RadiusNuxNarrativeDuration = 0.32;
-static constexpr CFTimeInterval RadiusNuxWordsDuration = 0.24;
-static CAMediaTimingFunction* RadiusNuxNarrativeTiming(void) {
-  return [CAMediaTimingFunction functionWithControlPoints:0.25 :0.1 :0.25 :1.0];
-}
 
 // Explicit Appearance selector exception: the approved measured travel
 // settles over ~200 ms with no width pulse. Other short

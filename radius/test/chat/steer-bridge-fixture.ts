@@ -12,22 +12,23 @@ const bridge = parse('../../src/renderer/features/tabs/hooks/chat-command-bridge
 const install = bridge.statements.find((node): node is ts.FunctionDeclaration =>
   ts.isFunctionDeclaration(node) && node.name?.text === 'installChatCommandBridge')!
 const handlers = install.body!.statements.filter(node => ts.isVariableStatement(node)
-  && node.declarationList.declarations.some(declaration => ['isDuplicateMessage', 'handleSteerCommand', 'handleQueueSteerCommand'].includes(declaration.name.getText(bridge))))
+  && node.declarationList.declarations.some(declaration => ['isDuplicateMessage', 'handleSteerCommand', 'updateQueue'].includes(declaration.name.getText(bridge))))
 const toImage = bridge.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'toSteerImage')!
 const compiled = ts.transpileModule([
   'const handledClientMessageIds = new Set()',
   toImage.getText(bridge),
   ...handlers.map(node => node.getText(bridge)),
   'exports.direct = handleSteerCommand',
+  'exports.queue = updateQueue',
 ].join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
 
-export function fixture() {
+export function fixture(chatQueue?: (command: unknown) => Promise<boolean>) {
   const fallback: unknown[] = []
   const requests: BrowserShellChatTurnSteerRequest[] = []
   const results: unknown[] = []
   let reply!: (response: BrowserShellChatTurnSteerResponse) => void
   let active: { turnId: string; requestId: string } | null = { turnId: 'turn', requestId: 'request' }
-  const exports = {} as { direct: (command: unknown) => unknown }
+  const exports = {} as { direct: (command: unknown) => unknown; queue: (command: unknown) => unknown }
   vm.runInNewContext(compiled, {
     exports, Error, chatSteerAttachments, chatSteerFileAttachments, chatSteerBlockReason,
     activeChatTarget: () => ({ active }), stripTransientAttachmentData: (a: unknown) => a,
@@ -38,6 +39,7 @@ export function fixture() {
     enqueuePageChatMessage: async (_context: unknown, message: unknown) => { fallback.push(message) },
     fanOutInternalPageMessage: (_wc: unknown, _event: string, result: unknown) => results.push(result),
     window: { browserShell: {
+      chatQueue,
       chatTurnActiveForConversation: async () => active ?? {},
       chatTurnSteer: (request: BrowserShellChatTurnSteerRequest) => {
         requests.push(request)
@@ -45,7 +47,7 @@ export function fixture() {
       },
     } },
   })
-  return { requests, results, fallback, direct: exports.direct,
+  return { requests, results, fallback, direct: exports.direct, queue: exports.queue,
     reply: (result: BrowserShellChatTurnSteerResponse) => reply(result),
     replace: () => { active = { turnId: 'other', requestId: 'another' } },
     stop: () => { active = null },

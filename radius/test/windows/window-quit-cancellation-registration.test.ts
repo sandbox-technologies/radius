@@ -61,7 +61,7 @@ function fixture() {
     startBrowserWindowRuntime: (window: TestWindow) => { runtimeWindows.push(window.id) },
     app, queueMicrotask, observeWindowQuitCancellation, observeWindowSessionRetention, observeWindowCloseDiagnostics,
     quitDiagnostics: new QuitDiagnostics({ emit() {}, snapshot: () => ({}), flush: async () => true }),
-    appQuitRequested: false, updateRestartWindowCloseGuarded: false, updateRestartCloseGeneration: 0, startupNativeNuxInProgress: false,
+    appQuitRequested: false, updateRestartWindowCloseGuarded: false, updateRestartCloseGeneration: 0,
     deletingSpaceIds: new Set(), changingSpaceProfileIds: new Set(), spaceIdsByWindow: spaces,
     BrowserWindow: { getAllWindows: () => windows.filter(window => !window.destroyed) },
     profileSpaceHost: (window: TestWindow) => window,

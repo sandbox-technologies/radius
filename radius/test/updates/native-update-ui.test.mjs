@@ -464,7 +464,7 @@ test('production registers update restart controls before restore and starts the
   const visit = node => {
     if (ts.isCallExpression(node)) {
       const name = node.expression.getText(file)
-      if (['setupBrowserShellAutoUpdater', 'startBrowserShellAutoUpdater', 'restoreStartupNuxOrInitialBrowserWindows'].includes(name)) {
+      if (['setupBrowserShellAutoUpdater', 'startBrowserShellAutoUpdater', 'restoreInitialBrowserWindows'].includes(name)) {
         assert.equal(calls.has(name), false, `ambiguous lifecycle owner: ${name}`)
         calls.set(name, node)
       }
@@ -473,7 +473,7 @@ test('production registers update restart controls before restore and starts the
   }
   visit(file)
   const setup = calls.get('setupBrowserShellAutoUpdater')
-  const restore = calls.get('restoreStartupNuxOrInitialBrowserWindows')
+  const restore = calls.get('restoreInitialBrowserWindows')
   const start = calls.get('startBrowserShellAutoUpdater')
   assert.ok(setup && restore && start)
   assert.ok(setup.pos < restore.pos && restore.pos < start.pos)

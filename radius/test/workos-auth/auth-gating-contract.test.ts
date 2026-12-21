@@ -47,18 +47,6 @@ const settingsRouterSource = readFileSync(
   join(process.cwd(), 'src/main/features/settings/settings-router.ts'),
   'utf8',
 )
-const nativeSettingsBridgeSource = readFileSync(
-  join(process.cwd(), 'src/main/features/settings/native-settings-bridge.ts'),
-  'utf8',
-)
-const nativeNuxSource = readFileSync(
-  join(process.cwd(), 'native/macos-settings/src/controllers/nux/nux_window_controller.inc.mm'),
-  'utf8',
-)
-const nativeNuxAuthControlsSource = readFileSync(
-  join(process.cwd(), 'native/macos-settings/src/ui/nux_auth_controls.inc.mm'),
-  'utf8',
-)
 const workOSContractsSource = readFileSync(
   join(process.cwd(), 'src/shared/workos-auth/contracts.ts'),
   'utf8',
@@ -317,54 +305,6 @@ test('WorkOS password auth handles required email verification as a code step', 
   assert.match(workOSPasswordRouteSource, /needsEmailVerification: true/)
   assert.match(workOSPasswordRouteSource, /pendingAuthenticationToken/)
   assert.match(workOSPasswordRouteSource, /email: normalizedEmail/)
-  assert.match(nativeSettingsBridgeSource, /export type NativeNuxAuthStep = 'credentials' \| 'verify-email'/)
-  assert.match(nativeSettingsBridgeSource, /authStep\?: NativeNuxAuthStep/)
-  assert.match(nativeSettingsBridgeSource, /\| \{ type: 'auth-verify-email'; code: string \}/)
-  assert.match(nativeSettingsBridgeSource, /\| \{ type: 'auth-verification-back' \}/)
-  assert.match(nativeSettingsBridgeSource, /if \(parsed\.type === 'auth-verify-email'\) \{[\s\S]*?const code = requiredString\(parsed\.code\)/)
-  assert.match(mainProcessSource, /let nativeNuxPendingEmailVerification: \{[\s\S]*?pendingAuthenticationToken: string[\s\S]*?\} \| null = null/)
-  assert.match(mainProcessSource, /result\.reason === 'email-verification-required'[\s\S]*?nativeNuxPendingEmailVerification = \{[\s\S]*?pendingAuthenticationToken: result\.pendingAuthenticationToken/)
-  assert.match(mainProcessSource, /authStep: 'verify-email'[\s\S]*?email: verificationEmail/)
-  assert.match(mainProcessSource, /async function handleNativeNuxVerifyEmail\(action: Extract<NativeNuxAction, \{ type: 'auth-verify-email' \}>\)/)
-  assert.match(mainProcessSource, /verifyWorkOSAuthEmail\(\{[\s\S]*?pendingAuthenticationToken: pendingVerification\.pendingAuthenticationToken,[\s\S]*?code: action\.code/)
-  assert.match(mainProcessSource, /function handleNativeNuxEmailVerificationBack\(\): void \{[\s\S]*?nativeNuxPendingEmailVerification = null/)
-  assert.doesNotMatch(mainProcessSource, /authStep: 'verify-email',[^}]*pendingAuthenticationToken/)
-  assert.match(nativeNuxSource, /RadiusNuxAuthIsVerificationStep/)
-  assert.match(nativeNuxSource, /RadiusNuxAuthVerificationSubmitText/)
-  assert.match(nativeNuxSource, /RadiusNuxAuthVerificationBackText/)
-  assert.match(nativeNuxSource, /RadiusNuxAuthVerificationLayoutForPane/)
-  assert.match(nativeNuxSource, /renderAuthFormSceneWithMode:\(NSString\*\)mode email:\(NSString\*\)email error:\(NSString\*\)error busy:\(BOOL\)busy authStep:\(NSString\*\)authStep/)
-  assert.match(nativeNuxSource, /RadiusNuxDisplayText\(@"Verify email"\)/)
-  assert.match(nativeNuxSource, /A verification code has been sent to/)
-  assert.match(nativeNuxSource, /placeholder:@"Verification code"/)
-  assert.match(nativeNuxSource, /submitAuthVerificationCode:/)
-  assert.match(nativeNuxSource, /@"type" : @"auth-verify-email"/)
-  assert.match(nativeNuxSource, /@"type" : @"auth-verification-back"/)
-  assert.match(nativeNuxSource, /handleAuthTabKeyEquivalent/)
-  // Return inside any auth field must submit the step's primary button rather
-  // than falling through to NSTextField end-editing (which only re-selects text).
-  assert.match(nativeNuxSource, /if \(\[phase isEqualToString:@"auth"\]\) \{[\s\S]*?return self\.authSubmitButton;/)
-  assert.match(nativeNuxSource, /if \(primary\) \{[\s\S]*?button\.keyEquivalent = @"\\r";/)
-  // Return in email/password advances to the next field; only the last field submits.
-  assert.match(nativeNuxSource, /if \(\[self advanceAuthFieldForReturnKey\]\) return YES;/)
-  assert.match(nativeNuxSource, /- \(BOOL\)advanceAuthFieldForReturnKey \{[\s\S]*?if \(index \+ 1 >= fields\.count\) return NO;[\s\S]*?\[self\.panel makeFirstResponder:nextField\];/)
-  assert.match(nativeNuxSource, /authKeyboardNavigationFields/)
-  assert.match(nativeNuxSource, /appendAuthKeyboardNavigationField:self\.authEmailField/)
-  assert.match(nativeNuxSource, /appendAuthKeyboardNavigationField:self\.authPasswordField/)
-  assert.match(nativeNuxSource, /appendAuthKeyboardNavigationField:self\.authConfirmField/)
-  assert.match(nativeNuxSource, /appendAuthKeyboardNavigationField:self\.authVerificationCodeField/)
-  assert.match(nativeNuxSource, /firstResponder == field \|\| firstResponder == field\.currentEditor/)
-  assert.match(nativeNuxSource, /RadiusNuxTabNavigationDirectionForKeyEvent\(event\)/)
-  assert.match(nativeNuxSource, /\[nextField selectText:self\]/)
-  assert.match(nativeNuxSource, /handlePrimaryReturnKeyEquivalent:event\] \|\|[\s\S]*?handleAuthTabKeyEquivalent:event\] \|\|[\s\S]*?handleEmbeddedImportTabKeyEquivalent:event/)
-  assert.match(nativeNuxAuthControlsSource, /if \(event\.clickCount >= 2\) \{[\s\S]*?\[self selectText:self\];[\s\S]*?return;/)
-  assert.match(nativeNuxAuthControlsSource, /BOOL selectAllText = event\.clickCount >= 2;/)
-  assert.match(nativeNuxAuthControlsSource, /NSUInteger inputLength = active\.stringValue\.length;/)
-  assert.match(nativeNuxAuthControlsSource, /selectAllText \? NSMakeRange\(0, inputLength\) : NSMakeRange\(inputLength, 0\)/)
-  assert.match(
-    nativeNuxAuthControlsSource,
-    /field\.font = secure\s+\? RadiusNuxSecureTextFont\(17\.0\)\s+: RadiusNuxSansFont\(17\.0, NSFontWeightRegular\);/,
-  )
 })
 
 test('WorkOS OAuth identity linking routes email verification into the code step', () => {
@@ -381,8 +321,6 @@ test('WorkOS OAuth identity linking routes email verification into the code step
   assert.match(workOSAuthSource, /if \(error instanceof WorkOSAuthEmailVerificationRequiredError\) \{[\s\S]*?pendingEmailVerification: error\.pendingEmailVerification,/)
   assert.match(workOSMainSource, /if \(callbackResult\.pendingEmailVerification\) \{[\s\S]*?success: false,[\s\S]*?pendingEmailVerification: callbackResult\.pendingEmailVerification,/)
   assert.match(workOSContractsSource, /success: false\s+error: string[\s\S]*?pendingEmailVerification\?: BrowserShellWorkOSAuthPendingEmailVerification/)
-  assert.match(mainProcessSource, /showNativeNuxOAuthEmailVerification\(bridge, result\.pendingEmailVerification, action\.mode, action\.email\)/)
-  assert.match(mainProcessSource, /function showNativeNuxOAuthEmailVerification\([\s\S]*?nativeNuxPendingEmailVerification = \{[\s\S]*?pendingAuthenticationToken: verification\.pendingAuthenticationToken,[\s\S]*?authStep: 'verify-email'/)
   assert.equal((authGateSource.match(/if \(result\.pendingEmailVerification\) \{\s+setEmailVerification\(\{/g) ?? []).length, 2)
   // Settings has no code-entry UI: it hands the pending token to the AuthGate
   // over the auth-changed channel instead of dropping it.
@@ -400,7 +338,7 @@ test('WorkOS sign-out clears local state without opening an external logout erro
   assert.doesNotMatch(workOSMainSource, /shell\.openExternal\(getLogoutUrl\(sessionId\)\)/)
 })
 
-test('WorkOS in-app sign-in deduplicates callbacks and preserves NUX focus behavior', () => {
+test('WorkOS in-app sign-in deduplicates callbacks', () => {
   assert.match(workOSMainSource, /const handledWorkOSAuthCallbackUrls = new Map<string, number>\(\)/)
   assert.match(workOSMainSource, /export function shouldHandleWorkOSAuthOpenUrlCallback\(url: string\): boolean/)
   assert.match(workOSMainSource, /callback-url:open-url-ignored-already-handled/)
@@ -409,10 +347,6 @@ test('WorkOS in-app sign-in deduplicates callbacks and preserves NUX focus behav
   assert.match(mainProcessSource, /shouldHandleWorkOSAuthOpenUrlCallback/)
   assert.match(mainProcessSource, /if \(!shouldHandleWorkOSAuthOpenUrlCallback\(url\)\) return/)
   assert.match(workOSMainSource, /focusSourceWindowOnClose: options\.focusFirstWindowOnCallback !== false/)
-  assert.match(
-    mainProcessSource,
-    /signInToWorkOSAuth\([\s\S]{0,500}provider: action\.provider[\s\S]{0,500}focusFirstWindowOnCallback: false,[\s\S]{0,120}surface: 'nux'/,
-  )
   assert.doesNotMatch(workOSAuthSource, /inflightCallbacks/)
   assert.doesNotMatch(workOSAuthSource, /callbackResults/)
 })
@@ -429,7 +363,6 @@ test('WorkOS uses the default browser on sign-in pages and supports the popup fo
   assert.match(workOSMainSource, /sign-in:external-browser:start/)
   assert.match(workOSMainSource, /if \(runtime\.openAuthWindow && !options\.openInDefaultBrowser\)/)
   assert.match(workOSMainSource, /signIn: \(request\) => signInToWorkOSAuth\(request, \{ openInDefaultBrowser: true \}\)/)
-  assert.match(mainProcessSource, /surface: 'nux',\s+openInDefaultBrowser: true,\s+onExternalCallback:/)
   assert.match(mainProcessSource, /function openWorkOSAuthPagePopup\(/)
   assert.match(mainProcessSource, /const popupWindow = new BrowserWindow\(\{/)
   assert.match(mainProcessSource, /const WORKOS_AUTH_POPUP_PARTITION = 'persist:radius-workos-auth'/)
@@ -511,16 +444,6 @@ test('WorkOS OAuth logs one redacted attempt across renderer, popup, exchange, a
     mainProcessSource,
     /log\('callback-detected', \{\s*navigation: workOSAuthPopupUrlSummary\(rawUrl\)/,
   )
-})
-
-test('closing the sole OAuth BrowserWindow does not quit while native startup NUX owns the app', () => {
-  assert.match(
-    mainProcessSource,
-    /app\.on\('window-all-closed'[\s\S]{0,500}if \(startupNativeNuxInProgress && !appQuitRequested\) \{[\s\S]{0,300}focusNuxWindow\(\)[\s\S]{0,300}if \(nativeNuxFocused\) return/,
-  )
-  const guardIndex = mainProcessSource.indexOf("main:window-all-closed:native-nux-guard")
-  const quitIndex = mainProcessSource.indexOf("main:window-all-closed:quit-request")
-  assert.ok(guardIndex >= 0 && guardIndex < quitIndex, 'native NUX guard must run before app.quit()')
 })
 
 test('the local auth backend survives detached terminals and stale listeners are restarted', () => {

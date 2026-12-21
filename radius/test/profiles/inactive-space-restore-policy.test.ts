@@ -17,6 +17,7 @@ for (const saved of [false, true]) for (const speculative of [false, true]) {
     let received: Record<string, unknown> | undefined
     const create = load('createSpaceRuntime', {
       beginSpaceOperation: () => ({ finish: () => {} }),
+      createdSpaceDrafts: new Map(),
       spaceRegistry: { get: () => ({ profileId: 'profile' }) },
       spaceSessionReference: () => ({ sessionId: 'source' }),
       getSpaceSessionRouter: () => ({ select: () => ({ reference: { sessionId: 'target' },

@@ -1,3 +1,4 @@
+import { createBrowserImportTools } from './import-tools.ts'
 import type { RadiusAgentHostBrowserHarnessContext } from '@shared/agent-runtime/agent-host-contracts'
 import { toolText } from './redaction.ts'
 import { createBrowserHarnessRpcExecutor, type BrowserHarnessRpcEndpoint } from './rpc.ts'
@@ -18,6 +19,7 @@ export function createRadiusBrowserToolDefinitions(
   return [
     ...createBrowserHarnessToolDefinitions(executor),
     ...createFigmaBrowserToolDefinitions(executor),
+    ...createBrowserImportTools(executor),
     ...createChatInspectorTools(executor),
   ]
 }

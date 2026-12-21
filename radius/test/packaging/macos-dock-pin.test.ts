@@ -206,7 +206,7 @@ test('startup and explicit menu are wired separately, without append-only defaul
   const main = readFileSync(new URL('../../src/main/index.ts', import.meta.url), 'utf8')
   const menu = readFileSync(new URL('../../src/main/lib/application-menu.ts', import.meta.url), 'utf8')
   const integration = readFileSync(new URL('../../src/main/lib/macos-dock-integration.ts', import.meta.url), 'utf8')
-  assert.ok(main.indexOf('scheduleMacOSDockRepair()') > main.indexOf('await restoreStartupNuxOrInitialBrowserWindows('))
+  assert.ok(main.indexOf('scheduleMacOSDockRepair()') > main.indexOf('await restoreInitialBrowserWindows('))
   assert.match(main, /keepInDock: keepRadiusInDock/)
   assert.match(menu, /label: t\('appMenu\.keepInDock'\)/)
   assert.match(integration, /moveToApplicationsFolder\(\{ conflictHandler: \(\) => false \}\)/)

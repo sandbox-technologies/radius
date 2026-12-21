@@ -1,8 +1,14 @@
-#define main NuxExistingSuiteMain
-#import "nux-settings-components.mm"
-#undef main
+#import "../src/macos_settings_bridge.mm"
 #import "browser-import-standalone-close.inc.mm"
-#import "browser-import-settings-host-cancellation.inc.mm"
+
+static NSUInteger checks, failures;
+static void Check(BOOL ok, NSString* message) {
+  checks++;
+  if (!ok) {
+    failures++;
+    fprintf(stderr, "FAIL: %s\n", message.UTF8String);
+  }
+}
 
 // Pure native lifecycle checks; full nested AppKit waits are additionally
 // exercised by the isolated Electron runtime matrix.
@@ -67,23 +73,19 @@ int main() {
     Check([second importCancellationDrained], @"All child completion fences clear");
     if (getenv("RADIUS_TEST_STANDALONE_IMPORT_CLOSE")) {
       TestStandaloneImportClose(^(BOOL ok, NSString* message) { Check(ok, message); });
-      TestSettingsHostImportCancellation(^(BOOL ok, NSString* message) { Check(ok, message); });
     }
-    // The Safari export steps use Radius's type and gray wherever the import
-    // flow is shown, including inside onboarding.
     BrowserImportRegisterDisplayFont();
-    for (NSNumber* embedded in @[ @NO, @YES ]) {
+    {
       BrowserImportDialogHelper* helper = [BrowserImportDialogHelper new];
-      helper.embeddedInNux = embedded.boolValue;
       NSView* steps = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 360, 160)];
       [helper addSafariStepToView:steps index:1 text:@"Open Safari" y:0.0];
       NSTextField* label = nil;
       for (NSView* view in steps.subviews) {
         if ([view isKindOfClass:NSTextField.class] && [((NSTextField*)view).stringValue isEqual:@"Open Safari"]) label = (NSTextField*)view;
       }
-      NSString* where = embedded.boolValue ? @"onboarding" : @"standalone import";
+      NSString* where = @"standalone import";
       Check(label != nil, [NSString stringWithFormat:@"Safari step label exists (%@)", where]);
-      NSFont* radiusSans = RadiusNuxSansFont(label.font.pointSize, NSFontWeightRegular);
+      NSFont* radiusSans = BrowserImportSansFont(label.font.pointSize, NSFontWeightRegular);
       Check([label.font.familyName isEqual:radiusSans.familyName],
         [NSString stringWithFormat:@"Safari step uses Radius's sans font in %@ (got %@)", where, label.font.familyName]);
       Check(![label.font.familyName isEqual:[NSFont systemFontOfSize:13].familyName],
