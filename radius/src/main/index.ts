@@ -5386,7 +5386,7 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
       } },
       { descriptor: { id: 'tab-groups', title: 'Tab groups', commands: [
         { id: 'create', title: 'Create group' }, { id: 'rename', title: 'Rename group' },
-        { id: 'ungroup', title: 'Ungroup tabs' }, { id: 'set-pinned', title: 'Pin group' },
+        { id: 'clear', title: 'Clear group tabs' }, { id: 'ungroup', title: 'Ungroup tabs' }, { id: 'set-pinned', title: 'Pin group' },
         { id: 'ungroup-tab', title: 'Remove tab collection from group' },
         { id: 'join', title: 'Move tab collection into group' },
         { id: 'pin-tab', title: 'Pin or place a tab collection' },
@@ -5411,6 +5411,7 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
           },
         })
         return new WindowGroupService({
+          closeTabs: undo.closeTabs,
           titles,
           read: () => groupWindow.getBrowserTabModelSnapshot(),
           authorize: () => runtime.captureAuthorization(),

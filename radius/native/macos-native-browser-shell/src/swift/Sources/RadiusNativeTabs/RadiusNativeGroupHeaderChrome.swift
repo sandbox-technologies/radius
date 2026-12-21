@@ -53,6 +53,7 @@ struct RadiusNativeGroupHeaderChrome: Equatable, Sendable {
   let identityEmoji: String?
   let nameLoading: Bool
   let nameGeneration: Int?
+  let canClear: Bool
   let section: Bool
   let collapsed: Bool
   let project: Bool
@@ -64,6 +65,7 @@ struct RadiusNativeGroupHeaderChrome: Equatable, Sendable {
 
   init(group: RadiusNativeTabGroup, collapsed: Bool, preview: RadiusNativeGroupFaviconPreview,
        projectMenuSectionID: String? = nil, section: Bool = false) {
+    canClear = section && !group.tabIds.isEmpty
     self.section = section
     groupID = group.id; title = group.name; self.collapsed = collapsed
     nameLoading = group.nameLoading
@@ -144,9 +146,9 @@ struct RadiusNativeGroupHeaderChrome: Equatable, Sendable {
     let y = bounds.midY, right = bounds.maxX
     if section {
       let add = CGRect(x: right - 26, y: y - 11, width: 22, height: 22)
-      let menu = showsProjectMenu ? add.offsetBy(dx: -24, dy: 0) : .zero
+      let menu = canClear ? CGRect(x: add.minX - 46, y: add.minY, width: 44, height: 22) : .zero
       let titleX = bounds.minX + Self.sectionInset
-      let limit = (showsProjectMenu ? menu.minX : add.minX) - 24
+      let limit = (canClear ? menu.minX : add.minX) - 24
       let available = max(0, limit - titleX - (worktree ? 22 : 0))
       let title = CGRect(x: titleX, y: bounds.minY,
         width: min(available, naturalTitleWidth ?? available), height: bounds.height)

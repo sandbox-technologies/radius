@@ -630,6 +630,16 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
         XCTAssertEqual(intents.last?["command"] as? String, "new-tab-in-group")
         XCTAssertEqual(intents.last?["groupId"] as? String, "section")
       }
+      controller.update(state: .init(revision: 4, shellId: "sidebar-browser-test",
+        tabs: [.init(tabId: 2, title: "Other")],
+        tabGroups: [.init(id: "section", name: "Forest", tabIds: [], collapsed: false)]), animated: false)
+      canvas.layoutSubtreeIfNeeded()
+      let controls = descendants(canvas).filter { !$0.isHiddenOrHasHiddenAncestor }
+      XCTAssertFalse(controls.contains { $0.accessibilityIdentifier() == "radius.native-shell.group.section.clear" })
+      let add = try XCTUnwrap(controls.first { $0.accessibilityIdentifier() == "radius.native-shell.group.section.action" } as? NSButton)
+      intents.removeAll()
+      add.performClick(nil)
+      XCTAssertEqual(intents.last?["command"] as? String, "new-tab-in-group")
     }
   }
 

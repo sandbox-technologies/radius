@@ -400,3 +400,21 @@ test('stale, malformed, foreign and unauthorized group commands cannot mutate', 
   await assert.rejects(f.service.execute('create', { tabId: 1, expectedRevision: 3 }), /authorized/)
   assert.deepEqual(f.plans, []); assert.deepEqual(f.updates, []); assert.deepEqual(f.removed, [])
 })
+
+test('clear preserves the group and closes just its complete split with the current revision', async () => {
+  const closed: number[] = []
+  const f = fixture({ closeTabs: async (ids, authorized, revision) => {
+    assert.equal(authorized(), true)
+    assert.equal(revision, 3)
+    closed.push(...ids)
+    return { blockedTabIds: [] }
+  } })
+  await assert.rejects(f.service.execute('clear', { groupId: 'group', expectedRevision: 2 }))
+  assert.equal(f.plans.length, 0)
+  await f.service.execute('clear', { groupId: 'group', expectedRevision: 3 })
+  const operation = f.plans[0].operations[0]
+  assert.equal(operation.type, 'updateTabGroup')
+  assert.deepEqual(operation.metadata, { opaque: { retained: 42 }, preserveWhenEmpty: true,
+    radius: { group: { id: 'group', pinned: false, preserveWhenEmpty: true } } })
+  assert.deepEqual(closed, [2, 3])
+})

@@ -301,6 +301,9 @@ function setup(result: unknown = { closed: false }, clearCapability = false) {
       }, dispose() {} }) }, { descriptor: { id: 'tab-creation', title: 'Tab creation', commands: [{ id: 'open', title: 'Open' }] },
       load: async () => ({ execute: async (command, argument) => {
         commands.push({ type: 'capability', capability: 'tab-creation', command, argument }); return result
+      }, dispose() {} }) }, { descriptor: { id: 'tab-groups', title: 'Groups', commands: [{ id: 'clear', title: 'Clear' }] },
+      load: async () => ({ execute: async (command, argument) => {
+        commands.push({ type: 'capability', capability: 'tab-groups', command, argument }); return result
       }, dispose() {} }) }, { descriptor: { id: 'group-creation', title: 'Grouped tabs', commands: [{ id: 'open', title: 'Open' }] },
       load: async () => ({ execute: async (command, argument) => {
         commands.push({ type: 'capability', capability: 'group-creation', command, argument }); return result
@@ -982,5 +985,15 @@ test('chat chrome never uses a URL or the previous document header while the ren
   assert.equal(fresh.addressBarPresentation.displaySubtitle, null)
   assert.equal(fresh.addressBarPresentation.displayTitle, 'New Chat')
   assert.equal(fresh.tabs[0].title, 'New Chat')
+  f.adapter.dispose(); f.session.dispose()
+})
+
+test('Clear targets the group without deleting it', async () => {
+  const f = setup()
+  f.change({ revision: 2, groups: [{ id: 7, collapsed: false }], states: [{ id: 11, groupId: 7 }, { id: 22 }] })
+  f.intent('group-command', 'clear', 'clear-group')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(f.commands, [{ type: 'capability', capability: 'tab-groups', command: 'clear',
+    argument: { groupId: 'native-7', expectedRevision: 2 } }])
   f.adapter.dispose(); f.session.dispose()
 })

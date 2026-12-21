@@ -1229,9 +1229,9 @@ final class RadiusNativeTabRowView: RadiusNativeInteractiveView, RadiusNativeTab
     didSet { if projectMenuSectionID != oldValue { invalidatePresentation() } }
   }
   var onProjectMenu: ((String, NSView) -> Void)?
-  var projectMenuButton: RadiusNativeSidebarActionButton? {
+  var projectMenuButton: NSView? {
     guard let groupHeaderView, !groupHeaderView.isHidden, projectMenuSectionID != nil else { return nil }
-    return groupHeaderView.projectMenu
+    return metrics.sectionHeaders ? groupHeaderView : groupHeaderView.projectMenu
   }
   var accentColor = NSColor.controlAccentColor {
     didSet { if !accentColor.isEqual(oldValue) { invalidatePresentation() } }
@@ -1908,6 +1908,10 @@ final class RadiusNativeTabRowView: RadiusNativeInteractiveView, RadiusNativeTab
   override func menu(for event: NSEvent) -> NSMenu? {
     if item.kind == .groupSpacer || item.kind == .groupEmpty { return nil }
     pointerGesture.cancel()
+    if metrics.sectionHeaders, item.kind == .groupHeader, let projectMenuSectionID {
+      onProjectMenu?(projectMenuSectionID, self)
+      return nil
+    }
     onContextMenu?(
       item,
       self,

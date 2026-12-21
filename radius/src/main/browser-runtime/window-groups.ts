@@ -13,6 +13,7 @@ import type { WindowGroupTitles } from './window-group-titles'
 export interface WindowGroupPort {
   read(): BrowserWindowModel
   transaction(plan: { expectedRevision: number; operations: Record<string, unknown>[] }): { success: boolean; error: string; groupIds?: Record<string, number> }
+  closeTabs?(ids: readonly number[], authorized: () => boolean, revision: number): Promise<{ blockedTabIds: readonly number[] }>
   ungroup(groupId: number): boolean
   authorize(): () => boolean
   excludedTabIds(): ReadonlySet<number>
@@ -40,7 +41,7 @@ export class WindowGroupService {
       : command === 'pin-tab' ? ['tabId', 'pinned', 'options', 'expectedRevision']
       : command === 'rename' ? ['groupId', 'name', 'expectedRevision']
       : command === 'set-pinned' ? ['groupId', 'pinned', 'expectedRevision']
-      : command === 'ungroup' ? ['groupId', 'expectedRevision'] : []
+      : (command === 'ungroup' || command === 'clear') ? ['groupId', 'expectedRevision'] : []
     if (!allowed.length || Object.keys(value).some(key => !allowed.includes(key))) throw Error('Invalid group command')
     const model = this.port.read()
     const authorized = this.port.authorize()
@@ -163,6 +164,27 @@ export class WindowGroupService {
     if (!native) throw Error('Native group identity is unavailable')
     const metadata = JSON.parse(native.metadataJson ?? '{}')
     if (group.tabIds.some(id => excluded.has(id))) throw Error('Agent-owned groups cannot be edited by a UI adapter')
+    if (command === 'clear') {
+      if (!group.tabIds.length) return { groupId: group.id }
+      if (!this.port.closeTabs) throw Error('Group clearing is unavailable')
+      // Mark the group as persistent before closing its last member. Never pass
+      // closeGroupId, which explicitly deletes the group along with its tabs.
+      const next = { ...metadata, preserveWhenEmpty: true, radius: { ...metadata.radius,
+        group: { ...metadata.radius?.group, id: group.id, preserveWhenEmpty: true } } }
+      const result = this.port.transaction({ expectedRevision: model.revision, operations: [
+        { type: 'updateTabGroup', anchorWcId: group.tabIds[0], groupId: nativeId, metadata: next },
+      ] })
+      if (!result.success) throw Error(result.error)
+      const current = this.port.read()
+      const target = nativeProductGroups(current).find(item => item.nativeGroupId === nativeId && item.id === group.id)
+      if (!target || target.tabIds.length !== group.tabIds.length ||
+          target.tabIds.some((id, index) => id !== group.tabIds[index]) || !authorized()) {
+        throw Error('The group changed before clearing')
+      }
+      const closed = await this.port.closeTabs(group.tabIds, authorized, current.revision)
+      if (closed.blockedTabIds.length) throw Error('Some tabs could not be closed')
+      return { groupId: group.id }
+    }
     // Project groups are application-managed collections, not agent-owned
     // groups. Naming them is supported product policy; topology edits remain
     // protected. A worktree's durable rename still uses its canonical identity.
