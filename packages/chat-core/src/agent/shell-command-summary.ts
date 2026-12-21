@@ -1,6 +1,18 @@
+import {
+  parseShellCommand,
+  parseShellInvocation,
+  shellCommandKindOf,
+  shellWrapperScript,
+  type ShellCommandKind,
+  type ShellInvocation,
+} from './shell-command-rules'
 import { shellSearchQuery } from './shell-search-query'
+import { tokenizeShell } from './shell-tokenizer'
 
-export type ShellCommandKind = 'read' | 'ls' | 'search' | 'command'
+export type { ShellCommandKind } from './shell-command-rules'
+
+export type ShellLineRange = { start?: number; end?: number }
+export type ShellRead = { file: string; lineRange?: ShellLineRange }
 
 const GENERIC_TOOL_LABELS = new Set([
   'running command',
@@ -36,9 +48,12 @@ export function basenameFromPath(value: string): string {
   return value.split('/').filter(Boolean).pop() || value
 }
 
+/** the script inside `bash -lc '...'` when the whole line is such a wrapper, else the line itself */
 export function stripShellWrapper(command: string): string {
-  const shellMatch = command.match(/(?:\/bin\/(?:zsh|bash|sh)|zsh|bash|sh)\s+(?:-[a-z]+\s+)*['"]?(.+?)['"]?$/)
-  return (shellMatch?.[1] ?? command).trim()
+  const segments = tokenizeShell(command)
+  const invocation = segments?.length === 1 ? parseShellInvocation(segments[0]) : undefined
+  const script = invocation && shellWrapperScript(invocation)
+  return script === undefined ? command.trim() : stripShellWrapper(script)
 }
 
 export function meaningfulToolLabel(label: string): string {
@@ -51,83 +66,68 @@ export function stripToolLabelPrefix(label: string, pattern: RegExp): string {
   return meaningfulToolLabel(label.replace(pattern, '').trim())
 }
 
-export function unquoteShellToken(value: string | undefined): string {
-  return (value ?? '').trim().replace(/^['"]|['"]$/g, '').replace(/[;|]+$/g, '')
+function isSed(invocation: ShellInvocation): boolean {
+  return invocation.name === 'sed'
 }
 
-const READ_COMMAND_NAMES: ReadonlySet<string> = new Set(['cat', 'head', 'tail', 'less', 'more'])
-// flags whose value is the next word, e.g. the 50 in `head -n 50 file`. cat -n only numbers lines.
-const READ_VALUE_FLAGS: Partial<Record<string, ReadonlySet<string>>> = {
-  head: new Set(['-n', '-c', '--lines', '--bytes']),
-  tail: new Set(['-n', '-c', '--lines', '--bytes']),
+function optionValue(invocation: ShellInvocation, names: readonly string[]): string | undefined {
+  return invocation.options.find((option) => names.includes(option.option))?.value?.value
 }
-const SHELL_SEGMENT_ENDS: ReadonlySet<string> = new Set(['|', '||', '&&', ';'])
-// output redirects (`>`, `>>`, `2>`, `&>`, `2>&1`) never name the file being read
-const OUTPUT_REDIRECT = /^(?:\d*|&)>/
 
-// the file a cat/head/tail/less/more call reads. scans word by word instead of
-// matching one big regex, so flag values, redirects and heredocs stay out of the
-// result and the cost stays linear in the command length.
-function readTargetFromShellCommand(inner: string): string {
-  const words = Array.from(inner.matchAll(/'([^']*)'|"([^"]*)"|(\S+)/g), (match) => ({
-    value: match[1] ?? match[2] ?? match[3],
-    quoted: match[3] === undefined,
-  }))
-  const commandIndex = words.findIndex((word) => !word.quoted && READ_COMMAND_NAMES.has(basenameFromPath(word.value)))
-  if (commandIndex === -1) return ''
-  const valueFlags = READ_VALUE_FLAGS[basenameFromPath(words[commandIndex].value)]
-  for (let i = commandIndex + 1; i < words.length; i++) {
-    const { value, quoted } = words[i]
-    if (quoted) return value
-    if (SHELL_SEGMENT_ENDS.has(value)) return ''
-    // heredoc or herestring: the input is inline text, not a file
-    if (value.startsWith('<<')) return ''
-    if (value === '<') return unquoteShellToken(words[i + 1]?.value)
-    if (value.startsWith('<')) return unquoteShellToken(value.slice(1))
-    if (OUTPUT_REDIRECT.test(value)) {
-      if (/^(?:\d*|&)>>?$/.test(value)) i++
-      continue
-    }
-    if (valueFlags?.has(value)) {
-      i++
-      continue
-    }
-    // a lone `-` means stdin
-    if (value === '-') return ''
-    if (value.startsWith('-')) continue
-    return unquoteShellToken(value)
+function readTarget(invocation: ShellInvocation): string {
+  if (invocation.rule.kind !== 'read') return ''
+  const operand = invocation.operands[0]
+  // a lone `-` means stdin, so there is no file to show
+  if (operand) return operand.value === '-' ? '' : operand.value
+  return invocation.redirects.find((redirect) => redirect.operator === '<')?.target?.value ?? ''
+}
+
+function lineRange(invocation: ShellInvocation): ShellLineRange | undefined {
+  const count = optionValue(invocation, ['-n', '--lines'])
+  const lines = count && /^\d+$/.test(count) ? Number(count) : undefined
+  if (invocation.name === 'head') return lines ? { start: 1, end: lines } : undefined
+  if (invocation.name === 'tail') return lines ? { end: lines } : undefined
+  if (invocation.name !== 'sed' || !invocation.options.some((option) => option.option === '-n')) return undefined
+  const range = /^(\d+),(\d+)p$/.exec(invocation.script?.value ?? '')
+  return range ? { start: Number(range[1]), end: Number(range[2]) } : undefined
+}
+
+function findRead(invocations: ShellInvocation[]): ShellRead | undefined {
+  for (const invocation of invocations) {
+    const file = readTarget(invocation)
+    // in `nl -ba file | sed -n '1,40p'` the lines come from the sed after the pipe
+    if (file) return { file, lineRange: lineRange(invocation) ?? invocations.map(lineRange).find(Boolean) }
   }
-  return ''
+  return undefined
 }
 
-function containsShellSedCommand(inner: string): boolean {
-  return /(?:^|\|\s*|&&\s*|;\s*)sed\b/.test(inner)
-}
-
-export function isShellSedCommand(command: string): boolean {
-  return containsShellSedCommand(stripShellWrapper(command))
-}
-
-function summarizeRunningCommand(inner: string): string {
+function summarizeRunningCommand(command: string): string {
+  const inner = stripShellWrapper(command)
   const truncated = inner.length > 72 ? `${inner.slice(0, 69)}...` : inner
   return `Running ${truncated || 'command'}`
 }
 
+export function isShellSedCommand(command: string): boolean {
+  return parseShellCommand(command)?.some(isSed) ?? false
+}
+
 export function shellCommandKind(command: string): ShellCommandKind {
-  const inner = stripShellWrapper(command)
-  if (containsShellSedCommand(inner)) return 'command'
-  if (/^\s*(cat|head|tail|less|more|nl)\b/.test(inner)) return 'read'
-  if (/^\s*(ls|tree|pwd)\b/.test(inner)) return 'ls'
-  if (/^\s*(rg|grep|ag|ack|find)\b/.test(inner)) return 'search'
-  return 'command'
+  const invocations = parseShellCommand(command)
+  // sed line picks stay in the command lane, even after `nl -ba file |`
+  if (!invocations || invocations.some(isSed)) return 'command'
+  return shellCommandKindOf(invocations[0])
+}
+
+/** the file a read command shows and the lines it picks. unlike the row summary, sed counts here. */
+export function readFromShellCommand(command: string): ShellRead | undefined {
+  const invocations = parseShellCommand(command)
+  return invocations ? findRead(invocations) : undefined
 }
 
 export function fileFromShellReadCommand(command: string): string {
-  const inner = stripShellWrapper(command)
-  if (containsShellSedCommand(inner)) return ''
-  const nlMatch = inner.match(/\bnl\s+(?:-[^\s]+\s+)*(?:"([^"]+)"|'([^']+)'|([^\s|<>]+))/)
-  if (nlMatch) return unquoteShellToken(nlMatch[1] ?? nlMatch[2] ?? nlMatch[3])
-  return readTargetFromShellCommand(inner)
+  const invocations = parseShellCommand(command)
+  if (!invocations || invocations.some(isSed)) return ''
+  return findRead(invocations)?.file ?? ''
 }
 
 export function searchQueryFromShellCommand(command: string): string {
@@ -135,23 +135,21 @@ export function searchQueryFromShellCommand(command: string): string {
 }
 
 export function summarizeShellCommand(command: string): string {
-  const inner = stripShellWrapper(command)
-  if (containsShellSedCommand(inner)) return summarizeRunningCommand(inner)
+  const invocations = parseShellCommand(command)
+  if (!invocations || invocations.some(isSed)) return summarizeRunningCommand(command)
 
-  const nlMatch = inner.match(/\bnl\s+(?:-[^\s]+\s+)*(?:"([^"]+)"|'([^']+)'|([^\s|<>]+))/)
-  if (nlMatch) return `Reading ${basenameFromPath(nlMatch[1] ?? nlMatch[2] ?? nlMatch[3] ?? '')}`
+  const read = findRead(invocations)
+  if (read) return `Reading ${basenameFromPath(read.file)}`
 
-  const readTarget = readTargetFromShellCommand(inner)
-  if (readTarget) return `Reading ${basenameFromPath(readTarget)}`
-
-  if (/^\s*(ls|tree|pwd)\b/.test(inner)) return 'Listing files'
+  const kind = shellCommandKindOf(invocations[0])
+  if (kind === 'ls') return 'Listing files'
 
   const search = shellSearchQuery(command)
   if (search?.quoted) {
     const query = search.value
     return `Searching for ${query.length > 32 ? `${query.slice(0, 29)}...` : query}`
   }
-  if (/^\s*(rg|grep|ag|ack|find)\b/.test(inner)) return 'Searching files'
+  if (kind === 'search') return 'Searching files'
 
-  return summarizeRunningCommand(inner)
+  return summarizeRunningCommand(command)
 }

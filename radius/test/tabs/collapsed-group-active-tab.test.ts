@@ -1,25 +1,6 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import ts from 'typescript'
-import { expandTabIdsToContainingSplitSlots, findSlotContainingTab, visibleTabIds } from '../../src/renderer/features/tabs/lib/tab-slots.ts'
-
-// Exercise the real callback without mounting the unrelated browser runtime.
-const source = readFileSync(new URL('../../src/renderer/features/tabs/hooks/use-contentview-runtime.ts', import.meta.url), 'utf8')
-const ast = ts.createSourceFile('runtime.ts', source, ts.ScriptTarget.Latest, true)
-let callback = ''
-function visit(node: ts.Node): void {
-  if (ts.isVariableDeclaration(node) && node.name.getText(ast) === 'toggleTabGroupCollapsed'
-    && node.initializer && ts.isCallExpression(node.initializer)) {
-    callback = node.initializer.arguments[0].getText(ast)
-  }
-  ts.forEachChild(node, visit)
-}
-visit(ast)
-assert.ok(callback)
-const executable = ts.transpileModule(`const callback = ${callback};`, {
-  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
-}).outputText + '\nreturn callback'
+import { toggleTabGroupCollapsed } from '../../src/renderer/features/tabs/lib/toggle-tab-group-collapsed.ts'
 
 function harness({ collapsed = false, active = 2, reject = false, split = false, managed = false, nativeGroupId = 7 as number | null } = {}) {
   const groups = [{ id: 'g', nativeGroupId: 7, name: 'Research', tabIds: [1, 2, 3], collapsed, createdAt: 1 }]
@@ -31,12 +12,10 @@ function harness({ collapsed = false, active = 2, reject = false, split = false,
   const tabSlots = { slots, activeSlotId: split && active <= 2 ? 'pair' : `slot-${active}`,
     focusedCellId: split && active <= 2 ? active === 1 ? 'a' : 'b' : `cell-${active}` }
   const calls: Array<[string, unknown]> = []
-  const dependencies = {
-    tabGroupsRef, tabSlots, activeTabId: active,
-    manager: { list: () => [1, 2, 3, 4].map(id => ({ id })) },
-    expandTabIdsToContainingSplitSlots, findSlotContainingTab, visibleTabIds,
-    resolveLiveNativeTabGroupId: () => nativeGroupId,
+  const toggle = toggleTabGroupCollapsed.bind(null, {
+    tabGroupsRef, tabSlots, manager: { list: () => [1, 2, 3].map(id => ({ id })) },
     isMainOwnedWindow: () => managed,
+    resolveLiveNativeTabGroupId: () => nativeGroupId,
     getMainWindowClient: () => ({ execute: async (command: unknown) => {
       calls.push(['main', command])
       if (reject) throw new Error('Owned test rejection')
@@ -52,21 +31,7 @@ function harness({ collapsed = false, active = 2, reject = false, split = false,
       return { acceptedLayoutRevision: 9, snapshot: { layoutRevision: 9, layout: tabSlots } }
     },
     foldWorkspaceGroups: (next: typeof groups) => { calls.push(['groups', next]); tabGroupsRef.current = next },
-    // Old behavior is instrumented so the regression fails on selection/layout
-    // writes, not on a missing mock or a source-string assertion.
-    tabToActivateAfterTabGroupCollapse: () => 4,
-    detachTabsPreservingSplitSlots: () => { calls.push(['detach', null]); return tabSlots },
-    setActiveTabSlot: (layout: unknown) => layout,
-    unstable_batchedUpdates: (body: () => void) => body(),
-    stageActiveTabCursor: (id: unknown) => calls.push(['selection', id]),
-    foldWorkspaceSplits: (layout: unknown) => calls.push(['layout', layout]),
-    noteAcceptedNativeLayoutRevision: () => {},
-    cloneTabSlotsState: (layout: unknown) => layout,
-    refreshTabPresentation: () => calls.push(['focus', null]),
-    toggleTabGroupCollapsedModel: (entries: typeof groups) => entries.map(group => ({ ...group, collapsed: !group.collapsed })),
-    console: { warn: () => {} },
-  }
-  const toggle = new Function(...Object.keys(dependencies), executable)(...Object.values(dependencies)) as (id: string) => void
+  })
   return { toggle, calls, tabGroupsRef, tabSlots }
 }
 

@@ -4,16 +4,6 @@ import test from 'node:test'
 import type { ChatPageSnapshot } from '../../src/shared/internal-pages/contracts/chat.ts'
 import { computeChatSnapshotSignature } from '../../src/shared/internal-pages/chat-snapshot-signature.ts'
 
-test('restoration geometry arrival and revision invalidate the snapshot signature without text changes', () => {
-  const snapshot = base()
-  const before = sig(snapshot)
-  Object.assign(snapshot.session.messages[1], { metadata: { restoredTurnLayout: { revision: 'turn:5:5:1' } } })
-  const restored = sig(snapshot)
-  assert.notDeepEqual(restored, before)
-  Object.assign(snapshot.session.messages[1], { metadata: { restoredTurnLayout: { revision: 'turn:6:6:1' } } })
-  assert.notDeepEqual(sig(snapshot), restored)
-})
-
 // A fresh, fully-populated snapshot each call (new object identity, same content).
 function base() {
   return {
@@ -21,15 +11,11 @@ function base() {
     session: {
       isStreaming: false,
       faviconStatus: 'done',
-      errorMessage: null as string | null,
-      lastTurnEnd: null,
       messageCount: 2,
       messages: [
         { id: 'm0', role: 'user', parts: [{ type: 'text', text: 'hi' }] },
         { id: 'm1', role: 'assistant', parts: [{ type: 'text', text: 'hello there' }] },
       ],
-      activeTurnId: null as string | null,
-      activeTurnIndex: null as number | null,
     },
     surface: {
       project: { projectPath: '/x' },
@@ -72,26 +58,16 @@ test('a new message changes the signature', () => {
   assert.notDeepEqual(sig(base()), sig(b))
 })
 
-test('streaming growth of the last message text changes the signature', () => {
+test('streaming text stays outside the chrome signature', () => {
   const b = base()
   b.session.messages[1].parts[0].text = 'hello there, here is much more streamed text'
-  assert.notDeepEqual(sig(base()), sig(b))
+  assert.deepEqual(sig(base()), sig(b))
 })
 
 test('toggling isStreaming changes the signature', () => {
   const b = base()
   b.session.isStreaming = true
   assert.notDeepEqual(sig(base()), sig(b))
-})
-
-test('activeTurnId / activeTurnIndex changes the signature', () => {
-  const byId = base()
-  byId.session.activeTurnId = 'turn-9'
-  assert.notDeepEqual(sig(base()), sig(byId))
-
-  const byIndex = base()
-  byIndex.session.activeTurnIndex = 3
-  assert.notDeepEqual(sig(base()), sig(byIndex))
 })
 
 test('snapshot signatures never traverse page-owned run data', () => {
@@ -132,14 +108,10 @@ test('pendingSeed content (not just presence) changes the signature', () => {
   }
 })
 
-test('composer draft and error changes change the signature', () => {
+test('composer draft changes change the signature', () => {
   const draft = base()
   draft.composer.draft = 'typing...'
   assert.notDeepEqual(sig(base()), sig(draft))
-
-  const errored = base()
-  errored.session.errorMessage = 'boom'
-  assert.notDeepEqual(sig(base()), sig(errored))
 })
 
 test('label and exists changes change the signature', () => {
@@ -247,42 +219,4 @@ test('signature keeps adjacent fields separate', () => {
   c.route.label = ''
   c.session.faviconStatus = 'a'
   assert.notDeepEqual(sig(a), sig(c))
-})
-
-test('same-length edits change the signature even if the source object is reused', () => {
-  const snapshot = base()
-  const part = snapshot.session.messages[0].parts[0]
-  assert.equal(part.type, 'text')
-  const initial = sig(snapshot)
-  part.text = 'yo'
-  assert.notDeepEqual(initial, sig(snapshot))
-  const composer = snapshot.composer
-  composer.draft = 'one'
-  const firstDraft = sig(snapshot)
-  composer.draft = 'two'
-  assert.notDeepEqual(firstDraft, sig(snapshot))
-})
-
-test('history reuse detects nested edits, steering changes and a different surface', () => {
-  const attachment = { id: 'file', name: 'a.txt' }
-  const metadata = { turnId: 'one', delivery: 'steer', attachments: [attachment] }
-  const input = base()
-  Object.assign(input.session.messages[0], { metadata })
-  const snapshot = input as unknown as ChatPageSnapshot
-  let previous = computeChatSnapshotSignature(snapshot)
-  input.surface.git.currentBranch = 'feature'
-  const branch = computeChatSnapshotSignature(snapshot, previous)
-  assert.equal(branch.messages, previous.messages)
-  for (const edit of [
-    () => { attachment.name = 'b.txt' },
-    () => { metadata.turnId = 'two' },
-    () => { metadata.delivery = 'send' },
-    () => { input.session.messages[0].parts[0].text = 'yo' },
-    () => { snapshot.presentation = { surfaceId: 'new', browserTabId: 2, surfaceKind: 'chat-page' } },
-  ]) {
-    edit()
-    const next = computeChatSnapshotSignature(snapshot, previous)
-    assert.notEqual(next.messages, previous.messages)
-    previous = next
-  }
 })

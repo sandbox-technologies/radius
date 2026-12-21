@@ -227,8 +227,10 @@ export function ComposerLinkMenu({ editor, onOpenLink }: ComposerLinkMenuProps) 
     }
     const dismissOnEscape = (event: KeyboardEvent) => {
       if (event.isComposing || event.key !== 'Escape') return
+      const focusWasInMenu = menuRef.current?.contains(document.activeElement) ?? false
       setTarget(null)
       setEditState(null)
+      if (focusWasInMenu) editor.commands.focus()
     }
 
     window.addEventListener('resize', updatePosition)
@@ -241,7 +243,7 @@ export function ComposerLinkMenu({ editor, onOpenLink }: ComposerLinkMenuProps) 
       document.removeEventListener('pointerdown', dismissOutside, true)
       document.removeEventListener('keydown', dismissOnEscape)
     }
-  }, [target, updatePosition])
+  }, [editor, target, updatePosition])
 
   const beginEdit = React.useCallback((kind: LinkEditState['kind']) => {
     if (!target) return
@@ -262,7 +264,9 @@ export function ComposerLinkMenu({ editor, onOpenLink }: ComposerLinkMenuProps) 
 
   const handleCancel = React.useCallback(() => {
     setEditState(null)
-  }, [])
+    // the input unmounts here, so hand the caret back to the composer
+    editor.commands.focus()
+  }, [editor])
 
   const handleSubmit = React.useCallback((event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()

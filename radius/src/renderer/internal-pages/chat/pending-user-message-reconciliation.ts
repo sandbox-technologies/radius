@@ -41,24 +41,7 @@ export function getChatMessageClientMessageId(message: Pick<ChatMessage, 'metada
   return typeof clientMessageId === 'string' && clientMessageId.length > 0 ? clientMessageId : null
 }
 
-// Bootstrap owns immutable snapshot arrays. Reuse the confirmation index
-// across assistant deltas without retaining a chain of past transcripts.
-const confirmations = new WeakMap<readonly ChatMessage[], Set<string>>()
-
-export function reuseUnchangedConfirmations(previous: ChatMessage[], next: ChatMessage[], start: number) {
-  const ids = confirmations.get(previous)
-  if (!ids) return
-  for (let i = start; i < Math.max(previous.length, next.length); i++) {
-    const before = previous[i]?.role === 'user' ? getChatMessageClientMessageId(previous[i]) : null
-    const after = next[i]?.role === 'user' ? getChatMessageClientMessageId(next[i]) : null
-    if (before !== after) return
-  }
-  confirmations.set(next, ids)
-}
-
 export function getConfirmedUserMessageIds(messages: readonly ChatMessage[]): Set<string> {
-  const cached = confirmations.get(messages)
-  if (cached) return cached
   const clientMessageIds = new Set<string>()
 
   for (const message of messages) {
@@ -67,7 +50,6 @@ export function getConfirmedUserMessageIds(messages: readonly ChatMessage[]): Se
     if (clientMessageId) clientMessageIds.add(clientMessageId)
   }
 
-  confirmations.set(messages, clientMessageIds)
   return clientMessageIds
 }
 

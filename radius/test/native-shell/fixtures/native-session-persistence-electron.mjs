@@ -10,7 +10,6 @@ import { once } from 'node:events'
 import { Worker } from 'node:worker_threads'
 const dir = process.env.RADIUS_PERSISTENCE_DIR
 const phase = process.env.RADIUS_PERSISTENCE_PHASE
-const { default: { NativeWindowSessionPersistence } } = await import(pathToFileURL(join(dir, 'persistence.cjs')).href)
 const { default: store } = await import(pathToFileURL(join(dir, 'store.cjs')).href)
 const { default: { createProfileSessionWriter } } = await import(pathToFileURL(join(dir, 'writer.cjs')).href)
 const { default: { createUndoLedgerClient } } = await import(pathToFileURL(join(dir, 'client.cjs')).href)
@@ -114,23 +113,15 @@ app.whenReady().then(async () => {
     store.assignTabSessionWindowId(window.id, 'window-1')
     const worker = createUndoLedgerClient(() => new Worker(join(dir, 'worker.cjs')))
     const write = createProfileSessionWriter(worker.service)
-    const persistence = new NativeWindowSessionPersistence({
-      capture: () => window.captureBrowserTabSession(),
+    const persistence = window.tabs.managePersistence({
       policy: () => ({ revision: ownership.getVersion(), excludedBrowserTabIds: ownership.ownedTabIds() }),
-      persist: (capture, excluded, current) => {
-        const { windowId, modelRevision, layoutRevision, presentationRevision } = capture
-        return write({ ...store.tabSessionWindowWriteContext('fixture', window), skipPreparedEmpty: false,
-          capture, excludedTabIds: [...excluded] }, () => current() &&
-          window.isBrowserTabSessionCaptureCurrent({ windowId, modelRevision, layoutRevision, presentationRevision }))
-      },
-      observe: (changed, closed) => {
-        window.on('browser-tab-model-changed', changed); window.once('closed', closed)
-        return () => { window.removeListener('browser-tab-model-changed', changed); window.removeListener('closed', closed) }
-      },
-      schedule: callback => setTimeout(callback, 350), cancel: clearTimeout,
-      yield: () => new Promise(resolve => setImmediate(resolve)), report: error => { throw error },
+      persist: (capture, excluded, current) => write({
+        ...store.tabSessionWindowWriteContext('fixture', window), skipPreparedEmpty: false,
+        capture, excludedTabIds: [...excluded],
+      }, current),
+      observePolicy: changed => ownership.subscribe(changed),
+      report: error => { throw error },
     })
-    persistence.start()
     assert.equal(await persistence.flush(), true)
     persistence.dispose()
     await worker.close()

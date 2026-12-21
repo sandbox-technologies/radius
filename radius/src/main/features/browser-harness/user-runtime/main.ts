@@ -4,8 +4,11 @@ import { Script } from 'node:vm'
 
 import type { RadiusAgentHostBrowserHarnessContext } from '@shared/agent-runtime/agent-host-contracts'
 
-import { runWithBrowserOperation } from '../page-session/operation-scope.ts'
-import { browserNetworkBufferEnabled, getBrowserPageSession } from '../page-session/index.ts'
+import {
+  BrowserOperationCanceledError,
+  runWithBrowserOperation,
+} from '../page-session/operation-scope.ts'
+import { getBrowserPageSession } from '../page-session/index.ts'
 import { withTimeout } from '../operations/browser-harness-utils.ts'
 import { ExtendableCellDeadline, settleWithin } from './cell-deadline.ts'
 import { captureFailureSnapshot, type FailureSnapshotReason } from './failure-snapshot.ts'
@@ -33,8 +36,7 @@ import {
   type BrowserRunActionTraceRecorder,
   type BrowserRunReviewRecorder,
 } from './action-trace.ts'
-import { browserRunTabCapabilities } from './capabilities.ts'
-import { describeNewPageData, type PageDataNotice } from './page-data-notice.ts'
+import { BROWSER_RUN_TAB_CAPABILITIES } from './capabilities.ts'
 import { takeAgentKeyNotes } from '../page-session/agent-keypress.ts'
 import {
   BROWSER_RUN_NAVIGATE_TIMEOUT_MS,
@@ -225,7 +227,7 @@ function createBrowserRuntimeApi(
         extendDeadline: options.cellGuard?.extendDeadline,
       })
     : undefined
-  const tabCapabilities = browserRunTabCapabilities(browserNetworkBufferEnabled())
+  const tabCapabilities = BROWSER_RUN_TAB_CAPABILITIES
   const waitForLoad = playwright.waitForLoadState as (state?: 'load' | 'domcontentloaded', options?: { timeoutMs?: number }) => Promise<void>
   // Navigation resolves once the new document is usable (`domcontentloaded`),
   // not at the load event: heavy pages keep loading ads long after they are
@@ -598,6 +600,12 @@ export async function runBrowserHarnessCode(options: BrowserRunRuntimeOptions): 
   // Fence for this cell's continuations: a newer cell's start marks this one
   // stale, and the abort signal stops its assertion polling promptly.
   const cellAbort = new AbortController()
+  // Start consuming expected cancellation rejections as soon as the cell aborts
+  // (before the abort grace window or failure snapshot await) so unawaited
+  // late inputs waking during teardown cannot surface as unhandled rejections.
+  cellAbort.signal.addEventListener('abort', () => {
+    operationReview.suppressLateCancellations()
+  }, { once: true })
   const cellDeadline = new ExtendableCellDeadline(options.timeoutMs, CELL_DEADLINE_MAX_EXTENSION_MS)
   const cellGuard = createCellGuard(session, cellDeadline, cellAbort.signal)
   const constraintStore = createConstraintStore(session, cellGuard)
@@ -650,7 +658,9 @@ export async function runBrowserHarnessCode(options: BrowserRunRuntimeOptions): 
     // extendable deadline. `expired()` re-arms across checkpoint extensions.
     const invokeCell = () => runWithBrowserOperation({
       assertActive: () => {
-        if (!cellGuard.isCurrent()) throw new Error('browser_run cell ended; pending input was canceled. Previously dispatched input may still complete; observe before retrying.')
+        if (!cellGuard.isCurrent()) {
+          throw new BrowserOperationCanceledError('browser_run cell ended; pending input was canceled. Previously dispatched input may still complete; observe before retrying.')
+        }
       },
       onDispatch: method => { inputDispatch.count += 1; inputDispatch.lastMethod = method },
     }, () => script.runInContext(session.vmContext, { timeout: 1_000 }))
@@ -696,7 +706,7 @@ export async function runBrowserHarnessCode(options: BrowserRunRuntimeOptions): 
         // Name the page the cell died on: when the pending operation was a
         // navigation this tells the model whether it already landed.
         const pageNow = options.wc.isDestroyed() ? '' : options.wc.getURL()
-        const timeoutError = new Error(
+        const timeoutError = new BrowserOperationCanceledError(
           `browser_run timed out after ${options.timeoutMs}ms. Pending input was canceled. Previously dispatched input may still complete; observe the page before retrying.${pageNow ? ` Current page URL: ${pageNow}.` : ''}`,
         )
         cellAbort.abort(timeoutError)
@@ -748,7 +758,7 @@ export async function runBrowserHarnessCode(options: BrowserRunRuntimeOptions): 
     // releases) stays "current" until the next cell starts and can mutate the
     // release state the model is about to reason over. No-op when the catch
     // path already aborted.
-    cellAbort.abort(new Error('browser_run cell ended; post-completion work is fenced.'))
+    cellAbort.abort(new BrowserOperationCanceledError('browser_run cell ended; post-completion work is fenced.'))
     timers.cleanup()
   }
 
@@ -787,13 +797,6 @@ export async function runBrowserHarnessCode(options: BrowserRunRuntimeOptions): 
   if (!failure && process.env.RADIUS_HARNESS_OBSERVED_FACTS?.trim() !== '0') {
     observed = await observePageFacts(options.wc, evidenceRemainingMs)
     constraintStore.observeHost(observed)
-  }
-
-  // With the network buffer on, name the JSON the page loaded during this
-  // cell: nothing else tells the agent that data arrived. See page-data-notice.ts.
-  let pageData: PageDataNotice | undefined
-  if (!failure && hostIsCurrent() && browserNetworkBufferEnabled()) {
-    pageData = await describeNewPageData(options.wc, evidenceRemainingMs())
   }
 
   // Final check without a release call: the host releases agent tabs when the
@@ -856,7 +859,6 @@ export async function runBrowserHarnessCode(options: BrowserRunRuntimeOptions): 
     ...(releaseGateNotice ? { releaseGate: { released: false, message: releaseGateNotice } } : {}),
     ...(finalCheck ? { finalCheck } : {}),
     ...(observed ? { observed } : {}),
-    ...(pageData ? { pageData } : {}),
     ...(keyNotes.length > 0 ? { keyNotes } : {}),
     ...(afterAction ? { afterAction } : {}),
     // Echo the constraint checklist every cell so it lives in context, not in

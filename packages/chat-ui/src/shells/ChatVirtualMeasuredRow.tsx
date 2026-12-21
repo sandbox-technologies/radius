@@ -15,8 +15,6 @@ export type ChatVirtualRowMeasureOptions = {
 export function ChatVirtualMeasuredRow({
   rowKey,
   reservedHeight,
-  projectionPlaceholderHeight,
-  projectionPlaceholderContentHeight,
   measurementIdentity,
   allowOverflow = false,
   anchorToBottom = false,
@@ -27,8 +25,6 @@ export function ChatVirtualMeasuredRow({
 }: {
   rowKey: string
   reservedHeight: number
-  projectionPlaceholderHeight?: number
-  projectionPlaceholderContentHeight?: number
   measurementIdentity: string
   allowOverflow?: boolean
   anchorToBottom?: boolean
@@ -71,9 +67,7 @@ export function ChatVirtualMeasuredRow({
       onDisclosureToggle(disclosure)
     },
     cullingSuspended,
-    projectionPlaceholderHeight,
-    projectionPlaceholderContentHeight,
-  }), [beginDisclosureTransition, cullingSuspended, onDisclosureToggle, projectionPlaceholderHeight, projectionPlaceholderContentHeight])
+  }), [beginDisclosureTransition, cullingSuspended, onDisclosureToggle])
 
   React.useLayoutEffect(() => {
     const row = rowRef.current

@@ -17,7 +17,6 @@ function statusesFor(entries: Record<string, boolean>): BrowserShellAgentAuthSta
 
 test('null statuses stay optimistic before the first auth payload arrives', () => {
   assert.deepEqual(buildProviderConnectionStatus(null), {
-    'pi': true,
     'codex-bridge': true,
     'cursor': true,
   })
@@ -27,8 +26,8 @@ test('real statuses map through verbatim — no hardcoded provider seeds', () =>
   // A reported connected:false must reach the picker as an explicit false;
   // the pre-existing cursor/codex seeds masked exactly this.
   assert.deepEqual(
-    buildProviderConnectionStatus(statusesFor({ 'pi': true, 'cursor': false, 'codex-bridge': true })),
-    { 'pi': true, 'cursor': false, 'codex-bridge': true },
+    buildProviderConnectionStatus(statusesFor({ 'claude-code': true, 'cursor': false, 'codex-bridge': true })),
+    { 'claude-code': true, 'cursor': false, 'codex-bridge': true },
   )
 })
 
@@ -37,7 +36,7 @@ test('providers absent from the payload stay absent (not explicitly disconnected
   // missing provider means its extension isn't registered — its catalog and
   // menu rows don't exist either. Consumers gate on `=== false`, so absence
   // must map to absence, never to a fabricated connected:true.
-  const status = buildProviderConnectionStatus(statusesFor({ 'pi': true }))
-  assert.deepEqual(status, { 'pi': true })
+  const status = buildProviderConnectionStatus(statusesFor({ 'claude-code': true }))
+  assert.deepEqual(status, { 'claude-code': true })
   assert.equal(status['cursor'], undefined)
 })

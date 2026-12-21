@@ -12,7 +12,7 @@ test('full-page Try again carries legacy image recovery through the wire and pre
   assert.equal(h.sends.length, 1)
   assert.equal(h.commands[0].preserveDraft, true)
   assert.equal(h.commands[0].resubmit, undefined)
-  assert.equal(h.sends[0].input.metadata.codexContextRecovery, 'image-limit')
+  assert.equal(h.sends[0].options.codexContextRecovery, 'image-limit')
   assert.match(h.sends[0].input.text, /do not repeat actions that already succeeded/)
   assert.equal(h.sends[0].options.kind, undefined)
   assert.equal(h.sends[0].options.baseMessages, undefined)
@@ -52,7 +52,7 @@ test('full-page retry respects runtime readiness, active turns, and the other re
   h.sandbox.retry()
   assert.equal(h.resubmits.length, 1)
   h.sandbox.runtime.provider = 'codex-bridge'
-  h.sandbox.snapshot.session.errorMessage = 'An unrelated failure'
+  h.sandbox.surfaceTurns.lastTurnEnd.message = 'An unrelated failure'
   h.sandbox.retry()
   assert.equal(h.resubmits.length, 2)
   h.sandbox.startSubmitError = 'First-message delivery failed'

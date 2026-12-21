@@ -66,7 +66,7 @@ test('agent focus is removed across the IPC contract and main native service', a
     readFile(join(repoRoot, 'radius/src/shared/tabs/agent-tabs.ts'), 'utf8'),
     readFile(join(repoRoot, 'radius/src/main/features/browser-harness/agent-tabs/agent-tabs-controller.ts'), 'utf8'),
     readFile(join(repoRoot, 'radius/src/main/features/browser-harness/agent-tabs/native-agent-tabs-service.ts'), 'utf8'),
-    readFile(join(repoRoot, 'radius/src/main/lib/chat/chat-turn-service.ts'), 'utf8'),
+    readFile(join(repoRoot, 'radius/src/main/lib/chat/chat-turn-runtime.ts'), 'utf8'),
     readFile(join(repoRoot, 'radius/assets/default-skills/radius-browser-harness/SKILL.md'), 'utf8'),
   ])
 

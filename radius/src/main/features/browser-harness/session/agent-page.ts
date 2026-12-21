@@ -38,8 +38,6 @@ export type AgentPageCdp = {
   /** Harness-owned device-metrics override; `inputScale` rescales CDP input coordinates. */
   applyViewportEmulation(params: ViewportEmulationParams, inputScale?: number): Promise<void>
   clearViewportEmulation(): Promise<void>
-  /** Network buffer only: collect this tab's data responses until the returned release runs. */
-  acquireNetworkCollection?(): Promise<() => Promise<void>>
 }
 
 /**
@@ -254,8 +252,6 @@ export class AgentPage {
   private get inputEmulationApplied(): boolean { return this.background.focus }
   private set inputEmulationApplied(value: boolean) { this.background.focus = value }
   private releaseRendering: (() => void) | null = null
-  // This page's hold on the tab's network buffer; see holdNetworkCollection.
-  private networkCollection: { release?: () => Promise<void> } | null = null
   private desktopViewport: DesktopViewportPlan | null = null
   /** True once the pane was measured and found wide enough (no emulation needed). */
   private desktopViewportChecked = false
@@ -595,8 +591,6 @@ export class AgentPage {
       throw new Error('browser_claim_tab target page was destroyed while materializing.')
     }
     this.releaseRendering ??= acquireBackgroundRendering(this.wc)
-    // Before waiting for a restored document, so its first responses are kept.
-    await this.holdNetworkCollection()
     // Native projected tabs already own a ContentView/RenderViewHost. Device
     // metrics emulation is reserved for truly headless pages; applying it to a
     // newly materialized restored ContentView can race renderer construction.
@@ -737,34 +731,13 @@ export class AgentPage {
   async acquireBackgroundControl(): Promise<void> {
     await this.runBackgroundOp(async () => {
       this.ensureBackgroundRendering()
-      await this.holdNetworkCollection()
     })
-  }
-
-  /**
-   * Network buffer only: the tab's data responses are collected while a page
-   * holds control of it. Taken wherever control starts (claim, resume) and
-   * given up in releaseBackgroundControl. A release that lands while the hold
-   * is still being taken wins.
-   */
-  private async holdNetworkCollection(): Promise<void> {
-    if (this.state === 'destroyed' || this.networkCollection || !this.cdp.acquireNetworkCollection) return
-    const hold: { release?: () => Promise<void> } = {}
-    this.networkCollection = hold
-    const release = await this.cdp.acquireNetworkCollection().catch(() => undefined)
-    if (this.networkCollection === hold) hold.release = release
-    else await release?.().catch(() => undefined)
   }
 
   hasBackgroundControl(): boolean { return this.releaseRendering !== null }
 
   async releaseBackgroundControl(): Promise<void> {
     await this.runBackgroundOp(async () => {
-      // The agent is letting go: what the user loads in this tab from here on
-      // must not reach the network buffer.
-      const networkCollection = this.networkCollection
-      this.networkCollection = null
-      await networkCollection?.release?.().catch(() => undefined)
       if (!this.releaseRendering) return
       try {
         if (!hasOtherBackgroundRenderingUsers(this.wc)) await this.clearBackgroundEmulationNow()

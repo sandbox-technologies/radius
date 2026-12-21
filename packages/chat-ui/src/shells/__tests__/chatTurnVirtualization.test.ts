@@ -1,20 +1,46 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  CHAT_AGENT_RUN_ACTIONS_HEIGHT_PX,
   ChatRowOffsets,
+  ChatVirtualAnchorCorrectionGuard,
   computeChatVirtualOffsets,
   dropStaleChatVirtualMeasurements,
-  estimateChatTurnRenderManifestHeight,
-  estimateWrappedTextLineCount,
   findChatVirtualPrefetchRange,
   findChatVirtualVisibleRange,
   resolveChatVirtualAnchorScrollTop,
+  resolveChatVirtualRangeTop,
   type ChatVirtualMeasurementSnapshot,
   type ChatVirtualRow,
 } from '../chatTurnVirtualization'
 
 describe('chat turn virtualization', () => {
+  it('keeps the split-chat overscan row mounted across the 83px anchor correction in both directions', () => {
+    // Captured split transcript: row 11 starts at 3785, all six following rows
+    // are 329px high. The viewport is 267px from the end in either layout.
+    const keys = Array.from({ length: 18 }, (_, i) => String(i))
+    const full = ChatRowOffsets.fromHeights([...Array(10).fill(344), 345, ...Array(7).fill(329)])
+    const short = full.withHeights(new Map([[11, 246]]))
+    expect(findChatVirtualVisibleRange(short, 5233, 748).startIndex).toBe(12)
+    for (const [before, after, top, expected] of [
+      [full, short, 5233, 5150], [short, full, 5150, 5233],
+    ] as const) {
+      const aligned = resolveChatVirtualRangeTop({ offsets: before, rowKeys: keys }, top, after, keys)
+      expect(aligned).toBe(expected)
+      expect(findChatVirtualVisibleRange(after, aligned, 748).startIndex).toBe(11)
+      expect(findChatVirtualVisibleRange(after, aligned, 748, 0).startIndex).toBe(15)
+    }
+  })
+
+  it('keeps the observed position on first render, unchanged layout or removed anchor', () => {
+    const offsets = ChatRowOffsets.fromHeights([100, 100])
+    const rowKeys = ['a', 'b']
+    const previous = { offsets, rowKeys }
+    expect(resolveChatVirtualRangeTop(null, 130, offsets, rowKeys)).toBe(130)
+    expect(resolveChatVirtualRangeTop(previous, 220, offsets, rowKeys)).toBe(220)
+    expect(resolveChatVirtualRangeTop(previous, 130, offsets, ['a', 'c'])).toBe(130)
+    expect(resolveChatVirtualRangeTop(previous, 130, offsets, ['b', 'a'])).toBe(30)
+  })
+
   it.each([0, 1, 127, 128, 129, 256, 5_000])('matches a full layout across %i rows after batched resizes', (size) => {
     const heights = Array.from({ length: size }, (_, i) => i % 71 + 80)
     const previous = ChatRowOffsets.fromHeights(heights)
@@ -37,26 +63,6 @@ describe('chat turn virtualization', () => {
     const rowKeys = heights.map((_, i) => String(i))
     expect(resolveChatVirtualAnchorScrollTop({ offsets: previous, rowKeys, scrollTop: top }, updated, rowKeys))
       .toBe(resolveChatVirtualAnchorScrollTop({ offsets: original, rowKeys, scrollTop: top }, next, [...rowKeys]))
-  })
-
-  it.each([
-    [1, 111],
-    [2, 148],
-    [3, 185],
-    [4, 222],
-    [5, 222],
-  ])('reserves exact collapsed file-summary geometry for %i edited files', (fileCount, expectedHeight) => {
-    expect(estimateChatTurnRenderManifestHeight({
-      version: 2,
-      finalAssistantBlocks: [],
-      topLevelStatusBlocks: [],
-      planDocumentBlocks: [],
-      workBlocks: [],
-      contextCompactionCount: 0,
-      compactionToolCount: 0,
-      fileSummaryCounts: [fileCount],
-      orderedBlocks: [{ kind: 'file-summary', blockIndex: 0 }],
-    }, 80, { includeAgentRunActions: false })).toBe(expectedHeight)
   })
 
   it('selects only rows inside the viewport overscan', () => {
@@ -174,169 +180,106 @@ describe('chat turn virtualization', () => {
     )).toBe(180)
   })
 
-  it('estimates wrapped and explicit lines without creating one giant placeholder', () => {
-    expect(estimateWrappedTextLineCount('1234567890', 4)).toBe(3)
-    expect(estimateWrappedTextLineCount('one\ntwo', 80)).toBe(2)
-  })
+  describe('ChatVirtualAnchorCorrectionGuard', () => {
+    const rowKeys = ['u0', 'u1', 'u2', 'u3']
 
-  it('always reserves the completed agent action footer in projection geometry', () => {
-    const manifest = {
-      version: 2 as const,
-      finalAssistantBlocks: [{
-        proseCharacterCount: 800,
-        proseExplicitLineCount: 12,
-        codeBlockLineCounts: [],
-        imageCount: 0,
-        blockBreakCount: 2,
-        headingCount: 0,
-        listItemCount: 0,
-        tableRowCount: 0,
-      }],
-      topLevelStatusBlocks: [],
-      planDocumentBlocks: [],
-      workBlocks: [],
-      contextCompactionCount: 0,
-      compactionToolCount: 0,
-      fileSummaryCounts: [],
-      orderedBlocks: [{ kind: 'final-assistant' as const, blockIndex: 0 }],
-    }
+    it('allows a one-time revert but trips and latches on the repeating bounce', () => {
+      const guard = new ChatVirtualAnchorCorrectionGuard()
 
-    const withActions = estimateChatTurnRenderManifestHeight(manifest, 80)
-    const withoutActions = estimateChatTurnRenderManifestHeight(
-      manifest,
-      80,
-      { includeAgentRunActions: false },
-    )
+      expect(guard.shouldApply({ currentScrollTop: 1000, target: 1200, rowKeys, clamped: false })).toBe(true)
+      guard.recordApplied({ previousScrollTop: 1000, target: 1200, appliedScrollTop: 1200, rowKeys })
 
-    expect(withActions).toBe((withoutActions ?? 0) + CHAT_AGENT_RUN_ACTIONS_HEIGHT_PX)
-  })
+      expect(guard.shouldApply({ currentScrollTop: 1200, target: 1000, rowKeys, clamped: false })).toBe(true)
+      guard.recordApplied({ previousScrollTop: 1200, target: 1000, appliedScrollTop: 1000, rowKeys })
 
-  it('reserves structural height for worked, steering, code, plan, and diff surfaces', () => {
-    const height = estimateChatTurnRenderManifestHeight({
-      version: 1,
-      finalAssistantBlocks: [{
-        proseCharacterCount: 160,
-        proseExplicitLineCount: 2,
-        codeBlockLineCounts: [20],
-        imageCount: 0,
-        blockBreakCount: 2,
-        headingCount: 1,
-        listItemCount: 0,
-        tableRowCount: 0,
-      }],
-      topLevelStatusBlocks: [{
-        proseCharacterCount: 20,
-        proseExplicitLineCount: 1,
-        codeBlockLineCounts: [],
-        imageCount: 0,
-        blockBreakCount: 0,
-        headingCount: 0,
-        listItemCount: 0,
-        tableRowCount: 0,
-      }],
-      planDocumentBlocks: [{
-        proseCharacterCount: 240,
-        proseExplicitLineCount: 6,
-        codeBlockLineCounts: [4],
-        imageCount: 0,
-        blockBreakCount: 3,
-        headingCount: 1,
-        listItemCount: 3,
-        tableRowCount: 0,
-      }],
-      workBlocks: [{
-        itemCount: 8,
-        toolRowCount: 5,
-        hasError: false,
-        expandedTextBlocks: [],
-        pinnedStatusBlocks: [{
-          proseCharacterCount: 20,
-          proseExplicitLineCount: 1,
-          codeBlockLineCounts: [],
-          imageCount: 0,
-          blockBreakCount: 0,
-          headingCount: 0,
-          listItemCount: 0,
-          tableRowCount: 0,
-        }],
-      }],
-      contextCompactionCount: 1,
-      compactionToolCount: 1,
-      fileSummaryCounts: [5],
-    }, 80)
+      // Repeating target 1200 trips the guard and latches off subsequent bounces
+      // even if skipping shifted the anchor onto a new target offset.
+      expect(guard.shouldApply({ currentScrollTop: 1000, target: 1200, rowKeys, clamped: false })).toBe(false)
+      expect(guard.isTripped).toBe(true)
+      expect(guard.shouldApply({ currentScrollTop: 1000, target: 940, rowKeys, clamped: false })).toBe(false)
+    })
 
-    // A final response with a capped 20-line code block, one collapsed Worked
-    // disclosure with a pinned steering row, a plan card, compaction markers,
-    // and a collapsed five-file review card must not degrade to text-only size.
-    expect(height).toBeGreaterThan(1_100)
-  })
+    it('catches clamped target self-loops and preserves the guard across clamped shrink steps', () => {
+      const guard = new ChatVirtualAnchorCorrectionGuard()
 
-  it('accounts for work contents when an error keeps the disclosure expanded', () => {
-    const height = estimateChatTurnRenderManifestHeight({
-      version: 1,
-      finalAssistantBlocks: [],
-      topLevelStatusBlocks: [],
-      planDocumentBlocks: [],
-      workBlocks: [{
-        itemCount: 4,
-        toolRowCount: 3,
-        hasError: true,
-        expandedTextBlocks: [{
-          proseCharacterCount: 400,
-          proseExplicitLineCount: 4,
-          codeBlockLineCounts: [10],
-          imageCount: 0,
-          blockBreakCount: 2,
-          headingCount: 0,
-          listItemCount: 2,
-          tableRowCount: 0,
-        }],
-        pinnedStatusBlocks: [],
-      }],
-      contextCompactionCount: 0,
-      compactionToolCount: 0,
-      fileSummaryCounts: [],
-    }, 50)
+      // Target 3650 clamps to 3500.
+      expect(guard.shouldApply({ currentScrollTop: 3500, target: 3650, rowKeys, clamped: false })).toBe(true)
+      guard.recordApplied({ previousScrollTop: 3500, target: 3650, appliedScrollTop: 3500, rowKeys })
 
-    expect(height).toBeGreaterThan(500)
-  })
+      // Re-requesting the clamped target immediately trips the guard.
+      expect(guard.shouldApply({ currentScrollTop: 3500, target: 3650, rowKeys, clamped: false })).toBe(false)
+      guard.reset()
 
-  it('does not double-count Markdown spacing beside exact code geometry', () => {
-    const base = {
-      version: 1 as const,
-      finalAssistantBlocks: [],
-      topLevelStatusBlocks: [],
-      planDocumentBlocks: [],
-      workBlocks: [],
-      contextCompactionCount: 0,
-      compactionToolCount: 0,
-      fileSummaryCounts: [],
-    }
-    const text = {
-      proseCharacterCount: 800,
-      proseExplicitLineCount: 30,
-      codeBlockLineCounts: [20],
-      imageCount: 0,
-      blockBreakCount: 12,
-      headingCount: 3,
-      listItemCount: 20,
-      tableRowCount: 0,
-    }
+      // Clamped shrink step followed by bounce back to the previously clamped appliedTop.
+      expect(guard.shouldApply({ currentScrollTop: 3500, target: 3650, rowKeys, clamped: false })).toBe(true)
+      guard.recordApplied({ previousScrollTop: 3500, target: 3650, appliedScrollTop: 3500, rowKeys })
+      guard.noteClampedScrollTop(3300)
+      expect(guard.shouldApply({ currentScrollTop: 3300, target: 3500, rowKeys, clamped: false })).toBe(false)
 
-    const withMarkdownStructure = estimateChatTurnRenderManifestHeight({
-      ...base,
-      finalAssistantBlocks: [text],
-    }, 80)
-    const withoutMarkdownStructure = estimateChatTurnRenderManifestHeight({
-      ...base,
-      finalAssistantBlocks: [{
-        ...text,
-        blockBreakCount: 0,
-        headingCount: 0,
-        listItemCount: 0,
-      }],
-    }, 80)
+      // A further browser clamp while already tripped must not look like a user scroll
+      // on the subsequent growth pass.
+      expect(guard.shouldApply({ currentScrollTop: 3100, target: 3200, rowKeys, clamped: true })).toBe(false)
+      expect(guard.shouldApply({ currentScrollTop: 3100, target: 3400, rowKeys, clamped: false })).toBe(false)
+      expect(guard.isTripped).toBe(true)
+    })
 
-    expect(withMarkdownStructure).toBe(withoutMarkdownStructure)
+    it('allows monotonic measurement cascades while stopping drifting direction reversals', () => {
+      const guard = new ChatVirtualAnchorCorrectionGuard()
+
+      // Monotonic shrinking cascade across 20 waves stays allowed.
+      let top = 5000
+      for (let step = 0; step < 20; step += 1) {
+        const next = top - 120
+        expect(guard.shouldApply({ currentScrollTop: top, target: next, rowKeys, clamped: false })).toBe(true)
+        guard.recordApplied({ previousScrollTop: top, target: next, appliedScrollTop: next, rowKeys })
+        top = next
+      }
+
+      // Drifting oscillation (+100, -95, +90, -85) stops on the 3rd reversal.
+      guard.reset()
+      expect(guard.shouldApply({ currentScrollTop: 1000, target: 1100, rowKeys, clamped: false })).toBe(true)
+      guard.recordApplied({ previousScrollTop: 1000, target: 1100, appliedScrollTop: 1100, rowKeys })
+      expect(guard.shouldApply({ currentScrollTop: 1100, target: 1005, rowKeys, clamped: false })).toBe(true)
+      guard.recordApplied({ previousScrollTop: 1100, target: 1005, appliedScrollTop: 1005, rowKeys })
+      expect(guard.shouldApply({ currentScrollTop: 1005, target: 1095, rowKeys, clamped: false })).toBe(true)
+      guard.recordApplied({ previousScrollTop: 1005, target: 1095, appliedScrollTop: 1095, rowKeys })
+      expect(guard.shouldApply({ currentScrollTop: 1095, target: 1010, rowKeys, clamped: false })).toBe(false)
+    })
+
+    it('resets automatically on structural row-list changes or unobserved user scroll deltas', () => {
+      const guard = new ChatVirtualAnchorCorrectionGuard()
+
+      expect(guard.shouldApply({ currentScrollTop: 1000, target: 1200, rowKeys, clamped: false })).toBe(true)
+      guard.recordApplied({ previousScrollTop: 1000, target: 1200, appliedScrollTop: 1200, rowKeys })
+      expect(guard.shouldApply({ currentScrollTop: 1200, target: 1200, rowKeys, clamped: false })).toBe(false)
+      expect(guard.isTripped).toBe(true)
+
+      // Structural prepend resets the tripped guard.
+      const prependedKeys = ['older', ...rowKeys]
+      expect(guard.shouldApply({ currentScrollTop: 1200, target: 1200, rowKeys: prependedKeys, clamped: false })).toBe(true)
+      guard.recordApplied({ previousScrollTop: 1200, target: 1350, appliedScrollTop: 1350, rowKeys: prependedKeys })
+      expect(guard.shouldApply({ currentScrollTop: 1350, target: 1350, rowKeys: prependedKeys, clamped: false })).toBe(false)
+
+      // Unobserved user scroll delta (!clamped) also resets the tripped guard.
+      expect(guard.shouldApply({ currentScrollTop: 1410, target: 1350, rowKeys: prependedKeys, clamped: false })).toBe(true)
+    })
+
+    it('wouldApply peeks without mutating guard state and matches shouldApply', () => {
+      const guard = new ChatVirtualAnchorCorrectionGuard()
+
+      expect(guard.wouldApply({ currentScrollTop: 1000, target: 1200, rowKeys, clamped: false })).toBe(true)
+      expect(guard.hasHistory).toBe(false)
+      expect(guard.shouldApply({ currentScrollTop: 1000, target: 1200, rowKeys, clamped: false })).toBe(true)
+      guard.recordApplied({ previousScrollTop: 1000, target: 1200, appliedScrollTop: 1200, rowKeys })
+
+      expect(guard.shouldApply({ currentScrollTop: 1200, target: 1000, rowKeys, clamped: false })).toBe(true)
+      guard.recordApplied({ previousScrollTop: 1200, target: 1000, appliedScrollTop: 1000, rowKeys })
+
+      // Repeating target 1200 must predict false without flipping isTripped early.
+      expect(guard.wouldApply({ currentScrollTop: 1000, target: 1200, rowKeys, clamped: false })).toBe(false)
+      expect(guard.isTripped).toBe(false)
+      expect(guard.shouldApply({ currentScrollTop: 1000, target: 1200, rowKeys, clamped: false })).toBe(false)
+      expect(guard.isTripped).toBe(true)
+    })
   })
 })

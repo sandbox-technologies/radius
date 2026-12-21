@@ -1,3 +1,4 @@
+import { onAppQuit } from '../../browser-runtime/window-lifetime'
 import { observeOperation } from '@main/lib/observability/operation'
 import { withSentryMain } from '@main/lib/observability/sentry-runtime'
 import { resolveActiveScopedVmClaims } from '@main/lib/workos-auth/scoped-vm-session'
@@ -62,7 +63,10 @@ let passiveNativeUpdatePromptFocusListenerRegistered = false
 const dismissedNativeUpdatePrompts = new Set<string>()
 // Update checks report the install to Release Kit, so the telemetry switch
 // turns them off along with Sentry and product analytics.
-const buildMetadata = telemetryDisabled()
+// The Release Kit product currently declares macOS feeds only. Keep the
+// auto-updater disabled on Windows/Linux until signed Windows packaging ships.
+const updatesSupportedOnPlatform = process.platform === 'darwin'
+const buildMetadata = telemetryDisabled() || !updatesSupportedOnPlatform
   ? { ...getRadiusBrowserBuildMetadata(), updateChecksEnabled: false }
   : getRadiusBrowserBuildMetadata()
 const updateDebugLoggingEnabled =
@@ -803,7 +807,7 @@ export function setupBrowserShellAutoUpdater(options: {
   if (registered) return
   registered = true
   registerUpdateIpc()
-  app.once('will-quit', () => {
+  onAppQuit(app, () => {
     updaterDisposed = true
     if (automaticTimer) clearInterval(automaticTimer)
     loadedUpdates?.stop()
@@ -812,7 +816,7 @@ export function setupBrowserShellAutoUpdater(options: {
 }
 
 export function startBrowserShellAutoUpdater(): void {
-  if (updaterDisposed) return
+  if (updaterDisposed || !updatesSupportedOnPlatform) return
   if (updaterInitialization === 'failed') throw updaterInitializationError
   if (updaterStarted) return
   const updates = getReleaseKitUpdates()

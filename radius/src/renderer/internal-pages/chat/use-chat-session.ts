@@ -2,18 +2,17 @@ import { chatCreationSeed } from './creation-bootstrap'
 import React from 'react'
 import { useChatPageRouteChange } from './use-chat-page-route-change'
 import {
-  CHAT_PAGE_SURFACE_OWNED_TURN_HYDRATION_VERSION, type ChatPageSnapshot,
+  type ChatPageSnapshot,
 } from '@shared/internal-pages/contracts/chat'
 import { debugProjectGitBranchSync } from '@renderer/features/project-git/debug/project-git-branch-sync-debug'
 import { stripTransientAttachmentData } from '@renderer/features/chat/input/browser-shell-image-attachments'
 import {
   loadChatPageState,
   saveChatPageState,
-  type PersistedQueuedComposerMessage,
 } from './chat-page-state'
 import { chatBootstrapSnapshot } from './bootstrap-snapshot'
 import { chatPageContextBootstrap } from './page-context-bootstrap'
-import { type QueuedComposerMessage, type ChatComposerState } from './use-chat-composer-state'
+import { type ChatComposerState } from './use-chat-composer-state'
 import { INTERNAL_CHAT_TERMINAL_HEIGHT_PX, type ChatFocus } from './use-chat-focus'
 import { clearEditorContent } from './chat-editor-content'
 import { BOOTSTRAP_PRESENTATION_SEED } from './chat-runtime-seeds'
@@ -22,24 +21,7 @@ import type { ChatRuntimeSelection } from './use-chat-runtime-selection'
 
 export const CHAT_PAGE_READY_CAPABILITIES = {
   warmNewtabReset: 1,
-  messageReferences: true,
-  surfaceOwnedTurnHydration: CHAT_PAGE_SURFACE_OWNED_TURN_HYDRATION_VERSION,
 } as const
-
-function queuedMessagesFromPersisted(
-  messages: readonly PersistedQueuedComposerMessage[],
-): QueuedComposerMessage[] {
-  return messages.map((message) => ({
-    id: message.id,
-    text: message.text,
-    inputText: message.inputText,
-    html: message.html,
-    ...(message.modelSelection ? { modelSelection: message.modelSelection } : {}),
-    mentionContexts: message.mentionContexts,
-    imageAttachments: message.imageAttachments,
-    quoteAttachments: message.quoteAttachments,
-  }))
-}
 
 export function useChatSession({ composerState, bridge, focus, surfaceId, chatId, selection }: {
   composerState: ChatComposerState
@@ -50,10 +32,9 @@ export function useChatSession({ composerState, bridge, focus, surfaceId, chatId
   selection: Pick<ChatRuntimeSelection, 'firstSubmitRuntime' | 'setStartRuntimeOverride' | 'setFirstSubmitRuntime'>
 }) {
   const {
-    drainingQueuedMessageRef, queuedMessageIdRef,
-    setDismissedPageContextId, attachments, clearQuoteAttachments, setQueuedMessages, draftHtmlRef,
+    setDismissedPageContextId, attachments, clearQuoteAttachments, draftHtmlRef,
     setDismissedErrorMessage, draftHydratedRef, setQuoteAttachments, dispatchedSeedRef,
-    startSubmitPendingRef, setIsStartSubmitPending, queuedMessages,
+    startSubmitPendingRef, setIsStartSubmitPending,
     quoteAttachments, dismissedPageContextId, dismissedErrorMessage,
   } = composerState
   const {
@@ -70,13 +51,10 @@ export function useChatSession({ composerState, bridge, focus, surfaceId, chatId
   const skipNextPageStatePersistRef = React.useRef(false)
   const restoreStoredPageState = React.useCallback((nextChatId: string | null) => {
     skipNextPageStatePersistRef.current = true
-    drainingQueuedMessageRef.current = null
-    queuedMessageIdRef.current = 0
     if (!nextChatId) {
       setDismissedPageContextId(null)
       attachments.clearAttachments()
       clearQuoteAttachments()
-      setQueuedMessages([])
       pageDraft.restore('')
       draftHtmlRef.current = undefined
       setIsTerminalOpen(false)
@@ -90,7 +68,6 @@ export function useChatSession({ composerState, bridge, focus, surfaceId, chatId
     const stored = loadChatPageState(nextChatId, surfaceId)
     setDismissedPageContextId(stored?.composer.dismissedPageContextId ?? null)
     const storedDraft = stored?.composer.draft ?? ''
-    setQueuedMessages(queuedMessagesFromPersisted(stored?.composer.queuedMessages ?? []))
     pageDraft.restore(storedDraft)
     draftHtmlRef.current = undefined
     setIsTerminalOpen(stored?.ui.terminalOpen ?? false)
@@ -111,15 +88,12 @@ export function useChatSession({ composerState, bridge, focus, surfaceId, chatId
     clearQuoteAttachments,
     draftHtmlRef,
     draftHydratedRef,
-    drainingQueuedMessageRef,
     pageDraft,
     postChatCommand,
-    queuedMessageIdRef,
     setDismissedErrorMessage,
     setDismissedPageContextId,
     setIsTerminalOpen,
     setIsTerminalResizing,
-    setQueuedMessages,
     setQuoteAttachments,
     setTerminalHeightPx,
     skipNextPageStatePersistRef,
@@ -302,7 +276,6 @@ export function useChatSession({ composerState, bridge, focus, surfaceId, chatId
     saveChatPageState(resolvedChatId, {
       composer: {
         draft: pageDraft.getSnapshot(),
-        queuedMessages,
         imageAttachments: persistedComposerImageAttachments,
         quoteAttachments,
         dismissedPageContextId: dismissedPageContextId ?? undefined,
@@ -320,7 +293,6 @@ export function useChatSession({ composerState, bridge, focus, surfaceId, chatId
     isTerminalOpen,
     persistedComposerImageAttachments,
     quoteAttachments,
-    queuedMessages,
     resolvedChatId,
     surfaceId,
     terminalHeightPx,

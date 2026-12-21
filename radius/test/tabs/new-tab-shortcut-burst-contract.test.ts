@@ -40,10 +40,10 @@ test('rapid Cmd+T shortcuts retain the compact native result path without batchi
     'function scheduleNativeBlankBrowserTabShortcut',
   )
 
-  assert.match(createBurstSource, /createBrowserTabs\({/)
-  assert.match(createBurstSource, /lazyBrowserTabs: true/)
-  assert.match(createBurstSource, /emitCreatedEvents: false/)
-  assert.match(createBurstSource, /resultMode: 'webContentsHandleIds'/)
+  // The managed Electron fixture verifies the compact native options at runtime.
+  assert.match(createBurstSource, /return window\.tabs\.createMany\(normalizedCount, \{/)
+  assert.match(createBurstSource, /active, metadata, cause, index: options\.index/)
+  assert.doesNotMatch(createBurstSource, /\.createBrowserTabs\(/)
   assert.doesNotMatch(createBurstSource, /createNativeBlankBrowserTabsForBurst/)
   assert.doesNotMatch(createBurstSource, /activeTabAlreadyCreated/)
   assert.doesNotMatch(createBurstSource, /NATIVE_NEW_TAB_SHORTCUT_BACKGROUND_CHUNK_SIZE/)

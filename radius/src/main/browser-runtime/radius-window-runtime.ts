@@ -116,6 +116,7 @@ export class RadiusWindowRuntime {
     }
     this.favicons = new WindowFaviconService({
       read: () => this.session.getSnapshot().model,
+      observationRevision: () => this.session.getSnapshot().revision,
       observe: changed => this.session.subscribe(changed),
       observeImage: changed => {
         const listener = (_event: unknown, tabId: number) => changed(tabId)
@@ -134,7 +135,7 @@ export class RadiusWindowRuntime {
         acknowledge: result => port.acknowledge(result),
         showTabMenu: request => port.showContextMenu(host, policy.presentation().shellId, request),
         forward: intent => { if (!host.isDestroyed()) host.send(NATIVE_BROWSER_SHELL_INTENT_EVENT, intent) },
-      }, () => ({ ...policy.presentation(), favicons: this.favicons.images }), report)
+      }, () => ({ ...policy.presentation(), favicons: this.favicons.images, faviconRevision: this.favicons.revision }), report)
     } else this.adapter = null
     if (policy.nativeChrome) this.favicons.start()
     host.on('did-start-navigation', this.navigation)
@@ -231,7 +232,10 @@ export class RadiusWindowRuntime {
     }
   }
 
-  refreshPresentation(): void { this.adapter?.refresh(true) }
+  // Registry/Space refreshes invalidate product inputs, not the native view.
+  // Changed values (and failed publications) are detected by the adapter;
+  // forcing a write here resends identical chrome on every warm Space switch.
+  refreshPresentation(): void { this.adapter?.refresh() }
   private notifyAuthorization(): void {
     for (const changed of [...this.authorizationListeners]) {
       try { changed() } catch (error) { this.report(error) }

@@ -1,34 +1,15 @@
 import {
-  applyPiRuntimeModelOverridesFromSettingsPreferences,
-  clampPiCodexIntelligenceLevelForRuntimeModel,
-  clampPiCodexSpeedForRuntimeModel,
-  defaultRuntimeModelForPiInferenceProvider,
-  getPiRuntimeModelsForProvider,
-  intelligenceOptionsForPiRuntimeModel,
-  isPiCodexRuntimeModel,
-  PI_CODEX_DEFAULT_RUNTIME_MODEL_ID,
-  parsePiRuntimeModel,
-  runtimeModelForDefaultPiInferenceProvider,
-  shouldShowPiIntelligenceControl,
-  speedOptionsForPiRuntimeModel,
-} from '@shared/pi/codex-models'
-import {
-  PI_CODEX_DEFAULT_INTELLIGENCE_LEVEL,
-  PI_CODEX_DEFAULT_SPEED,
-  PI_CODEX_SPEED_OPTIONS,
-  parsePiCodexIntelligenceLevel,
-  parsePiCodexSpeed,
-} from '@shared/pi/codex-runtime-settings'
-import {
-  PI_DEFAULT_INFERENCE_PROVIDER_ID,
-  type PiInferenceProviderId,
-} from '@shared/pi/inference-providers'
+  RUNTIME_DEFAULT_INTELLIGENCE_LEVEL,
+  RUNTIME_DEFAULT_SPEED,
+  RUNTIME_SPEED_OPTIONS,
+  parseRuntimeIntelligenceLevel,
+  parseRuntimeSpeed,
+} from '@shared/agent-runtime/model-controls'
 import type {
   BrowserShellChatCapabilities,
 } from '@shared/chat/capabilities'
 import type { NewtabPresentationSeed } from '@shared/internal-pages/newtab-presentation-seed'
 import {
-  PI_RUNTIME_PROVIDER_ID,
   type BrowserShellPermissionMode,
   type BrowserShellRuntimeProvider,
 } from '@shared/chat/contracts'
@@ -47,7 +28,12 @@ import {
   CURSOR_AGENT_PROVIDER_ID,
 } from '@shared/cursor/cursor-agent-runtime'
 import { createCursorAgentModelCatalog } from '@shared/cursor/cursor-agent-model-catalog'
-import { ANTIGRAVITY_DEFAULT_MODEL } from '@shared/agent-runtime/antigravity-model-id'
+import {
+  ACP_RUNTIME_PROVIDERS,
+  acpDefaultModelId,
+  acpNativeModelId,
+  acpProviderForRuntimeModel,
+} from '@shared/agent-runtime/acp-model-id'
 import {
   agentHarnessRuntimeCatalogsFromSettingsPreferences,
   DEFAULT_AGENT_HARNESS_INTELLIGENCE_LEVELS,
@@ -109,23 +95,6 @@ const UNSUPPORTED_CAPABILITIES: BrowserShellChatCapabilities = {
   checkpoints: false,
 }
 
-const PI_RUNTIME_PROVIDER_DATA: RuntimeProviderDataEntry = {
-  label: 'Internal runtime',
-  shortLabel: 'Runtime',
-  defaultModel: PI_CODEX_DEFAULT_RUNTIME_MODEL_ID,
-  models: getPiRuntimeModelsForProvider(PI_DEFAULT_INFERENCE_PROVIDER_ID).map((model) => ({
-    id: model.runtimeModelId,
-    label: model.label,
-    description: model.description,
-    thinking: model.thinking,
-    supportedThinkingLevels: model.supportedThinkingLevels,
-    supportsPrioritySpeed: model.supportsPrioritySpeed,
-    rank: model.rank,
-    provider: PI_RUNTIME_PROVIDER_ID,
-    disabled: model.disabled,
-  })),
-}
-
 export const DEFAULT_AGENT_RUNTIME_PROVIDER: BrowserShellRuntimeProvider = CLAUDE_CODE_PROVIDER_ID
 
 const DEFAULT_AGENT_HARNESS_RUNTIME_CATALOGS: AgentHarnessRuntimeCatalogsByProvider = {
@@ -171,10 +140,10 @@ function notifyRuntimeProviderCatalogsChanged(): void {
 }
 
 const DEFAULT_HIDDEN_INTELLIGENCE_OPTIONS = [{
-  id: PI_CODEX_DEFAULT_INTELLIGENCE_LEVEL,
+  id: RUNTIME_DEFAULT_INTELLIGENCE_LEVEL,
   label: 'Default',
 }]
-const DEFAULT_SPEED_OPTIONS = PI_CODEX_SPEED_OPTIONS.filter((option) => option.id === PI_CODEX_DEFAULT_SPEED)
+const DEFAULT_SPEED_OPTIONS = RUNTIME_SPEED_OPTIONS.filter((option) => option.id === RUNTIME_DEFAULT_SPEED)
 
 function isNonEmptyRuntimeProvider(value: unknown): value is BrowserShellRuntimeProvider {
   return typeof value === 'string' && value.trim().length > 0
@@ -183,7 +152,16 @@ function isNonEmptyRuntimeProvider(value: unknown): value is BrowserShellRuntime
 export function providerForRuntimeModel(model?: string | null): BrowserShellRuntimeProvider | undefined {
   const value = model?.trim()
   if (!value) return undefined
+  const acpProvider = acpProviderForRuntimeModel(value, ACP_RUNTIME_PROVIDERS)
+  if (acpProvider) return acpProvider
+  const colonIndex = value.indexOf(':')
   const slashIndex = value.indexOf('/')
+  if (colonIndex > 0 && (slashIndex < 0 || colonIndex < slashIndex)) {
+    const colonProvider = value.slice(0, colonIndex)
+    if (runtimeCatalogForProvider(colonProvider)) {
+      return colonProvider
+    }
+  }
   if (slashIndex <= 0) return undefined
   return value.slice(0, slashIndex) as BrowserShellRuntimeProvider
 }
@@ -195,7 +173,7 @@ function runtimeCatalogEntries(): AgentHarnessRuntimeProviderRuntimeCatalog[] {
 
 function visibleRuntimeCatalogEntries(): AgentHarnessRuntimeProviderRuntimeCatalog[] {
   return runtimeCatalogEntries()
-    .filter((catalog) => catalog.provider !== PI_RUNTIME_PROVIDER_ID && catalog.models.length > 0)
+    .filter((catalog) => catalog.models.length > 0)
 }
 
 function isSelectableRuntimeModel(model: AgentHarnessRuntimeProviderRuntimeCatalog['models'][number]): boolean {
@@ -249,17 +227,13 @@ function selectableModelOptionForProvider(
   ))
 }
 
-function unavailableHarnessRuntimeModel(model?: string | null): boolean {
-  if (!model || isPiCodexRuntimeModel(model)) return false
-  const provider = providerForRuntimeModel(model)
-  return Boolean(provider && provider !== PI_RUNTIME_PROVIDER_ID && !runtimeCatalogForProvider(provider))
-}
-
-function discoveredAntigravityDefaultModel(): string | undefined {
-  const catalog = modelCatalogForProvider('antigravity')
-  return catalog?.models.find((model) => (
+function discoveredAcpDefaultModel(provider: BrowserShellRuntimeProvider): string | undefined {
+  const defaultAlias = acpDefaultModelId(provider)
+  const catalog = modelCatalogForProvider(provider)
+  if (catalog?.defaultModel !== defaultAlias) return undefined
+  return catalog.models.find((model) => (
     model.id === catalog.providerDefaultModel
-    && model.id !== ANTIGRAVITY_DEFAULT_MODEL
+    && model.id !== defaultAlias
     && !model.disabled
     && isSelectableRuntimeModel(model)
   ))?.id
@@ -267,9 +241,12 @@ function discoveredAntigravityDefaultModel(): string | undefined {
 
 /** Display the CLI's current model for the alias stored in existing chats. */
 export function modelPickerIdForRuntimeModel(model: string): string {
-  return model === ANTIGRAVITY_DEFAULT_MODEL
-    ? discoveredAntigravityDefaultModel() ?? model
-    : model
+  for (const provider of ACP_RUNTIME_PROVIDERS) {
+    if (model === acpDefaultModelId(provider)) {
+      return discoveredAcpDefaultModel(provider) ?? model
+    }
+  }
+  return model
 }
 
 function modelOptionForRuntimeModel(model: string | null | undefined): RuntimeProviderModel | undefined {
@@ -282,9 +259,10 @@ function modelOptionForRuntimeModel(model: string | null | undefined): RuntimePr
 function modelsFromCatalog(provider: BrowserShellRuntimeProvider): RuntimeProviderModel[] | null {
   const catalog = modelCatalogForProvider(provider)
   if (!catalog) return null
-  const hideAntigravityAlias = provider === 'antigravity' && Boolean(discoveredAntigravityDefaultModel())
+  const defaultAlias = acpDefaultModelId(provider)
+  const hideDefaultAlias = catalog.defaultModel === defaultAlias && Boolean(discoveredAcpDefaultModel(provider))
   return catalog.models
-    .filter((model) => isSelectableRuntimeModel(model) && (!hideAntigravityAlias || model.id !== ANTIGRAVITY_DEFAULT_MODEL))
+    .filter((model) => isSelectableRuntimeModel(model) && (!hideDefaultAlias || model.id !== defaultAlias))
     .map((model) => ({
       ...model,
       provider,
@@ -297,42 +275,24 @@ export function isRuntimeProvider(value: string): value is BrowserShellRuntimePr
 
 export function isEnabledRuntimeProvider(provider?: BrowserShellRuntimeProvider): provider is BrowserShellRuntimeProvider {
   if (!provider) return false
-  if (provider === PI_RUNTIME_PROVIDER_ID) return true
   return Boolean(runtimeCatalogForProvider(provider))
 }
 
 export function defaultModelForProvider(provider: BrowserShellRuntimeProvider): string {
-  if (provider === PI_RUNTIME_PROVIDER_ID) return PI_RUNTIME_PROVIDER_DATA.defaultModel
   return modelCatalogForProvider(provider)?.defaultModel ?? provider
-}
-
-export function defaultModelForPiInferenceProvider(provider: PiInferenceProviderId): string {
-  return defaultRuntimeModelForPiInferenceProvider(provider)
-}
-
-export function modelForDefaultPiInferenceProvider(
-  model: string | null | undefined,
-  provider: PiInferenceProviderId,
-): string {
-  return runtimeModelForDefaultPiInferenceProvider(model, provider)
 }
 
 export function isRuntimeModelForProvider(
   provider: BrowserShellRuntimeProvider,
   model?: string | null,
 ): boolean {
-  if (provider === PI_RUNTIME_PROVIDER_ID) return isPiCodexRuntimeModel(model)
   return Boolean(selectableModelOptionForProvider(provider, model))
 }
 
 export function runtimeModelForProvider(
   provider: BrowserShellRuntimeProvider,
   model?: string | null,
-  defaultInferenceProvider: PiInferenceProviderId = PI_DEFAULT_INFERENCE_PROVIDER_ID,
 ): string {
-  if (provider === PI_RUNTIME_PROVIDER_ID) {
-    return runtimeModelForDefaultPiInferenceProvider(model, defaultInferenceProvider)
-  }
   const normalizedModel = normalizeCodexBridgeRuntimeModelAlias(model)
   const candidate = selectableModelOptionForProvider(provider, normalizedModel)?.id
   return candidate ?? modelCatalogForProvider(provider)?.defaultModel ?? normalizedModel ?? defaultModelForProvider(provider)
@@ -368,9 +328,6 @@ export function runtimeModelOffersCredentialSource(
 export function capabilitiesForRuntimeProvider(
   provider?: BrowserShellRuntimeProvider | null,
 ): BrowserShellChatCapabilities {
-  if (provider === PI_RUNTIME_PROVIDER_ID) {
-    return { ...UNSUPPORTED_CAPABILITIES, images: true, attachments: true, pdfs: true, skills: true }
-  }
   const catalogCapabilities = provider ? runtimeCatalogForProvider(provider)?.capabilities : undefined
   return {
     ...UNSUPPORTED_CAPABILITIES,
@@ -379,7 +336,6 @@ export function capabilitiesForRuntimeProvider(
 }
 
 export function modelsForProvider(provider: BrowserShellRuntimeProvider): RuntimeProviderModel[] {
-  if (provider === PI_RUNTIME_PROVIDER_ID) return PI_RUNTIME_PROVIDER_DATA.models
   return modelsFromCatalog(provider) ?? []
 }
 
@@ -393,7 +349,7 @@ export function modelsForProvider(provider: BrowserShellRuntimeProvider): Runtim
 export function applyRuntimeProviderPresentationSeed(
   seed: Pick<NewtabPresentationSeed, 'runtime'> | null | undefined,
 ): void {
-  if (!seed || seed.runtime.selection.provider === PI_RUNTIME_PROVIDER_ID) return
+  if (!seed) return
   const provider = seed.runtime.selection.provider
   const catalog = modelCatalogForProvider(provider)
   const modelId = normalizeCodexBridgeRuntimeModelAlias(seed.runtime.selection.model)
@@ -413,7 +369,8 @@ export function applyRuntimeProviderPresentationSeed(
   const seededModel = {
     ...(existingModel ?? {
       id: modelId,
-      runtimeModelId: modelId.slice(modelId.indexOf('/') + 1),
+      runtimeModelId: acpNativeModelId(provider, modelId)
+        ?? (modelId.includes('/') ? modelId.slice(modelId.indexOf('/') + 1) : modelId),
       credentialSource: seed.runtime.selection.credentialSource,
       available: true,
     }),
@@ -454,27 +411,10 @@ export function enabledProviderForModel(model?: string | null): BrowserShellRunt
     : null
 }
 
-export function modelsForPiInferenceProvider(provider: PiInferenceProviderId): RuntimeProviderModel[] {
-  return getPiRuntimeModelsForProvider(provider).map((model) => ({
-    id: model.runtimeModelId,
-    label: model.label,
-    description: model.description,
-    thinking: model.thinking,
-    supportedThinkingLevels: model.supportedThinkingLevels,
-    supportsPrioritySpeed: model.supportsPrioritySpeed,
-    rank: model.rank,
-    provider: PI_RUNTIME_PROVIDER_ID,
-    disabled: model.disabled,
-  }))
-}
-
 export function modelsForRuntimeModel(model: string): RuntimeProviderModel[] {
   const catalog = modelCatalogForRuntimeModel(model)
   if (catalog) return modelsForProvider(catalog.provider)
-  if (unavailableHarnessRuntimeModel(model)) return []
-  const parsed = parsePiRuntimeModel(model)
-  const providerModels = modelsForPiInferenceProvider(parsed.provider)
-  return providerModels.length > 0 ? providerModels : modelsForProvider(PI_RUNTIME_PROVIDER_ID)
+  return []
 }
 
 function unavailableRuntimeModelGroup(
@@ -516,7 +456,6 @@ export function runtimeModelGroupsForModel(
 
   if (
     selectedProvider &&
-    selectedProvider !== PI_RUNTIME_PROVIDER_ID &&
     !runtimeCatalogForProvider(selectedProvider)
   ) {
     return [unavailableRuntimeModelGroup(selectedProvider, model), ...groups]
@@ -528,7 +467,6 @@ export function runtimeModelGroupsForModel(
 export function applyRuntimeProviderModelsFromSettingsPreferences(
   preferences: Record<string, unknown> | null | undefined,
 ): void {
-  applyPiRuntimeModelOverridesFromSettingsPreferences(preferences)
   agentHarnessRuntimeCatalogs = {
     ...DEFAULT_AGENT_HARNESS_RUNTIME_CATALOGS,
     ...Object.fromEntries(
@@ -569,8 +507,7 @@ export function intelligenceOptionsForRuntimeModel(model: string) {
       ? levels.map((level) => ({ id: level, label: intelligenceLabelForLevel(level) }))
       : DEFAULT_HIDDEN_INTELLIGENCE_OPTIONS
   }
-  if (unavailableHarnessRuntimeModel(model)) return DEFAULT_HIDDEN_INTELLIGENCE_OPTIONS
-  return intelligenceOptionsForPiRuntimeModel(model)
+  return DEFAULT_HIDDEN_INTELLIGENCE_OPTIONS
 }
 
 export function shouldShowIntelligenceControlForRuntimeModel(model: string): boolean {
@@ -581,8 +518,7 @@ export function shouldShowIntelligenceControlForRuntimeModel(model: string): boo
     if (!selectedModel) return catalog.composerControls?.intelligence === true
     return selectedModel.thinking === true
   }
-  if (unavailableHarnessRuntimeModel(model)) return false
-  return shouldShowPiIntelligenceControl(model)
+  return false
 }
 
 export function speedOptionsForRuntimeModel(model: string) {
@@ -591,11 +527,10 @@ export function speedOptionsForRuntimeModel(model: string) {
     if (catalog.composerControls?.speed === false) return DEFAULT_SPEED_OPTIONS
     const selectedModel = modelOptionForRuntimeModel(model)
     return selectedModel?.supportsPrioritySpeed === true
-      ? PI_CODEX_SPEED_OPTIONS
+      ? RUNTIME_SPEED_OPTIONS
       : DEFAULT_SPEED_OPTIONS
   }
-  if (unavailableHarnessRuntimeModel(model)) return DEFAULT_SPEED_OPTIONS
-  return speedOptionsForPiRuntimeModel(model)
+  return DEFAULT_SPEED_OPTIONS
 }
 
 export function clampRuntimeIntelligenceLevelForRuntimeModel(
@@ -605,12 +540,11 @@ export function clampRuntimeIntelligenceLevelForRuntimeModel(
   const catalog = modelCatalogForRuntimeModel(model)
   if (catalog && model) {
     const supported = intelligenceOptionsForRuntimeModel(model).map((option) => option.id)
-    const parsed = parsePiCodexIntelligenceLevel(level ?? PI_CODEX_DEFAULT_INTELLIGENCE_LEVEL)
+    const parsed = parseRuntimeIntelligenceLevel(level ?? RUNTIME_DEFAULT_INTELLIGENCE_LEVEL)
     const requested = parsed === 'minimal' && supported.includes('off') ? 'off' : parsed
-    return supported.includes(requested) ? requested : PI_CODEX_DEFAULT_INTELLIGENCE_LEVEL
+    return supported.includes(requested) ? requested : RUNTIME_DEFAULT_INTELLIGENCE_LEVEL
   }
-  if (unavailableHarnessRuntimeModel(model)) return PI_CODEX_DEFAULT_INTELLIGENCE_LEVEL
-  return clampPiCodexIntelligenceLevelForRuntimeModel(model, level)
+  return RUNTIME_DEFAULT_INTELLIGENCE_LEVEL
 }
 
 /**
@@ -639,11 +573,10 @@ export function clampRuntimeSpeedForRuntimeModel(
 ) {
   const catalog = modelCatalogForRuntimeModel(model)
   if (catalog && model) {
-    const parsed = parsePiCodexSpeed(speed)
+    const parsed = parseRuntimeSpeed(speed)
     return speedOptionsForRuntimeModel(model).some((option) => option.id === parsed)
       ? parsed
-      : PI_CODEX_DEFAULT_SPEED
+      : RUNTIME_DEFAULT_SPEED
   }
-  if (unavailableHarnessRuntimeModel(model)) return PI_CODEX_DEFAULT_SPEED
-  return clampPiCodexSpeedForRuntimeModel(model, speed)
+  return RUNTIME_DEFAULT_SPEED
 }

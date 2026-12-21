@@ -89,33 +89,6 @@ export { SemanticSearchTool, SemanticSearchView } from './SemanticSearch'
 export { ShimmerText } from './ShimmerText'
 export { SkillTool, SkillView } from './Skill'
 export {
-  TaskTool,
-  TaskView,
-  TaskToolPresentation,
-  TaskToolView,
-  type TaskToolPresentationProps,
-  type TaskToolViewProps,
-  type TaskToolContentEntry,
-} from './Task'
-export {
-  TerminalTool,
-  TerminalView,
-  TerminalToolPresentation,
-  TerminalToolView,
-  type TerminalToolPresentationProps,
-  type TerminalToolViewProps,
-} from './Terminal'
-export {
-  TodosTool,
-  TodosView,
-  TodosToolPresentation,
-  TodosToolView,
-  type TodosToolPresentationProps,
-  type TodosToolViewProps,
-  type SharedTodoItem,
-  type SharedTodoStatus,
-} from './Todos'
-export {
   WebFetchTool,
   WebFetchView,
   WebFetchToolPresentation,
@@ -148,7 +121,6 @@ export {
   detectToolType,
   detectToolTypeForItem,
   extractMcpResultContent,
-  extractSearchPattern,
   extractWrappedMcpToolInfo,
   findMatchingPendingMcpToolCall,
   getCodexCommandViewKind,

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import * as chatCoreModule from '@inspector/chat-core'
 import {
   type AgentAssistantEvent,
   type AgentPlanProposal,
@@ -17,6 +18,8 @@ type BrowserHarnessModule = typeof import('@inspector/chat-core/agent/browser-ha
 
 const { getBrowserHarnessTarget } =
   (Reflect.get(browserHarnessModule, 'default') ?? browserHarnessModule) as BrowserHarnessModule
+const { countDiffLines } =
+  (Reflect.get(chatCoreModule, 'default') ?? chatCoreModule) as typeof chatCoreModule
 
 type CodexFileChangeKind =
   | string
@@ -542,14 +545,8 @@ function commandActionLabel(action: CodexCommandAction, completed: boolean): str
 
 function summarizeDiff(diff?: string): { additions: number; deletions: number } {
   if (!diff) return { additions: 0, deletions: 0 }
-  let additions = 0
-  let deletions = 0
-  for (const line of diff.split('\n')) {
-    if (!line || line.startsWith('+++') || line.startsWith('---') || line.startsWith('@@')) continue
-    if (line.startsWith('+')) additions += 1
-    if (line.startsWith('-')) deletions += 1
-  }
-  return { additions, deletions }
+  const { added, removed } = countDiffLines(diff)
+  return { additions: added, deletions: removed }
 }
 
 function isUnifiedPatch(diff?: string): boolean {
@@ -627,11 +624,13 @@ function normalizeFileChangeForDisplay(change: CodexFileChange) {
     ? updatePatch(path, cleanedString(objectKind.move_path) ?? undefined, structuredPatch)
     : objectKind && (kind === 'add' || kind === 'delete') && structuredPatch
       ? addDeletePatch(path, kind, structuredPatch)
-      : (kind === 'add' || kind === 'delete') && structuredContent
-        ? fullFilePatch(path, kind, structuredContent)
+      : (kind === 'add' || kind === 'delete') && content
+        ? fullFilePatch(path, kind, content)
         : legacyHasPatch
           ? legacyDiff
-          : ''
+          : content
+            ? updatePatch(path, undefined, ['@@ -0,0 +1,' + countContentLines(content) + ' @@', ...patchContentLines(content).map(line => '+' + line)].join('\n'))
+            : ''
   const { additions, deletions } = patch
     ? summarizeDiff(patch)
     : {
@@ -642,12 +641,9 @@ function normalizeFileChangeForDisplay(change: CodexFileChange) {
   return {
     path,
     kind,
-    ...(patch ? { patch, diffString: patch, diff: patch } : {}),
-    ...(content && kind === 'delete' ? { beforeFullFileContent: content } : {}),
-    ...(content && kind !== 'delete' ? { afterFullFileContent: content } : {}),
+    ...(patch ? { patch } : {}),
     linesAdded: additions,
     linesRemoved: deletions,
-    newFile: kind === 'add',
   }
 }
 
@@ -667,7 +663,7 @@ function pathFromDiffHeader(patch: string): string | null {
 /** Identifies what a file's change says, without keeping its text alive. */
 function fileChangeFingerprint(file: ReturnType<typeof normalizeFileChangeForDisplay>): string {
   const hash = createHash('sha1')
-  for (const part of [file.kind, file.patch ?? '', file.beforeFullFileContent ?? '', file.afterFullFileContent ?? '']) {
+  for (const part of [file.kind, file.patch ?? '']) {
     hash.update(String(part.length)).update('\0').update(part)
   }
   return hash.digest('base64')
@@ -1601,8 +1597,6 @@ export class CodexCanonicalEventNormalizer {
     }
 
     const files = changes.map(normalizeFileChangeForDisplay)
-    const additions = files.reduce((total, file) => total + file.linesAdded, 0)
-    const deletions = files.reduce((total, file) => total + file.linesRemoved, 0)
     const event = toolEvent({
       kind: 'tool.completed',
       status: 'completed',
@@ -1610,16 +1604,7 @@ export class CodexCanonicalEventNormalizer {
       toolName: 'CodexApplyPatch',
       label: 'Applying patch',
       args: { path },
-      result: {
-        success: {
-          path,
-          ...(isMultiFileChange ? { files } : {}),
-          ...(!isMultiFileChange && files[0] ? files[0] : {}),
-          linesAdded: additions,
-          linesRemoved: deletions,
-          newFile: files.length > 0 && files.every((file) => file.newFile),
-        },
-      },
+      result: { success: { path } },
       tool: patchToolMetadata(),
       raw,
     })

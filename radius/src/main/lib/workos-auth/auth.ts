@@ -60,6 +60,10 @@ const PKCE_TTL_MS = 10 * 60 * 1000
 const TOKEN_REFRESH_BUFFER_MS = 10 * 1000
 const AUTH_HTTP_TIMEOUT_MS = 30_000
 const MAX_PROVIDER_MISMATCH_RETRIES = 1
+// Back-off after a failed background refresh, same schedule as the secure-store
+// cool-down (#567). Without it, every getSession() caller retried the refresh
+// while the network was down (#652).
+const REFRESH_BACKOFF_DELAYS_MS = [5_000, 15_000, 30_000, 60_000, 120_000, 300_000]
 
 export function isWorkOSAuthConfigured(): boolean {
   return Boolean(CLIENT_ID && BACKEND_BASE_URL)
@@ -127,6 +131,7 @@ export function isWorkOSAuthSavedSignInUnreadable(): boolean {
 }
 
 let inflightRefresh: Promise<BrowserShellWorkOSAuthSession> | null = null
+
 // Counts completed changes to the stored session: a sign-in, a refresh, or a
 // sign-out. A refresh remembers the count it started from, and its result is
 // dropped if the count has moved by the time it comes back.
@@ -173,6 +178,11 @@ function readSessionSnapshot(): Promise<StoredSessionSnapshot> {
   }
   return inflightSessionSnapshot
 }
+
+// Remembers that refreshing THIS stored session just failed, so the next
+// getSession() waits instead of hammering the auth backend.
+let failedRefresh: { sessionId: string; attempts: number; retryAt: number } | null = null
+
 
 function emptyWorkOSAuthStore(): WorkOSAuthStoreSchema {
   return { session: null, pkce: null }
@@ -504,6 +514,9 @@ async function persistTokenResponse(
     sessionId: session.sessionId,
     expiresAt: session.expiresAt,
   })
+  // A completed refresh, sign-in or email verification proves the network and
+  // the tokens work, so the next failure starts a fresh streak (#652).
+  failedRefresh = null
   return toPublicSession(session)
 }
 
@@ -589,7 +602,12 @@ async function postAuthJsonImpl(
     // Transport failure — no HTTP response was received (proxy/VPN/DNS/TLS/
     // offline). Record the underlying cause for telemetry and surface an
     // actionable message instead of the raw "fetch failed".
-    captureMainException(error, { scope: 'workos-auth:transport', path, ...describeAuthError(error) })
+    // A background refresh reports this once per failure streak instead (see
+    // handleRefreshFailure), so an offline install does not emit one event per
+    // attempt; sign-in flows still report every attempt.
+    if (path !== 'refresh') {
+      captureMainException(error, { scope: 'workos-auth:transport', path, ...describeAuthError(error) })
+    }
     throw new Error(
       "Radius couldn't reach the sign-in server. Check your connection — if you're on a VPN or restricted network, try switching it off or changing networks, then sign in again.",
       { cause: error },
@@ -1016,6 +1034,16 @@ export async function getSession(options: { rejectIfUnavailable?: boolean } = {}
   // refresh produce exactly one warn / Sentry event / clearSession per logical
   // failure, not one per awaiter.
   if (!inflightRefresh) {
+    // One failing install produced almost all of RADIUS-AX's volume: with no
+    // memory of the last failure, every caller (renderer IPC, Sentry user sync,
+    // settings snapshot, sync) cost a request per call while offline (#652).
+    if (failedRefresh?.sessionId === current.sessionId && Date.now() < failedRefresh.retryAt) {
+      authDebug('session:refresh:backoff', {
+        sessionId: current.sessionId,
+        retryInMs: failedRefresh.retryAt - Date.now(),
+      })
+      return toPublicSession(current)
+    }
     const refreshGeneration = snapshot.generation
     const refreshPromise = refreshSession(current, refreshGeneration)
       .catch((error) => handleRefreshFailure(current, error, refreshGeneration))
@@ -1069,6 +1097,9 @@ async function handleRefreshFailure(
     return await readCurrentPublicSession()
   }
   const transient = isTransientRefreshError(error)
+  // Streak accounting comes first: both the back-off and the "report one
+  // failure per streak" rule key off it.
+  const streak = transient && failedRefresh?.sessionId === session.sessionId ? failedRefresh.attempts : 0
   // Log unconditionally (not just under RADIUS_WORKOS_AUTH_DEBUG): this is the
   // exact moment a user silently loses their session, and a post-auto-update
   // relaunch — before the network stack / Keychain are warm — is the main
@@ -1079,20 +1110,28 @@ async function handleRefreshFailure(
     expiresAt: session.expiresAt,
     transient,
     sessionCleared: !transient,
+    streakAttempt: streak + 1,
     httpStatus: error instanceof WorkOSAuthHttpError ? error.status : undefined,
     ...describeAuthError(error),
   }
   console.warn('[browser-shell:workos-auth] session refresh failed', failureContext)
   // Sentry: `sessionCleared: true` events are real user logouts; transient
   // ones are the near-misses that used to log users out before ISSUE-0.
-  captureMainException(error, failureContext)
+  // Only the first failure of a streak is reported; one attempt used to cost
+  // two events (raw transport cause plus this wrapped error).
+  if (streak === 0) {
+    captureMainException(error, failureContext)
+  }
   if (transient) {
     // Transport/timeout failure — the request never reached the WorkOS
     // backend, so the refresh token is still valid. Do NOT delete it: keep
-    // the stored session so the next getSession() retries, and keep the user
+    // the stored session so a later getSession() retries, and keep the user
     // signed in instead of bouncing them to the login screen. The access
-    // token is stale, but callers re-driving getSession() will refresh once
-    // connectivity is restored.
+    // token is stale, and the returned expiresAt says so; the back-off below
+    // decides when the next background attempt may happen.
+    const attempts = streak + 1
+    const delayMs = REFRESH_BACKOFF_DELAYS_MS[Math.min(attempts - 1, REFRESH_BACKOFF_DELAYS_MS.length - 1)]
+    failedRefresh = { sessionId: session.sessionId, attempts, retryAt: Date.now() + delayMs }
     return toPublicSession(session)
   }
   // The backend actively rejected the refresh token (revoked / expired /
@@ -1231,6 +1270,8 @@ async function clearStoredSession(expectedGeneration?: number): Promise<boolean>
 
 export async function clearSession(): Promise<void> {
   await clearStoredSession()
+  // A sign-out drops the back-off with the session it belonged to.
+  failedRefresh = null
 }
 
 export async function getLogoutUrl(sessionId: string, returnTo?: string): Promise<string> {

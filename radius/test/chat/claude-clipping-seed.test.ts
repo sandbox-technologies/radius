@@ -1,3 +1,4 @@
+import { decodeConversation } from '../../src/shared/chat/conversation.ts'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -6,7 +7,7 @@ import test from 'node:test'
 import { seedClaudeClippingChat, CLAUDE_CLIPPING_CHAT_ID } from './fixtures/claude-clipping-seed.ts'
 import { openAgentChatDatabase } from '../../src/main/lib/chat/chat-sqlite.ts'
 import { openChatTurnJournal } from '../../src/main/lib/chat/chat-turn-journal.ts'
-import { projectChatTurnForViewport } from '../../src/main/lib/chat/chat-turn-viewport-projection.ts'
+import { ConversationService } from '../../src/main/radiusd/conversation-service.ts'
 import { SubagentStore } from '../../src/main/lib/chat/subagent-store.ts'
 
 test('the synthetic clipping fixture hydrates through production persistence without modifying existing chats', async () => {
@@ -15,12 +16,12 @@ test('the synthetic clipping fixture hydrates through production persistence wit
     const seeded = await seedClaudeClippingChat(home)
     const db = openAgentChatDatabase({ dbPath: seeded.dbPath })
     const journal = openChatTurnJournal({ db, blobDir: join(home, 'state', 'chat-blobs') })
-    const [turn] = journal.getConversationTurns(CLAUDE_CLIPPING_CHAT_ID)
+    const [turn] = journal.listConversationTurns(CLAUDE_CLIPPING_CHAT_ID).map(row => journal.getTurnForRequest(row.conversationId, row.requestId)!)
     assert.equal(turn.status, 'completed')
-    assert.equal(turn.events.length, 5)
+    assert.equal(turn.events.length, 6)
     assert.equal(turn.events.filter(event => event.payload.toolName === 'WebFetch').length, 2)
-    const projection = projectChatTurnForViewport(0, turn.events)
-    const projected = JSON.stringify(projection.agentRuns)
+    const projection = new ConversationService(db).read({ conversationId: CLAUDE_CLIPPING_CHAT_ID, limit: 8, revisions: new Map() }, new Set())!
+    const projected = JSON.stringify(decodeConversation(projection).changed[0].runs)
     assert.match(projected, /ClaudeSubagentActivity/)
     assert.match(projected, /WebFetch/)
     assert.match(projected, /SYNTHETIC UI FIXTURE COMPLETE/)
@@ -29,7 +30,7 @@ test('the synthetic clipping fixture hydrates through production persistence wit
     assert.equal(children.agents[0].provider, 'claude-code')
     assert.equal(children.agents[0].status, 'completed')
     await assert.rejects(seedClaudeClippingChat(home), /Refusing to overwrite/)
-    assert.equal(journal.getConversationTurns(CLAUDE_CLIPPING_CHAT_ID)[0].events.length, 5)
+    assert.equal(journal.listConversationTurns(CLAUDE_CLIPPING_CHAT_ID).map(row => journal.getTurnForRequest(row.conversationId, row.requestId)!)[0].events.length, 6)
   } finally {
     await rm(home, { recursive: true, force: true })
   }

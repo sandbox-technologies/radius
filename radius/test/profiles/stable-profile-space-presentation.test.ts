@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { EventEmitter } from 'node:events'
 import { setCloseDiagnosticSink, type CloseDetail } from '../../src/main/windows/close-diagnostic-events'
 import { StableProfileSpacePresentation, type StableSpaceWindow } from '../../src/main/features/profiles/window-manager/stable-profile-space-presentation'
 
@@ -8,10 +9,15 @@ class Window implements StableSpaceWindow {
   accepted = true
   lease: StableSpaceWindow | null = null
   presentations: number[] = []
+  preparations: number[] = []
+  preparationCancelled = 0
+  prepare: (source: StableSpaceWindow) => Promise<boolean> = async () => this.accepted
   constructor(readonly id: number) {}
   isDestroyed() { return this.destroyed }
   setBrowserWindowPresentationHost(host: StableSpaceWindow | null) { this.lease = host; return this.accepted }
   presentBrowserViewportSource(source: StableSpaceWindow) { this.presentations.push(source.id); return this.accepted }
+  prepareBrowserWindowPresentation(source: StableSpaceWindow) { this.preparations.push(source.id); return this.prepare(source) }
+  cancelBrowserWindowPresentationPreparation() { this.preparationCancelled++ }
 }
 
 function neutralFixture(ready?: (window: Window) => Promise<void>) {
@@ -37,6 +43,79 @@ function neutralFixture(ready?: (window: Window) => Promise<void>) {
   surface.createSurface(host, bootstrap)
   return { host, bootstrap, imported, events, closed, surface, veto: (id: number) => { veto = id } }
 }
+
+test('explicit presentation protects a cold target without selecting it and cancellation releases the lease', async () => {
+  const { host, bootstrap, imported, events, surface } = neutralFixture()
+  let restoring = false, held = false, finish!: (ready: boolean) => void
+  const contents = Object.assign(new EventEmitter(), {
+    isDestroyed: () => false, getOSProcessId: () => 0, isLoadingMainFrame: () => restoring,
+    getRestorableHostState: () => ({ phase: restoring ? 'restoring' : 'checkpointed', checkpointBytes: 1200 }),
+    _acquireBackgroundRendering() { held = true; return 7 },
+    _releaseBackgroundRendering(token: number) { assert.equal(token, 7); held = false; return true },
+  })
+  Object.assign(imported, { webContents: contents })
+  surface.attach(bootstrap, imported)
+  host.prepare = () => {
+    restoring = true
+    contents.emit('did-start-loading')
+    return new Promise(resolve => { finish = resolve })
+  }
+  const preparation = surface.prepare(bootstrap, imported)
+  assert(held)
+  assert.equal(surface.active(host), bootstrap)
+  assert.deepEqual(events, [])
+  preparation.cancel()
+  assert(!held)
+  assert.deepEqual(contents.eventNames(), [])
+  finish(false)
+  assert.equal(await preparation.ready, false)
+  assert.equal(surface.active(host), bootstrap)
+  assert.equal(host.preparationCancelled, 1)
+})
+
+test('native preparation leaves engine, product chrome and focus unchanged until commit', async () => {
+  const { host, bootstrap, imported, events, surface } = neutralFixture()
+  surface.attach(bootstrap, imported)
+  let finish!: (ready: boolean) => void
+  host.prepare = () => new Promise(resolve => { finish = resolve })
+  const preparation = surface.prepare(bootstrap, imported)
+  assert.deepEqual(host.preparations, [imported.id])
+  assert.deepEqual(host.presentations, [bootstrap.id])
+  assert.deepEqual(events, [])
+  assert.equal(surface.active(host), bootstrap)
+  finish(true); assert.equal(await preparation.ready, true)
+  assert.equal(surface.active(host), bootstrap)
+  surface.present(bootstrap, imported); preparation.cancel()
+  assert.equal(surface.active(host), imported)
+  assert.deepEqual(events, ['present:1:2'])
+  assert.equal(host.preparationCancelled, 1)
+})
+
+test('deleting the active Space waits for native replacement preparation before closing it', async () => {
+  const { host, bootstrap, imported, events, surface } = neutralFixture()
+  surface.attach(bootstrap, imported)
+  let finish!: (ready: boolean) => void
+  host.prepare = () => new Promise(resolve => { finish = resolve })
+  const closing = surface.closeMember(bootstrap)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(events, [])
+  assert.equal(bootstrap.isDestroyed(), false)
+  assert.equal(surface.active(host), bootstrap)
+  finish(true); assert.equal(await closing, true)
+  assert.deepEqual(events, ['present:1:2', 'close:1'])
+  assert.equal(host.preparationCancelled, 1)
+})
+
+test('failed replacement preparation preserves the active Space and releases native protection', async () => {
+  const { host, bootstrap, imported, events, surface } = neutralFixture()
+  surface.attach(bootstrap, imported)
+  host.prepare = async () => false
+  await assert.rejects(surface.closeMember(bootstrap), /cancelled the Space preparation/)
+  assert.deepEqual(events, [])
+  assert.equal(bootstrap.isDestroyed(), false)
+  assert.equal(surface.active(host), bootstrap)
+  assert.equal(host.preparationCancelled, 1)
+})
 
 test('presentation host has no profile membership and intercepts close even with one runtime', () => {
   const { host, bootstrap, surface } = neutralFixture()

@@ -6,7 +6,6 @@ const { join } = require('node:path')
 const { app, BrowserWindow } = require('electron')
 
 const runDir = process.env.RADIUS_VIEWPORT_FOCUS_RUN_DIR
-const { NativeBrowserShellViewportFocusController } = require(join(runDir, 'focus-controller.cjs'))
 const { nativeActiveTabForClose } = require(join(runDir, 'close-target.cjs'))
 app.setPath('userData', join(runDir, 'profile'))
 app.commandLine.appendSwitch('use-mock-keychain')
@@ -35,8 +34,7 @@ async function runCase(direction, closeIndex) {
     },
     browserTabSessionOptions: { maxTabs: 2 },
   })
-  const failures = []
-  const controller = new NativeBrowserShellViewportFocusController(window, (error) => failures.push(String(error)))
+  const controller = window.tabs
   try {
     await window.loadURL('data:text/html,<body>Isolated split focus regression</body>')
     await waitFor(() => {
@@ -98,11 +96,10 @@ async function runCase(direction, closeIndex) {
     assert.equal(closed.closed, true)
     assert.deepEqual(window.getBrowserTabs().map((tab) => tab.webContentsHandleId), [survivor.webContentsHandleId])
     assert.equal(nativeActiveTabForClose(window.getBrowserTabs())?.webContentsHandleId, survivor.webContentsHandleId)
-    assert.deepEqual(failures, [])
     result.cases.push({ direction, closeIndex, stages, closedTabId: selected.webContentsHandleId,
       remainingTabId: survivor.webContentsHandleId, closed })
   } finally {
-    controller.release()
+    controller.releaseViewports()
     window.destroy()
   }
 }

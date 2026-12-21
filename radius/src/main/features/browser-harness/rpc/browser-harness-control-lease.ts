@@ -58,6 +58,10 @@ export function createBrowserHarnessControlLease(input: {
   return lease
 }
 
+export function adoptBrowserHarnessControlLease(lease: RadiusAgentHostBrowserHarnessControlLease, provider: string) {
+  leasesByKey.set(leaseKey(lease), { ...lease, provider, lastRefreshAt: Date.now(), state: 'active' })
+}
+
 export function refreshBrowserHarnessControlLease(
   lease: RadiusAgentHostBrowserHarnessControlLease | undefined,
   now = Date.now(),

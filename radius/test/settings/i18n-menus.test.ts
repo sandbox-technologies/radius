@@ -109,12 +109,28 @@ function loadApplicationMenuHarness(
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText
 
-  let installedAppMenu: Array<Record<string, unknown>> = []
-  let installedDockMenu: Array<Record<string, unknown>> = []
-  const findUpdateItem = (items: Array<Record<string, unknown>>): Record<string, unknown> | undefined =>
-    items
-      .flatMap((item) => [item, ...(Array.isArray(item.submenu) ? (item.submenu as Array<Record<string, unknown>>) : [])])
-      .find((item) => item.id === 'radius-update')
+  // Model Electron's Menu/Submenu objects, not raw template arrays. The
+  // production profile-radio index must traverse the same shape it gets from
+  // Electron; the assertions below still inspect plain template projections.
+  type NativeMenu = { items: Array<Record<string, unknown>> }
+  let installedAppMenu: NativeMenu = { items: [] }
+  let installedDockMenu: NativeMenu = { items: [] }
+  const buildMenu = (template: Array<Record<string, unknown>>): NativeMenu => ({
+    items: template.map(item => ({ ...item,
+      ...(Array.isArray(item.submenu) ? { submenu: buildMenu(item.submenu) } : {}),
+    })),
+  })
+  const toTemplate = (menu: NativeMenu): Array<Record<string, unknown>> => menu.items.map(item => ({
+    ...item, ...(item.submenu ? { submenu: toTemplate(item.submenu as NativeMenu) } : {}),
+  }))
+  const findUpdateItem = (menu: NativeMenu): Record<string, unknown> | undefined => {
+    for (const item of menu.items) {
+      if (item.id === 'radius-update') return item
+      const nested = item.submenu && findUpdateItem(item.submenu as NativeMenu)
+      if (nested) return nested as Record<string, unknown>
+    }
+    return undefined
+  }
 
   const exports = {} as {
     installApplicationMenu: (deps: ApplicationMenuDeps) => void
@@ -130,7 +146,7 @@ function loadApplicationMenuHarness(
 
   evaluate(
     exports,
-    { platform, env: { BROWSER_SHELL_REPLAY_MENU: '1' } },
+    { platform, env: {} },
     (name: string) => {
       if (name === 'electron') {
         return {
@@ -139,16 +155,16 @@ function loadApplicationMenuHarness(
             isPackaged: true,
             showAboutPanel: () => {},
             dock: {
-              setMenu: (template: Array<Record<string, unknown>>) => {
-                installedDockMenu = template
+              setMenu: (menu: NativeMenu) => {
+                installedDockMenu = menu
               },
             },
           },
           webContents: { getFocusedWebContents: () => null },
           Menu: {
-            buildFromTemplate: (template: Array<Record<string, unknown>>) => template,
-            setApplicationMenu: (template: Array<Record<string, unknown>>) => {
-              installedAppMenu = template
+            buildFromTemplate: buildMenu,
+            setApplicationMenu: (menu: NativeMenu) => {
+              installedAppMenu = menu
             },
             getApplicationMenu: () => ({
               getMenuItemById: (id: string) =>
@@ -162,11 +178,6 @@ function loadApplicationMenuHarness(
       if (name.endsWith('/synthetic-key-log')) return { recentSyntheticKeys: () => [] }
       if (name.endsWith('/keybindings-store')) {
         return { getEffectiveShortcutEntries: () => shortcutSnapshot }
-      }
-      if (name.endsWith('/replay-menu')) {
-        return {
-          buildReplayMenuItems: () => [{ label: t('contextMenu.replay.statusOff'), enabled: false }],
-        }
       }
       if (name.endsWith('/chat-history-menu-groups')) {
         return { groupChatHistoryEntriesByCreatedDate }
@@ -182,8 +193,8 @@ function loadApplicationMenuHarness(
     installApplicationMenu: exports.installApplicationMenu,
     refreshApplicationMenu: exports.refreshApplicationMenu,
     syncApplicationUpdateMenu: exports.syncApplicationUpdateMenu,
-    getAppMenu: () => installedAppMenu,
-    getDockMenu: () => installedDockMenu,
+    getAppMenu: () => toTemplate(installedAppMenu),
+    getDockMenu: () => toTemplate(installedDockMenu),
     getUpdateItem: () => findUpdateItem(installedAppMenu),
   }
 }
@@ -204,7 +215,7 @@ test('menu catalog covers macOS HIG terminology and source files carry no typeof
     new URL('../../src/main/features/bookmarks/bookmark-overflow-menu.ts', import.meta.url),
     'utf8',
   )
-  assert.doesNotMatch(appMenuSource, /typeof t === 'function'|function tr\(|localizeUpdateButtonLabel/)
+  assert.doesNotMatch(appMenuSource, /typeof t === 'function'|function tr\(|localizeUpdateButtonLabel|getRadiusLocale\(\)\s*===\s*'zh-CN'/)
   assert.doesNotMatch(bookmarkOverflowSource, /typeof t === 'function'|\bconst tr =/)
 })
 
@@ -222,7 +233,7 @@ test('application menu leaves Electron role labels unset in English and includes
   const enMenu = harness.getAppMenu()
   assert.deepEqual(
     enMenu.map((item) => item.label ?? `role:${String(item.role)}`),
-    ['Radius', 'File', 'role:editMenu', 'View', 'History', 'Dev', 'Replay', 'Window', 'Help'],
+    ['Radius', 'File', 'role:editMenu', 'View', 'History', 'Dev', 'Window', 'Help'],
   )
 
   const enAppSubmenu = (enMenu[0].submenu ?? []) as Array<{ role?: string; label?: string }>
@@ -238,6 +249,11 @@ test('application menu leaves Electron role labels unset in English and includes
     assert.equal(roleEntry.label, undefined, `English role ${role} must omit label`)
   }
 
+  const enWindowSubmenu = (enMenu[6].submenu ?? []) as Array<{ role?: string; label?: string }>
+  const enNestedWindowRole = enWindowSubmenu.find((item) => item.role === 'window')
+  assert.ok(enNestedWindowRole, 'expected nested Electron role window in English Window submenu')
+  assert.equal(enNestedWindowRole.label, undefined, 'English nested role window must omit label')
+
   const enDock = harness.getDockMenu()
   assert.deepEqual(
     enDock.map((item) => item.label),
@@ -249,7 +265,7 @@ test('application menu leaves Electron role labels unset in English and includes
   const zhMenu = harness.getAppMenu()
   assert.deepEqual(
     zhMenu.map((item) => item.label),
-    ['Radius', '文件', '编辑', '显示', '历史记录', '开发', '回放', '窗口', '帮助'],
+    ['Radius', '文件', '编辑', '显示', '历史记录', '开发', '窗口', '帮助'],
   )
 
   const appSubmenu = (zhMenu[0].submenu ?? []) as Array<{ label?: string }>
@@ -304,14 +320,12 @@ test('application menu leaves Electron role labels unset in English and includes
   assert.ok(seeMore)
   assert.match(seeMore.submenu?.[0]?.label ?? '', /年.*月.*日/)
 
-  const replaySubmenu = (zhMenu[6].submenu ?? []) as Array<{ label?: string }>
-  assert.equal(replaySubmenu[0]?.label, '回放（已关闭）')
-
-  const windowSubmenu = (zhMenu[7].submenu ?? []) as Array<{ label?: string }>
+  const windowSubmenu = (zhMenu[6].submenu ?? []) as Array<{ role?: string; label?: string }>
   assert.deepEqual(
     windowSubmenu.map((item) => item.label).filter(Boolean),
-    ['最小化', '缩放', '上一个窗格或空间', '下一个窗格或空间', '前置全部窗口'],
+    ['最小化', '缩放', '上一个窗格或空间', '下一个窗格或空间', '前置全部窗口', '窗口'],
   )
+  assert.equal(windowSubmenu.find((item) => item.role === 'window')?.label, '窗口')
 
   const zhDock = harness.getDockMenu()
   assert.deepEqual(

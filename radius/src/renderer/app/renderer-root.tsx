@@ -1,11 +1,7 @@
 import * as React from 'react'
 
 import { rendererNativeBrowserShellModeStore } from '@renderer/features/native-shell/native-browser-shell-mode'
-
-const NativeBrowserHostApp = React.lazy(async () => {
-  const module = await import('./native-browser-host-app')
-  return { default: module.default }
-})
+import NativeBrowserHostApp from './native-browser-host-app'
 
 const CompatibilityBrowserApp = React.lazy(async () => {
   const module = await import('./App')

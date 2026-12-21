@@ -28,7 +28,7 @@ export function childTurnDiffDataSource(conversationId: string, turnId: string, 
       return [{
         turnId, seq, eventId: `${turnId}:${seq}`, runId: id, projectPath, toolId: null,
         path: path.basename(file.path), status: file.kind === 'add' ? 'added' : file.kind === 'delete' ? 'deleted' : 'modified',
-        additions: file.additions, deletions: file.deletions, patch: file.patch ?? null, displayDiff: null,
+        additions: file.linesAdded, deletions: file.linesRemoved, patch: file.patch ?? null, displayDiff: null,
         firstChangedLine: null, isBinary: false, createdAt: child?.updatedAt ?? 0,
       }]
     }),

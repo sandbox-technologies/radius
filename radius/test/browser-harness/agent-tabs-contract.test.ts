@@ -112,7 +112,10 @@ test('turn registry cleanup leaves browser target lifetime to the session layer'
   assert.match(sessionRegistry, /disposeByConversation/)
   assert.match(sessionRegistry, /SESSION_IDLE_TTL_MS/)
   assert.match(sessionRegistry, /sweepIdle/)
-  assert.match(chatTurnService, /releaseAgentControlledTabsAtTurnEnd\(active\)/)
+  assert.match(chatTurnService, /emitHostEffect\(\{ type: 'ended', requestId: active\.requestId/)
+  const desktop = await source('radius/src/main/lib/chat/chat-turn-runtime.ts')
+  assert.match(desktop, /lease\?\.requestId !== effect\.requestId\) continue[\s\S]*releaseAgentControlledTabsAtTurnEnd\(context\)/)
+  assert.match(desktop, /\.finally\(\(\) => agentTabsController\.releaseOwner\(context\)\)/)
 })
 
 test('agent tabs controller routes through the browser harness turn registry', async () => {

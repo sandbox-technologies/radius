@@ -43,18 +43,18 @@ import { resolveCodexBridgeNativeConfigForRequest } from '../../src/main/lib/cod
 import {
   createCodexRuntimeConfiguration,
   createCodexRuntimeExtension,
-} from '../../src/main/lib/codex/codex-runtime-extension.ts'
+} from '../../src/main/extensions/agent-harnesses/codex/index.ts'
 import { CodexCanonicalEventNormalizer } from '../../src/main/lib/codex/codex-canonical-events.ts'
 import { getRuntimeManagedAgentExtensionForProvider } from '../../src/main/lib/agent-runtime/extensions/service.ts'
 import {
   awaitPermissionDecision,
   resolvePermissionReply,
 } from '../../src/main/lib/agent-runtime/permission-router.ts'
+import { handleCodexUserInputRequest } from '../../src/main/lib/codex/approvals.ts'
 import {
   abortCodexBridgeRun,
   buildCodexTurnInput,
   codexSkillExtraRoots,
-  handleCodexUserInputRequest,
   runCodexBridgeChat,
   steerCodexBridgeRun,
 } from '../../src/main/lib/codex/codex-bridge-runner.ts'
@@ -68,9 +68,9 @@ import {
   codexModelFromRuntimeModel,
   parseCodexBridgeRuntimeModel,
 } from '../../src/shared/codex/codex-bridge-runtime.ts'
-import type { ToolDefinition } from '../../src/main/lib/pi/runtime-extension/types.ts'
+import type { ToolDefinition } from '../../src/main/lib/browser-use/types.ts'
 import type { BrowserShellChatEndPayload, BrowserShellChatStartRequest } from '../../src/shared/chat/contracts.ts'
-import { buildHarnessFailureReport } from '../../src/main/lib/observability/agent-harness-failure-data.ts'
+import { selectHarnessFailureDetails } from '../../src/shared/chat/harness-failure.ts'
 
 type CanonicalEventGrammarModule = typeof import('@inspector/chat-core/agent/canonical-event-grammar')
 
@@ -1117,6 +1117,25 @@ test('Codex partial-answer phase survives item start, streamed deltas, and compl
   assert.equal(completed.payload.startedAtMs, delta.payload.startedAtMs)
 })
 
+test('codex file changes count a changed SQL comment as one line in and one out', () => {
+  const normalizer = new CodexCanonicalEventNormalizer('codex-run-sql')
+  const events = normalizer.normalize({
+    method: 'item/completed',
+    params: {
+      turnId: 'turn-sql',
+      item: {
+        id: 'file-sql',
+        type: 'file_change',
+        status: 'completed',
+        changes: [{ path: 'db/schema.sql', kind: 'modify', diff: '@@ -1,2 +1,2 @@\n--- TODO: add email\n+-- email is required\n SELECT 1;\n' }],
+      },
+    },
+  })
+  const file = events.find((event) => event.kind === 'file.patch.updated')?.payload.file as
+    { linesAdded?: number; linesRemoved?: number } | undefined
+  assert.deepEqual({ linesAdded: file?.linesAdded, linesRemoved: file?.linesRemoved }, { linesAdded: 1, linesRemoved: 1 })
+})
+
 test('codex app-server notifications normalize directly to canonical Radius events', () => {
   const normalizer = new CodexCanonicalEventNormalizer('codex-run-test')
 
@@ -1255,9 +1274,9 @@ test('codex app-server notifications normalize directly to canonical Radius even
   })
   const modifiedContent = (modifiedContentEvents[1]?.payload as { file?: Record<string, unknown> } | undefined)?.file
   assert.equal(modifiedContent?.kind, 'modify')
-  assert.equal(modifiedContent?.newFile, false)
+  assert.equal(modifiedContent?.newFile, undefined)
   assert.equal(modifiedContent?.linesAdded, 3)
-  assert.equal(modifiedContent?.afterFullFileContent, '# Test Markdown File\n\nCreated by Codex.\n')
+  assert.match(String(modifiedContent?.patch), /\+Created by Codex\./)
 
   const deletedFileEvents = normalizer.normalize({
     method: 'item/completed',
@@ -1276,7 +1295,7 @@ test('codex app-server notifications normalize directly to canonical Radius even
   })
   const deletedFile = (deletedFileEvents[1]?.payload as { file?: Record<string, unknown> } | undefined)?.file
   assert.equal(deletedFile?.kind, 'delete')
-  assert.equal(deletedFile?.newFile, false)
+  assert.equal(deletedFile?.newFile, undefined)
   assert.equal(deletedFile?.linesAdded, 0)
   assert.equal(deletedFile?.linesRemoved, 3)
   assert.match(String(deletedFile?.patch), /deleted file mode 100644/)
@@ -2960,14 +2979,12 @@ test(`codex bridge preserves terminal diagnostics for ${scenario}`, { timeout: 1
     })
     assert.equal(endPayloads.length, 1, 'exit and pending-RPC rejection must settle once')
     const end = endPayloads[0]
-    const report = buildHarnessFailureReport(JSON.parse(JSON.stringify(end)), {
-      requestId, runId: 'run-exit-test', turnId: 'turn-exit-test', conversationId: 'conversation-exit-test', provider: 'codex-bridge', model: 'test-model',
-    })
+    const failure = selectHarnessFailureDetails(JSON.parse(JSON.stringify(end)).harnessFailure)
+    assert.deepEqual(failure, end.harnessFailure)
     if (scenario === 'completed' || scenario === 'cancelled') {
       assert.equal(end.ok, scenario === 'completed')
       if (scenario === 'cancelled') assert.equal(end.reason, 'aborted')
       assert.equal(end.harnessFailure, undefined)
-      assert.equal(report, null)
       return
     }
     assert.equal(end.ok, false)
@@ -2978,14 +2995,11 @@ test(`codex bridge preserves terminal diagnostics for ${scenario}`, { timeout: 1
     assert.equal(end.harnessFailure.failureCode, scenario === 'sqlite' ? 'sqlite_state_init_failed' : 'app_server_exited')
     assert.equal(end.harnessFailure.exitCode, scenario === 'signal' ? null : scenario === 'sqlite' ? 1 : 0)
     assert.equal(end.harnessFailure.signal, scenario === 'signal' ? 'SIGTERM' : null)
-    assert.ok(report)
-    assert.equal(report.options.extra.runId, 'run-exit-test')
-    assert.equal(report.options.extra.failureCode, end.harnessFailure.failureCode)
     if (scenario === 'sqlite') {
       assert.match(end.message ?? '', /couldn't initialize its local database/)
       assert.equal(end.harnessFailure.sqliteCause, 'unknown')
     }
-    assert.doesNotMatch(JSON.stringify({ end, report }), /private-name|database is locked|corrupt/)
+    assert.doesNotMatch(JSON.stringify(end), /private-name|database is locked|corrupt/)
   } finally {
     restore()
     await rm(dir, { recursive: true, force: true })

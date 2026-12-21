@@ -1952,6 +1952,24 @@ test('late steers keep the sink attached only while the CLI reports queued input
   await manager.closeAll()
 })
 
+test('an interrupted Claude inference hands off to its steer on the same sink', async t => {
+  const { manager, clients } = managerWithFakes()
+  t.after(() => manager.closeAll())
+  const recorder = recordingSink()
+  const request = startRequest({ conversationId: 'steer-interruption' })
+  const done = manager.startTurn(turnOpts(request, recorder.sink))
+  await waitUntil(() => clients[0]?.sent.length === 1)
+  manager.steerTurn(request.requestId, 'Change direction')
+  clients[0].push({ type: 'result', subtype: 'error_during_execution', is_error: true, queued_turn_count: 0,
+    errors: ['[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=null'] })
+  clients[0].push({ type: 'assistant', message: { id: 'steered', content: [{ type: 'text', text: 'Changed' }] } })
+  clients[0].push({ type: 'result', subtype: 'success', result: 'Changed', is_error: false })
+  await done
+  assert.deepEqual(recorder.ends, [{ ok: true, reason: undefined }])
+  assert.ok(recorder.events.some(event => event.payload.text === 'Changed'))
+  assert.ok(!recorder.events.some(event => event.kind === 'turn.error'))
+})
+
 test('an error ends its turn despite queued input and subsequent output gets a new turn', async (t) => {
   const continuation = recordingSink()
   let continuationCount = 0

@@ -1092,7 +1092,8 @@ export function useBrowserShellImageAttachments() {
     [attachments],
   )
 
-  return {
+  // A transcript update must not invalidate the editor and queue controllers.
+  return React.useMemo(() => ({
     attachments,
     attachmentItems,
     readyAttachments,
@@ -1116,7 +1117,12 @@ export function useBrowserShellImageAttachments() {
     handleDragLeave,
     handleDrop,
     handlePaste,
-  }
+  }), [
+    attachments, attachmentItems, readyAttachments, hasPendingAttachments, isDragOver,
+    historyState, addFiles, addPastedText, readAttachmentText, clearAttachments,
+    restoreAttachments, removeAttachment, undoAttachmentChange, redoAttachmentChange,
+    handleDragEnter, handleDragOver, handleDragLeave, handleDrop, handlePaste,
+  ])
 }
 
 interface BuildChatInputAttachmentFeatureOptions {

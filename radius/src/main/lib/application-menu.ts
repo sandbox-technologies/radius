@@ -1,5 +1,5 @@
 import { Menu, app, webContents } from 'electron'
-import type { MenuItemConstructorOptions } from 'electron'
+import type { MenuItem, MenuItemConstructorOptions } from 'electron'
 
 import type { BrowserShellChatConversationIndexEntry } from '@shared/chat/history-contracts'
 import {
@@ -18,7 +18,6 @@ import {
 import { runBrowserShortcut } from '@main/lib/browser-shortcuts'
 import { recentSyntheticKeys } from '@main/features/browser-harness/page-session/synthetic-key-log'
 import { getEffectiveShortcutEntries } from '@main/lib/keybindings/keybindings-store'
-import { buildReplayMenuItems } from '@main/lib/replay/replay-menu'
 import { groupChatHistoryEntriesByCreatedDate } from '@main/lib/chat/chat-history-menu-groups'
 import type { BrowserShellUpdateState } from '@shared/updates/contracts'
 import {
@@ -76,8 +75,6 @@ export type ApplicationMenuBuildOptions = {
   isPackaged?: boolean
   platform?: NodeJS.Platform
   shortcutSnapshot?: ReturnType<typeof getEffectiveShortcutEntries>
-  showReplayMenu?: boolean
-  replayMenuItems?: MenuItemConstructorOptions[]
 }
 
 const RECENT_CHAT_MENU_LIMIT = 5
@@ -86,9 +83,33 @@ const UPDATE_MENU_ITEM_ID = 'radius-update'
 
 let lastInstalledMenuDeps: ApplicationMenuDeps | null = null
 let menuAcceleratorsSuspended = false
+let selectedMenuProfileId: string | null = null
+const profileMenuItems = new Map<string, MenuItem[]>()
 
-function activeDateLocale(): string {
-  return getRadiusLocale() === 'zh-CN' ? 'zh-CN' : 'en-US'
+// Index only at structural rebuilds. A Space selection touches the previous
+// and next profile radios, not every shortcut/history item in both menus.
+function indexProfileMenuItems(menu: Menu): void {
+  for (const item of menu.items) {
+    if (item.id?.startsWith('radius-profile:')) {
+      const id = item.id.slice('radius-profile:'.length)
+      const items = profileMenuItems.get(id) ?? []
+      items.push(item)
+      profileMenuItems.set(id, items)
+    }
+    if (item.submenu) indexProfileMenuItems(item.submenu)
+  }
+}
+
+export function syncApplicationProfileSelection(profileId: string | null): void {
+  if (profileId === selectedMenuProfileId) return
+  const previous = selectedMenuProfileId
+  selectedMenuProfileId = profileId
+  if (previous !== null) {
+    for (const item of profileMenuItems.get(previous) ?? []) item.checked = false
+  }
+  if (profileId !== null) {
+    for (const item of profileMenuItems.get(profileId) ?? []) item.checked = true
+  }
 }
 
 function formatUpdateMenuLabel(presentation: NativeUpdatePresentation): string {
@@ -218,12 +239,12 @@ function chatMenuLabel(entry: BrowserShellChatConversationIndexEntry): string {
 }
 
 function dateMenuLabel(timestamp: number): string {
-  return new Date(timestamp).toLocaleDateString(activeDateLocale(), {
+  return new Intl.DateTimeFormat(getRadiusLocale(), {
     weekday: 'long',
     month: 'long',
     day: 'numeric',
     year: 'numeric',
-  })
+  }).format(new Date(timestamp))
 }
 
 function buildChatHistoryMenuItems(
@@ -349,6 +370,7 @@ export function buildDockMenuTemplate(deps: ApplicationMenuDeps): MenuItemConstr
   const focusedProfileId = deps.getFocusedProfileId()
   const profiles = deps.listProfiles()
   const profileWindowItems: MenuItemConstructorOptions[] = profiles.map((profile) => ({
+    id: `radius-profile:${profile.id}`,
     label: profile.name,
     type: 'radio',
     checked: profile.id === focusedProfileId,
@@ -363,7 +385,7 @@ export function buildDockMenuTemplate(deps: ApplicationMenuDeps): MenuItemConstr
         : [
             {
               label: t('appMenu.dock.newWindow'),
-              click: () => deps.createWindow(focusedProfileId ?? undefined),
+              click: () => deps.createWindow(selectedMenuProfileId ?? undefined),
             },
           ],
     },
@@ -376,7 +398,9 @@ export function buildDockMenuTemplate(deps: ApplicationMenuDeps): MenuItemConstr
 
 function installDockMenu(deps: ApplicationMenuDeps): void {
   if (process.platform !== 'darwin' || !app.dock) return
-  app.dock.setMenu(Menu.buildFromTemplate(buildDockMenuTemplate(deps)))
+  const menu = Menu.buildFromTemplate(buildDockMenuTemplate(deps))
+  indexProfileMenuItems(menu)
+  app.dock.setMenu(menu)
 }
 
 export function buildApplicationMenuTemplate(
@@ -404,6 +428,7 @@ export function buildApplicationMenuTemplate(
   const showDevMenu = deps.dev?.showDevMenu === true
   const developerMenuItems = shortcutMenuItems('developer', shortcutSnapshot)
   const profilesSubmenu: MenuItemConstructorOptions[] = deps.listProfiles().map((profile) => ({
+    id: `radius-profile:${profile.id}`,
     label: profile.name,
     type: 'radio',
     checked: profile.id === focusedProfileId,
@@ -418,7 +443,7 @@ export function buildApplicationMenuTemplate(
     },
     {
       label: t('appMenu.manageProfiles'),
-      click: () => deps.openSettings({ section: 'profiles', profileId: focusedProfileId ?? undefined }),
+      click: () => deps.openSettings({ section: 'profiles', profileId: selectedMenuProfileId ?? undefined }),
     },
   )
 
@@ -478,7 +503,7 @@ export function buildApplicationMenuTemplate(
       {
         label: t('appMenu.newWindowForCurrentProfile'),
         click: () => {
-          deps.createWindow(focusedProfileId ?? undefined)
+          deps.createWindow(selectedMenuProfileId ?? undefined)
         },
       },
       {
@@ -702,18 +727,6 @@ export function buildApplicationMenuTemplate(
     })
   }
 
-  // Replay submenu — only listed in dev / when the env opts in. The
-  // chat UI is unchanged regardless; this menu just toggles whether
-  // the chat runtime talks to the local replay proxy or the real
-  // upstream API.
-  const showReplayMenu = options.showReplayMenu
-    ?? (process.env.BROWSER_SHELL_REPLAY_MENU === '1' || Boolean(process.env.BROWSER_SHELL_REPLAY_MODE))
-  if (showReplayMenu) {
-    template.push({
-      label: t('appMenu.replay'),
-      submenu: options.replayMenuItems ?? buildReplayMenuItems(),
-    })
-  }
   // Custom Window menu so we can omit macOS's default "Show Next Tab" /
   // "Show Previous Tab" entries. Those entries register Ctrl+Tab and
   // Ctrl+Shift+Tab as menu accelerators, which the OS then consumes
@@ -732,7 +745,7 @@ export function buildApplicationMenuTemplate(
             { type: 'separator' as const },
             roleItem('front', t('appMenu.role.bringAllToFront'), localizeRoleLabels),
             { type: 'separator' as const },
-            { role: 'window' as const },
+            roleItem('window', t('appMenu.window'), localizeRoleLabels),
           ]
         : [
             // Non-Mac: do not let Electron bind Cmd/Ctrl+W to "Close
@@ -760,7 +773,11 @@ export function buildApplicationMenuTemplate(
 export function installApplicationMenu(deps: ApplicationMenuDeps): void {
   lastInstalledMenuDeps = deps
   if (menuAcceleratorsSuspended) return
+  selectedMenuProfileId = deps.getFocusedProfileId()
   const template = buildApplicationMenuTemplate(deps)
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+  const menu = Menu.buildFromTemplate(template)
+  profileMenuItems.clear()
+  indexProfileMenuItems(menu)
+  Menu.setApplicationMenu(menu)
   installDockMenu(deps)
 }

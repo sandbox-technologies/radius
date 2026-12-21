@@ -41,6 +41,7 @@ export { DEFAULT_TOOL_LABELS } from './types'
 export {
   basenameFromPath,
   fileFromShellReadCommand,
+  readFromShellCommand,
   meaningfulToolLabel,
   isShellSedCommand,
   searchQueryFromShellCommand,
@@ -50,8 +51,9 @@ export {
   stripShellWrapper,
   stripToolLabelPrefix,
   summarizeShellCommand,
-  unquoteShellToken,
   type ShellCommandKind,
+  type ShellLineRange,
+  type ShellRead,
 } from './shell-command-summary'
 
 export {
@@ -95,6 +97,7 @@ export type {
 } from './canonical-radius-events'
 
 export { normalizePlanStepStatus, type PlanStepStatus } from './plan-step-status'
+export { countDiffLines, type DiffLineCounts } from './diff-line-counts'
 
 export type {
   RadiusAgentEventReducerState,
@@ -147,14 +150,12 @@ export {
   getRadiusExtensionDeclaredPermissions,
   getRadiusExtensionEffectivePermissions,
   hasRadiusExtensionPermission,
-  hasRadiusPiExtension,
 } from './radius-extension'
 
 export type {
   RadiusAgentApi,
   RadiusAgentContextItem,
   RadiusAgentContextProvider,
-  RadiusAgentExtensionContribution,
   RadiusAgentToolCall,
   RadiusAgentToolDefinition,
   RadiusBrowserApi,
@@ -183,7 +184,6 @@ export type {
   RadiusNetworkApi,
   RadiusNetworkRequestInput,
   RadiusNetworkResponse,
-  RadiusPiExtensionContribution,
   RadiusRendererSlot,
   RadiusShellApi,
   RadiusShellRunInput,

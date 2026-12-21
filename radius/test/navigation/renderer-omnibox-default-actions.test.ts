@@ -93,7 +93,7 @@ test('grouped and standalone tabs show the same suggested actions', () => {
     const context = omnibarDefaultActionContext(tabs, tabId)
     assert.deepEqual(buildOmnibarDefaultActions('p', context).map(row => row.title), ['New Chat', 'New Terminal', 'Contact the team'])
   }
-  const rows = buildOmnibarDefaultActions('p', omnibarDefaultActionContext(tabs, 7))
+  const rows = buildOmnibarDefaultActions('p', omnibarDefaultActionContext(tabs, 7), 'darwin')
   assert.deepEqual(rows.map(row => row.title), [
     'New Chat', 'New Terminal', 'Contact the team',
   ])
@@ -232,7 +232,7 @@ test('a stale blank-pane action cannot overwrite a navigated or closed page', as
 
 test('project chats use the same suggestions as ungrouped tabs', () => {
   const h = projectFixture()
-  const rows = buildOmnibarDefaultActions('project', h.context)
+  const rows = buildOmnibarDefaultActions('project', h.context, 'darwin')
   assert.deepEqual(rows.map(row => [row.paletteAction, row.title]), [
     ['new-chat', 'New Chat'],
     ['new-terminal', 'New Terminal'],
@@ -240,6 +240,10 @@ test('project chats use the same suggestions as ungrouped tabs', () => {
   ])
   assert(rows.every(row => row.type === 'radius-action'))
   assert(rows.slice(0, -1).every(row => row.affordance === 'Hold ⌘ to split'))
+  // Only the macOS native omnibar reports a held Command key.
+  for (const platform of ['win32', 'linux'] as const) {
+    assert(buildOmnibarDefaultActions('project', h.context, platform).every(row => row.affordance === undefined))
+  }
   assert.deepEqual(buildOmnibarDefaultActions('new-tab', { ...h.context, opensNewTab: true }).map(row => row.paletteAction),
     normalActions)
   assert.deepEqual(buildOmnibarDefaultActions('blank', { ...h.context, replaceBlankTab: true }).map(row => row.paletteAction),

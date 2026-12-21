@@ -97,11 +97,11 @@ test('Cmd+Shift+[/] traversal delegates slot stepping and focus memory to the fo
 })
 
 test('group-collapse adoption keeps split partners adjacent to their grouped anchor', () => {
-  const source = readRepoFile('src/renderer/features/tabs/hooks/use-contentview-runtime.ts')
+  const source = readRepoFile('src/renderer/features/tabs/lib/toggle-tab-group-collapsed.ts')
   const toggle = sliceBetween(
     source,
-    'const toggleTabGroupCollapsed',
-    'const setTabGroupPinned',
+    'export function toggleTabGroupCollapsed',
+    'const previousGroups = tabGroupsRef.current',
   )
 
   assert.match(toggle, /findSlotContainingTab\(tabSlots, missingTabId\)/)

@@ -12,7 +12,7 @@ import type {
 import {
   blockedWorkspaceActivity,
   isPathWithinWorkspace,
-} from '../../features/worktrees/workspace-activity-guard.ts'
+} from '../workspace-activity-guard.ts'
 import { findGitRoot, listGitIgnoredPaths } from './iso-git.ts'
 
 const WATCH_DEBOUNCE_MS = 250

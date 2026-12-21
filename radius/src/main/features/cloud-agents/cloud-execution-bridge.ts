@@ -273,12 +273,14 @@ let bridge: CloudExecutionBridge | undefined
 let stopped = false
 /** Synchronous handles and command descriptions stay available at boot.
  * Network/credential machinery is evaluated only when a transport is needed. */
-export function getCloudExecutionBridge(): CloudExecutionBridge {
+export function getCloudExecutionBridge(
+  load: () => Promise<{ getTransportForBridge(vmId: string): Promise<RemoteHostTransport> }>,
+): CloudExecutionBridge {
   if (stopped) throw Error('Cloud execution is stopped')
   bridge ??= new CloudExecutionBridge(async vmId => {
-    const module = await import('./cloud-vm-controller')
+    const controller = await load()
     if (stopped) throw Error('Cloud execution is stopped')
-    return module.cloudVmController.getTransportForBridge(vmId)
+    return controller.getTransportForBridge(vmId)
   })
   return bridge
 }
