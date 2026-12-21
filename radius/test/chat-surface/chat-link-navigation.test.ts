@@ -17,6 +17,7 @@ import {
 } from '../../src/shared/internal-pages/urls.ts'
 import {
   createChatLinkNavigationState,
+  disposeChatLinkNavigationState,
   openChatLinkInTabs,
   type ChatLinkNavigationState,
   type OpenChatLinkInTabsDeps,
@@ -362,6 +363,36 @@ test('internal chat links stop owning a companion after the user repurposes it',
   assert.equal(calls.split.length, 1)
 })
 
+test('an open queued before split publication reuses only the exact new destination', async () => {
+  for (const scenario of ['match', 'other-url', 'replaced-source', 'disposed'] as const) {
+    const { deps, handles, state, loadedUrls } = createTabRoutingHarness({ companion: true })
+    const initial = 'https://example.com/first'
+    const next = 'https://example.com/next'
+    const pane = handles.get(202)!
+    handles.delete(202)
+    let created = 0
+    deps.splitTabWithUrl = async () => ++created === 1 ? 202 : null
+    const listeners = new Set<() => void>()
+    deps.subscribeTabs = callback => {
+      listeners.add(callback)
+      return () => { listeners.delete(callback) }
+    }
+    const first = openTarget({ kind: 'web', url: initial }, deps, state)
+    const second = openTarget({ kind: 'web', url: next }, deps, state)
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(listeners.size, 1)
+    if (scenario === 'disposed') disposeChatLinkNavigationState(state)
+    if (scenario === 'replaced-source') handles.set(101, new FakeHandle(101, 'about:blank'))
+    pane.url = scenario === 'other-url' ? 'https://example.com/user' : initial
+    handles.set(202, pane)
+    for (const listener of listeners) listener()
+    await Promise.all([first, second])
+    assert.equal(listeners.size, 0)
+    assert.deepEqual(loadedUrls, scenario === 'match' ? [{ tabId: 202, url: next }] : [])
+    if (scenario === 'match') assert.equal(created, 1)
+  }
+})
+
 test('concurrent web links reuse the split created by the first click', async () => {
   const { calls, deps, handles, loadedUrls, splitSlots, state } = createTabRoutingHarness()
   let resolveSplit: ((tabId: number | null) => void) | null = null
@@ -412,6 +443,25 @@ test('concurrent web links reuse the split created by the first click', async ()
   assert.equal(calls.split.length, 1)
   assert.deepEqual(calls.switchTab, [{ tabId: 202, focusedCellId: 'companion-cell' }])
   assert.deepEqual(loadedUrls, [{ tabId: 202, url: 'https://example.com/docs' }])
+})
+
+test('a split that started loading before registration keeps only its exact initial commit', async () => {
+  for (const initial of ['about:blank', 'https://example.com/first']) {
+    const { deps, handles, state, calls, loadedUrls } = createTabRoutingHarness({ companion: true, companionUrl: initial })
+    const handle = handles.get(202)!
+    const original = deps.splitTabWithUrl
+    const url = 'https://example.com/first'
+    deps.splitTabWithUrl = async () => { handle.start(url); return 202 }
+    await openTarget({ kind: 'web', url }, deps, state)
+    deps.splitTabWithUrl = original
+    handle.commit(url)
+    const next = 'https://example.com/second'
+    assert.equal(await openTarget({ kind: 'web', url: next }, deps, state), 202)
+    assert.deepEqual(loadedUrls, [{ tabId: 202, url: next }])
+    assert.equal(calls.split.length, 0)
+    handle.commit('https://example.com/manual')
+    assert.equal(await openTarget({ kind: 'web', url }, deps, state), 303)
+  }
 })
 
 test('web links reuse the pane after delayed commits and server redirects', async () => {

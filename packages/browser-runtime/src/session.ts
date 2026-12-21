@@ -1,5 +1,5 @@
 import type {
-  BrowserWindowCommand, BrowserWindowEvent, BrowserWindowModel, BrowserWindowSnapshot,
+  BrowserWindowCommand, BrowserWindowEvent, BrowserWindowModel, BrowserWindowSnapshot, BrowserTabStoreSnapshot,
 } from './contracts'
 import { WindowCapabilities, type CapabilityRegistration } from './capabilities'
 
@@ -10,6 +10,8 @@ export interface BrowserWindowDriver {
   /** Preserve an application's permission epoch across lazy service loading. */
   captureAuthorization?(command: BrowserWindowCommand): () => boolean
   read(): BrowserWindowModel
+  /** Already reconciled and immutable in the fork; no application journal. */
+  readStore?(force: boolean): BrowserTabStoreSnapshot
   /** Opaque native token covering topology, selection AND page metadata.
    * Undefined means unavailable; never substitute model/layout revisions. */
   observationToken?(): string | undefined
@@ -82,6 +84,7 @@ export class BrowserWindowSession {
   private refreshAgain = false
   private forceRefresh = false
   private observationToken: string | undefined
+  private storeRevision: number | undefined
 
   constructor(private readonly driver: BrowserWindowDriver,
     private readonly onError: (error: unknown) => void = console.error,
@@ -113,6 +116,7 @@ export class BrowserWindowSession {
    * targeted native primitives and do not serialize the window through here. */
   synchronize(): BrowserWindowSnapshot {
     this.getSnapshot()
+    if (this.refreshing) throw Error('Cannot synchronize during a native observation read')
     this.refresh(true)
     return this.getSnapshot()
   }
@@ -149,6 +153,7 @@ export class BrowserWindowSession {
     this.queue.length = 0
     this.snapshot = null
     this.observationToken = undefined
+    this.storeRevision = undefined
     try { this.capabilities.dispose() } catch (error) { this.reportError(error) }
   }
 
@@ -162,6 +167,37 @@ export class BrowserWindowSession {
         this.refreshAgain = false
         const forceRead = this.forceRefresh
         this.forceRefresh = false
+        if (this.driver.readStore) {
+          const observed = this.driver.readStore(forceRead)
+          if (this.status !== 'running') return
+          const previous = this.snapshot
+          if (previous?.model === observed.model) {
+            this.storeRevision = observed.revision
+            continue
+          }
+          const snapshot = Object.freeze({ sessionId: this.sessionId, capabilities: this.capabilities.descriptors,
+            revision: (previous?.revision ?? 0) + 1, model: observed.model })
+          const change = observed.change
+          const contiguous = previous && change && change.previousRevision === this.storeRevision
+            && change.revision === observed.revision
+          // The fork owns all cloning, comparison, cursor recovery and record
+          // indexes. Only the product delivery envelope belongs to this layer.
+          const event: BrowserWindowEvent = contiguous
+            ? immutable({ type: 'change', change: { ...change,
+                revision: snapshot.revision, previousRevision: previous.revision } })
+            : Object.freeze({ type: 'snapshot', snapshot })
+          this.snapshot = snapshot
+          this.storeRevision = observed.revision
+          if (previous) {
+            const targets = [...this.listeners]
+            this.deliver(() => {
+              for (const target of targets) if (this.listeners.has(target)) {
+                try { target(event) } catch (error) { this.reportError(error) }
+              }
+            })
+          }
+          continue
+        }
         const token = this.driver.observationToken?.()
         // Explicit command completion/synchronization retains the immediate
         // authoritative read, even before queued native observers run. Only
@@ -226,18 +262,24 @@ export class BrowserWindowSession {
           }
         })
       } while (this.refreshAgain && this.status === 'running')
-    } finally { this.refreshing = false }
+    } finally { this.refreshing = false; this.drain() }
   }
 
   private deliver(operation: () => void): void {
     this.queue.push(operation)
-    if (this.delivering) return
+    this.drain()
+  }
+
+  private drain(): void {
+    // A subscriber can synchronously flush the fork after a native command.
+    // Commit before calling it; serialize notifications, not authoritative reads.
+    if (this.delivering || this.refreshing || !this.queue.length) return
     this.delivering = true
     try {
-      while (this.queue.length && this.status === 'running') {
-        try { this.queue.shift()?.() } catch (error) { this.reportError(error) }
+      for (let index = 0; index < this.queue.length && this.status === 'running'; index++) {
+        try { this.queue[index]() } catch (error) { this.reportError(error) }
       }
-    } finally { this.delivering = false }
+    } finally { this.queue.length = 0; this.delivering = false }
   }
 
   private reportError(error: unknown): void {

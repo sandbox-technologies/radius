@@ -1,5 +1,5 @@
 import Foundation
-import RadiusBrowserBridge
+import ElectronBrowser
 
 /// Native product/lifecycle facts used by an attached window save source.
 /// Implementations must notify synchronously when identity/private state,

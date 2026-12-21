@@ -1,4 +1,4 @@
-import RadiusBrowserBridge
+import ElectronBrowser
 
 enum RadiusNativeGroupIdentity {
   static func resolve(_ key: String, shown: NativeBrowserWindowObservation,

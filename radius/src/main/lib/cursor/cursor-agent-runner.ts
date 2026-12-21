@@ -1,5 +1,6 @@
+import { runtimeHost } from '../runtime-host'
 import { randomUUID } from 'node:crypto'
-import { homedir } from 'node:os'
+
 import { basename, join } from 'node:path'
 
 import type {
@@ -295,8 +296,7 @@ export function cursorAutoReview(mode: BrowserShellPermissionMode | undefined): 
 }
 
 function cursorAgentStorePath(): string {
-  const userDataPath = process.env.RADIUS_USER_DATA_PATH?.trim()
-  return join(userDataPath || join(homedir(), '.radius'), 'cursor-agent-store')
+  return join(runtimeHost().userDataPath, 'cursor-agent-store')
 }
 
 async function getCursorLocalStore(): Promise<LocalAgentStore> {

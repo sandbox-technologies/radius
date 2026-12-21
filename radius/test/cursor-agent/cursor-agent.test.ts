@@ -47,7 +47,7 @@ import {
   shouldShowIntelligenceControlForRuntimeModel,
   speedOptionsForRuntimeModel,
 } from '../../src/renderer/features/chat/runtime/browser-shell-runtime-provider-data.ts'
-import type { ToolDefinition } from '../../src/main/lib/pi/runtime-extension/types.ts'
+import type { ToolDefinition } from '../../src/main/lib/browser-use/types.ts'
 
 const CURSOR_AGENT_HARNESS_MANIFEST_PATH = fileURLToPath(
   new URL('../../src/main/extensions/agent-harnesses/cursor/manifest.yaml', import.meta.url),
@@ -842,7 +842,8 @@ test('cursor chat surfaces consume catalog-owned composer controls', async () =>
 test('cursor harness runner is safe to import in the external worker process', async () => {
   const source = await readFile(CURSOR_AGENT_RUNNER_PATH, 'utf8')
   assert.doesNotMatch(source, /from ['"]electron['"]/)
-  assert.match(source, /RADIUS_USER_DATA_PATH/)
+  assert.doesNotMatch(source, /RADIUS_USER_DATA_PATH/)
+  assert.match(source, /runtimeHost\(\)\.userDataPath/)
 })
 
 test('cursor user messages include file mentions and selected skill instructions', async () => {
@@ -994,6 +995,9 @@ test('settled file tools still emit file.patch.updated for turn diffs', () => {
   assert.equal(patchPayload.toolId, 'call-write')
   const file = asRecord(patchPayload.file)
   assert.equal(file.path, '/tmp/motto.html')
-  assert.equal(file.afterFullFileContent, '<html>\n</html>')
+  assert.deepEqual(Object.keys(file).sort(), ['kind', 'linesAdded', 'linesRemoved', 'patch', 'path'])
+  assert.equal(file.kind, 'add')
+  assert.equal(file.linesRemoved, 0)
+  assert.match(String(file.patch), /@@ -0,0 \+1,2 @@\n\+<html>\n\+<\/html>/)
   assert.equal(file.linesAdded, 2)
 })

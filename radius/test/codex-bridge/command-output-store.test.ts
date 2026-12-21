@@ -35,7 +35,7 @@ test('large output survives journal caps, reload and recovery; replacing a turn 
   assert.deepEqual(journal.fileBackEventImages(filed).payload, filed.payload)
   journal.appendEvents([filed])
   journal.completeTurn('turn', 'completed', undefined, 2)
-  const saved = journal.getConversationTurns(event.conversationId)[0].events[0]
+  const saved = journal.getEventsAfter(event.turnId, -1)[0]
   assert.deepEqual((saved.payload.result as { success: unknown }).success, success)
   const client = { request: async () => ({ thread: { id: 'native-thread', turns: [{ items: [{
     type: 'commandExecution', id: '../native-command', aggregatedOutput: '... command output truncated for persistence ...',

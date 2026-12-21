@@ -53,6 +53,15 @@ test('shipped undo worker orders atomic batches, drains shutdown, survives resta
   assert.equal('nativeSessionJSON' in (await call('list', profile)).tabs[0], false)
   await assert.rejects(call('record', profile, [record('duplicate', 3), record('duplicate', 3)]), /duplicate/)
   assert.equal((await call('lookup', profile)).id, 'second', 'A failed operation does not poison the worker')
+  const windowProfile = join(root, 'window-profile')
+  const closedWindow = {
+    id: 'closed-window', closedAt: 3,
+    window: {
+      id: 'window-1', updatedAt: 2, activeTabId: 'saved', groups: [],
+      tabs: [{ id: 'saved', url: 'https://undo.test/saved' }],
+    },
+  }
+  await call('record', windowProfile, [{ type: 'window', entry: closedWindow }])
   const last = call('record', other, [record('other-profile', 4)])
   let exit = once(worker, 'exit')
   await call('close')
@@ -61,6 +70,7 @@ test('shipped undo worker orders atomic batches, drains shutdown, survives resta
   assert.equal(JSON.parse(await readFile(join(other, 'browser-shell/recently-closed-tabs.json'), 'utf8')).tabs[0].id, 'other-profile')
 
   call = start()
+  assert.deepEqual((await call('lookup', windowProfile)).entry, closedWindow)
   assert.equal((await call('lookup', profile)).entry.nativeSessionJSON, capture)
   assert.equal((await call('lookup', other)).id, 'other-profile')
   await call('remove', profile, { id: 'second', type: 'tab' })

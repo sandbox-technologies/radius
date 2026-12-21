@@ -1,4 +1,5 @@
-import type { ClientSideConnection, LoadSessionResponse } from '@agentclientprotocol/sdk'
+import type { LoadSessionResponse } from '@agentclientprotocol/sdk'
+import type { AcpClient } from '@main/lib/acp/connection.ts'
 import {
   acpSelectConfig,
   acpSupportsAuto,
@@ -13,7 +14,7 @@ export {
 }
 
 export function applyAntigravityApprovalMode(
-  acp: Pick<ClientSideConnection, 'setSessionConfigOption' | 'setSessionMode'>,
+  acp: Pick<AcpClient, 'setSessionConfigOption' | 'setSessionMode'>,
   sessionId: string,
   session: LoadSessionResponse,
   policy: BrowserShellPermissionMode | undefined,
@@ -22,7 +23,7 @@ export function applyAntigravityApprovalMode(
 }
 
 export function applyAntigravityModel(
-  acp: Pick<ClientSideConnection, 'setSessionConfigOption' | 'unstable_setSessionModel'>,
+  acp: Pick<AcpClient, 'setSessionConfigOption'>,
   sessionId: string,
   session: LoadSessionResponse,
   model: string | undefined,

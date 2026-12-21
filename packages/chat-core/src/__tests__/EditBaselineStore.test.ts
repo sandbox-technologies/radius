@@ -11,7 +11,7 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest'
-import { EditBaselineStore, type PendingEdit } from '../EditBaselineStore'
+import { EditBaselineStore } from '../EditBaselineStore'
 
 describe('EditBaselineStore', () => {
   const chatKey = 'test-chat-123'

@@ -29,6 +29,7 @@ test('a closed final member retains its durable group identity through the exist
   const roundTrip = normalizeBrowserShellRecentlyClosedTabGroupEntry(JSON.parse(JSON.stringify(entry)))
   assert.deepEqual(roundTrip, entry)
   const restored = tabSessionSnapshotForRecentlyClosedTabGroup(roundTrip!)
+  assert.deepEqual(normalizeBrowserShellTabSessionSnapshot(restored)?.groups[0]?.tabIds, ['tab-0'])
   assert.equal(restored.groups[0]?.name, 'Research')
   assert.equal(restored.groups[0]?.collapsed, true)
   assert.equal(restored.groups[0]?.color, 'blue')
@@ -49,6 +50,7 @@ test('ungrouped and pinned restore snapshots do not invent a group when both ids
       id: 'closed', closedAt: 1, url: 'https://example.test', pinned,
     })
     assert.deepEqual(session.groups, [])
+    assert.equal(normalizeBrowserShellTabSessionSnapshot(session)?.activeTabId, 'tab-0')
     assert.equal(session.tabs[0]?.groupId, undefined)
     assert.equal(session.tabs[0]?.pinned, pinned || undefined)
   }

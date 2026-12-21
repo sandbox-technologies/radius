@@ -1,3 +1,4 @@
+import { onWindowClosed } from '../../browser-runtime/window-lifetime'
 import {
   app,
   BrowserWindow,
@@ -402,7 +403,7 @@ function registerWindowListeners(window: BrowserWindow): void {
   // observer in preload. The main-owned session has its own revisioned feed.
   // Neither consumes the old unsolicited IPC snapshot; rebuilding it for
   // every loading/title/activation event serialized all tabs for no listener.
-  window.once('closed', () => {
+  onWindowClosed(window, () => {
     windowGroupKeyMap.delete(window.id)
   })
 }

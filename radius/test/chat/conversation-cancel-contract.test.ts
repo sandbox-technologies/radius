@@ -21,17 +21,12 @@ test('stop cancels by conversation so agent-initiated turns are reachable', asyn
     readFile(join(repoRoot, 'radius/src/main/lib/chat/chat-turn-service.ts'), 'utf8'),
   ])
 
-  assert.match(contractsSource, /CHAT_CONVERSATION_CANCEL_CHANNEL = 'browser-shell:chat\.conversation\.cancel'/)
-  assert.match(contractsSource, /interface BrowserShellChatConversationCancelRequest \{\s*conversationId: string\s*\}/)
-
-  assert.match(mainSource, /ipcMain\.on\(CHAT_CONVERSATION_CANCEL_CHANNEL/)
-  assert.match(mainSource, /chatTurnService\.cancelConversation\(/)
-
-  assert.match(preloadSource, /chatConversationCancel: \(request: BrowserShellChatConversationCancelRequest\) => \{\s*ipcRenderer\.send\(CHAT_CONVERSATION_CANCEL_CHANNEL, request\)/)
-
-  // The host cancel command still stops its own streaming session, but must
-  // also route to main so turns it never started get cancelled.
-  assert.match(bridgeSource, /cancel: \(command\) => \{[\s\S]*?chatConversationCancel\(\{ conversationId: session\.identity\.conversation\.id \}\)[\s\S]*?return \{ handled: true \}/)
+  assert.match(contractsSource, /type: 'cancel'; conversationId: string/)
+  assert.match(mainSource, /ipcMain\.handle\(CHAT_WRITE_CHANNEL/)
+  assert.match(preloadSource, /ipcRenderer\.invoke\(CHAT_WRITE_CHANNEL, write\)/)
+  assert.doesNotMatch(bridgeSource, /chatConversationCancel/)
+  const runtime = await readFile(join(repoRoot, 'radius/src/main/lib/chat/chat-turn-runtime.ts'), 'utf8')
+  assert.match(runtime, /await this\.cancelConversation\(write.conversationId\)/)
 
   // Service side: conversation cancel enumerates every active turn of the
   // conversation and funnels through the same per-turn cancel as cancelTurn.

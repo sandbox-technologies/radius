@@ -1,300 +1,193 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import test from 'node:test'
-import type { AgentRunEntry } from '@inspector/chat-core'
 import type { CanonicalRadiusAgentEvent } from '@inspector/chat-core'
-import type { ChatMessage } from '@inspector/contracts'
 import * as manifestModule from '../../../packages/chat-core/src/agent/chat-turn-render-manifest.ts'
-import { openAgentChatDatabase } from '../../src/main/lib/chat/chat-sqlite.ts'
-import { SqliteChatHistoryStore, type SqliteChatHistoryMessage } from '../../src/main/lib/chat/chat-history-store.ts'
-import { openChatTurnJournal } from '../../src/main/lib/chat/chat-turn-journal.ts'
-import { CHAT_TURN_VIEWPORT_PROJECTION_SCHEMA_VERSION } from '../../src/main/lib/chat/chat-turn-viewport-projection.ts'
-import { prepareChatTurnRestorationLayouts } from '../../src/main/lib/chat/chat-turn-restoration-preload.ts'
-import { buildHistoricalMessageAgentRuns } from '../../src/renderer/internal-pages/chat/historical-agent-runs.ts'
+import { openAgentChatDatabase, ensureAgentChatSchema } from '../../src/main/lib/chat/chat-sqlite.ts'
+import { ConversationService } from '../../src/main/radiusd/conversation-service.ts'
+import { decodeConversation } from '../../src/shared/chat/conversation.ts'
 
-const { buildChatTurnRenderManifest, isChatTurnRestorationSource } = (Reflect.get(manifestModule, 'default') ?? manifestModule) as typeof manifestModule
-
-function restoredTurnSource(message: SqliteChatHistoryMessage | undefined) {
-  const metadata = message?.metadata
-  assert.ok(metadata && typeof metadata === 'object' && 'restoredTurnLayout' in metadata)
-  const layout = metadata.restoredTurnLayout
-  assert.ok(layout && typeof layout === 'object' && 'source' in layout)
-  assert.ok(isChatTurnRestorationSource(layout.source))
-  return layout.source
-}
+const { buildChatTurnRestorationSource, buildChatTurnRenderSource } =
+  (Reflect.get(manifestModule, 'default') ?? manifestModule) as typeof manifestModule
 const answer = 'Fixed the placeholder.\n\n- Work stays collapsed.\n- Reconnects stay visible.'
-const runs: AgentRunEntry[] = [{
-  key: 'run', runId: 'run', turnId: 'turn', turnIndex: 0,
-  items: [
-    { kind: 'thinking', key: 'work', runId: 'run', text: 'Private tool output '.repeat(20_000), isComplete: true },
-    ...Array.from({ length: 4 }, (_, index) => ({
-      kind: 'system' as const, key: `reconnect-${index}`, runId: 'run',
-      level: 'info' as const, display: 'status' as const, presentation: 'reconnecting' as const,
-      message: `Reconnecting… ${index + 2}/5`,
-    })),
-    { kind: 'assistant', key: 'answer', segmentId: 'answer', runId: 'run', text: answer, isFinal: true },
-    { kind: 'tool', key: 'files', callId: 'files', runId: 'run', toolName: 'TurnWorktreeDiff',
-      payload: { result: { success: { snapshotScope: 'turn', files: Array.from({ length: 6 }, (_, index) => ({ path: `file-${index}.ts` })) } } } },
-  ],
-}]
+type Kind = CanonicalRadiusAgentEvent['kind']
 
-test('cold history rebuilds schema-14 split compaction into one pinned work block', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'radius-compaction-restoration-'))
-  try {
-    const db = openAgentChatDatabase({ dbPath: join(dir, 'chat.sqlite') })
-    const journal = openChatTurnJournal({ db, blobDir: join(dir, 'blobs') })
-    const store = new SqliteChatHistoryStore(db)
-    const request = { scopeId: 'scope', sessionId: 'conversation' }
-    await store.save({ ...request, state: { messages: [
-      { id: 'user', role: 'user', parts: [{ type: 'text', text: 'Continue through compaction' }] },
-      { id: 'answer', role: 'assistant', parts: [{ type: 'text', text: answer }] },
-    ] } })
-    journal.createTurn({ id: 'turn', conversationId: 'conversation', requestId: 'request', status: 'running', model: 'fixture', activeTurnIndex: 0, createdAt: 1 })
-    journal.appendEvents([
-      ['tool.started', { toolId: 'before', toolName: 'Read' }],
-      ['tool.completed', { toolId: 'before', toolName: 'Read' }],
-      ['tool.started', { toolId: 'compact', toolName: 'CodexCompaction', tool: { kind: 'compaction' } }],
-      ['tool.completed', { toolId: 'compact', toolName: 'CodexCompaction', tool: { kind: 'compaction' } }],
-      ['tool.started', { toolId: 'after', toolName: 'Read' }],
-      ['tool.completed', { toolId: 'after', toolName: 'Read' }],
-      ['message.completed', { itemId: 'answer', phase: 'final_answer', text: answer }],
-    ].map(([kind, payload], index) => ({
-      protocol: 'radius.agent.event', version: 1, eventId: `turn:${index + 1}`,
-      conversationId: 'conversation', turnId: 'turn', runId: 'run', source: 'codex',
-      seq: index + 1, createdAt: index * 1000, kind, payload,
-    } as CanonicalRadiusAgentEvent)))
-    journal.completeTurn('turn', 'completed')
-    journal.storeViewportProjection('turn', 14, JSON.stringify({ agentRuns: [], planProgress: [],
-      renderManifest: { version: 2, workBlocks: [{}, {}] }, retainedBytesEstimate: 100 }))
-    const loaded = await store.load(request)
-    const source = restoredTurnSource(loaded.messages.at(-1))
-    assert.equal(source.workBlocks.length, 1)
-    assert.deepEqual(source.workBlocks[0].segments.map(segment => segment.kind), ['work', 'compaction-tool', 'work'])
-    assert.equal(source.workBlocks[0].durationMs, 6_000)
-    assert.ok(journal.getStoredViewportProjection('conversation', 0, CHAT_TURN_VIEWPORT_PROJECTION_SCHEMA_VERSION))
-  } finally {
-    await rm(dir, { recursive: true, force: true })
+function fixture(schema = 14, projectionFirst = false) {
+  const db = openAgentChatDatabase({ dbPath: ':memory:' })
+  ensureAgentChatSchema(db)
+  const cols = ['projection_json TEXT', 'restoration_source_json TEXT']
+  if (!projectionFirst) cols.reverse()
+  db.exec(`CREATE TABLE turn_viewport_projections (turn_id TEXT PRIMARY KEY, schema_version INTEGER, ${cols.join(', ')})`)
+  db.prepare("INSERT INTO turn_viewport_projections VALUES ('turn', ?, 'invalid old JSON', 'invalid old JSON')").run(schema)
+  const stored = () => db.prepare('SELECT * FROM turn_viewport_projections').all()
+  const before = stored()
+  const turn = db.prepare("INSERT INTO turns(id, conversation_id, request_id, model, status, active_turn_index, created_at) VALUES (?, 'conversation', ?, 'test', 'completed', ?, ?)")
+  turn.run('turn', 'run', 1, 0)
+  const insert = db.prepare('INSERT INTO events(turn_id, seq, event_id, kind, created_at, payload_json) VALUES (?, ?, ?, ?, ?, ?)')
+  let count = 0
+  const append = (kind: Kind, payload: Record<string, unknown>, id = 'turn', seq = ++count) => {
+    const event: CanonicalRadiusAgentEvent = { protocol: 'radius.agent.event', version: 1, eventId: id + ':' + seq,
+      conversationId: 'conversation', turnId: id, runId: id, source: 'codex', seq, createdAt: (seq - 1) * 1000, kind, payload }
+    insert.run(id, seq, event.eventId, kind, event.createdAt, JSON.stringify(event))
   }
+  const cold = () => {
+    const service = new ConversationService(db)
+    const page = decodeConversation(service.read({ conversationId: 'conversation', limit: 8, revisions: new Map() }, new Set())!)
+    assert.deepEqual(stored(), before, 'retired projection cache must remain untouched')
+    return page.changed
+  }
+  const source = () => buildChatTurnRenderSource(cold()[0].runs)
+  return { db, turn, append, cold, source }
+}
+
+test('schema 14 split compaction becomes one pinned work block on first daemon frame', () => {
+  const { append, source } = fixture()
+  for (const tool of [{ toolId: 'before', toolName: 'Read' },
+    { toolId: 'compact', toolName: 'CodexCompaction', tool: { kind: 'compaction' } },
+    { toolId: 'after', toolName: 'Read' }]) {
+    append('tool.started', tool)
+    append('tool.completed', tool)
+  }
+  append('message.completed', { itemId: 'answer', phase: 'final_answer', text: answer })
+  const first = source()
+  assert.equal(first.workBlocks.length, 1)
+  assert.deepEqual(first.workBlocks[0].segments.map(s => s.kind), ['work', 'compaction-tool', 'work'])
+  assert.equal(first.workBlocks[0].durationMs, 6000)
+  assert.deepEqual(first.finalAssistantBlocks, [answer])
 })
 
-test('cold history rebuilds schema-2 layout from canonical events before returning messages', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'radius-legacy-restoration-'))
-  try {
-    const db = openAgentChatDatabase({ dbPath: join(dir, 'chat.sqlite') })
-    const journal = openChatTurnJournal({ db, blobDir: join(dir, 'blobs') })
-    const store = new SqliteChatHistoryStore(db)
-    const request = { scopeId: 'scope', sessionId: 'conversation' }
-    await store.save({ ...request, state: { messages: [
-      { id: 'user', role: 'user', parts: [{ type: 'text', text: 'Fix it' }] },
-      { id: 'answer', role: 'assistant', parts: [{ type: 'text', text: answer }] },
-    ] } })
-    journal.createTurn({ id: 'turn', conversationId: 'conversation', requestId: 'request', status: 'running', model: 'test', activeTurnIndex: 0, createdAt: 1 })
-    journal.appendEvents([
-      ['turn.started', {}],
-      ['message.completed', { itemId: 'answer', text: answer }],
-      ['turn.completed', {}],
-    ].map(([kind, payload], index) => ({
-      protocol: 'radius.agent.event', version: 1, eventId: `turn:${index + 1}`,
-      conversationId: 'conversation', turnId: 'turn', runId: 'run', source: 'pi',
-      seq: index + 1, createdAt: index + 1, kind, payload,
-    } as CanonicalRadiusAgentEvent)))
-    journal.completeTurn('turn', 'completed')
-    journal.storeViewportProjection('turn', 2, JSON.stringify({ agentRuns: [{ items: [{ kind: '' }] }] }))
-    const loaded = await store.load(request)
-    const layout = loaded.messages.at(-1)?.metadata?.restoredTurnLayout
-    assert.ok(layout, 'first history response must have rebuilt geometry, not wait for rich hydration')
-    assert.deepEqual(layout.source.finalAssistantBlocks, [answer])
-    assert.ok(journal.getStoredViewportProjection('conversation', 0, CHAT_TURN_VIEWPORT_PROJECTION_SCHEMA_VERSION))
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
-})
-
-test('cold history rebuilds a schema-13 blank answer after tool output exhausted the projection budget', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'radius-final-answer-restoration-'))
-  const dbPath = join(dir, 'chat.sqlite')
-  let db = openAgentChatDatabase({ dbPath })
-  try {
-    let journal = openChatTurnJournal({ db, blobDir: join(dir, 'blobs') })
-    const request = { scopeId: 'scope', sessionId: 'conversation' }
-    await new SqliteChatHistoryStore(db).save({ ...request, state: { messages: [
-      { id: 'user', role: 'user', parts: [{ type: 'text', text: 'Review the logs' }] },
-      { id: 'answer', role: 'assistant', parts: [{ type: 'text', text: answer }] },
-    ] } })
-    journal.createTurn({ id: 'turn', conversationId: 'conversation', requestId: 'request', status: 'running', model: 'test', activeTurnIndex: 0, createdAt: 1 })
-    const events: CanonicalRadiusAgentEvent[] = []
-    const append = (kind: CanonicalRadiusAgentEvent['kind'], payload: Record<string, unknown>) => {
-      const seq = events.length + 1
-      events.push({ protocol: 'radius.agent.event', version: 1, eventId: `turn:${seq}`,
-        conversationId: 'conversation', turnId: 'turn', runId: 'run', source: 'pi', seq, createdAt: seq, kind, payload })
-    }
+for (const projectionFirst of [true, false]) {
+  test('schema 2 cache ignored without rebuilding table; projection first: ' + projectionFirst, () => {
+    const { append, source } = fixture(2, projectionFirst)
     append('turn.started', {})
-    for (let index = 0; index < 100; index += 1) {
-      const tool = { toolId: `tool-${index}`, toolName: 'bash', label: 'Reading logs' }
-      append('tool.started', { ...tool, args: { command: 'read logs' } })
-      append('tool.completed', { ...tool, result: { output: 'x'.repeat(50_000) } })
+    append('message.completed', { itemId: 'answer', text: answer })
+    append('turn.completed', {})
+    assert.deepEqual(source().finalAssistantBlocks, [answer])
+  })
+}
+
+test('schema 13 blank projection cannot hide the answer behind five MB of tools', () => {
+  const { append, source } = fixture(13)
+  for (let i = 0; i < 100; i++) {
+    const tool = { toolId: 'tool-' + i, toolName: 'bash', label: 'Reading logs' }
+    append('tool.started', { ...tool, args: { command: 'read logs' } })
+    append('tool.completed', { ...tool, result: { output: 'x'.repeat(50_000) } })
+  }
+  append('message.completed', { itemId: 'answer', phase: 'final_answer', text: answer })
+  append('turn.completed', {})
+  assert.deepEqual(source().finalAssistantBlocks, [answer])
+})
+
+for (const format of ['legacy', 'canonical', 'both']) test('initial frame preserves work, reconnects, six files and the final response: ' + format, () => {
+  const { append, cold } = fixture()
+  append('reasoning.started', {})
+  append('reasoning.delta', { text: 'Private tool output '.repeat(20_000) })
+  append('reasoning.completed', {})
+  for (let i = 0; i < 4; i++) append('system.notice', { display: 'status', presentation: 'reconnecting', message: 'Reconnecting… ' + (i+2) + '/5' })
+  append('message.completed', { itemId: 'answer', text: answer, phase: 'final_answer' })
+  const paths = Array.from({ length: 6 }, (_, i) => 'file-' + i + '.ts')
+  if (format !== 'canonical') append('tool.completed', { toolId: 'files', toolName: 'TurnWorktreeDiff',
+    result: { success: { snapshotScope: 'turn', snapshotSource: 'worktree-final',
+      files: paths.map(path => ({ path, kind: 'modify', linesAdded: 1, linesRemoved: 0 })) } } })
+  if (format !== 'legacy') for (const path of paths) append('file.patch.updated', {
+    snapshotScope: 'turn', snapshotSource: 'worktree-final', snapshotPaths: paths, toolId: 'files',
+    file: { path, kind: 'modify', linesAdded: 1, linesRemoved: 0 },
+  })
+  const source = buildChatTurnRestorationSource(cold()[0].runs)
+  assert.ok(source)
+  assert.deepEqual(source.fileSummaryCounts, [6])
+  assert.equal(source.workBlocks[0].segments.filter(s => s.kind === 'reconnecting').length, 4)
+  assert.deepEqual(source.workBlocks[0].expandedTextBlocks, [])
+  assert.deepEqual(source.finalAssistantBlocks, [answer])
+  assert.ok(JSON.stringify(source).length < 4000)
+})
+
+test('work following progress is not a final answer; a retry cannot borrow the old geometry', () => {
+  const { db, append, source } = fixture()
+  append('message.completed', { itemId: 'progress', text: 'Checking the regression.' })
+  append('reasoning.started', {})
+  append('reasoning.delta', { text: 'More work' })
+  append('reasoning.completed', {})
+  assert.deepEqual(source().finalAssistantBlocks, [])
+  db.exec("DELETE FROM events WHERE turn_id='turn'")
+  append('message.completed', { itemId: 'new', text: 'A different attempt', phase: 'final_answer' })
+  assert.deepEqual(source().finalAssistantBlocks, ['A different attempt'])
+})
+
+test('speculation rejects oversized history from the index; visible attach still gets both turns', () => {
+  const { db, turn, append } = fixture()
+  turn.run('older', 'older', 0, 0)
+  append('message.completed', { itemId: 'answer', text: 'Older' }, 'older', 1)
+  db.transaction(() => {
+    for (let i = 1; i <= 20_000; i++) append('message.delta', { itemId: 'answer', text: 'x' })
+    append('message.completed', { itemId: 'answer', text: answer })
+  })()
+  const prepare = db.prepare.bind(db)
+  const reads: string[] = []
+  db.prepare = (sql, options) => {
+    const statement = prepare(sql, options)
+    if (/payload_json, seq FROM events|sum\(octet_length\(payload_json/i.test(sql)) {
+      const get = statement.get.bind(statement)
+      const iterate = statement.iterate!.bind(statement)
+      statement.get = (...args) => { reads.push(String(args[0])); return get(...args) }
+      statement.iterate = (...args) => { reads.push(String(args[0])); return iterate(...args) }
     }
-    append('message.completed', { itemId: 'answer', text: answer, phase: 'final_answer' })
-    append('turn.completed', { exitCode: 0 })
-    journal.appendEvents(events)
-    journal.completeTurn('turn', 'completed')
-    const blankRuns: AgentRunEntry[] = [{ ...runs[0], items: [
-      { kind: 'assistant', key: 'answer', runId: 'run', segmentId: 'answer', text: '', isFinal: true, phase: 'final_answer' },
-    ] }]
-    journal.storeViewportProjection('turn', 13, JSON.stringify({ agentRuns: blankRuns,
-      planProgress: [], renderManifest: buildChatTurnRenderManifest(blankRuns), retainedBytesEstimate: 1_000 }))
-    db = openAgentChatDatabase({ dbPath })
-    journal = openChatTurnJournal({ db, blobDir: join(dir, 'blobs') })
-    const loaded = await new SqliteChatHistoryStore(db).load(request)
-    assert.deepEqual(loaded.messages.at(-1)?.metadata?.restoredTurnLayout?.source.finalAssistantBlocks, [answer])
-    const cached = journal.getStoredViewportProjection('conversation', 0, CHAT_TURN_VIEWPORT_PROJECTION_SCHEMA_VERSION)
-    assert.ok(cached)
-    assert.notEqual(cached.schemaVersion, 13)
-    const projected = JSON.parse(cached.projectionJson).agentRuns as AgentRunEntry[]
-    const final = projected.flatMap((run) => run.items).find((item) => item.kind === 'assistant' && item.phase === 'final_answer')
-    assert.equal(final?.kind === 'assistant' && final.text, answer)
-    assert.equal(journal.getEventsAfter('turn', 0).length, events.length, 'canonical events survive the cache upgrade')
-  } finally {
-    await rm(dir, { recursive: true, force: true })
+    return statement
+  }
+  const service = new ConversationService(db)
+  const sub = { conversationId: 'conversation', limit: 8, revisions: new Map<string, string>() }
+  service.prewarm(sub, new Set())
+  service.retain([sub])
+  assert.equal(sub.revisions.size, 0)
+  assert.deepEqual(reads, ['older', 'older'])
+  reads.length = 0
+  const page = decodeConversation(service.read(sub, new Set())!)
+  assert.deepEqual(page.order, ['older', 'turn'])
+  assert.deepEqual(reads, ['turn'])
+  assert.deepEqual(buildChatTurnRenderSource(page.changed[1].runs).finalAssistantBlocks, [answer])
+})
+
+test('a late event between prewarm and registration invalidates the speculative snapshot', () => {
+  const { db, append } = fixture()
+  append('message.delta', { itemId: 'answer', text: 'partial' })
+  const service = new ConversationService(db)
+  const sub = { conversationId: 'conversation', limit: 8, revisions: new Map<string, string>() }
+  service.prewarm(sub, new Set())
+  append('message.completed', { itemId: 'answer', text: answer })
+  const page = decodeConversation(service.read(sub, new Set())!)
+  assert.deepEqual(buildChatTurnRenderSource(page.changed[0].runs).finalAssistantBlocks, [answer])
+})
+
+test('damaged JSON or mismatched event identity fails one turn atomically and allows repair', () => {
+  const { db, turn, append } = fixture()
+  turn.run('older', 'older', 0, 0)
+  append('message.completed', { itemId: 'answer', text: 'Other answer' }, 'older', 1)
+  append('message.delta', { itemId: 'answer', text: 'partial' })
+  append('message.completed', { itemId: 'answer', text: answer })
+  const update = db.prepare("UPDATE events SET payload_json = ? WHERE turn_id='turn' AND seq=2")
+  const { payload_json: original } = db.prepare("SELECT payload_json FROM events WHERE turn_id='turn' AND seq=2").get() as { payload_json: string }
+  for (const bad of ['null', 'invalid', JSON.stringify({ ...JSON.parse(original), seq: 7 }),
+    JSON.stringify({ ...JSON.parse(original), conversationId: 'wrong' })]) {
+    update.run(bad)
+    const service = new ConversationService(db)
+    const sub = { conversationId: 'conversation', limit: 8, revisions: new Map<string, string>() }
+    const page = decodeConversation(service.read(sub, new Set())!)
+    assert.deepEqual(page.order, ['older', 'turn'])
+    assert.equal(page.changed[0].status, 'completed')
+    assert.equal(page.changed[1].status, 'failed')
+    assert.deepEqual(page.changed[1].runs, [])
+    update.run(original)
+    const repaired = decodeConversation(service.read(sub, new Set())!)
+    assert.equal(repaired.changed.length, 1)
+    assert.deepEqual(buildChatTurnRenderSource(repaired.changed[0].runs).finalAssistantBlocks, [answer])
   }
 })
 
-test('initial restored history carries collapsed work, four reconnects and six edited files before rich hydration', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'radius-restoration-layout-'))
-  try {
-    const db = openAgentChatDatabase({ dbPath: join(dir, 'chat.sqlite') })
-    const journal = openChatTurnJournal({ db, blobDir: join(dir, 'blobs') })
-    const store = new SqliteChatHistoryStore(db)
-    const request = { scopeId: 'scope', sessionId: 'conversation' }
-    const messages: ChatMessage[] = [
-      { id: 'user', role: 'user', parts: [{ type: 'text', text: 'Fix it' }] },
-      { id: 'steer', role: 'user', metadata: { delivery: 'steer' }, parts: [{ type: 'text', text: 'Please continue' }] },
-      { id: 'answer', role: 'assistant', parts: [{ type: 'text', text: answer }] },
-    ]
-    await store.save({ ...request, state: { messages } })
-    journal.createTurn({ id: 'turn', conversationId: 'conversation', requestId: 'request', status: 'completed', model: 'test', activeTurnIndex: 0, createdAt: 1 })
-    const projection = { agentRuns: runs, planProgress: [], renderManifest: buildChatTurnRenderManifest(runs), retainedBytesEstimate: 900_000 }
-    journal.storeViewportProjection('turn', CHAT_TURN_VIEWPORT_PROJECTION_SCHEMA_VERSION, JSON.stringify(projection))
-
-    const loaded = await store.load(request)
-    const restoredMessages = loaded.messages as ChatMessage[]
-    const pending = buildHistoricalMessageAgentRuns(restoredMessages, false, { unmasked: new Set() })
-    const item = pending[0].items[0]
-    assert.equal(item.kind, 'system')
-    if (item.kind !== 'system') return
-    const source = item.details?.projectionPendingRenderSource as ReturnType<typeof manifestModule.buildChatTurnRenderSource>
-    assert.ok(source, 'the first history response must carry compiler inputs without waiting for rich hydration')
-    assert.deepEqual(source.fileSummaryCounts, [6])
-    assert.equal(source.workBlocks[0].segments.filter((segment) => segment.kind === 'reconnecting').length, 4)
-    assert.deepEqual(source.workBlocks[0].expandedTextBlocks, [])
-    assert.deepEqual(source.finalAssistantBlocks, [answer])
-    assert.ok(JSON.stringify(source).length < 4_000, 'collapsed tool output must not travel in history metadata')
-
-    await store.save({ ...request, state: loaded })
-    const persisted = db.prepare('SELECT message_json FROM chat_messages WHERE message_id = ?').get('answer') as { message_json: string }
-    assert.equal(JSON.parse(persisted.message_json).metadata?.restoredTurnLayout, undefined, 'derived metadata is never saved as canonical message data')
-
-    db.prepare('UPDATE turn_viewport_projections SET restoration_source_json = NULL WHERE turn_id = ?').run('turn')
-    const legacy = await store.load(request)
-    assert.ok((legacy.messages.at(-1)?.metadata as Record<string, unknown>).restoredTurnLayout, 'existing current-schema projections are backfilled on first restore')
-    const cached = db.prepare('SELECT length(restoration_source_json) AS chars FROM turn_viewport_projections WHERE turn_id = ?').get('turn') as { chars: number }
-    assert.ok(cached.chars > 0 && cached.chars < 4_000)
-
-    db.prepare('UPDATE turn_viewport_projections SET event_count = 1 WHERE turn_id = ?').run('turn')
-    assert.equal((await store.load(request)).messages.at(-1)?.metadata?.restoredTurnLayout, undefined, 'late events invalidate the derived geometry')
-    journal.storeViewportProjection('turn', CHAT_TURN_VIEWPORT_PROJECTION_SCHEMA_VERSION, JSON.stringify(projection))
-    journal.createTurn({ id: 'replacement', conversationId: 'conversation', requestId: 'replacement-request', status: 'running', model: 'test', activeTurnIndex: 0, createdAt: 2 })
-    assert.equal((await store.load(request)).messages.at(-1)?.metadata?.restoredTurnLayout, undefined, 'a newer running retry invalidates the old completed geometry')
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
-})
-
-test('legacy restoration rejects a partial replay when a late event arrives during a yield', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'radius-restoration-race-'))
-  try {
-    const db = openAgentChatDatabase({ dbPath: join(dir, 'chat.sqlite') })
-    const journal = openChatTurnJournal({ db, blobDir: join(dir, 'blobs') })
-    journal.createTurn({ id: 'turn', conversationId: 'conversation', requestId: 'request', status: 'completed', model: 'test', activeTurnIndex: 0, createdAt: 1 })
-    const event = (seq: number): CanonicalRadiusAgentEvent => ({
-      protocol: 'radius.agent.event', version: 1, eventId: `turn:${seq}`,
-      conversationId: 'conversation', turnId: 'turn', runId: 'run', source: 'pi',
-      seq, createdAt: seq, kind: 'message.completed', payload: { itemId: `message-${seq}`, text: `Answer ${seq}` },
-    })
-    journal.appendEvents(Array.from({ length: 40 }, (_, index) => event(index + 1)))
-    journal.flushAll()
-    journal.storeViewportProjection('turn', 2, '{}')
-    setImmediate(() => { journal.appendEvents([event(41)]); journal.flushAll() })
-    assert.equal((await prepareChatTurnRestorationLayouts(db, 'conversation')).size, 0)
-    assert.equal(journal.getStoredViewportProjection('conversation', 0, CHAT_TURN_VIEWPORT_PROJECTION_SCHEMA_VERSION), null)
-    assert.equal((await prepareChatTurnRestorationLayouts(db, 'conversation')).size, 1, 'a subsequent complete replay can publish current geometry')
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
-})
-
-
-test('restores geometry for a turn ending in work and verifies the latest durable progress message', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'radius-restoration-work-only-'))
-  try {
-    const db = openAgentChatDatabase({ dbPath: join(dir, 'chat.sqlite') })
-    const journal = openChatTurnJournal({ db, blobDir: join(dir, 'blobs') })
-    const store = new SqliteChatHistoryStore(db)
-    const request = { scopeId: 'scope', sessionId: 'conversation' }
-    const messages: ChatMessage[] = [
-      { id: 'user', role: 'user', parts: [{ type: 'text', text: 'Continue' }] },
-      { id: 'progress', role: 'assistant', parts: [{ type: 'text', text: 'Checking the regression.' }] },
-    ]
-    await store.save({ ...request, state: { messages } })
-    journal.createTurn({ id: 'turn', conversationId: 'conversation', requestId: 'request', status: 'completed', model: 'test', activeTurnIndex: 0, createdAt: 1 })
-    const workOnly: AgentRunEntry[] = [{ key: 'run', runId: 'run', turnIndex: 0, items: [
-      { kind: 'assistant', key: 'progress', runId: 'run', segmentId: 'progress', text: 'Checking the regression.\n', isFinal: true },
-      { kind: 'thinking', key: 'work', runId: 'run', text: 'More work after the progress message', isComplete: true },
-    ] }]
-    journal.storeViewportProjection('turn', CHAT_TURN_VIEWPORT_PROJECTION_SCHEMA_VERSION, JSON.stringify({ agentRuns: workOnly, planProgress: [], renderManifest: buildChatTurnRenderManifest(workOnly), retainedBytesEstimate: 1000 }))
-    let loaded = await store.load(request)
-    assert.ok(loaded.messages.at(-1)?.metadata?.restoredTurnLayout)
-    assert.deepEqual(loaded.messages.at(-1)?.metadata?.restoredTurnLayout.source.finalAssistantBlocks, [])
-    const cached = db.prepare('SELECT restoration_source_json FROM turn_viewport_projections WHERE turn_id = ?').get('turn') as { restoration_source_json: string }
-    const legacySource = JSON.parse(cached.restoration_source_json)
-    delete legacySource.assistantTextHash
-    db.prepare('UPDATE turn_viewport_projections SET restoration_source_json = ? WHERE turn_id = ?').run(JSON.stringify(legacySource), 'turn')
-    loaded = await store.load(request)
-    assert.ok(loaded.messages.at(-1)?.metadata?.restoredTurnLayout, 'work-only sources from the prior cache are backfilled')
-    await store.save({ ...request, state: { messages: [messages[0], { ...messages[1], parts: [{ type: 'text', text: 'A different attempt' }] }] } })
-    assert.equal((await store.load(request)).messages.at(-1)?.metadata?.restoredTurnLayout, undefined, 'an unrelated retry cannot borrow the work-only geometry')
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
-})
-
-test('restores a cached source whose UTF-8 size exceeds the character cap but whose characters fit', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'radius-restoration-multibyte-'))
-  try {
-    const db = openAgentChatDatabase({ dbPath: join(dir, 'chat.sqlite') })
-    const journal = openChatTurnJournal({ db, blobDir: join(dir, 'blobs') })
-    const store = new SqliteChatHistoryStore(db)
-    const request = { scopeId: 'scope', sessionId: 'conversation' }
-    // Three UTF-8 bytes per character: the cached source is ~24K characters
-    // but ~72K bytes, above the 64K-character cap only when counted in bytes.
-    const multibyteAnswer = '修'.repeat(24_000)
-    await store.save({ ...request, state: { messages: [
-      { id: 'user', role: 'user', parts: [{ type: 'text', text: 'Fix it' }] },
-      { id: 'answer', role: 'assistant', parts: [{ type: 'text', text: multibyteAnswer }] },
-    ] } })
-    journal.createTurn({ id: 'turn', conversationId: 'conversation', requestId: 'request', status: 'completed', model: 'test', activeTurnIndex: 0, createdAt: 1 })
-    const answerRuns: AgentRunEntry[] = [{ key: 'run', runId: 'run', turnIndex: 0, items: [
-      { kind: 'assistant', key: 'answer', runId: 'run', segmentId: 'answer', text: multibyteAnswer, isFinal: true },
-    ] }]
-    journal.storeViewportProjection('turn', CHAT_TURN_VIEWPORT_PROJECTION_SCHEMA_VERSION, JSON.stringify({ agentRuns: answerRuns, planProgress: [], renderManifest: buildChatTurnRenderManifest(answerRuns), retainedBytesEstimate: 1000 }))
-    assert.ok((await store.load(request)).messages.at(-1)?.metadata?.restoredTurnLayout, 'legacy projection backfills the source')
-    const sizes = db.prepare('SELECT length(restoration_source_json) AS chars, octet_length(restoration_source_json) AS bytes FROM turn_viewport_projections WHERE turn_id = ?').get('turn') as { chars: number; bytes: number }
-    assert.ok(sizes.chars <= 64_000 && sizes.bytes > 64_000, `fixture must straddle the cap (chars=${sizes.chars}, bytes=${sizes.bytes})`)
-    const loaded = await store.load(request)
-    assert.deepEqual(restoredTurnSource(loaded.messages.at(-1)).finalAssistantBlocks, [multibyteAnswer])
-  } finally {
-    await rm(dir, { recursive: true, force: true })
-  }
+test('multibyte text is measured as characters without truncating Markdown', () => {
+  const { append, cold } = fixture()
+  const text = '修'.repeat(24000)
+  append('message.completed', { itemId: 'answer', text, phase: 'final_answer' })
+  const source = buildChatTurnRestorationSource(cold()[0].runs)
+  assert.ok(source)
+  assert.deepEqual(source.finalAssistantBlocks, [text])
+  assert.ok(Buffer.byteLength(JSON.stringify(source)) > 65536)
 })

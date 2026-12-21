@@ -209,6 +209,38 @@ final class RadiusNativeWindowBackdropTests: XCTestCase {
     }
   }
 
+  func testSeededChatHidesRetainedPageOnlyUntilMatchingPresentation() throws {
+    for dark in [false, true] {
+      try withShell(native: true) { controller, backdrop, _, geometries in
+        let root = try XCTUnwrap(backdrop.superview)
+        XCTAssertTrue(controller.setViewportPresentationEnabled(true))
+        @MainActor func select(_ id: Int, _ url: String) throws -> RadiusNativeBrowserGeometry {
+          controller.update(state: .init(nativeLayoutRevision: id, shellId: "glass", dark: dark, activeTabId: id,
+            singlePaneLayout: .init(layoutRevision: id, enabled: true, targetWebContentsId: id),
+            tabs: [.init(tabId: id, title: "Page", url: url, active: true)]), animated: false)
+          return try XCTUnwrap(geometries().last)
+        }
+        let source = try select(1, "https://example.test/")
+        controller.acknowledgeBrowserCardGeometry(source, succeeded: true)
+        XCTAssertTrue(controller.acknowledgeViewportPresentation(sequence: source.sequence, tabID: 1))
+        let birth = try select(2, "radius://chat/?radiusChatCreation=%7B%22generation%22%3A%22new%22%7D")
+        let view = try XCTUnwrap(root.subviews.compactMap { $0 as? RadiusNativeViewportLoadingView }.first)
+        XCTAssertEqual(view.layer?.backgroundColor?.alpha, 1)
+        XCTAssertEqual(view.frame, birth.viewportRect?.cgRect)
+        XCTAssertEqual(view.accessibilityLabel(), "Opening chat…")
+        XCTAssertFalse(controller.acknowledgeViewportPresentation(sequence: source.sequence, tabID: 1))
+        XCTAssertNotNil(view.superview)
+        controller.acknowledgeBrowserCardGeometry(birth, succeeded: true)
+        XCTAssertFalse(controller.panePresentationReadyForHandoff)
+        XCTAssertTrue(controller.acknowledgeViewportPresentation(sequence: birth.sequence, tabID: 2))
+        XCTAssertNil(view.superview)
+        _ = try select(3, "radius://chat/?id=existing")
+        let returning = try XCTUnwrap(root.subviews.compactMap { $0 as? RadiusNativeViewportLoadingView }.first)
+        XCTAssertEqual(returning.layer?.backgroundColor?.alpha, 0)
+      }
+    }
+  }
+
   func testSearchLeavingSplitPresentsSingleLoadingLayoutBeforeNetworkResponse() throws {
     for native in [false, true] {
       for dark in [false, true] {

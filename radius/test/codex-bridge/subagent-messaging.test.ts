@@ -227,7 +227,7 @@ for (const turnOverride of [false, true]) {
     } })
     s.client.finish()
     await until(() => s.client.closed)
-    assert.deepEqual(s.store.read('chat', 'child').detail?.runs.at(-1)?.changedFiles?.map(file => file.path),
+    assert.deepEqual(s.store.read('chat', 'child').detail?.runs.at(-1)?.fileDeltas?.map(file => file.path),
       [path.join(s.client.turnCwd ?? s.client.resumeCwd, 'logo.svg')])
   })
 }

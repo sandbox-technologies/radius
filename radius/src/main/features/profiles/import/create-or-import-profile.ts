@@ -585,11 +585,12 @@ export function importBrowserProfile(
 export function consumePendingImportedTabs(
   profileId: string,
   registry: ProfileRegistry = getProfileRegistry(),
-): void {
+): boolean {
   const profile = registry.getProfile(profileId)
-  if (!profile?.pendingImportedTabsSnapshot) return
+  if (!profile?.pendingImportedTabsSnapshot) return false
   const { pendingImportedTabsSnapshot: _pendingImportedTabsSnapshot, ...rest } = profile
   registry.upsertProfile(rest)
+  return true
 }
 
 export function ensureProfileRecord(

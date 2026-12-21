@@ -1,8 +1,18 @@
+import { filePatchFromPayload } from '@inspector/chat-core'
 import { describe, expect, it } from 'vitest'
 
+import { singleFileSuccess } from '../../helpers/toolViewUtils'
 import { describeFileChange } from '../fileChangeModel'
 
 describe('describeFileChange', () => {
+  it('reads the patch from the file without persisting another copy on the result', () => {
+    const file = { path: 'app.ts', patch: '@@ -1 +1 @@\n-old\n+new' }
+    const result = { files: [file] }
+    expect(singleFileSuccess(result).patch).toBe(file.patch)
+    expect(describeFileChange({ args: {}, success: result })).toMatchObject({ fileName: 'app.ts', plus: 1, minus: 1 })
+    expect(result).not.toHaveProperty('patch')
+  })
+
   it('keeps an explicit modify kind authoritative over content-like args', () => {
     expect(describeFileChange({
       args: { path: 'index.html', content: '<main>replacement</main>' },
@@ -10,7 +20,7 @@ describe('describeFileChange', () => {
         path: 'index.html',
         kind: 'modify',
         newFile: true,
-        diffString: '@@ -1 +1 @@\n-old\n+new',
+        patch: '@@ -1 +1 @@\n-old\n+new',
       },
     })).toMatchObject({
       verb: 'edited',
@@ -39,7 +49,9 @@ describe('describeFileChange', () => {
 
     expect(describeFileChange({
       args: { path: 'src/old.ts' },
-      success: { beforeFullFileContent: 'export const removed = true' },
+      success: {
+        files: [filePatchFromPayload({ path: 'src/old.ts', beforeFullFileContent: 'export const removed = true' })],
+      },
     }).verb).toBe('deleted')
   })
 

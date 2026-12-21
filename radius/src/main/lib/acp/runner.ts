@@ -59,6 +59,12 @@ export interface AcpTurnOptions {
   allowLegacyModelVariants?: boolean
   allowUnadvertisedLoadSession?: boolean
   recoverStaleSession?: boolean
+  /**
+   * Harness manifest opted into Plan mode (`chatModes: [agent, plan]`). When
+   * false, a persisted `chatMode: 'plan'` never switches the ACP session into
+   * its plan mode.
+   */
+  allowPlanMode?: boolean
 }
 
 interface ActiveRun {
@@ -161,6 +167,10 @@ export async function steerAcpTurn(input: RuntimeAgentTurnSteerInput, fallbackLa
   await run.steer(input)
 }
 
+export function projectAcpSessions(matches: (cwd: string) => boolean) {
+  return [...sessions.values()].filter(session => session.cwd && matches(session.cwd))
+}
+
 export async function closeAllAcpSessions(provider?: string): Promise<void> {
   const targets = [...sessions.values()].filter(session => !provider || session.provider === provider)
   await Promise.allSettled(targets.map(session => session.close()))
@@ -170,7 +180,7 @@ function parkAcpSession(
   key: string,
   peer: AcpSession,
   base: Pick<RuntimeAgentTurnStartInput, 'chatId' | 'cwd' | 'request'>,
-  options: Pick<AcpTurnOptions, 'provider' | 'label' | 'startAgentTurn'>,
+  options: Pick<AcpTurnOptions, 'provider' | 'label' | 'startAgentTurn' | 'allowPlanMode'>,
 ): void {
   peer.idle()
   if (!peer.sessionId) return
@@ -181,10 +191,16 @@ function parkAcpSession(
     permission(params: RequestPermissionRequest): Promise<RequestPermissionResponse>
   }
   let starting: Promise<BackgroundTurn | undefined> | undefined
-  function wake(): Promise<BackgroundTurn | undefined> {
-    return starting ??= start().catch(() => undefined)
+  function wake(initialUpdate?: SessionNotification): Promise<BackgroundTurn | undefined> {
+    if (!starting) {
+      // Install the latch before start can enter product callbacks.
+      let resolve!: (turn: BackgroundTurn | undefined) => void
+      starting = new Promise<BackgroundTurn | undefined>(done => { resolve = done })
+      void start(initialUpdate).then(resolve, () => resolve(undefined))
+    }
+    return starting
   }
-  async function start(): Promise<BackgroundTurn | undefined> {
+  async function start(initialUpdate?: SessionNotification): Promise<BackgroundTurn | undefined> {
     const service = startAgentTurn ? undefined : (await import('@main/lib/chat/chat-turn-service.ts')).chatTurnService
     if (sessions.get(key) !== peer || checkedOutSessions.has(key) || peer.sessionUpdate !== receive) return undefined
     const args: Parameters<StartAgentTurn>[0] = {
@@ -204,7 +220,8 @@ function parkAcpSession(
       browserHarnessControlLease: handle.controlLease,
       sink: handle.sink,
     }
-    const transcript = new AcpTranscript(input, handle.runId, { provider, label })
+    const planMode = options.allowPlanMode === true && base.request.context.runtime.chatMode === 'plan'
+    const transcript = new AcpTranscript(input, handle.runId, { provider, label, planMode })
     const permissions = new Map<string, PermissionReply>()
     let ended = false
     let steerPending = false
@@ -218,7 +235,7 @@ function parkAcpSession(
       clearTimeout(timer)
       peer.child.off('close', processClosed)
       for (const reply of permissions.values()) reply()
-      transcript.finish()
+      transcript.finish({ proposePlan: result.ok })
       activeRuns.delete(handle.requestId)
       release()
       if (result.ok && sessions.get(key) === peer) parkAcpSession(key, peer, base, options)
@@ -261,9 +278,9 @@ function parkAcpSession(
         const allowImages = peer.promptCapabilities === undefined || peer.promptCapabilities.image === true
         const steerImages = allowImages ? (images ?? []) : []
         try {
-          const result = await peer.call(peer.acp.prompt({
+          const result = await peer.acp.prompt({
             sessionId, prompt: [{ type: 'text', text: message }, ...steerImages],
-          }))
+          })
           setImmediate(() => finish(result.stopReason === 'end_turn'
             ? { ok: true, reason: 'completed' }
             : { ok: false, reason: 'error', message: `${label} stopped: ${result.stopReason}.` }))
@@ -275,16 +292,30 @@ function parkAcpSession(
         }
       },
     })
-    if (peer.supportsSteering) handle.sink.readyForSteer?.()
+    // ACP does not await notification handlers. Apply the message that woke
+    // this turn before another packet can use the installed usage handler to
+    // finish it; awaiting wake() in receive used to lose that first message.
+    if (initialUpdate) updateSession(initialUpdate)
+    if (peer.supportsSteering && !ended) handle.sink.readyForSteer?.()
     return { update: updateSession, permission }
+  }
+  async function deliverPending(turn: BackgroundTurn | undefined, notification: SessionNotification) {
+    if (!turn || sessions.get(key) !== peer) return
+    if (peer.sessionUpdate === receive || peer.sessionUpdate === turn.update) turn.update(notification)
+    else if (peer.sessionUpdate && peer.sessionUpdate !== receive) {
+      // Several packets may arrive while the dynamic service import is held.
+      // If a usage packet has already ended that turn, retain wire order by
+      // handing subsequent packets to the newly parked/current session owner.
+      await peer.sessionUpdate(notification)
+    }
   }
   async function receive(notification: SessionNotification) {
     if (notification.sessionId !== sessionId) return
     const kind = notification.update.sessionUpdate
     const canWake = kind === 'agent_message_chunk' || kind === 'agent_thought_chunk'
       || kind === 'tool_call' || kind === 'tool_call_update'
-    const turn = await (canWake ? wake() : starting)
-    turn?.update(notification)
+    if (canWake && !starting) await wake(notification)
+    else await deliverPending(await starting, notification)
   }
   function bindHandlers() {
     peer.sessionUpdate = receive
@@ -300,7 +331,8 @@ export async function runAcpTurn(input: RuntimeAgentTurnStartInput, options: Acp
   const { requestId, request, cwd, sink } = input
   const { provider, label, sessionTable = 'acp_sessions' } = options
   const runId = input.runId ?? requestId
-  const transcript = new AcpTranscript(input, runId, { provider, label })
+  const planMode = options.allowPlanMode === true && request.context.runtime.chatMode === 'plan'
+  const transcript = new AcpTranscript(input, runId, { provider, label, planMode })
   const permissions = new Map<string, PermissionReply>()
   const background = options.createBackgroundWork?.()
   const key = JSON.stringify([provider, defaultAgentChatDbPath(), request.conversationId, cwd])
@@ -440,21 +472,21 @@ export async function runAcpTurn(input: RuntimeAgentTurnStartInput, options: Acp
       }
       return requestAcpPermission(params, input, transcript, permissions, () => streaming && !aborted, { provider })
     }
-    currentPeer.configuration = await currentPeer.call(applyAcpApprovalMode(
+    currentPeer.configuration = await applyAcpApprovalMode(
       acp,
       sessionId,
       currentPeer.configuration,
       request.context.runtime.permissionMode,
-      request.context.runtime.chatMode,
-    ))
-    currentPeer.configuration = await currentPeer.call(applyAcpModel(acp, sessionId, currentPeer.configuration,
+      planMode ? 'plan' : undefined,
+    )
+    currentPeer.configuration = await applyAcpModel(acp, sessionId, currentPeer.configuration,
       request.context.runtime.model?.trim() || request.request.model?.trim(),
       request.context.runtime.intelligenceLevel,
-      { provider, label, allowLegacyVariants: options.allowLegacyModelVariants }))
+      { provider, label, allowLegacyVariants: options.allowLegacyModelVariants })
     if (aborted) throw new Error(`${label} turn cancelled.`)
     streaming = true
     const activeSessionId = sessionId
-    prompt = blocks => currentPeer.call(acp.prompt({ sessionId: activeSessionId, prompt: blocks }))
+    prompt = blocks => acp.prompt({ sessionId: activeSessionId, prompt: blocks })
     latestPrompt = prompt(content)
     if (supportsSteering) sink.readyForSteer?.()
     let result: PromptResponse
@@ -469,12 +501,18 @@ export async function runAcpTurn(input: RuntimeAgentTurnStartInput, options: Acp
       if (latestPrompt !== current) continue
       if (!aborted && result.stopReason === 'end_turn') {
         const pending = background?.wait()
-        if (pending) await currentPeer.call(pending)
+        // Background work ends with a notification, so a dead agent has to end the wait.
+        if (pending) await Promise.race([pending, currentPeer.terminated])
       }
       if (latestPrompt === current) break
     }
     streaming = false
-    transcript.finish()
+    const completedTurn = !aborted
+      && result.stopReason !== 'cancelled'
+      && result.stopReason !== 'max_tokens'
+      && result.stopReason !== 'max_turn_requests'
+      && result.stopReason !== 'refusal'
+    transcript.finish({ proposePlan: completedTurn })
     saveStoredAcpSession(db, sessionTable, provider, request.conversationId, cwd, sessionId, userMessageId)
     reusable = !aborted && result.stopReason !== 'cancelled'
     if (aborted || result.stopReason === 'cancelled') {
@@ -515,6 +553,7 @@ export async function runAcpTurn(input: RuntimeAgentTurnStartInput, options: Acp
           provider,
           label,
           startAgentTurn: options.startAgentTurn,
+          allowPlanMode: options.allowPlanMode,
         })
       } else {
         peer.idle()

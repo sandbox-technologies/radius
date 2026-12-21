@@ -40,7 +40,7 @@ import {
   blockWorkspaceActivity,
   blockedWorkspaceActivity,
   unblockWorkspaceActivity,
-} from './workspace-activity-guard'
+} from '../../lib/workspace-activity-guard'
 import { getWorkspaceActivityOwners } from './workspace-activity-owners'
 import { spawnWorktreeProcess, terminateSetupProcessTree } from './worktree-setup-process-tree'
 
@@ -1610,8 +1610,7 @@ async function quiesceWorktreeActivity(
       owners.tabs.hasActive(tabScope) ? 'tabs' : null,
       owners.setup.hasActive(setupRequest) ? 'setup' : null,
       owners.terminal.hasActiveProject(projectPath) ? 'terminal' : null,
-      owners.chat.hasActiveProject(projectPath) ? 'agent' : null,
-      owners.claude.hasActiveProject(projectPath) ? 'Claude session' : null,
+      await owners.chat.hasActiveProject(projectPath) ? 'agent' : null,
       owners.projectGit.hasActiveProjectGitChangeWatch(projectPath) ? 'Git watcher' : null,
     ].filter((owner): owner is string => Boolean(owner))
     if (activeOwners.length > 0) {
@@ -1630,10 +1629,7 @@ async function quiesceWorktreeActivity(
       if (result.remainingCount > 0) throw new Error(`${result.remainingCount} terminal session(s) did not stop.`)
     }),
     () => owners.chat.stopProject(projectPath).then((result) => {
-      if (result.remainingCount > 0) throw new Error(`${result.remainingCount} agent turn(s) did not stop.`)
-    }),
-    () => owners.claude.stopProject(projectPath, 'worktree-deletion').then((result) => {
-      if (result.remainingCount > 0) throw new Error(`${result.remainingCount} Claude session(s) did not stop.`)
+      if (result.remainingCount > 0) throw new Error(`${result.remainingCount} agent session(s) did not stop.`)
     }),
     () => owners.projectGit.closeProjectGitChangeWatches(projectPath).then(() => undefined),
   ]
@@ -1668,8 +1664,7 @@ async function hasWorktreeActivity(record: BrowserShellWorkspaceRecord): Promise
   return owners.tabs.hasActive({ workspaceId: record.id, rootPath: projectPath }) ||
     owners.setup.hasActive(setupRequest) ||
     owners.terminal.hasActiveProject(projectPath) ||
-    owners.chat.hasActiveProject(projectPath) ||
-    owners.claude.hasActiveProject(projectPath) ||
+    await owners.chat.hasActiveProject(projectPath) ||
     owners.projectGit.hasActiveProjectGitChangeWatch(projectPath)
 }
 

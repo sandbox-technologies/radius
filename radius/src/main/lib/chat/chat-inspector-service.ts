@@ -3,8 +3,8 @@ import { realpath, stat } from 'node:fs/promises'
 import { chatTabIndicators, parsePullRequestUrl, selectPrimaryPullRequest, type ChatInspectorRequest, type ChatInspectorSnapshot, type InspectorChangeSelection, type InspectorChangesPage, type InspectorAttachment, type InspectorPullRequest, type InspectorReviewSelection, type InspectorWorkspace, type PullRequestIdentity } from '@shared/chat/inspector'
 import type { InspectorAttachmentState, InspectorOwedChange } from './inspector-attachments'
 import { chatStorage } from './chat-storage-runtime'
-import { getCodexBridgeThreadStore } from '../codex/thread-map'
-import { CodexAttachmentHomeUnavailableError, CodexInspectorAttachments } from '../codex/inspector-attachments'
+import { call } from './radiusd-client'
+import { CodexAttachmentHomeUnavailableError, type CodexInspectorAttachments } from '../codex/inspector-attachments'
 import { discoverBranchPullRequests, readInspectorPullRequest, readInspectorReviewStats, readInspectorWorkspace } from './inspector-git'
 
 type CacheEntry<T> = { value?: T; expires: number; pending?: Promise<T>; failures: number; error?: unknown }
@@ -71,20 +71,28 @@ export interface ChatInspectorDependencies {
   readPullRequest: typeof readInspectorPullRequest
 }
 export class ChatInspectorService {
+  private readonly thread: (id: string) => Promise<{ threadId: string | null; remote: boolean; available: boolean }>
   private readonly store: InspectorPersistence
   private readonly codex: ChatInspectorDependencies['codex']
-  private readonly dependencies: ChatInspectorDependencies
+  private readonly dependencies: Omit<ChatInspectorDependencies, 'threadId' | 'runsElsewhere'>
   constructor(overrides: Partial<ChatInspectorDependencies> = {}) {
+    const { threadId } = overrides
+    this.thread = threadId
+      ? async id => ({ threadId: threadId(id), remote: overrides.runsElsewhere?.(id) ?? false, available: true })
+      : id => call('codexThread', id)
     this.store = overrides.store ?? {
       readState: chatStorage.readInspectorState,
       saveSnapshot: chatStorage.saveInspectorSnapshot,
       setPreferences: chatStorage.setInspectorPreferences,
       deleteConversation: chatStorage.deleteInspectorAttachments,
     }
-    this.codex = overrides.codex ?? new CodexInspectorAttachments()
+    this.codex = overrides.codex ?? {
+      add: (...args) => call('addAttachment', ...args),
+      remove: (...args) => call('removeAttachment', ...args),
+      list: id => call('listAttachments', id),
+      close() {}, // The connection belongs to radiusd.
+    }
     this.dependencies = { store: this.store, codex: this.codex,
-      threadId: id => getCodexBridgeThreadStore().getCodexThreadId(id),
-      runsElsewhere: id => getCodexBridgeThreadStore().getLocation(id) !== null,
       projectPath: async id => (await chatStorage.lookupConversation(id))?.projectPath ?? null,
       readChanges: chatStorage.readInspectorChanges,
       revealFolder: async target => {
@@ -113,7 +121,8 @@ export class ChatInspectorService {
       const id = request.conversationId
       const selection = request.selection
       if (!selection || ![selection.folders, selection.files].every(list => Array.isArray(list) && list.every(p => typeof p === 'string'))) throw new Error('Invalid change selection.')
-      const away = this.dependencies.threadId(id) !== null && this.dependencies.runsElsewhere(id)
+      const { threadId, remote } = await this.thread(id)
+      const away = threadId !== null && remote
       const changes = away ? { changedFolders: [] } : await this.dependencies.readChanges(id, selection)
       return { conversationId: id, ...changes, attachments: [], pullRequests: [], primaryPullRequestKey: null, workspace: null, updatedAt: Date.now() }
     }
@@ -138,12 +147,12 @@ export class ChatInspectorService {
     const key = JSON.stringify([cwd, review, request.identityOnly === true])
     const snapshotKey = `${id}\0${key}`
     const prior = this.snapshots.get(snapshotKey)
-    const conversationThreadId = this.dependencies.threadId(id)
+    const { threadId: conversationThreadId, remote, available } = await this.thread(id)
     // A thread on another Mac keeps its native metadata there, out of reach of
     // this Mac's Codex home. Until it is back, the conversation's own copy is
     // what the inspector reads and changes.
-    const away = conversationThreadId !== null && this.dependencies.runsElsewhere(id)
-    let threadId = away ? null : conversationThreadId
+    const away = conversationThreadId !== null && remote
+    let threadId = away || !available ? null : conversationThreadId
     if (request.action === 'get' && !request.refresh && prior && prior.threadId === threadId && prior.expires > Date.now()) return prior.value
     const state = await this.store.readState(id)
     const prefs = state.preferences

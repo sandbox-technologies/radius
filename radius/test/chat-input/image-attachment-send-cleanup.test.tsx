@@ -65,6 +65,9 @@ async function withAttachmentHook(
   const root = createRoot(dom.window.document.getElementById('root')!)
   try {
     await act(async () => root.render(<StrictMode><Probe /></StrictMode>))
+    const initial = current
+    await act(async () => root.render(<StrictMode><Probe /></StrictMode>))
+    assert.equal(current, initial, 'unrelated parent renders preserve the attachment controller')
     await run(() => current, store.finishWrites)
   } finally {
     await act(async () => { store.finishWrites() })
@@ -81,7 +84,9 @@ async function withAttachmentHook(
 for (const deferWrites of [false, true]) {
   test(`accepted images remain available for previews/resends with ${deferWrites ? 'pending' : 'completed'} storage`, async () => {
     await withAttachmentHook(deferWrites, async (current, finishWrites) => {
+      const empty = current()
       await act(async () => current().addFiles([new File(['sent-image'], 'sent.png', { type: 'image/png' })], 'paste'))
+      assert.notEqual(current(), empty)
       const sentId = current().attachments[0]!.id
       const sentMetadata = stripTransientAttachmentData(await materializeImageAttachmentsForSend(current().attachments))
       assert.equal(sentMetadata[0]!.dataUrl, undefined)
@@ -173,3 +178,17 @@ for (const undoBeforeAcceptance of [false, true]) {
     })
   })
 }
+
+test('attachments cleared for a send that never went out come back with their file, even without storage', async () => {
+  await withAttachmentHook(true, async (current) => {
+    await act(async () => current().addFiles([new File(['only-copy'], 'only.png', { type: 'image/png' })], 'paste'))
+    const taken = current().attachments
+    await act(async () => current().clearAttachments())
+    assert.equal(current().attachments.length, 0)
+    await act(async () => current().returnAttachments(taken))
+    await act(async () => current().returnAttachments(taken))
+    assert.deepEqual(current().attachments.map(item => item.id), [taken[0]!.id])
+    const [ready] = await materializeImageAttachmentsForSend(current().attachments)
+    assert.equal(ready!.dataUrl, 'data:image/png;base64,b25seS1jb3B5')
+  })
+})

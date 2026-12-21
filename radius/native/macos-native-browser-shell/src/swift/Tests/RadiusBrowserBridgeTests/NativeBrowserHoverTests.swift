@@ -1,7 +1,7 @@
 import AppKit
 import CElectronNativeBrowser
 import XCTest
-@testable import RadiusBrowserBridge
+@testable import ElectronBrowser
 @testable import RadiusNativeTabs
 
 @MainActor private final class HoverHarness {

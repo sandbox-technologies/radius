@@ -4,7 +4,8 @@ import { Check, Copy } from 'lucide-react'
 import { copyTextToClipboard } from '../helpers/copyTextToClipboard'
 
 interface CopyAgentResponseButtonProps {
-  text: string
+  /** Already-filtered response parts can stay separate until a click. */
+  text: string | readonly string[]
 }
 
 export const CopyAgentResponseButton: React.FC<CopyAgentResponseButtonProps> = ({ text }) => {
@@ -13,7 +14,8 @@ export const CopyAgentResponseButton: React.FC<CopyAgentResponseButtonProps> = (
 
   const handleCopy = React.useCallback(async () => {
     try {
-      if (!text || !await copyTextToClipboard(text)) return
+      const content = typeof text === 'string' ? text : text.join('\n\n')
+      if (!content || !await copyTextToClipboard(content)) return
       setCopied(true)
 
       if (resetTimerRef.current) {
@@ -38,7 +40,7 @@ export const CopyAgentResponseButton: React.FC<CopyAgentResponseButtonProps> = (
     }
   }, [])
 
-  if (!text) return null
+  if (!text.length) return null
 
   return (
     <button

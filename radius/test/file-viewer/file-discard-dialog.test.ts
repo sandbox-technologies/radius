@@ -6,6 +6,7 @@ import test from 'node:test'
 import { runInNewContext } from 'node:vm'
 import type { MessageBoxOptions } from 'electron'
 import ts from 'typescript'
+import * as windowLifetime from '../../src/main/browser-runtime/window-lifetime.ts'
 import type { WorktreeDeleteDialogPayload, WorktreeDeleteDialogShowResult } from '../../src/main/features/worktrees/native-worktree-delete-dialog-bridge.ts'
 import * as contracts from '../../src/shared/dialogs/contracts.ts'
 import * as failureResponse from '../../src/shared/dialogs/failure-response.ts'
@@ -29,6 +30,7 @@ function createHarness() {
   }
   const dependencies: Record<string, unknown> = {
     '../../windows/close-diagnostic-events': { traceClose: () => {} },
+    '../../browser-runtime/window-lifetime': windowLifetime,
     electron: {
       BrowserWindow: { fromWebContents: () => parent },
       nativeTheme: { shouldUseDarkColors: false },

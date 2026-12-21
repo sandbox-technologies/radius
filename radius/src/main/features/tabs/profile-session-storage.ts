@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
+import { conversationTitle, sameChatRoute } from '@shared/tabs/browser-tab-title'
 import { nativeSessionSnapshot, type NativeSessionCapture } from './native-session-snapshot'
 import { browserShellTabSessionSnapshotForNativeRestore, normalizeBrowserShellProfileTabSessionSnapshot, normalizeBrowserShellTabSessionSnapshot,
   upsertProfileWindowSession, type BrowserShellPersistedWindowState } from '@shared/tabs/tab-session'
@@ -45,6 +46,18 @@ export function createProfileSessionStorage() {
       const current = previous === null ? null : normalizeBrowserShellProfileTabSessionSnapshot(JSON.parse(readFileSync(file, 'utf8')))
       if (previous !== null && !current) throw Error('Invalid profile session; existing data was not overwritten')
       if (profileSessionFileRevision(file) !== previous) throw Error('Profile changed during preparation')
+      // A quit or update can flush while the new chat document still has
+      // its HTML placeholder. Keep only a title from the same saved route.
+      const saved = current?.windows.find(window => window.id === request.sessionId)
+      if (saved) {
+        const byId = new Map(saved.tabs.map(tab => [tab.browserTabId, tab]))
+        for (const tab of snapshot.tabs) {
+          const prior = byId.get(tab.browserTabId)
+          if (prior && sameChatRoute(tab.url, prior.url) && !conversationTitle(tab.title)) {
+            tab.title = conversationTitle(prior.title) ?? tab.title
+          }
+        }
+      }
       const updatedAt = Date.now()
       const next = upsertProfileWindowSession(current, request.sessionId,
         { ...browserShellTabSessionSnapshotForNativeRestore(snapshot), window: request.windowState },

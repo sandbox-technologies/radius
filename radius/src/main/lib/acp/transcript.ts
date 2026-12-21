@@ -1,10 +1,11 @@
 import { existsSync } from 'node:fs'
 import { isAbsolute, relative, resolve } from 'node:path'
-import type { SessionUpdate, ToolCallUpdate } from '@agentclientprotocol/sdk'
+import type { PlanEntry, SessionUpdate, ToolCallUpdate } from '@agentclientprotocol/sdk'
 import type {
   AgentPermissionDecisionId,
   AgentPermissionDecisionOption,
   AgentPermissionRequest,
+  AgentPlanProposal,
   ToolMetadata,
 } from '@inspector/chat-core'
 import * as canonicalEvents from '@inspector/chat-core/agent/canonical-radius-events'
@@ -15,6 +16,17 @@ const { filePatchFromPayload } = (Reflect.get(canonicalEvents, 'default') ?? can
 export interface AcpTranscriptOptions {
   provider: string
   label: string
+  /**
+   * The harness manifest opted into Plan mode and this turn runs in it. ACP
+   * `plan` updates then render as a native plan-proposal card instead of a
+   * system-notice checklist.
+   */
+  planMode?: boolean
+}
+
+function planChecklistMarkdown(entries: readonly PlanEntry[]): string {
+  return entries.map((entry) =>
+    `- [${entry.status === 'completed' ? 'x' : ' '}] ${entry.content}`).join('\n')
 }
 
 export class AcpTranscript {
@@ -23,6 +35,7 @@ export class AcpTranscript {
   private thinking = ''
   private readonly diffs = new Map<string, NonNullable<ToolCallUpdate['content']>>()
   private readonly tools = new Map<string, ToolCallUpdate>()
+  private planMarkdown: string | undefined
 
   constructor(
     private readonly input: RuntimeAgentTurnStartInput,
@@ -44,6 +57,42 @@ export class AcpTranscript {
       [{ kind, payload, status, parentId, source: this.options.provider, runId: this.runId }],
       this.input.request.context.runtime.model,
     )
+  }
+
+  private get planToolId(): string {
+    return `acp-plan-${this.runId}`
+  }
+
+  private planPayload(markdown: string): Record<string, unknown> {
+    const metadata: ToolMetadata = {
+      kind: 'plan',
+      protocol: 'native',
+      isExploreLike: false,
+      provider: this.options.provider,
+    }
+    return {
+      tool: metadata,
+      projectPath: this.input.cwd,
+      toolId: this.planToolId,
+      toolName: 'AcpPlan',
+      label: 'Plan',
+      args: { markdown },
+    }
+  }
+
+  private planProposal(): AgentPlanProposal {
+    return {
+      proposalId: this.planToolId,
+      requestId: this.input.requestId,
+      provider: this.options.provider,
+      interaction: 'after-turn',
+      state: 'awaiting-response',
+      actions: [
+        { id: 'implement', label: 'Implement plan', intent: 'accept', primary: true },
+        { id: 'revise', label: 'Revise the plan', intent: 'revise', requiresGuidance: true },
+        { id: 'dismiss', label: 'Dismiss', intent: 'dismiss' },
+      ],
+    }
   }
 
   private closeThinking(): void {
@@ -88,14 +137,24 @@ export class AcpTranscript {
         this.closeMessage()
         this.updateTool(update)
         break
-      case 'plan':
+      case 'plan': {
         if (!Array.isArray(update.entries)) break
-        this.emit('system.notice', {
-          level: 'info',
-          message: update.entries.map((entry) =>
-            `- [${entry.status === 'completed' ? 'x' : ' '}] ${entry.content}`).join('\n'),
-        })
+        const markdown = planChecklistMarkdown(update.entries)
+        if (!markdown.trim()) {
+          // ACP sends complete snapshots: an empty list retracts the previous plan.
+          this.finishPlan(false)
+          break
+        }
+        if (!this.options.planMode) {
+          this.emit('system.notice', { level: 'info', message: markdown })
+          break
+        }
+        this.closeThinking()
+        this.closeMessage()
+        this.planMarkdown = markdown
+        this.emit('tool.started', this.planPayload(markdown), 'running', this.planToolId)
         break
+      }
       case 'usage_update':
         if (typeof update.used !== 'number' || typeof update.size !== 'number') break
         this.emit('context.updated', {
@@ -220,7 +279,7 @@ export class AcpTranscript {
     }, decision ? 'completed' : 'cancelled', tool.toolCallId)
   }
 
-  finish(): void {
+  finish(options: { proposePlan?: boolean } = {}): void {
     this.closeThinking()
     this.closeMessage(true)
     for (const tool of this.tools.values()) {
@@ -229,5 +288,24 @@ export class AcpTranscript {
     }
     this.tools.clear()
     this.diffs.clear()
+    this.finishPlan(options.proposePlan === true)
+  }
+
+  private finishPlan(proposePlan: boolean): void {
+    if (this.planMarkdown) {
+      const markdown = this.planMarkdown
+      this.planMarkdown = undefined
+      if (proposePlan && this.options.planMode) {
+        // ACP has no approval request mid-turn; hand the plan back to Radius
+        // when the turn ends and let the user approve or revise it in chat.
+        this.emit('tool.completed', {
+          ...this.planPayload(markdown),
+          result: { success: { markdown, title: 'Plan' } },
+          planProposal: this.planProposal(),
+        }, 'completed', this.planToolId)
+      } else {
+        this.emit('tool.completed', this.planPayload(markdown), 'cancelled', this.planToolId)
+      }
+    }
   }
 }

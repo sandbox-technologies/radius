@@ -1,6 +1,7 @@
-import type { ClientSideConnection, LoadSessionResponse, SessionConfigOption } from '@agentclientprotocol/sdk'
+import type { LoadSessionResponse, SessionConfigOption } from '@agentclientprotocol/sdk'
 import { acpNativeModelId } from '@shared/agent-runtime/acp-model-id.ts'
 import type { BrowserShellChatMode, BrowserShellPermissionMode } from '@shared/chat/contracts.ts'
+import type { AcpClient } from './connection.ts'
 
 const EXPLICIT_PERMISSION_MODE_IDS = new Set(['auto', 'plan', 'yolo', 'ask', 'bypass'])
 const NORMAL_MODE_CANDIDATES = ['default', 'agent', 'code', 'ask'] as const
@@ -35,7 +36,7 @@ export interface ApplyAcpModelOptions {
 }
 
 export async function applyAcpModel(
-  acp: Pick<ClientSideConnection, 'setSessionConfigOption' | 'unstable_setSessionModel'>,
+  acp: Pick<AcpClient, 'setSessionConfigOption'>,
   sessionId: string,
   session: LoadSessionResponse,
   model: string | undefined,
@@ -58,13 +59,8 @@ export async function applyAcpModel(
     }
     // A saved Antigravity variant already specifies its thinking level.
     if (isLegacyVariant) return { ...session, configOptions: config }
-  } else if (modelId && session.models?.currentModelId !== modelId) {
-    // Older ACP versions only expose a flat list of native model IDs.
-    if (!session.models?.availableModels.some(option => option.modelId === modelId)) {
-      throw unavailableModel(options.label)
-    }
-    await acp.unstable_setSessionModel({ sessionId, modelId })
-    return { ...session, models: { ...session.models, currentModelId: modelId } }
+  } else if (modelId) {
+    throw unavailableModel(options.label)
   }
   const thought = acpSelectConfig(config, 'thought_level')
   if (intelligence && thought && thought.currentValue !== intelligence
@@ -99,7 +95,7 @@ export function acpSupportsPlan(session: Pick<LoadSessionResponse, 'modes' | 'co
 }
 
 export async function applyAcpApprovalMode(
-  acp: Pick<ClientSideConnection, 'setSessionConfigOption' | 'setSessionMode'>,
+  acp: Pick<AcpClient, 'setSessionConfigOption' | 'setSessionMode'>,
   sessionId: string,
   session: LoadSessionResponse,
   policy: BrowserShellPermissionMode | undefined,

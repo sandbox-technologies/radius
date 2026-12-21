@@ -9,6 +9,7 @@ import { pageReferencesFromTabAttachments } from '../../src/renderer/features/ch
 import { buildUserMessageEntries } from '../../src/renderer/features/chat/components/chat-surface.helpers.ts'
 import { createChatPageContextBootstrap } from '../../src/renderer/internal-pages/chat/page-context-bootstrap.ts'
 import { pageContextForChat, withChatPageContextSeed } from '../../src/shared/chat/chat-page-context.ts'
+import { runtimeSelectionForProviderExecution } from '../../src/shared/chat/browser-shell-runtime-selection.ts'
 import type { ChatMessage } from '@inspector/contracts'
 
 const page = { kind: 'browser-tab' as const, path: 'browser-tab', id: 'tab:7', tabId: 'tab:7',
@@ -38,36 +39,48 @@ test('page context survives the optimistic-to-confirmed message handoff as one r
   assert.deepEqual(buildUserMessageEntries([confirmed])[0].pageReferences, entry.pageReferences)
 })
 
-test('ordinary page sends save references in transcript metadata while keeping agent attachments separate', () => {
-  const bridge = source('renderer/features/tabs/hooks/chat-command-bridge.ts')
-  const handler = find(bridge, node => ts.isVariableDeclaration(node) && node.name.getText(bridge) === 'handleSendCommand')!
-  const input = find(handler, node => ts.isVariableDeclaration(node) && node.name.getText(bridge) === 'input') as ts.VariableDeclaration
-  const command = { clientMessageId: 'send', htmlContent: '<p>Question</p>', tabAttachments,
-    mentionContexts: [page], quoteAttachments: [{ id: 'quote', text: 'Selection' }] }
-  const value = plain(evaluate(`(${input.initializer!.getText(bridge)})`, {
-    command, trimmed: 'Question', pageReferencesFromTabAttachments, imageAttachmentMetadata: [],
-    session: { context: { runtime: { provider: 'pi', model: 'fixture' } } },
-  }))
-  assert.deepEqual(value.metadata.pageReferences, references)
-  assert.deepEqual(value.metadata.quoteAttachments, command.quoteAttachments)
-  assert.equal(value.metadata.clientMessageId, 'send')
-  assert.deepEqual(command.mentionContexts, [page], 'Do not consume or mutate the model context snapshot')
-})
+for (const queue of [true, false]) {
+  test('page attachments and runtime follow one admission request, queued=' + queue, async () => {
+    const transport = source('renderer/features/chat/transport/submit-page-message.ts')
+    const submit = find(transport, node => ts.isFunctionDeclaration(node) && node.name?.text === 'submitPageMessage')!
+    const runtime = { provider: 'pi', model: 'fixture', agentExecutionMode: 'local' }
+    const calls: any[] = []
+    await evaluate(submit.getText(transport) + '\nsubmitPageMessage(context, message, options)', {
+      context: { runtime, identity: { sessionId: 's', conversationId: 'c', scopeId: 'd' } },
+      message: { clientMessageId: 'sent', text: 'Question', displayText: 'Question', tabAttachments, mentionContexts: [page] },
+      options: { queue }, pageReferencesFromTabAttachments,
+      window: { browserShell: { chatWrite: (write: any) => { assert.equal(write.type, 'submit'); calls.push(plain(write.request)); return { ok: true } } } },
+      runtimeSelectionForProviderExecution: () => runtime, stripTransientAttachmentData: () => [],
+      startChatSubmissionTrace: () => ({ finish() {} }), chatSteerBlockReason: () => null,
+    })
+    assert.equal(calls.length, 1)
+    const [call] = calls
+    assert.equal(call.queue?.id, queue ? 'sent' : undefined)
+    assert.deepEqual(call.context.runtime, runtime)
+    assert.equal(call.request.model, runtime.model)
+    assert.equal(call.request.agentExecutionMode, runtime.agentExecutionMode)
+    assert.deepEqual(call.request.tabAttachments, tabAttachments)
+    assert.deepEqual(call.request.messages[0].metadata.pageReferences, references)
+    assert.equal(call.request.messages[0].metadata.tabAttachments, undefined)
+  })
+}
 
-test('queued and first-message page ingress retain the same durable reference metadata', () => {
-  const queue = source('renderer/features/chat/host/browser-shell-queued-messages-store.ts')
-  const ingress = find(queue, node => ts.isFunctionDeclaration(node) && node.name?.text === 'enqueuePageChatMessage')!
-  const message = { clientMessageId: 'queued', text: 'Question', displayText: 'Question',
-    tabAttachments, mentionContexts: [page] }
-  const value = plain(evaluate(`${ingress.getText(queue)}; enqueuePageChatMessage(context, message)`, {
-    context: { identity: { scopeId: 'scope', sessionId: 'chat', conversationId: 'chat' } }, message,
-    pageReferencesFromTabAttachments, stripTransientAttachmentData: (value: unknown) => value,
-    browserShellQueuedMessagesStore: { enqueue: (value: unknown) => value },
-  }))
-  assert.deepEqual(value.prepared.metadata.pageReferences, references)
-  assert.deepEqual(value.prepared.body.tabAttachments, tabAttachments)
-  assert.deepEqual(value.prepared.body.mentionContexts, [page])
-  assert.equal(value.prepared.metadata.clientMessageId, message.clientMessageId)
+test('a provider permission fallback is sent beside the choice it replaces', async () => {
+  const transport = source('renderer/features/chat/transport/submit-page-message.ts')
+  const submit = find(transport, node => ts.isFunctionDeclaration(node) && node.name?.text === 'submitPageMessage')!
+  const send = async (permissionMode: string) => {
+    let request: any
+    await evaluate(submit.getText(transport) + '\nsubmitPageMessage(context, message, {})', {
+      context: { runtime: { provider: 'cursor', model: 'cursor/composer-2.5', permissionMode }, identity: { sessionId: 's', conversationId: 'c', scopeId: 'd' } },
+      message: { clientMessageId: 'sent', text: 'Hi', displayText: 'Hi' }, pageReferencesFromTabAttachments,
+      window: { browserShell: { chatWrite: (write: any) => { request = plain(write.request); return { ok: true } } } },
+      runtimeSelectionForProviderExecution, stripTransientAttachmentData: () => [],
+      startChatSubmissionTrace: () => ({ finish() {} }), chatSteerBlockReason: () => null,
+    })
+    return [request.context.runtime.permissionMode, request.selectedPermissionMode]
+  }
+  assert.deepEqual(await send('ask'), ['default', 'ask'])
+  assert.deepEqual(await send('default'), ['default', undefined])
 })
 
 test('consuming a sent seed survives reload and queue-edit restores only that document context', () => {
@@ -97,12 +110,12 @@ test('composer send, queue and edit paths keep the seed in exactly one place', (
   assert.equal((main.match(/consumePageContext\(mentionContexts\)/g) ?? []).length, 3,
     'start, ordinary send and the shared enqueue path each consume their snapshot once')
   assert.match(main, /pageReferences,\s+providerId:/)
-  assert.equal((main.match(/echoUserMessage\(clientMessageId\)/g) ?? []).length, 2,
-    'both optimistic send branches use the same page reference')
+  assert.equal((main.match(/echoUserMessage\(clientMessageId\)/g) ?? []).length, 3,
+    'start, ordinary send and its retry use the same page reference')
   assert.match(main, /const shouldClearComposer = \(\) => options\.clearComposerOnSend !== false && !heldDraftChanged\(\)/)
   assert.match(main, /if \(!shouldClearComposer\(\)\) return[\s\S]*if \(options\.includeComposerAttachments !== false\) \{[^}]+consumePageContext\(mentionContexts\)/)
   assert.match(main, /if \(clearComposer && options\.includeComposerAttachments !== false\) \{\s+consumePageContext\(mentionContexts\)/)
   assert.match(main, /chatPageContextBootstrap\.restore\(seed\.page\.id\)/)
   assert.equal((main.match(/restoreQueuedPageContext\(queued\.mentionContexts(?: \?\? \[\])?\)/g) ?? []).length, 1)
-  assert.equal((main.match(/restoreQueuedMessage\(queued\)/g) ?? []).length, 2)
+  assert.equal((main.match(/restoreQueuedMessage\(queued\)/g) ?? []).length, 1)
 })

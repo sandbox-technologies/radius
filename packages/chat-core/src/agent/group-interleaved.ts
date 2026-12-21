@@ -83,11 +83,9 @@ export function groupInterleavedBatches(
       kind: 'interleaved-explore',
       key: `interleaved-explore-${runId}-${batchIndex}`,
       runId,
-      // Clone so consumers (React.useMemo deps) see a fresh array reference
-      // each rebuild. `batch.items` is mutated in place via `push`, which
-      // would otherwise cause downstream useMemo([items]) to keep returning
-      // its first cached value (e.g. '' when the batch had 0 tools).
-      items: [...batch.items],
+      // Snapshot the mutable members too: later tool appends must not
+      // overwrite the payload pointer in a previously published batch.
+      items: batch.items.map(item => ({ ...item })),
       isActive: !batch.isComplete,
       startedAtMs: batch.startedAtMs,
       completedAtMs: batch.completedAtMs,

@@ -4,9 +4,10 @@ import { Streamdown } from 'streamdown'
 import remarkGfm from 'remark-gfm'
 
 import { VisualizationMarkdown } from '../visualization/VisualizationMarkdown'
+import { AssistantParagraph } from './AssistantParagraph'
 import { cn } from '@inspector/ui'
 import { rehypeStreamingTokens } from './rehypeStreamingTokens'
-import { normalizeCodeFences } from './normalizeCodeFences'
+import { createStreamingFenceNormalizer, normalizeCodeFences } from './normalizeCodeFences'
 import { MarkdownImage } from './MarkdownImage'
 import { remarkFileCitations } from './remarkFileCitations'
 
@@ -18,6 +19,19 @@ const STREAMING_REHYPE_PLUGINS: Array<unknown> = [
   [rehypeStreamingTokens, { enabled: true }],
 ]
 const SETTLED_REHYPE_PLUGINS: Array<unknown> = []
+
+function PlainAssistantBlock({ content }: { content: string }) {
+  return <AssistantParagraph>{content.trim()}</AssistantParagraph>
+}
+
+// Only a single literal paragraph: exclude indentation, Markdown delimiters,
+// directives, entities and GFM autolinks. Keep Streamdown's own block wrapper.
+function isPlainAssistantParagraph(text: string): boolean {
+  return !text.startsWith('    ') &&
+    !/[^\p{L}\p{M}\p{N} .,!?:;'’"]/u.test(text) &&
+    !/^ *[0-9]+\./.test(text) && !/www\./i.test(text) &&
+    text.trim().length > 0
+}
 
 export type MarkdownMessageVariant = 'assistant' | 'thinking' | 'compact'
 
@@ -142,10 +156,13 @@ export function MarkdownBody({
   containerRef?: React.RefObject<HTMLDivElement | null>
   visualizationSourceId?: string
 }) {
-  const normalizedText = React.useMemo(() => normalizeCodeFences(text), [text])
+  const normalize = React.useMemo(() => isStreaming ? createStreamingFenceNormalizer() : normalizeCodeFences, [isStreaming])
+  const normalizedText = React.useMemo(() => normalize(text), [normalize, text])
   const renderMarkdown = (markdown: string) => (
     <Streamdown
       mode="streaming"
+      BlockComponent={!isStreaming && variant === 'assistant' && components?.p === AssistantParagraph &&
+        isPlainAssistantParagraph(markdown) ? PlainAssistantBlock : undefined}
       components={components as never}
       remarkPlugins={REMARK_PLUGINS}
       rehypePlugins={(isStreaming ? STREAMING_REHYPE_PLUGINS : SETTLED_REHYPE_PLUGINS) as never}

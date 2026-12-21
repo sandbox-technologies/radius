@@ -6,9 +6,7 @@ import { ChatPathIcon } from '../../components/ChatPathIcon'
 import { normalizeLanguage } from '../../helpers/diffUtils'
 import {
   deriveFileResultViewModel,
-  deriveIsNewFile,
   extractFileResults,
-  fileContentFromToolContent,
   getFileName,
   mergeToolResultDetails,
   toolContentToString,
@@ -34,7 +32,7 @@ export const EditTool: React.FC<{
 
   const result = payload && typeof payload === 'object' ? payload.result : undefined
   const success = result && typeof result === 'object' ? result.success : undefined
-  const successView = mergeToolResultDetails(success) as Record<string, any> | undefined
+  const change = mergeToolResultDetails(success) as Record<string, any> | undefined
   const error =
     (result && typeof result === 'object' ? result.error : undefined) ??
     (payload && typeof payload === 'object' ? payload.error : undefined)
@@ -42,21 +40,14 @@ export const EditTool: React.FC<{
   const streamingOutput = toolContentToString(payload?.streamingOutput)
 
   const path =
-    (successView && typeof successView === 'object' ? successView.path : undefined) ??
+    (change && typeof change === 'object' ? change.path : undefined) ??
     args?.path ??
     args?.file_path ??
     ''
 
-  const diffContent = React.useMemo(
-    () => toolContentToString(successView?.diffString) || toolContentToString(successView?.diff),
-    [successView?.diffString, successView?.diff],
-  )
-  const beforeContent = toolContentToString(successView?.beforeFullFileContent)
-  const afterContent =
-    toolContentToString(successView?.afterFullFileContent) ||
-    fileContentFromToolContent(successView?.content) ||
-    toolContentToString(args?.content)
-  const fileResults = extractFileResults(successView)
+  const diffContent = toolContentToString(change?.patch)
+  const afterContent = diffContent ? '' : toolContentToString(args?.content)
+  const fileResults = extractFileResults(change)
 
   const fileName = React.useMemo(() => getFileName(path), [path])
   const language = React.useMemo(() => normalizeLanguage(detectLanguageFromPath(path)), [path])
@@ -126,15 +117,14 @@ export const EditTool: React.FC<{
       wasCancelled={wasCancelled}
       hasError={Boolean(error)}
       fileName={fileName || 'file'}
-      newFile={deriveIsNewFile(beforeContent, afterContent, successView?.newFile)}
+      newFile={change?.kind === 'add'}
       diffContent={diffContent}
-      oldContent={beforeContent}
       newContent={afterContent}
       streamingOutput={streamingOutput}
       language={language}
-      linesAdded={successView?.linesAdded}
-      linesRemoved={successView?.linesRemoved}
-      replacements={successView?.replacements}
+      linesAdded={change?.linesAdded}
+      linesRemoved={change?.linesRemoved}
+      replacements={change?.replacements}
       shimmerStyle={shimmerStyle}
       leading={
         <ChatPathIcon path={path} />

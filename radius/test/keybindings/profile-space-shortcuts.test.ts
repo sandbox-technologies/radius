@@ -255,14 +255,19 @@ test('real presentation failures are reported without switching another window',
 })
 
 test('application Window menu exposes both Space commands through the same dispatcher', () => {
-  let template: Array<{ label?: string; submenu?: Array<{ label?: string; accelerator?: string; click?: () => void }> }> = []
+  type Item = { label?: string; submenu?: Item[]; accelerator?: string; click?: () => void }
+  type BuiltMenu = { items: Array<Omit<Item, 'submenu'> & { submenu?: BuiltMenu }> }
+  let template: Item[] = []
+  const build = (items: Item[]): BuiltMenu => ({ items: items.map(({ submenu, ...item }) => ({
+    ...item, ...(submenu ? { submenu: build(submenu) } : {}),
+  })) })
   const invoked: string[] = []
   const menu = {} as { installApplicationMenu(deps: object): void }
   vm.runInNewContext(executable('../../src/main/lib/application-menu.ts'), {
     exports: menu, process: { platform: 'darwin', env: {} },
     require: (name: string) => {
       if (name === 'electron') return { app: { getName: () => 'Radius' }, Menu: {
-        buildFromTemplate: (value: typeof template) => value, setApplicationMenu: (value: typeof template) => { template = value },
+        buildFromTemplate: (value: typeof template) => { template = value; return build(value) }, setApplicationMenu: () => {},
       } }
       if (name.endsWith('/keybindings-store')) return { getEffectiveShortcutEntries: () => ids.map(id => ({
         ...contracts.getShortcut(id), accelerator: contracts.getDefaultShortcutAccelerator(id, 'darwin'),

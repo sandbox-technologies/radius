@@ -6,6 +6,25 @@ import XCTest
 
 final class RadiusNativeFindInPageTests: XCTestCase {
   @MainActor
+  func testDismissalCompletesAfterControllerReleasesSession() throws {
+    let request = try JSONDecoder().decode(RadiusNativeFindInPageRequest.self,
+      from: Data(#"{"viewportRect":{"x":0,"y":0,"width":800,"height":600}}"#.utf8))
+    let panel = FindTestPanel(contentRect: CGRect(x: 0, y: 0, width: 300, height: 32),
+      styleMask: .borderless, backing: .buffered, defer: false)
+    panel.isReleasedWhenClosed = false
+    var session: RadiusNativeFindInPageSession? = RadiusNativeFindInPageSession(
+      sessionId: "dismiss", request: request, sourceView: NSView(), onEvent: { _ in })
+    weak var released = session
+    let finish = try XCTUnwrap(session).dismissalCompletion(for: panel)
+    session = nil
+    XCTAssertNil(released)
+    let before = panel.orderOutCount
+    finish()
+    XCTAssertEqual(panel.orderOutCount, before + 1)
+    XCTAssertFalse(panel.isVisible)
+  }
+
+  @MainActor
   func testSearchTextUsesCenteredSingleLineBoundsForPlaceholderAndQueries() throws {
     let request = try JSONDecoder().decode(RadiusNativeFindInPageRequest.self,
       from: Data(#"{"viewportRect":{"x":0,"y":0,"width":800,"height":600}}"#.utf8))
@@ -234,6 +253,12 @@ final class RadiusNativeFindInPageTests: XCTestCase {
 
 @MainActor
 private final class FindTestPanel: RadiusNativeFindInPagePanel {
+  var orderOutCount = 0
+  override func orderOut(_ sender: Any?) {
+    orderOutCount += 1
+    super.orderOut(sender)
+  }
+
   var testScale: CGFloat = 2
   override var backingScaleFactor: CGFloat { testScale }
 }

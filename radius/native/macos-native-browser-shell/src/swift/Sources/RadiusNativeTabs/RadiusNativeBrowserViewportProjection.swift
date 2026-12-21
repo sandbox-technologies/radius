@@ -1,5 +1,5 @@
 import Foundation
-import RadiusBrowserBridge
+import ElectronBrowser
 
 enum RadiusNativeBrowserViewportProjection {
   static func make(_ geometry: RadiusNativeBrowserGeometry,

@@ -81,7 +81,7 @@ function liveEditTool(linesAdded: number, linesRemoved: number, status: ToolItem
         success: {
           path: 'index.html',
           kind: 'modify',
-          diffString: '@@ -1 +1 @@\n-old\n+new',
+          patch: '@@ -1 +1 @@\n-old\n+new',
           linesAdded,
           linesRemoved,
         },
@@ -371,7 +371,7 @@ describe('SharedInterleavedExploreView', () => {
   it('renders individual creation subrows and panels while keeping the cumulative five-file summary', async () => {
     const files = Array.from({ length: 5 }, (_, index) => ({
       path: `line-${index + 1}.txt`, kind: 'add', newFile: true, linesAdded: 1, linesRemoved: 0,
-      diffString: `@@ -0,0 +1 @@\n+This is line ${index + 1}.`,
+      patch: `@@ -0,0 +1 @@\n+This is line ${index + 1}.`,
     }))
     const tools = files.map((file, index): ToolItem => ({
       ...liveEditTool(1, 0, 'completed'),
@@ -380,14 +380,8 @@ describe('SharedInterleavedExploreView', () => {
       payload: {
         args: { path: file.path },
         result: { success: { ...file, files: [file], snapshotScope: 'item' } },
-        turnFileSnapshot: {
-          args: { path: index === 0 ? file.path : `${index + 1} files` },
-          result: { success: {
-            files: files.slice(0, index + 1), path: index === 0 ? file.path : `${index + 1} files`,
-            linesAdded: index + 1, linesRemoved: 0, newFile: true, snapshotScope: 'turn',
-          } },
-        },
       },
+      changeTotals: { count: index + 1, path: index === 0 ? file.path : undefined, linesAdded: index + 1, linesRemoved: 0 },
     }))
     const renderTool = vi.fn((tool: ToolItem) => {
       const payload = tool.payload as { result: { success: { files: { path: string }[] } } }
@@ -418,16 +412,7 @@ describe('SharedInterleavedExploreView', () => {
     const renderTool = vi.fn<(tool: ToolItem) => React.ReactNode>(() => <div data-testid="individual-diff" />)
     const render = async (linesAdded: number) => {
       const tool = liveEditTool(2, 1)
-      tool.payload = {
-        ...(tool.payload as Record<string, unknown>),
-        turnFileSnapshot: {
-          args: { path: 'index.html' },
-          result: { success: {
-            path: 'index.html', kind: 'modify', linesAdded, linesRemoved: 67, snapshotScope: 'turn',
-            files: [{ path: 'index.html', kind: 'modify', linesAdded, linesRemoved: 67 }],
-          } },
-        },
-      }
+      tool.changeTotals = { count: 1, path: 'index.html', linesAdded, linesRemoved: 67 }
       await act(async () => {
         root.render(<SharedInterleavedExploreView item={activeExploreItem(tool)} isStreaming renderTool={renderTool} />)
       })
@@ -439,7 +424,7 @@ describe('SharedInterleavedExploreView', () => {
     expect(header()?.querySelector('[aria-label="67"]')).not.toBeNull()
     const tool = await render(93)
     expect(header()?.querySelector('[aria-label="93"]')).not.toBeNull()
-    expect(collectChatFileChanges([tool])).toMatchObject([{ path: 'index.html', additions: 93, deletions: 67 }])
+    expect(collectChatFileChanges([tool], [{ path: 'index.html', kind: 'modify', linesAdded: 93, linesRemoved: 67 }])).toMatchObject([{ path: 'index.html', additions: 93, deletions: 67 }])
     await act(async () => { header()?.click() })
     expect(renderTool.mock.calls.at(-1)?.[0]).toMatchObject({
       payload: { result: { success: { path: 'index.html', linesAdded: 2, linesRemoved: 1 } } },
@@ -455,7 +440,7 @@ describe('SharedInterleavedExploreView', () => {
   }) => {
     const file = {
       path: 'index.html', kind, newFile: kind === 'add', linesAdded: added, linesRemoved: removed,
-      diffString: `@@ -1,${removed} +1,${added} @@\n${'-old\n'.repeat(removed)}${'+new\n'.repeat(added)}`,
+      patch: `@@ -1,${removed} +1,${added} @@\n${'-old\n'.repeat(removed)}${'+new\n'.repeat(added)}`,
     }
     const renderTool = vi.fn<(tool: ToolItem) => React.ReactNode>(() => <div data-testid="individual-diff" />)
     const makeTool = (linesAdded: number, status: ToolItem['status']): ToolItem => {
@@ -467,11 +452,8 @@ describe('SharedInterleavedExploreView', () => {
         payload: {
           args: { path: file.path },
           result: { success: { ...file, files: [file], snapshotScope: 'item' } },
-          turnFileSnapshot: {
-            args: { path: file.path },
-            result: { success: { ...snapshotFile, files: [snapshotFile], snapshotScope: 'turn' } },
-          },
         },
+        changeTotals: { ...snapshotFile, count: 1 },
       }
     }
     const header = () => container.querySelector<HTMLButtonElement>('[data-streaming-style-part="interleaved-button"]')
@@ -495,7 +477,7 @@ describe('SharedInterleavedExploreView', () => {
     const tool = await renderActive(50, 'streaming')
     expect(header()?.textContent).toContain(activeLabel)
     expect(header()?.querySelector('[aria-label="50"]')).not.toBeNull()
-    expect(collectChatFileChanges([tool])).toMatchObject([{ path: 'index.html', additions: 50, deletions: 0 }])
+    expect(collectChatFileChanges([tool], [{ path: 'index.html', kind: snapshotKind, linesAdded: 50, linesRemoved: 0 }])).toMatchObject([{ path: 'index.html', additions: 50, deletions: 0 }])
 
     const completedTool = await renderActive(50, 'completed')
     expect(header()?.textContent).toContain(completedLabel)
@@ -1307,35 +1289,35 @@ describe('SharedInterleavedExploreView', () => {
             {
               path: 'docs/agents/claude-code.mdx',
               kind: 'add',
-              diffString: '@@ -0,0 +1 @@\n+# Claude Code',
+              patch: '@@ -0,0 +1 @@\n+# Claude Code',
               linesAdded: 183,
               linesRemoved: 0,
             },
             {
               path: 'docs/agents/codex.mdx',
               kind: 'add',
-              diffString: '@@ -0,0 +1 @@\n+# Codex',
+              patch: '@@ -0,0 +1 @@\n+# Codex',
               linesAdded: 220,
               linesRemoved: 0,
             },
             {
               path: 'docs/agents/cursor.mdx',
               kind: 'add',
-              diffString: '@@ -0,0 +1 @@\n+# Cursor',
+              patch: '@@ -0,0 +1 @@\n+# Cursor',
               linesAdded: 133,
               linesRemoved: 0,
             },
             {
               path: 'docs/agents/overview.mdx',
               kind: 'add',
-              diffString: '@@ -0,0 +1 @@\n+# Agent harnesses',
+              patch: '@@ -0,0 +1 @@\n+# Agent harnesses',
               linesAdded: 143,
               linesRemoved: 0,
             },
             {
               path: 'docs/docs.json',
               kind: 'modify',
-              diffString: '@@ -1 +1 @@\n-old\n+new',
+              patch: '@@ -1 +1 @@\n-old\n+new',
               linesAdded: 9,
               linesRemoved: 0,
             },

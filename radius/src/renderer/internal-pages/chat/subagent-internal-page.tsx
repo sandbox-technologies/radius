@@ -24,7 +24,7 @@ export default function SubagentInternalPage({ route }: { route: SubagentPageRou
   const openLink = React.useCallback((target: ChatLinkNavigationTarget) => {
     const api = getRadiusCoreChatApi()
     const command: ChatPageCommand = { type: 'open-link', target }
-    if (api) api.sendCommand(command)
+    if (api?.sendCommand) api.sendCommand(command)
     else post('chat:command', command)
   }, [post])
   React.useEffect(() => { document.title = route.threadId ? `Subagent — ${route.name}` : 'Subagents' }, [route.name, route.threadId])

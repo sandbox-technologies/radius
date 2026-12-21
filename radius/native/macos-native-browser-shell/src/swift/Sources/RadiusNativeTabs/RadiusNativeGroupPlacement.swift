@@ -1,5 +1,5 @@
 import Foundation
-import RadiusBrowserBridge
+import ElectronBrowser
 
 /// A shown UI-group key is resolved through the explicit native-token mapping,
 /// never parsed as a numeric ID or looked up using a newer observation.

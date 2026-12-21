@@ -704,7 +704,7 @@ export interface ScriptInjector {
 }
 
 export interface MoveToolController {
-  activate(options?: { arrowKeysMoveElement?: boolean }): void | Promise<void>
+  activate(): void | Promise<void>
   deactivate(): void | Promise<void>
   clearSelection(): void | Promise<void>
   markEditsAsApplied(): void | Promise<void>

@@ -19,7 +19,6 @@ test('native split focus and close agree on real Chromium pages in both orientat
     : await mkdtemp(join(tmpdir(), 'radius-native-viewport-focus-'))
   await mkdir(runDir, { recursive: true })
   for (const [source, output] of [
-    ['src/main/features/native-shell/native-browser-shell-viewport-focus.ts', 'focus-controller.cjs'],
     ['src/shared/tabs/native-active-close.ts', 'close-target.cjs'],
   ]) {
     const compiled = ts.transpileModule(await readFile(join(radius, source), 'utf8'), {

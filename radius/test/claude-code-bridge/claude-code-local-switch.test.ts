@@ -12,7 +12,7 @@ import {
   switchWorkspaceDescription,
   switchWorkspacePathDescription,
 } from '@main/lib/remote-macs/workspace-tool.ts'
-import { blockWorkspaceActivity, unblockWorkspaceActivity } from '@main/features/worktrees/workspace-activity-guard'
+import { blockWorkspaceActivity, unblockWorkspaceActivity } from '@main/lib/workspace-activity-guard'
 import type { ClaudePlace } from '@main/lib/remote-macs/host.ts'
 import type { BrowserShellChatStartRequest } from '@shared/chat/contracts'
 import { FakeSdkClient } from './fake-sdk-client.ts'

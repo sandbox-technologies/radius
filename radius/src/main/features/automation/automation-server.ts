@@ -33,8 +33,7 @@ import { activeProfileSpaceWindow } from '@main/features/profiles/window-manager
 import { AutomationSpaces, type AutomationSpacesHost } from './automation-spaces'
 import { guardAutomationSocket } from '@main/features/automation/automation-socket-guard'
 
-import { replyToChatPermission } from '@main/lib/chat/chat-permission-reply'
-import { getChatTurnService } from '@main/lib/chat/chat-turn-runtime'
+import { call } from '@main/lib/chat/radiusd-client'
 
 import {
   AGENT_FOREGROUND_FOCUS_ERROR,
@@ -106,13 +105,12 @@ function automationError(code: RadiusAutomationError['code'], message: string, d
 }
 
 async function chatAutomationHost(): Promise<ChatAutomationHost> {
-  const chatTurnService = await getChatTurnService()
   return {
-    cancelConversation: (conversationId) => chatTurnService.cancelConversation(conversationId),
+    cancelConversation: (conversationId) => call('cancelConversation', conversationId),
     readConversationJournal: (conversationId, after, limit) => (
-      chatTurnService.readConversationJournal(conversationId, after, limit)
+      call('readConversationJournal', conversationId, after, limit)
     ),
-    replyToPermission: (payload) => replyToChatPermission(payload),
+    replyToPermission: (payload) => call('replyToChatPermission', payload),
   }
 }
 

@@ -104,6 +104,32 @@ test('a byte budget ends a page early but never returns nothing', async () => {
   })
 })
 
+test('only the first event of the whole page can exceed the remaining byte budget', async () => {
+  await withJournal((journal) => {
+    const last = event('turn-b', 3)
+    const next = event('turn-c', 0, '界'.repeat(1000))
+    journal.createTurn({ id: 'turn-c', conversationId: 'conv', requestId: 'req-c', status: 'completed', model: 'm', activeTurnIndex: 2, createdAt: 3 })
+    journal.appendEvents([next])
+    const size = (entry: CanonicalRadiusAgentEvent) => Buffer.byteLength(JSON.stringify(entry))
+    const read = (maxBytes: number, seq = 2) => readConversationJournalPage(
+      journal, () => true, 'conv', { turnId: 'turn-b', seq }, 10, maxBytes,
+    )
+    const check = () => {
+      const both = size(last) + size(next)
+      const partial = read(both - 1)
+      assert.deepEqual(partial?.events, [last])
+      assert.equal(partial?.truncated, true)
+      assert.deepEqual(read(both)?.events, [last, next])
+      const resumed = read(1, 3)
+      assert.deepEqual(resumed?.events, [next])
+      assert.equal(resumed?.truncated, false)
+    }
+    check()
+    journal.flushAll()
+    check()
+  })
+})
+
 test('events not yet written to disk are read after the stored ones, never ahead of them', async () => {
   await withJournal((journal) => {
     // appendEvents batches: these are still pending when read.

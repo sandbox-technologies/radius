@@ -1,15 +1,19 @@
 import assert from 'node:assert/strict'
+import { Buffer } from 'node:buffer'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import test from 'node:test'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, URL } from 'node:url'
 
 const scripts = fileURLToPath(new URL('../../scripts/', import.meta.url))
 const macOnly = { skip: process.platform !== 'darwin' }
+const sdk = 'node_modules/electron/electron-browser'
+const sdkInputs = ['Package.swift', 'Sources/ElectronBrowser/BrowserSession.swift', 'Sources/CElectronNativeBrowser/abi.c']
 
 function fixture(t) {
   const root = mkdtempSync(path.join(tmpdir(), 'radius-native-cache-'))
@@ -28,6 +32,7 @@ function fixture(t) {
     version: '44.2.0-sandbox.2.0.30', electronUpstream: '44.2.0',
     releaseKitElectronMirror: 'file:///unused',
   }))
+  for (const input of sdkInputs) write(`${sdk}/${input}`, '// packaged Electron SDK')
   const addon = 'native/macos-native-browser-shell'
   write(`${addon}/binding.gyp`, JSON.stringify({ targets: [{ target_name: 'fixture' }] }))
   write(`${addon}/src/swift/Sources/App.swift`, '// initial')
@@ -88,6 +93,12 @@ async function succeeds(f, env) {
   return result.output
 }
 
+async function digest(f) {
+  const { status, output } = await f.run({}, ['--inputs-digest'])
+  assert.equal(status, 0, output)
+  return output.trim()
+}
+
 test('PaneKit manifest and production changes invalidate the shell cache, but tests and outputs do not', macOnly, async t => {
   const f = fixture(t)
   await succeeds(f)
@@ -104,6 +115,22 @@ test('PaneKit manifest and production changes invalidate the shell cache, but te
   }
   rmSync(path.join(f.root, 'native/pane-kit/Sources/RadiusPaneKit/Added.swift'))
   assert.match(await succeeds(f), /inputs changed/)
+  const warm = f.calls().length
+  await succeeds(f)
+  assert.equal(f.calls().length, warm)
+})
+
+test('packaged Electron manifest and bridge changes invalidate the native build and CI digest', macOnly, async t => {
+  const f = fixture(t)
+  await succeeds(f)
+  let previous = await digest(f)
+  for (const input of sdkInputs) {
+    f.write(`${sdk}/${input}`, '// updated SDK')
+    const next = await digest(f)
+    assert.notEqual(next, previous, input)
+    assert.match(await succeeds(f), /inputs changed/)
+    previous = next
+  }
   const warm = f.calls().length
   await succeeds(f)
   assert.equal(f.calls().length, warm)
@@ -165,20 +192,15 @@ test('a fresh checkout or restored cache with the same sources keeps the build',
 
 test('the inputs digest CI keys its cache on follows source content, not mtimes or builds', macOnly, async t => {
   const f = fixture(t)
-  const digest = async () => {
-    const { status, output } = await f.run({}, ['--inputs-digest'])
-    assert.equal(status, 0, output)
-    return output.trim()
-  }
-  const first = await digest()
+  const first = await digest(f)
   assert.match(first, /^[0-9a-f]{64}$/)
   assert.equal(f.calls().length, 0, 'printing the digest builds nothing')
   const later = new Date(Date.now() + 60_000)
   utimesSync(path.join(f.root, f.addon, 'src/swift/Sources/App.swift'), later, later)
   f.write(`${f.addon}/build/Release/extra.o`, 'build output')
-  assert.equal(await digest(), first)
+  assert.equal(await digest(f), first)
   f.write('native/pane-kit/Sources/RadiusPaneKit/PaneGeometry.swift', '// changed shared input')
-  assert.notEqual(await digest(), first)
+  assert.notEqual(await digest(f), first)
 })
 
 test('native configuration changes clean the build and failed builds cannot leave a valid stamp', macOnly, async t => {

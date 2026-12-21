@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import type { OmniboxResultChangedEvent } from '../../src/shared/navigation/omnibox/chromium-session-service'
+import type { OmnibarOverlayInputEvent } from '../../src/shared/omnibar-overlay/contracts'
 import { createWindowOmnibox } from '../../src/main/browser-runtime/window-omnibox'
 import type { BrowserWindowCommand, BrowserWindowModel } from '@inspector/browser-runtime'
 import type { BrowserShellProfileRecord } from '../../src/shared/profiles/contracts'
 import type { OmnibarOverlayShowRequest, OmnibarOverlayShowResponse } from '../../src/shared/omnibar-overlay/contracts'
 
 const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve)) }
-function fixture() {
+function fixture(onOpen?: () => void) {
+  let onResult: (event: OmniboxResultChangedEvent) => void = () => {}
   let authorized = true, invalidate = () => {}, profileId = 'profile'
   let model: BrowserWindowModel = { revision: 4, layoutRevision: 2, ids: [11], activeTabId: 11,
     states: [{ id: 11, url: 'https://example.test/full?q=yes#fragment', groupId: 7 }],
@@ -14,7 +17,7 @@ function fixture() {
     layout: { slots: [{ id: 'slot', root: { kind: 'leaf', id: 'cell', tabId: 11 } }], activeSlotId: 'slot', focusedCellId: 'cell' } }
   const commands: BrowserWindowCommand[] = [], errors: unknown[] = [], focus: number[] = []
   let nativePatch: Partial<BrowserWindowModel> = {}
-  const prompts: Array<{ request: OmnibarOverlayShowRequest; respond(response: OmnibarOverlayShowResponse): void }> = []
+  const prompts: Array<{ input(event: OmnibarOverlayInputEvent): void; request: OmnibarOverlayShowRequest; respond(response: OmnibarOverlayShowResponse): void }> = []
   const service = createWindowOmnibox({
     read: () => model, profile: () => ({ id: profileId, partition: `persist:${profileId}` }) as BrowserShellProfileRecord,
     readForCommand: () => ({ ...model, ...nativePatch }),
@@ -24,20 +27,50 @@ function fixture() {
     source: () => ({ id: 101, omnibox: {
       suggest: async () => ({ requestId: 'native', suggestions: [] }),
       startSession: async () => ({ sessionId: 'native' }), updateSessionInput: () => {},
-      stopSession: () => {}, closeSession: () => {}, onResultChanged: () => () => {},
+      stopSession: () => {}, closeSession: () => {}, onResultChanged: listener => { onResult = listener; return () => {} },
+      openSelection: async () => {
+        onOpen?.()
+        return { handled: true, openedUrl: 'https://example.test/results', alternateNavUrl: '', disposition: 'current-tab',
+          destinationUrlEnteredWithoutScheme: false, destinationUrlEnteredWithHttpScheme: false, command: '', error: '' }
+      },
     } }),
     focus: id => { focus.push(id) }, find: () => {},
-    show: request => new Promise(respond => { prompts.push({ request, respond }) }),
+    show: (request, input) => new Promise(respond => { prompts.push({ request, input, respond }) }),
     update: async () => true, hide: () => {}, report: error => { errors.push(error) },
     favicons: { getCachedFavicon: () => undefined, ensureFavicon: async () => null, ensureSavedPageFavicon: async () => null },
   })
   return { service, commands, errors, focus, prompts,
+    result: (event: OmniboxResultChangedEvent) => onResult(event),
     nativeChange: (patch: Partial<BrowserWindowModel>) => { nativePatch = patch },
     change: (patch: Partial<BrowserWindowModel>) => { model = { ...model, ...patch }; invalidate() },
     profile: () => { profileId = 'other'; invalidate() },
     revoke: () => { authorized = false; invalidate() },
   }
 }
+
+for (const switched of [false, true]) test(`native search restores focus only to the current page (switched=${switched})`, async () => {
+  let opens = 0
+  const f = fixture(() => {
+    opens++
+    if (switched) f.nativeChange({ activeTabId: 22 })
+  })
+  await f.service.execute('focus-address')
+  const prompt = f.prompts[0]
+  const value = 'radius search'
+  prompt.input({ promptId: prompt.request.promptId, value })
+  await flush()
+  f.result({ sessionId: 'native', result: { requestId: 'native', input: value, resultSeq: 1, done: true,
+    suggestions: [{ matchId: 'match', nativeLineIndex: 0, contents: value, description: '', destinationUrl: 'https://example.test/results',
+      fillIntoEdit: value, type: 'search-what-you-typed' }] } })
+  await flush()
+  prompt.respond({ action: 'submit', value, selectedSuggestion: { id: 'match', requestId: 'native', index: 0 } })
+  await flush()
+  assert.deepEqual(f.errors, [])
+  assert.equal(opens, 1)
+  assert.deepEqual(f.commands, [])
+  assert.deepEqual(f.focus, switched ? [] : [11])
+  f.service.dispose()
+})
 
 function splitFixture() {
   const f = fixture()

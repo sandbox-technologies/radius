@@ -18,10 +18,6 @@ test('command completion preserves an early prefix absent from streamed output',
   }))
   const reducer = new RadiusAgentEventReducer()
   reducer.apply(events)
-  const [tool] = reducer.getState().tools
-  assert.equal(tool.status, 'completed')
-  assert.equal(tool.output, 'LATE\n')
-  assert.deepEqual(tool.result, { success: { command: item.command, stdout: 'EARLY\nLATE\n', stderr: '', exitCode: 0 } })
   const renderedTool = reducer.getState().agentItems.flatMap((entry) => (
     entry.kind === 'interleaved-explore' ? entry.items : [entry]
   )).find((entry) => entry.kind === 'tool')
@@ -30,7 +26,7 @@ test('command completion preserves an early prefix absent from streamed output',
   assert.deepEqual(renderedTool.payload, {
     args: { command: item.command, cwd: undefined },
     streamingOutput: 'LATE\n',
-    result: tool.result,
+    result: { success: { command: item.command, stdout: 'EARLY\nLATE\n', stderr: '', exitCode: 0 } },
   })
 })
 
@@ -80,7 +76,7 @@ for (const display of [
     itemId: 'restricted', delta: 'RESTRICTED_STREAM',
   } }))
   reducer.apply(streamed)
-  assert.match(reducer.getState().assistantText, /RESTRICTED_STREAM/)
+  assert.match(JSON.stringify(reducer.getState().agentItems), /RESTRICTED_STREAM/)
   const completion = normalizer.normalize({ method: 'item/completed', params: { item: {
     id: 'restricted', type: 'agentMessage', delivery: 'async',
     questions: [{ title: 'RESTRICTED_QUESTION' }], moderation: { moderated: true, display },
@@ -88,8 +84,7 @@ for (const display of [
   assert.equal(completion.some(event => event.kind === 'message.completed'), false)
   assert.doesNotMatch(JSON.stringify(completion), /RESTRICTED_QUESTION/)
   const completed = canonicalize(completion)
-  reducer.apply(completed)
-  assert.equal(reducer.getState().assistantText, '')
+  reducer.apply(completed, { readJournal: () => [...streamed, ...completed] })
   assert.deepEqual(reducer.getState().agentItems, [])
   const replay = new RadiusAgentEventReducer()
   replay.apply([...streamed, ...completed])
@@ -158,8 +153,8 @@ test('async questions survive canonical replay and resolve after the turn withou
   assert.ok(questionItem?.kind === 'assistant')
   assert.equal(questionItem.asyncQuestions?.[0].question, 'Which format?')
   assert.equal(questionItem.questionResolution, 'answered')
-  assert.deepEqual(state.pendingPermissionIds, [])
+  assert.doesNotMatch(JSON.stringify(state.agentItems), /permissionRequest/)
   assert.equal(state.terminalStatus, 'completed')
-  assert.ok(state.assistantText.includes('Finished independent work.'))
+  assert.ok(JSON.stringify(state.agentItems).includes('Finished independent work.'))
   assert.deepEqual(validateCanonicalEventStream(events).filter((violation) => violation.severity === 'error'), [])
 })
