@@ -490,7 +490,7 @@ importers:
         version: 2.0.0(@types/node@25.6.0)
       '@electron-toolkit/utils':
         specifier: ^4.0.0
-        version: 4.0.0(@sandbox-technologies/electron@45.7.0-sandbox.2.0.66)
+        version: 4.0.0(@sandbox-technologies/electron@45.7.0-sandbox.2.0.69)
       '@emotion/is-prop-valid':
         specifier: ^1.4.0
         version: 1.4.0
@@ -522,8 +522,8 @@ importers:
         specifier: ^1.4.1
         version: 1.4.1(@shikijs/themes@4.4.3)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
       '@sandbox-technologies/electron':
-        specifier: 45.7.0-sandbox.2.0.66
-        version: 45.7.0-sandbox.2.0.66
+        specifier: 45.7.0-sandbox.2.0.69
+        version: 45.7.0-sandbox.2.0.69
       '@sandbox-technologies/radius-cli':
         specifier: workspace:0.1.63
         version: link:../packages/radius-cli
@@ -612,8 +612,8 @@ importers:
         specifier: ^26.8.1
         version: 26.8.1(electron-builder-squirrel-windows@26.8.1)
       electron:
-        specifier: npm:@sandbox-technologies/electron@45.7.0-sandbox.2.0.66
-        version: '@sandbox-technologies/electron@45.7.0-sandbox.2.0.66'
+        specifier: npm:@sandbox-technologies/electron@45.7.0-sandbox.2.0.69
+        version: '@sandbox-technologies/electron@45.7.0-sandbox.2.0.69'
       electron-builder:
         specifier: ^26.0.12
         version: 26.8.1(electron-builder-squirrel-windows@26.8.1)
@@ -3613,8 +3613,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@sandbox-technologies/electron@45.7.0-sandbox.2.0.66':
-    resolution: {integrity: sha512-f3Ss38E5maUosl9sC7zwLsH8Ab56N1vcudtQ5hXbWjZrRDNFY3ajm4+L7/rC2Sct7+X9yZr5rCAnkNLy5hylKA==}
+  '@sandbox-technologies/electron@45.7.0-sandbox.2.0.69':
+    resolution: {integrity: sha512-f02MhG4vjjcU1pg+rOcC3l5//0+OAwy98/g1LAnhYHhrn2pLXiI97P5X0q9ul6Jf47ixgs7lPwN1rlm8E/RBhw==}
     engines: {node: '>= 22.12.0'}
     hasBin: true
 
@@ -9498,9 +9498,9 @@ snapshots:
     dependencies:
       '@types/node': 25.6.0
 
-  '@electron-toolkit/utils@4.0.0(@sandbox-technologies/electron@45.7.0-sandbox.2.0.66)':
+  '@electron-toolkit/utils@4.0.0(@sandbox-technologies/electron@45.7.0-sandbox.2.0.69)':
     dependencies:
-      electron: '@sandbox-technologies/electron@45.7.0-sandbox.2.0.66'
+      electron: '@sandbox-technologies/electron@45.7.0-sandbox.2.0.69'
 
   '@electron/asar@3.4.1':
     dependencies:
@@ -12021,7 +12021,7 @@ snapshots:
   '@rollup/rollup-win32-x64-msvc@4.60.2':
     optional: true
 
-  '@sandbox-technologies/electron@45.7.0-sandbox.2.0.66':
+  '@sandbox-technologies/electron@45.7.0-sandbox.2.0.69':
     dependencies:
       '@electron-internal/extract-zip': 1.0.4
       '@electron/get': 5.0.0
