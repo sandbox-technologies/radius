@@ -54,8 +54,6 @@ export type NativeSettingsPreferences = {
   askWhereToSaveDownloads: boolean
   preferredEditor: PreferredEditor
   addCoAuthorTrailer: boolean
-  defaultCloneDirectory: string
-  devServerPort: number | null
   agentCompletionSound: boolean
   shareChatTelemetry: boolean
   agentHarnessModelCatalogs: AgentHarnessModelCatalogsByProvider
@@ -78,7 +76,6 @@ export type NativeSettingsPreferences = {
   disableExtensionNewtabOverrides: boolean
   bookmarkBarVisibility: BookmarkBarVisibilityPreference
   updateChannel: DesktopUpdateChannel
-  shareContentData: boolean
   /**
    * Feature gate for the focus-mode native tabs sidebar overlay.
    * `null` means "no explicit choice" so the launch-time default
@@ -157,8 +154,6 @@ const DEFAULT_SETTINGS_PREFERENCES: NativeSettingsPreferences = {
   askWhereToSaveDownloads: false,
   preferredEditor: DEFAULT_PREFERRED_EDITOR,
   addCoAuthorTrailer: true,
-  defaultCloneDirectory: '',
-  devServerPort: null,
   agentCompletionSound: false,
   shareChatTelemetry: false,
   agentHarnessModelCatalogs: {},
@@ -175,7 +170,6 @@ const DEFAULT_SETTINGS_PREFERENCES: NativeSettingsPreferences = {
   disableExtensionNewtabOverrides: true,
   bookmarkBarVisibility: 'newtab',
   updateChannel: 'stable',
-  shareContentData: false,
   focusModeTabsOverlay: null,
 }
 
@@ -211,9 +205,6 @@ function sanitizePreferences(input: NativeSettingsPreferencesInput | null | unde
     askWhereToSaveDownloads: next.askWhereToSaveDownloads === true,
     preferredEditor: parsePreferredEditor(next.preferredEditor),
     addCoAuthorTrailer: Boolean(next.addCoAuthorTrailer),
-    defaultCloneDirectory: typeof next.defaultCloneDirectory === 'string' ? next.defaultCloneDirectory : '',
-    devServerPort:
-      typeof next.devServerPort === 'number' && Number.isFinite(next.devServerPort) ? next.devServerPort : null,
     agentCompletionSound: Boolean(next.agentCompletionSound),
     shareChatTelemetry: Boolean(next.shareChatTelemetry),
     agentHarnessModelCatalogs: normalizeAgentHarnessModelCatalogs(next.agentHarnessModelCatalogs),
@@ -240,7 +231,6 @@ function sanitizePreferences(input: NativeSettingsPreferencesInput | null | unde
       : true,
     bookmarkBarVisibility: parseBookmarkBarVisibilityPreference(next.bookmarkBarVisibility),
     updateChannel: parseUpdateChannel(next.updateChannel),
-    shareContentData: Boolean(next.shareContentData),
     focusModeTabsOverlay:
       typeof next.focusModeTabsOverlay === 'boolean' ? next.focusModeTabsOverlay : null,
   }

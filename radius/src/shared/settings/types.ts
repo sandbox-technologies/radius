@@ -457,8 +457,6 @@ export type NativeSettingsAction =
         | 'updateAutomatically'
         | 'preferredEditor'
         | 'addCoAuthorTrailer'
-        | 'defaultCloneDirectory'
-        | 'devServerPort'
         | 'agentCompletionSound'
         | 'shareChatTelemetry'
         | 'hideReasoningEvents'
@@ -466,7 +464,6 @@ export type NativeSettingsAction =
         | 'disableExtensionNewtabOverrides'
         | 'bookmarkBarVisibility'
         | 'tabLayout'
-        | 'shareContentData'
         | 'claudeCodeOtherMacs'
         | 'claudeCodeLendSignIn'
       value: string | number | boolean | null | string[]
@@ -565,14 +562,6 @@ export type NativeSettingsAction =
   | {
       type: 'open-provider-setup'
       agent: InferenceProviderId
-    }
-  | {
-      type: 'reset-preference'
-      key: 'defaultCloneDirectory' | 'devServerPort'
-    }
-  | {
-      type: 'select-directory'
-      key: 'defaultCloneDirectory'
     }
   | {
       type: 'open-profile-window'

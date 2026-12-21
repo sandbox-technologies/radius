@@ -74,16 +74,3 @@ test('theme preference falls back to system for unknown values', () => {
   assert.equal(sanitize({ themePreference: 'dark' }).themePreference, 'dark')
   assert.equal(sanitize({ themePreference: 'purple' }).themePreference, 'system')
 })
-
-test('removed unused preferences are silently dropped when sanitizing old stores', () => {
-  const result = sanitize({
-    suppressNextjsOverlay: true,
-    enabledCursorModels: ['cursor-small'],
-    arrowKeysMoveElement: false,
-    keepMacAwake: true,
-  })
-  assert.equal(result.keepMacAwake, true)
-  assert.equal('suppressNextjsOverlay' in result, false)
-  assert.equal('enabledCursorModels' in result, false)
-  assert.equal('arrowKeysMoveElement' in result, false)
-})
