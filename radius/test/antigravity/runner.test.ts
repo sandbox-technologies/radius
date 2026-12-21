@@ -44,10 +44,8 @@ test('Antigravity catalog uses the model names and IDs from the signed-in ACP se
       const { id, method } = JSON.parse(line)
       const result = method === 'initialize' ? { protocolVersion: 1 } : {
         sessionId: 'catalog',
-        models: {
-          currentModelId: 'gemini-test-high',
-          availableModels: [{ modelId: 'gemini-test-high', name: 'Gemini Test (High)' }],
-        },
+        configOptions: [{ id: 'model', category: 'model', name: 'Model', type: 'select', currentValue: 'gemini-test-high',
+          options: [{ value: 'gemini-test-high', name: 'Gemini Test (High)' }] }],
       }
       console.log(JSON.stringify({ jsonrpc: '2.0', id, result }))
     }
@@ -65,8 +63,6 @@ test('Antigravity uses the ACP model family and separate thinking choices when a
     provider: 'antigravity', label: 'Antigravity', shortLabel: 'Antigravity',
     defaultModel: 'antigravity-default', models: [{ id: 'antigravity-default', label: 'Default' }],
   }, {
-    models: { currentModelId: 'gemini-test-high',
-      availableModels: [{ modelId: 'gemini-test-high', name: 'Gemini Test (High)' }] },
     modes: { currentModeId: 'default', availableModes: [{ id: 'auto', name: 'Auto' }] },
     configOptions: [
       { id: 'model', category: 'model', name: 'Model', type: 'select', currentValue: 'gemini-test',
@@ -83,7 +79,7 @@ test('Antigravity uses the ACP model family and separate thinking choices when a
   ])
 })
 
-test('a saved variant switches the live model even if the legacy snapshot already lists it as current', async () => {
+test('a saved variant switches the live model', async () => {
   const config = (family: string): SessionConfigOption[] => [{
     id: 'model', category: 'model', type: 'select', name: 'Model', currentValue: family,
     options: [{ value: 'family-a', name: 'Family A' }, { value: 'family-b', name: 'Family B' }],
@@ -94,13 +90,9 @@ test('a saved variant switches the live model even if the legacy snapshot alread
       writes.push(value)
       return { configOptions: config(value === 'family-b' ? 'family-b' : 'family-a') }
     },
-    async unstable_setSessionModel() {
-      assert.fail('The CLI advertises a model config option.')
-    },
   }
   const familyB = await applyAntigravityModel(acp, 'session', {
     configOptions: config('family-a'),
-    models: { currentModelId: 'family-a-high', availableModels: [{ modelId: 'family-a-high', name: 'Family A (High)' }] },
   }, 'antigravity:family-b', undefined)
   const familyA = await applyAntigravityModel(acp, 'session', familyB, 'antigravity:family-a-high', 'low')
   assert.deepEqual(writes, ['family-b', 'family-a-high'])
@@ -202,6 +194,8 @@ test('Antigravity reuses ACP for the next turn, then loads a saved session after
         let firstId
         let steerId
         let approved = false
+        const modelConfig = () => [{ id: 'model', category: 'model', name: 'Model', type: 'select', currentValue: currentModelId,
+          options: [{ value: 'gemini-test-high', name: 'High' }, { value: 'gemini-test-low', name: 'Low' }] }]
         let emit
         let finishTools
         let blockedPrompt
@@ -214,16 +208,11 @@ test('Antigravity reuses ACP for the next turn, then loads a saved session after
           } else if (method === process.argv[1]) {
             if (method === 'session/load' && params.sessionId !== 'agy-session') process.exit(1)
             if (!params.mcpServers.some((server) => server.name === 'radius_browser')) process.exit(1)
-            send({ id, result: { sessionId: 'agy-session', models: {
-              currentModelId, availableModels: [
-                { modelId: 'gemini-test-high', name: 'High' },
-                { modelId: 'gemini-test-low', name: 'Low' },
-              ],
-            } } })
-          } else if (method === 'session/set_model') {
-            if (params.sessionId !== 'agy-session' || params.modelId !== 'gemini-test-low') process.exit(1)
-            currentModelId = params.modelId
-            send({ id, result: {} })
+            send({ id, result: { sessionId: 'agy-session', configOptions: modelConfig() } })
+          } else if (method === 'session/set_config_option') {
+            if (params.sessionId !== 'agy-session' || params.configId !== 'model' || params.value !== 'gemini-test-low') process.exit(1)
+            currentModelId = params.value
+            send({ id, result: { configOptions: modelConfig() } })
           } else if (method === 'session/prompt') {
             if (params.prompt.some(item => item.text === 'first')) {
               firstId = id

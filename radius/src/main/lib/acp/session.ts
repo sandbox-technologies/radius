@@ -1,20 +1,17 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
-import { Readable, Writable } from 'node:stream'
-import {
-  ClientSideConnection,
-  PROTOCOL_VERSION,
-  ndJsonStream,
-  type AvailableCommand,
-  type InitializeResponse,
-  type LoadSessionResponse,
-  type PromptCapabilities,
-  type RequestPermissionRequest,
-  type RequestPermissionResponse,
-  type SessionNotification,
+import type {
+  AvailableCommand,
+  InitializeResponse,
+  LoadSessionResponse,
+  PromptCapabilities,
+  RequestPermissionRequest,
+  RequestPermissionResponse,
+  SessionNotification,
 } from '@agentclientprotocol/sdk'
 import { acpRequestError } from '@main/lib/agent-runtime/acp-login.ts'
 import type { RuntimeAgentTurnStartInput } from '@main/lib/agent-runtime/extensions/types.ts'
 import type { AcpBrowserMcp } from './browser-mcp.ts'
+import { connectAcp, type AcpClient } from './connection.ts'
 
 export type AcpSpawn = (cwd: string, environment?: NodeJS.ProcessEnv) =>
   Promise<ChildProcessWithoutNullStreams> | ChildProcessWithoutNullStreams
@@ -58,7 +55,7 @@ function isStaleSessionError(error: unknown): boolean {
 }
 
 export class AcpSession {
-  readonly acp: ClientSideConnection
+  readonly acp: AcpClient
   readonly terminated: Promise<never>
   readonly provider: string
   readonly label: string
@@ -96,7 +93,9 @@ export class AcpSession {
       })
     })
     void this.terminated.catch(() => { void this.close().catch(() => {}) })
-    this.acp = new ClientSideConnection(() => ({
+    this.acp = connectAcp(child, {
+      label: this.label,
+      exited: this.terminated,
       sessionUpdate: async notification => {
         const { sessionId, update } = notification
         const targetId = this.sessionId ?? this.pendingSessionId
@@ -128,19 +127,11 @@ export class AcpSession {
         await this.sessionUpdate?.(notification)
       },
       requestPermission: async request => this.requestPermission?.(request) ?? { outcome: { outcome: 'cancelled' } },
-    }), ndJsonStream(
-      Writable.toWeb(child.stdin) as WritableStream<Uint8Array>,
-      Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>,
-    ))
-    void this.acp.closed.catch(() => {})
+    })
   }
 
   get promptCapabilities(): PromptCapabilities | undefined {
     return this.initialized?.agentCapabilities?.promptCapabilities
-  }
-
-  call<T>(response: Promise<T>): Promise<T> {
-    return Promise.race([response, this.terminated])
   }
 
   private applyInitialConfiguration(response: LoadSessionResponse): LoadSessionResponse {
@@ -161,7 +152,7 @@ export class AcpSession {
     this.pendingSessionId = undefined
     this.pendingConfigOptions = undefined
     this.pendingModeId = undefined
-    const session = await this.call(this.acp.newSession(params))
+    const session = await this.acp.newSession(params)
     this.pendingStartupBanner = readStartupBanner(session._meta)
     this.configuration = this.applyInitialConfiguration(session)
     this.sessionId = session.sessionId
@@ -172,14 +163,7 @@ export class AcpSession {
 
   async initialize(cwd: string, resumeId?: string): Promise<void> {
     this.cwd = cwd
-    const initialized = await this.call(this.acp.initialize({
-      protocolVersion: PROTOCOL_VERSION,
-      clientInfo: { name: 'radius', title: 'Radius', version: '1' },
-      clientCapabilities: {},
-    }))
-    if (initialized.protocolVersion !== PROTOCOL_VERSION) {
-      throw new Error(`Unsupported ${this.label} protocol version.`)
-    }
+    const initialized = await this.acp.initialize()
     this.initialized = initialized
     this.supportsSteering = this.options.supportsSteering
       ? this.options.supportsSteering(initialized)
@@ -205,9 +189,7 @@ export class AcpSession {
       this.pendingModeId = undefined
       const request = { ...params, sessionId: resumeId }
       try {
-        const loaded = await this.call(canResume
-          ? this.acp.unstable_resumeSession(request)
-          : this.acp.loadSession(request))
+        const loaded = await (canResume ? this.acp.resumeSession(request) : this.acp.loadSession(request))
         this.configuration = this.applyInitialConfiguration(loaded)
         this.pendingSessionId = undefined
         this.sessionId = resumeId
