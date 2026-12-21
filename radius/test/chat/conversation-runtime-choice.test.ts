@@ -33,7 +33,7 @@ test('an empty chat keeps following settings after one choice; its first message
     defaults = { ...defaults, model: 'codex-bridge/gpt-5.4' }
     assert.equal(service.getRuntimeSelection('chat').model, 'codex-bridge/gpt-5.4')
 
-    service.setRuntimeSelection('chat', { model: 'codex-bridge/gpt-5.5' }, false)
+    service.setRuntimeSelection('chat', { provider: 'codex-bridge', model: 'codex-bridge/gpt-5.5' }, false)
     save()
     assert.equal(saved()?.status, 'inheriting')
     assert.equal(saved()?.selection.permissionMode, undefined, 'The default permission mode is not a choice')

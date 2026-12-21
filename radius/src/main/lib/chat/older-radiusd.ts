@@ -48,7 +48,7 @@ export function createOlderRadiusd(older: OlderCall) {
   }
 }
 
-export const olderRadiusd = createOlderRadiusd(call as unknown as OlderCall)
+export const olderRadiusd = createOlderRadiusd((method, ...args) => Reflect.apply(call, undefined, [method, ...args]))
 
 /** An older radiusd answers a queue command with nothing, or with a boolean. */
 export function queueResult(result: unknown): ConversationWriteResult {
