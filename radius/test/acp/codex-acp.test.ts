@@ -92,3 +92,19 @@ test('another MCP server still asks', async () => {
   for (const reply of permissions.values()) reply()
   await pending
 })
+
+test('denying picks the refusal that lets the turn continue', async () => {
+  const { input, transcript, permissions } = turn({ permissionMode: 'ask' })
+  const pending = requestAcpPermission({
+    sessionId: 's',
+    toolCall: { toolCallId: 'c', title: 'touch /x', kind: 'execute' },
+    options: [allow,
+      { optionId: 'never', name: 'Never', kind: 'reject_always' },
+      { optionId: 'decline', name: 'No, continue', kind: 'reject_once' },
+      { optionId: 'cancel', name: 'No, stop', kind: 'reject_once' }],
+  }, input, transcript, permissions, () => true, { provider: 'codex' })
+  await new Promise(resolve => setImmediate(resolve))
+  const [[permissionId, reply]] = permissions
+  reply({ requestId: 'r', permissionId, decision: 'deny' })
+  assert.deepEqual(await pending, { outcome: { outcome: 'selected', optionId: 'decline' } })
+})

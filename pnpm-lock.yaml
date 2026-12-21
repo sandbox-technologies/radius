@@ -12,6 +12,9 @@ overrides:
   vite: 7.3.2
 
 patchedDependencies:
+  '@agentclientprotocol/codex-acp@2.16.1':
+    hash: 91a98dfeacb78565e6e349d475cab7ac504cc59eda98f521f7f5d4733e72a762
+    path: patches/@agentclientprotocol__codex-acp@2.16.1.patch
   '@earendil-works/pi-ai@0.79.1':
     hash: 560599a7116b30c698eb62fcf2773bb86b8c58359c95f32eb2db50d5bb3254b6
     path: patches/@earendil-works__pi-ai@0.79.1.patch
@@ -481,7 +484,7 @@ importers:
     devDependencies:
       '@agentclientprotocol/codex-acp':
         specifier: 2.16.1
-        version: 2.16.1
+        version: 2.16.1(patch_hash=91a98dfeacb78565e6e349d475cab7ac504cc59eda98f521f7f5d4733e72a762)
       '@cfworker/json-schema':
         specifier: ^4.1.1
         version: 4.1.1
@@ -8965,7 +8968,7 @@ snapshots:
 
   7zip-bin@5.2.0: {}
 
-  '@agentclientprotocol/codex-acp@2.16.1':
+  '@agentclientprotocol/codex-acp@2.16.1(patch_hash=91a98dfeacb78565e6e349d475cab7ac504cc59eda98f521f7f5d4733e72a762)':
     dependencies:
       '@agentclientprotocol/sdk': 2.15.0(zod@4.3.6)
       '@openai/codex': 0.178.0

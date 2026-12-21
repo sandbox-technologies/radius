@@ -80,11 +80,13 @@ export async function requestAcpPermission(
       }))
     })
   }
-  // Use the one-time rejection if the agent offers both rejection scopes.
+  // Use the one-time rejection if the agent offers both rejection scopes, and the
+  // first one if it offers several: Codex lists the one that ends the turn last.
   const optionsMap = new Map<AgentPermissionDecisionId, RequestPermissionRequest['options'][number]>()
   for (const option of params.options) {
     const id = decisionId(option.kind)
-    if (!optionsMap.has(id) || option.kind === 'reject_once') optionsMap.set(id, option)
+    const chosen = optionsMap.get(id)
+    if (!chosen || (chosen.kind === 'reject_always' && option.kind === 'reject_once')) optionsMap.set(id, option)
   }
   return new Promise((resolve) => {
     permissions.set(permissionId, (reply) => {
