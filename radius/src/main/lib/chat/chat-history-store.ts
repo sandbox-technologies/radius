@@ -79,19 +79,18 @@ export class SqliteChatHistoryStore {
       WHERE scope_hash = ? AND session_hash = ?
     `)
     this.estimateSessionBytes = this.db.prepare(`
-      SELECT COALESCE(SUM(
-        CASE
-          WHEN e.kind IN ('turn.started', 'system.notice', 'message.completed') THEN LENGTH(e.payload_json)
-          WHEN e.kind = 'message.delta' AND NOT EXISTS (
-            SELECT 1 FROM events mc WHERE mc.turn_id = e.turn_id AND mc.kind = 'message.completed'
-          ) THEN LENGTH(e.payload_json)
-          ELSE 0
-        END
-      ), 0) AS total_bytes
-      FROM turns t
-      JOIN events e ON e.turn_id = t.id
-      WHERE t.conversation_id = ?
-        AND e.kind IN ('turn.started', 'system.notice', 'message.completed', 'message.delta')
+      SELECT COALESCE(SUM(CASE WHEN completed THEN total - deltas ELSE total END), 0) AS total_bytes
+      FROM (
+        SELECT
+          SUM(LENGTH(e.payload_json)) AS total,
+          SUM(CASE WHEN e.kind = 'message.delta' THEN LENGTH(e.payload_json) ELSE 0 END) AS deltas,
+          MAX(e.kind = 'message.completed') AS completed
+        FROM turns t
+        JOIN events e ON e.turn_id = t.id
+        WHERE t.conversation_id = ?
+          AND e.kind IN ('turn.started', 'system.notice', 'message.completed', 'message.delta')
+        GROUP BY t.id
+      )
     `)
     this.upsertSession = this.db.prepare(`
       INSERT INTO chat_sessions (

@@ -110,6 +110,7 @@ function transmit(entry: Pending) {
   }
 }
 
+const LEGACY_HANDOFF_RETRY_MS = 30_000
 const observers = new Map<string, Observer>()
 
 let socket: Socket | undefined
@@ -139,6 +140,7 @@ function connect() {
     let handshakeTimeout = false
     let legacyTurns: number | undefined
     let handoff = false
+    let legacyRetry: NodeJS.Timeout | undefined
     function reconnectWhenDrained() {
       // Re-run hello. The server makes the final busy check and only then
       // releases its socket. Any newly submitted commands wait for acceptance.
@@ -164,7 +166,14 @@ function connect() {
             return
           }
           clearTimeout(handshake)
-          if (message.build !== hello.build && !message.idleHandoff) legacyTurns = 0
+          if (message.build !== hello.build && !message.idleHandoff) {
+            legacyTurns = 0
+            // It cannot say when it goes idle, and another desktop may have
+            // kept it alive without running a turn. Ask again until it yields.
+            legacyRetry = setInterval(() => {
+              if (!legacyTurns) reconnectWhenDrained()
+            }, LEGACY_HANDOFF_RETRY_MS).unref()
+          }
           socket = client
           connecting = undefined
           attempt = 0
@@ -230,6 +239,7 @@ function connect() {
     client.once('error', onError)
     client.once('close', () => {
       clearTimeout(handshake)
+      clearInterval(legacyRetry)
       client.off('connect', onConnect)
       client.off('error', onError)
       if (client !== socket && client !== connecting) return

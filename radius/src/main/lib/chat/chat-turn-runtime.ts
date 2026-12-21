@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto'
 import { decodeTabId, encodeTabId, encodeWindowId } from '@sandbox-technologies/radius-cli/protocol'
 import { call } from './radiusd-client'
 import type { HostEffect } from './turn-host'
+import { BrowserTakeovers } from './browser-takeovers'
 import type {
   BrowserShellChatTurnStartRequest,
   BrowserShellChatTurnControlAttachRequest,
@@ -81,7 +82,7 @@ const origins = new Map<string, Origin>()
 const preparing = new Map<string, { cwd: string; id: string; aborted: boolean; done: Promise<void> }>()
 type Control = Extract<HostEffect, { type: 'started' }> & { heartbeat?: NodeJS.Timeout; attachments: Map<string, WebContents> }
 const controls = new Map<string, Control>()
-const takenOverTurnIds = new Set<string>()
+const takenOverTurnIds = new BrowserTakeovers()
 
 function releaseControl(id: string, control: Control) {
   if (control.heartbeat) clearInterval(control.heartbeat)
@@ -155,8 +156,7 @@ export function onEffect(effect: HostEffect) {
   if (effect.type === 'started') {
     const lease = effect.context.controlLease
     if (!lease || controls.has(lease.turnId)) return
-    const takenOver = effect.takenOver === true || takenOverTurnIds.has(lease.turnId)
-    if (takenOver) takenOverTurnIds.add(lease.turnId)
+    const takenOver = takenOverTurnIds.has(lease.turnId)
     const origin = origins.get(lease.requestId)
     adoptBrowserHarnessControlLease(lease, effect.provider, takenOver ? 'user-takeover' : 'active')
     if (!takenOver && origin && !origin.sender.isDestroyed()) registerBrowserHarnessCursorTurn(lease, origin.sender)
@@ -269,7 +269,6 @@ export const chatTurnService = {
       clearInterval(control.heartbeat)
       control.heartbeat = undefined
     }
-    void call('takeOverTurn', request.turnId).catch(console.warn)
   },
   cancelConversation(id: string) {
     for (const pending of preparing.values()) if (pending.id === id) pending.aborted = true

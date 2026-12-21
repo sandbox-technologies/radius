@@ -265,7 +265,6 @@ interface ActiveTurn {
   phase: ActiveTurnPhase
   steerReadiness?: ReturnType<typeof createSteerReadiness>
   controlLease: RadiusAgentHostBrowserHarnessControlLease
-  takenOver?: boolean
   pendingPermissions: Map<string, PendingPermission>
   worktreeBaselinePromise: Promise<TurnWorktreeSnapshot | null>
   heartbeat: NodeJS.Timeout
@@ -872,13 +871,6 @@ export class ChatTurnService {
     } })
   }
 
-  takeOverTurn(turnId: string): boolean {
-    const active = this.activeByTurnId.get(turnId)
-    if (!active) return false
-    active.takenOver = true
-    return true
-  }
-
   announceActiveTurns() {
     for (const active of this.activeByTurnId.values()) this.announce(active)
   }
@@ -886,8 +878,7 @@ export class ChatTurnService {
   private announce(active: ActiveTurn) {
     this.sessionContexts.set(active.request.context.identity, active.host)
     this.host?.emitHostEffect({ type: 'started', conversationId: active.conversationId, provider: active.source,
-      context: browserHarnessContextForTurn(active.request, active.controlLease),
-      ...(active.takenOver ? { takenOver: true } : {}) })
+      context: browserHarnessContextForTurn(active.request, active.controlLease) })
   }
 
   private launch(active: ActiveTurn) {

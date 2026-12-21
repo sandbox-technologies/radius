@@ -66,15 +66,12 @@ test('a user takeover survives the daemon reconnecting and re-announcing the tur
     releaseBrowserHarnessControlLease() {}, unregisterBrowserHarnessCursorTurn() {},
     chatTurnTelemetryRecorder: { abandonTurn() {} }, chatTurnSentryRecorder: { finish() {} },
   })
-  const started = (id: string, takenOver?: boolean) =>
-    ({ type: 'started', context: { controlLease: { requestId: id, turnId: id } }, takenOver })
+  const started = (id: string) => ({ type: 'started', context: { controlLease: { requestId: id, turnId: id } } })
   api.onEffect(started('a'))
   takenOverTurnIds.add('a')
   api.onDaemonDisconnect()
   api.onEffect(started('a'))
-  // After an app restart only the daemon remembers the takeover.
-  api.onEffect(started('b', true))
-  assert.deepEqual(adopted, ['a:active', 'a:user-takeover', 'b:user-takeover'])
+  assert.deepEqual(adopted, ['a:active', 'a:user-takeover'])
   assert.deepEqual(registered, ['a'])
 })
 

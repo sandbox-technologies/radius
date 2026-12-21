@@ -314,6 +314,8 @@ export function projectAppKitWindow(model: BrowserWindowModel, presentation: Win
     // A draft has no conversation whose title could be inherited.
     if (!parseChatPageUrl(tab.url)) return DEFAULT_CHAT_CHROME_TITLE
     // The initial HTML title can arrive between native restore and host hydration.
+    // The renderer also reports "Chat not found" until its chat list loads, so a
+    // saved title wins over it.
     return conversationTitle(candidate) ?? (cache ? cache.restoredChatTitle(tab) : conversationTitle(tab.title))
       ?? (candidate === CHAT_NOT_FOUND_CHROME_TITLE ? candidate : DEFAULT_CHAT_CHROME_TITLE)
   }

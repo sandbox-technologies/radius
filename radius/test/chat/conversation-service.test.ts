@@ -880,6 +880,41 @@ test('an updated desktop can replace an idle radiusd and reopen a fresh database
   }
 })
 
+test('an older radiusd that never ran a turn is still asked to hand off', { timeout: 5000 }, async t => {
+  const home = mkdtempSync(join(tmpdir(), 'legacy-'))
+  const previous = process.env.RADIUS_HOME
+  process.env.RADIUS_HOME = home
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const dispose = registerConversations(new EventEmitter() as never)
+  let connections = 0
+  const reconnected = new EventEmitter()
+  const server = createServer(socket => {
+    const generation = ++connections
+    if (generation === 2) reconnected.emit('again')
+    receive<Request>(socket, message => {
+      // No idleHandoff: this build predates the idle signal.
+      if (message.op === 'hello') send(socket, { hello: 'accepted', protocol: hello.protocol, build: generation === 1 ? 'old' : hello.build })
+      else if (message.op === 'command') send(socket, { id: message.id, value: [{ label: String(generation) }] })
+    })
+  })
+  t.after(() => {
+    dispose()
+    server.close()
+    if (previous === undefined) delete process.env.RADIUS_HOME
+    else process.env.RADIUS_HOME = previous
+    rmSync(home, { recursive: true, force: true })
+  })
+  server.listen(conversationSocketPath())
+  await once(server, 'listening')
+  assert.equal((await call('listRecent', 1))[0].label, '1')
+  const again = once(reconnected, 'again')
+  // Another caller keeps the client interested in a connection.
+  t.mock.timers.tick(30_000)
+  const next = call('listRecent', 2)
+  await again
+  assert.equal((await next)[0].label, '2')
+})
+
 test('a build handoff drains a racing command and holds the next one for the new server', { timeout: 5000 }, async t => {
   const home = mkdtempSync(join(tmpdir(), 'handoff-'))
   const previous = process.env.RADIUS_HOME
