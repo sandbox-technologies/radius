@@ -9,7 +9,7 @@ import type { TurnContext } from './turn-host'
 
 // After an update, the radiusd that owns a running turn stays until that turn
 // ends. It may predate `steerConversation` and `selectRuntime`, so ask it with
-// the commands it has. Remove this once no supported update starts from 0.1.111.
+// the commands it has. Remove this once every supported update starts from a build that has both.
 
 type OlderCall = (method: string, ...args: unknown[]) => Promise<unknown>
 

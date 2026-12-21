@@ -293,7 +293,7 @@ async function openApp(env) {
   const run = (id, code) => evaluate('e.webContents.fromId(' + id + ').executeJavaScript(' + JSON.stringify(code) + ')')
   const host = await wait(async () => {
     for (const w of await windows()) {
-      if (w[1].includes('index.html') && !w[2] && (await run(w[0], '!!window.browserShell?.chatWrite'))) return w[0]
+      if (w[1].includes('index.html') && !w[2] && (await run(w[0], '!!(window.browserShell?.chatWrite || window.browserShell?.chatTurnStart)'))) return w[0]
     }
   }, 12000)
   await wait(() => run(host, '!!window.__browserShellBenchmark'))
@@ -350,7 +350,9 @@ async function send(provider, id, suffix, extra = {}, queued = false) {
   Object.assign(r.request, extra)
   if (queued)
     r.queue = { id: r.requestId, text: suffix, inputText: suffix, html: '', imageAttachments: [], quoteAttachments: [] }
-  const result = await invoke('chatWrite', { type: 'submit', request: r })
+  // Builds before chatWrite start a turn with their own call.
+  const result = await app.exec('!browserShell.chatWrite') ? await invoke('chatTurnStart', r)
+    : await invoke('chatWrite', { type: 'submit', request: r })
   assert(result.ok)
   return result
 }
@@ -405,9 +407,9 @@ async function providers(env) {
     await bench('focusTab(' + projectTab.tabId + ')')
     const projectPage = await wait(async () =>
       (await app.windows()).find(w => !w[2] && decodeURIComponent(w[1]).includes(id))?.[0])
-    await wait(() => app.run(projectPage, '!!window.chrome?.corona?.agent?.mutate'))
-    await app.run(projectPage, 'chrome.corona.agent.mutate(' + JSON.stringify({
-      type: 'select-runtime', conversationId: id, runtime: request(p, id).context.runtime,
+    await wait(() => app.run(projectPage, '!!window.chrome?.corona?.agent'))
+    await app.run(projectPage, '(chrome.corona.agent.mutate ?? chrome.corona.agent.sendCommand)(' + JSON.stringify({
+      type: 'select-runtime', conversationId: id, chatId: id, runtime: request(p, id).context.runtime,
     }) + ')')
     await wait(() => app.run(projectPage, 'document.body.innerText.includes("Full access")'))
     restartTurn = Promise.withResolvers()
