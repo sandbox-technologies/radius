@@ -176,10 +176,13 @@ public final class NativeBrowserPaneDrag {
   public func adoptCommittedLayout(_ accepted: NativeBrowserSnapshot) throws {
     guard active, !committed else { throw NativeBrowserClientError.invalidABI }
     try client.validateSnapshotOwner(accepted)
+    let live = try client.readSnapshot()
     guard accepted.windowSessionID == snapshot.windowSessionID,
       accepted.modelRevision > snapshot.modelRevision,
       accepted.layoutRevision > snapshot.layoutRevision,
-      try client.readSnapshot() == accepted else { throw NativeBrowserClientError.observationInvalidated }
+      live.windowSessionID == accepted.windowSessionID,
+      live.modelRevision == accepted.modelRevision,
+      live.layoutRevision == accepted.layoutRevision else { throw NativeBrowserClientError.observationInvalidated }
     snapshot = accepted; committed = true
   }
   public func cancel() {

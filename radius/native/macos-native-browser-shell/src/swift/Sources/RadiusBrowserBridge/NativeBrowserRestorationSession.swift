@@ -25,6 +25,9 @@ public struct NativeBrowserRestorationSession: Codable, Sendable {
     public struct Entry: Codable, Sendable {
       public var url: String
       public var title: String?
+      public var pageState: String?
+      public var hasPostData: Bool?
+      public var postId: String?
       public init(url: String, title: String? = nil) { self.url = url; self.title = title }
     }
     public var entries: [Entry]
@@ -51,6 +54,8 @@ public struct NativeBrowserRestorationSession: Codable, Sendable {
     public var autoDiscardable: Bool?
     public var restoreDisposition: Disposition?
     public var openerTabId: NativeBrowserSessionKey?
+    public var sessionKey: NativeBrowserSessionKey?
+    public var openerSessionKey: NativeBrowserSessionKey?
     public var restoreTabIndex: Int32?
     public var restoreToken: NativeBrowserSessionKey?
     /// Opaque JSON preserves byte-distinct object keys and null vs absent.
@@ -139,13 +144,17 @@ public struct NativeBrowserRestorationSession: Codable, Sendable {
     var keys = Set<NativeBrowserSessionKey>()
     for tab in tabs {
       try Task.checkCancellation()
-      guard keys.insert(tab.id).inserted, (tab.favicons?.count ?? 0) <= 8,
+      guard keys.insert(tab.id).inserted,
+            (tab.favicons?.count ?? 0) <= Int(ELECTRON_NATIVE_BROWSER_MAX_SESSION_FAVICONS),
             tab.browserTabId.map({ $0 > 0 }) != false,
             (tab.navigationHistory?.entries.count ?? 0) <= 100 else { throw invalid() }
       try key(tab.id); try text(tab.url); try text(tab.title); try text(tab.metadataJSON)
       try key(tab.groupId); try key(tab.openerTabId); try key(tab.restoreToken)
+      try key(tab.sessionKey); try key(tab.openerSessionKey)
       for icon in tab.favicons ?? [] { try text(icon) }
-      for entry in tab.navigationHistory?.entries ?? [] { try text(entry.url); try text(entry.title) }
+      for entry in tab.navigationHistory?.entries ?? [] {
+        try text(entry.url); try text(entry.title); try text(entry.pageState); try text(entry.postId)
+      }
     }
     for group in groups ?? [] {
       guard (group.tabIds?.count ?? 0) <= 5000 else { throw exceeded() }

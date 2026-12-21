@@ -309,7 +309,8 @@ final class NativeBrowserRestorationTests: XCTestCase {
     var deepSession = saved(); deepSession.layout = .init(slots: [.init(id: .init("slot"), root: deep)])
     var history = saved(); history.tabs[0].navigationHistory = .init(entries: Array(repeating: .init(url: "about:blank"), count: 101), activeIndex: 0)
     var key = saved(); key.tabs[0].id = .init(String(repeating: "🌈", count: 129))
-    var icons = saved(); icons.tabs[0].favicons = Array(repeating: "about:blank", count: 9)
+    var icons = saved()
+    icons.tabs[0].favicons = Array(repeating: "about:blank", count: Int(ELECTRON_NATIVE_BROWSER_MAX_SESSION_FAVICONS) + 1)
     for input in [deepSession, history, key, icons] {
       do { _ = try await Task.detached { try input.encodeForPreparation() }.value; XCTFail() }
       catch { XCTAssertNotNil(error as? NativeBrowserFailure) }

@@ -10,6 +10,7 @@ public final class BrowserViewport: NSObject {
   private var shown: NativeBrowserWindowObservation?
   private var previous: [NativeBrowserViewport]?
   private var leased = false
+  private var pendingFocus: Int32?
   private let report: (any Error) -> Void
 
   init(client: NativeBrowserClient, root: NSView, report: @escaping (any Error) -> Void) {
@@ -43,17 +44,29 @@ public final class BrowserViewport: NSObject {
   }
 
   public func detach() throws {
-    if leased, let shown { try send([], from: shown) }
     stop()
+    guard leased else { return }
+    // Clearing every pane has no displayed geometry to preserve. A command
+    // may already have advanced native state ahead of the observer.
+    let clear = try client.presentation([], expecting: client.readSnapshot(),
+                                        viewportState: client.readViewportSnapshot())
+    let receipt = try client.execute(clear)
+    guard receipt.succeeded else { throw NativeBrowserFailure(receipt.command.status) }
   }
 
   func stop() {
+    pendingFocus = nil
     NotificationCenter.default.removeObserver(self)
     target = nil
     previous = nil
   }
 
+  func requestFocus(_ id: Int32) {
+    if target != nil { pendingFocus = id }
+  }
+
   func update(_ next: NativeBrowserWindowObservation) {
+    if pendingFocus != next.snapshot.activeWebContentsID { pendingFocus = nil }
     if shown?.snapshot.layoutRevision != next.snapshot.layoutRevision { previous = nil }
     shown = next
     resized()
@@ -75,6 +88,15 @@ public final class BrowserViewport: NSObject {
     rect.origin.x -= root.bounds.minX
     let panes = try Self.project(shown.layout.nodes, root: shown.layout.slots[active].rootNodeIndex, in: rect)
     try send(panes, from: shown)
+    // Explicit selection may leave every split rectangle unchanged. Wait for
+    // the selected pane's observation and successful attachment before focus.
+    guard let id = pendingFocus, id == shown.snapshot.activeWebContentsID,
+          panes.contains(where: { $0.webContentsID == id }) else { return }
+    pendingFocus = nil
+    let focus = try client.focusingViewport(id, expecting: shown.snapshot,
+                                            viewportState: client.readViewportSnapshot())
+    let receipt = try client.execute(focus)
+    guard receipt.succeeded else { throw NativeBrowserFailure(receipt.command.status) }
   }
 
   private func send(_ panes: [NativeBrowserViewport], from shown: NativeBrowserWindowObservation) throws {

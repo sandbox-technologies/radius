@@ -30,6 +30,7 @@ public final class BrowserSession {
       }
     }
     tabs.changed = { [weak self] in self?.invalidate() }
+    tabs.activated = { [weak self] id in self?.viewport.requestFocus(id) }
     invalidate()
   }
 
@@ -73,6 +74,7 @@ public final class BrowserTabs {
   private var observers: [UUID: (NativeBrowserWindowObservation) -> Void] = [:]
   private var current: NativeBrowserWindowObservation?
   fileprivate var changed: (() -> Void)?
+  fileprivate var activated: ((Int32) -> Void)?
   fileprivate init(client: NativeBrowserClient) { self.client = client }
 
   /// Delivers the current snapshot immediately if loaded. Call the returned closure to unsubscribe.
@@ -92,6 +94,7 @@ public final class BrowserTabs {
 
   fileprivate func stop() {
     changed = nil
+    activated = nil
     observers.removeAll()
     current = nil
   }
@@ -102,6 +105,7 @@ public final class BrowserTabs {
     let receipt = try client.create(.init(url: url.absoluteString, active: active), expecting: client.readSnapshot())
     changed?()
     guard let id = receipt.createdWebContentsID else { throw NativeBrowserFailure(receipt.command.status) }
+    if active { activated?(id) }
     return id
   }
 
@@ -111,6 +115,7 @@ public final class BrowserTabs {
     let receipt = try client.activate(id, expecting: snapshot)
     changed?()
     guard receipt.succeeded else { throw NativeBrowserFailure(receipt.status) }
+    activated?(id)
   }
 }
 

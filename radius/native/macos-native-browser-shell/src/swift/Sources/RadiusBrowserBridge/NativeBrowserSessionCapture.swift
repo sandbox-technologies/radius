@@ -6,7 +6,7 @@ public struct NativeBrowserSessionCaptureWarnings: OptionSet, Sendable {
   public init(rawValue: UInt32) { self.rawValue = rawValue }
   /// The existing saved URL/title schema cannot retain Chromium POST bodies.
   public static let postHistory = Self(rawValue: UInt32(ELECTRON_NATIVE_SESSION_HAS_POST_HISTORY))
-  /// Only the native format's first eight preferred favicon URLs were copied.
+  /// The capture exceeded the native favicon limit.
   public static let faviconsTruncated = Self(rawValue: UInt32(ELECTRON_NATIVE_SESSION_FAVICONS_TRUNCATED))
   /// An opener outside this captured window cannot become an internal reference.
   public static let externalOpener = Self(rawValue: UInt32(ELECTRON_NATIVE_SESSION_EXTERNAL_OPENER))
