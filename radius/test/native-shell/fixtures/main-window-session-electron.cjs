@@ -55,7 +55,7 @@ app.whenReady().then(async () => {
   await assert.rejects(creation.execute('open', {}), /authorized/)
   assert.deepEqual(creationWindow.getBrowserTabModelSnapshot().ids, [created.tabId, neighbor.tabId])
   assert.equal(creationWindow.webContents.getURL(), '')
-  const titles = new WindowTabMetadataService({ read: () => creationWindow.getBrowserTabModelSnapshot(), authorize: () => () => true,
+  const titles = new WindowTabMetadataService({ read: tabId => creationWindow.getBrowserTabContext(tabId), authorize: () => () => true,
     profileId: () => 'creation-profile',
     transaction: plan => creationWindow.applyBrowserTabModelTransaction(plan) })
   titles.execute('set-title', { tabId: created.tabId, title: '  Saved title  ' })
@@ -402,6 +402,19 @@ app.whenReady().then(async () => {
     unsubscribe()
     emptySession.dispose()
     assert.deepEqual(owner.getBrowserTabModelSnapshot().ids, [opened.tabId, second.tabId], 'disposing the adapters leaves native content alive')
+    const driver = electronWindowDriver(owner, { confirmBeforeUnload: async () => false })
+    const groups = new WindowGroupService({
+      read: () => owner.getBrowserTabModelSnapshot(), authorize: () => () => true, excludedTabIds: () => new Set(),
+      closeGroup: groupId => driver.execute({ type: 'close-group', groupId }),
+    })
+    for (const groupId of ['a', 'c']) {
+      await groups.execute('clear', { groupId, expectedRevision: owner.getBrowserTabModelSnapshot().revision })
+      const cleared = owner.getBrowserTabModelSnapshot()
+      assert.deepEqual(cleared.groups.map(group => JSON.parse(group.metadataJson).radius.group.id).sort(),
+        groupId === 'a' ? ['b', 'c'] : ['b'])
+      assert.deepEqual(cleared.ids, groupId === 'a' ? [opened.tabId, second.tabId] : [])
+    }
+    groups.dispose()
     assert.equal(owner.webContents.getURL(), '', 'fresh and restored empty-group creation never loads a host')
   }
   emptyWindow.destroy(); restoredEmpty.destroy()
