@@ -4,6 +4,29 @@ import XCTest
 
 @MainActor
 final class RadiusNativeChromeMaterialTests: XCTestCase {
+  func testTitleBarToggleLeavesGlassInTheDrawer() throws {
+    let controls = RadiusNativeNavigationControlsView()
+    controls.sidebarLayout = true
+    controls.frame = RadiusNativeSidebarBrowserGeometry.navigation(sidebarWidth: 280)
+    let host = RadiusNativeSidebarToggleHost(frame: .init(x: 0, y: 0, width: 28, height: 32))
+    let glass = try XCTUnwrap(controls.subviews.first { $0.identifier?.rawValue == "radius.toolbar.sidebar-glass" })
+    for dark in [false, true] {
+      controls.update(activeTab: nil, sidebarCollapsed: true, dark: dark)
+      controls.hostToggle(in: host)
+      controls.layoutSubtreeIfNeeded()
+      XCTAssertTrue(glass.isHidden)
+      XCTAssertTrue(glass.superview === controls)
+      let button = try XCTUnwrap(host.subviews.first as? NSButton)
+      XCTAssertEqual(button.accessibilityIdentifier(), "radius.toolbar.toggle-sidebar")
+      XCTAssertEqual(button.frame, host.bounds)
+      controls.hostToggle(in: nil)
+      controls.update(activeTab: nil, sidebarCollapsed: false, dark: dark)
+      controls.layoutSubtreeIfNeeded()
+      XCTAssertTrue(button.superview === controls)
+      XCTAssertFalse(glass.isHidden)
+    }
+  }
+
   func testNavigationMaterialsFollowVisibleControlsAtEverySidebarWidth() throws {
     let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 420, height: 120),
       styleMask: [.borderless], backing: .buffered, defer: false)

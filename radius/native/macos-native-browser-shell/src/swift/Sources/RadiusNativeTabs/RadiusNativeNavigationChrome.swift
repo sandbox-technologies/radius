@@ -500,7 +500,7 @@ final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
       forwardButton.isHidden = false
       reloadButton.isHidden = compactSplit
     }
-    sidebarGlass.isHidden = sidebarButton.isHidden || compactSplit
+    sidebarGlass.isHidden = sidebarButton.superview !== self || sidebarButton.isHidden || compactSplit
     sidebarGlass.setControlFrame(sidebarButton.visualFrame)
     sidebarGlass.setCornerRadius(RadiusNativeNavigationChromeGeometry.controlCornerRadius)
     // One material for the visible navigation cluster, never one per arrow.
@@ -517,11 +517,11 @@ final class RadiusNativeNavigationControlsView: RadiusNativeInteractiveView {
   func hostToggle(in host: RadiusNativeSidebarToggleHost?) {
     let parent: NSView = host ?? self
     guard sidebarButton.superview !== parent else { return }
-    parent.addSubview(sidebarGlass)
+    // Only the button travels to the title bar. Keep the material in the drawer.
+    sidebarGlass.isHidden = host != nil || sidebarButton.isHidden || compactSplit
     parent.addSubview(sidebarButton)
     if let host {
       sidebarButton.frame = host.bounds
-      sidebarGlass.setControlFrame(sidebarButton.visualFrame)
     }
     needsLayout = true
   }
