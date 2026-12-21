@@ -1,6 +1,6 @@
 import CElectronNativeBrowser
 import XCTest
-@testable import RadiusBrowserBridge
+@testable import ElectronBrowser
 
 // ABI-double coverage: no claim about AppKit, renderer focus or menu delivery.
 extension FakeBrowser {

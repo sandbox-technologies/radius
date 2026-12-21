@@ -1,5 +1,5 @@
 import AppKit
-import RadiusBrowserBridge
+import ElectronBrowser
 import RadiusBrowserWindow
 import RadiusSessionPersistence
 

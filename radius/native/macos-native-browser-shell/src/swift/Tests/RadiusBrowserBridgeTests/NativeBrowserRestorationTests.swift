@@ -1,7 +1,7 @@
 import CElectronNativeBrowser
 import XCTest
 import os
-@testable import RadiusBrowserBridge
+@testable import ElectronBrowser
 
 private struct RestoreHooks {
   var onPrepare: (() -> Void)?
