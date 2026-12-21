@@ -12,8 +12,9 @@ import type {
 } from '@agentclientprotocol/sdk'
 
 import { acpPrompt, hasAcpPromptInput } from '../../src/main/lib/acp/input.ts'
-import { discoverAcpModels } from '../../src/main/lib/acp/model-catalog.ts'
+import { acpCatalogFromModels, discoverAcpModels } from '../../src/main/lib/acp/model-catalog.ts'
 import { requestAcpPermission, type PermissionReply } from '../../src/main/lib/acp/permissions.ts'
+import { respondToAcpPlan } from '../../src/main/lib/acp/plan.ts'
 import { closeAllAcpSessions, runAcpTurn } from '../../src/main/lib/acp/runner.ts'
 import { AcpSession } from '../../src/main/lib/acp/session.ts'
 import { applyAcpApprovalMode, applyAcpModel } from '../../src/main/lib/acp/session-config.ts'
@@ -141,6 +142,7 @@ function spawnMockAcpServer(logPath: string, behavior: {
   failPromptMessage?: string
   replayConfigOnLoad?: boolean
   postTurnStrayChunkMs?: number
+  planEntries?: Array<{ content: string; priority: 'low' | 'medium' | 'high'; status: 'pending' | 'in_progress' | 'completed' }>
 }) {
   const script = `
     import { appendFileSync } from 'node:fs'
@@ -361,6 +363,16 @@ function spawnMockAcpServer(logPath: string, behavior: {
         }
         const sessionId = msg.params.sessionId
         setTimeout(() => {
+          if (behavior.planEntries) {
+            write({
+              jsonrpc: '2.0',
+              method: 'session/update',
+              params: {
+                sessionId,
+                update: { sessionUpdate: 'plan', entries: behavior.planEntries },
+              },
+            })
+          }
           write({
             jsonrpc: '2.0',
             method: 'session/update',
@@ -679,7 +691,7 @@ test('AcpTranscript handles unknown sessionUpdate events and unknown tool kinds 
   assert.ok(events.some(event => event.kind === 'context.updated' && event.payload?.usedTokens === 50))
 })
 
-test('discoverAcpModels curates TUI slash commands, detects Plan mode, and stamps cacheFingerprint', async () => {
+test('discoverAcpModels curates TUI slash commands, honors manifest Plan opt-in, and stamps cacheFingerprint', async () => {
   await withIsolatedRadiusHome(async (homeDir) => {
     const logPath = join(homeDir, 'discover.jsonl')
     const baseCatalog = {
@@ -687,7 +699,7 @@ test('discoverAcpModels curates TUI slash commands, detects Plan mode, and stamp
       label: 'Mock Alpha ACP',
       shortLabel: 'Alpha',
       defaultModel: 'mock-alpha-default',
-      chatModes: ['agent' as const],
+      chatModes: ['agent' as const, 'plan' as const],
       models: [{ id: 'mock-alpha-default', label: 'Default' }],
     }
     const discovered = await discoverAcpModels(
@@ -707,6 +719,245 @@ test('discoverAcpModels curates TUI slash commands, detects Plan mode, and stamp
       { name: 'review', description: 'Review diff', argumentHint: '[scope]', handling: { kind: 'passthrough', invoke: 'composed' } },
     ])
   })
+})
+
+test('ACP Plan mode is opt-in per harness manifest and hidden when the session does not advertise it', () => {
+  const catalog = (chatModes: readonly ('agent' | 'plan')[] | undefined) => ({
+    provider: 'mock-alpha',
+    label: 'Mock Alpha ACP',
+    shortLabel: 'Alpha',
+    defaultModel: 'mock-alpha-default',
+    ...(chatModes ? { chatModes } : {}),
+    models: [{ id: 'mock-alpha-default', label: 'Default' }],
+  })
+  const sessionAdvertisesPlan = {
+    models: { currentModelId: 'm1', availableModels: [{ modelId: 'm1', name: 'Mock One' }] },
+    configOptions: [{
+      id: 'mode',
+      category: 'mode' as const,
+      name: 'Mode',
+      type: 'select' as const,
+      currentValue: 'default',
+      options: [
+        { value: 'default', name: 'Default' },
+        { value: 'plan', name: 'Plan' },
+      ],
+    }],
+  }
+  const sessionWithoutPlan = {
+    models: { currentModelId: 'm1', availableModels: [{ modelId: 'm1', name: 'Mock One' }] },
+    configOptions: [{
+      id: 'mode',
+      category: 'mode' as const,
+      name: 'Mode',
+      type: 'select' as const,
+      currentValue: 'default',
+      options: [
+        { value: 'default', name: 'Default' },
+        { value: 'auto', name: 'Auto' },
+      ],
+    }],
+  }
+  // Server advertises plan, manifest does not opt in (Antigravity: [agent]).
+  assert.deepEqual(acpCatalogFromModels(catalog(['agent']), sessionAdvertisesPlan)?.chatModes, ['agent'])
+  // Manifest without chatModes gains nothing implicitly.
+  assert.equal(acpCatalogFromModels(catalog(undefined), sessionAdvertisesPlan)?.chatModes, undefined)
+  // Manifest opts in and the session advertises plan.
+  assert.deepEqual(acpCatalogFromModels(catalog(['agent', 'plan']), sessionAdvertisesPlan)?.chatModes, ['agent', 'plan'])
+  // Manifest opts in but the live session has no plan mode.
+  assert.deepEqual(acpCatalogFromModels(catalog(['agent', 'plan']), sessionWithoutPlan)?.chatModes, ['agent'])
+  // Plan-only manifest keeps plan when supported and clears chatModes when unsupported.
+  assert.deepEqual(acpCatalogFromModels(catalog(['plan']), sessionAdvertisesPlan)?.chatModes, ['plan'])
+  const planOnlyUnsupported = acpCatalogFromModels(catalog(['plan']), sessionWithoutPlan)
+  assert.equal(planOnlyUnsupported?.chatModes, undefined)
+  assert.equal(planOnlyUnsupported ? 'chatModes' in planOnlyUnsupported : true, false)
+})
+
+test('runAcpTurn only switches an ACP session into Plan mode when the harness opts in', async () => {
+  await withIsolatedRadiusHome(async (homeDir) => {
+    const cwd = join(homeDir, 'workspace')
+    await mkdir(cwd, { recursive: true })
+    for (const allowPlanMode of [false, true]) {
+      const logPath = join(homeDir, `plan-gate-${allowPlanMode}.jsonl`)
+      const events: RuntimeAgentCanonicalEventInput[] = []
+      const turn = makeTurnInput({
+        cwd,
+        provider: 'mock-alpha',
+        model: 'mock-alpha:mock/fast',
+        conversationId: `conv-plan-${allowPlanMode}`,
+        requestId: `req-plan-${allowPlanMode}`,
+        text: 'draft a plan',
+        chatMode: 'plan',
+        events,
+      })
+      await runAcpTurn(turn.input, {
+        provider: 'mock-alpha',
+        label: 'Mock Alpha ACP',
+        allowPlanMode,
+        spawnAcp: () => spawnMockAcpServer(logPath, {
+          advertisePlanMode: true,
+          replyText: 'Plan',
+          planEntries: [
+            { content: 'Inspect tests', priority: 'high', status: 'completed' },
+            { content: 'Implement fix', priority: 'high', status: 'pending' },
+          ],
+        }),
+      })
+      const ended = await turn.ended
+      assert.equal(ended.ok, true)
+      const modeWrites = (await readWireLog(logPath))
+        .filter(entry => entry.method === 'session/set_config_option')
+        .map(entry => entry.params?.value)
+      const proposal = events.find(event => event.payload?.planProposal)
+      if (allowPlanMode) {
+        assert.deepEqual(modeWrites, ['plan'])
+        assert.equal(proposal?.kind, 'tool.completed')
+        assert.equal(proposal?.payload?.tool?.kind, 'plan')
+        assert.equal((proposal?.payload?.planProposal as { interaction?: string }).interaction, 'after-turn')
+        assert.equal((proposal?.payload?.planProposal as { state?: string }).state, 'awaiting-response')
+        assert.equal(proposal?.payload?.result?.success?.markdown, '- [x] Inspect tests\n- [ ] Implement fix')
+        assert.equal(events.some(event => event.kind === 'system.notice'), false)
+      } else {
+        assert.deepEqual(modeWrites, [])
+        assert.equal(proposal, undefined)
+        assert.ok(events.some(event => event.kind === 'system.notice'
+          && event.payload?.message === '- [x] Inspect tests\n- [ ] Implement fix'))
+      }
+    }
+  })
+})
+
+test('AcpTranscript renders plan updates as a native plan proposal only in opted-in plan mode', () => {
+  const make = (planMode: boolean) => {
+    const events: RuntimeAgentCanonicalEventInput[] = []
+    const { input } = makeTurnInput({
+      cwd: '/tmp',
+      provider: 'mock-acp',
+      model: 'mock-acp:mock/fast',
+      conversationId: `conv-plan-transcript-${planMode}`,
+      requestId: `req-plan-transcript-${planMode}`,
+      text: 'draft a plan',
+      chatMode: 'plan',
+      events,
+    })
+    const transcript = new AcpTranscript(input, `run-plan-${planMode}`, {
+      provider: 'mock-acp',
+      label: 'Mock ACP',
+      planMode,
+    })
+    transcript.update({
+      sessionUpdate: 'plan',
+      entries: [
+        { content: 'Inspect tests', priority: 'high', status: 'completed' },
+        { content: 'Implement fix', priority: 'high', status: 'pending' },
+      ],
+    })
+    return { transcript, events }
+  }
+
+  const proposed = make(true)
+  proposed.transcript.finish({ proposePlan: true })
+  const started = proposed.events.find(event => event.kind === 'tool.started')
+  const completed = proposed.events.find(event => event.kind === 'tool.completed')
+  assert.equal(started?.payload?.toolId, 'acp-plan-run-plan-true')
+  assert.equal(started?.payload?.args?.markdown, '- [x] Inspect tests\n- [ ] Implement fix')
+  assert.equal(completed?.payload?.tool?.kind, 'plan')
+  assert.equal(completed?.payload?.result?.success?.markdown, '- [x] Inspect tests\n- [ ] Implement fix')
+  assert.deepEqual(completed?.payload?.planProposal, {
+    proposalId: 'acp-plan-run-plan-true',
+    requestId: 'req-plan-transcript-true',
+    provider: 'mock-acp',
+    interaction: 'after-turn',
+    state: 'awaiting-response',
+    actions: [
+      { id: 'implement', label: 'Implement plan', intent: 'accept', primary: true },
+      { id: 'revise', label: 'Revise the plan', intent: 'revise', requiresGuidance: true },
+      { id: 'dismiss', label: 'Dismiss', intent: 'dismiss' },
+    ],
+  })
+  assert.equal(proposed.events.some(event => event.kind === 'system.notice'), false)
+
+  const cancelled = make(true)
+  cancelled.transcript.finish()
+  assert.equal(cancelled.events.some(event => event.kind === 'tool.completed' && event.status === 'cancelled'), true)
+  assert.equal(cancelled.events.some(event => event.payload?.planProposal !== undefined), false)
+
+  const retracted = make(true)
+  retracted.transcript.update({ sessionUpdate: 'plan', entries: [] })
+  retracted.transcript.update({ sessionUpdate: 'plan', entries: [] })
+  retracted.transcript.finish({ proposePlan: true })
+  const endings = retracted.events.filter(event => event.kind === 'tool.completed')
+  assert.deepEqual(endings.map(event => event.status), ['cancelled'])
+  assert.equal(endings[0]?.payload?.toolId, started?.payload?.toolId)
+  assert.equal(retracted.events.some(event => event.payload?.planProposal !== undefined), false)
+
+  const replaced = make(true)
+  replaced.transcript.update({ sessionUpdate: 'plan', entries: [] })
+  replaced.transcript.update({ sessionUpdate: 'plan', entries: [
+    { content: 'New plan', priority: 'high', status: 'pending' },
+  ] })
+  replaced.transcript.finish({ proposePlan: true })
+  const proposals = replaced.events.filter(event => event.payload?.planProposal)
+  assert.deepEqual(proposals.map(event => event.payload?.result?.success?.markdown), ['- [ ] New plan'])
+
+  const notice = make(false)
+  notice.transcript.finish({ proposePlan: true })
+  assert.ok(notice.events.some(event => event.kind === 'system.notice' && event.payload?.message === '- [x] Inspect tests\n- [ ] Implement fix'))
+  assert.equal(notice.events.some(event => event.payload?.tool?.kind === 'plan'), false)
+})
+
+test('respondToAcpPlan hands approved or revised plans to the next turn in the matching chat mode', () => {
+  const base = {
+    proposalId: 'acp-plan-run-1',
+    requestId: 'req-1',
+    conversationId: 'conv-1',
+    provider: 'mock-acp',
+    markdown: '- [ ] Do the work',
+  }
+  assert.deepEqual(respondToAcpPlan({ ...base, actionId: 'implement' }), {
+    ok: true,
+    resolution: 'accepted',
+    continuation: { kind: 'next-turn', chatMode: 'agent', message: 'Implement this approved plan:\n\n- [ ] Do the work' },
+  })
+  assert.deepEqual(respondToAcpPlan({ ...base, markdown: '   ', actionId: 'implement' }).continuation, {
+    kind: 'next-turn',
+    chatMode: 'agent',
+    message: 'Implement the approved plan.',
+  })
+  assert.deepEqual(respondToAcpPlan({ ...base, actionId: 'implement', editedMarkdown: '- [ ] Smaller work' }).continuation, {
+    kind: 'next-turn',
+    chatMode: 'agent',
+    message: 'Implement this approved plan:\n\n- [ ] Smaller work',
+  })
+  assert.deepEqual(respondToAcpPlan({ ...base, actionId: 'revise', guidance: 'add tests' }), {
+    ok: true,
+    resolution: 'revision-requested',
+    continuation: {
+      kind: 'next-turn',
+      chatMode: 'plan',
+      message: 'Revise this plan using the feedback below.\n\nPlan:\n\n- [ ] Do the work\n\nFeedback:\n\nadd tests',
+    },
+  })
+  assert.deepEqual(
+    respondToAcpPlan({ ...base, actionId: 'revise', editedMarkdown: '- [ ] Smaller work', guidance: 'add tests' }).continuation,
+    {
+      kind: 'next-turn',
+      chatMode: 'plan',
+      message: 'Revise this edited plan using the feedback below.\n\nEdited plan:\n\n- [ ] Smaller work\n\nFeedback:\n\nadd tests',
+    },
+  )
+  assert.deepEqual(respondToAcpPlan({ ...base, markdown: '   ', actionId: 'revise', guidance: 'add tests' }).continuation, {
+    kind: 'next-turn',
+    chatMode: 'plan',
+    message: 'Revise the plan using this feedback:\n\nadd tests',
+  })
+  assert.throws(() => respondToAcpPlan({ ...base, actionId: 'revise' }), /requires guidance/)
+  assert.deepEqual(respondToAcpPlan({ ...base, actionId: 'dismiss' }), {
+    ok: true,
+    resolution: 'dismissed',
+    continuation: { kind: 'none' },
+  })
+  assert.throws(() => respondToAcpPlan({ ...base, actionId: 'unknown' }), /Unsupported ACP plan action/)
 })
 
 test('acp_sessions isolates providers and recovers stale deleted sessions with historical context', async () => {

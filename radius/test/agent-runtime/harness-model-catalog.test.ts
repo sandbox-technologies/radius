@@ -16,6 +16,7 @@ import {
   AGENT_HARNESS_MODEL_CATALOG_SCHEMA_VERSION,
   agentHarnessModelCatalogCacheKey,
   agentHarnessModelCatalogCacheScope,
+  cachedCatalogForRuntime,
   normalizeAgentHarnessRuntimeCatalogs,
 } from '../../src/shared/agent-runtime/harness-model-catalog.ts'
 import {
@@ -196,6 +197,19 @@ test('runtime extension registry exposes provider-keyed model catalogs', () => {
     CODEX_BRIDGE_DEFAULT_RUNTIME_MODEL_ID,
   )
   assert.ok(catalogs[CODEX_BRIDGE_PROVIDER_ID]?.models.length)
+})
+
+test('a persisted catalog cannot opt the current runtime into Plan mode', () => {
+  const cached = {
+    schemaVersion: 3, provider: 'antigravity', label: 'Antigravity', shortLabel: 'AG',
+    defaultModel: 'fast', models: [{ id: 'fast', label: 'Fast', runtimeModelId: 'fast' }],
+    chatModes: ['agent', 'plan'],
+  } as const
+  const runtime = { ...cached, models: [], chatModes: ['agent'] } as const
+  assert.deepEqual(cachedCatalogForRuntime(cached, runtime), { ...cached, chatModes: ['agent'] })
+  assert.equal(cachedCatalogForRuntime(cached, { ...runtime, chatModes: undefined }).chatModes?.includes('plan'), false)
+  assert.deepEqual(cachedCatalogForRuntime(cached, cached).chatModes, ['agent', 'plan'])
+  assert.deepEqual(cachedCatalogForRuntime(runtime, cached).chatModes, ['agent'])
 })
 
 test('runtime catalog normalization accepts third-party harness providers', () => {

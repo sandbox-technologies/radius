@@ -80,7 +80,7 @@ export async function makeFixture(runDir, { stableHost = true } = {}) {
   // This is the user preference read by settings-preferences-store, not a
   // runtime monkeypatch of dialog APIs. The separate warning/Cancel lane is
   // intentionally not automated here: a native NSAlert would be modal.
-  await writeFile(join(radiusHome, 'config.toml'), 'version = 1\n[preferences]\nwarn_before_quitting = false\nupdate_automatically = false\nshare_chat_telemetry = false\nshare_content_data = false\n')
+  await writeFile(join(radiusHome, 'config.toml'), 'version = 1\n[preferences]\nwarn_before_quitting = false\nupdate_automatically = false\nshare_chat_telemetry = false\n')
   const now = Date.now()
   await json(join(profile, 'native-nux-startup-state.json'), {
     version: 1, startedAtMs: now - 10_000, completedAtMs: now - 9_000,
