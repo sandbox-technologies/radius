@@ -1,9 +1,12 @@
 import type { AgentEventItem, AgentRunEntry, ToolItem } from './output-types'
 import { isCompactionItem, isPlanItem } from './tool-semantics'
 
+// Caps bound text retained inside one collapsed Worked drawer. Top-level turn
+// blocks are never capped: the transcript renders every prose and work block in
+// order, so a truncated list would under-reserve history height. Restoration
+// sources stay bounded by CHAT_TURN_RESTORATION_SOURCE_MAX_CHARS instead.
 const MAX_TEXT_BLOCKS = 64
 const MAX_CODE_BLOCKS_PER_TEXT = 32
-const MAX_WORK_BLOCKS = 32
 
 /** Compact, string-free markdown geometry used by historical turn placeholders. */
 export interface ChatTextRenderManifest {
@@ -363,10 +366,8 @@ function appendRunSource(
       pendingWork.durationMs = Math.max(0, pendingWorkCompletedAtMs - pendingWorkStartedAtMs)
     }
     const blockIndex = source.workBlocks.length
-    boundedPush(source.workBlocks, pendingWork, MAX_WORK_BLOCKS)
-    if (source.workBlocks.length > blockIndex) {
-      source.orderedBlocks.push({ kind: 'work', blockIndex })
-    }
+    source.workBlocks.push(pendingWork)
+    source.orderedBlocks.push({ kind: 'work', blockIndex })
     pendingWork = null
     pendingWorkStartedAtMs = undefined
     pendingWorkCompletedAtMs = undefined
@@ -428,10 +429,8 @@ function appendRunSource(
       if (markdown) {
         flushWork()
         const blockIndex = source.planDocumentBlocks.length
-        boundedPush(source.planDocumentBlocks, markdown, MAX_TEXT_BLOCKS)
-        if (source.planDocumentBlocks.length > blockIndex) {
-          source.orderedBlocks.push({ kind: 'plan-document', blockIndex })
-        }
+        source.planDocumentBlocks.push(markdown)
+        source.orderedBlocks.push({ kind: 'plan-document', blockIndex })
         continue
       }
     }
@@ -441,10 +440,8 @@ function appendRunSource(
       && !isReconnectStatus(item)) {
       flushWork()
       const blockIndex = source.topLevelStatusBlocks.length
-      boundedPush(source.topLevelStatusBlocks, item.message, MAX_TEXT_BLOCKS)
-      if (source.topLevelStatusBlocks.length > blockIndex) {
-        source.orderedBlocks.push({ kind: 'top-level-status', blockIndex })
-      }
+      source.topLevelStatusBlocks.push(item.message)
+      source.orderedBlocks.push({ kind: 'top-level-status', blockIndex })
       continue
     }
 
@@ -454,10 +451,8 @@ function appendRunSource(
       && item.text.trim().length > 0) {
       flushWork()
       const blockIndex = source.finalAssistantBlocks.length
-      boundedPush(source.finalAssistantBlocks, item.text, MAX_TEXT_BLOCKS)
-      if (source.finalAssistantBlocks.length > blockIndex) {
-        source.orderedBlocks.push({ kind: 'final-assistant', blockIndex })
-      }
+      source.finalAssistantBlocks.push(item.text)
+      source.orderedBlocks.push({ kind: 'final-assistant', blockIndex })
       if (item.phase === 'partial_answer') hasPartialAnswer = true
       hasProseAfterLastWork = true
       continue

@@ -3801,4 +3801,52 @@ describe('ChatScrollableTranscript assistant actions', () => {
     expect(container.querySelectorAll('[data-streaming-style-part="planning-label"]')).toHaveLength(0)
     expect(container.textContent).toContain('Streaming directly without a phase tag.')
   })
+
+  it('keeps a work block with a pending tool prompt open after following prose arrives', async () => {
+    const pendingGroup: AgentEventItem = {
+      kind: 'interleaved-explore',
+      key: 'pending-group',
+      runId: 'pending-run',
+      isActive: true,
+      items: [{
+        kind: 'tool',
+        key: 'pending-tool',
+        callId: 'pending-tool',
+        runId: 'pending-run',
+        label: 'Run printf hi',
+        status: 'pending',
+        toolName: 'Bash',
+        tool: { kind: 'terminal', protocol: 'bash', isExploreLike: true },
+        payload: { args: { command: 'printf hi' } },
+      }],
+    }
+    const prose: AgentEventItem = {
+      kind: 'assistant', key: 'pending-prose', runId: 'pending-run', segmentId: 'pending-prose',
+      text: 'I need approval before running this.', phase: 'commentary', isFinal: true,
+    }
+    await act(async () => {
+      root.render(
+        <ChatScrollableTranscript
+          userMessageEntries={[userEntry('u-pending', 0, Date.UTC(2026, 11, 20, 16, 0))]}
+          agentRunEntries={[{ key: 'pending-run', runId: 'pending-run', turnIndex: 0, items: [pendingGroup, prose] }]}
+          renderUserMessage={(entry) => <div>{entry.text}</div>}
+          renderAgentItem={(item, isLast) =>
+            item.kind === 'interleaved-explore'
+              ? <SharedInterleavedExploreView item={item} isStreaming={isLast} />
+              : <SharedAgentItemRenderer item={item} isStreaming={isLast} />
+          }
+          isStreaming
+          visualStyle="inline-start"
+          suppressEmptyState
+        />,
+      )
+    })
+    // The block stays an active, expanded Working disclosure instead of
+    // settling into a collapsed Worked drawer that hides the prompt.
+    expect(container.querySelector('[data-streaming-style-part="worked-disclosure-button"]')).toBeNull()
+    expect(container.querySelector('[data-streaming-style-part="worked-disclosure-title"]')?.textContent).toContain('Working')
+    const body = container.querySelector<HTMLElement>('[data-streaming-style-part="worked-disclosure-body"]')
+    expect(body?.style.gridTemplateRows).toBe('1fr')
+    expect(body?.querySelector('[data-chat-agent-item-key="pending-group"]')).not.toBeNull()
+  })
 })

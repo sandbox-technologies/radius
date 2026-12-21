@@ -723,7 +723,10 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
     // async question awaiting user input. The trailing work block remains active
     // while the turn is streaming so tool-to-tool reasoning gaps do not collapse
     // and reopen the drawer.
-    const blockHasLiveToolChild = workEntriesInBlock.some((entry) => workItemHasLiveTool(entry.agentItem))
+    // A pending tool is waiting on a permission or question card rendered
+    // inside the drawer; collapsing it would hide the prompt the agent awaits.
+    const blockHasLiveToolChild = workEntriesInBlock.some((entry) =>
+      workItemHasLiveTool(entry.agentItem) || hasPendingTool(entry.agentItem))
     const blockHasLiveAsyncQuestion = workEntriesInBlock.some(
       (entry) =>
         entry.agentItem.kind === 'assistant' &&
