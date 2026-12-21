@@ -18,13 +18,7 @@ export async function seedRestoredChat(home: string) {
   const user = (turn: number) => ({ id: `user-${turn}`, role: 'user',
     parts: [{ type: 'text', text: `Restore question ${turn + 1}` }],
     metadata: { turnId: `restore-turn-${turn}`, activeTurnIndex: turn, createdAt: now + turn * 1000 } })
-  await new SqliteChatHistoryStore(db, index).save({ scopeId, sessionId: RESTORE_CHAT_ID,
-    persistenceRootPath: home, state: { messages: [user(0), user(1),
-      { id: 'last-answer', role: 'assistant', parts: [{ type: 'text', text: FINAL_ANSWER }],
-        metadata: { createdAt: now + 9000, turnId: 'restore-turn-1', runId: 'restore-run-1' } },
-      ...FOLLOW_UPS.map((text, ordinal) => ({ id: `steer-${ordinal}`, role: 'user',
-        parts: [{ type: 'text', text }], metadata: { delivery: 'steer', turnId: 'restore-turn-1', createdAt: now + 2000 + ordinal } })),
-    ] } })
+  new SqliteChatHistoryStore(db, index).touch({ scopeId, sessionId: RESTORE_CHAT_ID, persistenceRootPath: home }, now)
   index.upsertMany({ conversations: [{ conversationId: RESTORE_CHAT_ID, sessionId: RESTORE_CHAT_ID,
     scopeId, persistenceRootPath: home, label: 'Restored chat regression', profileId: 'default',
     createdAt: now, updatedAt: now + 10_000, lastUsedAt: now + 10_000, lastMessageAt: now + 10_000, workspaceKind: 'scratch',
@@ -39,10 +33,15 @@ export async function seedRestoredChat(home: string) {
     journal.createTurn({ id: turnId, conversationId: RESTORE_CHAT_ID, requestId: `restore-request-${turn}`,
       status: 'completed', model: 'fixture', activeTurnIndex: turn, createdAt: now + turn * 1000 })
     for (let seq = 1; seq <= 66; seq++) {
-      const kind = seq === 66 ? 'message.completed' : 'tool.completed'
+      const followUp = turn === 1 ? FOLLOW_UPS[seq - 2] : undefined
+      const kind = followUp ? 'system.notice' : seq === 1 ? 'turn.started' : seq === 66 ? 'message.completed' : 'tool.completed'
       const event = { protocol: 'radius.agent.event', version: 1, eventId: `${turnId}:${seq}`,
         conversationId: RESTORE_CHAT_ID, turnId, runId: `restore-run-${turn}`, source: 'codex', seq,
-        createdAt: now + seq, kind, payload: seq === 66
+        createdAt: now + seq, kind, payload: followUp ? {
+          level: 'info', message: 'Steered conversation', display: 'status',
+          presentation: 'steering', details: { steeringSource: 'user' }, userMessage: { id: `steer-${seq - 2}`, role: 'user', parts: [{ type: 'text', text: followUp }],
+            metadata: { delivery: 'steer', turnId, createdAt: now + 2000 + seq } },
+        } : seq === 1 ? { userMessage: user(turn) } : seq === 66
           ? { itemId: `answer-${turn}`, phase: 'final_answer', text: turn === 0 ? FIRST_ANSWER : FINAL_ANSWER }
           : { toolId: `tool-${seq}`, toolName: 'exec_command', result: { output: 'x'.repeat(1024 * 1024) } } }
       insert.run(turnId, seq, event.eventId, kind, event.createdAt, JSON.stringify(event))

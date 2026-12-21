@@ -3,39 +3,91 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import vm from 'node:vm'
 import { PageFocusController } from '@renderer/internal-pages/shared/page-focus'
-import type { PrelaunchComposerSnapshot } from '@renderer/internal-pages/chat/prelaunch-composer'
+type InitialInput = { text: string; selectionStart: number; selectionEnd: number; focused: boolean; submitRequested: boolean }
 
 const chatSource = readFileSync(new URL('../../src/renderer/internal-pages/chat/use-chat-composer.tsx', import.meta.url), 'utf8')
-const start = chatSource.indexOf('  const completePrelaunchComposerHandoff = React.useCallback(')
+const start = chatSource.indexOf('  const adoptInitialInput = React.useCallback(')
 const end = chatSource.indexOf('\n  }, [', start)
 assert.ok(start >= 0 && end > start)
 const handoffSource = chatSource.slice(start, chatSource.indexOf('])', end) + 2)
   .replaceAll(' as BrowserShellRichEditorHandle | null', '')
 
-function prepareHandoff(snapshot: PrelaunchComposerSnapshot | null, controller: PageFocusController, composing = false, leaseActive = false) {
+const focusSource = readFileSync(new URL('../../src/renderer/internal-pages/chat/use-chat-focus.ts', import.meta.url), 'utf8')
+const inputFocusStart = focusSource.indexOf('  const restorePageInputFocus = usePageInputFocus(')
+const inputFocusEnd = focusSource.indexOf('\n  const focusComposerFromShortcut', inputFocusStart)
+assert.ok(inputFocusStart >= 0 && inputFocusEnd > inputFocusStart)
+function captureDefaultFocus(controller: PageFocusController, focus: () => boolean) {
+  let restore!: () => void
+  vm.runInNewContext(focusSource.slice(inputFocusStart, inputFocusEnd), {
+    usePageInputFocus: (options: { focusDefault: () => void }) => { restore = options.focusDefault },
+    focusChatInput: focus, pageFocus: controller,
+    omnibarFocusLeaseRef: { current: { isActive: () => false } },
+    pendingChatInputFocusRef: { current: false }, cancelTerminalFocus() {},
+  })
+  return restore
+}
+
+test('native focus arriving before a cold chat editor mounts is delivered at editor readiness', () => {
+  const controller = new PageFocusController(() => true)
+  let mounted = false, focused = 0
+  const focus = () => { if (!mounted) return false; focused++; return true }
+  captureDefaultFocus(controller, focus)()
+  mounted = true
+  controller.bind(focus)
+  controller.flush()
+  assert.equal(focused, 1)
+})
+
+for (const superseding of ['address-bar', 'browser-chrome', 'pointer', 'blur'] as const) {
+  test(`cold editor readiness cannot override newer ${superseding} ownership`, () => {
+    let documentFocused = true, mounted = false, focused = 0
+    const controller = new PageFocusController(() => documentFocused)
+    const focus = () => { if (!mounted || !controller.canFocus()) return false; focused++; return true }
+    const restore = captureDefaultFocus(controller, focus)
+    restore()
+    if (superseding === 'pointer') controller.cancelPending()
+    else if (superseding === 'blur') documentFocused = false
+    else controller.update({ requestId: 1, targetTabId: 42, target: superseding })
+    mounted = true
+    controller.bind(focus)
+    controller.flush()
+    assert.equal(focused, 0)
+    if (superseding === 'address-bar' || superseding === 'browser-chrome') {
+      restore()
+      assert.equal(focused, 0, 'default restoration must not manufacture a new explicit composer intent')
+    }
+  })
+}
+
+function prepareHandoff(snapshot: InitialInput | null, controller: PageFocusController, composing = false, leaseActive = false, savedSelection = false) {
   let focusCalls = 0
   let nativeFocusCalls = 0
   let contents = ''
   let dismissed = false
   let settleComposition: (() => void) | null = null
   const microtasks: Array<() => void> = []
-  vm.runInNewContext(handoffSource + '\ncompletePrelaunchComposerHandoff()', {
+  let selectionCancelled = false
+  const focusPositions: unknown[] = []
+  vm.runInNewContext(handoffSource + '\nadoptInitialInput()', {
     React: { useCallback: (callback: () => void) => callback },
-    prelaunchHandoffStartedRef: { current: false },
-    readPrelaunchComposerSnapshot: () => snapshot,
+    initialInputRead: { current: false },
+    takeInitialInput: (accept: (value: InitialInput | null) => void) => {
+      const done = () => { dismissed = true; accept(snapshot) }
+      if (composing) settleComposition = done
+      else microtasks.push(done)
+    },
     editorRef: { current: { commands: {
       setContent(value: string) { contents = value },
       setTextSelection() {},
     }, state: { doc: { content: { size: 10 } } } } },
     focusChatInputRef: { current: () => { focusCalls += 1 } },
     omnibarFocusLeaseRef: { current: { isActive: () => leaseActive } },
-    focusPageEditor: () => { nativeFocusCalls += 1 },
+    selectionBindingRef: { current: { prepareFocus: () => savedSelection && !selectionCancelled,
+      cancelRestore: () => { selectionCancelled = true } } },
+    focusPageEditor: (_editor: unknown, position: unknown) => { nativeFocusCalls += 1; focusPositions.push(position) },
     pageFocus: controller,
     editorHtmlFromText: (text: string) => text,
-    dismissPrelaunchBootShell: () => { dismissed = true },
-    isPrelaunchComposerComposing: () => composing,
-    oncePrelaunchCompositionSettled: (callback: () => void) => { settleComposition = callback },
-    setPrelaunchSubmit() {},
+    setInitialSubmit() {},
     window: { queueMicrotask: (callback: () => void) => { microtasks.push(callback) } },
   })
   return {
@@ -43,8 +95,25 @@ function prepareHandoff(snapshot: PrelaunchComposerSnapshot | null, controller: 
     settle() { settleComposition?.() },
     result: () => ({ focusCalls, contents, dismissed }),
     nativeFocusCalls: () => nativeFocusCalls,
+    focusPositions, selectionCancelled: () => selectionCancelled,
   }
 }
+
+test('an owned empty boot composer preserves a restored selection instead of selecting the end', () => {
+  const handoff = prepareHandoff({ text: '', selectionStart: 0, selectionEnd: 0, submitRequested: false, focused: true },
+    new PageFocusController(() => true), false, false, true)
+  handoff.flush()
+  assert.deepEqual(handoff.focusPositions, [undefined])
+  assert.equal(handoff.selectionCancelled(), false)
+})
+
+test('new boot text cancels stale restored selection even when the old draft has identical text', () => {
+  const handoff = prepareHandoff({ text: 'draft', selectionStart: 5, selectionEnd: 5, submitRequested: false, focused: true },
+    new PageFocusController(() => true), false, false, true)
+  handoff.flush()
+  assert.equal(handoff.selectionCancelled(), true)
+  assert.deepEqual(handoff.focusPositions, ['end'])
+})
 
 test('actual hydration handoff never focuses an empty, unowned boot input', () => {
   const controller = new PageFocusController(() => true)

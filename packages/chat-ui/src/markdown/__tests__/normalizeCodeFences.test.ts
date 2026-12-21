@@ -1,5 +1,33 @@
 import { describe, expect, it } from 'vitest'
-import { normalizeCodeFences } from '../normalizeCodeFences'
+import { createStreamingFenceNormalizer, normalizeCodeFences } from '../normalizeCodeFences'
+
+describe('streaming fence checkpoints', () => {
+  const fence = '```'
+  const code = '  const n = 42\n'.repeat(45)
+  it.each([
+    ['quoted ordered list', '> 1. ' + fence + 'ts\n' + code + '> ' + fence + 'Done now\n'],
+    ['shorter inner fence', fence + '`md\n' + code + fence + 'foo\nx\n' + fence + '\n' + code + fence + '`Then text'],
+    ['two-line reference', fence + '\n12:34:path with spaces.ts\n' + code + fence + '\n1. Next'],
+    ['glued prose', 'Example:' + fence + 'js\r\n' + code + fence + 'Then continue\r\n# Title'],
+    ['unclosed and unicode', fence + 'ts\n' + code + '🌍\n  ' + fence.slice(0, 2)],
+  ])('matches an independent full parse at every prefix: %s', (_, body) => {
+    const stream = createStreamingFenceNormalizer()
+    const text = 'Intro. '.repeat(74) + '\n' + body
+    for (let i = 0; i <= text.length; i++) {
+      const prefix = text.slice(0, i)
+      expect(stream(prefix)).toBe(normalizeCodeFences(prefix))
+    }
+  })
+
+  it('does not borrow a prior prefix after a correction, truncation or message replacement', () => {
+    const stream = createStreamingFenceNormalizer()
+    const original = fence + 'js\n' + code + fence + 'Then more'
+    for (const text of [original, original, original.replace('js', 'ts'), original.slice(0, 30),
+      'no fences', '', original, code + fence + 'Python', original]) {
+      expect(stream(text)).toBe(normalizeCodeFences(text))
+    }
+  })
+})
 
 describe('normalizeCodeFences', () => {
   it.each([

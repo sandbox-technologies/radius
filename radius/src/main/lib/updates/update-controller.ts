@@ -1,3 +1,4 @@
+import { onAppQuit } from '../../browser-runtime/window-lifetime'
 import { observeOperation } from '@main/lib/observability/operation'
 import { withSentryMain } from '@main/lib/observability/sentry-runtime'
 import { resolveActiveScopedVmClaims } from '@main/lib/workos-auth/scoped-vm-session'
@@ -806,7 +807,7 @@ export function setupBrowserShellAutoUpdater(options: {
   if (registered) return
   registered = true
   registerUpdateIpc()
-  app.once('will-quit', () => {
+  onAppQuit(app, () => {
     updaterDisposed = true
     if (automaticTimer) clearInterval(automaticTimer)
     loadedUpdates?.stop()

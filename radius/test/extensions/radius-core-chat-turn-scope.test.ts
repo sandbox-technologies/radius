@@ -20,36 +20,6 @@ test('non-chat paths pass their args through untouched', () => {
   assert.equal(scopeChatRequestArgs('projectGit.status', args, ownScope), args)
 })
 
-test('hydrateConversation is forced to the surface conversation, ignoring the caller', () => {
-  const [scoped] = scopeChatRequestArgs(
-    'chat.hydrateConversation',
-    [{ conversationId: 'conversation-victim' }],
-    ownScope,
-  ) as [{ conversationId: string }]
-  assert.equal(scoped.conversationId, 'conversation-own')
-})
-
-test('activeTurnForConversation keeps the caller session but rebinds the conversation', () => {
-  const [scoped] = scopeChatRequestArgs(
-    'chat.activeTurnForConversation',
-    [{ conversationId: 'conversation-victim', sessionId: 'session-a' }],
-    ownScope,
-  ) as [{ conversationId: string; sessionId: string }]
-  assert.equal(scoped.conversationId, 'conversation-own')
-  assert.equal(scoped.sessionId, 'session-a')
-})
-
-test('resumeTurn carries the surface conversation alongside the turn cursor', () => {
-  const [scoped] = scopeChatRequestArgs(
-    'chat.resumeTurn',
-    [{ turnId: 'turn-victim-1', afterSeq: 7 }],
-    ownScope,
-  ) as [{ turnId: string; afterSeq: number; conversationId: string }]
-  assert.equal(scoped.turnId, 'turn-victim-1')
-  assert.equal(scoped.afterSeq, 7)
-  assert.equal(scoped.conversationId, 'conversation-own')
-})
-
 test('replyToPlan cannot target a conversation outside the surface', () => {
   const [scoped] = scopeChatRequestArgs(
     'agent.replyToPlan',
@@ -77,11 +47,11 @@ test('replyToPermission is bound to the surface conversation', () => {
 
 test('a conversation-scoped chat path without a bound surface is rejected', () => {
   assert.throws(
-    () => scopeChatRequestArgs('chat.resumeTurn', [{ turnId: 't' }], { chatConversationId: null }),
+    () => scopeChatRequestArgs('agent.inspector', [{ turnId: 't' }], { chatConversationId: null }),
     /requires a bound conversation surface/,
   )
   assert.throws(
-    () => scopeChatRequestArgs('chat.hydrateConversation', [{}], undefined),
+    () => scopeChatRequestArgs('agent.getSubagents', [{}], undefined),
     /requires a bound conversation surface/,
   )
 })

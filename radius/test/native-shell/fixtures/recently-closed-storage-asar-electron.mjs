@@ -15,6 +15,19 @@ app.whenReady().then(async () => {
   const other = session.fromPartition('persist:undo-other')
   const capture = '{"schemaVersion":1,"window":{"tabs":[{"id":"native-1","url":"https://undo.test"}],"groups":[]}}'
   native.recordBrowserRecentlyClosedTab({ id: 'existing-native', closedAt: 1, url: 'https://native.test', nativeSessionJSON: capture })
+  const closedWindow = (id, closedAt) => ({
+    id, closedAt,
+    window: {
+      id: 'window-' + id, updatedAt: closedAt, activeTabId: 'child', groups: [],
+      tabs: [
+        { id: 'parent', url: 'https://undo.test/parent', pinned: true },
+        { id: 'child', url: 'https://undo.test/child', openerTabId: 'parent' },
+      ],
+    },
+  })
+  const nativeWindow = closedWindow('native-closed', 2)
+  const workerWindow = closedWindow('worker-closed', 3)
+  native.recordBrowserRecentlyClosedWindow(nativeWindow)
   for (const phase of ['write', 'restart']) {
     const worker = new Worker(join(root, 'app.asar/out/main/recently-closed-worker.js'), { execArgv: [] })
     const pending = new Map()
@@ -34,9 +47,11 @@ app.whenReady().then(async () => {
     })
     try {
       assert.equal((await call('lookup', native.storagePath, { id: 'existing-native', type: 'tab' })).entry.nativeSessionJSON, capture)
+      assert.deepEqual((await call('lookup', native.storagePath, { id: nativeWindow.id, type: 'window' })).entry, nativeWindow)
       if (phase === 'write') {
+        await call('record', native.storagePath, [{ type: 'window', entry: workerWindow }])
         await call('record', native.storagePath, [{ type: 'tabGroup', entry: {
-          id: 'worker-group', groupId: 'group-id', title: 'Research', closedAt: 2,
+          id: 'worker-group', groupId: 'group-id', title: 'Research', closedAt: 4,
           nativeSessionJSON: capture, tabs: [{ id: 'group-tab', closedAt: 2, url: 'https://group.test' }],
         } }])
         const receipt = await call('prepareWindow', {
@@ -65,6 +80,12 @@ app.whenReady().then(async () => {
       assert.equal(other.getBrowserTabSession(), null)
       assert.equal((await call('lookup', native.storagePath)).entry.nativeSessionJSON, capture)
       assert.equal(native.getBrowserRecentlyClosedEntries().tabGroups[0].nativeSessionJSON, capture)
+      assert.deepEqual(native.getBrowserRecentlyClosedEntries().windows, [workerWindow, nativeWindow])
+      assert.deepEqual((await call('list', native.storagePath)).windows, [workerWindow, nativeWindow])
+      if (phase === 'restart') {
+        await call('remove', native.storagePath, { id: workerWindow.id, type: 'window' })
+        assert.deepEqual(native.getBrowserRecentlyClosedEntries().windows, [nativeWindow])
+      }
       assert.equal((await call('lookup', other.storagePath)), null)
       assert.equal('nativeSessionJSON' in (await call('list', native.storagePath)).tabGroups[0], false)
       const exit = once(worker, 'exit')

@@ -214,12 +214,8 @@
       ],
       "agent": [
         "agent.start",
-        "agent.send",
         "agent.steer",
         "agent.stop",
-        "agent.resumeTurn",
-        "agent.activeTurnForConversation",
-        "agent.hydrateConversation",
         "agent.resumeAdvice",
         "agent.dismissResumeWarning",
         "agent.connectAuth",
@@ -303,9 +299,6 @@
         "chat.visualizationSaveState",
         "chat.visualizationPrepareFrame",
         "chat.visualizationReleaseFrame",
-        "chat.resumeTurn",
-        "chat.activeTurnForConversation",
-        "chat.hydrateConversation",
         "chat.resumeAdvice",
         "chat.dismissResumeWarning",
         "chat.stopBackgroundTask"
@@ -335,9 +328,7 @@
         "workspace.onChanged"
       ],
       "agent": [
-        "agent.turnEvents",
-        "agent.turnEnd",
-        "agent.turnStarted",
+        "agent.conversation",
         "agent.backgroundTasksChanged",
         "agent.inspectorOpen",
         "agent.browserPreview",
@@ -361,11 +352,6 @@
       ],
       "skills": [
         "skills.onChanged"
-      ],
-      "chat": [
-        "chat.turnEvents",
-        "chat.turnEnd",
-        "chat.turnStarted"
       ]
     }
   },
@@ -415,7 +401,6 @@
         "commands",
         "workspace",
         "agent",
-        "chat",
         "terminal",
         "skills"
       ]
@@ -463,7 +448,6 @@
         "commands",
         "workspace",
         "agent",
-        "chat",
         "terminal",
         "projectSettings",
         "skills"

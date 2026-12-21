@@ -49,28 +49,13 @@ const defaultDependencies: ChatResumeAdvisorDependencies = {
     const { getRuntimeManagedAgentExtensionForProvider } = await import('@main/lib/agent-runtime/extensions/service.ts')
     return getRuntimeManagedAgentExtensionForProvider(provider)?.resume ?? null
   },
-  getConversation: async (conversationId) => {
-    const { getChatConversationIndexStore } = await import('./chat-conversation-index.ts')
-    return getChatConversationIndexStore().getByConversationId(conversationId)
-  },
-  estimateTranscriptChars: async (input) => {
-    const { SqliteChatHistoryStore } = await import('./chat-history-store.ts')
-    return getDefaultHistoryStore(SqliteChatHistoryStore).estimateSessionJsonChars(input)
-  },
+  getConversation: async id => (await import('./radiusd-client')).call('lookupConversation', id),
+  estimateTranscriptChars: async input => (await import('./radiusd-client')).call('estimateTranscriptChars', input),
   isWarningDismissed: async (provider) => {
     const { getNativeSettingsPreferences } = await import('@main/features/settings/settings-preferences-store')
     return getNativeSettingsPreferences().staleResumeWarningDismissedProviders.includes(provider)
   },
   now: () => Date.now(),
-}
-
-type HistoryStoreLike = { estimateSessionJsonChars(input: { scopeId: string; sessionId: string; persistenceRootPath?: string }): number }
-
-let defaultHistoryStore: HistoryStoreLike | null = null
-
-function getDefaultHistoryStore(ctor: new () => HistoryStoreLike): HistoryStoreLike {
-  defaultHistoryStore ??= new ctor()
-  return defaultHistoryStore
 }
 
 const NO_WARNING: BrowserShellChatResumeAdviceResponse = { warn: false }

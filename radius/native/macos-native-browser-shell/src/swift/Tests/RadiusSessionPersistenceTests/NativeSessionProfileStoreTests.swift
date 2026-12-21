@@ -2,7 +2,7 @@ import CElectronNativeBrowser
 import Darwin
 import Foundation
 import XCTest
-@testable import RadiusBrowserBridge
+@testable import ElectronBrowser
 @testable import RadiusSessionPersistence
 
 private func storeCandidate(window: String = "window-a", profile: String = "profile", empty: Bool = false) throws -> NativeSessionPersistenceCandidate {

@@ -5,7 +5,6 @@ import { ChatScrollableTranscript, type ChatFileChangeSummaryActionContext } fro
 import { AsyncQuestionProvider } from '@inspector/chat-ui/tools'
 import type { BackgroundTaskStripEntry } from '@inspector/chat-ui/agent-items'
 import React from 'react'
-import { InternalPageLoading } from '../shared/internal-page-loading'
 import type { BrowserShellChatBackgroundTaskStopResponse } from '@shared/chat/contracts'
 import { useChatBackgroundTasks } from '@renderer/features/chat/hooks/use-chat-background-tasks'
 import { resolveResubmitAttachments } from './resubmit-attachments'
@@ -18,6 +17,7 @@ import {
 import { modelsForProvider } from '@renderer/features/chat/runtime/browser-shell-runtime-providers'
 import { debugChatSend } from '@renderer/features/chat/debug/chat-send-debug-log'
 import { SetupPromptCards } from './setup-prompt-cards'
+import { InternalPageLoading } from '../shared/internal-page-loading'
 import { buildSkillMentionContent } from '@renderer/features/chat/input/browser-shell-skill-command'
 import type { BrowserShellRichEditorHandle } from './chat-editor-content'
 import { radiusCoreBackgroundTasksRegistry, getRadiusCoreChatApi } from './chat-host-api'
@@ -30,6 +30,7 @@ import type { ChatModelControls } from './use-chat-model-controls'
 import type { ChatComposerState } from './use-chat-composer-state'
 import type { ChatFocus } from './use-chat-focus'
 import type { ChatRecovery } from './use-chat-recovery'
+import { createChatReadingPosition } from './chat-reading-position'
 
 function reviewDiffFilesForCommand(context: ChatFileChangeSummaryActionContext) {
   return context.files.map((file) => ({
@@ -37,7 +38,6 @@ function reviewDiffFilesForCommand(context: ChatFileChangeSummaryActionContext) 
     ...(typeof file.projectPath === 'string' ? { projectPath: file.projectPath } : {}),
     additions: file.additions,
     deletions: file.deletions,
-    ...(typeof file.displayDiffContent === 'string' ? { displayDiffContent: file.displayDiffContent } : {}),
     ...(typeof file.diffContent === 'string' ? { diffContent: file.diffContent } : {}),
     ...(typeof file.firstChangedLine === 'number' ? { firstChangedLine: file.firstChangedLine } : {}),
   }))
@@ -57,15 +57,16 @@ export function useChatTranscript({
   recovery: Pick<ChatRecovery, 'activePlanReply'>
 }) {
   const {
-    conversationId, postChatCommand, resolvedChatId, context, transcriptFollowsBottom, newtabGlobalSnapshot,
+    conversationId, postChatCommand, resolvedChatId, context, transcriptFollowsBottom, newtabGlobalSnapshot, surfaceId,
   } = bridge
+  const readingPosition = React.useMemo(() => createChatReadingPosition(resolvedChatId, surfaceId), [resolvedChatId, surfaceId])
   const {
     projectPath, projectLabel, hasAttachedProject, isWorktreeCreating, projectTriggerLabel,
   } = project
   const {
     transcriptAgentRuns, isStreaming, messageAttachmentPreviewUrls, isStartSurface, asyncQuestion,
     citationSources, userMessageEntries, visibleTranscriptAgentRuns, modelChangeEvents,
-    transcriptIsStreaming, transcriptVirtualization, isResolvingExistingChat,
+    transcriptIsStreaming, transcriptVirtualization, isResolvingExistingChat, visibleError,
   } = history
   const submitTextRef = useLatestRef(submission.submitText)
   const { runtime } = selection
@@ -284,6 +285,8 @@ export function useChatTranscript({
     <AsyncQuestionProvider value={asyncQuestion.controls}>
     <CitationSourceProvider sources={citationSources}>
       <ChatScrollableTranscript<UserMessageEntry>
+        key={readingPosition.key}
+        readingPosition={readingPosition}
         userMessageEntries={userMessageEntries}
         agentRunEntries={visibleTranscriptAgentRuns}
         modelChangeEvents={modelChangeEvents}
@@ -306,6 +309,7 @@ export function useChatTranscript({
         suppressAgentRunCopyButton={Boolean(activePlanReply)}
         suppressEmptyState
         scrollToBottomOnMount={transcriptFollowsBottom}
+        followRequest={bridge.followRequest}
         containOffscreenTurnGroups={false}
         virtualizeTurnGroups={transcriptVirtualization}
       />
@@ -314,7 +318,15 @@ export function useChatTranscript({
   )
   const surfaceMessagesContent = (
     <>
-      {isResolvingExistingChat ? <InternalPageLoading kind="chat" /> : messagesContent}
+      {messagesContent}
+      {/* Keep the empty scroller mounted for measurement. The composer can
+          accept input before the first daemon snapshot reaches this page. */}
+      {isResolvingExistingChat && !shouldRenderStartOverlay && !visibleError &&
+        !userMessageEntries.length && !visibleTranscriptAgentRuns.length && (
+        <div className="pointer-events-none absolute inset-0">
+          <InternalPageLoading kind="chat" />
+        </div>
+      )}
       {startScreenContent}
     </>
   )

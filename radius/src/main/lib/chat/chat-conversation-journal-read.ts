@@ -47,6 +47,7 @@ export function readConversationJournalPage(
     const page = journal.readEventsAfter(turns[index].id, afterSeq, {
       limit: limit - events.length,
       maxBytes: maxBytes - bytes,
+      allowOversizedFirst: events.length === 0,
     })
     events.push(...page.events)
     bytes += page.bytes

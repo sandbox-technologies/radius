@@ -5,7 +5,7 @@ import type {
 import type { BrowserShellWorkspaceKind } from '@shared/worktrees/contracts'
 import type { LiveBrowserTabIdsResponse } from '@shared/tabs/live-browser-tab-ids'
 import type { NewtabPresentationSeed } from '@shared/internal-pages/newtab-presentation-seed'
-import type { PiCodexIntelligenceLevel } from '@shared/pi/codex-runtime-settings'
+import type { RuntimeIntelligenceLevel } from '@shared/agent-runtime/model-controls'
 import type { DialogPlaygroundRequest, DialogPlaygroundResult } from '@shared/dialogs/playground'
 import type { ChatVisualizationApi } from '@shared/chat/visualization-contracts'
 import type { ChatInspectorApi } from '@shared/chat/inspector'
@@ -255,7 +255,6 @@ import type { DownloadRecord } from '@shared/downloads/types'
 import type {
   BrowserShellChatAuthFallbackPayload,
   BrowserShellChatConversationTitleUpdatedPayload,
-  BrowserShellChatEndPayload,
   BrowserShellPermissionMode,
   BrowserShellPermissionReplyPayload,
   BrowserShellPermissionReplyResponse,
@@ -268,11 +267,6 @@ import type {
   BrowserShellPickFilesResponse,
   BrowserShellChatConversationCancelRequest,
   BrowserShellChatTurnCancelRequest,
-  BrowserShellChatTurnContinueRequest,
-  BrowserShellChatTurnContinueResponse,
-  BrowserShellChatTurnEventsPayload,
-  BrowserShellChatTurnHydrateRequest,
-  BrowserShellChatTurnHydrateResponse,
   BrowserShellChatResumeAdviceRequest,
   BrowserShellChatResumeAdviceResponse,
   BrowserShellChatSubagentsGetRequest,
@@ -287,10 +281,6 @@ import type {
   BrowserShellChatResumeWarningDismissResponse,
   BrowserShellChatBlobGetRequest,
   BrowserShellChatBlobGetResponse,
-  BrowserShellChatTurnResumeRequest,
-  BrowserShellChatTurnResumeResponse,
-  BrowserShellChatTurnSubscribeRequest,
-  BrowserShellChatTurnSubscribeResponse,
   BrowserShellChatTurnControlAttachRequest,
   BrowserShellChatTurnControlAttachResponse,
   BrowserShellChatTurnControlDetachRequest,
@@ -305,11 +295,11 @@ import type {
   BrowserShellPersistedChatSession,
   BrowserShellChatConversationIndexEntry,
   ChatConversationLookupRequest,
+  ChatConversationsLookupRequest,
   ChatConversationOpenFromHistoryRequest,
   ChatConversationsUpsertRequest,
   ChatConversationsUpsertResponse,
   ChatHistoryLoadRequest,
-  ChatHistorySaveRequest,
 } from '@shared/chat/history-contracts'
 import type {
   GenerateChatTitleRequest,
@@ -2142,6 +2132,7 @@ declare global {
     webContents?: ElectronWebContentsNamespace
     __browserShellExtensionActionIconUrls?: Map<string, string>
     browserShell: {
+      hostProductLifecycle: import('@shared/browser-runtime/host-product-lifecycle').HostProductLifecyclePort
       rampartPreview?: {
         getState(): { enabled: boolean; generation: number }
         onChanged(callback: (state: { enabled: boolean; generation: number }) => void): () => void
@@ -2320,7 +2311,7 @@ declare global {
         projectPath: string | null
         selection: import('@shared/chat/last-used-runtime').ChatLastUsedRuntime
       }) => Promise<Record<string, unknown>>
-      setDefaultChatEffort: (effort: PiCodexIntelligenceLevel) => Promise<Record<string, unknown>>
+      setDefaultChatEffort: (effort: RuntimeIntelligenceLevel) => Promise<Record<string, unknown>>
       setDefaultChatPermissions: (permissionMode: BrowserShellPermissionMode) => Promise<Record<string, unknown>>
       setTrafficLightsVisible: (visible: boolean) => Promise<boolean>
       getWindowFullscreenState: () => Promise<boolean>
@@ -2790,7 +2781,7 @@ declare global {
       listWorkspaceFiles: (request: BrowserShellListWorkspaceFilesRequest) => Promise<BrowserShellListWorkspaceFilesResponse>
       loadChatHistory: (request: ChatHistoryLoadRequest) => Promise<BrowserShellPersistedChatSession>
       lookupChatConversation: (request: ChatConversationLookupRequest) => Promise<BrowserShellChatConversationIndexEntry | null>
-      saveChatHistory: (request: ChatHistorySaveRequest) => Promise<void>
+      lookupChatConversations: (request: ChatConversationsLookupRequest) => Promise<BrowserShellChatConversationIndexEntry[] | null>
       upsertChatConversations: (
         request: ChatConversationsUpsertRequest,
       ) => Promise<ChatConversationsUpsertResponse>
@@ -2803,16 +2794,14 @@ declare global {
       localGroupTitles: import('./browser-runtime/group-title-provider').LocalGroupTitleProviderPort
 
       chatTurnStart: (request: BrowserShellChatTurnStartRequest) => Promise<BrowserShellChatTurnStartResponse>
-      chatTurnContinue: (request: BrowserShellChatTurnContinueRequest) => Promise<BrowserShellChatTurnContinueResponse>
-      chatTurnResume: (request: BrowserShellChatTurnResumeRequest) => Promise<BrowserShellChatTurnResumeResponse>
-      chatTurnSubscribe: (request: BrowserShellChatTurnSubscribeRequest) => Promise<BrowserShellChatTurnSubscribeResponse>
-      chatTurnUnsubscribe: (request: BrowserShellChatTurnSubscribeRequest) => void
+      chatQueue: (command: import('@shared/chat/contracts').QueueCommand) => Promise<void>
       chatTurnControlAttach: (
         request: BrowserShellChatTurnControlAttachRequest,
       ) => Promise<BrowserShellChatTurnControlAttachResponse>
       chatTurnControlDetach: (request: BrowserShellChatTurnControlDetachRequest) => void
       chatTurnActiveForConversation: (request: BrowserShellChatTurnActiveForConversationRequest) => Promise<BrowserShellChatTurnActiveForConversationResponse>
-      chatTurnHydrate: (request: BrowserShellChatTurnHydrateRequest) => Promise<BrowserShellChatTurnHydrateResponse>
+      onChatDiffReady: (listener: (update: import('@shared/internal-pages/contracts/diffs').ProjectGitDiffLiveTurnMessage) => void) => () => void
+      onConversation: (id: string, limit: number, known: [string, string][], listener: (update: import('@shared/chat/conversation').ConversationFrame) => void) => () => void
       chatTurnResumeAdvice: (request: BrowserShellChatResumeAdviceRequest) => Promise<BrowserShellChatResumeAdviceResponse>
       chatResumeWarningDismiss: (request: BrowserShellChatResumeWarningDismissRequest) => Promise<BrowserShellChatResumeWarningDismissResponse>
       chatSubagentsGet: (request: BrowserShellChatSubagentsGetRequest) => Promise<SubagentsResponse>
@@ -2913,18 +2902,6 @@ declare global {
         get: (skillId: string) => Promise<BrowserShellSkillsGetResponse>
         onChanged: (callback: () => void) => () => void
       }
-      onChatTurnEvents: (
-        turnId: string,
-        callback: (payload: BrowserShellChatTurnEventsPayload) => void,
-      ) => () => void
-      onChatTurnEnd: (
-        turnId: string,
-        callback: (payload: BrowserShellChatEndPayload) => void,
-      ) => () => void
-      onChatConversationTurnStarted: (
-        conversationId: string,
-        callback: (payload: import('@shared/chat/contracts').BrowserShellChatTurnStartedPayload) => void,
-      ) => () => void
       onChatConversationTitleUpdated: (
         callback: (payload: BrowserShellChatConversationTitleUpdatedPayload) => void,
       ) => () => void

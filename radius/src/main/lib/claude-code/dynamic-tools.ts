@@ -1,3 +1,4 @@
+import { browserHarnessRpcRequest } from '../browser-use/rpc'
 import { z } from 'zod'
 
 import type {
@@ -43,16 +44,11 @@ function executeBrowserHarnessToolWithContext(
   getContext: () => RadiusAgentHostBrowserHarnessContext,
 ): (method: string, params: Record<string, unknown> | undefined) => Promise<ToolResult> {
   return async (method, params) => {
-    const { browserHarnessService } = await import('@main/features/browser-harness/rpc/browser-harness-service.ts')
-    return browserHarnessToolResult(await browserHarnessService.handleRpc({
-      method,
-      params: {
-        input: params || {},
-        // Read at call time: the persistent SDK session outlives individual Radius
-        // turns, and the browser-tab context tracks the latest attached turn.
-        context: getContext(),
-      },
-    }))
+    const context = getContext()
+    const { chatTurnService } = await import('../chat/chat-turn-service')
+    const endpoint = await chatTurnService.browserEndpoint(context.controlLease?.requestId ?? '')
+    if (!endpoint) throw Error('Browser unavailable')
+    return browserHarnessToolResult(await browserHarnessRpcRequest(endpoint, method, params ?? {}, { ...context }))
   }
 }
 

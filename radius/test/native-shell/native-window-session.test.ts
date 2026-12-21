@@ -10,6 +10,7 @@ import {
   type NativeWindowSessionPort,
 } from '../../src/renderer/browser-runtime/native-window-session'
 import { RendererNativeTabWindowEventService } from '../../src/renderer/features/tabs/runtime/renderer-native-tab-window-event-service'
+import { createApplicationServiceCleanup } from '../../src/renderer/browser-runtime/application-service-cleanup'
 
 function fixture() {
   let identity: NativeWindowIdentity = {
@@ -99,6 +100,114 @@ test('main session projection never attaches the synchronous legacy observation 
   assert.equal(detached, true)
 })
 
+function managedSnapshotFixture() {
+  const f = fixture()
+  let current!: BrowserShellElectronWebContentsCurrentWindowSnapshot
+  f.native.onCurrentWindowSnapshotChanged(value => { current = value })
+  f.snapshotListeners.clear()
+  let notify!: () => void
+  const session = new NativeWindowSession(f.native, error => f.errors.push(error), {
+    getSnapshot: () => current,
+    subscribe(listener) { notify = listener; return () => {} },
+  })
+  session.start()
+  return { session, errors: f.errors, emit(patch: Partial<typeof current>) {
+    current = { ...current, ...patch }
+    notify()
+  } }
+}
+
+test('managed identity observers read the matching current full native snapshot', () => {
+  const f = managedSnapshotFixture(), seen: number[][] = []
+  try {
+    f.session.subscribe(value => seen.push([value.native.revision, f.session.getNativeSnapshot().revision]))
+    f.emit({ revision: 6, activeTabId: 2 })
+    assert.deepEqual(seen, [[5, 5], [6, 6]])
+    assert.deepEqual(f.errors, [])
+  } finally { f.session.dispose() }
+})
+
+test('reentrant managed updates cannot publish full native snapshots backwards or replay to a new observer', () => {
+  const f = managedSnapshotFixture(), full: number[] = [], late: number[] = []
+  try {
+    f.session.subscribeNativeSnapshots(value => full.push(value.revision))
+    f.session.subscribe(value => {
+      if (value.native.revision !== 6) return
+      f.emit({ revision: 7, activeTabId: 1 })
+      f.session.subscribeNativeSnapshots(snapshot => late.push(snapshot.revision))
+    })
+    f.emit({ revision: 6, activeTabId: 2 })
+    assert.deepEqual(full, [5, 6, 7])
+    assert.deepEqual(late, [7])
+    assert.equal(f.session.getNativeSnapshot().revision, 7)
+    assert.deepEqual(f.errors, [])
+  } finally { f.session.dispose() }
+})
+
+test('a stale managed payload cannot regress the full cache while the identity rejects it', () => {
+  const f = managedSnapshotFixture(), full: number[] = []
+  try {
+    f.session.subscribeNativeSnapshots(value => full.push(value.revision))
+    f.emit({ revision: 6, layoutRevision: 3, activeTabId: 2 })
+    const expected = f.session.getNativeSnapshot()
+    f.emit({ revision: 5, layoutRevision: 4, activeTabId: 1 })
+    f.emit({ revision: 7, layoutRevision: 2, activeTabId: 1 })
+    assert.equal(f.session.getNativeSnapshot(), expected)
+    assert.equal(f.session.getSnapshot().native.activeTabId, 2)
+    assert.deepEqual(full, [5, 6])
+  } finally { f.session.dispose() }
+})
+
+test('property-only managed snapshots remain observable without republishing tab identity', () => {
+  const f = managedSnapshotFixture(), full: number[] = [], identities: number[] = []
+  try {
+    f.session.subscribeNativeSnapshots(value => full.push(value.revision))
+    f.session.subscribe(value => identities.push(value.revision))
+    f.emit({ states: [observedTabState({ id: 1, title: 'New title', pinned: true }), observedTabState({ id: 2 })] })
+    assert.equal(f.session.getNativeSnapshot().states[0].title, 'New title')
+    assert.deepEqual(full, [5, 5])
+    assert.deepEqual(identities, [1])
+  } finally { f.session.dispose() }
+})
+
+test('a thousand nested native notifications drain in order without recursive subscriber calls', () => {
+  const f = managedSnapshotFixture(), full: number[] = [], identities: number[] = []
+  let depth = 0, maximumDepth = 0
+  try {
+    f.session.subscribeNativeSnapshots(value => full.push(value.revision))
+    f.session.subscribe(value => {
+      maximumDepth = Math.max(maximumDepth, ++depth)
+      identities.push(value.native.revision)
+      if (value.native.revision === 6) {
+        for (let revision = 7; revision <= 1006; revision++) f.emit({ revision })
+      }
+      depth--
+    })
+    f.emit({ revision: 6 })
+    const expected = Array.from({ length: 1002 }, (_, index) => index + 5)
+    assert.deepEqual(identities, expected)
+    assert.deepEqual(full, expected)
+    assert.equal(maximumDepth, 1)
+    assert.equal(f.session.getNativeSnapshot().revision, 1006)
+    assert.deepEqual(f.errors, [])
+  } finally { f.session.dispose() }
+})
+
+test('disposal during managed identity delivery cancels the paired full delivery and queued updates', () => {
+  const f = managedSnapshotFixture(), full: number[] = []
+  f.session.subscribeNativeSnapshots(value => full.push(value.revision))
+  f.session.subscribe(value => {
+    if (value.native.revision !== 6) return
+    f.emit({ revision: 7 })
+    f.session.dispose()
+  })
+  f.emit({ revision: 6 })
+  assert.deepEqual(full, [5])
+  assert.throws(f.session.getSnapshot, /disposed/)
+  assert.throws(f.session.getNativeSnapshot, /disposed/)
+  assert.deepEqual(f.errors, [])
+})
+
 test('optional content services survive UI subscription disposal and retain one document owner across remounts', () => {
   const f = fixture()
   f.session.start()
@@ -116,6 +225,124 @@ test('optional content services survive UI subscription disposal and retain one 
   f.session.dispose(); f.session.dispose()
   assert.deepEqual(released, ['current binding'])
   assert.throws(() => f.session.retainApplicationServices('late', () => {}), /disposed/)
+})
+
+test('product suspension releases retained services but keeps canonical native observation live', () => {
+  const f = fixture(), released: string[] = []
+  f.session.start()
+  f.session.retainApplicationServices('first', () => { released.push('first') })
+  f.session.retainApplicationServices('second', () => { released.push('second') })
+  const updates: number[] = []
+  const off = f.session.subscribe(snapshot => updates.push(snapshot.native.activeTabId!))
+  assert.equal(f.session.pauseApplicationServices(), true)
+  assert.equal(f.session.pauseApplicationServices(), false)
+  assert.deepEqual(released, ['second', 'first'])
+  assert.equal(f.identityListeners.size, 1)
+  assert.equal(f.snapshotListeners.size, 1)
+  assert.equal(f.changeListeners.size, 1)
+  f.change({ activeTabId: 2, revision: 6 })
+  assert.equal(updates.at(-1), 2)
+  assert.equal(f.session.getSnapshot().native.activeTabId, 2)
+  assert.deepEqual([...f.transactions, ...f.opens, ...f.closes], [])
+  f.session.retainApplicationServices('late', () => {
+    released.push('late')
+    assert.equal(f.session.resumeApplicationServices(), false, 'late cleanup cannot reopen admission')
+  })
+  assert.deepEqual(released, ['second', 'first', 'late'])
+  assert.equal(f.session.resumeApplicationServices(), true)
+  assert.equal(f.session.resumeApplicationServices(), false)
+  f.session.retainApplicationServices('replacement', () => { released.push('replacement') })
+  off(); f.session.dispose()
+  assert.deepEqual(released, ['second', 'first', 'late', 'replacement'])
+})
+
+test('product readiness waits for the requested retained owner, not a render request or a paused late mount', async () => {
+  const f = fixture()
+  f.session.start()
+  let resolved = 0
+  const waiting = [f.session.whenApplicationServicesRetained('content'), f.session.whenApplicationServicesRetained('content')]
+    .map(pending => pending.then(() => { resolved++ }))
+  f.session.retainApplicationServices('unrelated', () => {})
+  await Promise.resolve()
+  assert.equal(resolved, 0)
+  f.session.pauseApplicationServices()
+  let lateReleased = 0
+  f.session.retainApplicationServices('content', () => { lateReleased++ })
+  await Promise.resolve()
+  assert.equal(resolved, 0)
+  assert.equal(lateReleased, 1)
+  f.session.resumeApplicationServices()
+  f.session.retainApplicationServices('content', () => {})
+  await Promise.all(waiting)
+  assert.equal(resolved, 2)
+  await f.session.whenApplicationServicesRetained('content')
+  assert.deepEqual([...f.transactions, ...f.opens, ...f.closes], [])
+  f.session.dispose()
+})
+
+test('product readiness cancellation and disposal settle waiters without affecting other mounts', async () => {
+  const f = fixture(), abort = new AbortController(), reason = new Error('product disposed')
+  f.session.start()
+  const cancelled = assert.rejects(f.session.whenApplicationServicesRetained('content', abort.signal), error => error === reason)
+  const other = f.session.whenApplicationServicesRetained('content')
+  abort.abort(reason)
+  await cancelled
+  assert.throws(() => f.session.whenApplicationServicesRetained('content', abort.signal), error => error === reason)
+  f.session.retainApplicationServices('content', () => {})
+  await other
+  const disposed = assert.rejects(f.session.whenApplicationServicesRetained('never-mounted'), /disposed/)
+  f.session.dispose()
+  await disposed
+})
+
+test('failed product suspension attempts every cleanup and stays closed until explicit resume', () => {
+  const f = fixture(), released: string[] = [], failure = new Error('cleanup failed')
+  f.session.start()
+  f.session.retainApplicationServices('first', () => { released.push('first') })
+  f.session.retainApplicationServices('last', () => {
+    released.push('last')
+    assert.equal(f.session.resumeApplicationServices(), false)
+    assert.equal(f.session.pauseApplicationServices(), false)
+    f.session.retainApplicationServices('reentrant', () => { released.push('reentrant') })
+    throw failure
+  })
+  assert.throws(() => f.session.pauseApplicationServices(), error => error === failure)
+  assert.deepEqual(released, ['last', 'reentrant', 'first'])
+  f.change({ activeTabId: 2 })
+  assert.equal(f.session.getSnapshot().native.activeTabId, 2)
+  f.session.retainApplicationServices('still-paused', () => { released.push('still-paused') })
+  assert.equal(released.at(-1), 'still-paused')
+  assert.equal(f.session.resumeApplicationServices(), true)
+  f.session.dispose()
+})
+
+test('session disposal during product suspension revokes resumption without double cleanup', () => {
+  const f = fixture(), released: string[] = []
+  f.session.start()
+  f.session.retainApplicationServices('first', () => { released.push('first') })
+  f.session.retainApplicationServices('last', () => { released.push('last'); f.session.dispose() })
+  assert.equal(f.session.pauseApplicationServices(), false)
+  assert.equal(f.session.resumeApplicationServices(), false)
+  assert.deepEqual(released, ['last', 'first'])
+  assert.equal(f.identityListeners.size + f.snapshotListeners.size + f.changeListeners.size, 0)
+  assert.throws(() => f.session.pauseApplicationServices(), /disposed/)
+})
+
+test('content cleanup failure cannot strand sibling owners or native observers on window disposal', () => {
+  const f = fixture(), released: string[] = [], failure = new Error('snapshot cleanup')
+  f.session.start()
+  f.session.retainApplicationServices('radius-content', createApplicationServiceCleanup([
+    () => { released.push('snapshot'); f.session.dispose(); throw failure },
+    () => { released.push('chat') },
+    () => { released.push('tabs') },
+  ]))
+  f.session.dispose()
+  f.session.dispose()
+  assert.deepEqual(released, ['snapshot', 'chat', 'tabs'])
+  assert.deepEqual(f.errors, [failure])
+  assert.equal(f.identityListeners.size, 0)
+  assert.equal(f.snapshotListeners.size, 0)
+  assert.equal(f.changeListeners.size, 0)
 })
 
 test('session starts once, reads cached native identity, and survives adapter detach', () => {
@@ -377,7 +604,7 @@ test('production renderer entry starts the session even when the React import ne
   const context = {
     exports: {}, console: { info() {}, error() {} }, performance,
     window: {
-      location: { href: 'radius://host' }, browserShell: {},
+      location: { href: 'radius://host' }, browserShell: { hostProductLifecycle: { isRecovery: false } },
       addEventListener() {}, setTimeout: () => 1, clearTimeout() {},
     },
     document: { readyState: 'complete', addEventListener() {} },

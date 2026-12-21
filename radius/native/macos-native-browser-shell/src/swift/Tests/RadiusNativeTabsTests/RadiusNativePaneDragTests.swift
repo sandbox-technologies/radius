@@ -1,6 +1,6 @@
 import AppKit
 import RadiusPaneKit
-import RadiusBrowserBridge
+import ElectronBrowser
 import XCTest
 @testable import RadiusNativeTabs
 

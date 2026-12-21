@@ -9,6 +9,8 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./streaming": "./src/StreamingSessionService.ts",
+    "./context": "./src/context/index.ts",
     "./agent-error": "./src/agent-error.ts",
     "./visualization": "./src/visualization.ts",
     "./composer-keybindings": "./src/composerKeybindings.ts",

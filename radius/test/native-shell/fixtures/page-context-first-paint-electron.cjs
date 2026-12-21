@@ -40,8 +40,7 @@ let appGate
 let appRequested = false
 let sharedDefaultSeed
 const rect = `(() => {
-  const surface = document.querySelector('#radius-chat-boot-shell [data-browser-shell-chat-presentation]')
-    || document.querySelector('#app [data-browser-shell-chat-presentation]');
+  const surface = document.querySelector('#app [data-browser-shell-chat-presentation]');
   const card = surface?.querySelector('[data-attachment-card]');
   const input = surface?.querySelector('[data-chat-input-shell]');
   const r = element => {const x=element?.getBoundingClientRect();return x?{x:x.x,y:x.y,width:x.width,height:x.height}:null};
@@ -121,11 +120,12 @@ app.whenReady().then(async () => {
       const creation = {version:1,runtimeInherited:true,generation:`birth-${caseId}`,project:{label:workspace.projectLabel,scopeKey:chatCreationScopeKey(workspace.projectPath),workspaceKind},branch:initialBranch,branchResolved:true,defaultBrowserPrompt:'visible'}
       const route = pageContext ? `radius://chat/?id=${seed.chatId}#${fragment}` : 'radius://chat/?newtab=1'
       void window.loadURL(withNewtabPresentationSeed(withChatCreationSeed(withWorkspaceTabPresentation(route, workspace),creation), presentation)).catch(error => report.errors.push(String(error)))
-      await waitFor(() => window.webContents.executeJavaScript('Boolean(document.querySelector("#radius-chat-boot-shell [data-chat-input-shell]"))').catch(() => false), 'boot context')
-      assert.equal(appRequested, true)
+      await waitFor(() => appRequested, 'production UI chunk requested')
+      releaseApp()
+      await waitFor(() => window.webContents.executeJavaScript('Boolean(document.querySelector("#app .ProseMirror"))').catch(() => false), 'editor ready before host data')
       const initial = await window.webContents.executeJavaScript(rect)
       assert.equal(initial.title, pageContext ? seed.page.label : undefined)
-      assert.ok(initial.projectLabel?.includes(workspace.projectLabel), 'boot project label must be seeded while React and host snapshots are blocked')
+      assert.ok(initial.projectLabel?.includes(workspace.projectLabel), 'project label must be seeded before host snapshots')
       assert.equal(initial.start, true)
       assert.equal(initial.model, claudeAlias ? 'Fable 5.1' : '5.4')
       assert.equal(initial.effort, claudeAlias ? 'High' : 'Extra High')
@@ -133,17 +133,19 @@ app.whenReady().then(async () => {
       const cachedModel = await window.webContents.executeJavaScript(`JSON.parse(localStorage.getItem('radius:newtab-presentation-seed:v1')).runtime.selection.model`)
       assert.equal(cachedModel,'codex-bridge/gpt-5.5','split selection must not overwrite shared defaults')
       assert.equal(initial.branch,initialBranchLabel)
-      assert.ok(initial.modelIcon, 'model provider icon must paint before React loads')
+      assert.ok(initial.modelIcon, 'model provider icon must paint before host data')
       assert.ok(initial.banner?.includes('Radius works best'))
       if (pageContext) assert.ok(initial.card.width > 0 && initial.card.height > 0)
-      assert.equal(initial.editor, false, 'card must exist while the entire React chunk is blocked')
+      assert.equal(initial.editor, true)
       assert.equal(initial.url.includes('radiusPageContext'), false)
       writeFileSync(join(runDir, `boot-${caseId}.png`), await capturePainted(window))
       // Sample every animation frame, including intermediate React renders.
       await window.webContents.executeJavaScript(`window.__controlFrames=[];window.__controlProbe=true;
         (function sample(){if(!window.__controlProbe)return;window.__controlFrames.push(${rect});requestAnimationFrame(sample)})()`);
-      if (dismissBeforeHydration) await window.webContents.executeJavaScript('document.querySelector("[data-radius-boot-context-remove]").click()')
-      releaseApp()
+      if (dismissBeforeHydration) {
+        await window.webContents.executeJavaScript('document.querySelector("[data-attachment-card] button").click()')
+        await waitFor(() => window.webContents.executeJavaScript('!document.querySelector("[data-attachment-card]")'), 'remove page context')
+      }
       try {
         await waitFor(() => window.webContents.executeJavaScript('Boolean(document.querySelector("#app .ProseMirror")) && !document.getElementById("radius-chat-boot-shell")'), 'production hydration')
       } catch (error) {
@@ -153,13 +155,13 @@ app.whenReady().then(async () => {
       const hydrated = await window.webContents.executeJavaScript(rect)
       assert.ok(hydrated.projectLabel?.includes(workspace.projectLabel), 'hydration must retain the workspace seed before the first host snapshot')
       for (const control of ['projectIcon','branchIcon','modelIcon']) {
-        assert.deepEqual(hydrated[control],initial[control],`${caseId}: boot and React must draw the same ${control}`)
+        assert.deepEqual(hydrated[control],initial[control],`${caseId}: page updates must preserve the ${control}`)
       }
       assert.equal(hydrated.branch, initial.branch)
       assert.equal(hydrated.banner, initial.banner)
       assert.equal(hydrated.start, true, 'fresh chat must not move from bottom to center after a host snapshot')
       if (dismissBeforeHydration) {
-        assert.equal(hydrated.card, null, 'boot removal must survive the React handoff')
+        assert.equal(hydrated.card, null, 'removal survives delayed metadata')
       } else if (pageContext) {
         assert.equal(hydrated.title, initial.title)
         for (const dimension of ['x', 'y', 'width', 'height']) {

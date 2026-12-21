@@ -23,15 +23,17 @@ for (const managed of [true, false]) for (const terminal of [true, false]) {
   test(`configured/native Action shortcuts: managed=${managed}, terminal=${terminal}`, async () => {
     const calls: unknown[] = []
     const owner = { id: 7, webContents: { send: (channel: string, event: unknown) => calls.push(['trigger', channel, JSON.parse(JSON.stringify(event))]) } }
-    let custom = true
+    let custom = true, activeTabId: number | null = 11
     const resolve = vm.runInNewContext(executable, { MAIN_WINDOW_ACTION_IDS, windowSelectionForShortcut,
       FOCUSED_NEWTAB_URL, BROWSER_SHORTCUT_TRIGGER_CHANNEL,
       getRadiusConfig: () => ({ read: () => ({ actions: { custom: custom ? [{ id: 'custom.docs' }] : [] } }) }),
       focusedBrowserShellWindowForShortcut: (options: { targetWindow: unknown }) => options.targetWindow,
-      browserWindowRuntimes: new Map(managed ? [[7, { session: { synchronize: () => {
-        calls.push('sync')
-        return { model: { activeTabId: 11, revision: 3, layoutRevision: 4 } }
-      } },
+      browserWindowRuntimes: new Map(managed ? [[7, { session: {
+        synchronize: () => { calls.push('sync'); return { model: { activeTabId, revision: 31, layoutRevision: 13 } } },
+        // A queued native selection may be newer than the cached UI snapshot.
+        // Action context must use the synchronized result, not this stale tab.
+        getSnapshot: () => ({ model: { activeTabId: 99 } }),
+      },
         executeWhenReady: async (command: unknown) => calls.push(JSON.parse(JSON.stringify(command))) }]] : []),
       isBrowserTabShortcutTerminalFocused: () => terminal,
       dispatchBrowserShortcut: (id: string, options: { targetWindow: unknown }) => { assert.equal(options.targetWindow, owner); calls.push(['renderer', id]) },
@@ -41,8 +43,10 @@ for (const managed of [true, false]) for (const terminal of [true, false]) {
       calls.length = 0
       resolve(id)({ targetWindow: owner, source: 'keyboard' })
       await new Promise(resolve => setImmediate(resolve))
-      assert.deepEqual(calls, managed && !terminal ? ['sync', { type: 'capability', capability: 'omnibox', command: 'perform-action',
-        argument: { actionId: id, tabId: 11 } }] : [['renderer', id]])
+      assert.deepEqual(calls, managed && !terminal
+        ? ['sync', { type: 'capability', capability: 'omnibox', command: 'perform-action',
+              argument: { actionId: id, tabId: 11 } }]
+        : [['renderer', id]])
     }
     calls.length = 0
     resolve('tabs.split-right')({ targetWindow: owner, source: 'keyboard' })
@@ -51,7 +55,7 @@ for (const managed of [true, false]) for (const terminal of [true, false]) {
       'sync',
       ['trigger', BROWSER_SHORTCUT_TRIGGER_CHANNEL, { id: 'tabs.split-right', handledByMain: true }],
       { type: 'capability', capability: 'splits', command: 'open-url', argument: { tabId: 11, direction: 'right',
-        url: FOCUSED_NEWTAB_URL, expectedRevision: 3, expectedLayoutRevision: 4 } },
+        url: FOCUSED_NEWTAB_URL, expectedRevision: 31, expectedLayoutRevision: 13 } },
     ] : [['renderer', 'tabs.split-right']], 'split right opens a focused new tab in a split from main')
     for (const id of ['tabs.next', 'tabs.previous', 'tabs.select-1', 'tabs.select-9'] as const) {
       calls.length = 0
@@ -62,6 +66,14 @@ for (const managed of [true, false]) for (const terminal of [true, false]) {
         : [['renderer', id]], 'managed selection must not load the palette or wait for a renderer')
     }
     assert.equal(resolve('chat.attach-project'), undefined)
+    if (managed && !terminal) for (const stale of [true, false]) {
+      calls.length = 0
+      if (!stale) activeTabId = null
+      resolve('tabs.split-right')({ targetWindow: owner, source: 'keyboard', ...(stale ? { targetTabId: 99 } : {}) })
+      await new Promise(resolve => setImmediate(resolve))
+      assert.deepEqual(calls, ['sync', ['trigger', BROWSER_SHORTCUT_TRIGGER_CHANNEL, { id: 'tabs.split-right', handledByMain: true }]],
+        'Stale page and empty-window shortcuts acknowledge ownership without opening a split')
+    }
     custom = false
     assert.equal(resolve('custom.docs'), undefined, 'Removed custom bindings cannot keep a stale main handler')
   })

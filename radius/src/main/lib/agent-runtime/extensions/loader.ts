@@ -571,6 +571,7 @@ export function loadBundledAgentHarnessExtensions(
     const manifest = parseAgentHarnessManifest(definition.manifestYaml, definition.sourceLabel)
     const host = options.createHost?.(manifest, definition.sourceLabel)
       ?? createDefaultAgentHarnessHostApi(manifest, options.hostOptions)
+    if (!definition.module) throw new Error(`Harness ${manifest.id} requires a worker process.`)
     const extension = definition.module.activate(host, manifest)
     assertExtensionMatchesManifest(extension, manifest)
     return extension

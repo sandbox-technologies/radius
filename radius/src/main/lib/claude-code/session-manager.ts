@@ -1,3 +1,4 @@
+import { runtimeHost } from '../runtime-host'
 import { randomUUID } from 'node:crypto'
 import { existsSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -107,7 +108,7 @@ import {
 import {
   blockedWorkspaceActivity,
   isPathWithinWorkspace,
-} from '@main/features/worktrees/workspace-activity-guard'
+} from '@main/lib/workspace-activity-guard'
 
 interface StartTurnOptions {
   requestId: string
@@ -138,6 +139,7 @@ interface AttachedTurn {
   autoApprove: boolean
   permissionMode: BrowserShellPermissionMode
   origin: 'human' | 'agent'
+  steering?: boolean
   aborted: boolean
   finished: boolean
   /**
@@ -699,6 +701,13 @@ export class ClaudeCodeSessionManager {
         }
       }
     })
+  }
+
+  hasBackgroundWork(): boolean {
+    for (const session of this.sessions.values()) {
+      if (!session.closed && [...session.backgroundTasks.values()].some(entry => taskIsLive(session, entry))) return true
+    }
+    return false
   }
 
   getBackgroundTasks(conversationId: string): BrowserShellChatBackgroundTask[] {
@@ -1306,9 +1315,7 @@ export class ClaudeCodeSessionManager {
       throw new Error('Claude Code input stream rejected the steer.')
     }
     this.recordConversationActivity(session.conversationId)
-    // CLI 2.1.286 joins priority-now inputs into the running turn. There is
-    // no intermediate interruption result to swallow; its one result must
-    // complete the Radius turn, including when several steers were accepted.
+    if (session.currentTurn) session.currentTurn.steering = true
   }
 
   /** Hard-stop one conversation's session (deletion, watchdog, restart). */
@@ -1612,7 +1619,7 @@ export class ClaudeCodeSessionManager {
         if (this.cancelledMoves.has(conversationId)) return
         if (to === null && toLocalCwd) {
           this.localCwdOverrides.set(conversationId, nextLocalCwd)
-          if (process.versions.electron) {
+          if (runtimeHost().databasePath) {
             try {
               const {
                 lookupMovedLocalCwdForChat,
@@ -1810,8 +1817,7 @@ export class ClaudeCodeSessionManager {
           reason: 'auto-continuation',
         })
       } else {
-        const { getChatTurnService } = await import('@main/lib/chat/chat-turn-runtime.ts')
-        const chatTurnService = await getChatTurnService()
+        const { chatTurnService } = await import('@main/lib/chat/chat-turn-service.ts')
         handle = chatTurnService.startAgentInitiatedTurn({
           conversationId,
           source: 'claude-code',
@@ -1888,7 +1894,7 @@ export class ClaudeCodeSessionManager {
       if (localCwdChanged) {
         if (prevLocalOverride !== undefined) this.localCwdOverrides.set(conversationId, prevLocalOverride)
         else this.localCwdOverrides.delete(conversationId)
-        if (process.versions.electron) {
+        if (runtimeHost().databasePath) {
           try {
             const { setCwdForChat, setMovedLocalCwdForChat } = await import('@main/lib/chat/chat-cwd.ts')
             const chatKey = extras?.chatId ?? base.sessionId
@@ -2491,6 +2497,15 @@ export class ClaudeCodeSessionManager {
           this.processStarts.set(session.conversationId, (this.processStarts.get(session.conversationId) ?? 0) + 1)
         }
         if (message.type === 'system' && message.subtype === 'init') session.runtimeVersion = message.claude_code_version
+        // An immediate input can interrupt an empty inference. The CLI reports
+        // the discarded attempt separately, sometimes after consuming its queue.
+        // Keep the same sink for the answer. Never swallow a real error or stop.
+        const attached = session.currentTurn
+        if (message.type === 'result' && attached?.steering && !attached.aborted) {
+          attached.steering = false
+          if (message.is_error && message.subtype === 'error_during_execution' &&
+              message.errors?.length && message.errors.every(line => /^\[ede_diagnostic\]/i.test(line.trim()))) continue
+        }
         emitTurnDiagnostic(session.currentTurn?.sink.reportDiagnostic, claudeMessageDiagnostic(message))
         if (message.type === 'result' && message.is_error) {
           const detail = 'result' in message ? message.result : Array.isArray(message.errors) ? message.errors.join('\n') : ''
@@ -2751,8 +2766,7 @@ export class ClaudeCodeSessionManager {
       } else {
         // Dynamic import: chat-turn-service statically loads the extension layer,
         // which dynamically loads this module — a static import would cycle.
-        const { getChatTurnService } = await import('@main/lib/chat/chat-turn-runtime.ts')
-        const chatTurnService = await getChatTurnService()
+        const { chatTurnService } = await import('@main/lib/chat/chat-turn-service.ts')
         handle = chatTurnService.startAgentInitiatedTurn({
           conversationId: session.conversationId,
           source: 'claude-code',

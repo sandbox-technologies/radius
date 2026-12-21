@@ -1,6 +1,6 @@
 import { initSentryRenderer } from '@renderer/lib/observability/sentry-runtime'
 import { startSentryReplay } from '@renderer/lib/observability/sentry-runtime'
-import { startChatReplayAfterHandoff } from './replay-startup'
+import { scheduleChatReplay } from './replay-startup'
 import '../newtab/components/worktree-creation-failure.css'
 import { BackgroundTasksStrip } from '@inspector/chat-ui/agent-items'
 import React from 'react'
@@ -16,7 +16,6 @@ import { BrowserShortcutsProvider } from '@renderer/lib/shortcuts/browser-shortc
 import { ChatSurfaceCore } from '@renderer/features/chat/components/chat-surface'
 import { BrowserShellChatErrorBanner } from '@renderer/features/chat/components/chat-error-banner'
 import { buildChatSurfaceAccentStyle } from '@renderer/features/chat/components/chat-surface.helpers'
-import { installRadiusCoreSurfaceBrowserShellShim } from '@renderer/features/radius-core-surfaces/browser-shell-shim'
 import { readInternalPageSubagents, readInternalPageInspector } from './chat-host-api'
 import { useChatFocus } from './use-chat-focus'
 import { useChatPageBridge } from './use-chat-page-bridge'
@@ -34,6 +33,7 @@ import { useChatSendGates } from './use-chat-send-gates'
 import { useChatComposer } from './use-chat-composer'
 import { useChatTranscript } from './use-chat-transcript'
 import '@renderer/shared/styles/browser-shell.css'
+import './large-answer.css'
 
 // Terminal dock: xterm + addons + framer-motion; only visible once opened.
 const ProjectTerminalDock = React.lazy(async () => ({
@@ -63,7 +63,7 @@ function isChatRenderBenchmarkMode(rawUrl = window.location.href): boolean {
 const CHAT_ROUTE_REPLACED_EVENT = 'browser-shell:chat-route-replaced'
 
 /**
- * Report errors that fired during the boot-shell window (before this module
+ * Report errors that fired during the initial script (before this module
  * — and Sentry with it — loaded). The boot entry buffers them on `window`;
  * see boot.ts. The dynamic import resolves from this same chunk, so it adds
  * no network cost — it only avoids a second static import of sentry-runtime
@@ -89,13 +89,12 @@ function flushChatBootShellErrors(): void {
 
 initSentryRenderer({ deferReplay: true })
 flushChatBootShellErrors()
-startChatReplayAfterHandoff(startSentryReplay)
+scheduleChatReplay(startSentryReplay)
 registerInternalPageThemeBootstrap()
-installRadiusCoreSurfaceBrowserShellShim()
 document.documentElement.dataset.page = 'chat'
 
 function ChatInternalPage({ chatId, surfaceId }: { chatId: string | null; surfaceId: string | null }) {
-  const focus = useChatFocus()
+  const focus = useChatFocus({ chatId, surfaceId })
   const bridge = useChatPageBridge({ chatId, surfaceId, focus })
   const composerState = useChatComposerState({ chatId, surfaceId })
   const selection = useChatRuntimeSelection({ bridge })
@@ -111,7 +110,7 @@ function ChatInternalPage({ chatId, surfaceId }: { chatId: string | null; surfac
   })
   const recovery = useChatRecovery({ bridge, composerState, selection, history, submission })
   const queue = useChatQueue({
-    bridge, selection, attachmentState, composerState, focus, history, submission, controls,
+    bridge, selection, attachmentState, composerState, focus, history, controls,
   })
   const gates = useChatSendGates({
     submission, bridge, queue, composerState, project, history, controls,

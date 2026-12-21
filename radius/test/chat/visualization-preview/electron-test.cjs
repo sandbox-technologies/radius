@@ -10,7 +10,7 @@ app.setPath('userData', path.join(output, 'profile'));
 app.commandLine.appendSwitch('use-mock-keychain');
 const runtime = require(path.join(output, 'runtime.cjs'));
 runtime.registerRadiusWebUiSchemeBeforeReady();
-const report = { checks: [], versions: process.versions, errors: [], storageWorker: Boolean(process.env.VISUALIZATION_STORAGE_WORKER) };
+const report = { checks: [], versions: process.versions, errors: [] };
 let win;
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(fn, label) {
@@ -28,7 +28,7 @@ app.whenReady().then(async () => {
   const store = new runtime.ChatVisualizationStore(db);
   const fragment = path.resolve(__dirname, 'fragment.html');
   store.capture({ conversationId: 'visualization-test', sourceId: 'run', path: fragment });
-  runtime.registerChatVisualizationHandlers(db, path.join(output, 'chat.sqlite'));
+  runtime.registerChatVisualizationHandlers(db);
   const partition = 'persist:visualization-integration';
   const extension = process.env.VISUALIZATION_TEST_EXTENSION
     ? await session.fromPartition(partition).extensions.loadExtension(process.env.VISUALIZATION_TEST_EXTENSION) : null;
@@ -290,12 +290,10 @@ app.whenReady().then(async () => {
     counter: await guest('document.getElementById("increment").textContent'),
     annotation: await host('document.querySelector(".radius-viz-note textarea").value') };
   fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify(report, null, 2));
-  await runtime.closeChatStorage();
   win.destroy(); app.exit(0);
 }).catch(async error => {
   report.failure = error.stack || String(error);
   fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify(report, null, 2));
   console.error(report.failure);
-  await runtime.closeChatStorage().catch(() => {});
   if (win && !win.isDestroyed()) win.destroy(); app.exit(1);
 });

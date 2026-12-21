@@ -330,6 +330,35 @@ test('sizes a steering fallback from the final assistant part instead of progres
   assert.equal(manifest.finalAssistantBlocks[0]?.proseCharacterCount, 'Concise final answer.'.length)
 })
 
+test('a rich streaming root shields history from text-only edits until the root or projection changes', () => {
+  const prefix = [message('q1', 'user', 'Q1'), message('a1', 'assistant', 'A1'), message('q2', 'user', 'Q2')]
+  const first = message('last', 'assistant', 'First')
+  const runs = buildHistoricalMessageAgentRuns([...prefix, first], true)
+  const rich = liveRun(1, 'Live reply')
+  const child = liveRun(2, 'Child', 'agent')
+  let previous = first
+  for (const text of ['Second', 'Third', 'Fourth']) {
+    const next = message('last', 'assistant', text)
+    const updated = updateHistoricalReply(runs, previous, next, [1])
+    assert.equal(updated, runs)
+    const full = buildHistoricalMessageAgentRuns([...prefix, next], true)
+    assert.deepEqual(mergeHistoricalAndLiveAgentRuns(updated!, [rich, child], [1]),
+      mergeHistoricalAndLiveAgentRuns(full, [rich, child], [1]))
+    // The detached root is rendered separately, but still replaces its fallback.
+    assert.deepEqual(mergeHistoricalAndLiveAgentRuns(updated!, [], [1]),
+      mergeHistoricalAndLiveAgentRuns(full, [], [1]))
+    previous = next
+  }
+  const fresh = buildHistoricalMessageAgentRuns([...prefix, previous], false)
+  const last = mergeHistoricalAndLiveAgentRuns(fresh, [child])[1].items.at(-1)
+  assert.equal(last?.kind === 'assistant' && last.text, 'Fourth')
+  assert.equal(updateHistoricalReply(runs, previous, { ...previous, parts: [] }, [1]), undefined)
+  assert.equal(updateHistoricalReply(runs, previous, { ...previous, metadata: { turnId: 'retry' } }, [1]), undefined)
+  assert.notEqual(updateHistoricalReply(runs, first, previous, [0]), runs)
+  const settled = buildHistoricalMessageAgentRuns([...prefix, first], false)
+  assert.deepEqual(updateHistoricalReply(settled, first, previous, [1]), fresh)
+})
+
 test('a last-reply update matches a full projection, preserving earlier rows and steer markers', () => {
   const before = message('last', 'assistant', 'Answer A')
   const after = message('last', 'assistant', 'Answer B')

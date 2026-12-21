@@ -35,8 +35,6 @@ export type ConnectHeldSubmit = {
 }
 
 export type QueuedComposerMessage = {
-  id: string
-  text: string
   inputText: string
   html: string
   modelSelection?: ChatInputModelSelection
@@ -53,10 +51,8 @@ export function useChatComposerState({ chatId, surfaceId }: {
 }) {
   const [dismissedPageContextId, setDismissedPageContextId] = React.useState<string | null>(null)
   const draftHtmlRef = React.useRef<string | undefined>(undefined)
-  const [queuedMessages, setQueuedMessages] = React.useState<QueuedComposerMessage[]>([])
-  const queuedMessageIdRef = React.useRef(0)
   const [dismissedErrorMessage, setDismissedErrorMessage] = React.useState<string | null>(null)
-  const [recoveryRetryError, setRecoveryRetryError] = React.useState<{ chatId: string; message: string } | null>(null)
+  const [recoveryRetryError, setRecoveryRetryError] = React.useState<{ chatId: string; message: string; retrySend?: () => void } | null>(null)
 
   const [isStartTransitioning, setIsStartTransitioning] = React.useState(false)
   const [isStartSubmitPending, setIsStartSubmitPending] = React.useState(false)
@@ -64,7 +60,6 @@ export function useChatComposerState({ chatId, surfaceId }: {
   const startSubmitPendingRef = React.useRef(false)
   const draftHydratedRef = React.useRef(false)
   const firstMessageSourceTopRef = React.useRef<number | null>(null)
-  const drainingQueuedMessageRef = React.useRef<string | null>(null)
   const staleResumeGateRef = React.useRef<StaleResumeGate<StaleHeldSubmit> | null>(null)
   const agentConnectGateRef = React.useRef<AgentConnectGate<ConnectHeldSubmit> | null>(null)
 
@@ -95,12 +90,12 @@ export function useChatComposerState({ chatId, surfaceId }: {
   const clearQuoteAttachments = React.useCallback(() => setQuoteAttachments([]), [])
 
   return {
-    dismissedPageContextId, setDismissedPageContextId, draftHtmlRef, queuedMessages,
-    setQueuedMessages, queuedMessageIdRef, dismissedErrorMessage, setDismissedErrorMessage,
+    dismissedPageContextId, setDismissedPageContextId, draftHtmlRef,
+    dismissedErrorMessage, setDismissedErrorMessage,
     recoveryRetryError, setRecoveryRetryError, isStartTransitioning,
     setIsStartTransitioning, isStartSubmitPending, setIsStartSubmitPending, dispatchedSeedRef,
     startSubmitPendingRef, draftHydratedRef, firstMessageSourceTopRef,
-    drainingQueuedMessageRef, staleResumeGateRef, agentConnectGateRef,
+    staleResumeGateRef, agentConnectGateRef,
     noteComposerDraftChanged, fileInputRef, attachments, quoteAttachments, setQuoteAttachments,
     addQuoteAttachment, removeQuoteAttachment, clearQuoteAttachments,
   }

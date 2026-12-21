@@ -1,3 +1,6 @@
+export { assistantSegmentKey } from './assistant-segment-key'
+
+import type { FileDelta } from './output-types'
 import type {
   AgentAssistantEvent,
   AgentQuestion,
@@ -67,7 +70,7 @@ export interface CanonicalRadiusAgentEvent {
   createdAt: number
   kind: RadiusAgentEventKind
   status?: CanonicalRadiusEventStatus
-  source: 'pi' | (string & {})
+  source: string
   runId: string
   payload: Record<string, unknown>
   raw?: unknown
@@ -82,7 +85,7 @@ export interface CanonicalRadiusEventInput {
   createdAt?: number
   kind: RadiusAgentEventKind
   status?: CanonicalRadiusEventStatus
-  source?: 'pi' | (string & {})
+  source?: string
   runId: string
   payload?: Record<string, unknown>
   raw?: unknown
@@ -111,7 +114,7 @@ export function createCanonicalRadiusAgentEvent(input: CanonicalRadiusEventInput
     createdAt: input.createdAt ?? Date.now(),
     kind: input.kind,
     ...(input.status ? { status: input.status } : {}),
-    source: input.source ?? 'pi',
+    source: input.source ?? 'unknown',
     runId: input.runId,
     payload: input.payload ?? {},
     ...(input.raw !== undefined ? { raw: input.raw } : {}),
@@ -193,7 +196,7 @@ export type NormalizedFilePatch = {
 
 /**
  * Harness-agnostic description of a completed tool call, used to derive
- * `file.patch.updated` payloads. Every harness normalizer (pi, Claude Code,
+ * `file.patch.updated` payloads. Every harness normalizer (Claude Code,
  * Codex, the chat-turn journal's legacy scrape) funnels its own tool-completion
  * shape through this so the Last-turn diffs pipeline sees one patch format.
  */
@@ -532,17 +535,9 @@ function filePatchSnapshotScope(payload: Record<string, unknown>): 'turn' | 'ite
     : undefined
 }
 
-function filePatchResult(file: NormalizedFilePatch): Record<string, unknown> {
-  return {
-    path: file.path,
-    kind: file.kind,
-    ...(file.patch ? { patch: file.patch, diffString: file.patch } : {}),
-    ...(file.displayDiff ? { diff: file.displayDiff } : file.patch ? { diff: file.patch } : {}),
-    ...(file.firstChangedLine !== undefined ? { firstChangedLine: file.firstChangedLine } : {}),
-    ...(file.linesAdded !== undefined ? { linesAdded: file.linesAdded } : {}),
-    ...(file.linesRemoved !== undefined ? { linesRemoved: file.linesRemoved } : {}),
-    newFile: file.kind === 'add',
-  }
+export function fileDelta(file: NormalizedFilePatch): FileDelta {
+  const { path, kind, linesAdded = 0, linesRemoved = 0, patch } = file
+  return { path, kind, linesAdded, linesRemoved, ...(patch ? { patch } : {}) }
 }
 
 function filePatchToolEvent(
@@ -556,7 +551,7 @@ function filePatchToolEvent(
     runId: event.runId,
     timestampMs: event.createdAt,
     callId: stringPayload(event.payload.toolId, event.parentId ?? event.eventId),
-    toolName: stringPayload(event.payload.toolName, 'CodexApplyPatch'),
+    toolName: stringPayload(event.payload.toolName, 'Edit'),
     toolLabel: stringPayload(event.payload.label, 'Applying patch'),
     args,
     ...(projectPath ? { projectPath } : {}),
@@ -593,15 +588,14 @@ function projectCanonicalFilePatchEvent(event: CanonicalRadiusAgentEvent): Agent
       tool,
     })]
   }
-  const result = filePatchResult(file)
+  const result = fileDelta(file)
   return [filePatchToolEvent(event, {
     args: { ...args, path: file.path },
     success: {
-      ...result,
       files: [result],
       ...(snapshotScope ? { snapshotScope } : {}),
     },
-    streamingOutput: file.patch ?? '',
+    streamingOutput: '',
     tool,
   })]
 }
@@ -661,6 +655,7 @@ export function projectCanonicalRadiusEventToAgentEvents(event: CanonicalRadiusA
         text: stringPayload(event.payload.text),
         modelCallId: stringPayload(event.payload.itemId, event.parentId ?? event.eventId),
         isFinal: event.kind === 'message.completed',
+        ...(event.kind === 'message.delta' ? { delta: true } : {}),
         ...(event.payload.phase === 'commentary' || event.payload.phase === 'partial_answer' || event.payload.phase === 'final_answer'
           ? { phase: event.payload.phase } : {}),
         ...(event.payload.delivery === 'async' ? { delivery: 'async' } : {}),
@@ -836,7 +831,7 @@ export function projectCanonicalRadiusEventToAgentEvents(event: CanonicalRadiusA
     }
 
     case 'file.patch.updated':
-      return projectCanonicalFilePatchEvent(event)
+      return event.payload.snapshotSource === 'worktree-final' ? [] : projectCanonicalFilePatchEvent(event)
 
     case 'system.notice': {
       const presentation = systemPresentationPayload(event.payload.presentation)
@@ -865,8 +860,7 @@ export function projectCanonicalRadiusEventsToAgentEvents(events: CanonicalRadiu
 }
 
 /** Retractions remain in the journal; all projections replay the same tombstones. */
-export function visibleCanonicalRadiusEvents(events: readonly CanonicalRadiusAgentEvent[]): CanonicalRadiusAgentEvent[] {
-  const targets = new Set<string>()
+export function visibleCanonicalRadiusEvents(events: readonly CanonicalRadiusAgentEvent[], targets = new Set<string>()): CanonicalRadiusAgentEvent[] {
   for (const event of events) {
     if (event.kind !== 'transcript.retracted' || !Array.isArray(event.payload.targets)) continue
     for (const target of event.payload.targets) {
@@ -889,7 +883,7 @@ export interface AgentEventToRadiusContext {
   conversationId: string
   turnId: string
   runId?: string
-  source?: 'pi' | (string & {})
+  source?: string
   nextSeq: () => number
 }
 
@@ -915,7 +909,7 @@ export function agentEventToCanonicalRadiusEvents(
 ): CanonicalRadiusAgentEvent[] {
   const runId = context.runId ?? event.runId
   const createdAt = event.timestampMs ?? Date.now()
-  const source = context.source ?? (event.__adapter as 'pi' | undefined) ?? 'pi'
+  const source = context.source ?? (event.__adapter as string | undefined) ?? 'unknown'
   const mk = (
     kind: RadiusAgentEventKind,
     payload: Record<string, unknown> = {},

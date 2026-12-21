@@ -120,6 +120,7 @@ export function createWindowOmnibox(port: WindowOmniboxPort): MainOmniboxService
         startChatInCurrentTab: async () => { throw Error('This palette does not replace an existing project conversation') },
       })
     }
+    let navigatedInPlace = false
     const source = port.source(tabId)
     const actions = port.actions && createWindowActions(promptId, port.actions, { ...port,
       loadPageFavicon: url => port.favicons.ensureSavedPageFavicon(url, source),
@@ -135,7 +136,16 @@ export function createWindowOmnibox(port: WindowOmniboxPort): MainOmniboxService
       targetCellId: model.layout.slots.find(slot => slot.id === model.layout.activeSlotId)?.root.kind === 'split'
         ? model.layout.focusedCellId : null,
       sourceNativeLayoutRevision: model.layoutRevision,
-      afterResponse: response => { if (!cancelSplit && response.action === 'dismiss' && response.restorePageFocus !== false && tabId !== null) port.focus(tabId) },
+      afterResponse: (response, navigated) => {
+        // Chromium opens selected matches directly, bypassing ports.navigate.
+        // Complete both paths once, while this prompt still owns the target.
+        const restore = response.action === 'dismiss'
+          ? !cancelSplit && response.restorePageFocus !== false
+          : command !== 'new-tab' && (navigated || navigatedInPlace)
+        if (!restore || tabId === null) return
+        const current = port.readForCommand()
+        if (current.activeTabId === tabId && matchesTarget(current)) port.focus(tabId)
+      },
       onFinished: cancelSplit ? accepted => accepted ? undefined : cancelSplit() : undefined,
       ports: {
         activeTabId: tabId, currentUrl: tab?.url ?? '', opensNewTab: command === 'new-tab',
@@ -147,7 +157,10 @@ export function createWindowOmnibox(port: WindowOmniboxPort): MainOmniboxService
         readActions: actions?.read, performAction: actions?.perform, subactions: actions?.subactions,
         navigate: async url => {
           if (command === 'new-tab') await open(url)
-          else { const id = requireTab(); await port.execute({ type: 'navigate', tabId: id, url: resolveInternalPageAlias(url) }); port.focus(id) }
+          else {
+            await port.execute({ type: 'navigate', tabId: requireTab(), url: resolveInternalPageAlias(url) })
+            navigatedInPlace = true
+          }
         },
         reload: () => { void port.execute({ type: 'reload', tabId: requireTab() }).catch(port.report) },
         switchToTab: async id => { await port.execute({ type: 'activate', tabId: id }) },

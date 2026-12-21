@@ -1,5 +1,5 @@
 import Foundation
-import RadiusBrowserBridge
+import ElectronBrowser
 
 public enum NativeSessionStoreError: Error, Equatable, Sendable {
   case privateSession, wrongProfile, wrongStore, staleRead, busy

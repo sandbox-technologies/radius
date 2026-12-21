@@ -3,12 +3,11 @@ import type { AppearanceSnapshot } from '@shared/appearance/contracts'
 import type {
   BrowserTabAttachmentDescriptor,
   ChatAttachment,
-  ChatMessage,
+  ChatMessagePart,
   MentionContextDescriptor,
 } from '@inspector/contracts'
 import type {
   BrowserShellChatContextPayload,
-  BrowserShellChatEndPayload,
   BrowserShellChatQuoteAttachment,
   BrowserShellPermissionMode,
   BrowserShellPermissionReplyPayload,
@@ -39,7 +38,7 @@ import type {
   BrowserShellWorktreeStatus,
 } from '@shared/worktrees/contracts'
 import type { ChatLinkNavigationTarget } from '@shared/chat/link-navigation'
-import type { PiCodexIntelligenceLevel } from '@shared/pi/codex-runtime-settings'
+import type { RuntimeIntelligenceLevel } from '@shared/agent-runtime/model-controls'
 import type { BrowserFocusIntent } from '@shared/tabs/browser-focus-intent'
 import type { ChatPageContextSeed } from '@shared/chat/chat-page-context'
 
@@ -66,7 +65,6 @@ export interface NewtabGlobalSnapshot {
    * steers during a running turn (⌘Enter does the opposite). Absent → steer.
    */
   enterDuringTurn?: 'queue' | 'steer'
-  piRuntimeModelOverrides?: Record<string, unknown>
   agentHarnessRuntimeCatalogs?: AgentHarnessRuntimeCatalogsByProvider
   agentHarnessModelCatalogs?: AgentHarnessModelCatalogsByProvider
   /**
@@ -123,30 +121,17 @@ export interface ChatPageConversationSnapshot {
   }
 }
 
+export interface ChatPageMessagePartsPatch {
+  messageId: string
+  basePartCount: number
+  /** Existing indexes only; new parts are in messagePatch.messages[0].parts. */
+  updates: Array<{ index: number; part: ChatMessagePart } | { index: number; baseTextLength: number; textAppend: string }>
+}
+
 export interface ChatPageSessionSnapshot {
   isStreaming: boolean
   faviconStatus?: 'streaming' | 'done' | null
-  errorMessage?: string | null
-  lastTurnEnd?: BrowserShellChatEndPayload | null
   messageCount?: number
-  messages?: ChatMessage[]
-  /** Identifies the complete message list after this delivery. */
-  messageRevision?: string
-  /** Wire only. Keep the first `start` messages from this base and replace the remainder. */
-  messagePatch?: { baseRevision: string; start: number; messages: ChatMessage[] }
-  /**
-   * The active turn id, if any. The surface owns its own reducer and subscribes
-   * to this turn's raw event stream directly; the host only needs to surface
-   * the id so a freshly-mounted surface can attach without polling.
-   */
-  activeTurnId?: string | null
-  /**
-   * Transcript turn index for `activeTurnId`, or the pending submitted turn
-   * before main has allocated a concrete turn id. The internal chat surface
-   * reduces raw events locally, so it needs this replacement boundary
-   * immediately when a resubmit restarts from an earlier user message.
-   */
-  activeTurnIndex?: number | null
 }
 
 export interface ChatPageSeedSnapshot {
@@ -182,7 +167,8 @@ export interface ChatPageQueuedMessageSnapshot {
 }
 
 export interface ChatPageComposerSnapshot {
-  draft: string
+  /** Omitted on the wire only for a negotiated messagePatch.reuseDraft. */
+  draft?: string
   pendingSeed?: ChatPageSeedSnapshot
   /**
    * Host-owned queued messages for this conversation. Present (possibly
@@ -263,15 +249,10 @@ export interface ChatPageCommandResult {
 }
 
 export interface ChatPageReadyCapabilities {
-  /** Advertise local event reduction to older hosts before requesting message patches. */
-  surfaceOwnedTurnHydration?: number
-  /** Can reconstruct updates against the previous full transcript. */
-  messageReferences?: boolean
   /** The mounted editor has installed the hidden reset/commit handlers. */
   warmNewtabReset?: number
 }
 
-export const CHAT_PAGE_SURFACE_OWNED_TURN_HYDRATION_VERSION = 1
 
 export type ChatPageCommand =
   | {
@@ -279,8 +260,6 @@ export type ChatPageCommand =
       chatId: string | null
       presentationGeneration?: string | null
       capabilities?: ChatPageReadyCapabilities
-      /** The page missed the referenced transcript and needs a complete replay. */
-      requireMessages?: boolean
     }
   | {
       type: 'send'
@@ -298,6 +277,7 @@ export type ChatPageCommand =
       tabAttachments?: BrowserTabAttachmentDescriptor[]
       resubmit?: {
         messageIndex: number
+        messageId: string
       }
     }
   | {
@@ -335,7 +315,6 @@ export type ChatPageCommand =
   | { type: 'queue-remove'; chatId: string; queuedMessageId: string }
   | { type: 'queue-clear'; chatId: string }
   | { type: 'cancel'; chatId: string }
-  | { type: 'continue'; chatId: string }
   | { type: 'preview-tab'; tabId: number | null }
   | { type: 'open-link'; target: ChatLinkNavigationTarget }
   | {
@@ -350,7 +329,7 @@ export type ChatPageCommand =
   | { type: 'select-runtime'; chatId: string; runtime: Partial<BrowserShellRuntimeSelection>; userPick?: boolean }
   | { type: 'update-runtime'; chatId: string; runtime: Partial<BrowserShellRuntimeSelection> }
   | { type: 'set-default-chat-model'; model: string }
-  | { type: 'set-default-chat-effort'; effort: PiCodexIntelligenceLevel }
+  | { type: 'set-default-chat-effort'; effort: RuntimeIntelligenceLevel }
   | { type: 'set-default-chat-permissions'; permissionMode: BrowserShellPermissionMode }
   | { type: 'generate-title'; chatId: string; userMessage: string }
   | { type: 'set-draft'; chatId: string; value: string }
@@ -419,7 +398,7 @@ export const CHAT_PAGE = defineInternalPage({
     'newtab:delete-archived-project': channel<{ path: string }>(),
     'newtab:default-browser-status-request': channel<Record<string, never>>(),
     'newtab:set-default-browser': channel<{ requestId: string }>(),
-    'newtab:set-default-chat-effort': channel<{ effort: PiCodexIntelligenceLevel }>(),
+    'newtab:set-default-chat-effort': channel<{ effort: RuntimeIntelligenceLevel }>(),
     'newtab:set-default-chat-permissions': channel<{ permissionMode: BrowserShellPermissionMode }>(),
     'chat:project-branches-refresh': channel<{ projectPath: string | null } & NewtabProjectGitRequestMetadata>(),
     'chat:project-branch-checkout': channel<{ projectPath: string | null; branchName: string } & NewtabProjectGitRequestMetadata>(),

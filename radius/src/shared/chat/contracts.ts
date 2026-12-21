@@ -1,3 +1,4 @@
+import type { ChatPageQueuedMessageSnapshot } from '../internal-pages/contracts/chat'
 import type {
   BrowserPageAttachmentDescriptor,
   BrowserShellSurfaceMode as ContractBrowserShellSurfaceMode,
@@ -8,17 +9,13 @@ import type {
   ChatRequest,
 } from '@inspector/contracts'
 import type {
-  AgentRunEntry,
   AgentPermissionDecisionId,
   AgentPlanProposalState,
-  CanonicalRadiusAgentEvent,
-  ChatTurnRenderManifest,
-  RadiusReducedPlanProgress,
 } from '@inspector/chat-core'
 import type {
-  PiCodexIntelligenceLevel,
-  PiCodexSpeed,
-} from '@shared/pi/codex-runtime-settings'
+  RuntimeIntelligenceLevel,
+  RuntimeSpeed,
+} from '@shared/agent-runtime/model-controls'
 import type { BrowserShellWorkspaceKind } from '@shared/worktrees/contracts'
 import type { HarnessFailureDetails } from './harness-failure'
 
@@ -34,21 +31,19 @@ export const BROWSER_SHELL_CLIPBOARD_WRITE_TEXT_CHANNEL = 'browser-shell:clipboa
 export const BROWSER_SHELL_SAVE_TEXT_FILE_CHANNEL = 'browser-shell:file:save-text'
 
 export const CHAT_TURN_START_CHANNEL = 'browser-shell:chat.turn.start'
-export const CHAT_TURN_CONTINUE_CHANNEL = 'browser-shell:chat.turn.continue'
-export const CHAT_TURN_RESUME_CHANNEL = 'browser-shell:chat.turn.resume'
-export const CHAT_TURN_HYDRATE_CHANNEL = 'browser-shell:chat.turn.hydrate'
 export const CHAT_BLOB_GET_CHANNEL = 'browser-shell:chat.blob.get'
 export const CHAT_TURN_CANCEL_CHANNEL = 'browser-shell:chat.turn.cancel'
 export const CHAT_CONVERSATION_CANCEL_CHANNEL = 'browser-shell:chat.conversation.cancel'
 export const CHAT_TURN_STEER_CHANNEL = 'browser-shell:chat.turn.steer'
-export const CHAT_TURN_SUBSCRIBE_CHANNEL = 'browser-shell:chat.turn.subscribe'
-export const CHAT_TURN_UNSUBSCRIBE_CHANNEL = 'browser-shell:chat.turn.unsubscribe'
 export const CHAT_TURN_CONTROL_ATTACH_CHANNEL = 'browser-shell:chat.turn.control-attach'
 export const CHAT_TURN_CONTROL_DETACH_CHANNEL = 'browser-shell:chat.turn.control-detach'
 export const CHAT_TURN_ACTIVE_FOR_CONVERSATION_CHANNEL = 'browser-shell:chat.turn.active-for-conversation'
 export const CHAT_TURN_RESUME_ADVICE_CHANNEL = 'browser-shell:chat.turn.resume-advice'
 export const CHAT_TURN_RESUME_WARNING_DISMISS_CHANNEL = 'browser-shell:chat.turn.resume-warning-dismiss'
-export const CHAT_CONVERSATION_TITLE_UPDATED_EVENT = 'browser-shell:chat.conversation.title-updated'
+export const CHAT_CONVERSATION_CHANGED_EVENT = 'browser-shell:chat.conversation.changed'
+export type ChatConversationChange =
+  | { kind: 'title'; payload: BrowserShellChatConversationTitleUpdatedPayload }
+  | { kind: 'background-tasks'; payload: BrowserShellChatBackgroundTasksSnapshot }
 export const CHAT_SUBAGENTS_GET_CHANNEL = 'browser-shell:chat.codex-subagents.get'
 export const CHAT_SUBAGENT_MESSAGE_SEND_CHANNEL = 'browser-shell:chat.subagent-message.send'
 export type { SendSubagentMessage } from '@inspector/chat-core'
@@ -57,32 +52,13 @@ export type { SubagentsResponse, SubagentSummary, SubagentDetail } from '@inspec
 export type BrowserShellChatSubagentsGetRequest = { conversationId: string; threadId?: string }
 
 export const CHAT_BACKGROUND_TASKS_GET_CHANNEL = 'browser-shell:chat.background-tasks.get'
-export const CHAT_BACKGROUND_TASKS_CHANGED_EVENT = 'browser-shell:chat.background-tasks.changed'
 export const CHAT_BACKGROUND_TASK_STOP_CHANNEL = 'browser-shell:chat.background-task.stop'
 
-export const chatTurnEventsChannel = (turnId: string): string =>
-  `browser-shell:chat.turn.events:${turnId}`
-export const chatTurnEndChannel = (turnId: string): string =>
-  `browser-shell:chat.turn.end:${turnId}`
-/**
- * Push channel for turns the renderer did not start — today only agent-initiated
- * turns (a Claude Code background task finished and its follow-up is streaming).
- * Broadcast to every window; surfaces filter by conversation id and attach via
- * the normal subscribe path.
- */
-export const chatConversationTurnStartedChannel = (conversationId: string): string =>
-  `browser-shell:chat.conversation.turn-started:${conversationId}`
-
-export interface BrowserShellChatTurnStartedPayload {
-  conversationId: string
-  sessionId: string
-  turnId: string
-  requestId: string
-  activeTurnIndex: number
-  source: string
-  /** Why the turn exists without a user message. */
-  reason: 'task-notification' | 'auto-continuation'
-}
+export const CHAT_QUEUE_CHANNEL = 'browser-shell:chat.queue'
+export type QueueCommand = { conversationId: string } & (
+  | { action: 'clear' }
+  | { action: 'remove' | 'steer'; id: string }
+)
 
 export type BrowserShellChatConversationTitleSource =
   | 'harness-native'
@@ -105,13 +81,11 @@ export interface BrowserShellChatConversationTitleUpdatedPayload {
   requestId: string
 }
 
-export const PI_RUNTIME_PROVIDER_ID = 'pi' as const
 export const CODEX_BRIDGE_RUNTIME_PROVIDER_ID = 'codex-bridge' as const
 export const CLAUDE_CODE_RUNTIME_PROVIDER_ID = 'claude-code' as const
 export const CURSOR_RUNTIME_PROVIDER_ID = 'cursor' as const
 
 export type BrowserShellRuntimeProvider =
-  | typeof PI_RUNTIME_PROVIDER_ID
   | typeof CODEX_BRIDGE_RUNTIME_PROVIDER_ID
   | typeof CLAUDE_CODE_RUNTIME_PROVIDER_ID
   | typeof CURSOR_RUNTIME_PROVIDER_ID
@@ -128,7 +102,7 @@ export type BrowserShellSurfaceMode = ContractBrowserShellSurfaceMode
  *   underlying harness supports it (for example, Codex native auto-review).
  * - `ask`: every write/exec tool that the underlying agent gates is
  *   surfaced to the renderer and waits for an explicit allow/deny.
- * - `default`: the Pi harness chooses its default permission behavior.
+ * - `default`: the active harness chooses its default permission behavior.
  * - `bypass`: stronger than `auto-approve` — the harness's own permission
  *   layer is disabled too (Claude Code `bypassPermissions`, Codex
  *   `approvalPolicy: never` + `sandbox: danger-full-access`).
@@ -226,12 +200,11 @@ export interface BrowserShellRuntimeSelection {
    * `codex-bridge`.
    */
   credentialSource?: string
-  intelligenceLevel: PiCodexIntelligenceLevel
-  speed: PiCodexSpeed
+  intelligenceLevel: RuntimeIntelligenceLevel
+  speed: RuntimeSpeed
   agentExecutionMode: 'project' | 'no-project-browsing'
   /**
-   * Radius chat surface mode. Defaults to `'agent'`; `'plan'` is honored by
-   * the Pi runtime.
+   * Radius chat surface mode. Defaults to `'agent'`.
    */
   chatMode?: BrowserShellChatMode
   /**
@@ -307,60 +280,16 @@ export interface BrowserShellChatStartRequest {
   request: ChatRequest<ChatMessage>
 }
 
-export type BrowserShellChatTurnStartRequest = BrowserShellChatStartRequest
+export type BrowserShellChatTurnStartRequest = BrowserShellChatStartRequest & {
+  queue?: ChatPageQueuedMessageSnapshot
+}
 
 export interface BrowserShellChatTurnStartResponse {
   ok: boolean
   turnId?: string
   requestId?: string
-  /** Index main assigned to the turn; may exceed the renderer's proposal. */
+  /** The server assigns this index when accepting a new attempt. */
   activeTurnIndex?: number
-  events?: CanonicalRadiusAgentEvent[]
-  error?: string
-}
-
-export interface BrowserShellChatTurnEventsPayload {
-  turnId: string
-  events: CanonicalRadiusAgentEvent[]
-}
-
-export interface BrowserShellChatTurnResumeRequest {
-  turnId: string
-  afterSeq: number
-  /**
-   * The conversation the requesting surface is bound to. Stamped by the host
-   * bridge from the surface's own URL (never trusted from the surface itself).
-   * When present, main refuses to return events for a turn that belongs to a
-   * different conversation, so one surface cannot read another's raw stream.
-   */
-  conversationId?: string
-}
-
-export interface BrowserShellChatTurnResumeResponse {
-  ok: boolean
-  events: CanonicalRadiusAgentEvent[]
-  end?: BrowserShellChatEndPayload
-  error?: string
-}
-
-export interface BrowserShellChatTurnSubscribeRequest {
-  turnId: string
-  /**
-   * The conversation the requesting surface is bound to (host-stamped, see
-   * {@link BrowserShellChatTurnResumeRequest}). When present, main only attaches
-   * the subscriber if the turn belongs to that conversation.
-   */
-  conversationId?: string
-  /** Exact attachment granted by main; required when releasing that attachment. */
-  subscriptionId?: string
-}
-
-export interface BrowserShellChatTurnSubscribeResponse {
-  ok: boolean
-  /** True when the turn is still live in main; false when it already ended (resume from journal to backfill). */
-  active: boolean
-  /** Opaque attachment id returned for an active subscription. */
-  subscriptionId?: string
   error?: string
 }
 
@@ -395,83 +324,6 @@ export interface BrowserShellChatTurnActiveForConversationResponse {
   turnId: string | null
   requestId?: string | null
   activeTurnIndex?: number | null
-  error?: string
-}
-
-export interface BrowserShellChatTurnHydrateRequest {
-  conversationId: string
-  /**
-   * Requested recent-turn page size. Main clamps this to its hard maximum;
-   * omitting it uses the default bounded page rather than loading everything.
-   */
-  recentTurnLimit?: number
-  /** Only hydrate turns whose transcript index is lower than this cursor. */
-  beforeTurnIndex?: number
-  /** Select one exact turn instead of walking an older-page cursor. */
-  turnIndex?: number
-  /** Return a reduced rich transcript projection instead of its raw events. */
-  projectionOnly?: boolean
-  /** Hard ceiling on event rows admitted to this hydration page. */
-  maxEventCount?: number
-  /** Hard ceiling on UTF-8 bytes admitted from persisted event JSON. */
-  maxPayloadBytes?: number
-}
-
-/**
- * Every renderer hydration path uses these bounds. Main clamps requests to
- * them as well, so a stale or compromised surface cannot accidentally request
- * an unbounded historical object graph.
- */
-export const CHAT_TURN_HYDRATE_MAX_RECENT_TURNS = 20
-export const CHAT_TURN_HYDRATE_MAX_EVENT_COUNT = 10_000
-export const CHAT_TURN_HYDRATE_MAX_PAYLOAD_BYTES = 8 * 1024 * 1024
-/** Larger one-turn ceiling used only for random-access viewport projection. */
-export const CHAT_TURN_VIEWPORT_MAX_EVENT_COUNT = 20_000
-// This is an I/O/CPU admission budget, not a retained-memory budget: viewport
-// projection parses one SQLite row at a time in main and never builds a raw
-// event array. It intentionally covers the largest observed pathological turn
-// (~47 MB) while keeping a hard ceiling on corrupted/runaway journals.
-export const CHAT_TURN_VIEWPORT_MAX_PAYLOAD_BYTES = 64 * 1024 * 1024
-export const CHAT_TURN_VIEWPORT_PROJECTION_MAX_RUNS = 32
-export const CHAT_TURN_VIEWPORT_PROJECTION_MAX_ITEMS = 2_000
-export const CHAT_TURN_VIEWPORT_PROJECTION_MAX_STRING_CHARS = 4_000_000
-
-export interface BrowserShellChatTurnHydratedTurn {
-  turnId: string
-  requestId: string
-  status: 'running' | 'completed' | 'failed' | 'cancelled'
-  model: string
-  activeTurnIndex: number
-  createdAt: number
-  completedAt?: number
-  error?: string
-  events: CanonicalRadiusAgentEvent[]
-  /** Present for projection-only viewport requests. */
-  agentRuns?: AgentRunEntry[]
-  /** Present for projection-only viewport requests. */
-  planProgress?: RadiusReducedPlanProgress[]
-  /** String-free structural geometry for a pending historical render. */
-  renderManifest?: ChatTurnRenderManifest
-  /** Approximate renderer-retained bytes for byte-budgeted projection caching. */
-  projectionRetainedBytesEstimate?: number
-  end?: BrowserShellChatEndPayload
-}
-
-export interface BrowserShellChatTurnHydrateResponse {
-  ok: boolean
-  turns: BrowserShellChatTurnHydratedTurn[]
-  /** Total turns that exist on disk (>= turns.length when hydration was capped). */
-  totalTurns?: number
-  /** Number of event JSON rows admitted and parsed for this page. */
-  hydratedEventCount?: number
-  /** UTF-8 bytes admitted and parsed for this page. */
-  hydratedPayloadBytes?: number
-  /** True when an older turn page remains on disk. */
-  hasEarlierTurns?: boolean
-  /** Cursor for the next older page. */
-  oldestHydratedTurnIndex?: number
-  /** Rows observed but excluded by event/byte limits or invalid JSON. */
-  omittedEventCount?: number
   error?: string
 }
 
@@ -566,15 +418,6 @@ export interface BrowserShellChatBlobGetResponse {
   error?: string
 }
 
-export interface BrowserShellChatTurnContinueRequest {
-  turnId: string
-}
-
-export interface BrowserShellChatTurnContinueResponse {
-  ok: boolean
-  error?: string
-}
-
 export interface BrowserShellChatTurnCancelRequest {
   turnId?: string
   requestId?: string
@@ -590,6 +433,8 @@ export interface BrowserShellChatConversationCancelRequest {
 }
 
 export interface BrowserShellChatTurnSteerRequest {
+  /** Display metadata with transient image bytes stripped by the composer. */
+  metadata?: ChatMessage['metadata']
   turnId: string
   requestId: string
   message: string

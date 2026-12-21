@@ -19,7 +19,6 @@ import type {
   AgentRunEntry,
   ExploreItem,
   InterleavedExploreItem,
-  StreamingSessionLifecycle,
   ThinkingChildItem,
   ThinkingItem,
   ToolItem,
@@ -541,8 +540,7 @@ export type ProviderConnectionStatus = Record<string, boolean>
 
 /**
  * Map the agent auth statuses payload to the connection-status shape that
- * the shared `ChatInput` provider dropdown expects. Pi reflects Radius-owned
- * inference provider credentials; runtime harnesses report their own config
+ * the shared `ChatInput` provider dropdown expects. Runtime harnesses report their own config
  * and auth readiness under their provider ids. Before the first statuses
  * payload arrives, providers read as optimistically connected — the picker
  * only greys out an explicit `false`.
@@ -552,7 +550,6 @@ export function buildProviderConnectionStatus(
 ): ProviderConnectionStatus {
   if (!statuses) {
     return {
-      pi: true,
       [CODEX_BRIDGE_PROVIDER_ID]: true,
       [CURSOR_AGENT_PROVIDER_ID]: true,
     }
@@ -787,70 +784,6 @@ export function getLastRetryableUserMessageText(messages: readonly ChatMessage[]
 }
 
 /**
- * The pending replacement boundary a resubmit exposes to the surface (via the
- * snapshot's `session.activeTurnIndex` fallback) before its replacement turn
- * exists in the radius turn store.
- *
- * The surface treats an index arriving without an active turn id as a
- * destructive command: prune every locally-reduced run at/after that index.
- * So this may only be non-null in the window where that command is genuinely
- * meant — a resubmit that has not started streaming yet:
- *
- * - `kind: 'send'` never qualifies: an ordinary send replaces nothing, and its
- *   lifecycle still carries the new turn's own index.
- * - Once streaming, the radius turn store publishes id+index atomically, so the
- *   fallback adds nothing — and at turn end it is actively dangerous: `endTurn`
- *   nulls the store's id while this lifecycle can still read 'streaming', and
- *   surfacing the index in that window makes the surface prune the turn that
- *   just finished (the "streamed message goes blank" bug).
- * - `phase: 'error'` keeps its index; surfacing it would prune the resting
- *   failed run (the "Failed" card).
- */
-export function resolvePendingReplacementIndex(
-  lifecycle: StreamingSessionLifecycle | null | undefined,
-): number | null {
-  if (!lifecycle || lifecycle.kind !== 'resubmit') return null
-  if (lifecycle.phase !== 'preflighting' && lifecycle.phase !== 'submitted') return null
-  return lifecycle.activeTurnIndex ?? null
-}
-
-/**
- * Hide runs that a streaming send/resubmit has already superseded, for the brief
- * window before the surface reducer prunes them itself.
- *
- * When a retry/resubmit starts, the host snapshot flips `isStreaming` true and
- * publishes the replacement `activeTurnIndex` synchronously, but the surface
- * reducer only prunes the stale failed run in a follow-up effect. For that one
- * render the failed run is still the last run AND `isStreaming` is true, so the
- * transcript paints it as an active "Working for 1s" block before flipping to
- * "Thinking". Dropping runs at/after the replacement boundary during render —
- * keeping only the genuinely-active turn — removes that flash deterministically.
- */
-export function filterReplacedAgentRuns(
-  runs: readonly AgentRunEntry[],
-  options: {
-    isStreaming: boolean
-    activeTurnIndex: number | null | undefined
-    activeTurnId: string | null | undefined
-  },
-): AgentRunEntry[] {
-  if (!options.isStreaming) return runs as AgentRunEntry[]
-  const boundary = options.activeTurnIndex
-  if (boundary == null || !Number.isFinite(boundary)) return runs as AgentRunEntry[]
-  const activeTurnId = options.activeTurnId ?? null
-  let filtered: AgentRunEntry[] | undefined
-  for (let i = 0; i < runs.length; i++) {
-    const run = runs[i]
-    if (run.turnIndex >= boundary && run.turnId !== activeTurnId) {
-      filtered ??= runs.slice(0, i)
-    } else {
-      filtered?.push(run)
-    }
-  }
-  return filtered ?? runs as AgentRunEntry[]
-}
-
-/**
  * Error-banner retry replaces the failed root turn instead of appending a new
  * follow-up. If a failure happened after one or more mid-turn steers, anchor the
  * retry at the original non-steer user message for that turn; replaying only the
@@ -946,8 +879,6 @@ export function buildChatSurfaceAccentStyle(accent: string): React.CSSProperties
 export function getProviderLabel(provider: string | undefined): string | null {
   if (!provider) return null
   switch (provider) {
-    case 'pi':
-      return 'Inference provider'
     case 'cerebras':
       return 'Cerebras'
     case 'cursor':

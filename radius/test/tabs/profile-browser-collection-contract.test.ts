@@ -29231,9 +29231,14 @@ test('Electron keeps media-capture registry WebContentsHolder-owned', () => {
     'void WebContentsServiceImpl::GetMediaCaptureState(',
     'void WebContentsServiceImpl::SetAudioMuted(int32_t wc_id, bool muted)',
   )
-  assertIncludes(serviceMediaCaptureBridge, 'WebContentsHolder::FromId(wc_id)')
-  assertIncludes(serviceMediaCaptureBridge, 'h ? h->GetMediaCaptureState()')
-  assertIncludes(serviceMediaCaptureBridge, 'h ? h->StopMediaCapture(user_media, display_media)')
+  const [readCapture, stopCapture] = serviceMediaCaptureBridge.split('void WebContentsServiceImpl::StopMediaCapture(')
+  assert.ok(stopCapture)
+  for (const operation of [readCapture, stopCapture]) {
+    assertIncludes(operation, 'auto* h = GetOwnedHolder(wc_id);')
+    assertNotIncludes(operation, 'WebContentsHolder::FromId(')
+  }
+  assertIncludes(readCapture, 'h ? h->GetMediaCaptureState()')
+  assertIncludes(stopCapture, 'h ? h->StopMediaCapture(user_media, display_media)')
   assertNotIncludes(serviceMediaCaptureBridge, 'media_router')
 
   const mojom = readWorkspaceFile(

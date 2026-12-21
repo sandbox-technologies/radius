@@ -1,3 +1,4 @@
+import { summarizeFileChanges } from './file-change-totals'
 import { describe, expect, it } from 'vitest'
 import {
   agentEventToCanonicalRadiusEvents,
@@ -5,7 +6,6 @@ import {
   isCanonicalRadiusAgentEvent,
   projectCanonicalRadiusEventsToAgentEvents,
   RadiusAgentEventReducer,
-  withTurnFilePatchSnapshot,
   radiusAgentEventObserverRegistry,
   type CanonicalRadiusAgentEvent,
 } from '../index'
@@ -362,9 +362,7 @@ describe('canonical Radius agent events', () => {
 
     expect(projected.result).toMatchObject({
       success: {
-        kind: 'modify',
-        newFile: false,
-        files: [{ kind: 'modify', newFile: false }],
+        files: [{ kind: 'modify' }],
       },
     })
   })
@@ -388,9 +386,7 @@ describe('canonical Radius agent events', () => {
 
     expect(projected.result).toMatchObject({
       success: {
-        kind: 'add',
-        newFile: true,
-        files: [{ kind: 'add', newFile: true }],
+        files: [{ kind: 'add' }],
       },
     })
   })
@@ -881,9 +877,7 @@ describe('canonical Radius agent events', () => {
     ])
 
     expect(state.lastSeq).toBe(4)
-    expect(state.events.map((item) => item.seq)).toEqual([1, 2, 3, 4])
-    expect(state.assistantText).toBe('Hi there')
-    expect(state.agentEvents.map((item) => item.type)).toEqual(['assistant', 'assistant', 'result'])
+    expect(state.agentItems).toMatchObject([{ kind: 'assistant', text: 'Hi there' }])
     expect(state.agentRuns).toHaveLength(1)
     expect(state.terminalStatus).toBe('completed')
   })
@@ -897,7 +891,7 @@ describe('canonical Radius agent events', () => {
       event(4, 'message.completed', { itemId: 'assistant-1', text: 'Hello' }),
     ])
 
-    expect(state.assistantText).toBe('Hello')
+    expect(state.agentItems).toMatchObject([{ kind: 'assistant', text: 'Hello' }])
   })
 
   it('reports running status for the latest turn even when an earlier turn is completed', () => {
@@ -959,29 +953,9 @@ describe('canonical Radius agent events', () => {
       }),
     ])
 
-    expect(state.tools).toMatchObject([
-      {
-        toolId: 'tool-1',
-        name: 'bash',
-        label: 'Running command',
-        status: 'running',
-        output: 'ok',
-      },
-    ])
-    expect(state.permissions).toMatchObject([
-      {
-        permissionId: 'permission-1',
-        toolId: 'tool-1',
-        status: 'completed',
-        decision: 'allow_once',
-      },
-    ])
-    expect(state.pendingPermissionIds).toEqual([])
-    expect(state.contextState).toMatchObject({
-      tokensUsed: 182_000,
-      tokenLimit: 258_000,
-      inputTokens: 120,
-    })
+    const tool = findToolItem(state.agentItems, 'tool-1')
+    expect(tool?.permissionRequest).toBeUndefined()
+    expect(tool?.payload).toMatchObject({ args: { path: 'src/app.ts' } })
     expect(state.fileChanges).toMatchObject([
       {
         path: 'src/app.ts',
@@ -990,7 +964,7 @@ describe('canonical Radius agent events', () => {
         linesRemoved: 2,
       },
     ])
-    expect(state.fileChangeSummary).toEqual({
+    expect(summarizeFileChanges(state.fileChanges)).toEqual({
       filesChanged: 1,
       linesAdded: 9,
       linesRemoved: 2,
@@ -1085,7 +1059,7 @@ describe('canonical Radius agent events', () => {
         linesRemoved: 1,
       },
     ])
-    expect(state.fileChangeSummary).toEqual({
+    expect(summarizeFileChanges(state.fileChanges)).toEqual({
       filesChanged: 1,
       linesAdded: 2,
       linesRemoved: 1,
@@ -1097,26 +1071,8 @@ describe('canonical Radius agent events', () => {
     })
     expect(tool).toBeDefined()
     if (!tool) return
-    expect(withTurnFilePatchSnapshot(tool)).toMatchObject({
-      status: 'completed',
-      payload: {
-        args: { path: 'src/app.ts' },
-        result: {
-          success: {
-            files: [
-              {
-                path: 'src/app.ts',
-                linesAdded: 2,
-                linesRemoved: 1,
-              },
-            ],
-            linesAdded: 2,
-            linesRemoved: 1,
-            snapshotScope: 'turn',
-          },
-        },
-      },
-    })
+    expect(tool.changeTotals).toEqual({ count: 1, path: 'src/app.ts', linesAdded: 2, linesRemoved: 1 })
+    expect(state.agentRuns[0].fileDeltas).toMatchObject([{ path: 'src/app.ts', linesAdded: 2, linesRemoved: 1 }])
 
     const clearedState = reducer.apply([
       event(8, 'file.patch.updated', {
@@ -1128,7 +1084,7 @@ describe('canonical Radius agent events', () => {
       }),
     ], { isStreaming: true })
     expect(clearedState.fileChanges).toEqual([])
-    expect(clearedState.fileChangeSummary).toEqual({
+    expect(summarizeFileChanges(clearedState.fileChanges)).toEqual({
       filesChanged: 0,
       linesAdded: 0,
       linesRemoved: 0,
@@ -1139,19 +1095,8 @@ describe('canonical Radius agent events', () => {
     })
     expect(clearedTool).toBeDefined()
     if (!clearedTool) return
-    expect(withTurnFilePatchSnapshot(clearedTool)).toMatchObject({
-      status: 'completed',
-      payload: {
-        result: {
-          success: {
-            files: [],
-            linesAdded: 0,
-            linesRemoved: 0,
-            snapshotScope: 'turn',
-          },
-        },
-      },
-    })
+    expect(clearedTool.changeTotals).toMatchObject({ count: 0, linesAdded: 0, linesRemoved: 0 })
+    expect(clearedState.agentRuns[0].fileDeltas).toEqual([])
   })
 
   it('keeps a failed edit completion error over a prior turn snapshot', () => {
@@ -1221,13 +1166,13 @@ describe('canonical Radius agent events', () => {
     const elapsed = performance.now() - startedAt
 
     expect(state.lastSeq).toBe(50_000)
-    expect(state.assistantText.length).toBe(50_000)
+    expect(state.agentItems[0]?.kind === 'assistant' && state.agentItems[0].text.length).toBe(50_000)
     expect(elapsed).toBeLessThan(10_000)
   })
 
   it('reuses untouched state slices across text deltas and updates monotonic tail tool outputs cleanly', () => {
     const reducer = new RadiusAgentEventReducer()
-    const base = reducer.applyRetained([
+    const base = reducer.apply([
       event(1, 'turn.started', { transcript: { interleavedTools: 'all' } }, 1_000),
       event(2, 'tool.started', { toolId: 't-1', toolName: 'Read', label: 'Read a.ts', args: { file_path: '/a.ts' } }, 1_010),
       event(3, 'tool.completed', { toolId: 't-1', toolName: 'Read', label: 'Read a.ts', result: { ok: true } }, 1_020),
@@ -1236,27 +1181,22 @@ describe('canonical Radius agent events', () => {
     ], { isStreaming: true })
 
     // Streaming tool output on the tail tool should update `tools` without invalidating unrelated slices.
-    const afterToolDelta = reducer.applyRetained([
+    const afterToolDelta = reducer.apply([
       event(6, 'tool.output.delta', { toolId: 't-2', toolName: 'Bash', text: 'pass 1\n' }, 1_050),
     ], { isStreaming: true })
-    expect(afterToolDelta.tools).not.toBe(base.tools)
-    expect(afterToolDelta.tools.at(-1)).toMatchObject({ toolId: 't-2', output: 'pass 1\n', lastSeq: 6 })
+    expect(findToolItem(afterToolDelta.agentItems, 't-2')?.payload).toMatchObject({ streamingOutput: 'pass 1\n' })
     expect(afterToolDelta.fileChanges).toBe(base.fileChanges)
-    expect(afterToolDelta.permissions).toBe(base.permissions)
     expect(afterToolDelta.planProgress).toBe(base.planProgress)
 
     // Streaming assistant text deltas should preserve all unrelated reduced arrays.
-    const afterTextStart = reducer.applyRetained([
+    const afterTextStart = reducer.apply([
       event(7, 'message.delta', { itemId: 'm-1', text: 'All ' }, 1_060),
     ], { isStreaming: true })
-    const afterTextDelta = reducer.applyRetained([
+    const afterTextDelta = reducer.apply([
       event(8, 'message.delta', { itemId: 'm-1', text: 'tests pass.' }, 1_070),
     ], { isStreaming: true })
-    expect(afterTextDelta.tools).toBe(afterTextStart.tools)
     expect(afterTextDelta.fileChanges).toBe(afterTextStart.fileChanges)
     expect(afterTextDelta.planProgress).toBe(afterTextStart.planProgress)
-    expect(afterTextDelta.permissions).toBe(afterTextStart.permissions)
-    expect(afterTextDelta.assistantText).toBe('All tests pass.')
   })
 
   it('matches one-shot replay across seeded randomized multi-turn incremental streams', () => {
@@ -1362,7 +1302,7 @@ describe('canonical Radius agent events', () => {
         for (let i = 0; i < delivery.length; i++) {
           const isFinalStep = t === turnCount - 1 && i === delivery.length - 1
           allEvents.push(delivery[i])
-          incremental.applyRetained([delivery[i]], { isStreaming: !isFinalStep })
+          incremental.apply([delivery[i]], { isStreaming: !isFinalStep, readJournal: () => [...allEvents].sort((a, b) => a.createdAt - b.createdAt || a.seq - b.seq) })
         }
       }
 
@@ -1370,12 +1310,9 @@ describe('canonical Radius agent events', () => {
       const replayFinal = new RadiusAgentEventReducer().apply(allEvents, { isStreaming: false })
       expect(incFinal.agentItems).toEqual(replayFinal.agentItems)
       expect(incFinal.agentRuns).toEqual(replayFinal.agentRuns)
-      expect(incFinal.tools).toEqual(replayFinal.tools)
       expect(incFinal.planProgress).toEqual(replayFinal.planProgress)
-      expect(incFinal.permissions).toEqual(replayFinal.permissions)
       expect(incFinal.fileChanges).toEqual(replayFinal.fileChanges)
-      expect(incFinal.fileChangeSummary).toEqual(replayFinal.fileChangeSummary)
-      expect(incFinal.assistantText).toBe(replayFinal.assistantText)
+      expect(summarizeFileChanges(incFinal.fileChanges)).toEqual(summarizeFileChanges(replayFinal.fileChanges))
       expect(incFinal.terminalStatus).toBe(replayFinal.terminalStatus)
     }
   })
