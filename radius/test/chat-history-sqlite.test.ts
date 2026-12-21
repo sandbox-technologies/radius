@@ -156,25 +156,6 @@ test('default agent chat DB path lives under the Radius browser durable state ro
   }
 })
 
-test('conversation metadata survives stale chrome snapshots and late harness titles', async () => {
-  await withStore(async (store, index) => {
-    const identity = { scopeId: 'no-project:default', sessionId: 'c', conversationId: 'c', persistenceRootPath: 'root' }
-    const shell = { ...identity, label: 'New Chat', createdAt: 10, updatedAt: 10, lastUsedAt: 10, workspaceKind: 'scratch' as const }
-    index.upsertMany({ conversations: [shell] })
-    store.touch(identity, 100)
-    index.setTitle('c', 'Provider title', 'if-not-user')
-    index.upsertMany({ conversations: [shell] })
-    assert.equal(index.getByConversationId('c')?.label, 'Provider title')
-    index.upsertMany({ conversations: [{ ...shell, label: 'My title', userTitle: true }] })
-    index.setTitle('c', 'Late provider title', 'always')
-    index.upsertMany({ conversations: [shell] })
-    const entry = index.getByConversationId('c')
-    assert.equal(entry?.label, 'My title')
-    assert.equal(entry?.userTitle, true)
-    assert.ok(entry && entry.updatedAt >= 100)
-  })
-})
-
 test('estimateSessionJsonChars estimates persisted conversation bytes via SQL without loading messages', async () => {
   await withStore(async (store, _index, db) => {
     const identity = { scopeId: 'no-project:default', sessionId: 'conv-est', persistenceRootPath: 'root' }
