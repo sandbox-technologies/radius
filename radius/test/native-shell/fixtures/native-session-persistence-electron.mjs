@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import process from 'node:process'
 import console from 'node:console'
-import { setTimeout, clearTimeout, setImmediate } from 'node:timers'
+import { setTimeout, setImmediate } from 'node:timers'
 import { once } from 'node:events'
 import { Worker } from 'node:worker_threads'
 const dir = process.env.RADIUS_PERSISTENCE_DIR
@@ -110,22 +110,42 @@ app.whenReady().then(async () => {
       detachedHandoff: true,
       history: { activeIndex: active.navigationHistory.getActiveIndex(), entries: active.navigationHistory.getAllEntries().map(({ url, title }) => ({ url, title })) },
     }
-    store.assignTabSessionWindowId(window.id, 'window-1')
+    store.assignTabSessionWindowId(window.id, 'obsolete-window')
     const worker = createUndoLedgerClient(() => new Worker(join(dir, 'worker.cjs')))
-    const write = createProfileSessionWriter(worker.service)
+    const write = createProfileSessionWriter({
+      prepareWindow: async request => {
+        const receipt = await worker.service.prepareWindow(request)
+        // Change only the destination after the worker prepared the file,
+        // before the main process checks current() and commits the rename.
+        if (request.sessionId === 'obsolete-window') {
+          assert.ok(receipt.token)
+          store.assignTabSessionWindowId(window.id, 'window-1')
+        }
+        return receipt
+      },
+      discardWindow: token => worker.service.discardWindow(token),
+    })
+    const context = () => ({ ...store.tabSessionWindowWriteContext('fixture', window), skipPreparedEmpty: false })
+    const results = []
     const persistence = window.tabs.managePersistence({
       policy: () => ({ revision: ownership.getVersion(), excludedBrowserTabIds: ownership.ownedTabIds() }),
-      persist: (capture, excluded, current) => write({
-        ...store.tabSessionWindowWriteContext('fixture', window), skipPreparedEmpty: false,
-        capture, excludedTabIds: [...excluded],
-      }, current),
+      context,
+      persist: async (capture, excluded, current, captured) => {
+        assert.deepEqual(captured, context())
+        const result = await write({ ...captured, capture, excludedTabIds: [...excluded] }, current)
+        results.push([captured.sessionId, result])
+        return result
+      },
       observePolicy: changed => ownership.subscribe(changed),
       report: error => { throw error },
     })
     assert.equal(await persistence.flush(), true)
     persistence.dispose()
     await worker.close()
-    const readback = native.getBrowserTabSession().windows[0]
+    assert.deepEqual(results, [['obsolete-window', 'stale'], ['window-1', 'written']])
+    const { windows } = native.getBrowserTabSession()
+    assert.deepEqual(windows.map(entry => entry.id), ['window-1'])
+    const readback = windows[0]
     assert.deepEqual(readback.tabs.map(tab => tab.browserTabId), expected.ids)
     assert.deepEqual(historyLabels(readback.tabs[0].navigationHistory), history)
     assert.deepEqual(historyLabels(readback.tabs[1].navigationHistory), expected.history)

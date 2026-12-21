@@ -60,11 +60,10 @@ final class RadiusNativeGroupHeaderSpacingTests: XCTestCase {
     XCTAssertEqual(disclosure.alphaValue, 1)
     let menu = try XCTUnwrap(header.accessibleControls[1] as? RadiusNativeSidebarActionButton)
     XCTAssertTrue(menu === header.projectMenu)
-    XCTAssertEqual(menu.accessibilityLabel(), "Project settings for Radius")
+    XCTAssertEqual(menu.accessibilityLabel(), "Clear tabs in Radius")
     let newChat = header.accessibleControls[2]
     header.mouseEntered(with: NSEvent())
-    XCTAssertEqual(newChat.convert(newChat.bounds, to: canvas).midX - menu.convert(menu.bounds, to: canvas).midX,
-      RadiusNativeProjectSectionControls.actionCenterSpacing, accuracy: 0.001)
+    XCTAssertEqual(newChat.frame.minX - menu.frame.maxX, 2, accuracy: 0.001)
     XCTAssertEqual(newChat.frame.size, CGSize(width: 22, height: 22))
     XCTAssertLessThanOrEqual(disclosure.frame.maxX + 2, menu.frame.minX)
     XCTAssertEqual(newChat.frame.maxX, header.bounds.maxX - 4)
@@ -87,6 +86,9 @@ final class RadiusNativeGroupHeaderSpacingTests: XCTestCase {
       }
     }
     menu.performClick(nil)
+    XCTAssertEqual(commands.last?["command"] as? String, "clear-group")
+    XCTAssertEqual(commands.last?["groupId"] as? String, group.id)
+    headerRow.rightMouseDown(with: NSEvent())
     XCTAssertEqual(commands.last?["action"] as? String, "open-section-context-menu")
     XCTAssertEqual(commands.last?["sectionId"] as? String, "project")
     XCTAssertEqual(commands.last?["collapsed"] as? Bool, false)

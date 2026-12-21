@@ -4,6 +4,7 @@ import QuartzCore
 private final class SectionMenuButton: RadiusNativeSidebarActionButton {
   override func draw(_ dirtyRect: NSRect) {
     super.draw(dirtyRect)
+    guard title.isEmpty else { return }
     (contentTintColor ?? .secondaryLabelColor).setFill()
     for offset: CGFloat in [-5, 0, 5] {
       NSBezierPath(ovalIn: CGRect(x: bounds.midX + offset - 1, y: bounds.midY - 1, width: 2, height: 2)).fill()
@@ -17,7 +18,7 @@ final class RadiusNativeGroupHeaderView: NSView {
   private let leading = RadiusNativeTabChromeButton(glyph: .folderOpen, iconSize: 16, strokeWidth: 1.9)
   private let disclosure = RadiusNativeTabChromeButton(glyph: .chevronDown, iconSize: 15, strokeWidth: 2.3)
   private let trailing = RadiusNativeTabChromeButton(glyph: .squarePen, iconSize: 14, strokeWidth: 2.1)
-  /// The project's `…` menu, shown between disclosure and New Chat.
+  /// Section headers reuse the hover action for Clear.
   let projectMenu: RadiusNativeSidebarActionButton = SectionMenuButton()
   private let label = RadiusNativeTabLabel()
   private var naturalTitleWidth: CGFloat = 0
@@ -112,7 +113,7 @@ final class RadiusNativeGroupHeaderView: NSView {
 
   var accessibleControls: [NSButton] {
     if state?.section == true {
-      return state?.showsProjectMenu == true ? [disclosure, projectMenu, trailing] : [disclosure, trailing]
+      return state?.canClear == true ? [disclosure, projectMenu, trailing] : [disclosure, trailing]
     }
     return state?.showsProjectMenu == true
       ? [leading, disclosure, projectMenu, trailing]
@@ -162,11 +163,15 @@ final class RadiusNativeGroupHeaderView: NSView {
     leading.setAccessibilityValue(next.collapsed ? 0 : 1)
     leading.setAccessibilityLabel("\(next.toggleLabel): \(next.title)")
     leading.toolTip = next.toggleLabel
-    projectMenu.isHidden = !next.showsProjectMenu
+    projectMenu.isHidden = next.section ? !next.canClear : !next.showsProjectMenu
+    projectMenu.title = next.section ? "Clear" : ""
+    projectMenu.font = .systemFont(ofSize: RadiusNativeGroupHeaderChrome.sectionFontSize, weight: .medium)
+    projectMenu.imagePosition = next.section ? .noImage : .imageOnly
+    RadiusNativeTooltip.install(on: projectMenu, title: next.section ? "Close tabs and keep group" : "Project settings")
     projectMenu.update(dark: dark, surface: .groupAction)
     projectMenu.contentTintColor = NSColor(cgColor: RadiusNativeGroupHeaderPalette.foreground(dark: dark).withAlpha(0.75).chromeCGColor)
-    projectMenu.setAccessibilityLabel(next.projectMenuLabel)
-    projectMenu.setAccessibilityIdentifier("radius.native-shell.group.\(next.groupID).project-menu")
+    projectMenu.setAccessibilityLabel(next.section ? "Clear tabs in \(next.title)" : next.projectMenuLabel)
+    projectMenu.setAccessibilityIdentifier("radius.native-shell.group.\(next.groupID)." + (next.section ? "clear" : "project-menu"))
     disclosure.setGlyph(.chevronDown, size: next.section ? 12 : 15, stroke: next.section ? 2 : 2.3, label: next.toggleLabel)
     disclosure.setAccessibilityExpanded(!next.collapsed)
     disclosure.setAccessibilityValue(next.collapsed ? 0 : 1)
@@ -225,6 +230,11 @@ final class RadiusNativeGroupHeaderView: NSView {
     onCommand?(.toggleCollapsed)
   }
   @objc private func projectMenuPressed() {
+    if state?.section == true {
+      guard state?.canClear == true, projectMenuVisible, window != nil else { return }
+      onCommand?(.clearGroup)
+      return
+    }
     guard let sectionID = state?.projectMenuSectionID, window != nil else { return }
     onProjectMenu?(sectionID, projectMenu)
   }
@@ -335,7 +345,7 @@ final class RadiusNativeGroupHeaderView: NSView {
     disclosureVisible = state?.section == true || RadiusNativeGroupHeaderChrome.controlsVisible(
       rowFocused: parentFocused && focusRevealsDisclosure,
       controlFocused: controlFocused && focusRevealsDisclosure, hovered: hovered, dragging: dragging)
-    projectMenuVisible = RadiusNativeGroupHeaderChrome.controlsVisible(rowFocused: parentFocused,
+    projectMenuVisible = RadiusNativeGroupHeaderChrome.controlsVisible(rowFocused: parentFocused && state?.section != true,
       controlFocused: controlFocused, hovered: hovered, dragging: dragging)
     // Pointer-origin focus also leaves the destructive close action hidden
     // when the pointer moves away from an ordinary tab group.

@@ -39,6 +39,7 @@
     "group": [
       "toggle-collapsed",
       "new-tab-in-group",
+      "clear-group",
       "rename-group",
       "pin-group",
       "unpin-group",

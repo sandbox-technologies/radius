@@ -75,6 +75,7 @@ export function call<K extends keyof Commands>(
     const timer = setTimeout(() => {
       pending.delete(id)
       cancelIdleRetry()
+      desktop?.onEffect({ type: 'daemon-error', operation: 'timeout:' + method, code: 'ETIMEDOUT' })
       reject(Error('radiusd timed out: ' + method))
     }, 120_000)
     const entry: Pending = {
@@ -96,16 +97,20 @@ export function call<K extends keyof Commands>(
 }
 
 function transmit(entry: Pending) {
-  if (!socket || entry.sent) return
+  if (!socket || socket.destroyed || entry.sent) return
   try {
     send(socket, entry.request)
     entry.sent = true
   } catch (error) {
     pending.delete(entry.request.id)
+    const rawCode = (error as NodeJS.ErrnoException)?.code ?? (error as Error)?.name
+    const code = typeof rawCode === 'string' && /^[a-zA-Z0-9_]{1,48}$/.test(rawCode) ? rawCode : 'Error'
+    desktop?.onEffect({ type: 'daemon-error', operation: 'transmit:' + entry.request.method, code })
     entry.reject(error as Error)
   }
 }
 
+const LEGACY_HANDOFF_RETRY_MS = 30_000
 const observers = new Map<string, Observer>()
 
 let socket: Socket | undefined
@@ -133,6 +138,15 @@ function connect() {
     const client = createConnection(path)
     connecting = client
     let handshakeTimeout = false
+    let legacyTurns: number | undefined
+    let handoff = false
+    let legacyRetry: NodeJS.Timeout | undefined
+    function reconnectWhenDrained() {
+      // Re-run hello. The server makes the final busy check and only then
+      // releases its socket. Any newly submitted commands wait for acceptance.
+      handoff = true
+      if (!pending.size) client.destroy()
+    }
     const handshake = setTimeout(() => {
       handshakeTimeout = true
       client.destroy()
@@ -143,6 +157,7 @@ function connect() {
         if ('hello' in message) {
           if (message.hello !== 'accepted' || message.protocol !== hello.protocol || socket) {
             if (message.hello === 'incompatible') {
+              desktop?.onEffect({ type: 'daemon-error', operation: 'protocol-incompatible', code: 'EPROTO' })
               for (const entry of pending.values()) entry.reject(Error('An active Radius session requires a different protocol'))
               pending.clear()
               attempt = 9
@@ -151,6 +166,14 @@ function connect() {
             return
           }
           clearTimeout(handshake)
+          if (message.build !== hello.build && !message.idleHandoff) {
+            legacyTurns = 0
+            // It cannot say when it goes idle, and another desktop may have
+            // kept it alive without running a turn. Ask again until it yields.
+            legacyRetry = setInterval(() => {
+              if (!legacyTurns) reconnectWhenDrained()
+            }, LEGACY_HANDOFF_RETRY_MS).unref()
+          }
           socket = client
           connecting = undefined
           attempt = 0
@@ -160,6 +183,7 @@ function connect() {
           return
         }
         if (socket !== client) return client.destroy()
+        if ('idle' in message) return reconnectWhenDrained()
         if ('browser' in message) {
           const id = message.id
           if (!desktop) return client.destroy()
@@ -172,12 +196,24 @@ function connect() {
             })
           return
         }
-        if ('effect' in message) return desktop?.onEffect(message.effect)
+        if ('effect' in message) {
+          desktop?.onEffect(message.effect)
+          // Pre-notification servers still announce turn completion.
+          if (message.effect.type === 'started') {
+            handoff = false
+            if (legacyTurns !== undefined) legacyTurns++
+          } else if (legacyTurns !== undefined && message.effect.type === 'ended') {
+            legacyTurns = Math.max(0, legacyTurns - 1)
+            if (!legacyTurns) reconnectWhenDrained()
+          }
+          return
+        }
         if ('id' in message) {
           const entry = pending.get(message.id)
           pending.delete(message.id)
           if (message.error) entry?.reject(Error(message.error))
           else entry?.resolve(message.value)
+          if (handoff) reconnectWhenDrained()
           return
         }
         const { key, update } = message
@@ -203,6 +239,7 @@ function connect() {
     client.once('error', onError)
     client.once('close', () => {
       clearTimeout(handshake)
+      clearInterval(legacyRetry)
       client.off('connect', onConnect)
       client.off('error', onError)
       if (client !== socket && client !== connecting) return
@@ -211,11 +248,21 @@ function connect() {
       socket = undefined
       if (established) desktop?.onDisconnect()
       // A lost acknowledgement cannot safely replay a side-effecting command.
+      let lost = 0
       for (const [id, entry] of pending)
         if (entry.sent) {
+          lost++
           pending.delete(id)
           entry.reject(Error('Lost radiusd connection'))
         }
+      if (established && !handoff) {
+        desktop?.onEffect({
+          type: 'daemon-error',
+          operation: 'disconnect',
+          code: lost > 0 ? 'ECONNRESET_LOST' : 'ECONNRESET',
+        })
+      }
+      if (handoff) return connect()
       if (handshakeTimeout) {
         // A pre-handshake server only exits after a minute without clients.
         // Repeated probes would keep it alive, and unlinking it risks two writers.

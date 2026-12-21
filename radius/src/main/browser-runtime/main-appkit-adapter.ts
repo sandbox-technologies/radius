@@ -300,11 +300,11 @@ export class MainAppKitAdapter {
         this.forwardOptional(intent)
         return
       case 'group-command': {
-        if (['rename-group', 'pin-group', 'unpin-group', 'ungroup'].includes(intent.command)) {
+        if (['clear-group', 'rename-group', 'pin-group', 'unpin-group', 'ungroup'].includes(intent.command)) {
           command = { type: 'capability', capability: 'tab-groups',
-            command: intent.command === 'rename-group' ? 'rename' : intent.command === 'ungroup' ? 'ungroup' : 'set-pinned',
+            command: intent.command === 'clear-group' ? 'clear' : intent.command === 'rename-group' ? 'rename' : intent.command === 'ungroup' ? 'ungroup' : 'set-pinned',
             argument: { groupId: intent.groupId, expectedRevision: intent.sourceNativeRevision,
-              ...(intent.command === 'rename-group' ? { name: intent.value } : intent.command === 'ungroup' ? {} : { pinned: intent.command === 'pin-group' }) } }
+              ...(intent.command === 'rename-group' ? { name: intent.value } : intent.command === 'ungroup' || intent.command === 'clear-group' ? {} : { pinned: intent.command === 'pin-group' }) } }
           break
         }
         const groups = projectNativeGroups(model, this.supplemental)

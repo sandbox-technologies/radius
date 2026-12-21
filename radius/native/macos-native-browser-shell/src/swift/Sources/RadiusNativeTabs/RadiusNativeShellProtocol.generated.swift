@@ -585,6 +585,7 @@ public enum RadiusNativeTabCommand: String, Codable, CaseIterable, Sendable {
 public enum RadiusNativeGroupCommand: String, Codable, CaseIterable, Sendable {
   case toggleCollapsed = "toggle-collapsed"
   case newTabInGroup = "new-tab-in-group"
+  case clearGroup = "clear-group"
   case renameGroup = "rename-group"
   case pinGroup = "pin-group"
   case unpinGroup = "unpin-group"

@@ -1229,9 +1229,9 @@ final class RadiusNativeTabRowView: RadiusNativeInteractiveView, RadiusNativeTab
     didSet { if projectMenuSectionID != oldValue { invalidatePresentation() } }
   }
   var onProjectMenu: ((String, NSView) -> Void)?
-  var projectMenuButton: RadiusNativeSidebarActionButton? {
+  var projectMenuButton: NSView? {
     guard let groupHeaderView, !groupHeaderView.isHidden, projectMenuSectionID != nil else { return nil }
-    return groupHeaderView.projectMenu
+    return metrics.sectionHeaders ? groupHeaderView : groupHeaderView.projectMenu
   }
   var accentColor = NSColor.controlAccentColor {
     didSet { if !accentColor.isEqual(oldValue) { invalidatePresentation() } }
@@ -1908,6 +1908,10 @@ final class RadiusNativeTabRowView: RadiusNativeInteractiveView, RadiusNativeTab
   override func menu(for event: NSEvent) -> NSMenu? {
     if item.kind == .groupSpacer || item.kind == .groupEmpty { return nil }
     pointerGesture.cancel()
+    if metrics.sectionHeaders, item.kind == .groupHeader, let projectMenuSectionID {
+      onProjectMenu?(projectMenuSectionID, self)
+      return nil
+    }
     onContextMenu?(
       item,
       self,
@@ -9437,7 +9441,15 @@ final class RadiusNativeBrowserShellController: NSObject {
         && documentFrame.width == tabDocumentView.frame.width,
       durationMilliseconds: rowDuration, configuration: transitionMotion,
       preserveActiveAnimation: rowMotionDurationMilliseconds == nil && draggedItemID == nil)
-    if groupDisclosure {
+    // Ordinary closes fade at the old position as the group shrinks.
+    // Clip the exiting row and its sibling fill to the moving surface,
+    // just as for a folder disclosure. Drag geometry owns its own clip.
+    let closingGroupMember = animated && !motion.reducedMotion && !groupTransition
+      && draggedItemID == nil && rowMotionDurationMilliseconds == nil
+      && rowViews.values.contains { row in
+        row.item.kind == .tab && row.item.groupId != nil && rowTransitions.isRemoving(row, id: row.item.id)
+      }
+    if groupDisclosure || closingGroupMember {
       beginDisclosureClip()
     } else if motion.reducedMotion || groupTransition || draggedItemID != nil || rowMotionDurationMilliseconds != nil {
       // Drags and other structural moves own row geometry; never clip them.

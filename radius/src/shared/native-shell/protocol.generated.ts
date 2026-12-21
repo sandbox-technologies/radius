@@ -36,6 +36,7 @@ export const NATIVE_BROWSER_SHELL_TAB_COMMANDS = [
 export const NATIVE_BROWSER_SHELL_GROUP_COMMANDS = [
   'toggle-collapsed',
   'new-tab-in-group',
+  'clear-group',
   'rename-group',
   'pin-group',
   'unpin-group',
