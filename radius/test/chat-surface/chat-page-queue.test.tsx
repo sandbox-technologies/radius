@@ -144,7 +144,44 @@ it.each(['queueContent', 'steerContent'] as const)('%s keeps text typed while an
     await act(async () => { receipt.resolve({ ok: false }); await pending })
     expect(draft).toBe('Draft in B')
     expect(loadChatPageState(chatId)?.composer.draft).toBe('Original\n\nTyped while reading')
-    expect(loadChatPageState(chatId)?.composer.imageAttachments.map(image => image.id)).toEqual(['shot'])
+    // Nothing could store the image here, so its bytes stay with the draft.
+    expect(loadChatPageState(chatId)?.composer.imageAttachments).toEqual([
+      expect.objectContaining({ id: 'shot', dataUrl: 'data:image/png;base64,aW1hZ2U=' }),
+    ])
+  } finally {
+    read.mockRestore()
+    await act(async () => root.unmount())
+  }
+})
+
+it.each(['queueContent', 'steerContent'] as const)('%s sends nothing and returns the draft when an attachment cannot be read', async (send) => {
+  const root = createRoot(document.createElement('div'))
+  const mutateConversation = vi.fn().mockResolvedValue({ ok: true })
+  const returnAttachments = vi.fn()
+  const setRecoveryRetryError = vi.fn()
+  const read = vi.spyOn(FileReader.prototype, 'readAsDataURL').mockImplementation(function (this: FileReader) {
+    queueMicrotask(() => this.onerror?.({} as ProgressEvent<FileReader>))
+  })
+  const taken = [{ id: 'shot', file: new File(['image'], 'shot.png', { type: 'image/png' }), metadata: { id: 'shot', originalName: 'shot.png', mimeType: 'image/png' } }]
+  let queue!: ReturnType<typeof useChatQueue>
+  function Page() {
+    queue = useChatQueue({
+      bridge: { resolvedChatId: 'chat', surfaceTurns: {}, mutateConversation, pendingUserMessages: [], setPendingUserMessages: vi.fn(), pageDraft: { getSnapshot: () => '' } },
+      composerState: { attachments: { attachments: taken, clearAttachments: vi.fn(), returnAttachments }, quoteAttachments: [],
+        clearQuoteAttachments: vi.fn(), setQuoteAttachments: vi.fn(), setRecoveryRetryError, draftHtmlRef: { current: '' } },
+      attachmentState: { getMentionContexts: () => [], consumePageContext: vi.fn(), updateDraft: vi.fn(), restoreQueuedPageContext: vi.fn() },
+      selection: { runtimeForModelSelection: () => ({ provider: 'codex-bridge', model: 'codex-bridge/gpt-5.4' }) },
+      controls: {}, focus: { editorRef: { current: null }, omnibarFocusLeaseRef: { current: { isActive: () => true } } },
+      history: { isStreaming: true, canSteerActiveTurn: true },
+    } as unknown as Parameters<typeof useChatQueue>[0])
+    return null
+  }
+  try {
+    await act(async () => root.render(<Page />))
+    await act(async () => queue[send]({ text: '', html: '' }))
+    expect(mutateConversation).not.toHaveBeenCalled()
+    expect(returnAttachments).toHaveBeenCalledExactlyOnceWith(taken)
+    expect(setRecoveryRetryError).toHaveBeenCalledWith(expect.objectContaining({ chatId: 'chat' }))
   } finally {
     read.mockRestore()
     await act(async () => root.unmount())

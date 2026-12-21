@@ -10,6 +10,7 @@ import { chatSteerBlockReason } from '@renderer/features/chat/host/chat-steer-po
 import { prepareChatMessage } from './chat-message-content'
 import {
   materializeImageAttachmentsForSend, persistImageAttachmentDataUrls, stripTransientAttachmentData,
+  type BrowserShellImageAttachment,
 } from '@renderer/features/chat/input/browser-shell-image-attachments'
 import { loadChatPageState, saveChatPageState } from './chat-page-state'
 import { warnChatSend } from '@renderer/features/chat/debug/chat-send-debug-log'
@@ -133,19 +134,32 @@ export function useChatQueue({
   }, [resolvedChatId])
 
   /** Return an unsent draft to the chat it was written in. */
-  const returnDraft = React.useCallback(async (draft: Parameters<typeof restoreQueuedMessage>[0]) => {
+  const returnDraft = React.useCallback(async (
+    draft: Parameters<typeof restoreQueuedMessage>[0],
+    liveAttachments?: readonly BrowserShellImageAttachment[],
+  ) => {
+    const restore = () => {
+      if (liveAttachments) attachments.returnAttachments(liveAttachments)
+      restoreQueuedMessage(liveAttachments ? { ...draft, imageAttachments: [] } : draft)
+    }
+    if (shownChatIdRef.current === resolvedChatId) return restore()
     if (!resolvedChatId) return
-    if (shownChatIdRef.current === resolvedChatId) return restoreQueuedMessage(draft)
-    const imageAttachments = stripTransientAttachmentData(await persistImageAttachmentDataUrls(draft.imageAttachments))
+    const persisted = await persistImageAttachmentDataUrls(draft.imageAttachments)
     // The user may have come back while the images were being saved.
-    if (shownChatIdRef.current === resolvedChatId) return restoreQueuedMessage(draft)
+    if (shownChatIdRef.current === resolvedChatId) return restore()
     const saved = loadChatPageState(resolvedChatId, surfaceId)?.composer
-    saveChatPageState(resolvedChatId, { composer: {
+    const save = (imageAttachments: ChatAttachment[]) => saveChatPageState(resolvedChatId, { composer: {
       draft: [draft.inputText, saved?.draft ?? ''].map(part => part.trim()).filter(Boolean).join('\n\n'),
       imageAttachments: [...(saved?.imageAttachments ?? []), ...imageAttachments],
       quoteAttachments: [...(saved?.quoteAttachments ?? []), ...draft.quoteAttachments],
     } }, surfaceId)
-  }, [resolvedChatId, restoreQueuedMessage, surfaceId])
+    // An image that could not be stored comes back unchanged. Its bytes are then
+    // the only copy, so keep them, unless they are too big to save with the text.
+    const recoverable = persisted.map((attachment, index) => (
+      attachment === draft.imageAttachments[index] ? attachment : stripTransientAttachmentData([attachment])[0]
+    ))
+    if (!save(recoverable)) save(stripTransientAttachmentData(persisted))
+  }, [attachments, resolvedChatId, restoreQueuedMessage, surfaceId])
 
   /** Empty the composer as soon as its content is taken, before anything is
    * awaited: a second Enter must not send it again, and a later clear would
@@ -156,6 +170,41 @@ export function useChatQueue({
     attachments.clearAttachments()
     clearQuoteAttachments()
   }, [attachments, clearQuoteAttachments, editorRef, updateDraft])
+
+  /** Take the composer's attachments for sending. If one cannot be read, nothing
+   * is sent and the whole draft goes back. */
+  const takeComposer = React.useCallback(async (
+    content: ChatInputEditorContent,
+    mentionContexts: QueuedComposerMessage['mentionContexts'],
+  ): Promise<ChatAttachment[] | null> => {
+    const taken = attachments.attachments
+    clearComposer()
+    const ready = await materializeImageAttachmentsForSend(taken).catch((error) => {
+      warnChatSend('internal-page:queue-materialize-attachments-failed', {
+        message: error instanceof Error ? error.message : String(error),
+      })
+      return []
+    })
+    if (ready.length === taken.length) return ready
+    if (resolvedChatId) {
+      setRecoveryRetryError({
+        chatId: resolvedChatId,
+        message: 'Could not read an attachment, so nothing was sent. Remove it or attach it again.',
+      })
+    }
+    await returnDraft({
+      inputText: content.text.trim(),
+      html: content.html,
+      mentionContexts,
+      imageAttachments: taken.map(({ id, metadata }) => ready.find(attachment => attachment.id === id) ?? metadata),
+      quoteAttachments: [...quoteAttachments],
+      ...(content.modelSelection ? { runtime: runtimeForModelSelection(content.modelSelection) } : {}),
+    }, taken)
+    return null
+  }, [
+    attachments.attachments, clearComposer, quoteAttachments, resolvedChatId, returnDraft,
+    runtimeForModelSelection, setRecoveryRetryError,
+  ])
 
   const enqueueContent = React.useCallback(async (
     content: ChatInputEditorContent,
@@ -189,23 +238,10 @@ export function useChatQueue({
 
   const queueContent = React.useCallback(async (content: ChatInputEditorContent) => {
     const mentionContexts = getMentionContexts()
-    let imageAttachments: ChatAttachment[]
-    clearComposer()
-    try {
-      imageAttachments = await materializeImageAttachmentsForSend(attachments.attachments)
-    } catch (error) {
-      warnChatSend('internal-page:queue-materialize-attachments-failed', {
-        message: error instanceof Error ? error.message : String(error),
-      })
-      await returnDraft({
-        inputText: content.text.trim(), html: content.html, mentionContexts,
-        imageAttachments: attachments.attachments.map(attachment => attachment.metadata), quoteAttachments,
-      })
-      return
-    }
-
+    const imageAttachments = await takeComposer(content, mentionContexts)
+    if (!imageAttachments) return
     await enqueueContent(content, mentionContexts, imageAttachments)
-  }, [attachments.attachments, clearComposer, enqueueContent, getMentionContexts, quoteAttachments, returnDraft])
+  }, [enqueueContent, getMentionContexts, takeComposer])
 
   const steerContent = React.useCallback(async (content: ChatInputEditorContent) => {
     const trimmed = content.text.trim()
@@ -218,20 +254,8 @@ export function useChatQueue({
     }
 
     const mentionContexts = getMentionContexts()
-    let liveAttachments: ChatAttachment[]
-    clearComposer()
-    try {
-      liveAttachments = await materializeImageAttachmentsForSend(attachments.attachments)
-    } catch (error) {
-      warnChatSend('internal-page:steer-materialize-attachments-failed', {
-        message: error instanceof Error ? error.message : String(error),
-      })
-      await returnDraft({
-        inputText: trimmed, html: content.html, mentionContexts,
-        imageAttachments: attachments.attachments.map(attachment => attachment.metadata), quoteAttachments,
-      })
-      return
-    }
+    const liveAttachments = await takeComposer(content, mentionContexts)
+    if (!liveAttachments) return
     const tabAttachments = buildTabAttachments(mentionContexts)
     if (chatSteerBlockReason({
       attachments: liveAttachments,
@@ -297,8 +321,7 @@ export function useChatQueue({
       })
     }
   }, [
-    attachments.attachments,
-    clearComposer,
+    takeComposer,
     returnDraft,
     setRecoveryRetryError,
     canSteerActiveTurn,

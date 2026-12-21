@@ -199,7 +199,7 @@ test('Radius Core chat page owns the newtab UI and conversation chats', () => {
   assert.match(chatPageSource, /draftHydratedRef/)
   assert.match(chatPageSource, /clearEditorContent\(editorRef\.current\)/)
   assert.match(chatPageSource, /const queueContent = React\.useCallback/)
-  assert.match(chatPageSource, /materializeImageAttachmentsForSend\(attachments\.attachments\)[\s\S]*enqueueContent\(/)
+  assert.match(chatPageSource, /takeComposer\(content, mentionContexts\)[\s\S]*enqueueContent\(/)
   assert.match(chatPageSource, /attachments\.restoreAttachments\(queued\.imageAttachments\)/)
   assert.match(chatPageSource, /onSteer: async \(id: string\) =>/)
   assert.match(chatPageSource, /type: 'queue-steer'[\s\S]*queuedMessageId: id/)

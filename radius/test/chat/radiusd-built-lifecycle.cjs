@@ -318,6 +318,8 @@ const watch = (id, limit = 8) =>
         // Incremental text arrives as an opaque suffix, not a full changed row.
         // The actual chat page must still reconstruct and render it on reveal.
         receivedTail ||= [...u.changed, ...(u.itemPatches ?? [])].some(row => row.includes('Streamed paragraph 64'))
+        // A steer can arrive in a patch, whose turn carries the full message list.
+        for (const { turn } of (u.itemPatches ?? []).map(row => JSON.parse(row))) rows[turn.id] = { ...rows[turn.id], ...turn }
         window.last = {
           order: u.order, active: u.active, queued: u.queueUnchanged ? window.last?.queued : u.queued, more: u.hasEarlier, receivedTail,
           states: u.order.map(id => rows[id].status), transcript: JSON.stringify(u.order.map(id => rows[id]))
@@ -331,6 +333,10 @@ const until = (cond) =>
   wait(async () => {
     const t = await state()
     if (t && cond(t)) return t
+  }).catch(async (error) => {
+    // Say what the watcher last saw; the bare condition does not.
+    console.log('last update', String(cond), JSON.stringify(await state()).slice(0, 6000))
+    throw error
   })
 async function finished(n) {
   const t = await until((t) => !t.active && t.order.length === n)
@@ -800,6 +806,7 @@ async function exerciseSurfaces() {
       await until((t) => t.queued?.length === (type === 'queue' ? 1 : 0))
     }
     await until((t) => t.active && t.transcript.includes('queued'))
+    await wait(() => app.run(tab.wc, 'document.body.innerText.includes("queued")'))
   }
   const web = []
   for (let i = 0; i < 2; i++) {
