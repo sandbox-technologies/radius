@@ -36,7 +36,24 @@ void app.whenReady().then(async () => {
   if (phase === 'save') {
     assert.equal(tabs.list().length, 0)
     const a = await tabs.create({ url: url('teal') })
-    const tmp = await tabs.create({ url: url('red'), active: false })
+    const create = window.createBrowserTabs
+    const calls: Electron.CreateBrowserTabsOptions[] = []
+    window.createBrowserTabs = options => {
+      calls.push(options)
+      return create.call(window, options)
+    }
+    let tmp: number
+    try {
+      ;[tmp] = tabs.createMany(1, { url: url('red'), active: false })
+    } finally {
+      window.createBrowserTabs = create
+    }
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].lazyBrowserTabs, true)
+    assert.equal(calls[0].emitCreatedEvents, false)
+    assert.equal(calls[0].resultMode, 'webContentsHandleIds')
+    assert(Number.isSafeInteger(tmp) && tmp > 0)
+    assert.equal(tabs.activeId, a)
     await tabs.activate(tmp)
     assert.equal(tabs.activeId, tmp)
     await tabs.next()
