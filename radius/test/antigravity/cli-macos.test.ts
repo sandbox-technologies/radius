@@ -7,6 +7,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { connectAcp, type AcpClient } from '../../src/main/lib/acp/connection.ts'
+import { acpCatalogFromModels, type AcpSessionCatalog } from '../../src/main/lib/acp/model-catalog.ts'
 import { ensureAgentRuntimeExecutable } from '../../src/main/lib/agent-runtime/binary-installer.ts'
 import { ANTIGRAVITY_ACP_APP_DATA_DIRECTORY, launchAntigravityAcp } from '../../src/main/lib/antigravity/launch.ts'
 
@@ -55,10 +56,16 @@ test('the pinned Antigravity CLI loads a session created by a previous process',
   }
 
   const params = { cwd, mcpServers: [] }
-  const { sessionId, configOptions } = await withAcp((acp) => acp.newSession(params))
-  assert.ok(sessionId)
   // Radius has no other source for the model picker.
-  assert.ok(configOptions?.some(option => option.category === 'model'))
-  const loaded = await withAcp((acp) => acp.loadSession({ ...params, sessionId }))
-  assert.ok(loaded)
+  const assertModels = (session: AcpSessionCatalog) => {
+    const catalog = acpCatalogFromModels({
+      provider: 'antigravity', label: 'Antigravity', shortLabel: 'Antigravity', defaultModel: 'antigravity-default', models: [],
+    }, session)
+    assert.ok(catalog?.models.length)
+    assert.ok(catalog.providerDefaultModel)
+  }
+  const created = await withAcp((acp) => acp.newSession(params))
+  assert.ok(created.sessionId)
+  assertModels(created)
+  assertModels(await withAcp((acp) => acp.loadSession({ ...params, sessionId: created.sessionId })))
 })
