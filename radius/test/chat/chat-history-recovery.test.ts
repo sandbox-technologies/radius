@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import type { CanonicalRadiusAgentEvent } from '@inspector/chat-core'
 import type { ChatMessage } from '@inspector/contracts'
-import { openAgentChatDatabase } from '../../src/main/lib/chat/chat-sqlite.ts'
+import { ensureAgentChatSchema, openAgentChatDatabase } from '../../src/main/lib/chat/chat-sqlite.ts'
 import { ConversationService } from '../../src/main/radiusd/conversation-service.ts'
 import { decodeConversation } from '../../src/shared/chat/conversation.ts'
 import { SqliteChatHistoryStore } from '../../src/main/lib/chat/chat-history-store.ts'
@@ -206,4 +206,40 @@ test('recovery fills an empty assistant placeholder once and puts the reply afte
   assert.deepEqual(loaded[2].parts, [{ type: 'text', text: 'Recovered answer' }])
   assert.deepEqual(recoverChatHistoryReplies(f.db, conversationId, loaded), loaded)
   assert.deepEqual(messages[1].parts, [], 'caller and durable message remain unchanged')
+})
+
+test('upgrade links only unique legacy prompts and rolls back the marker with a failed write', async t => {
+  const f = await fixture(t)
+  const base = 1700000000000
+  const prompt = (i: number) => ({
+    ...user(i), metadata: { createdAt: base + i * 5000 },
+  })
+  f.legacy([prompt(0), prompt(1), prompt(2), prompt(3), prompt(4),
+    { ...prompt(5), metadata: { ...prompt(5).metadata, turnId: 'existing' } }])
+  for (let i = 0; i <= 5; i++) {
+    const stamp = base + i * 5000
+    f.turn('t' + i, i, stamp + (i === 3 ? 2000 : 30))
+    f.db.prepare('UPDATE turns SET request_id = ? WHERE id = ?').run(
+      i === 4 ? 'unknown' : `chat-${stamp + 10}-abc`, 't' + i)
+    f.event(1, 'message.completed', { itemId: 'answer', phase: 'final_answer', text: 'Reply' }, 't' + i)
+  }
+  f.turn('retry', 1, base + 8000)
+  f.turn('nearby', 7, base + 10050)
+  f.db.exec(`
+    DELETE FROM chat_schema_markers WHERE name = 'legacy-prompt-turn-links-v1';
+    INSERT OR IGNORE INTO chat_conversations
+      (conversation_id, session_id, scope_id, persistence_root_path, label, created_at, updated_at, last_used_at)
+      SELECT session_id, session_id, scope_id, persistence_root_path, '', 1, 1, 1 FROM chat_sessions;
+    CREATE TRIGGER fail_upgrade BEFORE UPDATE ON chat_messages BEGIN SELECT RAISE(ABORT, 'forced'); END;
+  `)
+  assert.throws(() => ensureAgentChatSchema(f.db), /forced/)
+  f.db.exec('DROP TRIGGER fail_upgrade')
+  ensureAgentChatSchema(f.db)
+  const messages = () => (f.db.prepare('SELECT message_json FROM chat_messages ORDER BY ordinal').all() as
+    { message_json: string }[]).map(row => JSON.parse(row.message_json))
+  assert.deepEqual(messages().map(m => m.metadata.turnId), ['t0', undefined, undefined, undefined, undefined, 'existing'])
+  assert.deepEqual(f.cold().find(turn => turn.id === 't0')?.messages[0].parts, prompt(0).parts)
+  f.db.exec("DELETE FROM turns WHERE id = 'retry'")
+  ensureAgentChatSchema(f.db)
+  assert.equal(messages()[1].metadata.turnId, undefined)
 })
