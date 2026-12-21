@@ -9,6 +9,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { decodeTabId, encodeTabId, encodeWindowId } from '@sandbox-technologies/radius-cli/protocol'
 import { call } from './radiusd-client'
+import { olderRadiusd, queueResult } from './older-radiusd'
 import type { HostEffect } from './turn-host'
 import { BrowserTakeovers } from './browser-takeovers'
 import type {
@@ -204,12 +205,13 @@ export const chatTurnService = {
         return await call('resolveAsyncQuestion', write.payload)
           ? { ok: true } : { ok: false, error: 'This question is no longer available.' }
       case 'queue':
-        return await call('updateQueue', write.command) ?? { ok: true }
+        return queueResult(await call('updateQueue', write.command))
       case 'cancel':
         await this.cancelConversation(write.conversationId)
         break
       case 'select-runtime':
         await call('selectRuntime', write.identity, write.runtime)
+          .catch(error => olderRadiusd.selectRuntime(error, write.identity, write.runtime))
         break
       default: throw Error('Unknown conversation operation')
     }
@@ -244,6 +246,7 @@ export const chatTurnService = {
       }
       if (steer) {
         const result = await call('steerConversation', request, host, steer)
+          .catch(error => olderRadiusd.steerConversation(error, request, host, steer))
         if (!result.queued) {
           origins.delete(request.requestId)
           tabs?.end(result.ok)

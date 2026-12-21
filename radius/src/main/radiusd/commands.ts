@@ -154,9 +154,9 @@ export const commands = {
   startTurn: turns.startTurn.bind(turns),
   steerConversation: turns.steerConversation.bind(turns),
   async selectRuntime(identity: import('@shared/chat/contracts').BrowserShellChatIdentity,
-    runtime: import('@shared/chat/contracts').BrowserShellRuntimeSelection) {
-    getChatConversationIndexStore().selectRuntime(identity, runtime)
-    const mode = runtime.permissionMode
+    choice: import('@shared/chat/contracts').ConversationRuntimeChoice) {
+    getChatConversationIndexStore().selectRuntime(identity, choice)
+    const mode = choice.permissionMode
     if (mode) {
       await claudeSessionRuntime.ifStarted(service => service.setLivePermissionMode(identity.conversationId, mode), false)
     }

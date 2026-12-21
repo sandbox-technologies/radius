@@ -1,5 +1,5 @@
 import { conversationMetadataCommitted } from './conversation-changes'
-import type { BrowserShellChatIdentity, BrowserShellRuntimeSelection, BrowserShellChatConversationTitleReplacePolicy } from '@shared/chat/contracts'
+import type { BrowserShellChatIdentity, BrowserShellChatConversationTitleReplacePolicy, ConversationRuntimeChoice } from '@shared/chat/contracts'
 import { isBrowserShellPermissionMode } from '@shared/chat/agent-permission-settings'
 import {
   ensureAgentChatSchema,
@@ -419,9 +419,22 @@ export class SqliteChatConversationIndexStore {
     for (const entry of entries) conversationMetadataCommitted(entry.conversationId)
   }
 
-  selectRuntime(identity: BrowserShellChatIdentity, selection: BrowserShellRuntimeSelection) {
-    const runtime = normalizeRuntime({ selection, status: 'conversation-scoped' })
-    if (!runtime || !identity.conversationId.trim()) throw Error('Invalid conversation runtime')
+  selectRuntime(identity: BrowserShellChatIdentity, choice: ConversationRuntimeChoice) {
+    if (!identity.conversationId.trim()) throw Error('Invalid conversation runtime')
+    const saved = this.getByConversationId(identity.conversationId)?.runtime
+    const { model, permissionMode, chatMode } = choice.selection
+    // The first message ends inheritance for good. A window that has not seen
+    // it yet must not reopen the chat to later settings changes.
+    const status = saved?.status === 'conversation-scoped' ? saved.status : choice.status
+    // Permissions and plan mode are chosen separately from the model.
+    const shared = { ...(permissionMode ? { permissionMode } : {}), ...(chatMode ? { chatMode } : {}) }
+    const selection = model
+      ? { permissionMode: saved?.selection.permissionMode, chatMode: saved?.selection.chatMode, ...choice.selection }
+      : saved && { ...saved.selection, ...shared }
+    // With no model chosen or saved, the chat still follows the default model.
+    if (!selection) return
+    const runtime = normalizeRuntime({ selection, status })
+    if (!runtime) throw Error('Invalid conversation runtime')
     const now = Date.now()
     this.db.prepare(`
       INSERT INTO chat_conversations (conversation_id, session_id, scope_id, persistence_root_path,

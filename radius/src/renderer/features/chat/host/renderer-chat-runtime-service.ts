@@ -1,6 +1,6 @@
 import { browserShellTabExtrasStore } from '@renderer/features/tabs/state/tab-extras-store'
 import type { BrowserShellAgentAuthStatuses } from '@shared/agent-auth/contracts'
-import type { BrowserShellRuntimeSelection } from '@shared/chat/contracts'
+import type { BrowserShellRuntimeSelection, ConversationRuntimeChoice } from '@shared/chat/contracts'
 import type { DeclaredRuntimeDefaults, NewChatRuntimeScope } from '../runtime/browser-shell-runtime-selection'
 import {
   newChatRuntimeDefaultsFromSettings,
@@ -299,6 +299,17 @@ export class RendererChatRuntimeService {
     if (commit && Object.keys(patch).some(key => key !== 'agentExecutionMode')) this.commitRuntimeSelection(conversationId)
   }
 
+  /** The chat's own choices. Resolving them first would also save the current
+   * defaults, and an empty chat would stop following settings. */
+  readonly getRuntimeChoice = (conversationId: string): ConversationRuntimeChoice => {
+    const state = this.state.getSnapshot()
+    return {
+      selection: state.runtimeByConversationId[conversationId] ?? {},
+      status: state.runtimeStatusByConversationId[conversationId] ?? 'inheriting',
+      permissionMode: this.getRuntimeSelection(conversationId).permissionMode,
+    }
+  }
+
   /** Index publication only fills missing selections. A choice made by the shell
    * must commit in radiusd, or the next metadata update restores the old one. */
   private commitRuntimeSelection(conversationId: string): void {
@@ -314,7 +325,7 @@ export class RendererChatRuntimeService {
     void write({
       type: 'select-runtime',
       identity: { browserTabId, conversationId, sessionId, scopeId, persistenceRootPath, profileId },
-      runtime: this.getRuntimeSelection(conversationId),
+      runtime: this.getRuntimeChoice(conversationId),
     }).then(result => {
       if (!result.ok) console.warn('[chat] could not save the runtime selection', result.error)
     }, error => console.warn('[chat] could not save the runtime selection', error))

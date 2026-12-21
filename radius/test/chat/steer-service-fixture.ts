@@ -11,11 +11,11 @@ const source = ts.createSourceFile('chat-turn-service.ts', readFileSync(new URL(
 ), 'utf8'), ts.ScriptTarget.Latest, true)
 const service = source.statements.find((node): node is ts.ClassDeclaration =>
   ts.isClassDeclaration(node) && node.name?.text === 'ChatTurnService')!
-import { chatSteerFileAttachments } from '../../src/shared/chat/steer-attachments'
+import { latestUserTextFromRequest, steerImagesFromRequest, steerMessageFromRequest } from '../../src/shared/chat/steer-message'
 const members = ['steerConversation', 'steerActiveTurnFromStartRequest', 'steerAttempts', 'steerTurn', 'deliverSteer', 'buildRuntimeExtensionSink', 'cancelActiveTurn', 'cancelActiveTurnForReplacement', 'disposeActiveTurn', 'runAgentTurn', 'endTurn'].map(name =>
   service.members.find(node => node.name?.getText(source) === name)!.getText(source))
 const helpers = source.statements.filter(node => ts.isFunctionDeclaration(node)
-  && ['latestUserTextFromRequest', 'steerImagesFromRequest', 'isTurnSteerable', 'createSteerReadiness'].includes(node.name?.text ?? ''))
+  && ['isTurnSteerable', 'createSteerReadiness'].includes(node.name?.text ?? ''))
 const compiled = ts.transpileModule(`${helpers.map(node => node.getText(source)).join('\n')}
   class Service { ${members.join('\n')} }; exports.Service = Service; exports.createSteerReadiness = createSteerReadiness`, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -41,7 +41,7 @@ export function steerServiceFixture(options: {
   }; createSteerReadiness: () => { promise: Promise<void>; resolve: () => void } }
   vm.runInNewContext(compiled, {
     randomUUID: () => "steer-id",
-    chatSteerFileAttachments, exports, Error, queueMicrotask, conversationCommitted() {}, emitHostEffect() {}, discardBrowserTraceForTurn() {}, reportTurnStall() {}, parseAsyncQuestionReplies, clearInterval, clearTimeout,
+    latestUserTextFromRequest, steerImagesFromRequest, steerMessageFromRequest, exports, Error, queueMicrotask, conversationCommitted() {}, emitHostEffect() {}, discardBrowserTraceForTurn() {}, reportTurnStall() {}, parseAsyncQuestionReplies, clearInterval, clearTimeout,
     logChatSendDebug() {}, warnChatSendDebug() {},
     blockedWorkspaceActivity: () => false,
     hideBrowserHarnessCursorForLease() {}, cancelPermissionsForRequest() {}, abortActiveRuntimeRun() {}, reportHarnessFailureToSentry() {},

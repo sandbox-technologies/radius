@@ -1,4 +1,5 @@
 // Run from radius/ after the production build, with the pinned native CLIs in RADIUS_AGENT_RUNTIME_ROOT.
+// Set RADIUS_PREVIOUS_BUILD to the radius/ folder of an older build to start from that version.
 // Real desktop, private profile and loopback-only provider responses. No account credentials.
 const fs = require('node:fs'),
   { spawn } = require('node:child_process'),
@@ -211,14 +212,15 @@ let version = 1
 function installation() {
   const dir = root + '/build-' + version
   if (fs.existsSync(dir)) return dir
+  const source = version === 1 && process.env.RADIUS_PREVIOUS_BUILD || process.cwd()
   fs.mkdirSync(dir + '/out', { recursive: true })
   for (const name of ['node_modules', 'native', 'resources', 'assets', 'lib',
-    ...fs.readdirSync('out').filter(name => name !== 'main').map(name => 'out/' + name)]) {
-    fs.symlinkSync(process.cwd() + '/' + name, dir + '/' + name, 'junction')
+    ...fs.readdirSync(source + '/out').filter(name => name !== 'main').map(name => 'out/' + name)]) {
+    fs.symlinkSync(source + '/' + name, dir + '/' + name, 'junction')
   }
-  fs.cpSync('out/main', dir + '/out/main', { recursive: true })
+  fs.cpSync(source + '/out/main', dir + '/out/main', { recursive: true })
   const build = '1.0.' + version
-  fs.writeFileSync(dir + '/package.json', JSON.stringify({ ...require('../../package.json'), version: build }))
+  fs.writeFileSync(dir + '/package.json', JSON.stringify({ ...require(source + '/package.json'), version: build }))
   const chunks = dir + '/out/main/chunks/'
   const protocol = fs.readdirSync(chunks).find(name => name.startsWith('protocol-') && name.endsWith('.js'))
   assert(protocol, 'Missing built radiusd protocol chunk')
@@ -471,9 +473,22 @@ async function providers(env) {
     })
     await wait(async () => (await tabs()).find(matches)?.title === 'test slow')
     await checkChrome()
+    // The turn still belongs to the radiusd from before the update.
+    const updatedPage = (await app.windows()).find(w => !w[2] && decodeURIComponent(w[1]).includes(id))[0]
+    const mutate = command => app.run(updatedPage, 'chrome.corona.agent.mutate(' + JSON.stringify({ conversationId: id, ...command }) + ')')
+    const savedMode = async () => (await invoke('lookupChatConversation', { conversationId: id })).runtime.selection.permissionMode
+    for (const permissionMode of ['ask', 'bypass']) {
+      assert((await mutate({ type: 'select-runtime', runtime: { permissionMode } })).ok)
+      await wait(async () => await savedMode() === permissionMode)
+    }
+    assert((await mutate({ type: 'steer', text: 'after update', clientMessageId: id + 'after-update' })).ok)
+    assert((await mutate({ type: 'steer', text: 'to this turn', clientMessageId: id + 'to-this-turn', expectedTurnId: firstId })).ok)
+    assert.equal(daemonSocket(), original)
     restartTurn.resolve()
     restartTurn = undefined
     const a = await finished(1)
+    assert.match(a.transcript, /after update/)
+    assert.match(a.transcript, /to this turn/)
     await wait(() => daemonSocket() && daemonSocket() !== original)
     await verifyIndex()
     await checkChrome()

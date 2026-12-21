@@ -34,10 +34,18 @@ export type ConversationReply =
   | { type: 'replyToPlan'; payload: BrowserShellPlanReplyPayload }
   | { type: 'resolveQuestion'; payload: BrowserShellQuestionResolvePayload }
 
+/** What a chat saves: its own choices, and whether settings still fill in the rest.
+ * `permissionMode` is the resolved mode for a session that is already running. */
+export type ConversationRuntimeChoice = {
+  selection: Partial<BrowserShellRuntimeSelection>
+  status: import('./history-contracts').ConversationRuntimeStatus
+  permissionMode?: BrowserShellPermissionMode
+}
+
 export type ConversationWrite =
   | ConversationReply
   | { type: 'submit'; request: BrowserShellChatTurnStartRequest; steer?: { expectedTurnId?: string; strict?: boolean } }
-  | { type: 'select-runtime'; identity: BrowserShellChatIdentity; runtime: BrowserShellRuntimeSelection }
+  | { type: 'select-runtime'; identity: BrowserShellChatIdentity; runtime: ConversationRuntimeChoice }
   | { type: 'cancel'; conversationId: string }
   | { type: 'queue'; command: QueueCommand }
 

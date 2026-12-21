@@ -158,7 +158,7 @@ export async function admitConversationMutation(input: unknown, conversationId: 
     selections.setRuntimeSelection(conversationId, command.runtime, false)
     const runtime = selections.getRuntimeSelection(conversationId)
     if (command.userPick) selections.recordRuntimePick({ conversationId, browserTabId }, runtime)
-    return shell.chatWrite({ type: 'select-runtime', identity: context.identity, runtime })
+    return shell.chatWrite({ type: 'select-runtime', identity: context.identity, runtime: selections.getRuntimeChoice(conversationId) })
   }
   const patch = command.runtime
   if (patch && (patch.revision === undefined || patch.revision >= (context.runtime.revision ?? 0))) {
