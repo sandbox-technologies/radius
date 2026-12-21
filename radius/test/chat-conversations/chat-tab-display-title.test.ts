@@ -259,6 +259,7 @@ test('chat tab metadata uses the chat favicon after first message activity', () 
       },
     }),
     {
+      lastMessageAt: 123,
       displayTitle: 'Login Flow Cleanup',
       displayTitleSource: 'chat',
       faviconOverride: CHAT_PAGE_CONVERSATION_FAVICON_DATA_URI,
@@ -276,6 +277,7 @@ test('chat tab metadata uses the white chat favicon after first message activity
       faviconTheme: 'dark',
     }),
     {
+      lastMessageAt: 123,
       displayTitle: 'Login Flow Cleanup',
       displayTitleSource: 'chat',
       faviconOverride: CHAT_PAGE_CONVERSATION_DARK_FAVICON_DATA_URI,
@@ -296,6 +298,7 @@ test('chat tab metadata includes favicon response state for known conversations'
       faviconBadgeColor: '#7DAFEF',
     }),
     {
+      lastMessageAt: 123,
       displayTitle: 'Login Flow Cleanup',
       displayTitleSource: 'chat',
       faviconBadgeColor: '#7DAFEF',
@@ -316,6 +319,7 @@ test('chat tab metadata carries the checked-out branch as hover-card subtext', (
       },
     }),
     {
+      lastMessageAt: 123,
       displayTitle: 'Login Flow Cleanup',
       displayTitleSource: 'chat',
       faviconOverride: CHAT_PAGE_CONVERSATION_FAVICON_DATA_URI,
@@ -338,6 +342,7 @@ test('chat tab metadata carries dark favicon theme for response state', () => {
       faviconTheme: 'dark',
     }),
     {
+      lastMessageAt: 123,
       displayTitle: 'Login Flow Cleanup',
       displayTitleSource: 'chat',
       faviconBadgeColor: '#7DAFEF',

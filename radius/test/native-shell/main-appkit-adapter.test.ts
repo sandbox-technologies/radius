@@ -1,3 +1,4 @@
+import { FOCUSED_NEWTAB_URL } from '../../src/shared/internal-pages/urls'
 import assert from 'node:assert/strict'
 import { nativeTabMoveStructure } from '../../src/main/browser-runtime/tab-move-fence'
 import test from 'node:test'
@@ -103,6 +104,7 @@ test('main projection provides product icons and native cached website pixels wi
   const model = f.session.getSnapshot().model
   const images = new Map([[33, 'data:image/png;base64,AA==']])
   const state = projectAppKitWindow(model, { ...presentation, favicons: images }, 1)
+  assert.deepEqual(state.tabs.map(tab => tab.isChatPane), [true, false, false])
   assert(state.tabs.every(tab => tab.favicons[0]?.startsWith('data:image/')))
   assert.notEqual(state.tabs[0].favicons[0], state.tabs[1].favicons[0])
   assert.equal(state.tabs[2].favicons[0], images.get(33))
@@ -116,6 +118,7 @@ test('AppKit clears the unresolved agent icon when the renderer clears the unrea
   f.change({ states: [{ id: 11, url: buildRadiusCoreExtensionSurfaceUrl('chat', { query: { id: 'first' } })! }] })
   const model = f.session.getSnapshot().model
   const native = projectAppKitWindow(model, presentation, 1)
+  assert.equal(native.tabs[0].isChatPane, true)
   const rendererChat = { ...native.tabs[0], url: chatUrl }
   const darkPresentation = { ...presentation, dark: true }
   const unread = projectAppKitWindow(model, darkPresentation, 2, {
@@ -283,10 +286,10 @@ function setup(result: unknown = { closed: false }, clearCapability = false) {
   const menus: unknown[] = []
   let menuResult: TabContextMenuShowResponse = { action: 'reload-tab' }
   const session = new BrowserWindowSession({ read: () => model,
-    capabilities: [{ descriptor: { id: 'omnibox', title: 'Navigation', commands: [{ id: 'new-tab', title: 'New tab' }, { id: 'focus-address', title: 'Address' }, { id: 'search-tabs', title: 'Search tabs' }] },
+    capabilities: [{ descriptor: { id: 'omnibox', title: 'Navigation', commands: [{ id: 'new-tab', title: 'New tab' }, { id: 'focus-address', title: 'Address' }, { id: 'actions', title: 'Commands' }, { id: 'search-tabs', title: 'Search tabs' }] },
       load: async () => ({ execute: async (command, argument) => {
         commands.push({ type: 'capability', capability: 'omnibox', command, ...(argument === undefined ? {} : { argument }) }); return result
-      }, dispose() {} }) }, { descriptor: { id: 'splits', title: 'Split panes', commands: ['show', 'split', 'open', 'open-picker', 'move', 'separate'].map(id => ({ id, title: id })) },
+      }, dispose() {} }) }, { descriptor: { id: 'splits', title: 'Split panes', commands: ['show', 'split', 'open', 'open-url', 'open-picker', 'move', 'separate'].map(id => ({ id, title: id })) },
       load: async () => ({ execute: async (command, argument) => {
         commands.push({ type: 'capability', capability: 'splits', command, argument }); return result
       }, dispose() {} }) }, { descriptor: { id: 'tear-out', title: 'Drag', commands: [{ id: 'intent', title: 'Drag' }] },
@@ -298,6 +301,9 @@ function setup(result: unknown = { closed: false }, clearCapability = false) {
       }, dispose() {} }) }, { descriptor: { id: 'tab-creation', title: 'Tab creation', commands: [{ id: 'open', title: 'Open' }] },
       load: async () => ({ execute: async (command, argument) => {
         commands.push({ type: 'capability', capability: 'tab-creation', command, argument }); return result
+      }, dispose() {} }) }, { descriptor: { id: 'tab-groups', title: 'Groups', commands: [{ id: 'clear', title: 'Clear' }] },
+      load: async () => ({ execute: async (command, argument) => {
+        commands.push({ type: 'capability', capability: 'tab-groups', command, argument }); return result
       }, dispose() {} }) }, { descriptor: { id: 'group-creation', title: 'Grouped tabs', commands: [{ id: 'open', title: 'Open' }] },
       load: async () => ({ execute: async (command, argument) => {
         commands.push({ type: 'capability', capability: 'group-creation', command, argument }); return result
@@ -337,7 +343,7 @@ function setup(result: unknown = { closed: false }, clearCapability = false) {
     structure: () => nativeTabMoveStructure(model),
     dispatch: (intent: NativeBrowserShellIntent) => onIntent(intent),
     change(patch: Partial<BrowserWindowModel>) { model = { ...model, ...patch }; changed() },
-    intent(action: 'reorder-group' | 'reorder-tab' | 'activate-tab' | 'focus-split-cell' | 'tab-tear-out' | 'new-tab' | 'open-tab-search' | 'open-split-menu' | 'split-menu-command' | 'clear-tabs' | 'close-tab' | 'close-split-cell' | 'reload-active-tab' | 'focus-address' | 'open-extensions' | 'tab-command' | 'open-tab-context-menu' | 'open-group-context-menu' | 'group-command',
+    intent(action: 'reorder-group' | 'reorder-tab' | 'activate-tab' | 'focus-split-cell' | 'tab-tear-out' | 'new-tab' | 'open-command-palette' | 'open-tab-search' | 'open-split-menu' | 'split-menu-command' | 'clear-tabs' | 'close-tab' | 'close-split-cell' | 'reload-active-tab' | 'focus-address' | 'open-extensions' | 'tab-command' | 'open-tab-context-menu' | 'open-group-context-menu' | 'group-command',
       commandId: string = action, tabCommand = 'duplicate', groupId = 'native-7') {
       const state = states.at(-1)!
       const intent = { protocolVersion: state.protocolVersion, shellId: state.shellId, commandId,
@@ -353,6 +359,15 @@ function setup(result: unknown = { closed: false }, clearCapability = false) {
     },
   }
 }
+
+test('Toolbar plus opens a fresh chat in the selected group', async () => {
+  const f = setup()
+  f.change({ states: [{ id: 11, groupId: 7 }, { id: 22 }], groups: [{ id: 7, title: 'Work', collapsed: false }] })
+  f.intent('new-tab')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(f.commands, [{ type: 'capability', capability: 'group-creation', command: 'open',
+    argument: { groupId: 'native-7', url: FOCUSED_NEWTAB_URL } }])
+})
 
 test('main AppKit selection preserves the native tab/cell identity instead of reconstructing split focus', async () => {
   const f = setup({ success: true, revision: 9, layoutRevision: 4 })
@@ -485,6 +500,16 @@ test('headless project group menu enables naming without enabling managed topolo
   f.adapter.dispose(); f.session.dispose()
 })
 
+test('sidebar command button opens the root palette', async () => {
+  const f = setup()
+  f.intent('open-command-palette')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(f.commands, [{ type: 'capability', capability: 'omnibox', command: 'actions' }])
+  assert.deepEqual(f.forwarded, [])
+  assert.equal(f.replies.at(-1)?.status, 'accepted')
+  f.adapter.dispose(); f.session.dispose()
+})
+
 test('native Search Tabs opens the main palette without a renderer', async () => {
   const f = setup()
   f.intent('open-tab-search')
@@ -501,7 +526,9 @@ for (const attached of [false, true]) test(`native split picker and commands rem
   f.intent('open-split-menu')
   f.intent('split-menu-command', 'move', 'move-tab-left')
   f.intent('split-menu-command', 'separate', 'separate-tab-from-split')
-  f.intent('split-menu-command', 'open', 'add-down-split')
+  const open = f.intent('split-menu-command', 'open', 'add-down-split')
+  if (open.action !== 'split-menu-command') throw Error('Expected split intent')
+  f.dispatch({ ...open, commandId: 'drag', command: 'add-left-split', chatCompanion: true })
   await new Promise(resolve => setImmediate(resolve))
   const fence = { tabId: 11, cellId: 'cell', expectedRevision: 1, expectedLayoutRevision: 1 }
   assert.deepEqual(f.commands, [
@@ -510,6 +537,7 @@ for (const attached of [false, true]) test(`native split picker and commands rem
     { type: 'capability', capability: 'splits', command: 'move', argument: { ...fence, direction: 'left' } },
     { type: 'capability', capability: 'splits', command: 'separate', argument: fence },
     { type: 'capability', capability: 'splits', command: 'open-picker', argument: { ...fence, direction: 'down' } },
+    { type: 'capability', capability: 'splits', command: 'open-url', argument: { ...fence, direction: 'left', url: FOCUSED_NEWTAB_URL } },
   ])
   assert.deepEqual(f.forwarded, [])
   assert(f.replies.every(reply => reply.status === 'accepted'))
@@ -803,7 +831,8 @@ test('detaching a renderer leaves native chrome, observation and commands alive'
   assert.equal(f.hides(), 0)
   f.intent('new-tab')
   await new Promise(resolve => setImmediate(resolve))
-  assert.deepEqual(f.commands, [{ type: 'capability', capability: 'omnibox', command: 'new-tab' }])
+  assert.deepEqual(f.commands, [{ type: 'capability', capability: 'tab-creation', command: 'open',
+    argument: { url: 'radius://chat/', focus: 'chat-composer' } }])
   assert.equal(f.replies.at(-1)?.status, 'accepted')
   f.adapter.dispose()
   assert.equal(f.hides(), 1)
@@ -956,5 +985,15 @@ test('chat chrome never uses a URL or the previous document header while the ren
   assert.equal(fresh.addressBarPresentation.displaySubtitle, null)
   assert.equal(fresh.addressBarPresentation.displayTitle, 'New Chat')
   assert.equal(fresh.tabs[0].title, 'New Chat')
+  f.adapter.dispose(); f.session.dispose()
+})
+
+test('Clear targets the group without deleting it', async () => {
+  const f = setup()
+  f.change({ revision: 2, groups: [{ id: 7, collapsed: false }], states: [{ id: 11, groupId: 7 }, { id: 22 }] })
+  f.intent('group-command', 'clear', 'clear-group')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(f.commands, [{ type: 'capability', capability: 'tab-groups', command: 'clear',
+    argument: { groupId: 'native-7', expectedRevision: 2 } }])
   f.adapter.dispose(); f.session.dispose()
 })

@@ -10,7 +10,7 @@ import type { TabSearchRecentlyClosedEntry } from '../../src/shared/tab-search/c
 import { projectIdForRootPath } from '../../src/shared/workspaces/project-record'
 
 const flush = () => new Promise(resolve => setImmediate(resolve))
-function fixture(loadPageFavicon: (url: string) => Promise<string | null> = async () => null) {
+function fixture(loadPageFavicon: (url: string) => Promise<string | null> = async () => null, palette = false) {
   let valid = true, authorized = true, settingsChanged = () => {}, modelChanged = () => {}
   const configuration: ActionsConfiguration = { custom: [{ id: 'custom.docs', label: 'Docs', command: 'browser.open-url',
     args: { url: 'https://docs.example.test', target: 'new-tab' } }] }
@@ -28,7 +28,7 @@ function fixture(loadPageFavicon: (url: string) => Promise<string | null> = asyn
   const execute = async (command: BrowserWindowCommand) => { commands.push(command); return { tabId: 99 } }
   const presented: ReturnType<WindowActionsEnvironment['presentedTabs']>[number][] = []
   const environment: WindowActionsEnvironment = {
-    settings: () => ({ configuration, bindings: { platform: 'darwin', commands: [...BROWSER_SHORTCUTS, {
+    settings: () => ({ configuration, bindings: { platform: 'darwin', commands: [...BROWSER_SHORTCUTS.map(c => c.id === 'tabs.new' ? { ...c, remappable: true } : c), {
       id: 'custom.docs', label: 'Docs', category: 'radius', target: 'renderer',
     }] } as BrowserKeybindingsSnapshot }),
     observe: changed => { settingsChanged = changed; return () => { calls.push('unobserve-settings') } },
@@ -36,8 +36,16 @@ function fixture(loadPageFavicon: (url: string) => Promise<string | null> = asyn
       files: [{ path: 'src/main.ts', absolutePath: '/owned/project/src/main.ts' }], source: 'git', truncated: false } },
     presentedTabs: () => presented,
     recentlyClosed: () => { ledgerReads++; return closed() },
-    mainCommands: ['app.open-settings'], runMainCommand: (id, tabId) => { calls.push([id, tabId]) },
+    changeKeybinding: (id, accelerator) => { calls.push(['bind', id, accelerator]) },
+    copyPageLink: url => { calls.push(['copy', url]) },
+    mainCommands: ['app.open-settings', 'chat.focus-composer'], runMainCommand: (id, tabId) => { calls.push([id, tabId]) },
     profileCount: () => 2, spaceCount: () => 3,
+    spaces: {
+      list: () => [{ id: 'a', name: 'Home', active: true }, { id: 'b', name: 'Work', active: false }],
+      select: async id => { calls.push(['select-space', id]) },
+      rename: (id, name) => { calls.push(['rename-space', id, name]) },
+      create: () => { calls.push('create-space') },
+    },
   }
   const actions = createWindowActions('prompt', environment, { read: () => model, profile: () => profile,
     observe: changed => { modelChanged = changed; return () => { calls.push('unobserve-model') } },
@@ -50,13 +58,24 @@ function fixture(loadPageFavicon: (url: string) => Promise<string | null> = asyn
       splitTabWithUrl: async (url, direction = 'right', options) => { await execute({ type: 'open', url,
         placement: { splitTabId: options?.anchorTabId ?? 11, direction }, expectedRevision: model.revision }); return 99 },
     }),
-  }, recent)
+  }, recent, palette)
   return { actions, model, presented, profile, configuration, calls, commands, errors, recent,
     invalidate: () => { valid = false }, revoke: () => { authorized = false },
     setClosed: (load: typeof closed) => { closed = load }, reads: () => ledgerReads,
     changed: () => { settingsChanged(); modelChanged() },
   }
 }
+
+test('New Chat Tab keeps native group membership and Control Panel opens the unfiltered picker', async () => {
+  const f = fixture()
+  await f.actions.perform('tabs.new')
+  await f.actions.perform('address-bar.focus')
+  assert.deepEqual(f.commands, [
+    { type: 'capability', capability: 'group-creation', command: 'open',
+      argument: { groupId: 'native-7', url: FOCUSED_NEWTAB_URL } },
+    { type: 'capability', capability: 'omnibox', command: 'change-tab' },
+  ])
+})
 
 test('main Actions offer only implemented commands and honor configuration and recency', async () => {
   const f = fixture(), rows = f.actions.read()
@@ -213,4 +232,73 @@ test('removing a native workspace revokes its previously returned file rows', as
   f.model.groups = []
   await assert.rejects(f.actions.subactions.perform(rows[0]), /no longer open/)
   assert.deepEqual(f.commands, [])
+})
+
+test('window palette filters named Spaces, renames the active Space, and rejects stale targets', async () => {
+  const f = fixture(undefined, true)
+  const spaces = await f.actions.subactions.read({ path: ['palette.change-space'], query: 'wor', revision: 1 })
+  assert.deepEqual(spaces.map(row => row.title), ['Work'])
+  await f.actions.subactions.perform(spaces[0])
+  const rename = await f.actions.subactions.read({ path: ['palette.rename-space'], query: 'Studio', revision: 2 })
+  await f.actions.subactions.perform(rename[0])
+  assert.deepEqual(f.calls, [['select-space', 'b'], ['rename-space', 'a', 'Studio']])
+  f.revoke()
+  await assert.rejects(f.actions.subactions.perform(spaces[0]), /changed/)
+})
+
+test('group picker offers only live eligible groups and validates membership again on execution', async () => {
+  const f = fixture(undefined, true)
+  const available = () => f.actions.read().some(r => r.actionId === 'palette.move-group')
+  assert(!available())
+  f.model.groups.push({ id: 8, title: 'Café', collapsed: false })
+  f.model.states[1].groupId = 8
+  assert(available())
+  const rows = await f.actions.subactions.read({ path: ['palette.move-group'], query: 'cafe', revision: 1 })
+  assert.deepEqual(rows.map(r => r.title), ['Café'])
+  await f.actions.subactions.perform(rows[0])
+  assert.deepEqual(f.commands, [{ type: 'capability', capability: 'tab-groups', command: 'join',
+    argument: { tabId: 11, groupId: 'native-8', expectedRevision: 1 } }])
+  f.model.groups[1].metadataJson = JSON.stringify({ radius: { group: { managed: true } } })
+  assert(!available())
+  await assert.rejects(f.actions.subactions.perform(rows[0]), /no longer available/)
+  assert.equal(f.commands.length, 1)
+})
+
+test('palette switches page, chat and terminal controls with the active surface', async () => {
+  const f = fixture(undefined, true)
+  const get = (id: string) => f.actions.read().find(r => r.actionId === id)
+  assert.equal(get('chat.focus-composer')?.title, 'Site Settings')
+  assert(get('tabs.reload'))
+  assert(!get('nav.stop'))
+  assert.equal(get('palette.close-others')?.allowedToBeDefaultMatch, false)
+  assert(get('palette.copy-link'))
+  await f.actions.perform('palette.copy-link' as BrowserKeybindingsSnapshot['commands'][number]['id'])
+  assert.deepEqual(f.calls, [['copy', 'https://one.test/']])
+  f.model.states[0].loading = true
+  assert(get('nav.stop'))
+  assert(!get('tabs.reload'))
+  f.model.states[0].url = NEWTAB_URL
+  assert.equal(get('chat.focus-composer')?.title, 'Focus Composer')
+  for (const id of ['palette.mute', 'palette.copy-link', 'nav.stop', 'tabs.reload']) assert(!get(id))
+  f.model.states[0].url = 'radius://terminal/'
+  assert(!get('chat.focus-composer'))
+})
+
+test('palette keybinding changes require an eligible command, no conflicts and explicit confirmation', async () => {
+  const f = fixture(undefined, true)
+  const path = ['keybinding:tabs.new']
+  const edit = (query: string, revision: number) => f.actions.subactions.read({ path, query, revision })
+  assert(f.actions.read().find(r => r.actionId === 'tabs.new')?.canChangeKeybinding)
+  assert((await edit('', 1))[0].actionDisabledReason)
+  assert((await edit('K', 2))[0].actionDisabledReason)
+  assert.match((await edit('Command+W', 3))[0].title, /Close Tab/)
+  assert((await f.actions.subactions.read({ path: ['keybinding:palette.rename-space'], query: 'Command+K', revision: 4 }))[0].actionDisabledReason)
+  const [candidate] = await edit('Command+Control+Shift+9', 5)
+  assert.equal(candidate.actionDisabledReason, undefined)
+  assert.deepEqual(f.calls, [])
+  await f.actions.subactions.perform(candidate)
+  assert.equal(f.calls.length, 1)
+  assert.deepEqual((f.calls[0] as string[]).slice(0, 2), ['bind', 'tabs.new'])
+  assert.deepEqual(f.commands, [])
+  await assert.rejects(f.actions.subactions.perform(candidate), /expired/)
 })

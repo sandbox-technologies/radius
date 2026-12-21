@@ -133,7 +133,7 @@ int main(int argc,char**argv){@autoreleasepool{
       if (!reduced) Check([page.tutorialKeys.cue[@"shortcuts"] isEqual:@[ @[ @"↵" ] ]] &&
                             [page.tutorialKeys.cue[@"pressAmount"] doubleValue] > 0.99 &&
                             [browser.playbackFrame[@"picker"] isEqual:@"terminal"] && [browser.playbackFrame[@"selection"] integerValue] == 1,
-        @"Return presses while New Terminal in Group is selected");
+        @"Return presses while New Terminal is selected");
       CGFloat labelTop = NSMinY(page.tutorialKeycapCaption.frame);
       if (!reduced) {
         NSValue* card = [browser.prototypeView valueForKey:@"tutorialPickerCardBounds"];

@@ -20,6 +20,7 @@ import Foundation
 enum RadiusNativeAddProjectSource: String, Codable, Equatable, Sendable {
   case thisMac = "this-mac"
   case otherMac = "other-mac"
+  case connectHost = "connect-host"
 }
 
 /// Where the project's folder is.
@@ -1015,16 +1016,16 @@ private final class RadiusNativeAddProjectMachineRow: NSView {
   }
 
   override func mouseDown(with event: NSEvent) {
-    guard machine.state == .added, !machine.machine.isEmpty else {
+    guard let onSelect, machine.state == .added, !machine.machine.isEmpty else {
       super.mouseDown(with: event)
       return
     }
-    onSelect?(machine.machine)
+    onSelect(machine.machine)
   }
 
   override func accessibilityPerformPress() -> Bool {
-    guard machine.state == .added, !machine.machine.isEmpty else { return false }
-    onSelect?(machine.machine)
+    guard let onSelect, machine.state == .added, !machine.machine.isEmpty else { return false }
+    onSelect(machine.machine)
     return true
   }
 
@@ -1563,7 +1564,9 @@ final class RadiusNativeAddProjectOverlayView: NSView, NSTextFieldDelegate {
   init(request: RadiusNativeAddProjectDialogRequest, frame: CGRect) {
     self.request = request
     super.init(frame: frame)
-    if let chosen = request.chosen, !chosen.machine.isEmpty {
+    if request.source == .connectHost {
+      face = .addMac
+    } else if let chosen = request.chosen, !chosen.machine.isEmpty {
       place = .machine(chosen.machine)
     } else if request.source == .otherMac {
       // One of the person's other Macs when there is one; else the way to get one.
@@ -1579,7 +1582,7 @@ final class RadiusNativeAddProjectOverlayView: NSView, NSTextFieldDelegate {
     refresh()
     setAccessibilityElement(true)
     setAccessibilityRole(.group)
-    setAccessibilityLabel(RadiusNativeAddProjectDialogPresentation.projectTitle)
+    setAccessibilityLabel(titleLabel.stringValue)
     setAccessibilityIdentifier("radius.add-project-dialog")
   }
 
@@ -1655,7 +1658,7 @@ final class RadiusNativeAddProjectOverlayView: NSView, NSTextFieldDelegate {
     // Each answer about a Mac's folders is put in the path field, also one that names the folder already shown.
     if next.folders?.loading == true { shownPath = nil }
     request = next
-    if face == .addMac,
+    if face == .addMac, request.source != .connectHost,
       let fresh = Presentation.newlyAdded(previous: previous.machines, next: next.machines)
     {
       // The Mac that was just added is the one the person means: back to the question, with it picked.
@@ -1688,7 +1691,7 @@ final class RadiusNativeAddProjectOverlayView: NSView, NSTextFieldDelegate {
     card.layer?.borderColor = Style.border(dark).cgColor
     card.layer?.shadowOpacity = dark ? 0.36 : 0.18
 
-    let title = Presentation.title(face, place: place)
+    let title = request.source == .connectHost ? "Connect Remote Host" : Presentation.title(face, place: place)
     titleLabel.stringValue = title
     titleLabel.textColor = Style.title(dark)
     card.setAccessibilityLabel(title)
@@ -1743,7 +1746,7 @@ final class RadiusNativeAddProjectOverlayView: NSView, NSTextFieldDelegate {
     upButton.dark = dark
     pathField.dark = dark
     cancelButton.dark = dark
-    cancelButton.title = face == .project ? Presentation.cancel : Presentation.back
+    cancelButton.title = request.source == .connectHost ? "Done" : face == .project ? Presentation.cancel : Presentation.back
     // Going back in the middle of a check would leave it to finish behind the person's back.
     cancelButton.isEnabled = face == .project || !checking
     useButton.dark = dark
@@ -1824,7 +1827,9 @@ final class RadiusNativeAddProjectOverlayView: NSView, NSTextFieldDelegate {
     rows = request.machines.enumerated().map { index, machine in
       let row = RadiusNativeAddProjectMachineRow(machine: machine, dark: request.dark, index: index)
       row.onAction = { [weak self] id in self?.onEvent?(.addMachine(id: id)) }
-      row.onSelect = { [weak self] machine in self?.choose(.machine(machine)) }
+      if request.source != .connectHost {
+        row.onSelect = { [weak self] machine in self?.choose(.machine(machine)) }
+      }
       listContent.addSubview(row)
       return row
     }
@@ -2396,7 +2401,7 @@ final class RadiusNativeAddProjectOverlayView: NSView, NSTextFieldDelegate {
   @objc private func cancelPressed() {
     if placeMenu != nil {
       closeMenu()
-    } else if face == .project {
+    } else if face == .project || request.source == .connectHost {
       emit(.cancel)
     } else if !request.busy {
       choose(place)

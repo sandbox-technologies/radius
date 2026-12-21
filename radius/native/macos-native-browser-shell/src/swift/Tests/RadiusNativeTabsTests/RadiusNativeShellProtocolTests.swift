@@ -161,6 +161,7 @@ final class RadiusNativeShellProtocolTests: XCTestCase {
       .openGroupContextMenu(groupId: "group-contract", anchorRect: rect, point: point),
       .openSectionContextMenu(sectionId: "section-contract", collapsed: false, anchorRect: rect, point: point),
       .newTab,
+      .openCommandPalette, .connectRemoteHost,
       .setSidebarCollapsed(collapsed: true),
       .closeSplitCell(tabId: 11, cellId: "cell-primary"),
       .navigateBack(tabId: 11),
@@ -222,8 +223,9 @@ final class RadiusNativeShellProtocolTests: XCTestCase {
       .splitMenuCommand(
         tabId: 11,
         cellId: "cell-primary",
-        command: .select,
-        targetTabId: 12
+        command: .addLeftSplit,
+        targetTabId: nil,
+        chatCompanion: true
       ),
       .newWorktreeInSection(sectionId: "section-contract"),
       .resizeSidebar(width: 248),

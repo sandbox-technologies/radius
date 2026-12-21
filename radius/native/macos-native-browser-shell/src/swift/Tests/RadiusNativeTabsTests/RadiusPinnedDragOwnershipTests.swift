@@ -156,6 +156,38 @@ final class RadiusPinnedDragOwnershipTests: XCTestCase {
   }
 
   @MainActor
+  func testPinnedTabCanStartAnEmptyRegularList() throws {
+    _ = NSApplication.shared
+    for count in [1, 3] {
+      let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 900, height: 700),
+        styleMask: [.borderless], backing: .buffered, defer: false)
+      let host = NSView(frame: window.contentView!.bounds)
+      window.contentView!.addSubview(host)
+      var intents: [[String: Any]] = []
+      let state = RadiusNativeBrowserShellState(shellId: "unpin-first", activeTabId: 1,
+        tabs: (1...count).map { .init(tabId: $0, title: "Pinned", active: $0 == 1, pinned: true) })
+      let controller = RadiusNativeBrowserShellController(sourceView: host, state: state,
+        intentHandler: { intents.append($0) })
+      controller.debugSetReducedMotion(true)
+      XCTAssertTrue(controller.attach())
+      defer { controller.detach() }
+      window.contentView!.layoutSubtreeIfNeeded()
+      let source = try XCTUnwrap(descendants(RadiusNativeTabRowView.self, in: window.contentView!)
+        .first { $0.item.tabIds == [1] })
+      let press = source.convert(CGPoint(x: 20, y: 17), to: nil)
+      let destination = CGPoint(x: press.x, y: press.y - 130)
+      source.mouseDown(with: event(.leftMouseDown, press))
+      source.mouseDragged(with: event(.leftMouseDragged, destination))
+      XCTAssertEqual(controller.debugDragPlacement, .normal(orderIndex: count - 1))
+      source.mouseUp(with: event(.leftMouseUp, destination))
+      let moves = intents.filter { $0["action"] as? String == "reorder-tab" }
+      XCTAssertEqual(moves.count, 1)
+      XCTAssertEqual(moves.first?["targetPinned"] as? Bool, false)
+      XCTAssertEqual(moves.first?["index"] as? Int, count - 1)
+    }
+  }
+
+  @MainActor
   func testPinnedToNormalKeepsReceivingMovementAndCancellationRestoresCommittedRows() throws {
     _ = NSApplication.shared
     let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 900, height: 700),

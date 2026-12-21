@@ -36,6 +36,7 @@ export interface RendererNativeBrowserShellModeConfiguration {
 export interface RendererNativeBrowserShellModeSnapshot
   extends NativeBrowserShellModeResolution {
   nativeSplitControlEnabled: boolean
+  nativePaneHeaders: boolean
   revision: number
 }
 
@@ -127,6 +128,7 @@ export class RendererNativeBrowserShellModeStore {
       platform: 'unknown',
     }),
     nativeSplitControlEnabled: false,
+    nativePaneHeaders: false,
     revision: 0,
   }
   private readonly listeners = new Set<() => void>()
@@ -159,18 +161,21 @@ export class RendererNativeBrowserShellModeStore {
       runtimeUnavailableReason: this.runtimeUnavailableReason,
       value: this.configuration.nativeShellPreference,
     })
+    const nativePaneHeaders = resolution.mode === 'native' && !this.configuration.pagePopupWindow
     const nativeSplitControlEnabled = resolveNativeSplitControlEnabled(
-      resolution.mode === 'native' && !this.configuration.pagePopupWindow,
+      nativePaneHeaders,
       this.configuration.nativeSplitControlPreference,
     )
     if (
       this.snapshot.mode === resolution.mode
       && this.snapshot.preference === resolution.preference
       && this.snapshot.reason === resolution.reason
+      && this.snapshot.nativePaneHeaders === nativePaneHeaders
       && this.snapshot.nativeSplitControlEnabled === nativeSplitControlEnabled
     ) return false
     this.snapshot = {
       ...resolution,
+      nativePaneHeaders,
       nativeSplitControlEnabled,
       revision: this.snapshot.revision + 1,
     }

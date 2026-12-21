@@ -509,6 +509,7 @@ public enum RadiusNativeBrowserGeometryEngine {
     nativeSplitControlEnabled: Bool = false,
     sidebarNavigation: Bool = false,
     pagePopup: Bool = false,
+    showsPaneTitleHeader: Bool = false,
     input: RadiusNativeSinglePaneLayout
   ) -> RadiusNativeBrowserGeometryLayout {
     let bounds = CGRect(
@@ -609,17 +610,19 @@ public enum RadiusNativeBrowserGeometryEngine {
 
     if sidebarNavigation && !pagePopup {
       let origin = CGPoint(x: sidebarOnRight ? bounds.width - clampedSidebarWidth - outerInset : 0, y: 0)
+      let header = showsPaneTitleHeader ? RadiusNativeSplitTitleHeaderGeometry.frame(in: browserCardFrame) : nil
+      let viewport = header.map { browserCardFrame.divided(atDistance: $0.maxY - browserCardFrame.minY, from: .minYEdge).remainder } ?? browserCardFrame
       let chrome = RadiusNativeSidebarBrowserGeometry.toolbar(sidebarWidth: clampedSidebarWidth, sidebarOnRight: sidebarOnRight, floating: sidebarCollapsed, origin: origin)
       return RadiusNativeBrowserGeometryLayout(
         enabled: true, targetWebContentsId: targetWebContentsId,
         windowContentBounds: bounds, mainRendererFrame: browserContentBounds,
         sidebarFrame: sidebarFrame, browserCardFrame: browserCardFrame,
-        toolbarFrame: nil, addressBarFrame: chrome.omniboxSurfaceFrame,
+        toolbarFrame: header, addressBarFrame: chrome.omniboxSurfaceFrame,
         omniboxSurfaceFrame: chrome.omniboxSurfaceFrame, omniboxActivationFrame: chrome.omniboxActivationFrame,
         splitControlFrame: nil, pwaControlFrame: nil, bookmarkControlFrame: nil,
         siteControlFrame: chrome.siteControlFrame, extensionToolbarFrame: nil,
         terminalControlFrame: nil, diffControlFrame: nil,
-        bookmarksFrame: nil, viewportRect: browserCardFrame)
+        bookmarksFrame: nil, viewportRect: viewport)
     }
 
     // Match the explicit React page-popup variant: a flat 33pt origin row,

@@ -100,9 +100,12 @@ public enum RadiusNativeShellIntent: Sendable {
     tabId: Int,
     cellId: String?,
     command: RadiusNativeSplitMenuAction,
-    targetTabId: Int?
+    targetTabId: Int?,
+    chatCompanion: Bool = false
   )
   case addProject
+  case openCommandPalette
+  case connectRemoteHost
   case clearTabs
   case openProfileMenu(anchorRect: CGRect)
   case openSpaceContextMenu(spaceId: String, anchorRect: CGRect)
@@ -184,6 +187,8 @@ public enum RadiusNativeShellIntent: Sendable {
     case .openExtensionActionContextMenu: .openExtensionActionContextMenu
     case .openSplitMenu: .openSplitMenu
     case .splitMenuCommand: .splitMenuCommand
+    case .openCommandPalette: .openCommandPalette
+    case .connectRemoteHost: .connectRemoteHost
     case .addProject: .addProject
     case .clearTabs: .clearTabs
     case .openProfileMenu: .openProfileMenu
@@ -235,7 +240,7 @@ public enum RadiusNativeShellIntent: Sendable {
       .executeExtensionAction(let tabId, _, _, _),
       .openExtensionActionContextMenu(let tabId, _, _, _, _),
       .openSplitMenu(let tabId, _, _),
-      .splitMenuCommand(let tabId, _, _, _),
+      .splitMenuCommand(let tabId, _, _, _, _),
       .tabCommand(let tabId, _, _):
       return tabId
     case .tabTearOut(_, let tabId, _, _, _, _),
@@ -245,6 +250,8 @@ public enum RadiusNativeShellIntent: Sendable {
       .setSidebarCollapsed,
       .openGroupContextMenu,
       .openSectionContextMenu,
+      .openCommandPalette,
+      .connectRemoteHost,
       .addProject,
       .clearTabs,
       .openProfileMenu,
@@ -305,6 +312,8 @@ public enum RadiusNativeShellIntent: Sendable {
     case .setSidebarCollapsed(let collapsed):
       payload["collapsed"] = collapsed
     case .newTab,
+      .openCommandPalette,
+      .connectRemoteHost,
       .addProject,
       .runUpdate,
       .clearTabs:
@@ -376,7 +385,8 @@ public enum RadiusNativeShellIntent: Sendable {
       payload["tabId"] = tabId
       payload["cellId"] = cellId ?? NSNull()
       payload["anchorRect"] = Self.jsonObject(anchorRect)
-    case .splitMenuCommand(let tabId, let cellId, let command, let targetTabId):
+    case .splitMenuCommand(let tabId, let cellId, let command, let targetTabId, let chatCompanion):
+      if chatCompanion { payload["chatCompanion"] = true }
       payload["tabId"] = tabId
       payload["cellId"] = cellId ?? NSNull()
       payload["command"] = command.rawValue

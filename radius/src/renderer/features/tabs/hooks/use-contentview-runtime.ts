@@ -24,6 +24,7 @@ import {
 } from '@renderer/features/contentview/lib/devtools-mode'
 import { isValidAddressBarUrl, normalizeAddressBarInput } from '@renderer/features/navigation/lib/url'
 import {
+  FOCUSED_NEWTAB_URL,
 
   isNewtabUrl,
   metadataWithRadiusCoreSurfaceInstanceForInternalPageUrl,
@@ -1748,8 +1749,6 @@ export function useContentViewRuntime(options: {
   React.useEffect(() => clearScheduledActiveGuestFocus, [clearScheduledActiveGuestFocus])
   const scheduleBlankTabAddressBarFocus =
     rendererTabContentRuntimeService.scheduleBlankTabAddressBarFocus
-  const scheduleAcceptedNewTabAddressBarFocus =
-    rendererTabContentRuntimeService.scheduleAcceptedNewTabAddressBarFocus
 
   const managerConfig = {
     allowChromeHistory,
@@ -2252,13 +2251,6 @@ export function useContentViewRuntime(options: {
       commitMode,
       createdCount: createdTabs.length,
     })
-    if (activeCreated && !projectionOwnedByWarmAdopt) {
-      scheduleAcceptedNewTabAddressBarFocus(
-        activeTabId,
-        ack.cause.operationId,
-        'native-tab-create-ack',
-      )
-    }
     recordBenchmarkDuration('nativeTabMutationAck.create.total', startedAtMs, {
       activeTabId,
       causeLabel: ack.cause.label,
@@ -2268,7 +2260,7 @@ export function useContentViewRuntime(options: {
       tabCountBefore: acceptedBeforeIds.length,
     })
     return true
-  }, [enabled, webContentsReady, manager, initialUrl, newtabPresentationSeed, clearAutoLastTabReplacement, workspaceModel, activeContentViewRegistry, browserPresentation, stageActiveTabCursor, foldWorkspaceSplits, scheduleAcceptedNewTabAddressBarFocus, flushCompactNativeMutationProjection, scheduleCompactNativeMutationProjection, readAcceptedNativeProjection, acceptNativeCreateProjection, getAcceptedNativeLayoutRevision])
+  }, [enabled, webContentsReady, manager, initialUrl, newtabPresentationSeed, clearAutoLastTabReplacement, workspaceModel, activeContentViewRegistry, browserPresentation, stageActiveTabCursor, foldWorkspaceSplits, flushCompactNativeMutationProjection, scheduleCompactNativeMutationProjection, readAcceptedNativeProjection, acceptNativeCreateProjection, getAcceptedNativeLayoutRevision])
 
   const setTabDisplayMetadata = rendererTabDisplayMetadataStore.set
 
@@ -4245,7 +4237,7 @@ export function useContentViewRuntime(options: {
 
     const keeper = new WarmNewtabSurfaceKeeper<WarmNewtabRuntimeHandle>({
       createSurface: () => manager.createDetachedWarmNewtabSurface(newtabTarget) as WarmNewtabRuntimeHandle,
-      adoptSurface: (handle) => warmNewtabDepsRef.current.adoptWarmNewtabSurfaceNow(handle),
+      adoptSurface: (handle) => warmNewtabDepsRef.current.adoptWarmNewtabSurfaceNow(handle, { focus: 'chat-composer' }),
       installHostBridge: (handle) => installRadiusCoreSurfaceHostApiBridge(
         handle as Parameters<typeof installRadiusCoreSurfaceHostApiBridge>[0],
       ),
@@ -5477,10 +5469,11 @@ export function useContentViewRuntime(options: {
     // the production cold-create architecture. Do not consume the experimental
     // warm-newtab keeper here: create the final native group membership and
     // project metadata atomically, then focus from the bound-ready signal.
-    const focusIntent = requestBrowserFocus(null, (rawValue?.trim() ?? '') === '' ? 'chat-composer' : 'page')
+    const focusComposer = !rawValue?.trim() || resolveActiveGuestFocusMode(undefined, rawValue) === 'chat-composer'
+    const focusIntent = requestBrowserFocus(null, focusComposer ? 'chat-composer' : 'page')
     const tabId = await createActiveTab(rawValue, {
       focus: 'preserve',
-      initialComposerFocus: (rawValue?.trim() ?? '') === '',
+      initialComposerFocus: focusComposer,
       group: destination.group,
       placement,
       tabExtras: options.tabExtras,
@@ -5523,7 +5516,7 @@ export function useContentViewRuntime(options: {
     const targetHandle = manager.list().find((handle) => handle.id === tabId) ?? null
     scheduleGroupedTabFocus({
       intent: focusIntent,
-      focusMode: (rawValue?.trim() ?? '') === '' ? 'chat-composer' : undefined,
+      focusMode: focusComposer ? 'chat-composer' : undefined,
       targetTabId: tabId,
       targetUrl: targetHandle?.url ?? rawValue ?? null,
     })
@@ -6366,16 +6359,8 @@ export function useContentViewRuntime(options: {
             postedComposerFocus,
           }
         },
-        resolveBlankTabUrl: (purpose) => {
-          const target = resolveTargetUrl('', initialUrl)
-          if (!target) return null
-          return purpose === 'drag-partner'
-            ? withCurrentNewtabPresentation(
-                resolveInternalPageAlias(target),
-                newtabPresentationSeed,
-              )
-            : target
-        },
+        resolveBlankTabUrl: (purpose) => purpose === 'drag-partner'
+          ? FOCUSED_NEWTAB_URL : resolveTargetUrl('', initialUrl),
         onCommitted: (commit) => {
           if (commit.presentation === 'layout-only') {
             tabSlotsRef.current = commit.snapshot.splits

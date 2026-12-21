@@ -39,6 +39,10 @@ export class RendererWindowTrafficLightController {
 
   private readonly reconcile = (): void => {
     if (this.mode.getSnapshot().mode === 'native') {
+      // Release Electron's persistent hide request before AppKit takes over.
+      if (this.lastVisible === false) {
+        void this.host.setVisible(true).catch(error => this.host.reportError?.(error))
+      }
       this.lastVisible = null
       return
     }

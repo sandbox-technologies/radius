@@ -4,7 +4,7 @@ import CoreGraphics
 /// engine-owned; this contract supplies only native chrome rectangles.
 enum RadiusNativeSidebarBrowserGeometry {
   static let navigationCenterY: CGFloat = 24
-  static let headerHeight: CGFloat = 88
+  static let headerHeight: CGFloat = 46
   static let footerHeight: CGFloat = 44
 
   static func address(sidebarWidth: CGFloat, sidebarOnRight: Bool = false, floating: Bool = false) -> CGRect {

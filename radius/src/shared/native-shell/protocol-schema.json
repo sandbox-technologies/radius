@@ -39,6 +39,7 @@
     "group": [
       "toggle-collapsed",
       "new-tab-in-group",
+      "clear-group",
       "rename-group",
       "pin-group",
       "unpin-group",
@@ -124,7 +125,8 @@
       "audible",
       "muted",
       "favicons",
-      "agentControlId"
+      "agentControlId",
+      "needsAttention"
     ],
     "tabGroup": [
       "id",
@@ -646,6 +648,7 @@
         "audible": true,
         "muted": false,
         "agentControlId": "agent-control-primary",
+        "needsAttention": true,
         "favicons": [
           "data:image/png;base64,AA=="
         ]
@@ -1146,7 +1149,11 @@
         "tabId",
         "cellId",
         "command",
-        "targetTabId"
+        "targetTabId",
+        "chatCompanion"
+      ],
+      "optionalFields": [
+        "chatCompanion"
       ],
       "nullableFields": [
         "cellId",
@@ -1155,9 +1162,20 @@
       "example": {
         "tabId": 11,
         "cellId": "cell-primary",
-        "command": "select",
-        "targetTabId": 12
+        "command": "add-left-split",
+        "targetTabId": null,
+        "chatCompanion": true
       }
+    },
+    {
+      "action": "open-command-palette",
+      "fields": [],
+      "example": {}
+    },
+    {
+      "action": "connect-remote-host",
+      "fields": [],
+      "example": {}
     },
     {
       "action": "add-project",

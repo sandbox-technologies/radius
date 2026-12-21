@@ -1,3 +1,6 @@
+import { withKeybindingEditor } from '@shared/navigation/omnibox/keybinding-subaction'
+import { basicTabCommand } from './basic-tab-menu'
+import { windowCommandPalette, type PaletteSpaces } from './window-command-palette'
 import { activeSlotPanes } from '@shared/tabs/adjacent-split-pane'
 import type { BrowserWindowCommand, BrowserWindowModel } from '@inspector/browser-runtime'
 import { buildActionCatalog } from '@shared/actions/catalog'
@@ -15,7 +18,7 @@ import { browserShellTabExtrasFromMetadata } from '@shared/tabs/tab-extras'
 import { getBrowserTabChromeTitle } from '@shared/tabs/browser-tab-title'
 import { CHROME_BOOKMARKS_URL, CHROME_HISTORY_URL, FOCUSED_NEWTAB_URL, NEWTAB_URL, isNewtabUrl } from '@shared/internal-pages/urls'
 import { isChatComposerSurfaceUrl } from '@shared/tabs/chat-composer-surface'
-import { nativeGroupProject, nativeProductGroups } from './tab-creation-policy'
+import { newChatTabCommand, nativeGroupProject, nativeProductGroups } from './tab-creation-policy'
 import { resolvePinnedTabCloseShortcutTarget } from '@shared/tabs/pinned-tab-close-shortcut'
 import { MAIN_WINDOW_ACTION_IDS, windowSelectionForShortcut } from '@shared/actions/window-command-ids'
 
@@ -29,6 +32,10 @@ export interface WindowActionsEnvironment {
   mainCommands: readonly BrowserShortcutId[]
   runMainCommand(id: BrowserShortcutId, tabId: number | null): void
   profileCount(): number
+  changeKeybinding?(id: BrowserShortcutId, accelerator: string): unknown
+  copyPageLink?(url: string): Promise<void> | void
+  newWindow?(): void
+  spaces?: PaletteSpaces
   spaceCount(): number
 }
 
@@ -37,6 +44,7 @@ export function createWindowActions(promptId: string, environment: WindowActions
   loadPageFavicon(url: string): Promise<string | null>
   profile(): BrowserShellProfileRecord
   observe(changed: () => void): () => void
+  requireCurrent?(): BrowserWindowModel
   current(): boolean
   effectAuthorized(): boolean
   execute(command: BrowserWindowCommand): Promise<unknown>
@@ -44,7 +52,7 @@ export function createWindowActions(promptId: string, environment: WindowActions
   focus(id: number): void
   performDefault(action: OmnibarDefaultAction): Promise<void>
   report(error: unknown): void
-}, recent: string[]) {
+}, recent: string[], commandPalette = false) {
   const profile = port.profile(), tabId = port.read().activeTabId
   let closed: TabSearchRecentlyClosedEntry[] = [], disposed = false
   let historyGeneration = 0
@@ -116,7 +124,7 @@ export function createWindowActions(promptId: string, environment: WindowActions
     return [filePickerAction(promptId, workspaces()), ...buildActionCatalog(promptId, resolved,
       { ...bindings, commands: bindings.commands.filter(command => available.has(command.id)) }, {
         hasTab: Boolean(tab), hasGroup: Boolean(group), hasProject: group?.kind === 'project-chat' && Boolean(group.projectId),
-        isChat: isChatComposerSurfaceUrl(tab?.url ?? ''), isNewChat: isNewtabUrl(tab?.url ?? ''),
+        isWeb: /^https?:\/\//i.test(tab?.url ?? ''), isChat: isChatComposerSurfaceUrl(tab?.url ?? ''), isNewChat: isNewtabUrl(tab?.url ?? ''),
         profileCount: environment.profileCount(), spaceCount: environment.spaceCount(),
         splitNavigation: { panes: activeSlotPanes(model.layout), activeTabId: model.activeTabId },
         tabCount: model.ids.length, tabSlotCount: model.layout.slots.length, activeTabIndex: model.ids.indexOf(tabId ?? -1),
@@ -125,11 +133,27 @@ export function createWindowActions(promptId: string, environment: WindowActions
         isPrivate: profile.offTheRecord === true, hasRecentlyClosed: closed.length > 0, availableRendererCommands: available,
       }, recent)]
   }
+  const children = combineOmniboxSubactions(files, tabs)
+  const palette = commandPalette && windowCommandPalette(promptId, {
+    execute: port.execute, copyPageLink: environment.copyPageLink,
+    live: port.requireCurrent ?? port.read,
+    canExplainRestore: () => !profile.offTheRecord && !closed.length &&
+      environment.settings().configuration.overrides?.['tabs.reopen-closed']?.visible !== false,
+    model: port.read, current: port.current, spaces: profile.offTheRecord ? undefined : environment.spaces,
+    newWindow: profile.offTheRecord ? undefined : environment.newWindow,
+    tabCommand: (id, command) => port.execute(basicTabCommand(id, command)!),
+    activate: id => port.execute({ type: 'activate', tabId: id }),
+    renameTab: (id, name) => port.execute({ type: 'capability', capability: 'tab-metadata', command: 'set-title',
+      argument: { tabId: id, title: name } }),
+  }, children)
   return {
-    read,
+    read: () => palette ? palette.read(read()) : read(),
     initialSubaction: (command: string) => command === 'search-tabs' ? TAB_SEARCH_SUBACTION
       : command === 'files' ? filePickerAction(promptId, workspaces()).subaction : undefined,
-    subactions: combineOmniboxSubactions(files, tabs),
+    subactions: palette && environment.changeKeybinding
+      ? withKeybindingEditor(palette.subactions, () => read(), () => environment.settings().bindings,
+        (id, accelerator) => { requireCurrent(); palette.validate(id); return environment.changeKeybinding!(id, accelerator) })
+      : palette ? palette.subactions : children,
     observe(changed: () => void) {
       notify = changed
       const releases = [environment.observe(changed), port.observe(changed)]
@@ -138,6 +162,8 @@ export function createWindowActions(promptId: string, environment: WindowActions
     },
     async perform(id: BrowserShortcutId) {
       requireCurrent()
+      if (palette && id.startsWith('palette.')) return palette.perform(id)
+      if (palette) palette.validate(id)
       if (id === 'tabs.reopen-closed') await loadRecent()
       requireCurrent()
       if (!read(true).some(row => row.actionId === id)) throw Error('This action is no longer available')
@@ -152,11 +178,12 @@ export function createWindowActions(promptId: string, environment: WindowActions
       } else if (id === 'chat.new' || id === 'terminal.new' || id === 'help.contact' || id === 'tabs.new-in-active-group') {
         await port.performDefault(id === 'chat.new' ? 'new-chat' : id === 'terminal.new' ? 'new-terminal'
           : id === 'tabs.new-in-active-group' ? 'new-chat-in-group' : 'contact-team')
-      } else if (id === 'tabs.split-left' || id === 'tabs.split-right') {
-        const right = id === 'tabs.split-right'
-        await port.tabs().splitTabWithUrl(right ? FOCUSED_NEWTAB_URL : NEWTAB_URL, right ? 'right' : 'left', { anchorTabId: requireTab() })
+      } else if (id === 'tabs.split-left' || id === 'tabs.split-right' || id === 'tabs.split-down') {
+        const direction = id === 'tabs.split-left' ? 'left' : id === 'tabs.split-down' ? 'down' : 'right'
+        await port.tabs().splitTabWithUrl(direction === 'left' ? NEWTAB_URL : FOCUSED_NEWTAB_URL, direction, { anchorTabId: requireTab() })
       } else if (id === 'tabs.new' || id === 'address-bar.focus') {
-        await port.execute({ type: 'capability', capability: 'omnibox', command: id === 'tabs.new' ? 'new-tab' : 'focus-address' })
+        await port.execute(id === 'tabs.new' ? newChatTabCommand(port.read())
+          : { type: 'capability', capability: 'omnibox', command: 'change-tab' })
       } else if (id === 'tabs.reopen-closed') {
         await port.execute({ type: 'capability', capability: 'recently-closed', command: 'restore' })
       } else if (id === 'tabs.close') {

@@ -297,8 +297,8 @@ int main(){@autoreleasepool{
     Check(chat.responseWords==nil,@"Reduced Motion shows the complete answer without streaming");
     [demo applyPlaybackFrame:RadiusNuxTutorialFrame(7,4.5,NO)];
     Check(!picker.hidden&&[[demo.prototypeView valueForKey:@"tutorialPickerValue"]isEqual:@""]&&![[demo.prototypeView valueForKey:@"pickerIsActionsMode"]boolValue],@"Terminal stays an empty-query quick action, never a typed search or command");
-    Check([[demo.prototypeView valueForKey:@"tutorialQuickActionTitles"]isEqual:@[@"New Chat in Group",@"New Terminal in Group",@"New Terminal",@"New Chat",@"Contact the team"]],@"Quick-action options match production names and order without relabeling");
-    Check([[demo.prototypeView valueForKey:@"pickerSuggestionCount"]integerValue]==5&&[[demo.prototypeView valueForKey:@"pickerSelectedIndex"]integerValue]==1,@"The complete quick-action list stays visible with the project terminal selected");
+    Check([[demo.prototypeView valueForKey:@"tutorialQuickActionTitles"] isEqual:@[ @"New Chat", @"New Terminal", @"Contact the team" ]], @"Quick-action options match production names and order without relabeling");
+    Check([[demo.prototypeView valueForKey:@"pickerSuggestionCount"] integerValue] == 3 && [[demo.prototypeView valueForKey:@"pickerSelectedIndex"] integerValue] == 1, @"The complete quick-action list stays visible with the project terminal selected");
     for(double t=0;t<RadiusNuxTutorialHold(7);t+=0.05){
       NSDictionary* frame=RadiusNuxTutorialFrame(7,t,NO);
       Check([frame[@"query"]isEqual:@""]&&! [frame[@"keys"]containsObject:@"⇥"],@"Terminal never types its label or enters Actions");

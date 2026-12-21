@@ -171,7 +171,7 @@ function addProjectDialogDependencies(sender: WebContents): { dependencies: AddP
 }
 
 /** Asks where the project is with the card in the window's sidebar shell; without one, it is a folder on this Mac. */
-async function chooseProjectPlace(sender: WebContents): Promise<AddProjectChoice> {
+async function chooseProjectPlace(sender: WebContents, connectHost = false): Promise<AddProjectChoice> {
   const bridge = getNativeBrowserShellBridge()
   const shellId = getNativeBrowserShellIdForWebContents(sender)
   if (!shellId || !bridge.isAddProjectDialogAvailable() || process.env.RADIUS_ADD_PROJECT_DIALOG === '0') return { kind: 'local' }
@@ -185,11 +185,16 @@ async function chooseProjectPlace(sender: WebContents): Promise<AddProjectChoice
       show: (request, onEvent) => bridge.showAddProjectDialog(shellId, promptId, request, (json) => onEvent(parseAddProjectDialogEvent(json))),
       update: (request) => bridge.updateAddProjectDialog(shellId, promptId, request),
       hide: () => { bridge.hideAddProjectDialog(shellId, promptId) },
-    }, card.dependencies, gone.signal)
+    }, connectHost ? { ...card.dependencies, initialSource: () => 'connect-host' } : card.dependencies, gone.signal)
   } finally {
     card.close()
     if (!sender.isDestroyed()) sender.removeListener('destroyed', onGone)
   }
+}
+
+export async function connectRemoteHost(sender: WebContents): Promise<void> {
+  const choice = await chooseProjectPlace(sender, true)
+  if (choice.kind === 'local') throw Error('The remote host dialog is unavailable.')
 }
 
 export async function chooseProject(sender: WebContents): Promise<BrowserShellChooseProjectResponse> {

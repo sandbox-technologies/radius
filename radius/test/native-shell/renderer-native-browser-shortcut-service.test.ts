@@ -37,17 +37,12 @@ test('native browser shortcuts resolve the latest exact tab target outside React
     },
   } as NativeBrowserShellTabsSourceSnapshot
   const findCommands: string[] = []
-  const focusedTabIds: number[] = []
   const failures: string[] = []
   const service = new RendererNativeBrowserShortcutService(
     registry,
     { runCommand: (command) => { findCommands.push(command) } },
-    { requestFocus: (tabId) => {
-      focusedTabIds.push(tabId)
-      return { id: 1, targetTabId: tabId }
-    } },
     {
-      openNewTabSearch: async () => { calls.push({ action: 'open-new-tab-search' }); return true },
+      openControlPanel: async () => { calls.push({ action: 'control-panel' }); return true },
       reportFailure: (operation) => { failures.push(operation) },
     },
   )
@@ -70,10 +65,10 @@ test('native browser shortcuts resolve the latest exact tab target outside React
     { action: 'forward', value: 7 },
     { action: 'reload', value: 7 },
     { action: 'reload-bypass', value: 7 },
+    { action: 'control-panel' },
     { action: 'add-tab', value: 'chrome://history' },
     { action: 'reopen' },
   ])
-  assert.deepEqual(focusedTabIds, [7])
   assert.deepEqual(findCommands, ['open', 'next', 'previous'])
   assert.deepEqual(failures, [])
 
@@ -81,9 +76,8 @@ test('native browser shortcuts resolve the latest exact tab target outside React
   registry.get('nav.back')?.()
   registry.get('tabs.reload')?.()
   registry.get('address-bar.focus')?.()
-  assert.equal(calls.length, 7)
-  assert.deepEqual(calls[6], { action: 'open-new-tab-search' })
-  assert.deepEqual(focusedTabIds, [7])
+  assert.equal(calls.length, 8)
+  assert.deepEqual(calls[7], { action: 'control-panel' })
 
   service.stop()
   assert.equal(registry.get('nav.back'), undefined)
@@ -106,8 +100,7 @@ test('native browser shortcut service retargets without re-registering handlers'
   const service = new RendererNativeBrowserShortcutService(
     registry,
     { runCommand: () => {} },
-    { requestFocus: (tabId) => ({ id: 1, targetTabId: tabId }) },
-    { openNewTabSearch: async () => false, reportFailure: () => {} },
+    { openControlPanel: async () => false, reportFailure: () => {} },
   )
 
   service.update(makeSource(2))
@@ -135,9 +128,8 @@ function splitRightFixture() {
   const service = new RendererNativeBrowserShortcutService(
     registry,
     { runCommand: () => { throw new Error('unexpected find') } },
-    { requestFocus: () => { throw new Error('do not refocus the source') } },
     {
-      openNewTabSearch: async () => { throw new Error('unexpected new-tab search') },
+      openControlPanel: async () => { throw new Error('unexpected new-tab search') },
       reportFailure: (...args) => { failures.push(args) },
     },
   )
@@ -193,9 +185,8 @@ for (const [shortcutId, direction, accelerator] of [
   ['tabs.split-right', 'right', 'Command+D'],
   ['tabs.split-down', 'down', 'Command+Shift+D'],
 ] as const) {
-  const destination = direction === 'right' ? [FOCUSED_NEWTAB_URL] : []
   test(`${direction} split uses the latest singular active pane`, async () => {
-    if (direction === 'right') assert.ok(hasInitialChatComposerFocus(FOCUSED_NEWTAB_URL))
+    assert.ok(hasInitialChatComposerFocus(FOCUSED_NEWTAB_URL))
     const fixture = splitRightFixture()
     const run = fixture.registry.get(shortcutId)!
     assert.equal(typeof run, 'function')
@@ -204,8 +195,8 @@ for (const [shortcutId, direction, accelerator] of [
     run()
     await Promise.resolve()
     assert.deepEqual(fixture.calls, [
-      [...destination, direction, { anchorTabId: 7 }],
-      [...destination, direction, { anchorTabId: 3 }],
+      [FOCUSED_NEWTAB_URL, direction, { anchorTabId: 7 }],
+      [FOCUSED_NEWTAB_URL, direction, { anchorTabId: 3 }],
     ])
     assert.deepEqual(fixture.failures, [])
     fixture.service.stop()
@@ -223,7 +214,7 @@ for (const [shortcutId, direction, accelerator] of [
     }
     assert.deepEqual(fixture.calls, [])
     const rejection = new Error('native rejected split')
-    fixture.update({ activeTabId: 7, [direction === 'right' ? 'splitTabWithUrl' : 'splitTabWithNewTab']: async () => { throw rejection } })
+    fixture.update({ activeTabId: 7, splitTabWithUrl: async () => { throw rejection } })
     run()
     await Promise.resolve()
     assert.deepEqual(fixture.failures, [[shortcutId, rejection]])
@@ -254,7 +245,7 @@ for (const [shortcutId, direction, accelerator] of [
     main({ id: shortcutId })
     scheduled.splice(0).forEach(callback => callback())
     await Promise.resolve()
-    assert.deepEqual(fixture.calls, [[...destination, direction, { anchorTabId: 7 }]])
+    assert.deepEqual(fixture.calls, [[FOCUSED_NEWTAB_URL, direction, { anchorTabId: 7 }]])
     now += 1000
     page({ accelerator, defaultPrevented: true })
     main({ id: shortcutId, handledByMain: true })

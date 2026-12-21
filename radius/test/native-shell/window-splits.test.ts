@@ -1,3 +1,4 @@
+import { FOCUSED_NEWTAB_URL } from '../../src/shared/internal-pages/urls'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { WindowSplitService } from '../../src/main/browser-runtime/window-splits'
@@ -133,12 +134,12 @@ test('target-only picker opening tolerates newer observations but mutations and 
 test('split-drop interpretation stays on main and creates a partner only for explicit same-split/self policy', async () => {
   const f = fixture()
   await f.service.execute('drop', { ...fence, targetTabId: 1, direction: 'right', createNewTabOnSelfDrop: true })
-  assert.deepEqual(f.calls.at(-1), { type: 'open', url: 'about:blank', placement: { splitTabId: 1, direction: 'right' }, expectedRevision: 3 })
+  assert.deepEqual(f.calls.at(-1), { type: 'open', url: FOCUSED_NEWTAB_URL, placement: { splitTabId: 1, direction: 'right' }, expectedRevision: 3 })
   f.change({ layout: { slots: [{ id: 'pair', root: { kind: 'split', id: 'split', axis: 'horizontal',
     children: [{ kind: 'leaf', id: 'one', tabId: 1 }, { kind: 'leaf', id: 'two', tabId: 2 }] } }],
     activeSlotId: 'pair', focusedCellId: 'one' } })
   await f.service.execute('drop', { ...fence, targetTabId: 2, direction: 'down', createNewTabForSameSplitDrop: true })
-  assert.deepEqual(f.calls.at(-1), { type: 'open', url: 'about:blank', placement: { splitTabId: 1, direction: 'down' }, expectedRevision: 3 })
+  assert.deepEqual(f.calls.at(-1), { type: 'open', url: FOCUSED_NEWTAB_URL, placement: { splitTabId: 1, direction: 'down' }, expectedRevision: 3 })
   await f.service.execute('drop', { ...fence, targetTabId: 1, direction: 'left' })
   assert.deepEqual(f.calls.at(-1), { type: 'split-command', command: { type: 'split', tabId: 2, targetTabId: 1,
     direction: 'left', expectedRevision: 3, expectedLayoutRevision: 2 } })

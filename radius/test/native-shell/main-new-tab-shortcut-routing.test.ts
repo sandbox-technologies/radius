@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import test from 'node:test'
 import ts from 'typescript'
+import { newChatTabCommand } from '../../src/main/browser-runtime/tab-creation-policy'
 
 // Execute the registered production handler, not a separately reimplemented
 // routing policy. The rest of main.ts needs Electron and is not a Node fixture.
@@ -29,37 +30,37 @@ const executable = ts.transpileModule('(' + handler.getText(source) + ')', {
 }).outputText
 
 for (const managed of [false, true]) {
-for (const source of ['keyboard', 'menu'] as const) {
-  for (const nativeShell of [false, true]) {
-    for (const terminalFocused of [false, true]) {
-      test(`main tabs.new ${source}: managed=${managed}, native=${nativeShell}, terminal=${terminalFocused}`, () => {
-        const calls: string[] = []
-        const window = { id: 7, webContents: {} }
-        const run = vm.runInNewContext(executable, {
-          focusedBrowserShellWindowForShortcut: () => window,
-          browserWindowRuntimes: new Map(managed ? [[7, { executeWhenReady: (command: unknown) => {
-            assert.equal(JSON.stringify(command), JSON.stringify({ type: 'capability', capability: 'omnibox', command: 'new-tab' }))
-            calls.push('main-window-palette')
-            return Promise.resolve()
-          } }]] : []),
-          getNativeBrowserShellIdForWebContents: () => nativeShell ? 'shell-7' : null,
-          isBrowserTabShortcutTerminalFocused: () => terminalFocused,
-          dispatchBrowserShortcut: (id: string, options: { source: string; targetWindow: unknown }) => {
-            assert.equal(id, 'tabs.new')
-            assert.equal(options.source, source)
-            assert.equal(options.targetWindow, window)
-            calls.push('renderer-palette-or-terminal')
-          },
-          createNativeBlankBrowserTab: () => { calls.push('legacy-create'); return { targetTabId: 8 } },
-          requestNewTabAddressBarFocus: () => calls.push('legacy-focus'),
-          scheduleNativeBlankBrowserTabShortcut: () => calls.push('legacy-warm-create'),
+  for (const source of ['keyboard', 'menu'] as const) {
+    for (const nativeShell of [false, true]) {
+      for (const groupId of [0, 12]) {
+        test(`main tabs.new ${source}: managed=${managed}, native=${nativeShell}, group=${groupId}`, () => {
+          const calls: string[] = []
+          const active = { id: 1, active: true, groupId }
+          const window = { id: 7, webContents: {}, getBrowserTabs: () => [active] }
+          const runtime = {
+            session: { synchronize: () => ({ model: { activeTabId: 1, states: [active] } }) },
+            executeWhenReady: async (command: { capability: string }) => { calls.push(command.capability) },
+          }
+          const run = vm.runInNewContext(executable, {
+            focusedBrowserShellWindowForShortcut: () => window,
+            browserWindowRuntimes: new Map(managed ? [[7, runtime]] : []),
+            newChatTabCommand,
+            getNativeBrowserShellIdForWebContents: () => nativeShell ? 'shell-7' : null,
+            dispatchBrowserShortcut: (id: string, options: { source: string; targetWindow: unknown }) => {
+              assert.equal(id, 'tabs.new')
+              assert.equal(options.source, source)
+              assert.equal(options.targetWindow, window)
+              calls.push('renderer-create')
+            },
+            createNativeBlankBrowserTab: () => calls.push('legacy-create'),
+            scheduleNativeBlankBrowserTabShortcut: () => calls.push('legacy-warm-create'),
+          })
+          run({ source })
+          const managedCommand = groupId ? 'group-creation' : 'tab-creation'
+          const legacyCommand = source === 'menu' ? 'legacy-create' : 'legacy-warm-create'
+          assert.deepEqual(calls, [managed ? managedCommand : nativeShell || groupId ? 'renderer-create' : legacyCommand])
         })
-        run({ source })
-        assert.deepEqual(calls, managed && !terminalFocused ? ['main-window-palette'] : nativeShell || terminalFocused
-          ? ['renderer-palette-or-terminal']
-          : source === 'menu' ? ['legacy-create', 'legacy-focus'] : ['legacy-warm-create'])
-      })
+      }
     }
   }
-}
 }

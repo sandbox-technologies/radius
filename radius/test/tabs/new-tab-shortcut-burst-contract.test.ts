@@ -24,7 +24,7 @@ test('every Cmd+T shortcut commits one native tab immediately', () => {
 
   assert.match(schedulerSource, /tryPromoteWarmNewtabSurfaceForShortcut\(window\)/)
   assert.match(schedulerSource, /createNativeBlankBrowserTabs\(window, 1, \{\s*active: true,/)
-  assert.match(schedulerSource, /requestNewTabAddressBarFocus\(window, createdTabIds\[0\], cause\)/)
+  assert.doesNotMatch(schedulerSource, /requestNewTabAddressBarFocus/)
   assert.match(schedulerSource, /NEW_TAB_SHORTCUT_REFILL_SETTLE_MS/)
   assert.match(schedulerSource, /clearTimeout\(pending\.settleTimer\)/)
   assert.doesNotMatch(schedulerSource, /NEW_TAB_SHORTCUT_LEADING_CREATE_DELAY_MS/)

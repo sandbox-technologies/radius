@@ -24,7 +24,7 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
         .foregroundColor: dark ? NSColor.white : NSColor.labelColor])
     }
   }
-  private func withController(dark: Bool = false, sidebarWidth: Double = 290, pagePopup: Bool = false,
+  private func withController(dark: Bool = false, sidebarWidth: Double = 290, pagePopup: Bool = false, chat: Bool = false, webURL: String = "https://example.test/",
     onIntent: @escaping ([String: Any]) -> Void = { _ in },
     _ body: (RadiusNativeBrowserShellController, Canvas, PointerWindow, () -> RadiusNativeBrowserGeometry?) throws -> Void) throws {
     let window = PointerWindow(contentRect: .init(x: 0, y: 0, width: 1200, height: 760),
@@ -44,13 +44,15 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
          bookmarkActionVisible: true, siteMenuVisible: true),
       addressBarPresentation: .init(tabId: 11, url: "https://example.test/"),
       nativeSplitControlEnabled: !pagePopup,
-      tabs: [.init(tabId: 11, title: "Example", url: "https://example.test/", active: true),
+      tabs: [.init(tabId: 11, title: chat ? "New Chat" : "Example",
+        url: chat ? "radius://newtab/" : webURL, active: true, isChatPane: chat, chatInspectorAvailable: chat),
         .init(tabId: 12, title: "Documentation", url: "https://docs.example.test/")],
       splitLayout: .init(slots: [.init(id: "one", root: .leaf(id: "cell", tabId: 11))], activeSlotId: "one"))
     var geometry: RadiusNativeBrowserGeometry?
     let controller = RadiusNativeBrowserShellController(sourceView: source, state: state,
       intentHandler: { onIntent($0) }, geometryHandler: { geometry = $0 },
       sidebarPreferenceStore: .init(defaults: defaults))
+    if window.screen == nil { controller.debugSetReducedMotion(true) }
     XCTAssertTrue(controller.attach()); defer { controller.detach() }
     canvas.layoutSubtreeIfNeeded()
     try body(controller, canvas, window, { geometry })
@@ -98,24 +100,45 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
     }
   }
 
-  func testSinglePageHasNoHeaderAndSidebarAddressIsInteractive() throws {
+  func testStandaloneChatHeaderReservesSpaceAndTargetsItsTab() throws {
+    for action in [RadiusNativeSplitTitleHeader.Action.sideways, .down, .close] {
+      var intents: [[String: Any]] = []
+      try withController(chat: true, onIntent: { intents.append($0) }) { controller, _, _, readGeometry in
+        let header = try XCTUnwrap(controller.debugSplitTitleHeader(tabId: 11))
+        let geometry = try XCTUnwrap(readGeometry())
+        XCTAssertEqual(header.titleLabel.stringValue, "New Chat")
+        XCTAssertFalse(header.isHiddenOrHasHiddenAncestor)
+        XCTAssertEqual(header.closeButton.accessibilityLabel(), "Close Tab")
+        XCTAssertEqual(geometry.viewportRect?.y, header.frame.maxY)
+        XCTAssertTrue(geometry.splitViewports.isEmpty)
+        XCTAssertTrue(header.perform(action))
+        XCTAssertEqual(intents.last?["tabId"] as? Int, 11)
+        XCTAssertNil(intents.last?["cellId"] as? String)
+        if action == .close {
+          XCTAssertEqual(intents.last?["action"] as? String, "close-tab")
+        } else {
+          XCTAssertEqual(intents.last?["command"] as? String, action == .down ? "add-down-split" : "add-right-split")
+        }
+      }
+    }
+  }
+
+  func testSinglePageSidebarHasNoURLField() throws {
     try withController { controller, canvas, _, readGeometry in
       let geometry = try XCTUnwrap(readGeometry())
-      XCTAssertNil(geometry.toolbarFrame)
-      XCTAssertEqual(controller.debugSplitTitleHeaderCount, 0)
+      let header = try XCTUnwrap(controller.debugSplitTitleHeader(tabId: 11))
+      XCTAssertTrue(header.titleLabel.isHidden)
+      XCTAssertEqual(header.titleDragRect.midX, header.favicon.frame.midX)
+      XCTAssertLessThan(header.titleDragRect.maxX, header.searchButton.frame.minX)
+      XCTAssertEqual(geometry.toolbarFrame?.cgRect, header.frame)
+      XCTAssertEqual(controller.debugSplitTitleHeaderCount, 1)
       XCTAssertNil(geometry.bookmarksFrame)
-      XCTAssertEqual(geometry.viewportRect, geometry.browserCardFrame)
+      XCTAssertEqual(geometry.viewportRect?.y, header.frame.maxY)
       XCTAssertEqual(geometry.viewportRect?.width, geometry.browserCardFrame?.width)
-      XCTAssertEqual(controller.debugSidebarAddressFrame, CGRect(x: 8, y: 46, width: 280, height: 36))
-      let address = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == "radius.toolbar.address" })
-      XCTAssertFalse(address.isHidden)
-      let controls = descendants(canvas).filter { $0.accessibilityLabel() == "Copy Link" }
-      XCTAssertEqual(controls.count, 1)
-      let copy = try XCTUnwrap(controls.first)
-      let center = copy.convert(CGPoint(x: 12, y: 12), to: canvas)
-      let root = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == "radius.native-shell.root" })
-      let hit = root.hitTest(center)
-      XCTAssertTrue(hit === copy, "Expected Copy Link; got \(String(describing: hit)), point \(center)")
+      XCTAssertFalse(descendants(canvas).contains {
+        $0.accessibilityIdentifier() == "radius.toolbar.address" && !$0.isHiddenOrHasHiddenAncestor
+      })
+      XCTAssertFalse(descendants(canvas).contains { $0.accessibilityIdentifier() == "radius.sidebar.copy-link" })
       XCTAssertEqual(controller.debugSidebarPageActionPresentation?.extensionActions.count, 1)
       try image(canvas, name: "single-page")
     }
@@ -128,153 +151,15 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
       XCTAssertFalse(views.compactMap { $0 as? NSTextField }.contains { $0.stringValue == "Drag to add Favorites" })
       let scene = RadiusSidebarSceneBuilder.build(state: controller.state, style: .sidebarBrowser)
       XCTAssertTrue(scene.pinnedRows.isEmpty)
-      XCTAssertEqual(scene.projectsHeaderTop, 92, "Projects follow the address header with only the normal four-point gap")
+      XCTAssertEqual(scene.projectsHeaderTop, RadiusNativeSidebarBrowserGeometry.headerHeight + 4)
     }
   }
 
-  func testAddProjectHeaderUsesPlusCircleAndPreservesNativeControl() throws {
-    for dark in [false, true] {
-      for width in [220.0, 290, 360] {
-        var intents: [[String: Any]] = []
-        try withController(dark: dark, sidebarWidth: width, onIntent: { intents.append($0) }) {
-          controller, canvas, window, _ in
-          controller.debugSetReducedMotion(true)
-          let add = try XCTUnwrap(descendants(canvas).first {
-            $0.accessibilityIdentifier() == "radius.native-shell.add-project"
-          } as? NSButton)
-          let expectedIcon = try XCTUnwrap(NSImage(systemSymbolName: "plus.circle",
-            accessibilityDescription: "Add project"))
-          XCTAssertEqual(try XCTUnwrap(add.image?.tiffRepresentation),
-            try XCTUnwrap(expectedIcon.tiffRepresentation))
-          XCTAssertEqual(add.accessibilityLabel(), "Add project")
-          XCTAssertEqual(RadiusNativeTooltip.content(for: add)?.title, "Add project")
-          XCTAssertEqual(add.imagePosition, .imageOnly)
-          XCTAssertEqual(add.frame.size, CGSize(width: 22, height: 22))
-          let header = try XCTUnwrap(add.superview)
-          for x in [add.frame.minX + 0.5, add.frame.midX, add.frame.maxX - 0.5] {
-            for y in [add.frame.minY + 0.5, add.frame.midY, add.frame.maxY - 0.5] {
-              XCTAssertTrue(header.hitTest(header.convert(CGPoint(x: x, y: y), to: header.superview)) === add)
-            }
-          }
-          XCTAssertTrue(window.makeFirstResponder(add))
-          XCTAssertTrue(window.firstResponder === add)
-          add.performClick(nil)
-          XCTAssertEqual(intents.filter { $0["action"] as? String == "add-project" }.count, 1)
-          XCTAssertFalse(add.isEnabled, "Pending project creation still prevents duplicate commands")
-        }
-      }
-    }
-  }
-
-  func testProjectsDisclosureStaysBesideLabelWithoutMovingEitherHitTarget() throws {
-    for dark in [false, true] {
-      for width in [220.0, 290, 360] {
-        try withController(dark: dark, sidebarWidth: width) { controller, canvas, _, _ in
-          controller.debugSetReducedMotion(true)
-          let toggle = try XCTUnwrap(descendants(canvas).first {
-            $0.accessibilityIdentifier() == "radius.native-shell.projects-toggle"
-          } as? NSButton)
-          let add = try XCTUnwrap(descendants(canvas).first {
-            $0.accessibilityIdentifier() == "radius.native-shell.add-project"
-          } as? NSButton)
-          let header = try XCTUnwrap(toggle.superview)
-          let cell = try XCTUnwrap(toggle.cell as? RadiusNativeProjectsToggleCell)
-          let toggleFrame = toggle.frame, addFrame = add.frame
-          let titleX = cell.titleRect(forBounds: toggle.bounds).minX
-          for inset in [false, true] {
-            if inset {
-              XCTAssertTrue(controller.requestSidebarToggleFromShortcut())
-              XCTAssertTrue(controller.revealCollapsedSidebarOverlay())
-            }
-            for collapsed in [false, true] {
-              if collapsed { toggle.performClick(nil) }
-              for hovered in [false, true] {
-                if hovered { header.mouseEntered(with: NSEvent()) }
-                else { header.mouseExited(with: NSEvent()) }
-                header.layoutSubtreeIfNeeded()
-                XCTAssertEqual(toggle.frame, toggleFrame)
-                XCTAssertEqual(add.frame, addFrame)
-                XCTAssertEqual(cell.titleRect(forBounds: toggle.bounds).minX, titleX)
-                XCTAssertEqual(toggle.image != nil, hovered)
-                XCTAssertEqual(toggle.accessibilityLabel(), collapsed ? "Expand projects" : "Collapse projects")
-                if toggle.image != nil {
-                  let original = cell.imageRect(forBounds: toggle.bounds)
-                  let arrow = cell.disclosureFrame(original, in: toggle.bounds)
-                  let title = cell.titleRect(forBounds: toggle.bounds)
-                  let titleRight = title.minX + cell.attributedTitle.size().width
-                  XCTAssertGreaterThanOrEqual(arrow.minX - titleRight, 4)
-                  XCTAssertLessThan(arrow.minX - titleRight, 5)
-                  XCTAssertEqual(arrow.minY, original.minY, "Keep the native optical baseline")
-                  XCTAssertLessThan(arrow.maxX, 90, "Disclosure must not follow the sidebar's right edge")
-                  let point = toggle.convert(CGPoint(x: arrow.midX, y: arrow.midY), to: header)
-                  XCTAssertTrue(header.hitTest(header.convert(point, to: header.superview)) === toggle)
-                }
-              }
-              if collapsed { toggle.performClick(nil) }
-            }
-          }
-          if width == 290 {
-            header.mouseEntered(with: NSEvent()); header.layoutSubtreeIfNeeded()
-            try image(canvas, name: dark ? "projects-disclosure-dark" : "projects-disclosure-light")
-          }
-        }
-      }
-    }
-  }
-
-  func testProjectsDisclosureFollowsWindowPointerWithoutTrackingEvents() throws {
-    try withController { controller, canvas, window, _ in
-      let toggle = try XCTUnwrap(descendants(canvas).first {
-        $0.accessibilityIdentifier() == "radius.native-shell.projects-toggle"
-      } as? NSButton)
-      let add = try XCTUnwrap(descendants(canvas).first {
-        $0.accessibilityIdentifier() == "radius.native-shell.add-project"
-      } as? NSButton)
-      @MainActor func move(to view: NSView) throws {
-        let point = view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
-        window.testPointer = point
-        let event = try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: point,
-          modifierFlags: [], timestamp: 1, windowNumber: window.windowNumber, context: nil,
-          eventNumber: 1, clickCount: 0, pressure: 0))
-        _ = controller.handleSidebarOverlayEvent(event)
-      }
-      XCTAssertFalse(window.isKeyWindow)
-      XCTAssertNil(toggle.image)
-      try move(to: toggle)
-      XCTAssertNotNil(toggle.image, "Hover must reveal disclosure without a key-window tracking event")
-      try move(to: add)
-      XCTAssertNotNil(toggle.image, "Moving between header controls must retain disclosure")
-      try move(to: canvas)
-      XCTAssertNil(toggle.image, "Moving outside must clear hover even if mouseExited was missed")
-      for label in ["Expand projects", "Collapse projects"] {
-        try move(to: toggle)
-        toggle.performClick(nil)
-        XCTAssertEqual(toggle.accessibilityLabel(), label)
-        XCTAssertNotNil(toggle.image)
-        try move(to: canvas)
-        XCTAssertNil(toggle.image, "Clicking Projects must not keep the disclosure visible after pointer exit")
-      }
-    }
-  }
-
-  func testProjectsDisclosureFollowsKeyboardFocusOutsideHeader() throws {
-    try withController { _, canvas, window, _ in
-      let toggle = try XCTUnwrap(descendants(canvas).first {
-        $0.accessibilityIdentifier() == "radius.native-shell.projects-toggle"
-      } as? NSButton)
-      let header = try XCTUnwrap(toggle.superview)
-      for (label, symbol) in [("Collapse projects", "chevron.down"), ("Expand projects", "chevron.right")] {
-        header.mouseExited(with: NSEvent())
-        XCTAssertNil(toggle.image)
-        XCTAssertTrue(window.makeFirstResponder(toggle))
-        header.mouseExited(with: NSEvent())
-        XCTAssertEqual(toggle.accessibilityLabel(), label)
-        let expected = try XCTUnwrap(NSImage(systemSymbolName: symbol, accessibilityDescription: label))
-        XCTAssertEqual(try XCTUnwrap(toggle.image?.tiffRepresentation), try XCTUnwrap(expected.tiffRepresentation))
-        XCTAssertTrue(window.makeFirstResponder(nil))
-        XCTAssertNil(toggle.image)
-        toggle.performClick(nil)
-      }
+  func testSidebarOmitsProjectsHeader() throws {
+    try withController { _, canvas, _, _ in
+      let ids = descendants(canvas).compactMap { $0.accessibilityIdentifier() }
+      XCTAssertFalse(ids.contains("radius.native-shell.projects-toggle"))
+      XCTAssertFalse(ids.contains("radius.native-shell.add-project"))
     }
   }
 
@@ -362,7 +247,7 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
         XCTAssertEqual(resized.value, "typed value")
         XCTAssertEqual(resized.editorFrame.x + resized.editorFrame.width / 2, 500)
         let address = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == "radius.toolbar.address" })
-        XCTAssertFalse(address.isHiddenOrHasHiddenAncestor, "The centered palette must not blank the sidebar address after relayout")
+        XCTAssertTrue(address.isHiddenOrHasHiddenAncestor)
         XCTAssertFalse(controller.debugSiteControlIsHidden, "Page actions stay present behind centered search")
         XCTAssertTrue(controller.hideOmnibox(promptId: "centered"))
         XCTAssertEqual(responses.count, 1)
@@ -398,7 +283,7 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
         let root = try XCTUnwrap(descendants(canvas).first {
           $0.accessibilityIdentifier() == "radius.native-shell.root"
         })
-        for id in ["toggle-sidebar", "navigate-back", "navigate-forward", "reload"] {
+        for id in ["toggle-sidebar", "navigate-back", "navigate-forward", "reload", "notifications"] {
           let button = try XCTUnwrap(descendants(canvas).first {
             $0.accessibilityIdentifier() == "radius.toolbar.\(id)"
           } as? NSButton)
@@ -427,6 +312,206 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
     }
   }
 
+  func testStandaloneChatHeaderOwnsTheChatDetailsButton() throws {
+    var intents: [[String: Any]] = []
+    try withController(chat: true, onIntent: { intents.append($0) }) { controller, _, _, _ in
+      let header = try XCTUnwrap(controller.debugSplitTitleHeader(tabId: 11))
+      XCTAssertFalse(header.inspectorToggleButton.isHiddenOrHasHiddenAncestor)
+      header.inspectorToggleButton.performClick(nil)
+      XCTAssertEqual(intents.last?["command"] as? String, "open-chat-inspector")
+      XCTAssertEqual(intents.last?["tabId"] as? Int, 11)
+    }
+  }
+
+  func testWebPagesShowSiteSettingsInTheRightOfThePaneHeader() throws {
+    for url in ["https://example.test/article", "http://localhost:5173/", "https://www.google.com/search?q=radius"] {
+      try withController(webURL: url) { _, canvas, _, _ in
+        let site = try XCTUnwrap(descendants(canvas).first {
+          $0.accessibilityIdentifier() == "radius.toolbar.site-settings.cell" && !$0.isHiddenOrHasHiddenAncestor
+        })
+        let header = try XCTUnwrap(site.superview?.superview as? RadiusNativeSplitTitleHeader)
+        XCTAssertGreaterThan(site.convert(site.bounds, to: header).minX, header.bounds.midX)
+        XCTAssertFalse(descendants(canvas).contains {
+          $0.accessibilityIdentifier() == "radius.toolbar.site-settings" && !$0.isHiddenOrHasHiddenAncestor
+        })
+      }
+    }
+  }
+
+  func testWebHeaderExposesBothSplitButtons() throws {
+    try withController { controller, _, _, _ in
+      let header = try XCTUnwrap(controller.debugSplitTitleHeader(tabId: 11))
+      header.layoutSubtreeIfNeeded()
+      XCTAssertFalse(header.downButton.isHiddenOrHasHiddenAncestor)
+      XCTAssertFalse(header.sidewaysButton.isHiddenOrHasHiddenAncestor)
+      XCTAssertEqual(header.sidewaysButton.accessibilityLabel(), "Split Right")
+      XCTAssertEqual(header.downButton.accessibilityLabel(), "Split Below")
+      XCTAssertLessThanOrEqual(header.sidewaysButton.frame.maxX, header.downButton.frame.minX)
+      var actions: [RadiusNativeSplitTitleHeader.Action] = []
+      header.onAction = { actions.append($0) }
+      header.sidewaysButton.isEnabled = true
+      header.downButton.isEnabled = true
+      header.sidewaysButton.performClick(nil)
+      header.downButton.performClick(nil)
+      XCTAssertEqual(actions, [.sideways, .down])
+      let wideWidth = header.searchButton.frame.width
+      header.frame.size.width = 580
+      header.layoutSubtreeIfNeeded()
+      XCTAssertTrue(header.downButton.isHidden)
+      XCTAssertEqual(header.searchButton.frame.width, wideWidth)
+      XCTAssertEqual(header.sidewaysButton.accessibilityLabel(), "Split Pane")
+      header.splitDirectionMenu.performActionForItem(at: 0)
+      header.splitDirectionMenu.performActionForItem(at: 1)
+      XCTAssertEqual(actions, [.sideways, .down, .sideways, .down])
+      header.frame.size.width = 280
+      header.layoutSubtreeIfNeeded()
+      XCTAssertTrue(header.downButton.isHidden)
+      XCTAssertLessThan(header.searchButton.frame.width, wideWidth)
+      XCTAssertTrue(header.searchButton.frame.contains(header.siteControl.frame))
+      header.frame.size.width = 900
+      header.layoutSubtreeIfNeeded()
+      XCTAssertFalse(header.downButton.isHidden)
+      XCTAssertEqual(header.searchButton.frame.width, wideWidth)
+    }
+  }
+
+  func testHeaderSearchUsesTheWebPanesFieldAndProviderRows() throws {
+    var intents: [[String: Any]] = []
+    try withController(onIntent: { intents.append($0) }) { controller, canvas, _, _ in
+      let header = try XCTUnwrap(controller.debugSplitTitleHeader(tabId: 11))
+      header.layoutSubtreeIfNeeded()
+      header.leadingInset = 100
+      header.onPaneDragPress = { _ in true }
+      header.layoutSubtreeIfNeeded()
+      header.setTitleHovered(false, animated: false)
+      XCTAssertEqual(header.moveIcon.layer?.opacity, 0)
+      XCTAssertEqual(header.favicon.layer?.opacity, 0)
+      let preview = header.makeDragActions()
+      let root = NSView(frame: CGRect(x: 0, y: 0, width: 900, height: 500))
+      for width in [CGFloat(900), 360, 720] {
+        preview.present(pane: CGRect(x: 0, y: 0, width: width, height: 500), in: root,
+          highlight: width == 360 ? .systemBlue : nil)
+        let splitBelow = preview.icons[preview.icons.count - 2]
+        XCTAssertEqual(splitBelow.isHidden, width == 360)
+        XCTAssertTrue(preview.icons.allSatisfy { $0.isHidden || !$0.frame.isEmpty })
+        let field = try XCTUnwrap(preview.search)
+        XCTAssertEqual(preview.layer?.sublayers?.contains { $0.frame == field.frame && $0.zPosition == 1 && !$0.isHidden }, width == 360)
+        XCTAssertEqual(field.siteName, "example.test")
+        XCTAssertFalse(field.isHidden)
+        XCTAssertEqual(field.frame.midX, preview.bounds.midX, accuracy: 1)
+        XCTAssertTrue(field.frame.contains(try XCTUnwrap(preview.site).frame))
+      }
+      let restingFrame = header.searchButton.frame
+      header.updateTrackingAreas()
+      XCTAssertTrue(header.trackingAreas.contains { $0.rect.contains(CGPoint(x: restingFrame.midX, y: restingFrame.midY)) })
+      let center = CGPoint(x: restingFrame.midX, y: restingFrame.midY)
+      header.updateTitlePointer(center, animated: false)
+      XCTAssertEqual(header.moveIcon.layer?.opacity, 1)
+      XCTAssertEqual(header.titleHoverBackground.opacity, 0)
+      header.updateTitlePointer(CGPoint(x: header.titleDragRect.midX, y: header.titleDragRect.midY), animated: false)
+      XCTAssertEqual(header.titleHoverBackground.opacity, 1)
+      header.updateTitlePointer(center, animated: false)
+      XCTAssertEqual(header.titleHoverBackground.opacity, 0)
+      XCTAssertEqual(header.moveIcon.layer?.opacity, 1)
+      XCTAssertEqual(header.searchButton.frame, restingFrame)
+      header.setTitleHovered(false, animated: false)
+      XCTAssertEqual(header.moveIcon.layer?.opacity, 0)
+      XCTAssertTrue(header.titleLabel.isHidden)
+      XCTAssertLessThanOrEqual(header.titleDragRect.width, header.favicon.frame.width + 2 * RadiusNativeSplitTitleHeaderGeometry.titleHorizontalPadding)
+      let button = header.searchButton
+      XCTAssertFalse(button.isHiddenOrHasHiddenAncestor)
+      let label = try XCTUnwrap(button.subviews.compactMap { $0 as? NSTextField }.first)
+      XCTAssertEqual(label.stringValue, "example.test")
+      XCTAssertEqual(label.frame.midX, button.bounds.midX, accuracy: 1)
+      XCTAssertEqual(button.frame.midX, header.bounds.midX, accuracy: 1)
+      XCTAssertTrue(button.frame.contains(header.siteControl.frame))
+      let webColor = RadiusNativePaneHeaderAppearance(argb: 0xffdebb44)
+      header.setPageAppearance(webColor)
+      let expected = RadiusNativeOmniboxPanelTheme(dark: false, headerSearch: true, pageColor: webColor.color).surface
+      XCTAssertEqual(button.layer?.backgroundColor, expected.chromeCGColor)
+      button.performClick(nil)
+      XCTAssertEqual(intents.last?["action"] as? String, "focus-address")
+      XCTAssertTrue(controller.showOmnibox(request: .init(promptId: "header", headerSearch: true,
+        targetTabId: 11, sourceNativeLayoutRevision: 3, anchorRect: .init(x: 0, y: 0, width: 1, height: 1),
+        initialValue: ""), inputHandler: { _ in }, resolveHandler: { _ in }))
+      let editor = try XCTUnwrap(descendants(canvas).first { $0 is RadiusNativeOmniboxEditorView } as? RadiusNativeOmniboxEditorView)
+      let neutral = RadiusNativeOmniboxPanelTheme(dark: false, headerSearch: true).surface
+      XCTAssertEqual(editor.debugPanelTheme.surface, neutral)
+      header.setPageAppearance(.init(argb: 0xff112233))
+      let emptyHeight = Double(button.bounds.height) + 6
+      XCTAssertEqual(controller.omniboxDiagnosticsForTest().editorFrame.height, emptyHeight)
+      XCTAssertTrue(controller.replaceOmniboxTextForTest(promptId: "header", value: "rec"))
+      XCTAssertEqual(controller.omniboxDiagnosticsForTest().editorFrame.height, emptyHeight - 3)
+      XCTAssertTrue(controller.replaceOmniboxTextForTest(promptId: "header", value: ""))
+      XCTAssertEqual(controller.omniboxDiagnosticsForTest().editorFrame.height, emptyHeight)
+      XCTAssertTrue(controller.replaceOmniboxTextForTest(promptId: "header", value: "rec"))
+      let rows = [RadiusNativeOmniboxSuggestion(id: "recent", title: "Recent search", url: "https://example.test")]
+      XCTAssertTrue(controller.updateOmnibox(.init(appearance: "light", suggestions: rows)))
+      canvas.layoutSubtreeIfNeeded()
+      let diagnostics = controller.omniboxDiagnosticsForTest()
+      XCTAssertEqual(diagnostics.value, "rec")
+      XCTAssertEqual(editor.debugPanelTheme.surface, neutral)
+      let frame = diagnostics.editorFrame
+      XCTAssertEqual(frame.width, Double(button.bounds.width) + 14, accuracy: 1)
+      XCTAssertEqual(frame.y, Double(button.convert(button.bounds, to: canvas).minY) - 3, accuracy: 1)
+      XCTAssertEqual(frame.height, 65)
+      let queryIcon = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == "radius.omnibar.search-icon" })
+      let restingIcon = try XCTUnwrap(button.subviews.compactMap { $0 as? NSImageView }.first)
+      XCTAssertEqual(queryIcon.convert(queryIcon.bounds, to: canvas).midX,
+        restingIcon.convert(restingIcon.bounds, to: canvas).midX, accuracy: 0.5)
+      XCTAssertEqual(diagnostics.textFieldFrame.y + diagnostics.textFieldFrame.height / 2,
+        frame.y + 3 + Double(button.bounds.height) / 2, accuracy: 0.5)
+      let row = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier().hasPrefix("radius.omnibar.suggestion.") && !$0.isHiddenOrHasHiddenAncestor })
+      let rowIcon = try XCTUnwrap(row.subviews.compactMap { $0 as? NSImageView }.first { !$0.isHidden })
+      let rowLabel = try XCTUnwrap(row.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue.contains("Recent search") })
+      XCTAssertEqual(queryIcon.convert(queryIcon.bounds, to: canvas).midX, rowIcon.convert(rowIcon.bounds, to: canvas).midX, accuracy: 0.5)
+      let input = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == "radius.omnibar.input" })
+      XCTAssertEqual(input.convert(input.bounds, to: canvas).minX, rowLabel.convert(rowLabel.bounds, to: canvas).minX, accuracy: 0.5)
+      let terms = ["recipes", "recent searches", "record store", "recycling", "recipe ideas", "record player", "recreation", "recovery"]
+      let fullList = terms.map { RadiusNativeOmniboxSuggestion(id: $0, title: $0, type: "search-suggest") }
+      XCTAssertTrue(controller.updateOmnibox(.init(suggestions: fullList, selection: .init(line: 0, matchId: terms[0]))))
+      canvas.layoutSubtreeIfNeeded()
+      XCTAssertEqual(controller.omniboxDiagnosticsForTest().editorFrame.height, 275)
+      XCTAssertFalse(header.siteControl.superview === header)
+      let accessory = header.siteControl.convert(header.siteControl.bounds, to: canvas)
+      XCTAssertGreaterThanOrEqual(accessory.minX, input.convert(input.bounds, to: canvas).maxX)
+      try image(canvas, name: "web-header-search")
+      let siteControl = try XCTUnwrap(header.siteControl as? RadiusNativeSiteControlView)
+      siteControl.debugPerformOpenMenu()
+      XCTAssertFalse(controller.omniboxDiagnosticsForTest().active)
+      XCTAssertTrue(header.siteControl.superview === header)
+      XCTAssertTrue(button.frame.contains(header.siteControl.frame))
+    }
+  }
+
+  func testInternalPagesOmitSiteSettings() throws {
+    for url in ["radius://terminal/", "radius://newtab/", "chrome://settings/", "about:blank"] {
+      try withController(webURL: url) { controller, canvas, _, _ in
+        XCTAssertTrue(controller.debugSplitTitleHeader(tabId: 11)?.searchButton.isHidden ?? true)
+        XCTAssertFalse(descendants(canvas).contains {
+          $0.accessibilityIdentifier().hasPrefix("radius.toolbar.site-settings") && !$0.isHiddenOrHasHiddenAncestor
+        }, url)
+      }
+    }
+  }
+
+  func testSwitchingFromAWebPageToChatHidesPageControls() throws {
+    try withController { controller, canvas, _, _ in
+      let ids = ["navigate-back", "navigate-forward", "reload"]
+      @MainActor func visible(_ id: String) -> Bool {
+        descendants(canvas).contains {
+          $0.accessibilityIdentifier() == "radius.toolbar.\(id)" && !$0.isHiddenOrHasHiddenAncestor
+        }
+      }
+      for id in ids { XCTAssertTrue(visible(id), id) }
+      controller.update(state: .init(revision: 2, shellId: "sidebar-browser-test", activeTabId: 12,
+        tabs: [.init(tabId: 12, title: "New Chat", url: "radius://chat/", active: true)]), animated: false)
+      canvas.layoutSubtreeIfNeeded()
+      for id in ids { XCTAssertFalse(visible(id), id) }
+      XCTAssertTrue(visible("toggle-sidebar"))
+    }
+  }
+
   func testEmptyWindowKeepsSidebarToggleAndDisablesPageNavigation() throws {
     try withController { controller, canvas, _, _ in
       controller.update(state: .init(revision: 2, shellId: "sidebar-browser-test", sidebarWidth: 290, tabs: []), animated: false)
@@ -436,90 +521,17 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
       for id in ["navigate-back", "navigate-forward", "reload"] {
         let button = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == "radius.toolbar.\(id)" } as? NSButton)
         XCTAssertFalse(button.isEnabled, id)
+        XCTAssertTrue(button.isHiddenOrHasHiddenAncestor, id)
       }
     }
   }
 
-  func testEmptyAddressBarUsesThePopulatedBarMaterial() throws {
-    for dark in [false, true] {
-      try withController(dark: dark) { controller, canvas, _, _ in
-        @MainActor func visibleMaterial() throws -> RadiusNativeGlassEffectView {
-          let materials = descendants(canvas).compactMap { $0 as? RadiusNativeGlassEffectView }.filter {
-            $0.identifier?.rawValue == "radius.toolbar.url-glass" && !$0.isHiddenOrHasHiddenAncestor
-          }
-          XCTAssertEqual(materials.count, 1)
-          return try XCTUnwrap(materials.first)
-        }
-        let populated = try visibleMaterial()
-        let frame = populated.convert(populated.bounds, to: canvas)
-        controller.update(state: .init(revision: 2, shellId: "sidebar-browser-test", dark: dark,
-          sidebarWidth: 290, tabs: []), animated: false)
-        canvas.layoutSubtreeIfNeeded()
-        let empty = try visibleMaterial()
-        XCTAssertEqual(empty.convert(empty.bounds, to: canvas), frame)
-        XCTAssertEqual(empty.cornerRadius, populated.cornerRadius)
-        XCTAssertEqual(empty.effectView.alphaValue, populated.effectView.alphaValue)
-        XCTAssertEqual(empty.effectiveAppearance.name, populated.effectiveAppearance.name)
-        XCTAssertEqual(empty.usesOpaqueFallback, populated.usesOpaqueFallback)
-        let address = try XCTUnwrap(descendants(canvas).first {
-          $0.accessibilityIdentifier() == "radius.toolbar.address.sidebar" && !$0.isHiddenOrHasHiddenAncestor
-        } as? RadiusNativeOmniboxActivationView)
-        XCTAssertEqual(address.debugDisplayString, "Search or enter URL")
-        address.setSurfaceHovered(true)
-        XCTAssertEqual(address.layer?.backgroundColor?.alpha ?? 0, 0)
-        XCTAssertNil(empty.hitTest(.zero))
-      }
-    }
-  }
-
-  func testEmptyWindowSettingsUsesTheSameCustomGlyphAndGeometryAsAnActiveTab() throws {
-    for dark in [false, true] {
-      var intents: [[String: Any]] = []
-      try withController(dark: dark, onIntent: { intents.append($0) }) { controller, canvas, _, _ in
-        controller.debugSetReducedMotion(true)
-        let populatedState = controller.state
-        for inset in [false, true] {
-          if inset {
-            XCTAssertTrue(controller.requestSidebarToggleFromShortcut())
-            XCTAssertTrue(controller.revealCollapsedSidebarOverlay())
-          }
-          canvas.layoutSubtreeIfNeeded()
-          let active = try XCTUnwrap(descendants(canvas).first {
-            $0.accessibilityIdentifier() == "radius.toolbar.site-settings"
-          } as? RadiusNativeURLBarActionButton)
-          XCTAssertFalse(active.isHiddenOrHasHiddenAncestor)
-          let activeFrame = active.convert(active.bounds, to: canvas)
-          let activeGlyph = try XCTUnwrap(active.layer?.sublayers?.first as? CAShapeLayer)
-          let expectedPath = try XCTUnwrap(activeGlyph.path)
-
-          controller.update(state: .init(revision: 2, shellId: "sidebar-browser-test", dark: dark,
-            sidebarWidth: 290, tabs: []), animated: false)
-          canvas.layoutSubtreeIfNeeded()
-          let empty = try XCTUnwrap(descendants(canvas).first {
-            $0.accessibilityIdentifier() == "radius.sidebar.page-actions"
-          } as? RadiusNativeURLBarActionButton)
-          XCTAssertEqual(empty.kind, .site)
-          XCTAssertNil(empty.image, "Do not substitute the SF Symbols sliders icon")
-          XCTAssertFalse(empty.isHiddenOrHasHiddenAncestor)
-          XCTAssertFalse(empty.isEnabled)
-          XCTAssertEqual(empty.convert(empty.bounds, to: canvas), activeFrame)
-          XCTAssertEqual(empty.accessibilityLabel(), "Site settings")
-          let emptyGlyph = try XCTUnwrap(empty.layer?.sublayers?.first as? CAShapeLayer)
-          XCTAssertEqual(emptyGlyph.path, expectedPath)
-          XCTAssertEqual(emptyGlyph.fillColor, RadiusNativeURLBarTheme(dark: dark).disabled.chromeCGColor)
-          XCTAssertNil(emptyGlyph.strokeColor)
-          let count = intents.count
-          empty.performClick(nil)
-          XCTAssertEqual(intents.count, count, "An empty window must not dispatch page actions")
-          try image(canvas, name: "empty-settings-\(dark ? "dark" : "light")-\(inset ? "inset" : "expanded")")
-
-          controller.update(state: populatedState, animated: false)
-          canvas.layoutSubtreeIfNeeded()
-          XCTAssertTrue(empty.isHiddenOrHasHiddenAncestor)
-          XCTAssertFalse(active.isHiddenOrHasHiddenAncestor)
-          XCTAssertEqual(activeGlyph.path, expectedPath)
-        }
-      }
+  func testEmptySidebarHasNoURLField() throws {
+    try withController { controller, canvas, _, _ in
+      controller.update(state: .init(revision: 2, shellId: "sidebar-browser-test", sidebarWidth: 290, tabs: []), animated: false)
+      XCTAssertFalse(descendants(canvas).contains {
+        $0.identifier?.rawValue == "radius.toolbar.url-glass" && !$0.isHiddenOrHasHiddenAncestor
+      })
     }
   }
 
@@ -539,15 +551,103 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
       XCTAssertEqual(anchor["y"] as? CGFloat, 0)
       XCTAssertEqual(controller.debugSidebarAddressFrame, before)
       XCTAssertEqual(controller.state.tabs.count, 2, "View dispatch does not invent a tab")
-      XCTAssertTrue(descendants(canvas).contains { $0.accessibilityIdentifier() == "radius.native-shell.new-tab" },
-        "Keep the New Tab action in the tab list")
+      XCTAssertFalse(descendants(canvas).contains { $0.accessibilityIdentifier() == "radius.native-shell.clear-tabs" })
+    }
+  }
+
+  func testNewTabSitsBesideBellAndUsesNewTabIntent() throws {
+    var intents: [[String: Any]] = []
+    try withController(chat: true, onIntent: { intents.append($0) }) { _, canvas, _, _ in
+      @MainActor func button(_ id: String) throws -> NSButton {
+        try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == "radius.toolbar." + id } as? NSButton)
+      }
+      let group = try button("new-tab")
+      let bell = try button("notifications")
+      XCTAssertFalse(group.isHiddenOrHasHiddenAncestor)
+      XCTAssertNotNil(group.image)
+      XCTAssertEqual(group.frame.size, bell.frame.size)
+      XCTAssertEqual(group.frame.maxX + RadiusNativeNavigationChromeGeometry.gap, bell.frame.minX)
+      try image(canvas, name: "new-tab")
+      group.performClick(nil)
+      XCTAssertEqual(intents.last?["action"] as? String, "new-tab")
+      XCTAssertNil(intents.last?["tabId"])
+    }
+  }
+
+  func testBellTogglesReviewQueueAndBlueSelection() throws {
+    try withController { controller, canvas, _, _ in
+      let bell = try XCTUnwrap(descendants(canvas).first {
+        $0.accessibilityIdentifier() == "radius.toolbar.notifications"
+      } as? RadiusNativeNavigationButton)
+      let restingTint = bell.contentTintColor
+      for enabled in [true, false] {
+        bell.performClick(nil)
+        canvas.layoutSubtreeIfNeeded()
+        XCTAssertEqual(bell.state, enabled ? .on : .off)
+        XCTAssertEqual(bell.contentTintColor?.usingColorSpace(.sRGB),
+          (enabled ? NSColor.systemBlue : restingTint)?.usingColorSpace(.sRGB))
+        let calendar = Calendar.autoupdatingCurrent
+        let weekday = calendar.standaloneWeekdaySymbols[calendar.component(.weekday, from: Date()) - 1]
+        XCTAssertEqual(descendants(canvas).contains { $0.accessibilityLabel() == weekday && !$0.isHiddenOrHasHiddenAncestor }, enabled)
+        XCTAssertFalse(descendants(canvas).contains { $0.accessibilityLabel() == "Priority" && !$0.isHiddenOrHasHiddenAncestor })
+        if enabled {
+          let heading = try XCTUnwrap(descendants(canvas).compactMap { $0 as? RadiusNativeTabLabel }
+            .first { $0.stringValue == weekday && !$0.isHiddenOrHasHiddenAncestor })
+        XCTAssertEqual(heading.frame.minX, RadiusNativeGroupHeaderChrome.sectionInset)
+          XCTAssertEqual(heading.font.pointSize, RadiusNativeGroupHeaderChrome.sectionFontSize)
+          XCTAssertEqual(heading.lineHeight, RadiusNativeGroupHeaderChrome.sectionLineHeight)
+          @MainActor func orderedTabs() -> [Int] {
+            descendants(canvas).compactMap { $0 as? RadiusNativeTabRowView }
+              .filter { $0.item.id.hasPrefix("review-tab-") }
+              .sorted { $0.frame.minY < $1.frame.minY }.flatMap { $0.item.tabIds }
+          }
+          XCTAssertEqual(orderedTabs(), [11, 12])
+          controller.update(state: .init(revision: 2, shellId: controller.state.shellId,
+            activeTabId: 12, tabs: controller.state.tabs), animated: false)
+          XCTAssertEqual(orderedTabs(), [11, 12])
+        }
+      }
+    }
+  }
+
+  func testSectionHeaderOffersAnInlineChatActionAndDisclosure() throws {
+    var intents: [[String: Any]] = []
+    try withController(onIntent: { intents.append($0) }) { controller, canvas, _, _ in
+      for (index, collapsed) in [false, true].enumerated() {
+        controller.update(state: .init(revision: index + 2, shellId: "sidebar-browser-test",
+          tabs: [.init(tabId: 1, title: "Chat")],
+          tabGroups: [.init(id: "section", name: "Forest", tabIds: [1], collapsed: collapsed)]), animated: false)
+        canvas.layoutSubtreeIfNeeded()
+        let views = descendants(canvas)
+        XCTAssertFalse(views.contains { $0.accessibilityIdentifier() == "radius.native-shell.new-tab" })
+        let add = try XCTUnwrap(views.first { $0.accessibilityIdentifier() == "radius.native-shell.group.section.action" } as? NSButton)
+        let disclosure = try XCTUnwrap(views.first { $0.accessibilityIdentifier() == "radius.native-shell.group.section.disclosure" })
+        XCTAssertEqual(add.accessibilityLabel(), "New chat in Forest")
+        XCTAssertEqual(add.alphaValue, 1)
+        XCTAssertEqual(disclosure.alphaValue, 1)
+        XCTAssertLessThan(disclosure.frame.maxX, add.frame.minX)
+        add.performClick(nil)
+        XCTAssertEqual(intents.last?["command"] as? String, "new-tab-in-group")
+        XCTAssertEqual(intents.last?["groupId"] as? String, "section")
+      }
+      controller.update(state: .init(revision: 4, shellId: "sidebar-browser-test",
+        tabs: [.init(tabId: 2, title: "Other")],
+        tabGroups: [.init(id: "section", name: "Forest", tabIds: [], collapsed: false)]), animated: false)
+      canvas.layoutSubtreeIfNeeded()
+      let controls = descendants(canvas).filter { !$0.isHiddenOrHasHiddenAncestor }
+      XCTAssertFalse(controls.contains { $0.accessibilityIdentifier() == "radius.native-shell.group.section.clear" })
+      let add = try XCTUnwrap(controls.first { $0.accessibilityIdentifier() == "radius.native-shell.group.section.action" } as? NSButton)
+      intents.removeAll()
+      add.performClick(nil)
+      XCTAssertEqual(intents.last?["command"] as? String, "new-tab-in-group")
     }
   }
 
   func testFooterSpaceCreationStaysRightAlignedAcrossSidebarWidthsAndEmptyWindows() throws {
     for dark in [false, true] {
-      for width in [220.0, 290, 360] {
-        try withController(dark: dark, sidebarWidth: width) { controller, canvas, _, _ in
+      for width in [180.0, 220, 290, 360] {
+        var intents: [[String: Any]] = []
+        try withController(dark: dark, sidebarWidth: width, onIntent: { intents.append($0) }) { controller, canvas, _, _ in
           controller.update(state: .init(revision: 2, shellId: "sidebar-browser-test", dark: dark,
             sidebarWidth: width, tabs: []), animated: false)
           let footer = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == "radius.native-shell.add-space" } as? NSButton)
@@ -558,8 +658,41 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
           let address = controller.debugSidebarAddressFrame
           XCTAssertEqual(address.maxX, width - 2)
           XCTAssertEqual(footer.frame.maxX, address.maxX)
-          XCTAssertEqual(footer.frame.size, CGSize(width: 24, height: 24))
-          XCTAssertEqual(footer.accessibilityLabel(), "Create a Space")
+          XCTAssertEqual(footer.frame.size, CGSize(width: 28, height: 28))
+          XCTAssertEqual(footer.accessibilityLabel(), "New Space")
+          let host = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == "radius.native-shell.connect-remote-host" } as? NSButton)
+          XCTAssertEqual(host.accessibilityLabel(), "Connect Remote Host")
+          XCTAssertEqual(host.frame.maxX + 6, footer.frame.minX)
+          XCTAssertEqual(host.frame.midY, footer.frame.midY)
+          let palette = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == "radius.native-shell.command-palette" } as? NSButton)
+          XCTAssertEqual(palette.accessibilityLabel(), "Command Palette")
+          XCTAssertEqual(palette.frame.minX, address.minX)
+          XCTAssertEqual(palette.frame.midY, host.frame.midY)
+          XCTAssertLessThan(palette.frame.maxX, host.frame.minX)
+          palette.performClick(nil)
+          XCTAssertEqual(intents.last?["action"] as? String, "open-command-palette")
+          for button in [palette, host, footer] {
+            let glass = try XCTUnwrap(button.superview?.subviews.first {
+              $0.identifier?.rawValue == button.accessibilityIdentifier() + "-glass"
+            } as? RadiusNativeGlassEffectView)
+            XCTAssertEqual(glass.frame, button.frame)
+            XCTAssertEqual(glass.autoresizingMask, button.autoresizingMask)
+            let sidebar = try XCTUnwrap(button.superview)
+            let size = sidebar.frame.size
+            sidebar.setFrameSize(CGSize(width: size.width, height: size.height - 12))
+            XCTAssertEqual(glass.frame, button.frame)
+            sidebar.setFrameSize(size)
+            XCTAssertEqual(glass.frame, button.frame)
+            XCTAssertFalse(glass.isHiddenOrHasHiddenAncestor)
+            XCTAssertEqual(button.image?.size, NSSize(width: 18, height: 18))
+            XCTAssertTrue(button.image?.isTemplate == true)
+          }
+          if width == 290 {
+            canvas.layoutSubtreeIfNeeded()
+            try image(canvas, name: dark ? "footer-actions-dark" : "footer-actions-light")
+          }
+          host.performClick(nil)
+          XCTAssertEqual(intents.last?["action"] as? String, "connect-remote-host")
           XCTAssertTrue(footer.isEnabled)
           XCTAssertFalse(footer.isHiddenOrHasHiddenAncestor)
         }
@@ -567,67 +700,7 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
     }
   }
 
-  func testCollapsedSidebarHidesRootCopyControlAndReopensAtTheSameAddressBounds() throws {
-    try withController { controller, canvas, _, _ in
-      controller.debugSetReducedMotion(true)
-      let copy = try XCTUnwrap(descendants(canvas).first { $0.accessibilityIdentifier() == "radius.sidebar.copy-link" })
-      let initial = controller.debugSidebarAddressFrame
-      XCTAssertTrue(controller.requestSidebarToggleFromShortcut())
-      canvas.layoutSubtreeIfNeeded()
-      XCTAssertTrue(controller.debugSidebarCollapsed)
-      XCTAssertTrue(copy.isHiddenOrHasHiddenAncestor)
-      XCTAssertTrue(controller.requestSidebarToggleFromShortcut())
-      canvas.layoutSubtreeIfNeeded()
-      XCTAssertFalse(controller.debugSidebarCollapsed)
-      XCTAssertFalse(copy.isHiddenOrHasHiddenAncestor)
-      XCTAssertEqual(controller.debugSidebarAddressFrame, initial)
-    }
-  }
 
-  func testCopyLinkClickConfirmsInBothSidebarModesWithoutChangingFocusOrGeometry() throws {
-    for dark in [false, true] {
-      try withController(dark: dark) { controller, canvas, window, readGeometry in
-        controller.debugSetReducedMotion(true)
-        let copy = try XCTUnwrap(descendants(canvas).first {
-          $0.accessibilityIdentifier() == "radius.sidebar.copy-link"
-        } as? RadiusNativeCopyLinkButton)
-        var copiedURLs: [String] = []
-        copy.writeLink = { copiedURLs.append($0); return true }
-        let input = NSTextField(frame: CGRect(x: 450, y: 150, width: 200, height: 24))
-        canvas.addSubview(input)
-        XCTAssertTrue(window.makeFirstResponder(input))
-        let firstResponder = window.firstResponder
-        for inset in [false, true] {
-          if inset {
-            XCTAssertTrue(controller.requestSidebarToggleFromShortcut())
-            XCTAssertTrue(controller.revealCollapsedSidebarOverlay())
-          }
-          let frame = copy.frame
-          let viewport = readGeometry()?.viewportRect
-          copy.performClick(nil)
-          XCTAssertTrue(copy.showsCopyConfirmation)
-          XCTAssertEqual(copiedURLs.last, "https://example.test/")
-          XCTAssertEqual(copy.frame, frame)
-          XCTAssertEqual(readGeometry()?.viewportRect, viewport)
-          XCTAssertTrue(window.firstResponder === firstResponder)
-          controller.update(state: controller.state, animated: false)
-          XCTAssertTrue(copy.showsCopyConfirmation, "Native relayout must not erase feedback")
-          try image(canvas, name: "copy-confirmation-\(dark ? "dark" : "light")-\(inset ? "inset" : "regular")")
-          copy.resetCopyFeedback()
-        }
-        XCTAssertEqual(copiedURLs.count, 2)
-        copy.performClick(nil)
-        controller.update(state: .init(revision: 2, shellId: "sidebar-browser-test", dark: dark,
-          activeTabId: 12, tabs: controller.state.tabs), animated: false)
-        XCTAssertFalse(copy.showsCopyConfirmation)
-        copy.performClick(nil)
-        XCTAssertEqual(copiedURLs.last, "https://docs.example.test/")
-        XCTAssertTrue(copy.showsCopyConfirmation)
-        controller.detach()
-        XCTAssertFalse(copy.showsCopyConfirmation)
-      }
-    }
-  }
 
   func testPageActionsAreBoundedEnabledAndResolveOnlyOnce() throws {
     for dark in [false, true] {

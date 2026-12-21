@@ -4,6 +4,26 @@ import XCTest
 @testable import RadiusNativeTabs
 
 final class RadiusSidebarSceneTests: XCTestCase {
+  func testReviewQueueShowsEveryTabOnceIncludingCollapsedGroupMembers() {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.locale = Locale(identifier: "en_US")
+    calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+    let monday = calendar.date(from: DateComponents(year: 2026, month: 12, day: 14))!
+    let tuesday = calendar.date(byAdding: .day, value: 1, to: monday)!
+    let state = RadiusNativeBrowserShellState(shellId: "review", activeTabId: 4,
+      tabs: [.init(tabId: 1, title: "Pinned", pinned: true), .init(tabId: 2, title: "Finished", faviconStatus: .done),
+        .init(tabId: 3, title: "Grouped", lastMessageAt: monday.timeIntervalSince1970 * 1000), .init(tabId: 4, title: "Current"),
+        .init(tabId: 5, title: "Running", faviconStatus: .streaming), .init(tabId: 6, title: "Needs input", needsAttention: true)],
+      tabGroups: [.init(id: "g", name: "Group", tabIds: [3], collapsed: true)])
+    let scene = RadiusSidebarSceneBuilder.reviewQueue(state: state, firstSeen: [3: tuesday, 4: tuesday],
+      base: RadiusSidebarSceneBuilder.build(state: state, style: .sidebarBrowser),
+      metrics: RadiusNativeTabStyle.sidebarBrowser.metrics, now: tuesday, calendar: calendar)
+    XCTAssertEqual(scene.chromeItems.map(\.title), ["Priority", "Tuesday", "Monday"])
+    XCTAssertEqual(scene.rows.flatMap(\.tabIds), [6, 2, 5, 4, 3])
+    XCTAssertEqual(scene.rows.filter(\.active).flatMap(\.tabIds), [4])
+    XCTAssertEqual(scene.pinnedRows.flatMap(\.tabIds), [1])
+  }
+
   func testInterleavedWorktreeGroupsRemainInsideTheirProjectSpace() throws {
     for pinned in [false, true] {
       for collapsed in [false, true] {
@@ -32,6 +52,60 @@ final class RadiusSidebarSceneTests: XCTestCase {
     }
   }
 
+  func testPinnedAndNamedTabsDoNotCreateAnEmptyRecentSection() {
+    let state = RadiusNativeBrowserShellState(shellId: "recent",
+      tabs: [.init(tabId: 1, title: "Pinned", pinned: true), .init(tabId: 2, title: "Grouped")],
+      tabGroups: [.init(id: "named", name: "Design", tabIds: [2])])
+    let scene = RadiusSidebarSceneBuilder.build(state: state, style: .sidebarBrowser)
+    XCTAssertEqual(scene.pinnedRows.flatMap(\.tabIds), [1])
+    XCTAssertFalse(scene.chromeItems.contains { $0.kind == .defaultGroupHeader })
+  }
+
+  func testLooseTabsShareOneRecentSectionAndKeepTheirOrder() throws {
+    let state = RadiusNativeBrowserShellState(shellId: "local",
+      tabs: (1...3).map { .init(tabId: $0, title: "Chat") },
+      tabGroups: [.init(id: "named", name: "Design", tabIds: [2])])
+    let scene = RadiusSidebarSceneBuilder.build(state: state, style: .sidebarBrowser)
+    let headers = scene.chromeItems.filter { $0.kind == .defaultGroupHeader }
+    XCTAssertEqual(headers.map(\.title), ["Recent"])
+    XCTAssertEqual(scene.rows.filter { $0.kind == .tab }.flatMap(\.tabIds), [1, 3, 2])
+    let review = RadiusSidebarSceneBuilder.reviewQueue(state: state, firstSeen: [:], base: scene,
+      metrics: RadiusNativeTabStyle.sidebarBrowser.metrics)
+    XCTAssertFalse(review.chromeItems.contains { $0.kind == .defaultGroupHeader })
+  }
+
+  func testSidebarPinnedGridAndRegularListShareRowSpacing() throws {
+    for count in [1, 8] {
+      let state = RadiusNativeBrowserShellState(shellId: "spacing", sidebarWidth: 220,
+        tabs: (1...(count + 1)).map { RadiusNativeTab(tabId: $0, title: "Tab", pinned: $0 <= count) })
+      let scene = RadiusSidebarSceneBuilder.build(state: state, style: .sidebarBrowser)
+      let first = try XCTUnwrap(scene.pinnedRows.first)
+      let last = try XCTUnwrap(scene.pinnedRows.last)
+      let regular = try XCTUnwrap(scene.rows.first)
+      XCTAssertEqual(first.frame.minY, RadiusNativeSidebarBrowserGeometry.headerHeight + 2)
+      let header = try XCTUnwrap(scene.chromeItems.first { $0.kind == .defaultGroupHeader })
+      XCTAssertEqual(scene.projectsHeaderTop + header.frame.minY - last.frame.maxY, 4)
+      XCTAssertEqual(regular.frame.minY - header.frame.maxY, 4)
+    }
+  }
+
+  func testPinnedGroupDividerHasEqualSpaceOnBothSides() throws {
+    for collapsed in [false, true] {
+      let state = RadiusNativeBrowserShellState(shellId: "group-spacing",
+        tabs: [.init(tabId: 1, title: "Grouped"), .init(tabId: 2, title: "Regular")],
+        tabGroups: [.init(id: "pinned", name: "Group", tabIds: [1], collapsed: collapsed, pinned: true)])
+      let scene = RadiusSidebarSceneBuilder.build(state: state, style: .sidebarBrowser)
+      let surface = try XCTUnwrap(scene.groupSurfaces.first)
+      let divider = try XCTUnwrap(scene.chromeItems.first { $0.kind == .projectsBoundary })
+      let regular = try XCTUnwrap(scene.rows.first { $0.tabIds == [2] })
+      XCTAssertEqual(divider.frame.minY - surface.frame.maxY, 4)
+      XCTAssertEqual(divider.frame.height, 1)
+      let header = try XCTUnwrap(scene.chromeItems.first { $0.kind == .defaultGroupHeader })
+      XCTAssertEqual(header.frame.minY - divider.frame.maxY, 4)
+      XCTAssertEqual(regular.frame.minY - header.frame.maxY, 4)
+    }
+  }
+
   func testEmptyProjectsAndTabsChromeMatchRadiusVerticalGeometry() {
     let state = RadiusNativeBrowserShellState(
       shellId: "sidebar",
@@ -43,21 +117,19 @@ final class RadiusSidebarSceneTests: XCTestCase {
 
     XCTAssertEqual(scene.projectsHeaderTop, 45)
     XCTAssertEqual(scene.pinnedSectionHeight, 0)
-    XCTAssertEqual(scene.rows.map(\.frame), [CGRect(x: 8, y: 172, width: 210, height: 34)])
+    XCTAssertEqual(scene.rows.map(\.frame), [CGRect(x: 8, y: 38, width: 210, height: 34)])
     XCTAssertEqual(
       scene.chromeItems.map(\.id),
-      ["projects-empty", "projects-tabs-boundary", "tabs-header", "new-tab"]
+      ["tabs-header", "new-tab"]
     )
     XCTAssertEqual(
       scene.chromeItems.map(\.frame),
       [
-        CGRect(x: 8, y: 30, width: 210, height: 88),
-        CGRect(x: 8, y: 122, width: 210, height: 8),
-        CGRect(x: 8, y: 134, width: 210, height: 30),
-        CGRect(x: 8, y: 210, width: 210, height: 34),
+        CGRect(x: 8, y: 0, width: 210, height: 30),
+        CGRect(x: 8, y: 76, width: 210, height: 34),
       ]
     )
-    XCTAssertEqual(scene.scrollContentHeight, 252)
+    XCTAssertEqual(scene.scrollContentHeight, 118)
   }
 
   func testProjectSectionHasNoHeaderRowAboveItsGroups() {
@@ -92,11 +164,11 @@ final class RadiusSidebarSceneTests: XCTestCase {
 
     let scene = RadiusSidebarSceneBuilder.build(state: state)
 
-    XCTAssertEqual(scene.rows.first?.frame.origin.y, 172)
+    XCTAssertEqual(scene.rows.first?.frame.origin.y, 38)
     // The project's folder row takes the place the section header used to occupy.
-    XCTAssertEqual(scene.rows.first(where: { $0.id == "group:project-group" })?.frame.origin.y, 370)
-    XCTAssertEqual(scene.chromeItems.first(where: { $0.kind == .newTab })?.frame.origin.y, 492)
-    XCTAssertEqual(scene.scrollContentHeight, 534)
+    XCTAssertEqual(scene.rows.first(where: { $0.id == "group:project-group" })?.frame.origin.y, 236)
+    XCTAssertEqual(scene.chromeItems.first(where: { $0.kind == .newTab })?.frame.origin.y, 358)
+    XCTAssertEqual(scene.scrollContentHeight, 400)
   }
 
   func testStaleCollapsedProjectSectionStillShowsItsGroups() {

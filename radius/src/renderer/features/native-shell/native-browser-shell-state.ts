@@ -183,6 +183,8 @@ export function selectNativeBrowserShellState(
       canGoForward: tab.canGoForward,
       audible: tab.audible,
       muted: tab.muted,
+      ...(tab.lastMessageAt ? { lastMessageAt: tab.lastMessageAt } : {}),
+      ...(tab.needsAttention ? { needsAttention: true } : {}),
       ...(tab.faviconStatus ? { faviconStatus: tab.faviconStatus } : {}),
       ...(parseChatPageUrl(tab.url) ? { chatInspectorAvailable: true } : {}),
       ...(tab.chatIndicators ? { chatIndicators: tab.chatIndicators } : {}),

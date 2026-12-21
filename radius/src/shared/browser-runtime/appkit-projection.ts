@@ -16,7 +16,7 @@ import {
   getBrowserTabFaviconsForUrl,
   getTerminalPageFaviconDataUri,
 } from '../tabs/page-favicon'
-import { toUserFacingInternalPageUrl } from '../internal-pages/urls'
+import { isNewtabUrl, toUserFacingInternalPageUrl } from '../internal-pages/urls'
 import { parseRadiusCoreSurfaceUrl } from '../radius-core-surfaces'
 import {
   NATIVE_BROWSER_SHELL_PROTOCOL_VERSION,
@@ -372,6 +372,8 @@ export function projectAppKitWindow(model: BrowserWindowModel, presentation: Win
         ? [getTerminalPageFaviconDataUri(theme)]
         : getBrowserTabFaviconsForUrl(tab?.url, candidates, undefined, faviconStatus, undefined, chatFaviconOverride, theme)
       return {
+        lastMessageAt: surfaceExtra?.lastMessageAt,
+        isChatPane: isNewtabUrl(tab?.url) || isChatPageUrl(tab?.url),
         ...(surface === 'chat' ? surfaceExtra : extra), faviconStatus, tabId, title, url: tab?.url ?? '',
         active: model.activeTabId === tabId, pinned: Boolean(tab?.pinned), loading: Boolean(tab?.loading),
         canGoBack: Boolean(tab?.canGoBack), canGoForward: Boolean(tab?.canGoForward),

@@ -44,7 +44,7 @@ import {
 import { registerRadiusWebUiSchemeBeforeReady } from '@main/features/radius-webui-resource-bundles/register-scheme'
 import { startRadiusAutomationServer, stopRadiusAutomationServer } from '@main/features/automation/automation-server'
 import { localElectronDisabledBlinkFeatures } from '@main/lib/local-electron-blink-workarounds'
-import { metadataForNativeTabCreation, nativeTabInitialTitle } from './browser-runtime/tab-creation-policy'
+import { metadataForNativeTabCreation, newChatTabCommand, nativeTabInitialTitle } from './browser-runtime/tab-creation-policy'
 import { focusSelectedSpaceTab } from './features/profiles/window-manager/focus-selected-space-tab'
 
 // Before app readiness or session creation: direct dev launches must not read
@@ -643,10 +643,6 @@ import type {
   BrowserShellRecentlyClosedTabRecordRequest,
   BrowserShellRecentlyClosedWindowEntry,
 } from '@shared/tabs/recently-closed'
-import {
-  NEW_TAB_ADDRESS_BAR_FOCUS_REQUEST_CHANNEL,
-  type NewTabAddressBarFocusRequest,
-} from '@shared/tabs/new-tab-focus'
 import {
   WARM_NEWTAB_AVAILABILITY_CHANNEL,
   WARM_NEWTAB_BURST_STARTED_CHANNEL,
@@ -1593,6 +1589,7 @@ const pendingNewTabShortcutBurstsByWindowId = new Map<
 >()
 
 type CreateManagedWindowOptions = {
+  initialChat?: boolean
   bounds?: Rectangle
   browserTabSessionWindow?: BrowserShellTabSessionSnapshot
   chromeStyle?: BrowserWindowChromeStyle
@@ -1697,6 +1694,7 @@ function createSpaceRuntime(spaceId: string, source: BrowserWindow, prewarmSpace
     const { reference, saved } = getSpaceSessionRouter().select(sourceSession, space)
     const window = createAndRegisterManagedWindow({
       profileId, spaceId, prewarmSpace, tabSessionWindowId: reference.sessionId,
+      initialChat: !saved && [...createdSpaceDrafts.values()].some(draft => draft.space.id === spaceId && !draft.completed),
       // Retained and transfer-target runtimes are not foreground content until
       // native presentation selects them, even when they have a local active tab.
       restoreContentPolicy: 'inactive-space',
@@ -1837,8 +1835,7 @@ async function createBrowserSpace(source: BrowserWindow, input: CreateSpaceInput
     const wait = <T>(operation: Promise<T>): Promise<T> => cancelled ? Promise.race([operation, cancelled]) : operation
     try {
       signal?.throwIfAborted()
-      await wait(profileSpaces.prepareSurface(source))
-      signal?.throwIfAborted()
+      // switchTo prepares the destination directly and schedules prewarming after the handoff.
       await wait(selectBrowserSpace(source, draft.space.id, signal))
       draft.completed = true
       operation.finish('succeeded', { reusedDraft })
@@ -2188,27 +2185,6 @@ function newTabShortcutCauseJson(cause: BrowserWindowNativeTabOperationCause): s
   return JSON.stringify(cause)
 }
 
-function requestNewTabAddressBarFocus(
-  window: BrowserWindow,
-  targetTabId: number,
-  cause: BrowserWindowNativeTabOperationCause,
-): void {
-  const operationId = cause.operationId?.trim() ?? ''
-  if (
-    window.isDestroyed() ||
-    window.webContents.isDestroyed() ||
-    !Number.isInteger(targetTabId) ||
-    targetTabId <= 0 ||
-    operationId.length === 0
-  ) {
-    return
-  }
-  window.webContents.send(
-    NEW_TAB_ADDRESS_BAR_FOCUS_REQUEST_CHANNEL,
-    { operationId, targetTabId } satisfies NewTabAddressBarFocusRequest,
-  )
-}
-
 function setBrowserTabShortcutFocusState(
   window: BrowserWindow,
   state: BrowserTabShortcutFocusState,
@@ -2449,7 +2425,7 @@ function createNativeBlankBrowserTab(
 
 
   const targetUrl = withNewtabPresentationSeed(
-    resolveInternalPageAlias(NEWTAB_URL),
+    resolveInternalPageAlias(FOCUSED_NEWTAB_URL),
     newtabPresentationSeedForWindow(window),
   )
   const active = options.active !== false
@@ -2480,7 +2456,7 @@ function createNativeBlankBrowserTabs(
   const normalizedCount = Math.max(1, Math.floor(count))
 
   const targetUrl = withNewtabPresentationSeed(
-    resolveInternalPageAlias(NEWTAB_URL),
+    resolveInternalPageAlias(FOCUSED_NEWTAB_URL),
     newtabPresentationSeedForWindow(window),
   )
   const metadata = metadataWithRadiusCoreSurfaceInstanceForInternalPageUrl(undefined, targetUrl)
@@ -2623,7 +2599,6 @@ function scheduleNativeBlankBrowserTabShortcut(window: BrowserWindow): void {
         throw new Error('Native new-tab create returned no tab.')
       }
       if (isLeadingPress) pending.leadingCommitted = true
-      requestNewTabAddressBarFocus(window, createdTabIds[0], cause)
     } catch (error) {
       if (isLeadingPress) pending.leadingCommitted = true
       dispatchNewTabShortcutFallback(window, 1, error)
@@ -5063,7 +5038,7 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
     capabilities: [{ descriptor: { id: 'recently-closed', title: 'Recently closed',
       commands: [{ id: 'restore', title: 'Reopen closed tab or window' }] }, load: undo.load },
       { descriptor: { id: 'omnibox', title: 'Navigation', commands: [
-        { id: 'new-tab', title: 'New tab' }, { id: 'focus-address', title: 'Edit address' },
+        { id: 'new-tab', title: 'New tab' }, { id: 'change-tab', title: 'Search the web' }, { id: 'focus-address', title: 'Edit address' },
         { id: 'focus-split', title: 'Choose split destination' },
         { id: 'actions', title: 'Actions' }, { id: 'search-tabs', title: 'Search tabs' },
         { id: 'files', title: 'Open file picker' }, { id: 'perform-action', title: 'Run action' },
@@ -5106,6 +5081,7 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
         const presenter = mainOmnibarPresenter(createdWindow)
         const service = createWindowOmnibox({
           ...presenter,
+          hasPaneHeaders: chromeStyle === 'browser',
           show: (...args) => {
             // A newer chrome-input intent supersedes an earlier selection's
             // pending viewport handoff, even when the selected tab is unchanged.
@@ -5158,9 +5134,23 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
               const snapshot = await listRecentlyClosedTabs(profile.id, { maxEntries: 14 })
               return authorized() ? recentlyClosedSearchEntries(snapshot) : []
             },
-            mainCommands: ['app.open-settings', 'help.shortcuts', 'app.open-config', 'sidebar.toggle'],
+            changeKeybinding: setKeybindingOverride,
+            copyPageLink: url => electronClipboard.writeText(url),
+            mainCommands: ['chat.focus-composer', 'app.open-settings', 'help.shortcuts', 'app.open-config', 'sidebar.toggle'],
             runMainCommand: (id, targetTabId) => runBrowserShortcut(id, { targetWindow: createdWindow, targetTabId, source: 'menu' }),
             profileCount: () => profileRegistry.listProfiles().length,
+            newWindow: () => { createAndRegisterManagedWindow({ profileId: currentProfile().id }) },
+            spaces: {
+              list: () => spaceRegistry.project(spaceForWindow(createdWindow)?.id ?? null),
+              select: async id => { await selectBrowserSpace(createdWindow, id) },
+              create: () => beginBrowserSpaceCreation(createdWindow),
+              rename: (id, name) => {
+                spaceRegistry.update(id, { name })
+                refreshNativeProfileSpaces()
+                refreshSettingsWindow()
+                refreshApplicationMenu()
+              },
+            },
             spaceCount: () => spaceRegistry.project(spaceForWindow(createdWindow)?.id ?? null).length,
           },
         })
@@ -5396,7 +5386,7 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
       } },
       { descriptor: { id: 'tab-groups', title: 'Tab groups', commands: [
         { id: 'create', title: 'Create group' }, { id: 'rename', title: 'Rename group' },
-        { id: 'ungroup', title: 'Ungroup tabs' }, { id: 'set-pinned', title: 'Pin group' },
+        { id: 'clear', title: 'Clear group tabs' }, { id: 'ungroup', title: 'Ungroup tabs' }, { id: 'set-pinned', title: 'Pin group' },
         { id: 'ungroup-tab', title: 'Remove tab collection from group' },
         { id: 'join', title: 'Move tab collection into group' },
         { id: 'pin-tab', title: 'Pin or place a tab collection' },
@@ -5421,6 +5411,7 @@ function startBrowserWindowRuntime(createdWindow: BrowserWindow, profileId: stri
           },
         })
         return new WindowGroupService({
+          closeTabs: undo.closeTabs,
           titles,
           read: () => groupWindow.getBrowserTabModelSnapshot(),
           authorize: () => runtime.captureAuthorization(),
@@ -5581,7 +5572,7 @@ function createManagedWindow(options: CreateManagedWindowOptions = {}): BrowserW
         reportBackingOrderRefused({ windowId: createdWindow.id, hostWindowId }, refusal)
       })
       options.beforeLoad?.(createdWindow)
-      startBrowserWindowRuntime(createdWindow, profileId, options.chromeStyle ?? 'browser', nativeReady)
+      startBrowserWindowRuntime(createdWindow, profileId, options.chromeStyle ?? 'browser', nativeReady, options.initialChat ? FOCUSED_NEWTAB_URL : undefined)
     },
     onClosed: (windowId, details) => {
       const presentation = forgetProfileSpacePresentation(windowId)
@@ -9166,12 +9157,12 @@ app.whenReady().then(async () => {
           return
         }
         const { model } = runtime.session.synchronize()
-        if (id === 'tabs.split-right') {
+        if (id === 'tabs.split-right' || id === 'tabs.split-down') {
           // A focused page can also forward the same key to the renderer.
           window.webContents.send(BROWSER_SHORTCUT_TRIGGER_CHANNEL, { id, handledByMain: true } satisfies BrowserShortcutTriggerEvent)
           if (model.activeTabId === null || options.targetTabId !== undefined && options.targetTabId !== model.activeTabId) return
           void runtime.executeWhenReady({ type: 'capability', capability: 'splits', command: 'open-url',
-            argument: { tabId: model.activeTabId, direction: 'right',
+            argument: { tabId: model.activeTabId, direction: id === 'tabs.split-down' ? 'down' : 'right',
               url: FOCUSED_NEWTAB_URL, expectedRevision: model.revision, expectedLayoutRevision: model.layoutRevision } })
             .catch(error => console.error('[main-split]', error))
           return
@@ -9213,39 +9204,27 @@ app.whenReady().then(async () => {
         const window = focusedBrowserShellWindowForShortcut(options)
         if (!window) return
         const runtime = browserWindowRuntimes.get(window.id)
-        if (runtime && !isBrowserTabShortcutTerminalFocused(window.id)) {
-          void runtime.executeWhenReady({ type: 'capability', capability: 'omnibox', command: 'new-tab' })
-            .catch(error => console.error('[main-omnibox]', error))
+        if (runtime) {
+          void runtime.executeWhenReady(newChatTabCommand(runtime.session.synchronize().model))
+            .catch(error => console.error('[new-chat-tab]', error))
           return
         }
-        // AppKit windows open the command palette without creating a tab.
-        // Keep this before both the menu and warm-newtab fast paths; the
-        // renderer also preserves a focused terminal's local Cmd+T behavior.
-        if (
-          getNativeBrowserShellIdForWebContents(window.webContents) ||
-          isBrowserTabShortcutTerminalFocused(window.id)
-        ) {
-          dispatchBrowserShortcut('tabs.new', {
-            source: options.source,
-            targetWindow: window,
-          })
-          return
+        const tabs = (window as BrowserWindowWithNativeTabs).getBrowserTabs?.()
+        const selected = tabs?.find(tab => tab.focused) ?? tabs?.find(tab => tab.active)
+        if (!tabs || (selected?.groupId ?? 0) > 0 || getNativeBrowserShellIdForWebContents(window.webContents)) {
+          dispatchBrowserShortcut('tabs.new', { source: options.source, targetWindow: window })
+        } else if (options.source === 'menu') {
+          createNativeBlankBrowserTab(window)
+        } else {
+          scheduleNativeBlankBrowserTabShortcut(window)
         }
-        if (options.source === 'menu') {
-          const created = createNativeBlankBrowserTab(window)
-          if (created) {
-            requestNewTabAddressBarFocus(window, created.targetTabId, created.cause)
-          }
-          return
-        }
-        scheduleNativeBlankBrowserTabShortcut(window)
       },
       'address-bar.focus': (options) => {
         const window = focusedBrowserShellWindowForShortcut(options)
         if (!window) return
         const runtime = browserWindowRuntimes.get(window.id)
         if (!runtime) { dispatchBrowserShortcut('address-bar.focus', { source: options.source, targetWindow: window }); return }
-        void runtime.executeWhenReady({ type: 'capability', capability: 'omnibox', command: 'focus-address' })
+        void runtime.executeWhenReady({ type: 'capability', capability: 'omnibox', command: 'change-tab' })
           .catch(error => console.error('[main-omnibox]', error))
       },
       ...Object.fromEntries((['actions.open', 'tabs.search'] as const).map(id => [id, (options: BrowserShortcutDispatchOptions) => {

@@ -1,3 +1,5 @@
+import type { BrowserWindowCommand } from '@shared/browser-runtime/window-session'
+import { FOCUSED_NEWTAB_URL, NEWTAB_URL } from '@shared/internal-pages/urls'
 import type { BrowserTabPlacement, BrowserWindowModel } from '@inspector/browser-runtime'
 import { browserShellMetadataWithTabExtras, browserShellTabExtrasFromMetadata } from '@shared/tabs/tab-extras'
 import { tabGroupProjectContext, tabProjectFromExtras } from '@shared/tabs/tab-project-context'
@@ -15,6 +17,21 @@ export function nativeTabInitialTitle(url: string): string | undefined {
 
 export function nativeProductGroups(model: BrowserWindowModel): TabGroup[] {
   return projectNativeProductGroups(model, { rejectMalformedMetadata: true })
+}
+
+export function newGroupedChatCommand(): BrowserWindowCommand {
+  return { type: 'capability', capability: 'tab-creation', command: 'open',
+    argument: { url: FOCUSED_NEWTAB_URL, focus: 'chat-composer', newGroup: true } }
+}
+
+export function newChatTabCommand(model: BrowserWindowModel): BrowserWindowCommand {
+  const active = model.states.find(tab => tab.id === model.activeTabId)
+  if (active?.groupId && active.groupId > 0) {
+    return { type: 'capability', capability: 'group-creation', command: 'open',
+      argument: { groupId: `native-${active.groupId}`, url: FOCUSED_NEWTAB_URL } }
+  }
+  return { type: 'capability', capability: 'tab-creation', command: 'open',
+    argument: { url: NEWTAB_URL, focus: 'chat-composer' } }
 }
 
 /** Decode durable project identity; never interpret an opaque id as a path. */

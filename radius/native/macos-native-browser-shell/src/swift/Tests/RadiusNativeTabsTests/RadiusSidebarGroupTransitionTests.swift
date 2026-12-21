@@ -353,7 +353,21 @@ final class RadiusSidebarGroupTransitionTests: XCTestCase {
     }
   }
 
-  func testRealDragPreviewMorphsIntoGroupWithoutAnimatingThePointerPosition() throws {
+  func testSectionPreviewStaysClearAcrossContrastChanges() throws {
+    let view = RadiusNativeGroupSurfaceView(frame: .init(x: 0, y: 0, width: 250, height: 100))
+    view.wantsLayer = true
+    let layer = try XCTUnwrap(view.layer)
+    for dark in [false, true] {
+      view.configure(dark: dark, appearance: .radiusDefaults, showsContainer: false, cornerRadius: 8)
+      for contrast in [false, true] {
+        view.applyEnvironment(reduceTransparency: true, increaseContrast: contrast)
+        XCTAssertNil(layer.backgroundColor)
+        XCTAssertEqual(layer.borderWidth, 0)
+      }
+    }
+  }
+
+  func testRealDragPreviewKeepsSectionClearAndTracksPointer() throws {
     try withController(initial: state(group: "g"), allowPointerIntents: true) { controller, canvas, _, advance in
       let source = try row(canvas, id: "slot:tab:2")
       let target = try row(canvas, id: "slot:tab:1")
@@ -369,8 +383,11 @@ final class RadiusSidebarGroupTransitionTests: XCTestCase {
       let beginning = try XCTUnwrap(controller.debugDragGhostFrame)
       advance(0.04)
       let middle = try XCTUnwrap(controller.debugDragGhostFrame)
-      XCTAssertGreaterThan(middle.minX, beginning.minX)
-      XCTAssertLessThan(middle.width, beginning.width)
+      let container = try XCTUnwrap(surface(canvas, groupID: "g")?.layer)
+      XCTAssertNil(container.backgroundColor)
+      XCTAssertEqual(container.borderWidth, 0)
+      XCTAssertEqual(middle.minX, beginning.minX, accuracy: 0.01)
+      XCTAssertEqual(middle.width, beginning.width, accuracy: 0.01)
       let pointer = CGPoint(x: destination.x, y: destination.y + 2)
       source.mouseDragged(with: event(.leftMouseDragged, at: pointer))
       let moved = try XCTUnwrap(controller.debugDragGhostFrame)

@@ -1,10 +1,11 @@
+import { FOCUSED_NEWTAB_URL } from '@shared/internal-pages/urls'
 import { equalBrowserWireValue } from './window-session'
 import { AppKitProjectionCache, freezeAppKitProjection, projectAppKitWindow, projectNativeGroups, type WindowPresentation } from '@shared/browser-runtime/appkit-projection'
 import type { BrowserWindowCommand, BrowserWindowCloseBatchResult, BrowserWindowChange, BrowserWindowSnapshot } from '@shared/browser-runtime/window-session'
 import type { NativeBrowserShellCommandResult, NativeBrowserShellIntent, NativeBrowserShellState } from '@shared/native-shell/contracts'
 import type { BrowserWindowSession } from './window-session'
 import { basicGroupMenu, basicSectionMenu, basicTabCommand, basicTabMenu } from './basic-tab-menu'
-import { nativeProductGroups } from './tab-creation-policy'
+import { newChatTabCommand, nativeProductGroups } from './tab-creation-policy'
 import type { NativeBrowserShellContextMenuRequest } from '../features/native-shell/native-browser-shell-bridge'
 import type { TabContextMenuShowResponse } from '@shared/tabs/tab-context-menu'
 import { NativeSplitResizeSessionService, nativeSplitResizeLayoutAvailable } from '@shared/native-shell/split-resize-session'
@@ -224,7 +225,7 @@ export class MainAppKitAdapter {
         })
         return
       }
-      case 'new-tab': command = { type: 'capability', capability: 'omnibox', command: 'new-tab' }; break
+      case 'new-tab': command = newChatTabCommand(model); break
       case 'tab-tear-out': command = { type: 'capability', capability: 'tear-out', command: 'intent', argument: intent }; break
       case 'reorder-tab': command = { type: 'capability', capability: 'tab-moves', command: 'move', argument: {
         tabIds: intent.tabIds, index: intent.index, expectedRevision: intent.sourceNativeRevision,
@@ -240,8 +241,15 @@ export class MainAppKitAdapter {
         options: { pinned: intent.targetPinned, ...(intent.targetSectionIndex === null ? {}
           : intent.targetPinned ? { pinnedGroupIndex: intent.targetSectionIndex } : { normalGroupOrderIndex: intent.targetSectionIndex }) },
       } }; break
+      case 'open-command-palette': command = { type: 'capability', capability: 'omnibox', command: 'actions' }; break
       case 'open-tab-search': command = { type: 'capability', capability: 'omnibox', command: 'search-tabs' }; break
-      case 'focus-address': command = { type: 'capability', capability: 'omnibox', command: 'focus-address', argument: { tabId: intent.tabId } }; break
+      case 'focus-address': {
+        const tab = model.states.find(tab => tab.id === intent.tabId)
+        const headerSearch = !this.state.pagePopup && /^https?:\/\//i.test(tab?.url ?? '')
+        command = { type: 'capability', capability: 'omnibox', command: 'focus-address',
+          argument: { tabId: intent.tabId, ...(headerSearch ? { headerSearch: true } : {}) } }
+        break
+      }
       case 'open-split-menu':
         command = { type: 'capability', capability: 'splits', command: 'show', argument: {
           tabId: intent.tabId, cellId: intent.cellId, anchorRect: intent.anchorRect, coordinateSpace: 'view',
@@ -253,11 +261,12 @@ export class MainAppKitAdapter {
           expectedRevision: intent.sourceNativeRevision, expectedLayoutRevision: intent.sourceNativeLayoutRevision }
         const action = intent.command
         const operation = action === 'select' ? 'split' : action === 'separate-tab-from-split' ? 'separate'
-          : action === 'move-tab-left' || action === 'move-tab-right' ? 'move' : 'open-picker'
+          : action === 'move-tab-left' || action === 'move-tab-right' ? 'move' : intent.chatCompanion ? 'open-url' : 'open-picker'
         command = { type: 'capability', capability: 'splits', command: operation, argument: {
           ...argument,
           ...(operation === 'separate' ? {} : { direction: action === 'move-tab-left' || action === 'add-left-split' ? 'left'
             : action === 'add-up-split' ? 'up' : action === 'add-down-split' ? 'down' : 'right' }),
+          ...(operation === 'open-url' ? { url: FOCUSED_NEWTAB_URL } : {}),
           ...(operation === 'split' ? { targetTabId: intent.targetTabId } : {}),
         } }
         break
@@ -291,11 +300,11 @@ export class MainAppKitAdapter {
         this.forwardOptional(intent)
         return
       case 'group-command': {
-        if (['rename-group', 'pin-group', 'unpin-group', 'ungroup'].includes(intent.command)) {
+        if (['clear-group', 'rename-group', 'pin-group', 'unpin-group', 'ungroup'].includes(intent.command)) {
           command = { type: 'capability', capability: 'tab-groups',
-            command: intent.command === 'rename-group' ? 'rename' : intent.command === 'ungroup' ? 'ungroup' : 'set-pinned',
+            command: intent.command === 'clear-group' ? 'clear' : intent.command === 'rename-group' ? 'rename' : intent.command === 'ungroup' ? 'ungroup' : 'set-pinned',
             argument: { groupId: intent.groupId, expectedRevision: intent.sourceNativeRevision,
-              ...(intent.command === 'rename-group' ? { name: intent.value } : intent.command === 'ungroup' ? {} : { pinned: intent.command === 'pin-group' }) } }
+              ...(intent.command === 'rename-group' ? { name: intent.value } : intent.command === 'ungroup' || intent.command === 'clear-group' ? {} : { pinned: intent.command === 'pin-group' }) } }
           break
         }
         const groups = projectNativeGroups(model, this.supplemental)

@@ -626,7 +626,8 @@ final class RadiusNativePaneDragPresenter: NSObject {
         frameBuffer.append(nativeFrame(slot, frame: slot.viewport(in: pane, headerless: headerless), headerless: headerless))
         shadowFrames[slot.id] = pane
         if let root {
-          headerActions[slot.id]?.present(pane: pane, in: root)
+          headerActions[slot.id]?.present(pane: pane, in: root,
+            highlight: chrome.dropPaneID == slot.id ? chrome.highlightColor : nil)
           if headerless { headerActions[slot.id]?.isHidden = true }
         }
       }

@@ -1,3 +1,5 @@
+import { isChatPageUrl } from '../chat/chat-url'
+import { isNewtabUrl } from '../internal-pages/urls'
 import { parseSpaceIcon } from '../profiles/spaces'
 import { parseSpaceLook } from '../profiles/space-look'
 import type { ChatTabIndicators, PullRequestIndicator } from '../chat/inspector'
@@ -742,11 +744,16 @@ function isImmutableRowData(value: unknown, budget = { remaining: 96 }, depth = 
 }
 
 function sanitizeShellTab(tab: ShellTab, tabId: number): ShellTab {
+  const url = String(tab?.url ?? '').slice(0, 16_384)
   const chatIndicators = sanitizeChatIndicators(tab?.chatIndicators)
   return {
     tabId,
     title: String(tab?.title ?? '').slice(0, 1_000),
-    url: String(tab?.url ?? '').slice(0, 16_384),
+    url,
+    ...(isNewtabUrl(url) || isChatPageUrl(url) ? { isChatPane: true } : {}),
+    ...(tab?.needsAttention === true ? { needsAttention: true } : {}),
+    ...(typeof tab?.lastMessageAt === 'number' && Number.isSafeInteger(tab.lastMessageAt) && tab.lastMessageAt > 0
+      ? { lastMessageAt: tab.lastMessageAt } : {}),
     active: Boolean(tab?.active),
     pinned: Boolean(tab?.pinned),
     loading: Boolean(tab?.loading),

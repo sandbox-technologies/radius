@@ -77,6 +77,30 @@ final class NativeBrowserPaneColorControllerTests: XCTestCase {
     fake.paneColorObserver?(fake.paneColorContext, &value)
   }
 
+  func testStandaloneHeaderAndFieldFollowNavigationTogether() throws {
+    func single(_ url: String) -> RadiusNativeBrowserShellState {
+      .init(nativeLayoutRevision: 4, shellId: "pane-colors", activeTabId: 100,
+        singlePaneLayout: .init(enabled: true, targetWebContentsId: 100),
+        addressBarPresentation: .init(tabId: 100, url: url), nativeSplitControlEnabled: true,
+        tabs: [.init(tabId: 100, title: "First", url: url, active: true)],
+        splitLayout: .init(slots: [.init(id: "slot", root: .leaf(id: "cell", tabId: 100))], activeSlotId: "slot"))
+    }
+    try withShell(single("https://monkeytype.com/")) { controller, fake in
+      XCTAssertEqual(fake.paneColorIDs, [100])
+      let neutral = try XCTUnwrap(controller.debugPaneHeaderColor(tabID: 100))
+      let header = try XCTUnwrap(controller.debugSplitTitleHeader(tabId: 100))
+      let yellow = RadiusNativePaneHeaderAppearance(argb: 0xffdebb44)
+      emit(fake, tab: 100, color: yellow.argb, sequence: 1)
+      XCTAssertEqual(controller.debugPaneHeaderColor(tabID: 100), yellow.background.cgColor)
+      XCTAssertEqual(header.searchButton.headerSearchPageColor, yellow.color)
+      controller.update(state: single("https://www.google.com/search?q=test"), animated: false)
+      XCTAssertEqual(controller.debugPaneHeaderColor(tabID: 100), neutral)
+      XCTAssertNil(header.searchButton.headerSearchPageColor)
+      emit(fake, tab: 100, color: 0xffffffff, sequence: 2)
+      XCTAssertEqual(header.pageAppearance?.argb, 0xffffffff)
+    }
+  }
+
   func testMixedSplitObservesOnlyWebsiteAndIgnoresChatColorCallbacks() throws {
     try withShell(state("radius://chat/?id=fixture", "https://example.com/")) { controller, fake in
       XCTAssertEqual(fake.paneColorIDs, [200])

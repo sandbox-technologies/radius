@@ -10,6 +10,7 @@ final class RadiusNativeNavigationChromeTests: XCTestCase {
       frame: RadiusNativeSidebarBrowserGeometry.navigation(sidebarWidth: 300))
     let downloads = RadiusNativeDownloadsControlView(frame: .zero)
     controls.sidebarLayout = true
+    controls.showsSidebarPageNavigation = true
     controls.downloadsControlView = downloads
     downloads.update(presentation: .init(visible: true, showProgress: true, progress: 0.5),
       dark: false, reducedMotion: true)
@@ -64,6 +65,7 @@ final class RadiusNativeNavigationChromeTests: XCTestCase {
     let controls = RadiusNativeNavigationControlsView(
       frame: RadiusNativeSidebarBrowserGeometry.navigation(sidebarWidth: 300))
     controls.sidebarLayout = true
+    controls.showsSidebarPageNavigation = true
     let tab = RadiusNativeTab(tabId: 1, title: "Page", active: true, canGoBack: true, canGoForward: true)
     var actions = 0, toggles = 0
     controls.onNavigateBack = { actions += 1 }
@@ -106,10 +108,11 @@ final class RadiusNativeNavigationChromeTests: XCTestCase {
     XCTAssertEqual(actions, 3)
   }
 
-  func testHistoryAndReloadLeadDownloadsAndTrailingSidebarToggle() {
+  func testSidebarToggleLeadsRightAlignedPageControlsAndDownloads() {
     let controls = RadiusNativeNavigationControlsView(frame: .zero)
     let downloads = RadiusNativeDownloadsControlView(frame: .zero)
     controls.sidebarLayout = true
+    controls.showsSidebarPageNavigation = true
     controls.downloadsControlView = downloads
     downloads.update(presentation: .init(visible: true), dark: false)
 
@@ -122,14 +125,14 @@ final class RadiusNativeNavigationChromeTests: XCTestCase {
         controls.layoutSubtreeIfNeeded()
 
         XCTAssertTrue(downloads.superview === controls)
-        XCTAssertEqual(downloads.frame.maxX + RadiusNativeNavigationChromeGeometry.gap, controls.debugSidebarFrame.minX)
-        XCTAssertEqual(controls.debugSidebarFrame.maxX, controls.bounds.width)
+        XCTAssertEqual(downloads.frame.maxX, controls.bounds.maxX - RadiusNativeNavigationChromeGeometry.buttonSize - RadiusNativeNavigationChromeGeometry.gap)
+        XCTAssertEqual(controls.debugSidebarFrame.minX, 0)
         XCTAssertEqual(downloads.frame.size, CGSize(width: 28, height: 28))
         XCTAssertEqual(downloads.frame.midY, controls.debugSidebarFrame.midY)
         let actions = controls.debugVisiblePageActionFrames
         XCTAssertFalse(actions.isEmpty, "Reload must remain available")
-        XCTAssertEqual(actions[0].minX, 0)
-        XCTAssertEqual(actions.last?.maxX, 84)
+        XCTAssertGreaterThan(actions.first?.minX ?? 0, controls.debugSidebarFrame.maxX)
+        XCTAssertEqual(actions.last?.maxX, downloads.frame.minX - RadiusNativeNavigationChromeGeometry.gap)
         XCTAssertLessThanOrEqual(actions.last!.maxX + RadiusNativeNavigationChromeGeometry.gap, downloads.frame.minX)
         XCTAssertLessThanOrEqual(actions.last!.maxX, controls.bounds.width)
         for action in actions { XCTAssertGreaterThanOrEqual(action.width, 18) }
@@ -141,6 +144,7 @@ final class RadiusNativeNavigationChromeTests: XCTestCase {
     let controls = RadiusNativeNavigationControlsView(
       frame: RadiusNativeSidebarBrowserGeometry.navigation(sidebarWidth: 180))
     controls.sidebarLayout = true
+    controls.showsSidebarPageNavigation = true
     controls.update(activeTab: nil, sidebarCollapsed: false, dark: false)
     controls.layoutSubtreeIfNeeded()
     XCTAssertEqual(controls.debugVisiblePageActionFrames.count, 3)
@@ -247,7 +251,7 @@ final class RadiusNativeNavigationChromeTests: XCTestCase {
     controls.layoutSubtreeIfNeeded()
 
     XCTAssertTrue(controls.debugSidebarHidden)
-    XCTAssertEqual(controls.debugBackFrame, CGRect(x: 0, y: 0, width: 28, height: 28))
+    XCTAssertEqual(controls.debugBackFrame, CGRect(x: 0, y: 0, width: 32, height: 28))
     XCTAssertEqual(controls.debugBackAccessibilityIdentifier, "radius.toolbar.navigate-back")
   }
 
@@ -274,8 +278,8 @@ final class RadiusNativeNavigationChromeTests: XCTestCase {
       ],
       nativeSplitControlEnabled: true,
       tabs: [
-        RadiusNativeTab(tabId: 11, title: "Left", canGoBack: true),
-        RadiusNativeTab(tabId: 12, title: "Right", active: true, canGoForward: true),
+        RadiusNativeTab(tabId: 11, title: "Left", url: "https://example.org", canGoBack: true),
+        RadiusNativeTab(tabId: 12, title: "Right", url: "radius://newtab", active: true, canGoForward: true),
       ],
       splitLayout: RadiusNativeTabLayout(
         slots: [
@@ -311,13 +315,21 @@ final class RadiusNativeNavigationChromeTests: XCTestCase {
     XCTAssertEqual(controller.debugSplitPaneSplitControlViewCount, 0)
     XCTAssertEqual(controller.debugSplitPaneCloseSplitControlViewCount, 0)
     XCTAssertEqual(controller.debugSplitPaneSiteControlViewCount, 0)
-    XCTAssertFalse(controller.debugSiteControlIsHidden, "Page settings stay in the sidebar")
+    XCTAssertFalse(controller.debugSiteControlIsHidden)
     let left = try XCTUnwrap(controller.debugSplitTitleHeader(tabId: 11))
     let right = try XCTUnwrap(controller.debugSplitTitleHeader(tabId: 12))
+    XCTAssertFalse(left.siteControl.isHiddenOrHasHiddenAncestor)
+    XCTAssertTrue(right.siteControl.isHidden)
+    XCTAssertTrue(left.downButton.isHidden)
+    XCTAssertFalse(right.downButton.isHidden)
+    for header in [left, right] {
+      XCTAssertFalse(header.subviews.contains { $0 is RadiusNativeNavigationButton })
+      XCTAssertLessThanOrEqual(header.titleLabel.frame.maxX, header.sidewaysButton.frame.minX)
+    }
     XCTAssertEqual(left.titleLabel.stringValue, "Left")
     XCTAssertEqual(right.titleLabel.stringValue, "Right")
     XCTAssertEqual(left.sidewaysButton.accessibilityIdentifier(), "radius.split-header.sideways.left")
-    XCTAssertEqual(left.downButton.accessibilityLabel(), "Split Down")
+    XCTAssertEqual(left.downButton.accessibilityLabel(), "Split Below")
     XCTAssertEqual(left.closeButton.accessibilityLabel(), "Close Split")
     XCTAssertTrue(left.perform(.sideways))
     XCTAssertEqual(intents.last?["action"] as? String, "split-menu-command")

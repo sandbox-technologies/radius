@@ -371,7 +371,10 @@ public final class RadiusNativeBrowserBinding {
     case .focusSplitCell(let id, let cell): return try accepted(session.activate(target(id, cell: cell), from: shown))
     case .closeTab(let id): return try accepted(await session.closeTab(target(id), from: shown))
     case .closeSplitCell(let id, let cell): return try accepted(await session.closeTab(target(id, cell: cell), from: shown))
-    case .newTab: return try accepted(createTab(from:shown).command)
+    case .newTab:
+      let activeID = Int(shown.snapshot.activeWebContentsID)
+      let group = presentation?.tabGroups.first { $0.tabIds.contains(activeID) }
+      return try accepted(createTab(inGroup: group?.id, from: shown).command)
     case .tabCommand(let id, .newTabRight, _):
       return try accepted(createTab(after:target(id),from:shown).command)
     case .tabCommand(let id, .duplicate, _):
