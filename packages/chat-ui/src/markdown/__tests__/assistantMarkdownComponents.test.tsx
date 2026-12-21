@@ -479,6 +479,23 @@ describe('assistant markdown shell blocks', () => {
     expect(rendered).not.toContain('border-b')
   })
 
+  it('styles local files like browser links', () => {
+    const { a: Anchor } = createAssistantMarkdownComponents({
+      fileLinkFromHref: href => href.startsWith('/') ? { filePath: href } : null,
+    })
+    const container = document.createElement('div')
+    container.innerHTML = renderToStaticMarkup(
+      <>
+        {Anchor?.({ href: '/repo/app.ts', children: 'app.ts' })}
+        {Anchor?.({ href: 'https://example.com', children: 'Example' })}
+      </>,
+    )
+    const file = container.querySelector('a[data-chat-file-link]')
+    const web = container.querySelector('a:not([data-chat-file-link])')
+    expect(web?.classList.contains('underline')).toBe(true)
+    expect(file?.className).toBe(web?.className)
+  })
+
   it('renders local file links with a leading file icon and line label', () => {
     const components = createAssistantMarkdownComponents({
       normalizeHref: (href) => href.includes('DEVELOPMENT.md')
@@ -507,10 +524,6 @@ describe('assistant markdown shell blocks', () => {
     expect(rendered).toContain('data-chat-file-link-icon=""')
     expect(rendered).toContain('href="radius://files/?path=%2Frepo%2Fapp%2Fpackage.json&amp;line=7"')
     expect(rendered).toContain('package.json (line 7)')
-    expect(rendered).toContain('no-underline')
-    expect(rendered).toContain('text-[#339CFF]')
-    expect(rendered).toContain('decoration-[#339CFF]')
-    expect(rendered).toContain('hover:decoration-dotted')
     expect(rendered).toContain('data-chat-path-icon="file"')
     expect(rendered).toContain('align-middle')
 

@@ -205,6 +205,8 @@ function textFromReactNode(node: React.ReactNode): string {
   return ''
 }
 
+const assistantLinkClassName = 'break-words text-(--chat-browser-link) underline hover:opacity-85'
+
 function AssistantFileLink({
   children,
   fileLink,
@@ -236,7 +238,7 @@ function AssistantFileLink({
   return (
     <a
       href={href}
-      className="inline break-words text-[#339CFF] decoration-[#339CFF] underline-offset-2 no-underline hover:underline hover:decoration-dotted"
+      className={assistantLinkClassName}
       target="_blank"
       rel="noopener noreferrer"
       data-chat-file-link=""
@@ -360,7 +362,7 @@ export function createAssistantMarkdownComponents(options?: {
       return (
         <a
           href={normalizedHref}
-          className="break-words text-(--chat-browser-link) underline hover:opacity-85"
+          className={assistantLinkClassName}
           target="_blank"
           rel="noopener noreferrer"
           {...rest}
