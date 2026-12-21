@@ -1,28 +1,25 @@
 import * as React from 'react'
 import clsx from 'clsx'
 import { Redo2 } from 'lucide-react'
-import type { AgentEventItem, AgentRunEntry, ChatTurnRenderManifest, ToolItem } from '@inspector/chat-core'
+import type { AgentEventItem, AgentRunEntry, ToolItem } from '@inspector/chat-core'
 import { ContextCompactionDivider } from '../agent-items/ContextCompactionDivider'
 import { AgentEventPayloadWrapper } from '../agent-items/AgentEventPayloadWrapper'
-import { ProjectionTextSkeleton } from '../components/ProjectionTextSkeleton'
 import { extractPlanDocumentPayload } from '../tools/PlanDocument/payload'
 import { isCompactionTool, isQuestionTool } from '../tools/helpers'
 import { useAsyncQuestionControls } from '../tools/AsyncQuestionChip'
 import { isQuestionAnswerSteering } from './chatTurnSteeringPresentation'
 import { CopyAgentResponseButton } from './CopyAgentResponseButton'
 import { PlanningTransition } from '../agent-items/PlanningTransition'
-import { CHAT_TURN_LAYOUT_PLAN_VERSION, type ChatTurnLayoutPlan } from './chatTurnDeterministicLayout'
 import { AgentStreamingContext } from '../contexts/AgentStreamingContext'
 import { ChatVirtualRowGeometryContext } from '../contexts/ChatVirtualRowGeometryContext'
 import type { ChatTranscriptUserEntry } from '../contexts/ChatTranscriptUserEntry'
-import { expandInterleavedWorkInArrivalOrder } from './interleavedWorkOrder'
-import { CHAT_AGENT_RUN_ACTIONS_HEIGHT_PX, estimateChatTurnRenderManifestHeight } from './chatTurnVirtualization'
+import { normalizeInterleavedWork } from './interleavedWorkOrder'
+import { CHAT_AGENT_RUN_ACTIONS_HEIGHT_PX } from './chatTurnVirtualization'
 import {
   collectChatFileChanges,
   fileChangeSummaryDebugDetails,
   FileChangesSummaryCard,
   isReviewDebugEnabled,
-  isTurnWorktreeDiffSnapshotSurface,
   logChatReviewDiffTranscript,
   type ChatFileChangeSummaryActionContext,
   type ChatFileChangeSummaryFile,
@@ -36,7 +33,7 @@ import { type WorkDisclosureSegment, WorkedActivityDisclosure } from './WorkedAc
 
 const AgentRunCopyButton: React.FC<{
   itemKey: string
-  responseText: string
+  responseText: readonly string[]
   dimmedClasses: string
   dimmedStyle?: React.CSSProperties
   visualStyle: 'default' | 'inline-start'
@@ -93,7 +90,7 @@ const AgentRunCopyButton: React.FC<{
 
 const AgentRunContent: React.FC<{
   itemKey: string
-  responseText: string
+  responseText: readonly string[]
   children: React.ReactNode
   dimmedClasses: string
   dimmedStyle?: React.CSSProperties
@@ -131,7 +128,6 @@ const AgentRunContent: React.FC<{
 }
 
 function hasRenderableAgentItemSurface(item: AgentEventItem): boolean {
-  if (isTurnWorktreeDiffSnapshotSurface(item)) return false
 
   switch (item.kind) {
     case 'assistant':
@@ -237,61 +233,14 @@ function hasRenderableWorkSurface(item: AgentEventItem): boolean {
   )
 }
 
-function hasLaterRenderableWorkItem(
+function nextRenderableWorkIndex(
   items: AgentEventItem[],
   originalIdx: number,
-  orderedIdx: number,
-  orderedAgentItems: AgentEventItem[],
-): boolean {
-  for (let idx = orderedIdx + 1; idx < orderedAgentItems.length; idx += 1) {
-    if (hasRenderableWorkSurface(orderedAgentItems[idx])) return true
-  }
-
+): number {
   for (let idx = originalIdx + 1; idx < items.length; idx += 1) {
-    const laterItems = expandInterleavedWorkInArrivalOrder(items[idx])
-    if (laterItems.some(hasRenderableWorkSurface)) return true
+    if (hasRenderableWorkSurface(normalizeInterleavedWork(items[idx]))) return idx
   }
-
-  return false
-}
-
-function ProjectionPendingSkeletonBlock({
-  minHeight,
-  compact = false,
-}: {
-  minHeight: number
-  compact?: boolean
-}) {
-  return (
-    <div
-      data-chat-projection-pending-block="true"
-      aria-hidden="true"
-      className="relative animate-pulse overflow-hidden"
-      style={{ height: minHeight, minHeight }}
-    >
-      <ProjectionTextSkeleton minHeight={minHeight} compact={compact} />
-    </div>
-  )
-}
-
-function projectionPendingManifest(item: AgentRunEntry): ChatTurnRenderManifest | null {
-  const pending = item.items.find((candidate) => (
-    candidate.kind === 'system' && candidate.details?.projectionPending === true
-  ))
-  const manifest = pending?.kind === 'system'
-    ? pending.details?.projectionPendingRenderManifest as ChatTurnRenderManifest | undefined
-    : undefined
-  return manifest?.version === 2 && Array.isArray(manifest.orderedBlocks) ? manifest : null
-}
-
-function projectionPendingLayoutPlan(item: AgentRunEntry): ChatTurnLayoutPlan | null {
-  const pending = item.items.find((candidate) => (
-    candidate.kind === 'system' && candidate.details?.projectionPending === true
-  ))
-  const layoutPlan = pending?.kind === 'system'
-    ? pending.details?.projectionPendingLayoutPlan as ChatTurnLayoutPlan | undefined
-    : undefined
-  return layoutPlan?.version === CHAT_TURN_LAYOUT_PLAN_VERSION ? layoutPlan : null
+  return items.length
 }
 
 // ----------------------------------------------------------------------------
@@ -302,6 +251,7 @@ interface AgentItemContentShellProps {
   agentItem: AgentEventItem
   isLast: boolean
   allowOffscreenCulling: boolean
+  largeAnswerPart: boolean
   visualStyle: 'default' | 'inline-start'
   dimmedClasses: string
   dimmedStyle?: React.CSSProperties
@@ -342,9 +292,10 @@ function useAgentItemOffscreenCulling(isLast: boolean, enabled: boolean): {
   const [isMounted, setIsMounted] = React.useState(true)
   const [culledHeight, setCulledHeight] = React.useState<number | null>(null)
 
-  // Measure the rendered height while mounted so we can reserve it on cull.
+  // Only a cullable row needs a spacer. Measure synchronously on the
+  // transition to eligible, before installing its intersection observer.
   React.useLayoutEffect(() => {
-    if (!isMounted) return undefined
+    if (!isMounted || isLast || !enabled || typeof IntersectionObserver === 'undefined') return undefined
     const element = ref.current
     if (!element) return undefined
     const measure = () => {
@@ -356,7 +307,7 @@ function useAgentItemOffscreenCulling(isLast: boolean, enabled: boolean): {
     const resizeObserver = new ResizeObserver(measure)
     resizeObserver.observe(element)
     return () => resizeObserver.disconnect()
-  }, [isMounted])
+  }, [isMounted, isLast, enabled])
 
   // The live last item is always changing and on-screen; never cull it. Final
   // responses and other top-level transcript primitives are already protected
@@ -400,6 +351,7 @@ const AgentItemContentShell = React.memo(function AgentItemContentShell({
   agentItem,
   isLast,
   allowOffscreenCulling,
+  largeAnswerPart,
   visualStyle,
   dimmedClasses,
   dimmedStyle,
@@ -432,6 +384,7 @@ const AgentItemContentShell = React.memo(function AgentItemContentShell({
       ref={ref}
       data-chat-agent-item-key={(agentItem as { key?: string }).key}
       data-chat-agent-item-culled={isMounted ? undefined : 'true'}
+      data-chat-large-answer-part={largeAnswerPart || undefined}
       className={itemClassName}
       style={isMounted ? dimmedStyle : { ...dimmedStyle, height: culledHeight ?? undefined }}
     >
@@ -485,6 +438,21 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
   const itemCount = item.entry.items.length
   const itemKey = `agent-${item.entry.key}`
   const isLastAgentRun = lastAgentRunKey === itemKey
+  // A single settled answer can span megabytes in hundreds of segments.
+  // Only consider long runs of completed text, not a large tool history
+  // followed by one answer. Never scan the active run on each token.
+  const largeAnswerStart = React.useMemo(() => {
+    if (itemCount < 40 || (isStreaming && isLastAgentRun)) return itemCount
+    let start = itemCount
+    let chars = 0
+    while (start > 0) {
+      const part = item.entry.items[start - 1]
+      if (part.kind !== 'assistant' || !part.isFinal || part.asyncQuestions?.length || part.delivery === 'async') break
+      chars += part.text.length
+      start--
+    }
+    return itemCount - start >= 40 && chars >= 256 * 1024 ? start : itemCount
+  }, [item.entry.items, itemCount, isStreaming, isLastAgentRun])
   const workShellClassName = clsx(
     visualStyle === 'inline-start' ? 'pl-3.5 pr-2' : 'px-2',
     'pb-2',
@@ -510,8 +478,11 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
     isWorkItem: boolean
   }> = []
 
+  // Adjacent completed segments share the next work item, or the end of
+  // the run. Work inside an expanded item still follows its local order.
+  let nextWork = -1
   for (let originalIdx = 0; originalIdx < item.entry.items.length; originalIdx += 1) {
-    const agentItem = item.entry.items[originalIdx]
+    const agentItem = normalizeInterleavedWork(item.entry.items[originalIdx])
     if (!hasRenderableAgentItemSurface(agentItem)) continue
 
     if (isContextCompactionItem(agentItem)) {
@@ -544,63 +515,60 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
       continue
     }
 
-    const orderedAgentItems = expandInterleavedWorkInArrivalOrder(agentItem)
-
-    for (let orderedIdx = 0; orderedIdx < orderedAgentItems.length; orderedIdx += 1) {
-      const orderedAgentItem = orderedAgentItems[orderedIdx]
-      if (!hasRenderableAgentItemSurface(orderedAgentItem)) continue
-
-      const isLastOrderedItem = originalIdx === itemCount - 1 && orderedIdx === orderedAgentItems.length - 1
-
-      // Only an explicit provider final-answer phase can settle live work.
-      // isFinal means this text segment completed, which is also true for
-      // commentary. Untagged messages retain the completed-turn fallback.
-      const isFinalAssistantText =
-        orderedAgentItem.kind === 'assistant' &&
-        !orderedAgentItem.asyncQuestions?.length &&
-        orderedAgentItem.delivery !== 'async' &&
-        orderedAgentItem.text.trim().length > 0 &&
-        (orderedAgentItem.isFinal || originalIdx === lastAssistantTextIndex) &&
-        !hasLaterRenderableWorkItem(item.entry.items, originalIdx, orderedIdx, orderedAgentItems) &&
-        (!(isStreaming && isLastAgentRun) ||
-          (orderedAgentItem.phase === 'final_answer' && originalIdx === lastAssistantTextIndex))
-      const isWorkItem =
-        !isFinalAssistantText &&
-        !(orderedAgentItem.kind === 'assistant' && orderedAgentItem.phase === 'partial_answer'
-          && orderedAgentItem.delivery !== 'async' && !orderedAgentItem.asyncQuestions?.length
-          && orderedAgentItem.text.trim().length > 0) &&
-        // Only the recovery action stays outside work. Open and answered
-        // questions are normal activity, not permanent transcript badges.
-        !(orderedAgentItem.kind === 'assistant' && orderedAgentItem.asyncQuestions?.length
-          && asyncQuestionControls?.state(orderedAgentItem) === 'pending') &&
-        !isPlanDocumentItem(orderedAgentItem) &&
-        !isCompactionToolItem(orderedAgentItem) &&
-        // Steering and reconnect notices belong to the active work region;
-        // other status notices (stopped, provider-backoff) stay top-level.
-        (!isTranscriptStatusItem(orderedAgentItem) ||
-          isSteeringTranscriptStatusItem(orderedAgentItem) ||
-          isReconnectTranscriptStatusItem(orderedAgentItem))
-      const itemReactKey = (orderedAgentItem as { key?: string }).key ?? `${originalIdx}-${orderedIdx}`
-      const content = (
-        <AgentItemContentShell
-          key={itemReactKey}
-          agentItem={orderedAgentItem}
-          isLast={isStreaming && isLastAgentRun && isLastOrderedItem}
-          allowOffscreenCulling={isWorkItem}
-          visualStyle={visualStyle}
-          dimmedClasses={dimmedClasses}
-          dimmedStyle={dimmedStyle}
-          renderAgentItem={renderAgentItem}
-        />
-      )
-
-      renderedEntries.push({
-        key: itemReactKey,
-        content,
-        agentItem: orderedAgentItem,
-        isWorkItem,
-      })
+    // Scan each suffix only once, and only for possible answers.
+    const hasLaterWork = () => {
+      if (nextWork <= originalIdx) nextWork = nextRenderableWorkIndex(item.entry.items, originalIdx)
+      return nextWork < item.entry.items.length
     }
+    // Only an explicit provider final-answer phase can settle live work.
+    // isFinal means this text segment completed, which is also true for
+    // commentary. Untagged messages retain the completed-turn fallback.
+    const isFinalAssistantText =
+      agentItem.kind === 'assistant' &&
+      !agentItem.asyncQuestions?.length &&
+      agentItem.delivery !== 'async' &&
+      agentItem.text.trim().length > 0 &&
+      (agentItem.isFinal || originalIdx === lastAssistantTextIndex) &&
+      (!(isStreaming && isLastAgentRun) ||
+        (agentItem.phase === 'final_answer' && originalIdx === lastAssistantTextIndex)) &&
+      !hasLaterWork()
+    const isWorkItem =
+      !isFinalAssistantText &&
+      !(agentItem.kind === 'assistant' && agentItem.phase === 'partial_answer'
+        && agentItem.delivery !== 'async' && !agentItem.asyncQuestions?.length
+        && agentItem.text.trim().length > 0) &&
+      // Only the recovery action stays outside work. Open and answered
+      // questions are normal activity, not permanent transcript badges.
+      !(agentItem.kind === 'assistant' && agentItem.asyncQuestions?.length
+        && asyncQuestionControls?.state(agentItem) === 'pending') &&
+      !isPlanDocumentItem(agentItem) &&
+      !isCompactionToolItem(agentItem) &&
+      // Steering and reconnect notices belong to the active work region;
+      // other status notices (stopped, provider-backoff) stay top-level.
+      (!isTranscriptStatusItem(agentItem) ||
+        isSteeringTranscriptStatusItem(agentItem) ||
+        isReconnectTranscriptStatusItem(agentItem))
+    const itemReactKey = (agentItem as { key?: string }).key ?? originalIdx
+    const content = (
+      <AgentItemContentShell
+        key={itemReactKey}
+        agentItem={agentItem}
+        isLast={isStreaming && isLastAgentRun && originalIdx === itemCount - 1}
+        allowOffscreenCulling={isWorkItem}
+        largeAnswerPart={isFinalAssistantText && originalIdx >= largeAnswerStart}
+        visualStyle={visualStyle}
+        dimmedClasses={dimmedClasses}
+        dimmedStyle={dimmedStyle}
+        renderAgentItem={renderAgentItem}
+      />
+    )
+
+    renderedEntries.push({
+      key: itemReactKey,
+      content,
+      agentItem,
+      isWorkItem,
+    })
   }
 
   const workEntries = renderedEntries.filter((entry) => entry.isWorkItem && !isSteeringTranscriptStatusItem(entry.agentItem))
@@ -623,14 +591,13 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
       }
     }
   }
-  const finalAgentResponseText = finalAgentResponseParts.join('\n\n')
   const hasErrorWorkItem = workEntries.some((entry) => entry.agentItem.kind === 'error')
   const hasCompactionBoundary = finalEntries.some(
     (entry) => isContextCompactionItem(entry.agentItem) || isCompactionToolItem(entry.agentItem),
   )
   const fileChanges = React.useMemo(
-    () => lastRunFileChanges ?? collectChatFileChanges(item.entry.items),
-    [lastRunFileChanges, item.entry.items],
+    () => lastRunFileChanges ?? collectChatFileChanges(item.entry.items, item.entry.fileDeltas, item.entry.fileDeltaRoot),
+    [lastRunFileChanges, item.entry.items, item.entry.fileDeltas, item.entry.fileDeltaRoot],
   )
   const reviewSummaryAvailable = hasFinalText && fileChanges.length > 0
 
@@ -885,86 +852,13 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
     lastRenderedContentKind = 'agent'
   }
 
-  const pendingManifest = projectionPendingManifest(item.entry)
-  const pendingLayoutPlan = projectionPendingLayoutPlan(item.entry)
-  if (pendingManifest) {
-    // A prepared response has one geometry owner. Do not reconstruct Worked,
-    // reconnect, or file-card UI during loading: its wrappers/minimum heights
-    // create a second layout that can disagree with the prepared reservation.
-    const pendingItems: React.ReactNode[] = []
-    const usedSteerOrdinals = new Set<number>()
-    let nextPendingSteerOrdinal = 0
-    const contentHeight = Math.max(0, pendingLayoutPlan
-      ? pendingLayoutPlan.height - (pendingLayoutPlan.includeAgentRunActions ? CHAT_AGENT_RUN_ACTIONS_HEIGHT_PX : 0)
-      : estimateChatTurnRenderManifestHeight(pendingManifest, 72, { includeAgentRunActions: false }) ?? 56)
-    let skeletonStart = 0
-    let blockTop = 0
-    const appendSkeletonThrough = (offset: number) => {
-      const end = Math.min(contentHeight, Math.max(skeletonStart, offset))
-      if (end > skeletonStart) {
-        pendingItems.push(<ProjectionPendingSkeletonBlock key={`skeleton-${pendingItems.length}`}
-          minHeight={end - skeletonStart} compact={end - skeletonStart <= 64} />)
-      }
-      skeletonStart = end
-    }
-    pendingManifest.orderedBlocks.forEach((blockRef, orderedIndex) => {
-      const layoutBlock = pendingLayoutPlan?.blocks[orderedIndex]
-      if (blockRef.kind === 'work') {
-        const block = pendingManifest.workBlocks[blockRef.blockIndex]
-        let segmentTop = blockTop + 24
-        const workCount = block?.segments.filter((segment) => segment.kind === 'work').length ?? 0
-        block?.segments.forEach((segment, segmentIndex) => {
-          if (segment.kind === 'steering') {
-            // A pending continuation can start after hydrated parent steers.
-            // Keep their bubbles before this run's skeleton and reply instead
-            // of moving them to the unmatched-reply tail below.
-            while (nextPendingSteerOrdinal < Math.min(segment.steerOrdinal, intraTurnUserEntries.length)) {
-              const preceding = intraTurnUserEntries[nextPendingSteerOrdinal]
-              if (preceding) pendingItems.push(renderIntraTurnUserEntry(preceding))
-              usedSteerOrdinals.add(nextPendingSteerOrdinal++)
-            }
-            const bubble = intraTurnUserEntries[segment.steerOrdinal]
-            if (bubble && !usedSteerOrdinals.has(segment.steerOrdinal)) {
-              appendSkeletonThrough(segmentTop)
-              usedSteerOrdinals.add(segment.steerOrdinal)
-              pendingItems.push(renderIntraTurnUserEntry(bubble))
-            }
-            nextPendingSteerOrdinal = Math.max(nextPendingSteerOrdinal, segment.steerOrdinal + 1)
-          }
-          if (segment.kind === 'work') {
-            if (block.hasError) segmentTop += (8 + (layoutBlock?.workBodyHeight ?? 0)) / Math.max(1, workCount)
-          } else {
-            segmentTop += layoutBlock?.workSegmentHeights?.[segmentIndex] ?? 28
-          }
-        })
-      }
-      blockTop += layoutBlock?.height ?? 0
-    })
-    appendSkeletonThrough(contentHeight)
-    intraTurnUserEntries.forEach((entry, steerOrdinal) => {
-      if (!usedSteerOrdinals.has(steerOrdinal)) pendingItems.push(renderIntraTurnUserEntry(entry, true))
-    })
-    // Contain the absolute sr-only label in its row so it cannot add overflow
-    // to the outer transcript wrapper and create a second scrollbar.
-    renderedItems.splice(0, renderedItems.length,
-      <div key="projection-pending" data-chat-projection-pending="true" role="status"
-        aria-label="Loading earlier response…"
-        className={clsx('relative', visualStyle === 'inline-start' ? 'pl-3.5 pr-2' : 'px-2', dimmedClasses)}
-        style={dimmedStyle}>
-        {pendingItems}
-        <span className="sr-only">Loading earlier response…</span>
-      </div>,
-    )
-    lastRenderedContentKind = 'agent'
-  }
-
   const hasIntraTurnUserEntries = intraTurnUserEntries.length > 0
   if (hasIntraTurnUserEntries && lastRenderedContentKind === 'agent') {
     renderedItems.push(
       <AgentRunCopyButton
         key={`${itemKey}-copy-response`}
         itemKey={itemKey}
-        responseText={finalAgentResponseText}
+        responseText={finalAgentResponseParts}
         dimmedClasses={dimmedClasses}
         dimmedStyle={dimmedStyle}
         visualStyle={visualStyle}
@@ -981,7 +875,7 @@ export function AgentMessageContent<TUser extends ChatTranscriptUserEntry>({
   return (
     <AgentRunContent
       itemKey={itemKey}
-      responseText={finalAgentResponseText}
+      responseText={finalAgentResponseParts}
       dimmedClasses={dimmedClasses}
       dimmedStyle={dimmedStyle}
       visualStyle={visualStyle}

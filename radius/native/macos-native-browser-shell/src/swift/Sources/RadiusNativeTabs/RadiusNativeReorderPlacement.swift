@@ -1,5 +1,5 @@
 import Foundation
-import RadiusBrowserBridge
+import ElectronBrowser
 
 /// Translate a shown stable anchor into the fork's post-removal native index.
 /// The result is a command argument, never an optimistic committed projection.

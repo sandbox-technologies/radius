@@ -1,3 +1,4 @@
+import { onWindowClosed } from '../browser-runtime/window-lifetime'
 import type { BrowserWindow } from 'electron'
 import type { EventEmitter } from 'node:events'
 
@@ -40,7 +41,7 @@ export function observeWindowSessionRetention(window: BrowserWindow, quitting: (
   window.on('close', close)
   nativeEvents.on('browser-window-close-cancelled', cancelled)
   contents.on('will-prevent-unload', prevented)
-  window.once('closed', () => {
+  onWindowClosed(window, () => {
     retainedWhenClosed = retains()
     pending.delete(window)
     window.removeListener('close', close)

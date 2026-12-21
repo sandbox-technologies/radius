@@ -1,5 +1,5 @@
 import Foundation
-import RadiusBrowserBridge
+import ElectronBrowser
 
 /// Immutable policy loaded from Radius's existing surfaces.json bytes by the
 /// native application owner. No hard-coded extension identity or profile IO.

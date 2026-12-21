@@ -28,7 +28,6 @@ export const CHAT_COMMAND_HANDLING: Record<ChatPageCommand['type'], true | strin
   'queue-remove': true,
   'queue-clear': true,
   cancel: true,
-  continue: true,
   'preview-tab': true,
   'open-link': true,
   'focus-chat-action': true,

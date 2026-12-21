@@ -38,7 +38,8 @@ export function steerServiceFixture(options: {
     endTurn(active: unknown, payload: { ok: boolean; reason: string }): void
   }; createSteerReadiness: () => { promise: Promise<void>; resolve: () => void } }
   vm.runInNewContext(compiled, {
-    exports, Error, parseAsyncQuestionReplies, clearInterval, clearTimeout,
+    randomUUID: () => "steer-id",
+    exports, Error, queueMicrotask, conversationCommitted() {}, emitHostEffect() {}, discardBrowserTraceForTurn() {}, reportTurnStall() {}, parseAsyncQuestionReplies, clearInterval, clearTimeout,
     logChatSendDebug() {}, warnChatSendDebug() {},
     blockedWorkspaceActivity: () => false,
     hideBrowserHarnessCursorForLease() {}, cancelPermissionsForRequest() {}, abortActiveRuntimeRun() {}, reportHarnessFailureToSentry() {},
@@ -50,9 +51,9 @@ export function steerServiceFixture(options: {
     chatTurnTelemetryRecorder: { abandonTurn() {} }, chatTurnSentryRecorder: { finish() {} },
     resolveSkillMentionPaths: () => { throw new Error('Disposed turn must not resume startup') },
     prepareSteerFileAttachments: options.prepare ?? prepareSteerFileAttachments,
-    normalizeProviderImagesForPi: async (images: BrowserShellChatTurnSteerRequest['images']) => ({ sourceTextParts: [], images }),
+    normalizeProviderImages: async (images: BrowserShellChatTurnSteerRequest['images']) => ({ sourceTextParts: [], images }),
   })
-  const active = { requestId: 'request', turnId: 'turn', cwd: '/test', phase: options.starting ? 'starting' : 'running',
+  const active = { requestId: 'request', turnId: 'turn', cwd: '/test', phase: options.starting ? 'launching' : 'running',
     request: { context: { runtime: { provider: 'codex-bridge', model: 'test' } } },
     startedAt: Date.now(), pendingPermissions: new Map(), subscribers: new Map(),
     observerAttachments: new Map(), controlAttachments: new Map(),
@@ -62,7 +63,7 @@ export function steerServiceFixture(options: {
   const activeByTurnId = new Map([['turn', active]])
   const activeByRequestId = new Map([['request', active]])
   const instance = Object.assign(new exports.Service(), {
-    activeByTurnId, activeByRequestId,
+    activeByTurnId, activeByRequestId, queue: { drain: async () => {} },
     journal: { completeTurn() {} }, hydration: { precomputeViewportProjection: async () => {} }, finishTurnTelemetry() {}, sendEnd() {},
     async releaseAgentControlledTabsAtTurnEnd() {}, stopDetachedBrowserControlHold() {},
     cancelPendingPermissions() {}, finalizeTurn() {},

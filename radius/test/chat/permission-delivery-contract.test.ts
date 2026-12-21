@@ -24,7 +24,7 @@ test('permission replies are acknowledged and routed by the active turn provider
   assert.ok(handlerStart > 0, 'main registers a handler for permission replies')
   const handlerEnd = mainSource.indexOf('ipcMain.handle(', handlerStart + 1)
   const handlerSource = mainSource.slice(handlerStart, handlerEnd === -1 ? undefined : handlerEnd)
-  assert.match(handlerSource, /replyToChatPermission\(payload\)/)
+  assert.match(handlerSource, /call\('replyToChatPermission', payload\)/)
   assert.match(automationSource, /replyToPermission: replyToChatPermission|replyToChatPermission/)
   assert.match(replySource, /const provider = await chatTurnService\.pendingPermissionProvider\(/)
   assert.match(

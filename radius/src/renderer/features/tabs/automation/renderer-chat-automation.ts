@@ -214,7 +214,7 @@ export async function windowChatAutomationServices(
     import('@renderer/features/tabs/runtime/renderer-project-command-service'),
     import('@renderer/features/chat/host/renderer-chat-conversation-service'),
     import('@renderer/features/chat/host/renderer-chat-context-service'),
-    import('@renderer/features/chat/host/browser-shell-queued-messages-store'),
+    import('@renderer/features/chat/transport/submit-page-message'),
     import('@renderer/features/native-shell/native-browser-shell-tabs-bridge'),
     import('@shared/codex/codex-bridge-runtime'),
   ])
@@ -231,7 +231,7 @@ export async function windowChatAutomationServices(
         if (identity?.conversation.id !== conversationId) continue
         const context = rendererChatContextService.resolveChatContext(identity)
         if (!context) continue
-        enqueuePageChatMessage(context, { clientMessageId, displayText: prompt, text: prompt })
+        await enqueuePageChatMessage(context, { clientMessageId, displayText: prompt, text: prompt })
         return tab.tabId
       }
       return null

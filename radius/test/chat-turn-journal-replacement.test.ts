@@ -74,7 +74,7 @@ test('resubmit replacement turns prune stale assistant journal turns', async () 
     journal.appendEvents([event('turn-replacement', 'run-replacement', 'SECOND-BRAVO')])
     journal.completeTurn('turn-replacement', 'completed', undefined, 4)
 
-    const turns = journal.getConversationTurns('chat:conversation-1')
+    const turns = journal.listConversationTurns('chat:conversation-1').map(row => journal.getTurnForRequest(row.conversationId, row.requestId)!)
     assert.deepEqual(turns.map((turn) => turn.id), ['turn-replacement'])
     assert.equal(turns[0]?.activeTurnIndex, 0)
     assert.equal(JSON.stringify(turns).includes('FIRST-ALPHA'), false)
@@ -124,7 +124,7 @@ test('retry after compaction preserves earlier user and background replies', asy
       replaceFromTurnIndex: activeTurnIndex, createdAt: 8,
     })
 
-    const turns = journal.getConversationTurns(conversationId)
+    const turns = journal.listConversationTurns(conversationId).map(row => journal.getTurnForRequest(row.conversationId, row.requestId)!)
     assert.deepEqual(turns.map((turn) => turn.id), [
       'turn-0', 'turn-1', 'turn-2', 'turn-3', 'turn-4', 'turn-5', 'turn-retry',
     ])
@@ -172,7 +172,7 @@ test('editing a middle user message preserves an earlier background journal turn
     await service.sendMessageWithPreflight('scope', conversationId, { text: 'edited middle message' }, {
       kind: 'resubmit', baseMessages: snapshot.slice(0, 1), rollbackMessagesOnError: snapshot,
     })
-    const turns = journal.getConversationTurns(conversationId)
+    const turns = journal.listConversationTurns(conversationId).map(row => journal.getTurnForRequest(row.conversationId, row.requestId)!)
     assert.deepEqual(turns.map(turn => turn.id), ['turn-0', 'turn-1', 'turn-edit'])
     assert.equal(turns.at(-1)?.activeTurnIndex, 2)
     assert.ok(JSON.stringify(turns).includes('REPLY-1'))

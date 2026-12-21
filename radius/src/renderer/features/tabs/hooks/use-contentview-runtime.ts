@@ -1,4 +1,5 @@
 import * as React from 'react'
+import { createApplicationServiceCleanup } from '@renderer/browser-runtime/application-service-cleanup'
 import { enqueueWindowProjection } from '@renderer/browser-runtime/window-projection-queue'
 import { closeMainWindowGroupPeers, closeMainWindowTab, closeMainWindowTabs, editMainWindowGroup, getMainWindowClient, getWindowSession, isMainOwnedWindow, joinMainWindowGroup, loadMainWindowAddress, moveMainWindowGroup, navigateMainWindowTab, openMainWindowGroupTab, openMainWindowTab, pinMainWindowTab, selectMainWindowTab, ungroupMainWindowTab } from '@renderer/browser-runtime/window-session'
 import { createMainWindowTab } from '@renderer/browser-runtime/tab-creation-adapter'
@@ -39,7 +40,7 @@ import {
 import { isChatPageUrl, withInitialChatComposerFocus } from '@shared/chat/chat-url'
 import { agentPermissionSettingFromPermissionMode } from '@shared/chat/agent-permission-settings'
 import type { BrowserShellPermissionMode } from '@shared/chat/contracts'
-import type { PiCodexIntelligenceLevel } from '@shared/pi/codex-runtime-settings'
+import type { RuntimeIntelligenceLevel } from '@shared/agent-runtime/model-controls'
 import type { WorkspaceTabDescriptor } from '@renderer/features/tabs/lib/workspace-tab-descriptor'
 import { closeWorktreeTabs } from '../lib/close-worktree-tabs'
 import { worktreeOwnsGroupMetadata, worktreeOwnsProject } from '@shared/worktrees/tab-ownership'
@@ -2004,12 +2005,11 @@ export function useContentViewRuntime(options: {
     const newTabIds = createdTabIds.filter((id) => !acceptedBeforeIdSet.has(id))
     if (newTabIds.length === 0) return true
 
-    const projectedNextIdSet = new Set([...acceptedBeforeIds, ...newTabIds])
-    const orderedTabIds =
-      acknowledgedOrder.length === projectedNextIdSet.size &&
-      acknowledgedOrder.every((id) => projectedNextIdSet.has(id))
-        ? acknowledgedOrder
-        : [...acceptedBeforeIds, ...newTabIds]
+    // Incomplete compact notifications must wait for the canonical snapshot.
+    if (acknowledgedOrder.length !== ack.orderedTabIds.length ||
+        createdTabIds.length !== ack.affectedTabIds.length ||
+        (ack.activeTabId !== null && !acknowledgedOrder.includes(ack.activeTabId))) return false
+    const orderedTabIds = acknowledgedOrder
 
     const targetUrl = withCurrentNewtabPresentation(
       resolveInternalPageAlias(initialUrl),
@@ -2074,6 +2074,25 @@ export function useContentViewRuntime(options: {
       return false
     }
 
+    const seedNativeStateStartedAtMs = window.performance.now()
+    const resolvedIds = new Set((activeHandles ?? []).map(handle => handle.id))
+    const acceptedCreateProjection = acceptNativeCreateProjection(
+      orderedTabIds,
+      newTabIds.map(id => ({
+        ...initialObservedState,
+        id,
+        highlighted: id === activeTabId,
+        materialized: resolvedIds.has(id),
+        discarded: !resolvedIds.has(id),
+      })),
+      null,
+    )
+    if (!acceptedCreateProjection) return false
+    const nextNativeStates = acceptedCreateProjection.statesById
+    recordBenchmarkDuration('nativeTabMutationAck.create.seedNativeState', seedNativeStateStartedAtMs, {
+      createdCount: newTabIds.length,
+      stateCount: nextNativeStates.size,
+    })
     clearAutoLastTabReplacement('tab-created')
     const managerProjectionStartedAtMs = window.performance.now()
     manager.batch(() => {
@@ -2136,24 +2155,6 @@ export function useContentViewRuntime(options: {
       })
     recordBenchmarkDuration('nativeTabMutationAck.create.projectTabs', projectTabsStartedAtMs, {
       createdCount: createdTabs.length,
-    })
-    const seedNativeStateStartedAtMs = window.performance.now()
-    const acceptedCreateProjection = acceptNativeCreateProjection(
-      orderedTabIds,
-      createdTabs.map(({ tab }) => ({
-        ...initialObservedState,
-        id: tab.tabId,
-        highlighted: tab.tabId === activeTabId,
-        materialized: tab.materialized,
-        discarded: tab.discarded,
-      })),
-      ack.acceptedRevision,
-    )
-    if (!acceptedCreateProjection) return false
-    const nextNativeStates = acceptedCreateProjection.statesById
-    recordBenchmarkDuration('nativeTabMutationAck.create.seedNativeState', seedNativeStateStartedAtMs, {
-      createdCount: createdTabs.length,
-      stateCount: nextNativeStates.size,
     })
 
     const layoutStartedAtMs = window.performance.now()
@@ -2716,7 +2717,7 @@ export function useContentViewRuntime(options: {
       })
   }, [applyOptimisticNewtabRuntimePatch])
 
-  const setDefaultChatEffort = React.useCallback((effort: PiCodexIntelligenceLevel) => {
+  const setDefaultChatEffort = React.useCallback((effort: RuntimeIntelligenceLevel) => {
     const mutationId = settingsPreferencesStore.optimisticallySetDefaultChatEffort(effort)
     applyOptimisticNewtabRuntimePatch({ intelligenceLevel: effort })
 
@@ -2851,17 +2852,15 @@ export function useContentViewRuntime(options: {
       nextActiveId,
       reconciledIds,
     })
-    if (activeChanged) {
-      activeTabIdRef.current = nextActiveId
-    }
     if (nativeSnapshot) {
-      nativeTabWindowState.foldAcceptedSnapshot(nativeSnapshot, nextActiveId, {
+      if (nativeTabWindowState.foldAcceptedSnapshot(nativeSnapshot, nextActiveId, {
         groups: projectedGroups,
         splits: reconciledLayout,
-      })
+      }) === false) return
     } else {
       noteAcceptedNativeLayoutRevision(layoutRevision)
     }
+    if (activeChanged) activeTabIdRef.current = nextActiveId
     activeContentViewRegistry.setActiveCellId(reconciledLayout.focusedCellId, {
       deferNotificationUntilBound: true,
     })
@@ -3108,8 +3107,8 @@ export function useContentViewRuntime(options: {
         pinnedProjectionMatches,
       } = structuralComparison
       if (disposition === 'fold-unchanged') {
+        if (!nativeTabWindowState.foldAcceptedSnapshot(snapshot, activeTabIdRef.current)) return false
         manager.foldNativeSnapshotStates(snapshot.states)
-        nativeTabWindowState.foldAcceptedSnapshot(snapshot, activeTabIdRef.current)
         recordBenchmarkEvent('nativeWindowSnapshot.projectionUnchangedFolded', {
           idsCount: snapshot.ids.length,
           layoutRevision: snapshot.layoutRevision,
@@ -3118,8 +3117,8 @@ export function useContentViewRuntime(options: {
         return false
       }
       if (disposition === 'fold-lifecycle') {
+        if (!nativeTabWindowState.foldAcceptedSnapshot(snapshot, activeTabIdRef.current)) return false
         manager.foldNativeSnapshotStates(snapshot.states)
-        nativeTabWindowState.foldAcceptedSnapshot(snapshot, activeTabIdRef.current)
         recordBenchmarkEvent('nativeWindowSnapshot.canonicalLifecycleFolded', {
           idsCount: snapshot.ids.length,
           layoutRevision: snapshot.layoutRevision,
@@ -3133,8 +3132,8 @@ export function useContentViewRuntime(options: {
         // create/activate mutation. The manager cache remains authoritative;
         // debounce only the derived React projection so five snapshots become
         // one concurrent tab/sidebar render instead of one render per edge.
+        if (!nativeTabWindowState.foldAcceptedSnapshot(snapshot, activeTabIdRef.current)) return false
         manager.foldNativeSnapshotStates(snapshot.states)
-        nativeTabWindowState.foldAcceptedSnapshot(snapshot, activeTabIdRef.current)
         scheduleDeferredTabPresentationRefresh(NATIVE_RENDERED_STATE_COALESCE_MS, {
           nativeSnapshot: snapshot,
           reason: 'native-rendered-state-coalesced',
@@ -3195,8 +3194,8 @@ export function useContentViewRuntime(options: {
     if (nativeTabWindowState.compareSnapshotToCurrentProjection(snapshot)?.matches !== true) {
       return false
     }
+    if (!nativeTabWindowState.foldAcceptedSnapshot(snapshot, activeTabIdRef.current)) return false
     manager.foldNativeSnapshotStates(snapshot.states)
-    nativeTabWindowState.foldAcceptedSnapshot(snapshot, activeTabIdRef.current)
     scheduleDeferredTabPresentationRefresh(NATIVE_RENDERED_STATE_COALESCE_MS, {
       nativeSnapshot: snapshot,
       reason: 'native-snapshot-revalidated-coalesced',
@@ -6162,7 +6161,7 @@ export function useContentViewRuntime(options: {
         },
       },
       browserPresentation: {
-        acceptNativeWindowSnapshot,
+        acceptNativeWindowSnapshot: snapshot => acceptNativeWindowSnapshot(snapshot) !== null,
         compatibilityEnabled: compatibilityTabPresentation,
         logSelectionDebug: logTabSelectionDebug,
         readAcceptedProjection: readAcceptedNativeProjection,
@@ -6551,11 +6550,11 @@ export function useContentViewRuntime(options: {
     )
   })
   React.useLayoutEffect(() => {
-    const release = () => {
-      rendererNewtabSnapshotService.release(tabContentRuntimeOwner)
-      rendererChatInternalPageRuntimeService.release(tabContentRuntimeOwner)
-      rendererTabContentRuntimeService.release(tabContentRuntimeOwner)
-    }
+    const release = createApplicationServiceCleanup([
+      () => rendererNewtabSnapshotService.release(tabContentRuntimeOwner),
+      () => rendererChatInternalPageRuntimeService.release(tabContentRuntimeOwner),
+      () => rendererTabContentRuntimeService.release(tabContentRuntimeOwner),
+    ])
     if (isMainOwnedWindow()) {
       getWindowSession().retainApplicationServices('radius-content', release)
       return

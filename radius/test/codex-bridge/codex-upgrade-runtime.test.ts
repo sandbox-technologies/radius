@@ -119,7 +119,7 @@ request_max_retries = 0
     const receipt = journal.fileBackEventImages(createCanonicalRadiusAgentEvent({ conversationId: thread.id, turnId: 'audit-turn',
       runId: 'upgrade-audit', source: 'codex-bridge', ...event, seq: ++seq }))
     journal.appendEvents([receipt])
-    reducer.apply([receipt])
+    reducer.apply([receipt], { isStreaming: true })
     return receipt
   }
   const receipts = [canonical({ kind: 'turn.started', payload: {} })]
@@ -168,10 +168,10 @@ test('bundled app-server keeps partial answers nonterminal through tool executio
   assert.ok(history.items.some((item) => item.type === 'agentMessage' && item.phase === 'partial_answer' && item.text === partialText))
   assert.ok(history.items.some((item) => item.type === 'agentMessage' && item.phase === 'final_answer' && item.text === finalText))
   const replay = new f.RadiusAgentEventReducer()
-  replay.apply(f.receipts)
+  replay.apply(f.receipts, { isStreaming: true })
   assert.deepEqual(replay.getState().agentItems.filter((item) => item.kind === 'assistant'),
     f.reducer.getState().agentItems.filter((item) => item.kind === 'assistant'))
-  assert.deepEqual(replay.getState().tools, f.reducer.getState().tools)
+  assert.deepEqual(replay.getState().agentItems, f.reducer.getState().agentItems)
 })
 
 test('bundled app-server can exceed the provider image limit within one native tool loop', {
@@ -343,7 +343,7 @@ test('bundled app-server command output is archived before native and Radius per
   assert.equal(await readFile(success.outputArchive.path, 'utf8'), output)
   assert.ok(success.stdout.length < 34_000)
   f.journal.completeTurn('audit-turn', 'completed')
-  const saved = f.journal.getConversationTurns(f.threadId)[0].events.find((event) => event.eventId === command.eventId)
+  const saved = f.journal.getEventsAfter(command.turnId, -1).find((event) => event.eventId === command.eventId)
   assert.deepEqual(saved?.payload.result, command.payload.result)
   const history = await readCodexRecoveryHistory(f.client, f.threadId, {
     conversationId: f.threadId, store: new CodexCommandOutputStore(join(f.root, 'codex-command-output')),
@@ -405,12 +405,12 @@ test('bundled app-server delivers parallel dynamic calls before either response 
   assert.equal((completed.params as { turn: { status: string } }).turn.status, 'completed')
   assert.deepEqual(pending.map((call) => call.callId).sort(), ids)
   assert.equal(f.requests.length, 2)
-  const tools = f.reducer.getState().tools
+  const tools = f.reducer.getState().agentItems.flatMap(item => item.kind === 'interleaved-explore' ? item.items : [item]).filter(item => item.kind === 'tool')
   assert.equal(tools.length, 2)
   for (const id of ids) {
-    const tool = tools.find((entry) => entry.toolId === id)
+    const tool = tools.find((entry) => entry.callId === id)
     assert.ok(tool)
     assert.equal(tool.status, 'completed')
-    assert.ok(JSON.stringify(tool.result).includes(`Result for ${id}`))
+    assert.ok(JSON.stringify(tool.payload).includes(`Result for ${id}`))
   }
 })

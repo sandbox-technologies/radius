@@ -1,6 +1,6 @@
 import CElectronNativeBrowser
 import XCTest
-@testable import RadiusBrowserBridge
+@testable import ElectronBrowser
 
 @MainActor
 final class NativeBrowserPaneColorTests: XCTestCase {

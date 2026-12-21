@@ -9,7 +9,7 @@ import {
 import { readChatPageSource } from '../helpers/chat-page-source.ts'
 
 const chatMainSource = readChatPageSource(
-  'main.tsx', 'use-chat-history.ts', 'use-chat-transcript.tsx', 'use-chat-viewport.ts', 'use-chat-page-bridge.ts',
+  'main.tsx', 'use-chat-history.ts', 'use-chat-transcript.tsx', 'conversation-store.ts', 'use-chat-page-bridge.ts',
 )
 const chatTranscriptSource = readFileSync(
   new URL('../../../packages/chat-ui/src/shells/ChatScrollableTranscript.tsx', import.meta.url),
@@ -111,14 +111,14 @@ test('production chat tabs receive host visibility state for background renderin
   assert.match(chatMainSource, /containOffscreenTurnGroups={false}/)
   assert.match(chatMainSource, /virtualizeTurnGroups={transcriptVirtualization}/)
   assert.match(chatMainSource, /onVisibleTurnIndexesChange: handleVirtualizedTurnIndexesChange/)
-  assert.match(chatMainSource, /ensureRichSurfaceTurns/)
+  assert.match(chatMainSource, /surfaceTurns\.loadEarlier/)
   assert.doesNotMatch(chatMainSource, /suspendAgentContent={suspendAgentContent}/)
   assert.match(chatMainSource, /transcriptFollowsBottom = isInternalChatPageVisible \|\| hasBeenForeground/)
   assert.match(chatMainSource, /scrollToBottomOnMount={transcriptFollowsBottom}/)
 })
 
-test('foreground history uses the lightweight message projection without a manual window', () => {
-  assert.match(chatMainSource, /mergeHistoricalAndLiveAgentRuns\(masked, history, rootIndexes\)/)
+test('foreground history reads one attached conversation without stitching in another transcript', () => {
+  assert.doesNotMatch(chatMainSource, /mergeHistoricalAndLiveAgentRuns|ensureRichSurfaceTurns/)
   assert.doesNotMatch(chatMainSource, /const transcriptRenderWindow = !isInternalChatPageVisible/)
   assert.doesNotMatch(chatMainSource, /maxTurnGroups: Math\.max\(1, surfaceTurns\.hydratedTurnCount\)/)
   assert.doesNotMatch(chatTranscriptSource, /onClick={renderWindow\.onShowEarlier}/)
@@ -141,6 +141,5 @@ test('foreground chat uses measured-height turn virtualization with arithmetic a
   assert.match(chatTurnVirtualizationSource, /dropStaleChatVirtualMeasurements/)
   assert.match(chatTurnVirtualizationSource, /resolveChatVirtualAnchorScrollTop/)
   assert.match(chatTranscriptSource, /CHAT_VIRTUAL_SCROLL_SETTLE_MS = 120/)
-  assert.match(chatMainSource, /deferPublication: intent\.isScrolling/)
-  assert.match(chatMainSource, /incrementalPublication: true/)
+  assert.match(chatMainSource, /prefetchTurnIndexes\.some/)
 })

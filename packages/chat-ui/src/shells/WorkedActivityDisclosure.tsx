@@ -7,7 +7,6 @@ import type { AgentEventItem } from '@inspector/chat-core'
 import { TranscriptPlaybackContext } from '../contexts/TranscriptPlaybackContext'
 import { ChatVirtualRowGeometryContext } from '../contexts/ChatVirtualRowGeometryContext'
 import { formatDurationShort } from '../helpers/streamingTextUtils'
-import { isTurnWorktreeDiffTool } from './ChatFileChangesSummary'
 
 function getAgentItemStartedAtMs(item: AgentEventItem): number | undefined {
   if (
@@ -37,7 +36,6 @@ function getWorkTiming(items: AgentEventItem[], isActive: boolean, finalAnswerSt
   let completedAtMs: number | undefined
 
   const visitItem = (item: AgentEventItem): void => {
-    if (item.kind === 'tool' && isTurnWorktreeDiffTool(item)) return
     const itemStartedAtMs = getAgentItemStartedAtMs(item)
     const itemCompletedAtMs = getAgentItemCompletedAtMs(item)
     if (itemStartedAtMs !== undefined) {

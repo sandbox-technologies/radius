@@ -62,6 +62,7 @@ type RegisterProfileIpcDeps = {
   openSettings: (options: SettingsWindowShowOptions) => unknown
   setProfileColor: (profileId: string, color: string) => BrowserShellProfileRecord | null
   spaceColorForWindow?: (window: BrowserWindow) => string | undefined
+  hostCheckpointScopeForWindow?: (window: BrowserWindow) => CurrentProfileContext['hostCheckpointScope']
   decorateProfile?: (profile: BrowserShellProfileRecord | null) => BrowserShellProfileRecord | null
   onProfilesChanged?: () => void
 }
@@ -90,7 +91,9 @@ export function registerProfileIpc(deps: RegisterProfileIpcDeps): void {
       : null
     const decorated = deps.decorateProfile?.(profile) ?? profile
     const spaceColorHex = window ? deps.spaceColorForWindow?.(window) : undefined
-    return { profile: decorated && spaceColorHex ? { ...decorated, spaceColorHex } : decorated }
+    return { profile: decorated && spaceColorHex ? { ...decorated, spaceColorHex } : decorated,
+      ...(deps.hostCheckpointScopeForWindow ? { hostCheckpointScope: window?.webContents === sender
+        ? deps.hostCheckpointScopeForWindow(window) ?? null : null } : {}) }
   }
 
   ipcMain.handle(PROFILE_LIST_CHANNEL, (): BrowserShellProfileRecord[] => {
@@ -162,8 +165,9 @@ export function registerProfileIpc(deps: RegisterProfileIpcDeps): void {
   })
 
   ipcMain.handle(PROFILE_CONSUME_IMPORTED_TABS_CHANNEL, (_event, profileId: string): void => {
-    consumePendingImportedTabs(profileId)
-    deps.onProfilesChanged?.()
+    // Ordinary session restores also acknowledge their snapshot. Only an
+    // actual import changes the profile and requires rebuilding native menus.
+    if (consumePendingImportedTabs(profileId)) deps.onProfilesChanged?.()
   })
 
   ipcMain.handle(PROFILE_SET_COLOR_CHANNEL, (_event, input: SetProfileColorInput): BrowserShellProfileRecord | null => {

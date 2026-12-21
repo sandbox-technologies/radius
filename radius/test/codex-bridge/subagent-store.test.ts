@@ -172,10 +172,10 @@ test('legacy edits survive summary compaction and an already compacted run missi
   const summaryPath = path.join(root, hash('chat'), hash('child') + '-' + hash('owner') + '.json.summary')
   const summary = JSON.parse(readFileSync(summaryPath, 'utf8'))
   assert.deepEqual(summary.detail.runs[0].items, [])
-  assert.deepEqual(summary.detail.runs[0].changedFiles, [{ path: target, additions: 2, deletions: 0 }])
-  delete summary.detail.runs[0].changedFiles
+  assert.deepEqual(summary.detail.runs[0].fileDeltas, [{ path: target, kind: 'add', linesAdded: 2, linesRemoved: 0 }])
+  delete summary.detail.runs[0].fileDeltas
   writeFileSync(summaryPath, JSON.stringify(summary))
   const paths: string[] = []
-  store.read('chat', undefined, detail => paths.push(...(detail.runs[0].changedFiles ?? []).map(file => file.path)))
+  store.read('chat', undefined, detail => paths.push(...(detail.runs[0].fileDeltas ?? []).map(file => file.path)))
   assert.deepEqual(paths, [target])
 })

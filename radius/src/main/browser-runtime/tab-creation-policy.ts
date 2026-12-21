@@ -4,6 +4,14 @@ import { tabGroupProjectContext, tabProjectFromExtras } from '@shared/tabs/tab-p
 import type { TabGroup } from '@shared/tabs/tab-group-observation'
 import { projectIdForRootPath } from '@shared/workspaces/project-record'
 import { nativeProductGroups as projectNativeProductGroups } from '@shared/tabs/native-product-groups'
+import { DEFAULT_CHAT_CHROME_TITLE } from '@shared/tabs/browser-tab-title'
+import { parseRadiusCoreSurfaceUrl } from '@shared/radius-core-surfaces/urls'
+
+/** Product label supplied before native publication, not a later sidebar
+ * override. The fork replaces this initial observation with document titles. */
+export function nativeTabInitialTitle(url: string): string | undefined {
+  return parseRadiusCoreSurfaceUrl(url)?.surfaceName === 'chat' ? DEFAULT_CHAT_CHROME_TITLE : undefined
+}
 
 export function nativeProductGroups(model: BrowserWindowModel): TabGroup[] {
   return projectNativeProductGroups(model, { rejectMalformedMetadata: true })
@@ -20,9 +28,10 @@ export function nativeGroupProject(model: BrowserWindowModel, group: TabGroup) {
 
 /** Radius workspace policy, not tab mechanics. Only native membership and
  * persisted native annotations may seed an explicitly grouped/split create. */
-export function metadataForNativeTabCreation(model: BrowserWindowModel,
+export function metadataForNativeTabCreation(source: BrowserWindowModel | (() => BrowserWindowModel),
   placement: BrowserTabPlacement | undefined, metadata: unknown): unknown {
   if (!placement || 'afterTabId' in placement) return metadata
+  const model = typeof source === 'function' ? source() : source
   const anchor = 'splitTabId' in placement ? model.states.find(tab => tab.id === placement.splitTabId) : undefined
   if ('splitTabId' in placement && !anchor) throw Error('Native split anchor is no longer available')
   const groupId = 'groupId' in placement ? placement.groupId : anchor?.groupId

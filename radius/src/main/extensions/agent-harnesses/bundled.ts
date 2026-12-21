@@ -1,5 +1,3 @@
-import { codexAgentHarnessExtensionModule } from './codex/index.ts'
-import { cursorAgentHarnessExtensionModule } from './cursor/index.ts'
 import {
   agentHarnessManifestSourceLabel as codexAgentHarnessManifestSourceLabel,
   agentHarnessManifestYaml as codexAgentHarnessManifestYaml,
@@ -45,7 +43,6 @@ const antigravitySupported = process.platform === 'darwin' && (process.arch === 
 export const BUNDLED_AGENT_HARNESS_EXTENSIONS: readonly BundledAgentHarnessExtensionDefinition[] = [
   {
     manifestYaml: codexAgentHarnessManifestYaml,
-    module: codexAgentHarnessExtensionModule,
     sourceLabel: codexAgentHarnessManifestSourceLabel,
     modelCatalog: (input = {}) => createCodexBridgeModelCatalog(input.preferences),
   },
@@ -61,7 +58,6 @@ export const BUNDLED_AGENT_HARNESS_EXTENSIONS: readonly BundledAgentHarnessExten
   }] : []),
   {
     manifestYaml: cursorAgentHarnessManifestYaml,
-    module: cursorAgentHarnessExtensionModule,
     sourceLabel: cursorAgentHarnessManifestSourceLabel,
     modelCatalog: (input = {}) => createCursorAgentModelCatalog(input.preferences),
   },

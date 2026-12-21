@@ -1,5 +1,5 @@
 import type { RadiusAgentHostBrowserHarnessContext } from '@shared/agent-runtime/agent-host-contracts'
-import { browserHarnessToolResult, toolText } from './redaction.ts'
+import { toolText } from './redaction.ts'
 import { createBrowserHarnessRpcExecutor, type BrowserHarnessRpcEndpoint } from './rpc.ts'
 import {
   createBrowserHarnessToolDefinitions,
@@ -8,36 +8,13 @@ import {
 import type { ToolDefinition, ToolResult, ToolResultContent } from './types.ts'
 import { createChatInspectorTools } from './inspector-tools'
 
-function executeBrowserHarnessToolWithContext(
-  context: RadiusAgentHostBrowserHarnessContext,
-): (method: string, params: Record<string, unknown> | undefined) => Promise<ToolResult> {
-  return async (method, params) => {
-    const { browserHarnessService } = await import('@main/features/browser-harness/rpc/browser-harness-service.ts')
-    return browserHarnessToolResult(await browserHarnessService.handleRpc({
-      method,
-      params: {
-        input: params || {},
-        context,
-      },
-    }))
-  }
-}
-
-export interface RadiusBrowserToolDefinitionOptions {
-  // Endpoint of the main process's browser-harness RPC server. REQUIRED whenever the
-  // tools execute outside the Electron main process (the external agent-harness worker
-  // hosting codex/cursor): the in-process executor imports browser-harness-service,
-  // which imports electron and cannot load in a plain Node process.
-  rpc?: BrowserHarnessRpcEndpoint
-}
-
 export function createRadiusBrowserToolDefinitions(
   context: RadiusAgentHostBrowserHarnessContext,
-  options?: RadiusBrowserToolDefinitionOptions,
+  { rpc }: { rpc?: BrowserHarnessRpcEndpoint },
 ): ToolDefinition[] {
-  const executor = options?.rpc
-    ? createBrowserHarnessRpcExecutor(options.rpc, () => ({ ...context }))
-    : executeBrowserHarnessToolWithContext(context)
+  const executor = rpc
+    ? createBrowserHarnessRpcExecutor(rpc, () => ({ ...context }))
+    : async () => { throw new Error('Browser tools require a connected Radius desktop.') }
   return [
     ...createBrowserHarnessToolDefinitions(executor),
     ...createFigmaBrowserToolDefinitions(executor),

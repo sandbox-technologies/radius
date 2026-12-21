@@ -583,15 +583,7 @@ final class RadiusNativeFindInPageSession {
     if panel.isKeyWindow, let sourceWindow, sourceWindow.isVisible, NSApp.isActive {
       sourceWindow.makeKey()
     }
-    let finish = { [weak self, weak panel] in
-      guard let self else { return }
-      if let panel {
-        self.sourceWindow?.removeChildWindow(panel)
-        panel.orderOut(nil)
-      }
-      self.panel = nil
-      self.content = nil
-    }
+    let finish = dismissalCompletion(for: panel)
     guard animated, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
       finish()
       return true
@@ -606,6 +598,19 @@ final class RadiusNativeFindInPageSession {
       finish()
     }
     return true
+  }
+
+  // The controller releases its session as soon as dismissal starts. The
+  // parent still owns the child, so teardown must outlive that session and
+  // target only the panel that started this fade, never a replacement.
+  func dismissalCompletion(for panel: RadiusNativeFindInPagePanel) -> () -> Void {
+    { [weak self, panel] in
+      panel.parent?.removeChildWindow(panel)
+      panel.orderOut(nil)
+      guard self?.panel === panel else { return }
+      self?.panel = nil
+      self?.content = nil
+    }
   }
 
   private func panelFrame(sourceView: NSView, viewportRect: CGRect) -> CGRect {

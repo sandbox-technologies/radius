@@ -6,10 +6,8 @@ import type {
   ChatTransport,
   UIMessageChunk,
 } from '@inspector/contracts'
-import {
-  ChatSyncBusImpl,
-  StreamingSessionServiceImpl,
-} from '../index'
+import { ChatSyncBusImpl } from '../index'
+import { StreamingSessionServiceImpl } from '../StreamingSessionService'
 
 function message(role: ChatMessage['role'], text: string, metadata?: ChatMessageMetadata): ChatMessage {
   return {

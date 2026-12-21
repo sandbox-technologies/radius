@@ -87,11 +87,12 @@ export class ChatBlobStore {
    * Remove every blob filed under a turn. Best-effort: called when a turn is
    * pruned from the journal so its on-disk images don't outlive the conversation.
    */
-  deleteTurn(turnId: string): void {
+  deleteTurn(turnId: string, strict = false): void {
     if (!SAFE_SEGMENT.test(turnId)) return
     try {
       rmSync(path.join(this.rootDir, turnId), { recursive: true, force: true })
-    } catch {
+    } catch (error) {
+      if (strict) throw error
       // A leftover directory next to a deleted turn is harmless; never block prune.
     }
   }

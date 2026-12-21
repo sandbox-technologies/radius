@@ -71,7 +71,7 @@ export function useChatSubmission({
     firstMessageSourceTopRef, setIsStartTransitioning,
     agentConnectGateRef, attachments, quoteAttachments, startSubmitPendingRef, staleResumeGateRef,
     setDismissedErrorMessage, setIsStartSubmitPending, draftHtmlRef, setQuoteAttachments,
-    clearQuoteAttachments, dispatchedSeedRef,
+    clearQuoteAttachments, dispatchedSeedRef, setRecoveryRetryError,
   } = composerState
   const { inputShellRef, editorRef } = focus
   const {
@@ -445,37 +445,51 @@ export function useChatSubmission({
       clearQuoteAttachments()
     }
     requestChatTitle(combinedMessage)
-    const commandResultPromise = options.resubmit
-      ? chatCommandResultWaiter.wait(clientMessageId, { operation: 'resubmit', conversationId: resolvedChatId })
-      : null
-    try {
-      postChatCommand({
-        type: 'send',
-        chatId: resolvedChatId,
-        clientMessageId,
-        runtime: runtimeCommandSnapshot(sendRuntime),
-        text: combinedMessage,
-        ...(htmlContent ? { htmlContent } : {}),
-        ...(mentionContexts.length ? { mentionContexts } : {}),
-        ...(imageAttachments.length ? { imageAttachments } : {}),
-        ...(quoteAttachmentsForSend.length ? { quoteAttachments: quoteAttachmentsForSend } : {}),
-        ...(tabAttachments.length ? { tabAttachments } : {}),
-        ...(options.resubmit ? { resubmit: options.resubmit } : {}),
+    // Retry only this delivery, with the same id and attachments. The
+    // first-message outbox and the last completed turn belong to other sends.
+    const deliver = async (retry: boolean): Promise<boolean> => {
+      setRecoveryRetryError(null)
+      setDismissedErrorMessage(null)
+      if (retry) echoUserMessage(clientMessageId)
+      const receipt = chatCommandResultWaiter.wait(clientMessageId, {
+        operation: options.resubmit ? 'resubmit' : 'send', conversationId: resolvedChatId,
       })
-    } catch (error) {
-      if (!commandResultPromise) throw error
-      chatCommandResultWaiter.settle({
-        clientMessageId,
-        ok: false,
-        error: error instanceof Error ? error.message : String(error),
-      })
-    }
-    if (commandResultPromise) {
-      const commandResult = await commandResultPromise
-      if (!commandResult.ok) {
-        throw new Error(commandResult.error ?? 'Host rejected the edited message.')
+      try {
+        postChatCommand({
+          type: 'send',
+          ...(retry ? { preserveDraft: true } : {}),
+          chatId: resolvedChatId,
+          clientMessageId,
+          runtime: runtimeCommandSnapshot(sendRuntime),
+          text: combinedMessage,
+          ...(htmlContent ? { htmlContent } : {}),
+          ...(mentionContexts.length ? { mentionContexts } : {}),
+          ...(imageAttachments.length ? { imageAttachments } : {}),
+          ...(quoteAttachmentsForSend.length ? { quoteAttachments: quoteAttachmentsForSend } : {}),
+          ...(tabAttachments.length ? { tabAttachments } : {}),
+          ...(options.resubmit ? { resubmit: {
+            ...options.resubmit,
+            messageId: confirmedMessages[options.resubmit.messageIndex]?.metadata?.clientMessageId
+              ?? confirmedMessages[options.resubmit.messageIndex]?.id ?? '',
+          } } : {}),
+        })
+      } catch (error) {
+        chatCommandResultWaiter.settle({
+          clientMessageId, ok: false, error: error instanceof Error ? error.message : String(error),
+        })
       }
+      const result = await receipt
+      if (result.ok) return true
+      if (options.resubmit) throw new Error(result.error ?? 'Host rejected the edited message.')
+      setPendingUserMessages(current => current.filter(message => message.clientMessageId !== clientMessageId))
+      setRecoveryRetryError({
+        chatId: resolvedChatId,
+        message: result.error ?? 'Could not send your message.',
+        retrySend: () => { void deliver(true) },
+      })
+      return false
     }
+    if (!await deliver(false)) return false
     if (clearComposer && options.includeComposerAttachments !== false) {
       consumePageContext(mentionContexts)
     }
@@ -498,6 +512,7 @@ export function useChatSubmission({
     setPendingUserMessages,
     setFirstSubmitRuntime,
     setStartSubmitError,
+    setRecoveryRetryError,
     setDismissedErrorMessage,
     setIsStartSubmitPending,
     beginStartTransition,

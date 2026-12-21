@@ -1,3 +1,4 @@
+import { onAppQuit } from '../../browser-runtime/window-lifetime'
 import { app, dialog, ipcMain, webContents as webContentsModule, type WebContents, type WebFrameMain } from 'electron'
 import { GlobalRampartPreview } from './global-preview'
 import { updateRampartPreviewPolicy } from './preview-policy-state'
@@ -127,7 +128,7 @@ const nativeGate = new NativeTextPaintGateService(nativeModel)
 if (process.env.RADIUS_RAMPART_NATIVE_TEXT_GATE === '1') {
   void app.whenReady().then(() => nativeModel.classify([])).catch(() => {})
 }
-app.once('will-quit', () => {
+onAppQuit(app, () => {
   previewService.stop()
   void nativeGate.stop().catch(() => {})
 })

@@ -1,3 +1,4 @@
+import { claudePreferences } from './preferences'
 import {
   CLAUDE_CODE_API_KEY_CREDENTIAL_SOURCE,
   CLAUDE_CODE_NATIVE_CONFIG_CREDENTIAL_SOURCE,
@@ -55,10 +56,6 @@ export async function resolveClaudeCodeNativeConfigForRequest(
     secretValues?: Record<string, string>
   } = {},
 ): Promise<ClaudeCodeResolvedNativeConfig> {
-  // Lazy: the settings store imports electron at module scope, and this module
-  // is reachable from electron-free test processes via the session manager.
-  const { getNativeSettingsPreferences } = await import('@main/features/settings/settings-preferences-store')
-  const preferences = getNativeSettingsPreferences()
   const credentialSource = claudeCodeCredentialSourceFromRuntimeModel(
     request.context.runtime.model,
     request.context.runtime.credentialSource,
@@ -85,7 +82,7 @@ export async function resolveClaudeCodeNativeConfigForRequest(
     env: scopedEnv,
     homeMode: configMode,
     secretValues: options.secretValues,
-    disableExperimentalBetas: preferences.claudeCodeDisableExperimentalBetas,
+    disableExperimentalBetas: claudePreferences.claudeCodeDisableExperimentalBetas,
   })
   const resolvedEndpointHost = endpointHost(env.ANTHROPIC_BASE_URL)
   return {

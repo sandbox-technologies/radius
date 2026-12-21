@@ -36,7 +36,7 @@ function initialPageLoading(): Plugin {
   return {
     name: 'radius:initial-page-loading',
     transformIndexHtml(html) {
-      if (PAGE !== 'chat' && PAGE !== 'files') return html
+      if (PAGE !== 'files') return html
       const markup = readFileSync(resolve(__dirname,
         'src/renderer/internal-pages/shared/initial-loading.html'), 'utf8')
       return html.replace('<div id="app"></div>', `<div id="app">${markup}</div>`)

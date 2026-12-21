@@ -58,7 +58,7 @@ test('chat bridge ready recovery keeps blank chat pages idle', () => {
   )
   assert.match(
     bridgeSource,
-    /const runChatReadyForUrl = \(url: string \| undefined, refreshHistory = true\) => \{[\s\S]*const urlChatId = parseChatPageUrl\(resolvedUrl\)[\s\S]*handleReady\(urlChatId, refreshHistory\)/,
+    /const runChatReadyForUrl = \(url: string \| undefined\) => \{[\s\S]*const urlChatId = parseChatPageUrl\(resolvedUrl\)[\s\S]*handleReady\(urlChatId\)/,
     'ready recovery should call handleReady even for a bare radius://chat/ URL',
   )
   assert.match(
@@ -97,7 +97,7 @@ test('chat bridge resends the surface snapshot when the active tab switches work
   )
   assert.match(
     bridgeSource,
-    /const scheduleActiveTabSnapshotRefresh = \(\) => \{[\s\S]*runChatReadyForUrl\(getTab\(\)\?\.url, false\)/,
+    /const scheduleActiveTabSnapshotRefresh = \(\) => \{[\s\S]*runChatReadyForUrl\(getTab\(\)\?\.url\)/,
     'the deferred refresh should update this tab without reloading durable history on every settings or queue change',
   )
   assert.match(
