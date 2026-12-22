@@ -67,6 +67,11 @@ export interface AcpTurnOptions {
   allowUnadvertisedLoadSession?: boolean
   recoverStaleSession?: boolean
   answersForms?: boolean
+  sessionMeta?: Record<string, unknown>
+  /** Radius says yes for the person in chats set to approve automatically. Leave out when the agent does it. */
+  approvesAutomatically?: boolean
+  /** In Plan mode, what asks for permission is refused, except Radius's browser tools. */
+  planTools?: 'browser'
   /**
    * Harness manifest opted into Plan mode (`chatModes: [agent, plan]`). When
    * false, a persisted `chatMode: 'plan'` never switches the ACP session into
@@ -462,6 +467,7 @@ export async function runAcpTurn(input: RuntimeAgentTurnStartInput, options: Acp
           allowUnadvertisedLoadSession: options.allowUnadvertisedLoadSession,
           recoverStaleSession: options.recoverStaleSession,
           answersForms: options.answersForms,
+          sessionMeta: options.sessionMeta,
           onClose: () => {
             if (sessions.get(key) === created) sessions.delete(key)
           },
@@ -492,7 +498,7 @@ export async function runAcpTurn(input: RuntimeAgentTurnStartInput, options: Acp
       if (!streaming || aborted || params.sessionId !== sessionId) {
         return { outcome: { outcome: 'cancelled' } }
       }
-      return requestAcpPermission(params, input, transcript, permissions, () => streaming && !aborted, { provider })
+      return requestAcpPermission(params, input, transcript, permissions, () => streaming && !aborted, options)
     }
     currentPeer.requestAnswers = async (params, signal) =>
       !streaming || aborted || (params as { sessionId?: string }).sessionId !== sessionId
@@ -538,15 +544,15 @@ export async function runAcpTurn(input: RuntimeAgentTurnStartInput, options: Acp
       if (latestPrompt === current) break
     }
     streaming = false
-    const completedTurn = !aborted
-      && result.stopReason !== 'cancelled'
+    const cancelled = aborted || (result.stopReason === 'cancelled' && !transcript.reviewedPlan)
+    const completedTurn = !cancelled
       && result.stopReason !== 'max_tokens'
       && result.stopReason !== 'max_turn_requests'
       && result.stopReason !== 'refusal'
     transcript.finish({ proposePlan: completedTurn })
     saveStoredAcpSession(db, sessionTable, provider, request.conversationId, cwd, sessionId, userMessageId)
-    reusable = !aborted && result.stopReason !== 'cancelled'
-    if (aborted || result.stopReason === 'cancelled') {
+    reusable = !cancelled
+    if (cancelled) {
       sink.end({ ok: false, reason: 'aborted' })
     } else if (result.stopReason === 'max_tokens' || result.stopReason === 'max_turn_requests') {
       sink.end({ ok: false, reason: 'error', message: `${label} reached its turn limit.` })

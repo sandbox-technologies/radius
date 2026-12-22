@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
+import type { ToolCallUpdate } from '@agentclientprotocol/sdk'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
@@ -11,8 +12,12 @@ import { browserToolMcpDescription, mcpCallToolResultFromToolResult } from '@mai
 
 const SERVER_NAME = 'radius_browser'
 
-/** The Radius browser tool a call names, for agents that report MCP calls as `{ server, tool, arguments }`. */
-export function radiusBrowserToolCall(rawInput: unknown): { tool: string; args: unknown } | undefined {
+const TOOL_PREFIX = `mcp__${SERVER_NAME}__`
+
+/** The Radius browser tool a call names: `mcp__radius_browser__<tool>`, or `{ server, tool, arguments }` as its input. */
+export function radiusBrowserToolCall(call: ToolCallUpdate | undefined): { tool: string; args: unknown } | undefined {
+  const { name, rawInput } = call ?? {}
+  if (name?.startsWith(TOOL_PREFIX)) return { tool: name.slice(TOOL_PREFIX.length), args: rawInput }
   if (!rawInput || typeof rawInput !== 'object') return undefined
   const { server, tool, arguments: args } = rawInput as Record<string, unknown>
   return server === SERVER_NAME && typeof tool === 'string' ? { tool, args } : undefined
@@ -34,6 +39,8 @@ export async function startAcpBrowserMcp(input: RuntimeAgentTurnStartInput) {
       name: tool.name,
       description: browserToolMcpDescription(tool),
       inputSchema: { ...tool.parameters, type: 'object' as const },
+      // Claude otherwise has to search for a tool before it can call it.
+      _meta: { 'anthropic/alwaysLoad': true },
     })),
   }))
   mcp.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
