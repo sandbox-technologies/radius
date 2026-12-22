@@ -71,7 +71,7 @@ export function useChatSubmission({
     firstMessageSourceTopRef, setIsStartTransitioning,
     agentConnectGateRef, attachments, quoteAttachments, startSubmitPendingRef, staleResumeGateRef,
     setDismissedErrorMessage, setIsStartSubmitPending, draftHtmlRef, setQuoteAttachments,
-    clearQuoteAttachments, dispatchedSeedRef,
+    clearQuoteAttachments, dispatchedSeedRef, setRecoveryRetryError,
   } = composerState
   const { inputShellRef, editorRef } = focus
   const {
@@ -79,8 +79,8 @@ export function useChatSubmission({
   } = attachmentState
   const {
     resolvedChatId, firstChatSubmit, setStartSubmitError, setPendingUserMessages, post,
-    setAcceptedStartChatId, postChatCommand, pageDraft, confirmedMessages, requestChatTitle,
-    chatCommandResultWaiter, snapshot,
+    setAcceptedStartChatId, postChatCommand, pageDraft, confirmedMessages,
+    mutateConversation, snapshot,
   } = bridge
   const { isStreaming, isStartSurface } = history
   const {
@@ -444,14 +444,16 @@ export function useChatSubmission({
       attachments.clearAttachments()
       clearQuoteAttachments()
     }
-    requestChatTitle(combinedMessage)
-    const commandResultPromise = options.resubmit
-      ? chatCommandResultWaiter.wait(clientMessageId, { operation: 'resubmit', conversationId: resolvedChatId })
-      : null
-    try {
-      postChatCommand({
+    // Retry only this delivery, with the same id and attachments. The
+    // first-message outbox and the last completed turn belong to other sends.
+    const deliver = async (retry: boolean): Promise<boolean> => {
+      setRecoveryRetryError(null)
+      setDismissedErrorMessage(null)
+      if (retry) echoUserMessage(clientMessageId)
+      const result = await mutateConversation({
         type: 'send',
-        chatId: resolvedChatId,
+        ...(retry ? { preserveDraft: true } : {}),
+        conversationId: resolvedChatId,
         clientMessageId,
         runtime: runtimeCommandSnapshot(sendRuntime),
         text: combinedMessage,
@@ -460,22 +462,23 @@ export function useChatSubmission({
         ...(imageAttachments.length ? { imageAttachments } : {}),
         ...(quoteAttachmentsForSend.length ? { quoteAttachments: quoteAttachmentsForSend } : {}),
         ...(tabAttachments.length ? { tabAttachments } : {}),
-        ...(options.resubmit ? { resubmit: options.resubmit } : {}),
+        ...(options.resubmit ? { resubmit: {
+          ...options.resubmit,
+          messageId: confirmedMessages[options.resubmit.messageIndex]?.metadata?.clientMessageId
+            ?? confirmedMessages[options.resubmit.messageIndex]?.id ?? '',
+        } } : {}),
       })
-    } catch (error) {
-      if (!commandResultPromise) throw error
-      chatCommandResultWaiter.settle({
-        clientMessageId,
-        ok: false,
-        error: error instanceof Error ? error.message : String(error),
+      if (result.ok) return true
+      if (options.resubmit) throw new Error(result.error ?? 'Host rejected the edited message.')
+      setPendingUserMessages(current => current.filter(message => message.clientMessageId !== clientMessageId))
+      setRecoveryRetryError({
+        chatId: resolvedChatId,
+        message: result.error ?? 'Could not send your message.',
+        retrySend: () => { void deliver(true) },
       })
+      return false
     }
-    if (commandResultPromise) {
-      const commandResult = await commandResultPromise
-      if (!commandResult.ok) {
-        throw new Error(commandResult.error ?? 'Host rejected the edited message.')
-      }
-    }
+    if (!await deliver(false)) return false
     if (clearComposer && options.includeComposerAttachments !== false) {
       consumePageContext(mentionContexts)
     }
@@ -492,12 +495,12 @@ export function useChatSubmission({
     startSubmitPendingRef,
     runtimeForModelSelection,
     isStartSurface,
-    requestChatTitle,
-    chatCommandResultWaiter,
+    mutateConversation,
     staleResumeGateRef,
     setPendingUserMessages,
     setFirstSubmitRuntime,
     setStartSubmitError,
+    setRecoveryRetryError,
     setDismissedErrorMessage,
     setIsStartSubmitPending,
     beginStartTransition,

@@ -115,22 +115,16 @@ test('optional replay failure leaves error reporting enabled and does not retry'
   assert.deepEqual(f.calls, ['errors', 'replay', 'warning'])
 })
 
-for (const alreadyDismissed of [false, true]) test(`chat replay waits for input handoff and idle (dismissed=${alreadyDismissed})`, () => {
-  let handoff = () => {}, idle = () => {}, hide = () => {}, started = 0, retired = 0
+test('chat replay waits for idle and cancels on navigation', () => {
+  let idle = () => {}, hide = () => {}, started = 0
   const runtime = evaluate('../../src/renderer/internal-pages/chat/replay-startup.ts', {
-    './prelaunch-composer': { onPrelaunchBootShellDismiss(callback: () => void) {
-      handoff = callback; if (alreadyDismissed) callback(); return () => retired++
-    } },
   }, { window: { requestIdleCallback(callback: () => void) { idle = callback; return 1 }, cancelIdleCallback() { idle = () => {} },
     addEventListener(_name: string, callback: () => void) { hide = callback }, removeEventListener() {} } })
-  runtime.startChatReplayAfterHandoff(() => started++)
-  assert.equal(started, 0)
-  if (!alreadyDismissed) { idle(); assert.equal(started, 0); handoff() }
+  runtime.scheduleChatReplay(() => started++)
   assert.equal(started, 0)
   idle(); assert.equal(started, 1)
   // A second document retires before idle: no optional work after navigation.
-  runtime.startChatReplayAfterHandoff(() => started++)
-  handoff(); hide(); idle()
+  runtime.scheduleChatReplay(() => started++)
+  hide(); idle()
   assert.equal(started, 1)
-  assert.equal(retired, 1)
 })

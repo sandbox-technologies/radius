@@ -7,7 +7,8 @@ import {
   type ChatLinkNavigationState,
 } from '@renderer/features/tabs/lib/chat-link-navigation'
 
-type ChatLinkNavigationSource = Pick<NativeBrowserShellTabsSource, 'getSnapshot'>
+type ChatLinkNavigationSource = Pick<NativeBrowserShellTabsSource, 'getSnapshot'> &
+  Partial<Pick<NativeBrowserShellTabsSource, 'subscribe'>>
 
 export interface RendererChatLinkNavigationBinding {
   source: ChatLinkNavigationSource
@@ -54,6 +55,7 @@ export class RendererChatLinkNavigationService {
     if (!binding) return Promise.resolve(null)
 
     return openChatLinkInTabs(request, {
+      subscribeTabs: binding.source.subscribe,
       get tabs() {
         return binding.source.getSnapshot().tabs
       },

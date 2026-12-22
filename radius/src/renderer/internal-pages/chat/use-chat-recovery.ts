@@ -16,19 +16,19 @@ export type ChatRecovery = ReturnType<typeof useChatRecovery>
 
 export function useChatRecovery({ bridge, composerState, selection, history, submission }: {
   bridge: ChatPageBridge
-  composerState: Pick<ChatComposerState, 'startSubmitPendingRef' | 'setIsStartSubmitPending' | 'setDismissedErrorMessage' | 'setRecoveryRetryError'>
+  composerState: Pick<ChatComposerState, 'startSubmitPendingRef' | 'setIsStartSubmitPending' | 'setDismissedErrorMessage' | 'setRecoveryRetryError' | 'recoveryRetryError'>
   selection: Pick<ChatRuntimeSelection, 'runtime' | 'runtimeSelectionAuthoritative' | 'applyOptimisticRuntimePatch'>
   history: Pick<ChatHistory, 'isStreaming' | 'userMessageEntries' | 'surfaceAgentRuns'>
   submission: Pick<ChatSubmission, 'submitText'>
 }) {
   const {
     startSubmitError, setStartSubmitError, firstChatSubmit, post, snapshot, resolvedChatId,
-    chatCommandResultWaiter, postChatCommand, confirmedMessages, browserTabId, scopeId,
+    mutateConversation, confirmedMessages, browserTabId, scopeId,
     conversationId, hostVisibilityState,
   } = bridge
   const {
     startSubmitPendingRef, setIsStartSubmitPending, setDismissedErrorMessage,
-    setRecoveryRetryError,
+    recoveryRetryError, setRecoveryRetryError,
   } = composerState
   const { runtime, runtimeSelectionAuthoritative, applyOptimisticRuntimePatch } = selection
   const { isStreaming, userMessageEntries, surfaceAgentRuns } = history
@@ -53,7 +53,11 @@ export function useChatRecovery({ bridge, composerState, selection, history, sub
       })()
       return
     }
-    const recoveryInput = getCodexImageLimitRecoveryInput(runtime.provider, snapshot?.session?.errorMessage)
+    if (recoveryRetryError?.chatId === resolvedChatId && recoveryRetryError?.retrySend) {
+      if (!isStreaming) recoveryRetryError.retrySend()
+      return
+    }
+    const recoveryInput = getCodexImageLimitRecoveryInput(runtime.provider, bridge.surfaceTurns.lastTurnEnd?.message)
     if (recoveryInput) {
       if (!resolvedChatId || isStreaming || !runtimeSelectionAuthoritative || recoveryInFlightRef.current) return
       const clientMessageId = createClientMessageId()
@@ -62,22 +66,12 @@ export function useChatRecovery({ bridge, composerState, selection, history, sub
       setDismissedErrorMessage(null)
       // An explicit receipt keeps repeated clicks from racing startup. This
       // appends a continuation and leaves both history and composer untouched.
-      const result = chatCommandResultWaiter.wait(clientMessageId, {
-        operation: 'context-recovery', conversationId: resolvedChatId,
+      const result = mutateConversation({
+        type: 'send', conversationId: resolvedChatId, clientMessageId,
+        runtime: runtimeCommandSnapshot(runtime), preserveDraft: true,
+        text: recoveryInput.text,
+        codexContextRecovery: recoveryInput.metadata.codexContextRecovery,
       })
-      try {
-        postChatCommand({
-          type: 'send', chatId: resolvedChatId, clientMessageId,
-          runtime: runtimeCommandSnapshot(runtime), preserveDraft: true,
-          text: recoveryInput.text,
-          codexContextRecovery: recoveryInput.metadata.codexContextRecovery,
-        })
-      } catch (error) {
-        chatCommandResultWaiter.settle({
-          clientMessageId, ok: false,
-          error: error instanceof Error ? error.message : String(error),
-        })
-      }
       void result.then((receipt) => {
         if (!receipt.ok) {
           setRecoveryRetryError({ chatId: resolvedChatId,
@@ -119,13 +113,13 @@ export function useChatRecovery({ bridge, composerState, selection, history, sub
       },
     })
   }, [
-    chatCommandResultWaiter,
     confirmedMessages,
     firstChatSubmit,
     isStreaming,
     post,
-    postChatCommand,
+    mutateConversation,
     recoveryInFlightRef,
+    recoveryRetryError,
     resolvedChatId,
     runtime,
     runtimeSelectionAuthoritative,
@@ -133,7 +127,7 @@ export function useChatRecovery({ bridge, composerState, selection, history, sub
     setIsStartSubmitPending,
     setRecoveryRetryError,
     setStartSubmitError,
-    snapshot?.session?.errorMessage,
+    bridge.surfaceTurns.lastTurnEnd?.message,
     startSubmitError,
     startSubmitPendingRef,
     submitText,
@@ -169,9 +163,9 @@ export function useChatRecovery({ bridge, composerState, selection, history, sub
     ) => {
       if (!chatIdForRuntime) return
       applyOptimisticRuntimePatch(runtimePatch, 'plan-reply')
-      postChatCommand({
+      mutateConversation({
         type: 'select-runtime',
-        chatId: chatIdForRuntime,
+        conversationId: chatIdForRuntime,
         runtime: runtimePatch,
       })
     },
@@ -179,14 +173,14 @@ export function useChatRecovery({ bridge, composerState, selection, history, sub
       if (!prompt) return
       void submitText(prompt)
     },
-  }), [applyOptimisticRuntimePatch, postChatCommand, submitText])
+  }), [applyOptimisticRuntimePatch, mutateConversation, submitText])
   const { activePlanReply, handlePlanReply } = usePlanReplyFlow({
     activeConversation: planReplyActiveConversation,
     agentRuns: surfaceAgentRuns,
     userMessageEntries,
     isStreaming,
     runtimeChatMode: runtime.chatMode,
-    lastTurnEnd: snapshot?.session?.lastTurnEnd ?? null,
+    lastTurnEnd: bridge.surfaceTurns.lastTurnEnd,
     hostActions: planReplyHostActions,
   })
   const activePlanProposalId = activePlanReply?.proposal.proposalId ?? null

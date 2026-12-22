@@ -1,3 +1,4 @@
+import { onWindowClosed } from '../../browser-runtime/window-lifetime'
 // Browser-shell main-process glue for the generic native tooltip.
 //
 // Wires show / hide IPC channels through to the macOS borderless-
@@ -98,7 +99,7 @@ export function registerTooltipHandlers(): void {
     const onClose = () => hideAllForWindow(windowId)
     window.on('blur', onBlur)
     window.on('close', onClose)
-    window.once('closed', () => {
+    onWindowClosed(window, () => {
       window.off('blur', onBlur)
       // `close` fires before `closed`; if we never blurred in the
       // meantime, make sure we still drop anything lingering.

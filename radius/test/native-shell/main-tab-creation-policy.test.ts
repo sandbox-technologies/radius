@@ -1,9 +1,18 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { metadataForNativeTabCreation, nativeGroupProject, nativeProductGroups } from '../../src/main/browser-runtime/tab-creation-policy'
+import { metadataForNativeTabCreation, nativeGroupProject, nativeProductGroups, nativeTabInitialTitle } from '../../src/main/browser-runtime/tab-creation-policy'
 import { browserShellTabExtrasFromMetadata } from '../../src/shared/tabs/tab-extras'
 import { projectIdForRootPath } from '../../src/shared/workspaces/project-record'
 import type { BrowserWindowModel } from '@inspector/browser-runtime'
+
+test('native chat creation starts with its product title, never its implementation or seed URL', () => {
+  for (const url of ['radius://chat/', 'radius://chat/?radiusPresentationSeed=opaque&initialComposerFocus=1']) {
+    assert.equal(nativeTabInitialTitle(url), 'New Chat')
+  }
+  for (const url of ['https://example.test/', 'https://example.test/radius://chat/', 'radius://settings/', 'about:blank', 'not a URL']) {
+    assert.equal(nativeTabInitialTitle(url), undefined, 'ordinary documents retain native title policy')
+  }
+})
 
 function model(): BrowserWindowModel {
   return { revision: 7, layoutRevision: 3, ids: [11], activeTabId: 11,
@@ -18,11 +27,16 @@ test('ordinary and after-tab creation do not inherit an unrelated native group o
   const metadata = { surface: 'newtab' }
   assert.equal(metadataForNativeTabCreation(model(), undefined, metadata), metadata)
   assert.equal(metadataForNativeTabCreation(model(), { afterTabId: 11 }, metadata), metadata)
+  const forbidden = () => { throw Error('Unrelated native window state must not be read') }
+  assert.equal(metadataForNativeTabCreation(forbidden, undefined, metadata), metadata)
+  assert.equal(metadataForNativeTabCreation(forbidden, { afterTabId: 11 }, metadata), metadata)
 })
 
 test('grouped and split creation seed the native group folder, even when member extras name another folder', () => {
   for (const placement of [{ groupId: 5 }, { splitTabId: 11, direction: 'right' as const }]) {
-    const value = metadataForNativeTabCreation(model(), placement, { surface: 'newtab' })
+    let reads = 0
+    const value = metadataForNativeTabCreation(() => { reads++; return model() }, placement, { surface: 'newtab' })
+    assert.equal(reads, 1)
     assert.equal(browserShellTabExtrasFromMetadata(value)?.projectPath, '/correct-folder')
     assert.equal((value as { surface: string }).surface, 'newtab')
   }

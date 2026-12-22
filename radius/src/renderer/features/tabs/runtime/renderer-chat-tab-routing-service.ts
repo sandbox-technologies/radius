@@ -26,10 +26,6 @@ import {
   resolveBrowserShellRuntimeSelection,
 } from '@renderer/features/chat/runtime/browser-shell-runtime-selection'
 import {
-  maybeGenerateConversationTitle,
-  type MaybeGenerateConversationTitleOptions,
-} from '@renderer/features/chat/services/chat-title-service'
-import {
   rendererProfilesStore,
   type RendererProfilesStore,
 } from '@renderer/features/profiles/state/renderer-profiles-store'
@@ -53,9 +49,9 @@ import type {
 } from '@shared/chat/contracts'
 import type { BrowserShellChatConversationIndexEntry } from '@shared/chat/history-contracts'
 import {
-  parsePiCodexIntelligenceLevel,
-  parsePiCodexSpeed,
-} from '@shared/pi/codex-runtime-settings'
+  parseRuntimeIntelligenceLevel,
+  parseRuntimeSpeed,
+} from '@shared/agent-runtime/model-controls'
 import { buildRadiusCoreChatPageUrl, parseChatPageUrl, parseSubagentPageUrl } from '@shared/chat/chat-url'
 import type { NewtabStartChatResult } from '@shared/internal-pages/newtab-commands'
 
@@ -126,7 +122,6 @@ type ChatTabRoutingConversations = Pick<
   | 'recoverConversationForTab'
   | 'selectConversationForTab'
   | 'setPendingSeedForBrowserTab'
-  | 'updateConversationLabel'
 >
 
 type ChatTabRoutingRuntime = Pick<
@@ -149,7 +144,6 @@ export interface RendererChatTabRoutingEffects {
     context: BrowserShellChatContext,
     message: NonNullable<OpenChatInCurrentTabOptions['initialMessage']>,
   ) => unknown | Promise<unknown>
-  generateTitle: (options: MaybeGenerateConversationTitleOptions) => Promise<void>
   publishContext: (
     scopeId: string,
     sessionId: string,
@@ -164,8 +158,8 @@ function normalizeChatTabRuntime(
       provider: BrowserShellRuntimeProvider
       model: string
       credentialSource?: string
-      intelligenceLevel: ReturnType<typeof parsePiCodexIntelligenceLevel>
-      speed: ReturnType<typeof parsePiCodexSpeed>
+      intelligenceLevel: ReturnType<typeof parseRuntimeIntelligenceLevel>
+      speed: ReturnType<typeof parseRuntimeSpeed>
       permissionMode?: BrowserShellPermissionMode
       chatMode?: BrowserShellChatMode
     }
@@ -175,8 +169,8 @@ function normalizeChatTabRuntime(
     provider: request.provider,
     model: request.model,
     ...(request.credentialSource ? { credentialSource: request.credentialSource } : {}),
-    intelligenceLevel: parsePiCodexIntelligenceLevel(request.intelligenceLevel),
-    speed: parsePiCodexSpeed(request.speed),
+    intelligenceLevel: parseRuntimeIntelligenceLevel(request.intelligenceLevel),
+    speed: parseRuntimeSpeed(request.speed),
     ...(request.permissionMode ? { permissionMode: request.permissionMode } : {}),
     ...(request.chatMode ? { chatMode: request.chatMode } : {}),
   }
@@ -257,11 +251,10 @@ export class RendererChatTabRoutingService {
     private readonly effects: RendererChatTabRoutingEffects = {
       enqueueMessage: async (context, message) => {
         const { enqueuePageChatMessage } = await import(
-          '@renderer/features/chat/host/browser-shell-queued-messages-store'
+          '@renderer/features/chat/transport/submit-page-message'
         )
         return enqueuePageChatMessage(context, message)
       },
-      generateTitle: maybeGenerateConversationTitle,
       publishContext: setBrowserShellChatContext,
     },
     private readonly readProject: (id: string) => ProjectRecord | undefined =
@@ -765,20 +758,6 @@ export class RendererChatTabRoutingService {
     if (!context) throw new Error('Chat context invariant failed for initial message')
     this.effects.publishContext(context.identity.scopeId, context.identity.sessionId, context)
     await this.effects.enqueueMessage(context, initialMessage)
-    void Promise.resolve().then(() => this.effects.generateTitle({
-      conversationId: identity.conversation.id,
-      currentLabel: identity.conversation.label,
-      context,
-      userMessage: initialMessage.text,
-      onTitle: (title) => {
-        this.conversations.updateConversationLabel(
-          identity.scopeId,
-          identity.conversation.id,
-          title,
-          { source: 'radius-generated', replacePolicy: 'if-generic' },
-        )
-      },
-    })).catch(error => console.warn('[chat-routing] title generation failed', error))
     debugChatSend('chat-routing:initial-message-enqueued', {
       browserTabId,
       chatId: identity.conversation.id,

@@ -1,10 +1,11 @@
 import { app, BrowserWindow, screen, session, nativeImage, webContents } from 'electron'
 import assert from 'node:assert/strict'
+import { Buffer } from 'node:buffer'
 import { execFileSync } from 'node:child_process'
 import console from 'node:console'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
-import Module, { createRequire } from 'node:module'
+import Module, { createRequire, registerHooks } from 'node:module'
 import { join } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import process from 'node:process'
@@ -27,7 +28,6 @@ const surface = () => {
   assert(globalThis.__radiusSpacePaint, 'The test-owned main bundle must expose real Space registration')
   return globalThis.__radiusSpacePaint
 }
-const runtimes = () => surface().runtimeIds().map(id => BrowserWindow.fromId(id)).filter(window => window && !window.isDestroyed())
 for (const method of ['show', 'showInactive']) {
   const original = BrowserWindow.prototype[method]
   BrowserWindow.prototype[method] = function(...args) {
@@ -66,10 +66,10 @@ delete process.env.BSHELL_TEST_BRIDGE
 delete process.env.BROWSER_SHELL_KEEP_WINDOWS_HIDDEN
 const guard = createRequire(import.meta.url)(join(dir, 'activation-guard.node'))
 const wait = BrowserWindow.prototype.waitForBrowserTabViewportPresentation
-BrowserWindow.prototype.waitForBrowserTabViewportPresentation = function(id) {
+BrowserWindow.prototype.waitForBrowserTabViewportPresentation = function(id, options) {
   const request = { window: this.id, id, started: Date.now() }
   report.presentationRequests.push(request)
-  return wait.call(this, id).then(presented => {
+  return wait.call(this, id, options).then(presented => {
     Object.assign(request, { presented, finished: Date.now() })
     return presented
   })
@@ -120,7 +120,21 @@ app.on('ready', () => {
 })
 try {
   assert(process.env.RADIUS_SPACE_PAINT_MAIN, 'Run via the parent acceptance test')
-  await import(pathToFileURL(process.env.RADIUS_SPACE_PAINT_MAIN).href)
+  // Lazy chunks import ../main.js. Loading an instrumented sibling runs the
+  // application twice, including a second, too-late scheme registration.
+  const entry = pathToFileURL(process.env.RADIUS_SPACE_PAINT_MAIN).href
+  const hook = registerHooks({
+    load(url, context, next) {
+      const result = next(url, context)
+      if (url !== entry) return result
+      const source = Buffer.from(result.source).toString('utf8')
+      assert(source.includes('spaceIdsByWindow'), 'Build Radius with its Space registration map')
+      return { ...result, source: source + `\nglobalThis.__radiusSpacePaint = {
+        runtimeIds: () => [...spaceIdsByWindow.keys()], host: profileSpaceHost, active: activeProfileSpaceWindow,
+      };\n` }
+    },
+  })
+  try { await import(entry) } finally { hook.deregister() }
 } catch (error) {
   // Report build/dependency failures instead of hanging in Electron's fatal
   // startup alert before the assertion runner has been installed.
@@ -143,16 +157,18 @@ app.whenReady().then(async () => {
     await delay(250)
   }
   assert(current && ready, 'Radius must show its native host; the test must not repair startup')
-  report.startupRuntimeCount = runtimes().length
-  assert.equal(report.startupRuntimeCount, spaceCount, 'Every Space owns a runtime before the app appears')
-  assert.equal(report.firstShow.runtimes.length, spaceCount)
-  assert(report.firstShow.runtimes.every(runtime => runtime.tabs === tabCount && runtime.viewports > 0),
-    'All restored tab models and native viewports must be ready at the actual first show')
+  // Startup restores the selected Space; idle neighbours can still be cold.
+  report.startupRuntimeCount = report.firstShow.runtimes.length
+  report.selectedAtStartup = current.id
+  const selected = report.firstShow.runtimes.find(runtime => runtime.id === current.id)
+  assert(selected && selected.tabs === tabCount && selected.viewports > 0,
+    'The selected Space must own its restored tabs and native viewport at first show')
   assert.equal(report.firstShow.host.id, host.id, 'First show must reveal the same physical host')
   assert.equal(report.firstShow.host.registered, false, 'The neutral host owns no Space session')
   assert.equal(report.firstShow.host.tabs, 0)
   assert(!report.firstShow.runtimes.some(runtime => runtime.id === host.id))
   const baselines = new SpacePaintBaselines()
+  const retained = new Map([[0, current.id]])
   let selectedIndex = 0
   async function select(index, settle) {
     const fromIndex = selectedIndex
@@ -160,7 +176,8 @@ app.whenReady().then(async () => {
     const selected = await current.webContents.executeJavaScript(`window.browserShell.profiles.switchSpace(${JSON.stringify(ids[index])})`)
     current = BrowserWindow.fromId(selected.windowId)
     assert(current)
-    assert(report.firstShow.runtimes.some(runtime => runtime.id === current.id), 'No first-selection runtime allocation')
+    if (retained.has(index)) assert.equal(current.id, retained.get(index), 'A visited Space cannot replace its runtime')
+    else retained.set(index, current.id)
     if (fromIndex !== index) assert.notEqual(current.id, fromWindowId, 'A different Space must select a different retained runtime')
     selectedIndex = index
     await delay(settle)
@@ -207,6 +224,9 @@ app.whenReady().then(async () => {
     baselines.record(ids[i], { windowId: current.id, tabId: tab.id, handleId: tab.webContentsHandleId, ...state })
     await inspect(i, `warm-${i}`)
   }
+  report.warmedRuntimes = spacePaintStartupSnapshot(surface(), host, id => BrowserWindow.fromId(id)).runtimes
+  assert.equal(report.warmedRuntimes.length, spaceCount, 'Every visited Space must retain its runtime')
+  assert(report.warmedRuntimes.every(runtime => runtime.tabs === tabCount && runtime.viewports > 0))
   const schedule = spacePaintSwitchSchedule(spaceCount, cycles)
   for (const [i, index] of schedule.entries()) {
     assert.notEqual(index, selectedIndex, 'Every rapid-switch iteration must change Spaces')

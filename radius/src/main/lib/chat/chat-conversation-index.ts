@@ -1,3 +1,6 @@
+import { conversationMetadataCommitted } from './conversation-changes'
+import type { BrowserShellChatIdentity, BrowserShellChatConversationTitleReplacePolicy, ConversationRuntimeChoice } from '@shared/chat/contracts'
+import { isBrowserShellPermissionMode } from '@shared/chat/agent-permission-settings'
 import {
   ensureAgentChatSchema,
   openAgentChatDatabase,
@@ -5,7 +8,8 @@ import {
   type StatementLike,
 } from './chat-sqlite.ts'
 
-import { isPiCodexIntelligenceLevel, isPiCodexSpeed } from '@shared/pi/codex-runtime-settings'
+import { isRuntimeIntelligenceLevel, isRuntimeSpeed } from '@shared/agent-runtime/model-controls'
+import { parseChatConversationsLookupRequest, type ChatConversationsLookupRequest } from '@shared/chat/history-contracts'
 import type {
   BrowserShellChatConversationIndexEntry,
   BrowserShellChatConversationRuntime,
@@ -71,8 +75,10 @@ function normalizeRuntime(value: unknown): BrowserShellChatConversationRuntime |
       model,
       ...(provider ? { provider } : {}),
       ...(credentialSource ? { credentialSource } : {}),
-      ...(isPiCodexIntelligenceLevel(intelligenceLevel) ? { intelligenceLevel } : {}),
-      ...(isPiCodexSpeed(speed) ? { speed } : {}),
+      ...(isRuntimeIntelligenceLevel(intelligenceLevel) ? { intelligenceLevel } : {}),
+      ...(isBrowserShellPermissionMode(input.permissionMode) ? { permissionMode: input.permissionMode } : {}),
+      ...(input.chatMode === 'agent' || input.chatMode === 'plan' ? { chatMode: input.chatMode } : {}),
+      ...(isRuntimeSpeed(speed) ? { speed } : {}),
     },
   }
 }
@@ -126,6 +132,7 @@ function toIndexEntry(row: Record<string, unknown>): BrowserShellChatConversatio
     sessionId: rowString(row, 'session_id') ?? rowString(row, 'conversation_id') ?? '',
     scopeId: rowString(row, 'scope_id') ?? '',
     persistenceRootPath: rowString(row, 'persistence_root_path') ?? '',
+    ...(rowBoolean(row, 'user_title') ? { userTitle: true } : {}),
     label: rowString(row, 'label') ?? DEFAULT_CHAT_LABEL,
     preview: rowString(row, 'preview') ?? '',
     createdAt,
@@ -170,6 +177,7 @@ function normalizeIndexEntry(
     sessionId,
     scopeId,
     persistenceRootPath,
+    userTitle: entry.userTitle === true,
     label: nonEmptyString(entry.label) ?? DEFAULT_CHAT_LABEL,
     preview: nonEmptyString(entry.preview) ?? '',
     createdAt,
@@ -187,6 +195,8 @@ function normalizeIndexEntry(
 }
 
 type HistorySaveTouch = {
+  title?: string
+  runtime?: BrowserShellChatConversationRuntime
   scopeId: string
   sessionId: string
   persistenceRootPath: string
@@ -199,8 +209,10 @@ export class SqliteChatConversationIndexStore {
   private readonly touchConversation: StatementLike
   private readonly selectRecent: StatementLike
   private readonly selectByConversationId: StatementLike
+  private readonly selectByConversationIds: StatementLike
+  private readonly refreshCachedConversation: StatementLike
   private readonly writeManyTransaction: (
-    entries: BrowserShellChatConversationIndexEntry[], backfillRuntime: boolean,
+    entries: BrowserShellChatConversationIndexEntry[], backfillRuntime: boolean, cachedProfileId: string | undefined,
   ) => void
 
   constructor(db: AgentChatDatabase = openAgentChatDatabase()) {
@@ -223,15 +235,22 @@ export class SqliteChatConversationIndexStore {
         project_path,
         project_label,
         profile_id,
+        user_title,
         runtime_json,
         archived
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(conversation_id) DO UPDATE SET
         session_id = excluded.session_id,
         scope_id = excluded.scope_id,
         persistence_root_path = excluded.persistence_root_path,
-        label = excluded.label,
+        user_title = MAX(chat_conversations.user_title, excluded.user_title),
+        label = CASE
+          WHEN excluded.user_title THEN excluded.label
+          WHEN chat_conversations.user_title OR chat_conversations.last_message_at IS NOT NULL THEN chat_conversations.label
+          WHEN excluded.label IN ('New Chat', 'New chat', 'Chat', '') THEN chat_conversations.label
+          ELSE excluded.label
+        END,
         preview = CASE
           WHEN excluded.preview <> '' THEN excluded.preview
           ELSE chat_conversations.preview
@@ -280,10 +299,16 @@ export class SqliteChatConversationIndexStore {
         last_used_at,
         last_message_at,
         workspace_kind,
+        runtime_json,
         archived
       )
-      VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, 0)
+      VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, 0)
       ON CONFLICT(conversation_id) DO UPDATE SET
+        label = CASE
+          WHEN NOT chat_conversations.user_title AND chat_conversations.label IN ('New Chat', 'New chat', 'Chat', '') THEN excluded.label
+          ELSE chat_conversations.label
+        END,
+        runtime_json = COALESCE(excluded.runtime_json, chat_conversations.runtime_json),
         session_id = excluded.session_id,
         scope_id = excluded.scope_id,
         persistence_root_path = excluded.persistence_root_path,
@@ -319,6 +344,7 @@ export class SqliteChatConversationIndexStore {
         project_path,
         project_label,
         profile_id,
+        user_title,
         runtime_json,
         ${LAST_TURN_RUNTIME},
         archived
@@ -344,25 +370,88 @@ export class SqliteChatConversationIndexStore {
         project_path,
         project_label,
         profile_id,
+        user_title,
         runtime_json,
         ${LAST_TURN_RUNTIME},
         archived
       FROM chat_conversations
       WHERE conversation_id = ?
     `)
-    this.writeManyTransaction = this.db.transaction((entries: unknown, backfillRuntime: unknown) => {
+    this.selectByConversationIds = this.db.prepare(`
+      SELECT conversation_id, session_id, scope_id, persistence_root_path,
+        label, created_at, updated_at, last_used_at, last_message_at,
+        workspace_kind, project_id, project_path, project_label, profile_id,
+        runtime_json, ${LAST_TURN_RUNTIME}, archived
+      FROM chat_conversations
+      WHERE conversation_id IN (SELECT value FROM json_each(?))
+        AND (profile_id = ? OR (profile_id IS NULL AND substr(scope_id, 1, length(?)) = ?))
+    `)
+    // A restored host may refresh activity/runtime, but cannot replay a rename,
+    // ownership transfer, archive state or a deleted row from its checkpoint.
+    // RETURNING distinguishes a refused identity from an acknowledged save.
+    this.refreshCachedConversation = this.db.prepare(`
+      UPDATE chat_conversations SET
+        runtime_json = CASE WHEN ? = 1 THEN COALESCE(runtime_json, ?)
+          ELSE COALESCE(?, runtime_json) END,
+        last_used_at = MAX(last_used_at, ?),
+        last_message_at = CASE WHEN ? IS NULL THEN last_message_at
+          WHEN last_message_at IS NULL THEN ? ELSE MAX(last_message_at, ?) END,
+        updated_at = MAX(updated_at, ?)
+      WHERE conversation_id = ? AND scope_id = ? AND persistence_root_path = ?
+        AND (profile_id = ? OR (profile_id IS NULL AND substr(scope_id, 1, length(?)) = ?))
+      RETURNING conversation_id
+    `)
+    this.writeManyTransaction = this.db.transaction((entries: unknown, backfillRuntime: unknown, cachedProfileId: unknown) => {
       for (const entry of entries as BrowserShellChatConversationIndexEntry[]) {
-        this.writeOne(entry, backfillRuntime === true)
+        this.writeOne(entry, backfillRuntime === true, typeof cachedProfileId === 'string' ? cachedProfileId : undefined)
       }
     }) as typeof this.writeManyTransaction
   }
 
   upsertMany(request: ChatConversationsUpsertRequest): void {
+    const cachedProfileId = request.cachedMetadata === true ? nonEmptyString(request.cachedMetadataProfileId) : undefined
+    if (request.cachedMetadata === true && !cachedProfileId) throw new Error('Cached conversation metadata requires profile ownership')
     const entries = (Array.isArray(request.conversations) ? request.conversations : [])
       .map(normalizeIndexEntry)
       .filter((entry): entry is BrowserShellChatConversationIndexEntry => entry !== null)
     if (entries.length === 0) return
-    this.writeManyTransaction(entries, request.backfillRuntime === true)
+    this.writeManyTransaction(entries, request.backfillRuntime === true, cachedProfileId)
+    for (const entry of entries) conversationMetadataCommitted(entry.conversationId)
+  }
+
+  selectRuntime(identity: BrowserShellChatIdentity, choice: ConversationRuntimeChoice) {
+    if (!identity.conversationId.trim()) throw Error('Invalid conversation runtime')
+    const saved = this.getByConversationId(identity.conversationId)?.runtime
+    const { model, permissionMode, chatMode } = choice.selection
+    // The first message ends inheritance for good. A window that has not seen
+    // it yet must not reopen the chat to later settings changes.
+    const status = saved?.status === 'conversation-scoped' ? saved.status : choice.status
+    // Permissions and plan mode are chosen separately from the model.
+    const shared = { ...(permissionMode ? { permissionMode } : {}), ...(chatMode ? { chatMode } : {}) }
+    const selection = model
+      ? { permissionMode: saved?.selection.permissionMode, chatMode: saved?.selection.chatMode, ...choice.selection }
+      : saved && { ...saved.selection, ...shared }
+    // With no model chosen or saved, the chat still follows the default model.
+    if (!selection) return
+    const runtime = normalizeRuntime({ selection, status })
+    if (!runtime) throw Error('Invalid conversation runtime')
+    const now = Date.now()
+    this.db.prepare(`
+      INSERT INTO chat_conversations (conversation_id, session_id, scope_id, persistence_root_path,
+        label, created_at, updated_at, last_used_at, workspace_kind, profile_id, runtime_json)
+      VALUES (?, ?, ?, ?, 'New Chat', ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(conversation_id) DO UPDATE SET runtime_json = excluded.runtime_json,
+        updated_at = MAX(chat_conversations.updated_at, excluded.updated_at)
+    `).run(identity.conversationId, identity.sessionId, identity.scopeId, identity.persistenceRootPath,
+      now, now, now, workspaceKindForScope(identity.scopeId), identity.profileId ?? null, JSON.stringify(runtime))
+    conversationMetadataCommitted(identity.conversationId)
+  }
+
+  setTitle(id: string, title: string, policy: BrowserShellChatConversationTitleReplacePolicy) {
+    this.db.prepare(`UPDATE chat_conversations SET label = ?, updated_at = MAX(updated_at, ?)
+      WHERE conversation_id = ? AND NOT user_title
+        AND (? <> 'if-generic' OR label IN ('New Chat', 'New chat', 'Chat', ''))`).run(title, Date.now(), id, policy)
+    conversationMetadataCommitted(id)
   }
 
   getByConversationId(conversationId: string): BrowserShellChatConversationIndexEntry | null {
@@ -372,6 +461,25 @@ export class SqliteChatConversationIndexStore {
     if (!row) return null
     const entry = toIndexEntry(row)
     return entry.conversationId && entry.scopeId ? entry : null
+  }
+
+  /** One SQLite statement gives one read snapshot, including archived and empty
+   * conversations. Restore must not use the recent-menu limit or load transcript
+   * previews. Legacy project rows without profile ownership are not recoverable
+   * through this profile-scoped API. */
+  getByConversationIds(request: ChatConversationsLookupRequest): BrowserShellChatConversationIndexEntry[] {
+    const { profileId, conversationIds } = parseChatConversationsLookupRequest(request)
+    if (!conversationIds.length) return []
+    const prefix = `no-project:${profileId}:`
+    const rows = this.selectByConversationIds.all(JSON.stringify(conversationIds), profileId, prefix, prefix)
+    const byId = new Map(rows.map(row => {
+      const entry = toIndexEntry(row as Record<string, unknown>)
+      return [entry.conversationId, entry] as const
+    }))
+    return conversationIds.flatMap(id => {
+      const entry = byId.get(id)
+      return entry?.scopeId ? [entry] : []
+    })
   }
 
   listRecent(limit = MAX_RECENT_CHAT_CONVERSATIONS): BrowserShellChatConversationIndexEntry[] {
@@ -393,16 +501,27 @@ export class SqliteChatConversationIndexStore {
       sessionId,
       scopeId,
       persistenceRootPath,
-      DEFAULT_CHAT_LABEL,
+      touch.title || DEFAULT_CHAT_LABEL,
       updatedAt,
       updatedAt,
       updatedAt,
       updatedAt,
       workspaceKindForScope(scopeId),
+      JSON.stringify(normalizeRuntime(touch.runtime)) ?? null,
     )
+    conversationMetadataCommitted(sessionId)
   }
 
-  private writeOne(entry: BrowserShellChatConversationIndexEntry, backfillRuntime: boolean): void {
+  private writeOne(entry: BrowserShellChatConversationIndexEntry, backfillRuntime: boolean, cachedProfileId: string | undefined): void {
+    if (cachedProfileId) {
+      const runtime = entry.runtime ? JSON.stringify(entry.runtime) : null
+      const prefix = `no-project:${cachedProfileId}:`
+      const result = this.refreshCachedConversation.get(backfillRuntime ? 1 : 0, runtime, runtime,
+        entry.lastUsedAt, entry.lastMessageAt ?? null, entry.lastMessageAt ?? null, entry.lastMessageAt ?? null,
+        entry.updatedAt, entry.conversationId, entry.scopeId, entry.persistenceRootPath, cachedProfileId, prefix, prefix)
+      if (!result) throw new Error('Cached conversation metadata ownership changed')
+      return
+    }
     this.upsertConversation.run(
       entry.conversationId,
       entry.sessionId,
@@ -419,6 +538,7 @@ export class SqliteChatConversationIndexStore {
       entry.projectPath ?? null,
       entry.projectLabel ?? null,
       entry.profileId ?? null,
+      entry.userTitle ? 1 : 0,
       entry.runtime ? JSON.stringify(entry.runtime) : null,
       entry.archived === true ? 1 : 0,
       backfillRuntime ? 1 : 0,

@@ -1,11 +1,11 @@
 import { getSpaceRegistry } from '@main/features/profiles/registry/space-store'
 import { getPreferredSystemLocale } from '@main/lib/system-locale'
 import { resolveRadiusLocale } from '@shared/i18n'
-import { getPiRuntimeModelOverrides } from '@main/lib/pi/pi-auth'
 import { listRuntimeManagedAgentRuntimeCatalogs } from '@main/lib/agent-runtime/extensions/service'
 import { debugHarnessRuntime } from '@main/lib/agent-runtime/harness-debug-log'
 import {
   agentHarnessModelCatalogCacheScope,
+  cachedCatalogForRuntime,
   agentHarnessModelCatalogsFromRuntimeCatalogs,
   AGENT_HARNESS_MODEL_CATALOG_SCHEMA_VERSION,
 } from '@shared/agent-runtime/harness-model-catalog'
@@ -20,10 +20,8 @@ import { getBrowserKeybindingsSnapshot } from '@main/lib/keybindings/keybindings
 
 export function getSettingsPreferencesPayload(): Record<string, unknown> {
   const preferences = getNativeSettingsPreferences()
-  const piRuntimeModelOverrides = getPiRuntimeModelOverrides()
   const preferencesWithRuntimeModels = {
     ...preferences,
-    piRuntimeModelOverrides,
   }
   const agentHarnessRuntimeCatalogs = listRuntimeManagedAgentRuntimeCatalogs({
     preferences: preferencesWithRuntimeModels,
@@ -45,7 +43,7 @@ export function getSettingsPreferencesPayload(): Record<string, unknown> {
       && cached.schemaVersion === AGENT_HARNESS_MODEL_CATALOG_SCHEMA_VERSION
       && !cachedHasSyntheticNativeDefault
     ) {
-      agentHarnessRuntimeCatalogs[provider] = applyAgentHarnessModelPresentationPolicy(cached)
+      agentHarnessRuntimeCatalogs[provider] = applyAgentHarnessModelPresentationPolicy(cachedCatalogForRuntime(cached, catalog))
     }
     else if (
       legacy
@@ -53,7 +51,7 @@ export function getSettingsPreferencesPayload(): Record<string, unknown> {
       && legacySource === credentialSource
       && !legacyHasSyntheticNativeDefault
     ) {
-      agentHarnessRuntimeCatalogs[provider] = applyAgentHarnessModelPresentationPolicy(legacy)
+      agentHarnessRuntimeCatalogs[provider] = applyAgentHarnessModelPresentationPolicy(cachedCatalogForRuntime(legacy, catalog))
     }
     else agentHarnessRuntimeCatalogs[provider] = applyAgentHarnessModelPresentationPolicy(catalog)
   }

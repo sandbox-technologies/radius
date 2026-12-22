@@ -10,7 +10,7 @@ import {
   isAgentPermissionSetting,
   type AgentPermissionSetting,
 } from '@shared/chat/agent-permission-settings'
-import type { PiCodexIntelligenceLevel } from '@shared/pi/codex-runtime-settings'
+import type { RuntimeIntelligenceLevel } from '@shared/agent-runtime/model-controls'
 import {
   DEFAULT_LOCALE,
   isSupportedLocale,
@@ -26,7 +26,6 @@ import {
 } from '@shared/chat/last-used-runtime'
 
 const EMPTY_PREFERENCES: Record<string, unknown> = Object.freeze({})
-const EMPTY_RUNTIME_MODEL_OVERRIDES: Record<string, unknown> = Object.freeze({})
 
 type PendingDeclaredChatDefaultMutation<TValue> = {
   id: number
@@ -43,7 +42,6 @@ export type DeclaredChatDefaults = {
 
 export type SettingsPreferencesSnapshot = {
   preferences: Record<string, unknown>
-  piRuntimeModelOverrides: Record<string, unknown>
   agentHarnessRuntimeCatalogs: AgentHarnessRuntimeCatalogsByProvider
   agentHarnessModelCatalogs: AgentHarnessModelCatalogsByProvider
   declaredChatDefaults: DeclaredChatDefaults | null
@@ -82,13 +80,6 @@ export function enterDuringTurnFromPreferences(
   return preferences.enterDuringTurn === 'queue' ? 'queue' : 'steer'
 }
 
-function runtimeModelOverridesFromPreferences(
-  preferences: Record<string, unknown>,
-): Record<string, unknown> {
-  const overrides = preferences.piRuntimeModelOverrides
-  return isRecord(overrides) ? overrides : EMPTY_RUNTIME_MODEL_OVERRIDES
-}
-
 function agentHarnessRuntimeCatalogsFromPreferences(
   preferences: Record<string, unknown>,
 ): AgentHarnessRuntimeCatalogsByProvider {
@@ -125,7 +116,6 @@ export function settingsPreferencesSnapshotFromPreferences(
   const agentHarnessRuntimeCatalogs = agentHarnessRuntimeCatalogsFromPreferences(normalized)
   return {
     preferences: normalized,
-    piRuntimeModelOverrides: runtimeModelOverridesFromPreferences(normalized),
     agentHarnessRuntimeCatalogs,
     agentHarnessModelCatalogs: agentHarnessModelCatalogsFromRuntimeCatalogs(agentHarnessRuntimeCatalogs),
     declaredChatDefaults: declaredChatDefaultsFromPreferences(normalized),
@@ -140,11 +130,10 @@ export function settingsPreferencesSnapshotFromPreferences(
 export function settingsPreferencesRuntimeSignature(
   snapshot: Pick<
     SettingsPreferencesSnapshot,
-    'piRuntimeModelOverrides' | 'agentHarnessRuntimeCatalogs' | 'declaredChatDefaults'
+    'agentHarnessRuntimeCatalogs' | 'declaredChatDefaults'
   > & Partial<Pick<SettingsPreferencesSnapshot, 'chatLastUsedRuntime'>>,
 ): string {
   return JSON.stringify([
-    snapshot.piRuntimeModelOverrides,
     snapshot.agentHarnessRuntimeCatalogs,
     snapshot.declaredChatDefaults,
     snapshot.chatLastUsedRuntime ?? null,
@@ -153,7 +142,6 @@ export function settingsPreferencesRuntimeSignature(
 
 const INITIAL_SETTINGS_PREFERENCES_SNAPSHOT: SettingsPreferencesSnapshot = {
   preferences: EMPTY_PREFERENCES,
-  piRuntimeModelOverrides: EMPTY_RUNTIME_MODEL_OVERRIDES,
   agentHarnessRuntimeCatalogs: {},
   agentHarnessModelCatalogs: {},
   declaredChatDefaults: null,
@@ -231,7 +219,7 @@ const settingsPreferencesExternalStore = createExternalStore<SettingsPreferences
 
 let authoritativePreferences = initialSettingsPreferencesSnapshot.preferences
 let pendingDefaultPermissionsMutation: PendingDeclaredChatDefaultMutation<AgentPermissionSetting> | null = null
-let pendingDefaultEffortMutation: PendingDeclaredChatDefaultMutation<PiCodexIntelligenceLevel> | null = null
+let pendingDefaultEffortMutation: PendingDeclaredChatDefaultMutation<RuntimeIntelligenceLevel> | null = null
 let nextDeclaredChatDefaultMutationId = 0
 let latestDeclaredChatDefaultMutationId = 0
 type PendingChatRuntimeUse = { projectPath: string | null; selection: ChatLastUsedRuntime }
@@ -298,7 +286,7 @@ function optimisticallySetDefaultChatPermissions(
   return id
 }
 
-function optimisticallySetDefaultChatEffort(effort: PiCodexIntelligenceLevel): number {
+function optimisticallySetDefaultChatEffort(effort: RuntimeIntelligenceLevel): number {
   const id = ++nextDeclaredChatDefaultMutationId
   latestDeclaredChatDefaultMutationId = id
   pendingDefaultEffortMutation = { id, value: effort }

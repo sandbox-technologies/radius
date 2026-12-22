@@ -61,6 +61,12 @@ for (const capability of ['absent', 'non-callable', 'supported', 'foreground-leg
     } else {
       assert.throws(() => exports.createBrowserWindow(options), error => error === reachedConstructor)
       assert(constructed)
+      // The fork now requires explicit ContentView startup opt-in, including
+      // for deferred hosts that do not mount a renderer until activation.
+      assert.equal(constructed.webPreferences?.contentviewTag, true)
+      assert.equal(constructed.webPreferences?.webviewTag, false)
+      assert.equal(constructed.webPreferences?.preload, '/tmp/owned-host.js')
+      assert.equal(constructed.browserTabSessionOptions?.preloadPath, '/tmp/owned-content.js')
       assert.equal(constructed.browserTabSessionOptions?.deferUntilWindowActivation,
         capability === 'supported' ? true : undefined)
     }

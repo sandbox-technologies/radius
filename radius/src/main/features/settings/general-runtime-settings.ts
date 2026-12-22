@@ -1,3 +1,4 @@
+import { onAppQuit } from '../../browser-runtime/window-lifetime'
 import { app, powerMonitor, powerSaveBlocker } from 'electron'
 import { getNativeSettingsPreferences, getNativeSettingsPreferenceOverrides, type NativeSettingsPreferences } from './settings-preferences-store'
 import { KeepAwakePreference } from './general-runtime-policy'
@@ -22,5 +23,5 @@ export function initializeGeneralRuntimeSettings(): void {
   applyGeneralRuntimeSettings(getNativeSettingsPreferenceOverrides())
   powerMonitor.on('on-ac', () => awake.apply(getNativeSettingsPreferences().keepMacAwake))
   powerMonitor.on('on-battery', () => awake.apply(getNativeSettingsPreferences().keepMacAwake))
-  app.once('will-quit', () => awake.apply(false))
+  onAppQuit(app, () => awake.apply(false))
 }

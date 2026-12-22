@@ -1,5 +1,5 @@
 import type { ChatPageQueuedMessageSnapshot } from '@shared/internal-pages/contracts/chat'
-import { createHostQueueFeature, showQueuedSteer } from './host-queue-feature'
+import { createHostQueueFeature } from './host-queue-feature'
 import type { ChatAttachment } from '@inspector/contracts'
 import type { ChatInputEditorContent } from '@inspector/chat-ui'
 import React from 'react'
@@ -8,7 +8,11 @@ import { focusPageEditor } from '../shared/page-editor-focus'
 import { pageFocus } from '../shared/page-focus'
 import { chatSteerBlockReason } from '@renderer/features/chat/host/chat-steer-policy'
 import { prepareChatMessage } from './chat-message-content'
-import { materializeImageAttachmentsForSend } from '@renderer/features/chat/input/browser-shell-image-attachments'
+import {
+  materializeImageAttachmentsForSend, persistImageAttachmentDataUrls, stripTransientAttachmentData,
+  type BrowserShellImageAttachment,
+} from '@renderer/features/chat/input/browser-shell-image-attachments'
+import { loadChatPageState, saveChatPageState } from './chat-page-state'
 import { warnChatSend } from '@renderer/features/chat/debug/chat-send-debug-log'
 import { type QueuedComposerMessage, type ChatComposerState } from './use-chat-composer-state'
 import { buildTabAttachments, createClientMessageId, runtimeCommandSnapshot } from './chat-send-payload'
@@ -21,29 +25,23 @@ import type { ChatRuntimeSelection } from './use-chat-runtime-selection'
 import type { ChatAttachments } from './use-chat-attachments'
 import type { ChatFocus } from './use-chat-focus'
 import type { ChatHistory } from './use-chat-history'
-import type { ChatSubmission } from './use-chat-submission'
 import type { ChatModelControls } from './use-chat-model-controls'
-
-// Long enough for slow turn starts (model spin-up, permission prompts); a
-// wedge only resolves this way when a drained send truly went nowhere.
-const QUEUED_DRAIN_WATCHDOG_MS = 30_000
 
 export type ChatQueue = ReturnType<typeof useChatQueue>
 
 export function useChatQueue({
-  bridge, selection, attachmentState, composerState, focus, history, submission, controls,
+  bridge, selection, attachmentState, composerState, focus, history, controls,
 }: {
   bridge: ChatPageBridge
   selection: Pick<ChatRuntimeSelection, 'runtimeForModelSelection'>
   attachmentState: Pick<ChatAttachments, 'getMentionContexts' | 'consumePageContext' | 'updateDraft' | 'restoreQueuedPageContext'>
   composerState: ChatComposerState
   focus: Pick<ChatFocus, 'editorRef' | 'omnibarFocusLeaseRef'>
-  history: Pick<ChatHistory, 'isStreaming' | 'canSteerActiveTurn'>
-  submission: Pick<ChatSubmission, 'submitContent'>
+  history: Pick<ChatHistory, 'isStreaming' | 'canSteerActiveTurn' | 'confirmedClientMessageIds'>
   controls: Pick<ChatModelControls, 'handleModelChange'>
 }) {
   const {
-    resolvedChatId, postChatCommand, hostOwnsQueue, setPendingUserMessages, snapshot,
+    resolvedChatId, surfaceId, mutateConversation, setPendingUserMessages, surfaceTurns: { activeTurnId, activeTurnIndex },
     hostQueuedMessages, pendingUserMessages, pageDraft,
   } = bridge
   const { runtimeForModelSelection } = selection
@@ -51,29 +49,25 @@ export function useChatQueue({
     getMentionContexts, consumePageContext, updateDraft, restoreQueuedPageContext,
   } = attachmentState
   const {
-    attachments, quoteAttachments, clearQuoteAttachments, queuedMessageIdRef, setQueuedMessages,
-    drainingQueuedMessageRef, queuedMessages, draftHtmlRef, setQuoteAttachments,
+    attachments, quoteAttachments, clearQuoteAttachments, draftHtmlRef, setQuoteAttachments, setRecoveryRetryError,
   } = composerState
   const { editorRef, omnibarFocusLeaseRef } = focus
-  const { isStreaming, canSteerActiveTurn } = history
-  const { submitContent } = submission
+  const { isStreaming, canSteerActiveTurn, confirmedClientMessageIds } = history
   const { handleModelChange } = controls
 
-  // Ship a queued message to the host-owned queue. Combines attachment notes
-  // into the send text the same way submitContent does, and echoes the raw
-  // inputText so the snapshot chip can edit-restore.
-  const postQueueCommand = React.useCallback((
-    queued: Omit<QueuedComposerMessage, 'id' | 'text'>,
-  ): boolean => {
+  // Keep the original input alongside the prepared message for queue edits.
+  const postQueueCommand = React.useCallback(async (
+    queued: QueuedComposerMessage,
+  ): Promise<boolean> => {
     if (!resolvedChatId) return false
     const { combinedMessage } = prepareChatMessage(
       queued.inputText, queued.imageAttachments, queued.quoteAttachments,
     )
     if (!combinedMessage) return false
     const tabAttachments = buildTabAttachments(queued.mentionContexts)
-    postChatCommand({
+    const result = await mutateConversation({
       type: 'queue',
-      chatId: resolvedChatId,
+      conversationId: resolvedChatId,
       clientMessageId: createClientMessageId(),
       // Only stamp a runtime for an explicit per-message model pick. The host
       // snapshots its session runtime at enqueue anyway; presence here is the
@@ -89,10 +83,130 @@ export function useChatQueue({
       ...(queued.quoteAttachments.length ? { quoteAttachments: queued.quoteAttachments } : {}),
       ...(tabAttachments.length ? { tabAttachments } : {}),
     })
-    return true
-  }, [postChatCommand, resolvedChatId, runtimeForModelSelection])
+    if (!result.ok) setRecoveryRetryError({ chatId: resolvedChatId, message: result.error ?? 'Could not queue message.' })
+    return result.ok
+  }, [mutateConversation, resolvedChatId, runtimeForModelSelection, setRecoveryRetryError])
 
-  const enqueueContent = React.useCallback((
+  /** Put a message back in the composer, ahead of anything typed since. */
+  const restoreQueuedMessage = React.useCallback((queued: Omit<ChatPageQueuedMessageSnapshot, 'id' | 'text'>) => {
+    const draft = pageDraft.getSnapshot()
+    const nextDraft = [queued.inputText, draft]
+      .map(part => part.trim())
+      .filter(Boolean)
+      .join('\n\n')
+    const restoredHtml = joinEditorHtmlFragments(
+      editorHtmlFromContent(queued.html, queued.inputText),
+      draft.trim() ? editorHtmlFromContent(draftHtmlRef.current, draft) : '',
+    )
+    updateDraft(nextDraft)
+    restoreQueuedPageContext(queued.mentionContexts ?? [])
+    if (queued.imageAttachments.length > 0) {
+      void attachments.restoreAttachments(queued.imageAttachments)
+    }
+    setQuoteAttachments((current) => [...current, ...queued.quoteAttachments])
+    if (queued.runtime) {
+      // The message was queued with an explicit model pick — restore it
+      // to the picker so the edited resend keeps the chosen model.
+      handleModelChange(queued.runtime.model, {
+        model: queued.runtime.model,
+        provider: queued.runtime.provider,
+        ...(queued.runtime.credentialSource
+          ? { credentialSource: queued.runtime.credentialSource }
+          : {}),
+      })
+    }
+    const focusRevision = pageFocus.capture()
+    window.requestAnimationFrame(() => {
+      const editor = editorRef.current as BrowserShellRichEditorHandle | null
+      editor?.commands?.setContent?.(restoredHtml || nextDraft, { emitUpdate: true })
+      if (pageFocus.canFocus(focusRevision) && !omnibarFocusLeaseRef.current.isActive()) focusPageEditor(editor, 'end')
+    })
+  }, [
+    attachments, draftHtmlRef, editorRef, handleModelChange, omnibarFocusLeaseRef,
+    pageDraft, restoreQueuedPageContext, setQuoteAttachments, updateDraft,
+  ])
+
+  // The page can move to another chat, or close, while a write is pending.
+  const shownChatIdRef = React.useRef<string | null>(null)
+  React.useLayoutEffect(() => {
+    shownChatIdRef.current = resolvedChatId
+    return () => { shownChatIdRef.current = null }
+  }, [resolvedChatId])
+
+  /** Return an unsent draft to the chat it was written in. */
+  const returnDraft = React.useCallback(async (
+    draft: Parameters<typeof restoreQueuedMessage>[0],
+    liveAttachments?: readonly BrowserShellImageAttachment[],
+  ) => {
+    const restore = () => {
+      if (liveAttachments) attachments.returnAttachments(liveAttachments)
+      restoreQueuedMessage(liveAttachments ? { ...draft, imageAttachments: [] } : draft)
+    }
+    if (shownChatIdRef.current === resolvedChatId) return restore()
+    if (!resolvedChatId) return
+    const persisted = await persistImageAttachmentDataUrls(draft.imageAttachments)
+    // The user may have come back while the images were being saved.
+    if (shownChatIdRef.current === resolvedChatId) return restore()
+    const saved = loadChatPageState(resolvedChatId, surfaceId)?.composer
+    const save = (imageAttachments: ChatAttachment[]) => saveChatPageState(resolvedChatId, { composer: {
+      draft: [draft.inputText, saved?.draft ?? ''].map(part => part.trim()).filter(Boolean).join('\n\n'),
+      imageAttachments: [...(saved?.imageAttachments ?? []), ...imageAttachments],
+      quoteAttachments: [...(saved?.quoteAttachments ?? []), ...draft.quoteAttachments],
+    } }, surfaceId)
+    // An image that could not be stored comes back unchanged. Its bytes are then
+    // the only copy, so keep them, unless they are too big to save with the text.
+    const recoverable = persisted.map((attachment, index) => (
+      attachment === draft.imageAttachments[index] ? attachment : stripTransientAttachmentData([attachment])[0]
+    ))
+    if (!save(recoverable)) save(stripTransientAttachmentData(persisted))
+  }, [attachments, resolvedChatId, restoreQueuedMessage, surfaceId])
+
+  /** Empty the composer as soon as its content is taken, before anything is
+   * awaited: a second Enter must not send it again, and a later clear would
+   * drop what the user typed in the meantime. */
+  const clearComposer = React.useCallback(() => {
+    updateDraft('')
+    clearEditorContent(editorRef.current)
+    attachments.clearAttachments()
+    clearQuoteAttachments()
+  }, [attachments, clearQuoteAttachments, editorRef, updateDraft])
+
+  /** Take the composer's attachments for sending. If one cannot be read, nothing
+   * is sent and the whole draft goes back. */
+  const takeComposer = React.useCallback(async (
+    content: ChatInputEditorContent,
+    mentionContexts: QueuedComposerMessage['mentionContexts'],
+  ): Promise<ChatAttachment[] | null> => {
+    const taken = attachments.attachments
+    clearComposer()
+    const ready = await materializeImageAttachmentsForSend(taken).catch((error) => {
+      warnChatSend('internal-page:queue-materialize-attachments-failed', {
+        message: error instanceof Error ? error.message : String(error),
+      })
+      return []
+    })
+    if (ready.length === taken.length) return ready
+    if (resolvedChatId) {
+      setRecoveryRetryError({
+        chatId: resolvedChatId,
+        message: 'Could not read an attachment, so nothing was sent. Remove it or attach it again.',
+      })
+    }
+    await returnDraft({
+      inputText: content.text.trim(),
+      html: content.html,
+      mentionContexts,
+      imageAttachments: taken.map(({ id, metadata }) => ready.find(attachment => attachment.id === id) ?? metadata),
+      quoteAttachments: [...quoteAttachments],
+      ...(content.modelSelection ? { runtime: runtimeForModelSelection(content.modelSelection) } : {}),
+    }, taken)
+    return null
+  }, [
+    attachments.attachments, clearComposer, quoteAttachments, resolvedChatId, returnDraft,
+    runtimeForModelSelection, setRecoveryRetryError,
+  ])
+
+  const enqueueContent = React.useCallback(async (
     content: ChatInputEditorContent,
     mentionContexts: QueuedComposerMessage['mentionContexts'],
     imageAttachments: ChatAttachment[],
@@ -107,44 +221,29 @@ export function useChatQueue({
       imageAttachments,
       quoteAttachments: [...quoteAttachments],
     }
-    if (!hostOwnsQueue || !postQueueCommand(queued)) {
-      const { attachmentNote } = prepareChatMessage(inputText, imageAttachments, quoteAttachments)
-      const text = inputText || attachmentNote || 'Selected text'
-      const id = `queued-${Date.now()}-${++queuedMessageIdRef.current}`
-      setQueuedMessages((current) => [...current, { ...queued, id, text }])
-    }
+    const posted = postQueueCommand(queued)
     consumePageContext(mentionContexts)
-    updateDraft('')
-    clearEditorContent(editorRef.current)
-    attachments.clearAttachments()
-    clearQuoteAttachments()
+    if (await posted) return
+    await returnDraft({
+      ...queued,
+      ...(queued.modelSelection ? { runtime: runtimeForModelSelection(queued.modelSelection) } : {}),
+    })
   }, [
     quoteAttachments,
-    hostOwnsQueue,
+    returnDraft,
+    runtimeForModelSelection,
     postQueueCommand,
-    queuedMessageIdRef,
-    setQueuedMessages,
     consumePageContext,
-    updateDraft,
-    editorRef,
-    attachments,
-    clearQuoteAttachments,
   ])
 
-  const queueContent = React.useCallback(async (content: ChatInputEditorContent) => {
+  /** `before` runs once the composer is taken, so text typed while it waits stays. */
+  const queueContent = React.useCallback(async (content: ChatInputEditorContent, before?: () => Promise<unknown>) => {
     const mentionContexts = getMentionContexts()
-    let imageAttachments: ChatAttachment[]
-    try {
-      imageAttachments = await materializeImageAttachmentsForSend(attachments.attachments)
-    } catch (error) {
-      warnChatSend('internal-page:queue-materialize-attachments-failed', {
-        message: error instanceof Error ? error.message : String(error),
-      })
-      return
-    }
-
-    enqueueContent(content, mentionContexts, imageAttachments)
-  }, [attachments.attachments, enqueueContent, getMentionContexts])
+    const imageAttachments = await takeComposer(content, mentionContexts)
+    if (!imageAttachments) return
+    await before?.()
+    await enqueueContent(content, mentionContexts, imageAttachments)
+  }, [enqueueContent, getMentionContexts, takeComposer])
 
   const steerContent = React.useCallback(async (content: ChatInputEditorContent) => {
     const trimmed = content.text.trim()
@@ -157,15 +256,8 @@ export function useChatQueue({
     }
 
     const mentionContexts = getMentionContexts()
-    let liveAttachments: ChatAttachment[]
-    try {
-      liveAttachments = await materializeImageAttachmentsForSend(attachments.attachments)
-    } catch (error) {
-      warnChatSend('internal-page:steer-materialize-attachments-failed', {
-        message: error instanceof Error ? error.message : String(error),
-      })
-      return
-    }
+    const liveAttachments = await takeComposer(content, mentionContexts)
+    if (!liveAttachments) return
     const tabAttachments = buildTabAttachments(mentionContexts)
     if (chatSteerBlockReason({
       attachments: liveAttachments,
@@ -174,7 +266,7 @@ export function useChatQueue({
     })) {
       // Explicit context requires normal-turn preparation; files are prepared
       // by the steer service without changing the active turn's permissions.
-      enqueueContent(content, mentionContexts, liveAttachments)
+      await enqueueContent(content, mentionContexts, liveAttachments)
       return
     }
     const { imageAttachmentMetadata, attachmentNote, combinedMessage } =
@@ -201,13 +293,13 @@ export function useChatQueue({
         providerId: sendRuntime.provider,
         modelId: sendRuntime.model,
         delivery: 'steer',
-        turnId: snapshot?.session?.activeTurnId ?? undefined,
-        turnIndex: snapshot?.session?.activeTurnIndex ?? undefined,
+        turnId: activeTurnId ?? undefined,
+        turnIndex: activeTurnIndex ?? undefined,
       },
     ])
-    postChatCommand({
+    const result = await mutateConversation({
       type: 'steer',
-      chatId: resolvedChatId,
+      conversationId: resolvedChatId,
       clientMessageId,
       runtime: runtimeCommandSnapshot(sendRuntime),
       text: combinedMessage,
@@ -217,245 +309,43 @@ export function useChatQueue({
       ...(quoteAttachments.length ? { quoteAttachments: [...quoteAttachments] } : {}),
       ...(tabAttachments.length ? { tabAttachments } : {}),
     })
-    updateDraft('')
-    clearEditorContent(editorRef.current)
-    attachments.clearAttachments()
-    clearQuoteAttachments()
+    if (result.queued || !result.ok) {
+      setPendingUserMessages(current => current.filter(message => message.clientMessageId !== clientMessageId))
+    }
+    if (!result.ok) {
+      setRecoveryRetryError({ chatId: resolvedChatId, message: result.error ?? 'Could not steer conversation.' })
+      await returnDraft({
+        inputText: trimmed,
+        html: content.html,
+        imageAttachments: liveAttachments,
+        quoteAttachments: [...quoteAttachments],
+        ...(content.modelSelection ? { runtime: sendRuntime } : {}),
+      })
+    }
   }, [
-    attachments,
+    takeComposer,
+    returnDraft,
+    setRecoveryRetryError,
     canSteerActiveTurn,
-    clearQuoteAttachments,
-    editorRef,
     getMentionContexts,
     isStreaming,
-    postChatCommand,
+    mutateConversation,
     queueContent,
     enqueueContent,
     quoteAttachments,
     resolvedChatId,
     runtimeForModelSelection,
     setPendingUserMessages,
-    snapshot?.session?.activeTurnId,
-    snapshot?.session?.activeTurnIndex,
-    updateDraft,
+    activeTurnId,
+    activeTurnIndex,
   ])
 
-  // Removing the chip rerenders the queue immediately. Keep the watchdog
-  // tied to the posted attempt, independent of subsequent queue edits.
-  const [pendingDrain, setPendingDrain] = React.useState<{
-    id: string
-    textLength: number
-    chatId: string | null
-  } | null>(null)
-  React.useEffect(() => {
-    if (!pendingDrain || isStreaming || hostOwnsQueue || pendingDrain.chatId !== resolvedChatId) return
-    if (drainingQueuedMessageRef.current !== pendingDrain.id) return
-    const timer = window.setTimeout(() => {
-      if (drainingQueuedMessageRef.current !== pendingDrain.id) return
-      // A slow host may still accept the original message. Release only the
-      // lock and wake the next message, never send the same chip twice.
-      drainingQueuedMessageRef.current = null
-      setPendingDrain(null)
-      warnChatSend('internal-page:queued-drain-watchdog-cleared', {
-        chatId: pendingDrain.chatId,
-        queuedMessageId: pendingDrain.id,
-        textLength: pendingDrain.textLength,
-      })
-    }, QUEUED_DRAIN_WATCHDOG_MS)
-    return () => window.clearTimeout(timer)
-  }, [drainingQueuedMessageRef, hostOwnsQueue, isStreaming, pendingDrain, resolvedChatId])
-
-  const restoreQueuedMessageAfterFailedDrain = React.useCallback((message: QueuedComposerMessage) => {
-    if (drainingQueuedMessageRef.current !== message.id) return
-    drainingQueuedMessageRef.current = null
-    setPendingDrain(null)
-    setQueuedMessages((current) => {
-      if (current.some((queuedMessage) => queuedMessage.id === message.id)) return current
-      return [message, ...current]
-    })
-  }, [drainingQueuedMessageRef, setQueuedMessages])
-
-  React.useEffect(() => {
-    // Host-owned queue mode: the host store drains; this legacy local drain
-    // only serves older hosts that don't project composer.queuedMessages.
-    if (hostOwnsQueue) return
-    if (isStreaming) {
-      drainingQueuedMessageRef.current = null
-      return
-    }
-
-    if (queuedMessages.length === 0) return
-    const next = queuedMessages[0]
-    if (!next || drainingQueuedMessageRef.current) return
-    drainingQueuedMessageRef.current = next.id
-    setPendingDrain({ id: next.id, chatId: resolvedChatId, textLength: next.inputText.length })
-    setQueuedMessages((current) => current[0]?.id === next.id ? current.slice(1) : current)
-    void submitContent(
-      {
-        text: next.inputText,
-        html: next.html,
-        ...(next.modelSelection ? { modelSelection: next.modelSelection } : {}),
-      },
-      {
-        mentionContexts: next.mentionContexts,
-        imageAttachments: next.imageAttachments,
-        quoteAttachments: next.quoteAttachments,
-        includeComposerAttachments: false,
-        // Queued messages continue an active conversation; the just-finished
-        // turn makes it fresh, so the stale-resume gate never applies.
-        skipStaleResumeGate: true,
-      },
-    )
-      .then((sent) => {
-        if (sent) return
-        restoreQueuedMessageAfterFailedDrain(next)
-      })
-      .catch(() => {
-        restoreQueuedMessageAfterFailedDrain(next)
-      })
-  }, [
-    drainingQueuedMessageRef,
-    hostOwnsQueue,
-    isStreaming,
-    pendingDrain,
-    queuedMessages,
-    resolvedChatId,
-    restoreQueuedMessageAfterFailedDrain,
-    setQueuedMessages,
-    submitContent,
-  ])
-
-  const restoreQueuedMessage = React.useCallback((queued: QueuedComposerMessage | ChatPageQueuedMessageSnapshot) => {
-    const draft = pageDraft.getSnapshot()
-    const nextDraft = [queued.inputText, draft]
-      .map(part => part.trim())
-      .filter(Boolean)
-      .join('\n\n')
-    const restoredHtml = joinEditorHtmlFragments(
-      editorHtmlFromContent(queued.html, queued.inputText),
-      draft.trim() ? editorHtmlFromContent(draftHtmlRef.current, draft) : '',
-    )
-    updateDraft(nextDraft)
-    restoreQueuedPageContext(queued.mentionContexts ?? [])
-    if (queued.imageAttachments.length > 0) {
-      void attachments.restoreAttachments(queued.imageAttachments)
-    }
-    setQuoteAttachments((current) => [...current, ...queued.quoteAttachments])
-    if ('runtime' in queued && queued.runtime) {
-      // The message was queued with an explicit model pick — restore it
-      // to the picker so the edited resend keeps the chosen model.
-      handleModelChange(queued.runtime.model, {
-        model: queued.runtime.model,
-        provider: queued.runtime.provider,
-        ...(queued.runtime.credentialSource
-          ? { credentialSource: queued.runtime.credentialSource }
-          : {}),
-      })
-    } else if ('modelSelection' in queued && queued.modelSelection) {
-      handleModelChange(queued.modelSelection.model, queued.modelSelection)
-    }
-    const focusRevision = pageFocus.capture()
-    window.requestAnimationFrame(() => {
-      const editor = editorRef.current as BrowserShellRichEditorHandle | null
-      editor?.commands?.setContent?.(restoredHtml || nextDraft, { emitUpdate: true })
-      if (pageFocus.canFocus(focusRevision) && !omnibarFocusLeaseRef.current.isActive()) focusPageEditor(editor, 'end')
-    })
-  }, [
-    attachments, draftHtmlRef, editorRef, handleModelChange, omnibarFocusLeaseRef,
-    pageDraft, restoreQueuedPageContext, setQuoteAttachments, updateDraft,
-  ])
-
-  const queueFeature = React.useMemo(() => {
-    if (hostOwnsQueue) {
-      return createHostQueueFeature({
-        hostQueuedMessages, pendingUserMessages, setPendingUserMessages, resolvedChatId, postChatCommand,
-        isStreaming, canSteerActiveTurn, restoreQueuedMessage,
-        activeTurnId: snapshot?.session?.activeTurnId,
-        activeTurnIndex: snapshot?.session?.activeTurnIndex,
-      })
-    }
-    return {
-      messages: queuedMessages.map((message) => ({
-        id: message.id,
-        text: message.text,
-        steerBlockedReason: chatSteerBlockReason({ imageAttachments: message.imageAttachments, mentionContexts: message.mentionContexts }) ?? undefined,
-      })),
-      onDelete: (id: string) => setQueuedMessages((current) => current.filter((message) => message.id !== id)),
-      onEdit: (id: string) => {
-        const queued = queuedMessages[queuedMessages.length - 1]
-        if (!queued || queued.id !== id) return
-        setQueuedMessages((current) => current.filter((message) => message.id !== id))
-        restoreQueuedMessage(queued)
-      },
-      onSteer: (id: string) => {
-        const queued = queuedMessages.find((message) => message.id === id)
-        if (!queued) return
-        if (isStreaming && !canSteerActiveTurn) {
-          // Turn is settling — leave it queued to drain as the next turn.
-          return
-        }
-        if (!isStreaming) {
-          setQueuedMessages((current) => current.filter((message) => message.id !== id))
-          void submitContent(
-            {
-              text: queued.inputText,
-              html: queued.html,
-              ...(queued.modelSelection ? { modelSelection: queued.modelSelection } : {}),
-            },
-            {
-              mentionContexts: queued.mentionContexts,
-              imageAttachments: queued.imageAttachments,
-              quoteAttachments: queued.quoteAttachments,
-              includeComposerAttachments: false,
-              skipStaleResumeGate: true,
-            },
-          ).catch(() => {})
-          return
-        }
-        if (!resolvedChatId) return
-        const { combinedMessage, imageAttachmentMetadata } = prepareChatMessage(
-          queued.inputText, queued.imageAttachments, queued.quoteAttachments,
-        )
-        const tabAttachments = buildTabAttachments(queued.mentionContexts)
-        const clientMessageId = createClientMessageId()
-        const runtime = runtimeCommandSnapshot(runtimeForModelSelection(queued.modelSelection))
-        setQueuedMessages((current) => current.filter((message) => message.id !== id))
-        showQueuedSteer({ ...queued, runtime, imageAttachments: imageAttachmentMetadata }, clientMessageId, {
-          setPendingUserMessages,
-          activeTurnId: snapshot?.session?.activeTurnId,
-          activeTurnIndex: snapshot?.session?.activeTurnIndex,
-        })
-        postChatCommand({
-          type: 'steer',
-          chatId: resolvedChatId,
-          clientMessageId,
-          runtime,
-          text: combinedMessage,
-          ...(queued.html.trim() ? { htmlContent: queued.html } : {}),
-          ...(queued.mentionContexts.length ? { mentionContexts: queued.mentionContexts } : {}),
-          ...(queued.imageAttachments.length ? { imageAttachments: queued.imageAttachments } : {}),
-          quoteAttachments: queued.quoteAttachments,
-          ...(tabAttachments.length ? { tabAttachments } : {}),
-        })
-      },
-      onTurnOffQueueing: () => setQueuedMessages([]),
-    }
-  }, [
-    hostOwnsQueue,
-    queuedMessages,
-    hostQueuedMessages,
-    pendingUserMessages,
-    setPendingUserMessages,
-    resolvedChatId,
-    postChatCommand,
-    isStreaming,
-    canSteerActiveTurn,
-    restoreQueuedMessage,
-    snapshot?.session?.activeTurnId,
-    snapshot?.session?.activeTurnIndex,
-    setQueuedMessages,
-    runtimeForModelSelection,
-    submitContent,
+  const queueFeature = React.useMemo(() => createHostQueueFeature({
+    hostQueuedMessages, pendingUserMessages, setPendingUserMessages, resolvedChatId, mutateConversation,
+    isStreaming, canSteerActiveTurn, confirmedClientMessageIds, restoreQueuedMessage: returnDraft, activeTurnId, activeTurnIndex,
+  }), [
+    hostQueuedMessages, pendingUserMessages, setPendingUserMessages, resolvedChatId, mutateConversation,
+    isStreaming, canSteerActiveTurn, confirmedClientMessageIds, returnDraft, activeTurnId, activeTurnIndex,
   ])
 
   return { postQueueCommand, queueContent, steerContent, queueFeature }

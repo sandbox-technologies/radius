@@ -279,18 +279,6 @@
           "label": "Data"
         },
         {
-          "id": "share-content-data",
-          "kind": "checkbox",
-          "label": "Share content data to help improve Radius",
-          "description": "This data will not be tied to your profile",
-          "checkboxValue": false,
-          "actionPayload": {
-            "type": "update-preference",
-            "key": "shareContentData",
-            "value": true
-          }
-        },
-        {
           "id": "share-chat-telemetry",
           "label": "Use my chats to improve Radius",
           "kind": "checkbox",

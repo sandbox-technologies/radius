@@ -1,4 +1,4 @@
-import RadiusBrowserBridge
+import ElectronBrowser
 import RadiusBrowserWindow
 
 /// A menu/keyboard command with its original observation. Browser placement,

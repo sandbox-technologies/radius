@@ -1,6 +1,8 @@
+import { radiusCliEnvironment } from '@main/features/cli/radius-cli-paths'
+import { runtimeHost } from '../../runtime-host'
 import { firstTurnPhaseTimer } from '@main/lib/agent-runtime/first-turn-timing.ts'
 import { parseHarnessDiagnosticLine } from '@main/lib/agent-runtime/harness-diagnostics.ts'
-import { buildHarnessDiagnosticBreadcrumb } from '@main/lib/agent-runtime/harness-diagnostics-sentry.ts'
+import { reportHarnessEvent } from '../harness-events'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
@@ -42,6 +44,9 @@ import {
   redactHarnessLogValue,
   warnHarnessRuntime,
 } from '@main/lib/agent-runtime/harness-debug-log.ts'
+
+/** A worker that does not answer a shutdown in this time is killed. */
+const SHUTDOWN_REPLY_TIMEOUT_MS = 2_000
 
 type PendingRpcRequest = {
   method: string
@@ -394,7 +399,12 @@ export class ExternalAgentHarnessProcessManager {
       return
     }
     if (!activeInit) {
-      await this.request('shutdown', undefined).catch(() => {})
+      let timer: NodeJS.Timeout | undefined
+      await Promise.race([
+        this.request('shutdown', undefined).catch(() => {}),
+        new Promise<void>(resolve => { timer = setTimeout(resolve, SHUTDOWN_REPLY_TIMEOUT_MS) }),
+      ])
+      clearTimeout(timer)
     }
     this.kill()
     if (activeInit) await activeInit.catch(() => {})
@@ -430,20 +440,9 @@ export class ExternalAgentHarnessProcessManager {
     let runtime: NodeRuntimeCommand | undefined
     let hostEnv: RadiusHarnessHostEnv = {}
     if (rawCommand === 'radius-agent-harness-worker') {
-      const [{ getPiNodeRuntimeCommand }, { radiusCliEnvironment }] = await Promise.all([
-        import('@main/lib/pi/pi-cli'),
-        import('@main/features/cli/radius-cli-paths'),
-      ])
-      runtime = getPiNodeRuntimeCommand()
-      const electron = await import('electron')
-      const app = electron.app
-      hostEnv = {
-        cliEnvironment: radiusCliEnvironment(process.env.PATH ?? ''),
-      }
-      if (app) {
-        if (!app.isReady()) await app.whenReady()
-        hostEnv.userDataPath = app.getPath('userData')
-      }
+      const host = runtimeHost()
+      runtime = { command: host.nodeExecutable, env: { ELECTRON_RUN_AS_NODE: '1' } }
+      hostEnv = { cliEnvironment: radiusCliEnvironment(), userDataPath: host.userDataPath }
     }
     assertActiveGeneration()
     const command = resolveExternalProcessCommand(this.descriptor, activation, runtime, hostEnv)
@@ -488,21 +487,7 @@ export class ExternalAgentHarnessProcessManager {
       }
       // Debug-level diagnostics (one per SSE event) are breadcrumbs only.
       if (diagnostic.level !== 'debug') console.info(`[agent-harness:${this.descriptor.manifest.id}] diagnostic`, diagnostic.category, redactHarnessLogText(diagnostic.message))
-      // Dynamic import: the Sentry runtime pulls in electron, which the
-      // node-side tests of this manager do not provide (same pattern as the
-      // process-health adapter below).
-      void import('@main/lib/observability/sentry-runtime')
-        .then(({ withSentryMain }) => {
-          withSentryMain((Sentry) => {
-            if (diagnostic.level === 'warning' || diagnostic.level === 'error') {
-              Sentry.logger[diagnostic.level === 'warning' ? 'warn' : 'error']('agent.operational_warning', {
-                component: diagnostic.source, stage: diagnostic.category, requestId: diagnostic.requestId, extensionId: this.descriptor.manifest.id,
-              })
-            }
-            Sentry.addBreadcrumb(buildHarnessDiagnosticBreadcrumb(diagnostic, this.descriptor.manifest.id))
-          })
-        })
-        .catch(() => {})
+      reportHarnessEvent({ type: 'diagnostic', diagnostic, extensionId: this.descriptor.manifest.id })
     }, () => {
       console.warn(`[agent-harness:${this.descriptor.manifest.id}] stderr:`, `Discarded stderr line exceeding ${MAX_HARNESS_STDERR_LINE_BYTES} bytes.`)
     })
@@ -512,16 +497,10 @@ export class ExternalAgentHarnessProcessManager {
     child.once('exit', (code, signal) => {
       const exitDescription = signal ? `signal ${signal}` : `code ${code ?? 'unknown'}`
       if (signal !== null || (code !== null && code !== 0)) {
-        void import('@main/lib/observability/process-health-sentry-adapter')
-          .then(({ captureProcessHealthDiagnostic }) => {
-            captureProcessHealthDiagnostic({
-              kind: 'agent-host-exited-abnormally',
-              processName: 'agent-host',
-              message: `External agent harness ${this.descriptor.manifest.id} exited abnormally with ${exitDescription}.`,
-              extra: { code, signal, provider: this.descriptor.manifest.runtime.provider },
-            })
-          })
-          .catch(() => {})
+        reportHarnessEvent({
+          type: 'exit', extensionId: this.descriptor.manifest.id,
+          provider: this.descriptor.manifest.runtime.provider, code, signal,
+        })
       }
       this.handleTerminated(new Error(`External agent harness ${this.descriptor.manifest.id} exited with ${exitDescription}.`), child)
     })

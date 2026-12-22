@@ -1,5 +1,5 @@
 import Foundation
-import RadiusBrowserBridge
+import ElectronBrowser
 
 /// Lossless container editing around the existing version-3 wire shape.
 /// Only the addressed window's browser fields are replaced. Unknown root and

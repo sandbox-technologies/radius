@@ -1,3 +1,4 @@
+import { decodeConversation, type ConversationFrame } from '@shared/chat/conversation'
 import type { ChatApplicationIconRequest } from '@shared/chat/application-icons'
 import { parseTerminalPopoutPageUrl } from '@shared/internal-pages/urls'
 import { nativeTerminalChannel } from '@shared/terminal/native-terminal-bridge'
@@ -27,6 +28,7 @@ import {
   CORONA_API_VERSION,
   CORONA_READY_TIMEOUT_MS,
   CORONA_REQUEST_TIMEOUT_MS,
+  CORONA_SLOW_REQUEST_TIMEOUT_MS,
   CoronaApiError,
   getCoronaActionPath,
   getCoronaStatePaths,
@@ -343,7 +345,9 @@ function installCoronaBridgeClient(bridge = getBridge()): CoronaBridgeClient {
   const markHostReady = (payload: unknown) => {
     const message = toRecord(unwrapBridgePayload(payload))
     const generation = typeof message?.hostGeneration === 'string' ? message.hostGeneration : null
-    const replacedHost = hostReady && generation !== null && generation !== hostGeneration
+    // The native adapter can acknowledge readiness before the host sends
+    // its generation. Naming this first host does not replace it.
+    const replacedHost = hostGeneration !== null && generation !== null && generation !== hostGeneration
     if (generation !== null) hostGeneration = generation
     if (hostReady && !replacedHost) return
     hostReady = true
@@ -502,7 +506,7 @@ function installCoronaBridgeClient(bridge = getBridge()): CoronaBridgeClient {
       })
       lastError = serializeError(error)
       reject(error)
-    }, path === 'agent.sendSubagentMessage' ? 330_000 : CORONA_REQUEST_TIMEOUT_MS)
+    }, CORONA_SLOW_REQUEST_TIMEOUT_MS[path] ?? CORONA_REQUEST_TIMEOUT_MS)
     const retryTimeoutIds: number[] = []
     pendingRequests.set(requestId, {
       requestId,
@@ -781,14 +785,8 @@ export function installRadiusCoreSurfaceBrowserShellShim(): void {
       if (!bridge) return () => {}
       return bridge.onMessage('chat:snapshot', callback)
     },
-    start: (request: unknown) => requestOne(client, 'agent.start', request),
-    send: (request: unknown) => requestOne(client, 'agent.send', request),
-    steer: (request: unknown) => requestOne(client, 'agent.steer', request),
-    stop: (request: unknown) => requestOne(client, 'agent.stop', request),
-    resumeTurn: (request: unknown) => requestOne(client, 'agent.resumeTurn', request),
-    activeTurnForConversation: (request: unknown) =>
-      requestOne(client, 'agent.activeTurnForConversation', request),
-    hydrateConversation: (request: unknown) => requestOne(client, 'agent.hydrateConversation', request),
+    mutate: (request: import('@shared/internal-pages/contracts/chat').ConversationMutation | import('@shared/chat/contracts').ConversationReply) =>
+      requestOne(client, 'agent.mutate', request),
     resumeAdvice: (request: unknown) => requestOne(client, 'agent.resumeAdvice', request),
     dismissResumeWarning: (request: unknown) => requestOne(client, 'agent.dismissResumeWarning', request),
     connectAuth: (request: unknown) => requestOne(client, 'agent.connectAuth', request),
@@ -797,17 +795,16 @@ export function installRadiusCoreSurfaceBrowserShellShim(): void {
     sendSubagentMessage: (request: unknown) => requestOne(client, 'agent.sendSubagentMessage', request),
     getBackgroundTasks: (request: unknown) => requestOne(client, 'agent.getBackgroundTasks', request),
     stopBackgroundTask: (request: unknown) => requestOne(client, 'agent.stopBackgroundTask', request),
-    replyToPermission: (request: unknown) => requestOne(client, 'agent.replyToPermission', request),
-    replyToPlan: (request: unknown) => requestOne(client, 'agent.replyToPlan', request),
-    resolveQuestion: (request: unknown) => requestOne(client, 'agent.resolveQuestion', request),
+    replyToPermission: (request: unknown) => requestOne(client, 'agent.mutate', { type: 'replyToPermission', payload: request }),
+    replyToPlan: (request: unknown) => requestOne(client, 'agent.mutate', { type: 'replyToPlan', payload: request }),
+    resolveQuestion: (request: unknown) => requestOne(client, 'agent.mutate', { type: 'resolveQuestion', payload: request }),
     resolveApplicationIcon: (request: ChatApplicationIconRequest) =>
       requestOne<string | null>(client, 'agent.resolveApplicationIcon', request),
-    onTurnEvents: (turnId: string, callback: (payload: unknown) => void) =>
-      client.subscribe('agent.turnEvents', [turnId], callback),
-    onTurnEnd: (turnId: string, callback: (payload: unknown) => void) =>
-      client.subscribe('agent.turnEnd', [turnId], callback),
-    onConversationTurnStarted: (callback: (payload: unknown) => void) =>
-      client.subscribe('agent.turnStarted', [], callback),
+    onConversation: (limit: number, callback: (payload: unknown) => void, known: [string, string][]) =>
+      client.subscribe('agent.conversation', [limit, known], value => {
+        const frame = value as ConversationFrame
+        if (Array.isArray(frame.changed)) callback(decodeConversation(frame))
+      }),
     onBackgroundTasksChanged: (callback: (payload: unknown) => void) =>
       client.subscribe('agent.backgroundTasksChanged', [], callback),
     onInspectorOpen: (callback: (payload: unknown) => void) => client.subscribe('agent.inspectorOpen', [], callback),
@@ -1057,11 +1054,11 @@ export function installRadiusCoreSurfaceBrowserShellShim(): void {
       return Promise.resolve()
     }),
     chatPermissionReply: existingBrowserShell.chatPermissionReply ?? ((payload: unknown) =>
-      requestOne(client, 'agent.replyToPermission', payload)),
+      requestOne(client, 'agent.mutate', { type: 'replyToPermission', payload: payload })),
     chatQuestionResolve: existingBrowserShell.chatQuestionResolve ?? ((payload: unknown) =>
-      requestOne(client, 'agent.resolveQuestion', payload)),
+      requestOne(client, 'agent.mutate', { type: 'resolveQuestion', payload: payload })),
     chatPlanReply: existingBrowserShell.chatPlanReply ?? ((payload: unknown) =>
-      requestOne(client, 'agent.replyToPlan', payload)),
+      requestOne(client, 'agent.mutate', { type: 'replyToPlan', payload: payload })),
     // Full-page chat has no browser-shell preload; use the existing ContentView
     // request transport while preserving the direct preload on host surfaces.
     resolveChatApplicationIcon: existingBrowserShell.resolveChatApplicationIcon ?? agent.resolveApplicationIcon,

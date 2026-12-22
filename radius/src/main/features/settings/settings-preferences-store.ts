@@ -2,7 +2,7 @@ import { DEFAULT_APP_ICON_ID, normalizeAppIconId, type AppIconId } from '@shared
 import { existsSync, readFileSync, statSync } from 'fs'
 import { join } from 'path'
 
-import { app } from 'electron'
+import { runtimeHost } from '../../lib/runtime-host'
 
 import type { DesktopUpdateChannel } from '@sandbox-technologies/release-kit/desktop'
 import { normalizeReleaseKitSelectableUpdateChannel } from '@sandbox-technologies/release-kit/desktop'
@@ -42,8 +42,6 @@ export type NativeSettingsPreferences = {
   themePreference: ThemePreference
   tabLayout: TabLayoutPreference
   devToolsMode: 'inline' | 'popout'
-  suppressNextjsOverlay: boolean
-  enabledCursorModels: string[]
   openAtLogin: boolean
   keepMacAwake: boolean
   warnBeforeQuitting: boolean
@@ -56,8 +54,6 @@ export type NativeSettingsPreferences = {
   askWhereToSaveDownloads: boolean
   preferredEditor: PreferredEditor
   addCoAuthorTrailer: boolean
-  defaultCloneDirectory: string
-  devServerPort: number | null
   agentCompletionSound: boolean
   shareChatTelemetry: boolean
   agentHarnessModelCatalogs: AgentHarnessModelCatalogsByProvider
@@ -79,9 +75,7 @@ export type NativeSettingsPreferences = {
   enterDuringTurn: ChatEnterDuringTurnPreference
   disableExtensionNewtabOverrides: boolean
   bookmarkBarVisibility: BookmarkBarVisibilityPreference
-  arrowKeysMoveElement: boolean
   updateChannel: DesktopUpdateChannel
-  shareContentData: boolean
   /**
    * Feature gate for the focus-mode native tabs sidebar overlay.
    * `null` means "no explicit choice" so the launch-time default
@@ -148,8 +142,6 @@ const DEFAULT_SETTINGS_PREFERENCES: NativeSettingsPreferences = {
   themePreference: 'system',
   tabLayout: 'sidebar',
   devToolsMode: 'inline',
-  suppressNextjsOverlay: false,
-  enabledCursorModels: [],
   openAtLogin: false,
   keepMacAwake: false,
   warnBeforeQuitting: true,
@@ -162,8 +154,6 @@ const DEFAULT_SETTINGS_PREFERENCES: NativeSettingsPreferences = {
   askWhereToSaveDownloads: false,
   preferredEditor: DEFAULT_PREFERRED_EDITOR,
   addCoAuthorTrailer: true,
-  defaultCloneDirectory: '',
-  devServerPort: null,
   agentCompletionSound: false,
   shareChatTelemetry: false,
   agentHarnessModelCatalogs: {},
@@ -179,14 +169,12 @@ const DEFAULT_SETTINGS_PREFERENCES: NativeSettingsPreferences = {
   enterDuringTurn: 'steer',
   disableExtensionNewtabOverrides: true,
   bookmarkBarVisibility: 'newtab',
-  arrowKeysMoveElement: true,
   updateChannel: 'stable',
-  shareContentData: false,
   focusModeTabsOverlay: null,
 }
 
 function getPreferencesPath(): string {
-  return join(app.getPath('userData'), SETTINGS_PREFERENCES_FILE)
+  return join(runtimeHost().userDataPath, SETTINGS_PREFERENCES_FILE)
 }
 
 function sanitizePreferences(input: NativeSettingsPreferencesInput | null | undefined): NativeSettingsPreferences {
@@ -205,10 +193,6 @@ function sanitizePreferences(input: NativeSettingsPreferencesInput | null | unde
     themePreference: parseThemePreference(input?.themePreference ?? next.themePreference ?? 'system'),
     tabLayout: parseTabLayoutPreference(input?.tabLayout ?? next.tabLayout),
     devToolsMode: next.devToolsMode === 'popout' ? 'popout' : 'inline',
-    suppressNextjsOverlay: Boolean(next.suppressNextjsOverlay),
-    enabledCursorModels: Array.isArray(next.enabledCursorModels)
-      ? next.enabledCursorModels.filter((value): value is string => typeof value === 'string')
-      : [],
     openAtLogin: next.openAtLogin === true,
     keepMacAwake: next.keepMacAwake === true,
     warnBeforeQuitting: next.warnBeforeQuitting !== false,
@@ -221,9 +205,6 @@ function sanitizePreferences(input: NativeSettingsPreferencesInput | null | unde
     askWhereToSaveDownloads: next.askWhereToSaveDownloads === true,
     preferredEditor: parsePreferredEditor(next.preferredEditor),
     addCoAuthorTrailer: Boolean(next.addCoAuthorTrailer),
-    defaultCloneDirectory: typeof next.defaultCloneDirectory === 'string' ? next.defaultCloneDirectory : '',
-    devServerPort:
-      typeof next.devServerPort === 'number' && Number.isFinite(next.devServerPort) ? next.devServerPort : null,
     agentCompletionSound: Boolean(next.agentCompletionSound),
     shareChatTelemetry: Boolean(next.shareChatTelemetry),
     agentHarnessModelCatalogs: normalizeAgentHarnessModelCatalogs(next.agentHarnessModelCatalogs),
@@ -249,9 +230,7 @@ function sanitizePreferences(input: NativeSettingsPreferencesInput | null | unde
       ? next.disableExtensionNewtabOverrides
       : true,
     bookmarkBarVisibility: parseBookmarkBarVisibilityPreference(next.bookmarkBarVisibility),
-    arrowKeysMoveElement: Boolean(next.arrowKeysMoveElement),
     updateChannel: parseUpdateChannel(next.updateChannel),
-    shareContentData: Boolean(next.shareContentData),
     focusModeTabsOverlay:
       typeof next.focusModeTabsOverlay === 'boolean' ? next.focusModeTabsOverlay : null,
   }

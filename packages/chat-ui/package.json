@@ -11,7 +11,6 @@
     ".": "./src/index.ts",
     "./tools": "./src/tools/index.ts",
     "./contexts": "./src/contexts/index.ts",
-    "./hooks": "./src/hooks/index.ts",
     "./helpers": "./src/helpers/index.ts",
     "./styles": "./src/styles/index.ts",
     "./styles/composer.css": "./src/styles/composer.css",

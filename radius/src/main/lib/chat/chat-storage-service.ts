@@ -7,7 +7,7 @@ import { InspectorAttachmentStore } from './inspector-attachments'
 import type { ChatTurnJournal } from './chat-turn-journal'
 import type { ChatStorage } from './chat-storage-contracts'
 
-/** Runs in the storage worker, never on Electron's UI thread. */
+/** Runs in radiusd, never on Electron's UI thread. */
 export function createChatStorage(dbPath?: string): ChatStorage {
   const db = openAgentChatDatabase({ dbPath })
   const index = new SqliteChatConversationIndexStore(db)
@@ -37,11 +37,11 @@ export function createChatStorage(dbPath?: string): ChatStorage {
     return journal ??= openChatTurnJournal({ db, dbPath })
   }
   return {
+    estimateTranscriptChars: async request => history.estimateSessionJsonChars(request),
     loadHistory: request => history.load(request),
-    saveHistory: async request => { await history.save({ ...request, state: { ...request.state,
-      messages: request.state.messages.map(message => ({ ...message })) } }) },
     upsertConversations: async request => { index.upsertMany(request) },
     lookupConversation: async id => index.getByConversationId(id),
+    lookupConversations: async request => index.getByConversationIds(request),
     listRecent: async limit => index.listRecent(limit),
     loadVisualization: async identity => visualizations.load(identity),
     saveVisualization: async request => { visualizations.saveState(request) },

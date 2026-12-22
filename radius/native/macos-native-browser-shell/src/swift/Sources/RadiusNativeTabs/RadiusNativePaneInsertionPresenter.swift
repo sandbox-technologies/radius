@@ -1,7 +1,7 @@
 import AppKit
 import QuartzCore
 import RadiusPaneKit
-import RadiusBrowserBridge
+import ElectronBrowser
 
 /// Only insertion into the currently displayed layout animates. Restoration,
 /// activation, removal, resize and divider tracking never acquire this lease.

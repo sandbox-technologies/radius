@@ -1,6 +1,5 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
 import { withBrowserCursorActivity } from '../../src/main/features/browser-harness/cursor/activity-scope'
 import { ensureBrowserRunCommandAllowed } from '../../src/main/features/browser-harness/user-runtime/security/command-guard'
 
@@ -107,71 +106,6 @@ test('browser harness side-effect guards fail closed after release or token mism
   }
 })
 
-test('turn observers are separate from exact control-surface attachments', async () => {
-  const source = await readFile(
-    new URL('../../src/main/lib/chat/chat-turn-service.ts', import.meta.url),
-    'utf8',
-  )
-
-  assert.match(
-    source,
-    /if \(request\.conversationId && !this\.turnBelongsToConversation\(request\.turnId, request\.conversationId\)\)/,
-  )
-  assert.match(
-    source,
-    /active\.observerAttachments\.set\(subscriptionId, \{ webContents, onDestroyed \}\)/,
-  )
-  assert.match(source, /attachBrowserControl\(\s*request: BrowserShellChatTurnControlAttachRequest/)
-  assert.match(source, /active\.controlAttachments\.set\(attachmentId, \{/)
-  assert.match(source, /surfaceId,/)
-  assert.match(source, /this\.activateBrowserControl\(active, webContents\)/)
-  assert.match(source, /active\.controlAttachments\.delete\(attachmentId\)/)
-  assert.match(source, /candidate\.state === 'active' && !candidate\.webContents\.isDestroyed\(\)/)
-  assert.match(source, /else this\.deactivateBrowserControl\(active, staleReason\)/)
-  assert.match(source, /attachment\.state = 'stale'/)
-  assert.match(source, /webContents\.once\('destroyed', onDestroyed\)/)
-})
-
-test('resume heartbeats are accepted only from an attached renderer and can revive its stale attachment', async () => {
-  const service = await readFile(
-    new URL('../../src/main/lib/chat/chat-turn-service.ts', import.meta.url),
-    'utf8',
-  )
-  const main = await readFile(new URL('../../src/main/index.ts', import.meta.url), 'utf8')
-
-  assert.match(service, /resumeTurn\(\s*request: BrowserShellChatTurnResumeRequest,\s*webContents\?: WebContents/)
-  assert.match(service, /if \(matching\.length === 0\) return false/)
-  assert.match(service, /for \(const attachment of matching\) attachment\.state = 'active'/)
-  assert.match(main, /chatTurnService\.resumeTurn\(request, event\.sender\)/)
-})
-
-test('background transport observes turns while mounted surfaces own control', async () => {
-  const transport = await readFile(
-    new URL('../../src/renderer/features/chat/transport/browser-shell-chat-transport.ts', import.meta.url),
-    'utf8',
-  )
-  const hydration = await readFile(
-    new URL('../../src/renderer/internal-pages/chat/surface-chat-turn-runtime.ts', import.meta.url),
-    'utf8',
-  )
-  const dispatch = await readFile(
-    new URL('../../src/renderer/features/radius-core-surfaces/host-api-dispatch.ts', import.meta.url),
-    'utf8',
-  )
-  const hostApiBridge = await readFile(
-    new URL('../../src/renderer/features/radius-core-surfaces/host-api-bridge.ts', import.meta.url),
-    'utf8',
-  )
-
-  assert.match(transport, /turnSubscription = observeBrowserShellChatTurn\(/)
-  assert.doesNotMatch(transport, /attachBrowserShellChatTurnControl\(/)
-  assert.match(hydration, /api\.onTurnEvents\(turnId,/)
-  assert.match(dispatch, /subscribeChatTurnStream\('events', turnId, conversationId, emit, scope\?\.surfaceId\)/)
-  assert.match(dispatch, /attachBrowserShellChatTurnControl\(/)
-  assert.match(hostApiBridge, /surfaceId: typeof wc\.id === 'number'.*`radius-core:\$\{wc\.id\}`/)
-})
-
-
 test('user takeover fences input and cannot be undone by heartbeat or chat reconnection', () => {
   const lease = createBrowserHarnessControlLease({ requestId: 'takeover', turnId: 'takeover-turn' })
   const other = createBrowserHarnessControlLease({ requestId: 'other', turnId: 'other-turn' })
@@ -200,26 +134,4 @@ test('takeover rejects navigation and DOM effects within an already running brow
       await assert.rejects(ensureBrowserRunCommandAllowed({ kind: 'targetUrl', action: 'navigate', url: 'https://example.test/other' }), /user took control/)
     }, () => assertBrowserHarnessControlLeaseActive(lease, 'browser_run'))
   } finally { releaseBrowserHarnessControlLease(lease) }
-})
-
-test('a heartbeat timeout holds the lease only for a harness run whose host window is alive', async () => {
-  const { isAgentHarnessMode, shouldHoldBrowserControlOnHeartbeatTimeout } = await import('../../src/main/features/browser-harness/rpc/browser-harness-control-lease.ts')
-  // thumbtack in fleet-50-1004-gate-ablation-b: the renderer missed one 15 s
-  // heartbeat past the 20 s grace under host starvation and every later
-  // browser call was refused for the rest of the turn.
-  assert.equal(shouldHoldBrowserControlOnHeartbeatTimeout({ harnessMode: true, hostAlive: true }), true)
-  assert.equal(shouldHoldBrowserControlOnHeartbeatTimeout({ harnessMode: true, hostAlive: false }), false)
-  assert.equal(shouldHoldBrowserControlOnHeartbeatTimeout({ harnessMode: false, hostAlive: true }), false)
-  assert.equal(isAgentHarnessMode({ INSPECTOR_AGENT_HARNESS: '1' }), true)
-  assert.equal(isAgentHarnessMode({}), false)
-
-  // Contract check: scheduleBrowserControlExpiry in chat-turn-service.ts must wire
-  // shouldHoldBrowserControlOnHeartbeatTimeout so harness runs never lose browser
-  // control when heavy tab activity starves renderer heartbeats.
-  const service = await readFile(
-    new URL('../../src/main/lib/chat/chat-turn-service.ts', import.meta.url),
-    'utf8',
-  )
-  assert.match(service, /scheduleBrowserControlExpiry[\s\S]*shouldHoldBrowserControlOnHeartbeatTimeout\(\{/)
-  assert.match(service, /shouldHoldBrowserControlOnHeartbeatTimeout[\s\S]*reactivateBrowserHarnessControlLease\(active\.controlLease\)/)
 })

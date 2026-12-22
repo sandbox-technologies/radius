@@ -165,7 +165,8 @@ describe('UserMessage copy button', () => {
     })
 
     const copyButton = container.querySelector<HTMLButtonElement>('button[aria-label="Copy message"]')
-    expect(copyButton).not.toBeNull()
+    expect(copyButton?.classList).toContain('size-6')
+    expect(copyButton?.parentElement?.classList).toContain('h-3')
     await act(async () => {
       copyButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
@@ -214,7 +215,7 @@ describe('UserMessage copy button', () => {
     ['<p>1 &amp; 2</p>', '1 & 2'],
     ['<p>See <a href="https://example.org">this page</a></p>', 'See this page'],
     ['<p>Multiple</p><p>paragraphs</p>', 'Multipleparagraphs'],
-    ['<p>Keep  spacing</p>', 'Keep spacing'],
+    ['<p>Keep  spacing</p>', 'Keep  spacing'],
   ])('preserves editor parsing of %s', async (text, expected) => {
     await act(async () => {
       root.render(

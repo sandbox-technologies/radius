@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { browserShellRadiusTurnStore as store } from '../../src/renderer/features/chat/host/browser-shell-radius-turn-store.ts'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -92,121 +91,50 @@ test('stopped marker remains in transcript reducer state after the next turn sta
   }
 })
 
-for (const stop of [false, true]) {
-  test(`host publishes lifecycle only and clears the active turn on ${stop ? 'stop' : 'completion'}`, () => {
-    const scopeId = 'scope'
-    const sessionId = stop ? 'stop' : 'end'
-    const ref = { scopeId, sessionId, turnId: 'active' }
-    const snapshots: Array<ReturnType<typeof store.getSnapshot>> = []
-    const off = store.subscribe(scopeId, sessionId, () => snapshots.push(store.getSnapshot(scopeId, sessionId)))
-    const events: string[] = []
-    const done = store.subscribeTurnCompleted(turn => events.push(...turn.events.map(event => event.eventId)))
-    try {
-      store.beginTurn({ ...ref, requestId: 'req', conversationId: 'chat', projectPath: null, activeTurnIndex: 2 })
-      const event = createCanonicalRadiusAgentEvent({
-        conversationId: 'chat', turnId: 'active', seq: 1, kind: 'turn.started', runId: 'run',
-      })
-      store.applyEvents({ ...ref, events: [event, event] })
-      assert.equal(snapshots.length, 1)
-      assert.equal(snapshots[0].activeTurnId, 'active')
-      assert.equal('agentRuns' in snapshots[0], false)
-      assert.equal('state' in snapshots[0], false)
-      if (stop) store.markActiveTurnStopped(scopeId, sessionId)
-      else store.endTurn({ ...ref, end: { ok: true } })
-      store.applyEvents({ ...ref, events: [event] })
-      assert.deepEqual(events, stop ? [event.eventId, getStoppedChatStatusEventId('active')] : [event.eventId])
-      assert.equal(snapshots.length, 2)
-      assert.equal(snapshots[1].activeTurnId, null)
-      assert.equal(snapshots[1].activeRequestId, null)
-      assert.equal(snapshots[1].isStreaming, false)
-      assert.equal(snapshots[1].end?.ok, !stop)
-      store.endTurn({ ...ref, end: { ok: true } })
-      assert.equal(snapshots.length, 2, 'a late end cannot republish the turn')
-    } finally { off(); done() }
-  })
-}
-
-test('detached turns retain only their own events across replacement and reentrant completion', () => {
-  const ref = { scopeId: 'scope', sessionId: 'replace' }
-  const begin = (turnId: string) => store.beginTurn({
-    ...ref, turnId, requestId: turnId, conversationId: 'chat', projectPath: null, activeTurnIndex: 3,
-  })
-  const apply = (turnId: string, seq: number) => store.applyEvents({
-    ...ref, turnId, events: [createCanonicalRadiusAgentEvent({
-      conversationId: 'chat', turnId, seq, kind: 'turn.started', runId: turnId,
-    })],
-  })
-  const complete = (turnId: string) => store.endTurn({ ...ref, turnId, end: { ok: true } })
-  const received: number[][] = []
-  const done = store.subscribeTurnCompleted(turn => received.push(turn.events.map(event => event.seq)))
-  const detach = store.subscribe(ref.scopeId, ref.sessionId, () => {})
-  begin('superseded')
-  detach()
-  apply('superseded', 4)
-  begin('current')
-  complete('superseded')
-  apply('current', 2)
-  apply('superseded', 3)
-  apply('current', 1)
-  const off = store.subscribe(ref.scopeId, ref.sessionId, () => {
-    if (store.getSnapshot(ref.scopeId, ref.sessionId).end) begin('next')
-  })
-  try {
-    complete('current')
-    off()
-    apply('next', 7)
-    complete('next')
-    assert.deepEqual(received, [[1, 2], [7]])
-    assert.equal(store.getSnapshot(ref.scopeId, ref.sessionId).version, 0)
-  } finally { off(); done(); store.resetSession(ref.scopeId, ref.sessionId) }
-})
-
-test('chat turn service persists stopped status before completed history is collected', async () => {
+test('chat turn service persists stopped status before the turn is finalized', async () => {
   const source = await readFile(join(radiusRoot, 'src/main/lib/chat/chat-turn-service.ts'), 'utf8')
   const stoppedStatusIndex = source.indexOf("appendServiceEvent(active, 'system.notice'")
   const stoppedPayloadIndex = source.indexOf('buildStoppedChatStatusNoticePayload(endPayload.durationMs)')
   const eventIdIndex = source.indexOf('getStoppedChatStatusEventId(active.turnId)', stoppedPayloadIndex)
-  const completedHistoryEventsIndex = source.indexOf('const events = this.journal.getEventsAfter(active.turnId, 0)')
+  const completeIndex = source.indexOf('this.journal.completeTurn(active.turnId, status,')
 
   assert.ok(stoppedStatusIndex > 0)
   assert.ok(stoppedPayloadIndex > stoppedStatusIndex)
   assert.ok(eventIdIndex > stoppedPayloadIndex)
-  assert.ok(completedHistoryEventsIndex > eventIdIndex)
+  assert.ok(completeIndex > eventIdIndex)
 })
 
 test('chat turn service gates all steering through explicit active-turn lifecycle', async () => {
   const source = await readFile(join(radiusRoot, 'src/main/lib/chat/chat-turn-service.ts'), 'utf8')
   const activeTurnInterfaceIndex = source.indexOf('interface ActiveTurn')
-  const phaseTypeIndex = source.indexOf("type ActiveTurnPhase = 'starting' | 'launching' | 'running' | 'canceling' | 'ended'")
+  const phaseTypeIndex = source.indexOf("type ActiveTurnPhase = 'launching' | 'running' | 'canceling' | 'ended'")
   const steerableHelperIndex = source.indexOf('function isTurnSteerable')
   const runningOnlySteerableIndex = source.indexOf("return active.phase === 'running'", steerableHelperIndex)
   const phaseFieldIndex = source.indexOf('phase: ActiveTurnPhase', activeTurnInterfaceIndex)
-  const initialPhaseIndex = source.indexOf("phase: 'starting'")
-  const launchingPhaseIndex = source.indexOf("active.phase = 'launching'")
+  const launchingPhaseIndex = source.indexOf("phase: 'launching'")
   const runningPhaseIndex = source.indexOf("active.phase = 'running'")
   const cancelTurnIndex = source.indexOf('cancelTurn(request: BrowserShellChatTurnCancelRequest)')
   const cancelingPhaseIndex = source.indexOf("active.phase = 'canceling'", cancelTurnIndex)
   const shouldEndWithoutRuntimeIndex = source.indexOf('const shouldEndWithoutRuntime = active.phase ===', cancelTurnIndex)
-  const findActiveTurnIndex = source.indexOf('private findActiveTurnForRequest')
-  const skipNonSteerableIndex = source.indexOf('if (!isTurnSteerable(active)) continue', findActiveTurnIndex)
+  const findActiveTurnIndex = source.indexOf('if (existingActive) {')
+  const skipNonSteerableIndex = source.indexOf('!isTurnSteerable(existingActive)', findActiveTurnIndex)
   const steerTurnIndex = source.indexOf('async steerTurn(request: BrowserShellChatTurnSteerRequest)')
   const directSteerGuardIndex = source.indexOf('!isTurnSteerable(active)', steerTurnIndex)
   const steerShortcutIndex = source.indexOf('steerActiveTurnFromStartRequest(existingActive, request)')
   const scheduledRunIndex = source.indexOf('setImmediate(() =>')
   const cancelingBeforeRunIndex = source.indexOf("if (active.phase === 'canceling')", scheduledRunIndex)
   const endAbortedBeforeRunIndex = source.indexOf("this.endTurn(active, { ok: false, reason: 'aborted' })", cancelingBeforeRunIndex)
-  const runPiTurnIndex = source.indexOf('this.runPiTurn(active', scheduledRunIndex)
+  const runPiTurnIndex = source.indexOf('this.runAgentTurn(active', scheduledRunIndex)
 
   assert.ok(phaseTypeIndex > 0)
   assert.ok(steerableHelperIndex > phaseTypeIndex)
   assert.ok(runningOnlySteerableIndex > steerableHelperIndex)
   assert.ok(phaseFieldIndex > activeTurnInterfaceIndex)
-  assert.ok(initialPhaseIndex > activeTurnInterfaceIndex)
-  assert.ok(launchingPhaseIndex > initialPhaseIndex)
+  assert.ok(launchingPhaseIndex > activeTurnInterfaceIndex)
   assert.ok(runningPhaseIndex > launchingPhaseIndex)
   assert.ok(shouldEndWithoutRuntimeIndex > cancelTurnIndex)
   assert.ok(cancelingPhaseIndex > shouldEndWithoutRuntimeIndex)
-  assert.ok(findActiveTurnIndex > steerShortcutIndex)
+  assert.ok(steerShortcutIndex > skipNonSteerableIndex)
   assert.ok(skipNonSteerableIndex > findActiveTurnIndex)
   assert.ok(directSteerGuardIndex > steerTurnIndex)
   assert.ok(cancelingBeforeRunIndex > scheduledRunIndex)

@@ -14,6 +14,29 @@ const tab = (id: string, closedAt = 1): Extract<UndoLedgerRecord, { type: 'tab' 
   entry: { id, closedAt, url: 'https://undo.test/' + id, title: id, nativeSessionJSON: capture } })
 const file = (profile: string) => join(profile, 'browser-shell', 'recently-closed-tabs.json')
 
+test('a closed window survives ledger restart with the active tab and opener intact', t => {
+  const root = mkdtempSync(join(tmpdir(), 'radius-undo-window-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const entry = {
+    id: 'closed-window', closedAt: 3,
+    window: {
+      id: 'window-1', updatedAt: 2, activeTabId: 'child', groups: [],
+      tabs: [
+        { id: 'parent', url: 'https://undo.test/parent', pinned: true },
+        { id: 'child', url: 'https://undo.test/child', openerTabId: 'parent' },
+      ],
+    },
+  }
+  createUndoLedgerStorage().record(root, [{ type: 'window', entry }])
+  const reopened = createUndoLedgerStorage()
+  assert.deepEqual(reopened.list(root).windows, [entry])
+  const target = reopened.lookup(root)
+  assert.ok(target?.type === 'window')
+  assert.deepEqual(target.entry, entry)
+  reopened.remove(root, { type: 'window', id: entry.id })
+  assert.equal(createUndoLedgerStorage().lookup(root), null)
+})
+
 test('one atomic batch preserves native captures, timestamp ties, profile isolation and restart compatibility', t => {
   const root = mkdtempSync(join(tmpdir(), 'radius-undo-ledger-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))

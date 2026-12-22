@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { serializeAsyncQuestionReplies } from '../../src/shared/chat/async-question-replies.ts'
 import { steerServiceFixture } from './steer-service-fixture'
-import { projectChatTurnForViewport } from '../../src/main/lib/chat/chat-turn-viewport-projection.ts'
+import * as reducerModule from '../../../packages/chat-core/src/agent/radius-event-reducer.ts'
+import { unwrapModuleNamespace } from '../../src/main/lib/module-interop.ts'
 import * as canonicalModule from '../../../packages/chat-core/src/agent/canonical-radius-events.ts'
 
 const canonical = (canonicalModule as typeof canonicalModule & { default?: typeof canonicalModule }).default ?? canonicalModule
@@ -34,12 +35,10 @@ for (const [name, message, steeringSource] of [
       conversationId: 'chat', turnId: 'turn', runId: 'run', source: 'codex-bridge', seq: 1,
       kind: 'system.notice', payload: f.notices[0], createdAt: 1,
     })
-    const projection = projectChatTurnForViewport(0, JSON.parse(JSON.stringify([event])))
+    const projection = new (unwrapModuleNamespace(reducerModule).RadiusAgentEventReducer)('transcript').apply(JSON.parse(JSON.stringify([event])))
     const notice = projection.agentRuns.flatMap((run) => run.items).find((item) => item.kind === 'system')
     assert.equal(notice?.details?.steeringSource, steeringSource)
-    const work = projection.renderManifest.workBlocks[0]
-    assert.equal(work.pinnedStatusBlocks.length, steeringSource === 'question-answer' ? 0 : 1)
-    assert.equal(work.segments[0].kind, 'steering')
+    assert.equal((event.payload.userMessage as { role: string }).role, 'user')
   })
 }
 

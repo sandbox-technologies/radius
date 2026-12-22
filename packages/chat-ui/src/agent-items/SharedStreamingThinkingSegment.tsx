@@ -25,7 +25,7 @@ export function SharedStreamingThinkingSegment({
   text,
   isStreaming,
 }: SharedStreamingThinkingSegmentProps) {
-  const { displayText, settledVersion } = useStreamingDrain({
+  const { displayText, settledVersion, revealVersion } = useStreamingDrain({
     text,
     isFinal: !isStreaming,
     segmentKey: id,
@@ -43,6 +43,7 @@ export function SharedStreamingThinkingSegment({
     >
       <div ref={containerRef} data-streaming-style-part="thinking-segment-markdown">
         <MarkdownMessage
+          key={revealVersion}
           text={displayText}
           variant="thinking"
           components={thinkingMarkdownComponentsCompact}

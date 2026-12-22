@@ -1,5 +1,5 @@
 import Foundation
-import RadiusBrowserBridge
+import ElectronBrowser
 
 // Patch only assigned Radius metadata fields. Unknown values remain their
 // original UTF-8 tokens: no Double conversion or Unicode-normalizing map of

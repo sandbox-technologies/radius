@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import type { ChatApplicationIconRequest } from '../../src/shared/chat/application-icons'
+import { RADIUSD_CALL_TIMEOUT_MS } from '../../src/shared/chat/conversation'
 import { nativeTerminalChannel } from '../../src/shared/terminal/native-terminal-bridge'
 import { BROWSER_SHORTCUT_TRIGGER_CHANNEL, type BrowserShortcutTriggerEvent } from '../../src/shared/shortcuts/contracts'
 import type { BrowserShellWorktreeSetupRequest, BrowserShellWorktreeSetupResponse } from '../../src/shared/worktrees/contracts'
@@ -121,6 +122,9 @@ test('surviving pages reconnect observers once per host generation without repla
     }
     const received: unknown[] = []
     const unsubscribe = terminal.onData('retained-pty', payload => received.push(payload))
+    // The native adapter may acknowledge the same host before it receives a generation.
+    page.dispatch(RADIUS_CORE_API_READY_CHANNEL, { ready: true })
+    await waitForMicrotasks()
     page.dispatch(RADIUS_CORE_API_READY_CHANNEL, { ready: true, hostGeneration: 'first' })
     await waitForMicrotasks()
     const subscriptions = () => postedOnChannel(page, RADIUS_CORE_API_SUBSCRIBE_CHANNEL)
@@ -735,6 +739,20 @@ test('Corona recovers after a readiness timeout without replaying failed request
   }
 })
 
+test('a chat write outlasts radiusd, so a slow provider start is not reported as a failed send', async () => {
+  const restoreWindow = installFakeWindow(createFakeContentViewPage())
+  const delays: number[] = []
+  Object.assign(window, { setTimeout: (_callback: () => void, delay: number) => delays.push(delay) })
+  try {
+    installRadiusCoreSurfaceBrowserShellShim()
+    const agent = installedChromeCorona().agent as { mutate: (request: unknown) => Promise<unknown> }
+    delays.length = 0
+    void agent.mutate({ type: 'steer', conversationId: 'chat', clientMessageId: 'one', text: 'Hi' }).catch(() => {})
+    await waitForMicrotasks()
+    assert(Math.max(...delays) > RADIUSD_CALL_TIMEOUT_MS)
+  } finally { restoreWindow() }
+})
+
 test('Corona shim unwraps legacy one-argument response payloads', async () => {
   const page = createFakeContentViewPage()
   const restoreWindow = installFakeWindow(page)
@@ -1037,12 +1055,12 @@ test('Corona shim acknowledges permission replies through the host API', async (
       permissionId: 'permission-1',
       decision: 'allow_once',
     })
-    const permissionRequest = await findApiRequest(page, 'agent.replyToPermission')
-    assert.deepEqual(permissionRequest.args, [{
+    const permissionRequest = await findApiRequest(page, 'agent.mutate')
+    assert.deepEqual(permissionRequest.args, [{ type: 'replyToPermission', payload: {
       requestId: 'request-1',
       permissionId: 'permission-1',
       decision: 'allow_once',
-    }])
+    } }])
     page.dispatch(RADIUS_CORE_API_RESPONSE_CHANNEL, {
       requestId: permissionRequest.requestId,
       success: true,

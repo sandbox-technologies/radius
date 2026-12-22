@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 
-import type { AgentEventItem, CanonicalRadiusAgentEvent } from '@inspector/chat-core'
+import * as reducer from '../../packages/chat-core/src/agent/radius-event-reducer.ts'
+import { unwrapModuleNamespace } from '../src/main/lib/module-interop.ts'
+import type { CanonicalRadiusAgentEvent } from '@inspector/chat-core'
 import * as chatScrollableTranscriptModule from '../../packages/chat-ui/src/shells/ChatScrollableTranscript.jsx'
 import { openChatTurnJournal } from '../src/main/lib/chat/chat-turn-journal.ts'
 import { openAgentChatDatabase } from '../src/main/lib/chat/chat-sqlite.ts'
@@ -166,30 +168,6 @@ function eventsForCase(accuracyCase: AccuracyCase): CanonicalRadiusAgentEvent[] 
   return events
 }
 
-function cardItemsForCase(accuracyCase: AccuracyCase): AgentEventItem[] {
-  return accuracyCase.snapshots.map((snapshot, index) => ({
-    kind: 'tool',
-    key: `accuracy-tool-${index}`,
-    runId: 'run-last-turn-accuracy',
-    callId: `accuracy-tool-${index}`,
-    label: 'Edited files',
-    status: 'completed',
-    toolName: snapshot.scope === 'turn' ? 'TurnWorktreeDiff' : 'CodexApplyPatch',
-    tool: { kind: 'edit', protocol: 'native', isExploreLike: false },
-    payload: {
-      projectPath: accuracyCase.projectPath,
-      args: {},
-      result: {
-        success: {
-          snapshotScope: snapshot.scope,
-          snapshotComplete: snapshot.complete === true,
-          files: snapshot.files.map(payloadFile),
-        },
-      },
-    },
-  })) as AgentEventItem[]
-}
-
 function sortedFiles<T extends { path: string }>(files: T[]): T[] {
   return files.slice().sort((left, right) => left.path.localeCompare(right.path))
 }
@@ -272,7 +250,10 @@ async function assertLastTurnAccuracy(accuracyCase: AccuracyCase): Promise<void>
     })))
     assert.deepEqual(panelFiles, expected, `${accuracyCase.name}: Last-turn panel`)
 
-    const cardFiles = sortedFiles(collectChatFileChanges(cardItemsForCase(accuracyCase)).map((file) => ({
+    const { RadiusAgentEventReducer } = unwrapModuleNamespace(reducer) as typeof reducer
+    const state = new RadiusAgentEventReducer().apply(journal.getEventsAfter(TURN_ID, 0))
+    const run = state.agentRuns.at(-1)
+    const cardFiles = sortedFiles(collectChatFileChanges(state.agentItems, run?.fileDeltas, run?.fileDeltaRoot).map((file) => ({
       path: file.path,
       additions: file.additions,
       deletions: file.deletions,

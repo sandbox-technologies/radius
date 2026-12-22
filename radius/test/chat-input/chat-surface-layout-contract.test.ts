@@ -52,10 +52,6 @@ const newtabPagePath = join(
   import.meta.dirname,
   '../../src/renderer/internal-pages/newtab/NewTab.tsx',
 )
-const chatBootShellPath = join(
-  import.meta.dirname,
-  '../../src/renderer/internal-pages/chat/boot-shell.ts',
-)
 const splitCellPath = join(
   import.meta.dirname,
   '../../src/renderer/features/shell/components/browser-split-cell.tsx',
@@ -218,35 +214,26 @@ test('chat surface input wrapper matches desktop docked and fullscreen geometry'
 test('fullscreen composer backing stays anchored to the input card and covers through the footer', async () => {
   const [
     layoutSource,
-    bootShellSource,
     cssSource,
     chatInputSource,
     inputFrameHeightVarSource,
   ] = await Promise.all([
     readFile(layoutPath, 'utf8'),
-    readFile(chatBootShellPath, 'utf8'),
     readFile(browserShellCssPath, 'utf8'),
     readFile(chatInputPath, 'utf8'),
     readFile(inputFrameHeightVarHookPath, 'utf8'),
   ])
 
-  for (const source of [layoutSource, bootShellSource]) {
     assert.doesNotMatch(
-      source,
+      layoutSource,
       /data-chat-input-frame-underlay/,
       'fullscreen should not paint an opaque composer underlay over transcript content',
     )
-  }
 
   assert.match(
     chatInputSource,
     /data-chat-input-shell-anchor=""[\s\S]*data-chat-input-backing=""[\s\S]*data-chat-input-shell=""/,
     'the backing should share an anchor with the input card instead of the variable-height activity stack',
-  )
-  assert.match(
-    bootShellSource,
-    /data-chat-input-shell-anchor=""[\s\S]*data-chat-input-backing=""[\s\S]*data-chat-input-shell=""/,
-    'the prelaunch composer should use the same input-card backing anchor',
   )
   assert.doesNotMatch(
     cssSource,
@@ -262,11 +249,6 @@ test('fullscreen composer backing stays anchored to the input card and covers th
     inputFrameHeightVarSource,
     /syncChatInputFrameGeometry\(surface, inputFrame(?:, bottomInsetExtra)?\)/,
     'the hydrated composer should measure the distance from the input card through the frame footer',
-  )
-  assert.match(
-    bootShellSource,
-    /syncChatInputFrameGeometry\(surface, inputFrame(?:, bottomInsetExtra)?\)/,
-    'the prelaunch composer should publish the same measured footer coverage',
   )
   assert.doesNotMatch(
     cssSource,

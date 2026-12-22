@@ -102,8 +102,11 @@ test('main warm promotion is exact-ID, single-owner, and has no renderer timeout
   )
   assert.match(handlers, /event\.returnValue = true/)
   // A reloading/destroyed shell drops its stale readiness.
-  assert.match(source, /sender\.once\('destroyed'/)
-  assert.match(source, /did-start-navigation/)
+  const cleanup = sliceBetween(source, 'function ensureWarmNewtabRendererStateCleanup', 'function registerWarmNewtabSurfaceHandlers')
+  assert.match(handlers, /ensureWarmNewtabRendererStateCleanup\(sender\)/)
+  assert.match(cleanup, /warmNewtabStateByShellWebContentsId\.delete\(sender\.id\)/)
+  assert.match(cleanup, /onContentsDestroyed\(sender, \(\) => \{\s*warmNewtabCleanupInstalledShellWebContentsIds\.delete\(sender\.id\)\s*clear\(\)/)
+  assert.match(cleanup, /did-start-navigation[\s\S]*if \(isMainFrame && !isInPlace\) clear\(\)/)
 })
 
 // ---------------------------------------------------------------------------
@@ -426,7 +429,10 @@ test('fork BrowserWindow promotion shares the atomic promote + ACK + canonical h
     'v8::Local<v8::Value> BrowserWindow::MoveBrowserTab(',
   )
   assert.match(promote, /CommitPromoteDetachedCurrentWindowTab/)
-  assert.match(browserWindow, /\.SetMethod\("promoteDetachedWebContents"/)
+  assert.match(
+    browserWindow,
+    /\.SetMethod<&BrowserWindow::PromoteDetachedWebContents>\(\s*"promoteDetachedWebContents"\s*\)/,
+  )
 
   const service = readWorkspaceFile(
     'electron-dev/src/electron/shell/browser/api/electron_api_web_contents_service.cc',

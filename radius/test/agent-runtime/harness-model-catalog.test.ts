@@ -16,6 +16,7 @@ import {
   AGENT_HARNESS_MODEL_CATALOG_SCHEMA_VERSION,
   agentHarnessModelCatalogCacheKey,
   agentHarnessModelCatalogCacheScope,
+  cachedCatalogForRuntime,
   normalizeAgentHarnessRuntimeCatalogs,
 } from '../../src/shared/agent-runtime/harness-model-catalog.ts'
 import {
@@ -198,6 +199,19 @@ test('runtime extension registry exposes provider-keyed model catalogs', () => {
   assert.ok(catalogs[CODEX_BRIDGE_PROVIDER_ID]?.models.length)
 })
 
+test('a persisted catalog cannot opt the current runtime into Plan mode', () => {
+  const cached = {
+    schemaVersion: 3, provider: 'antigravity', label: 'Antigravity', shortLabel: 'AG',
+    defaultModel: 'fast', models: [{ id: 'fast', label: 'Fast', runtimeModelId: 'fast' }],
+    chatModes: ['agent', 'plan'],
+  } as const
+  const runtime = { ...cached, models: [], chatModes: ['agent'] } as const
+  assert.deepEqual(cachedCatalogForRuntime(cached, runtime), { ...cached, chatModes: ['agent'] })
+  assert.equal(cachedCatalogForRuntime(cached, { ...runtime, chatModes: undefined }).chatModes?.includes('plan'), false)
+  assert.deepEqual(cachedCatalogForRuntime(cached, cached).chatModes, ['agent', 'plan'])
+  assert.deepEqual(cachedCatalogForRuntime(runtime, cached).chatModes, ['agent'])
+})
+
 test('runtime catalog normalization accepts third-party harness providers', () => {
   const catalogs = normalizeAgentHarnessRuntimeCatalogs({
     'acme-harness': {
@@ -343,7 +357,7 @@ test('Codex harness settings config exposes CLI and API-key setup lanes', () => 
     'codex-config',
     'codex-api-key',
   ])
-  assert.equal(codex?.setupLanes[0]?.piProvider, undefined)
+  assert.equal(codex?.setupLanes[0]?.inferenceProvider, undefined)
   assert.equal(codex?.setupLanes[0]?.label, 'CLI')
   assert.equal(codex?.setupLanes[0]?.description, 'Use your existing Codex login, config.toml, and provider environment')
   assert.equal(codex?.setupLanes[0]?.credentialType, 'ambient')

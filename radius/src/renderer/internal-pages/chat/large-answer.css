@@ -1,0 +1,16 @@
+/* Turn virtualization cannot shrink a single enormous answer. Keep every
+   segment in the DOM for find, selection and copy, but let Blink skip layout
+   and painting far from the viewport. Include the last segment so the first
+   upward scroll does not cross a change in containment at the tail. */
+@supports (content-visibility: auto) and (overflow-anchor: auto) and (contain-intrinsic-block-size: auto 1000px) {
+  [data-chat-large-answer-part] {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 1000px;
+  }
+
+  /* The transcript normally owns anchoring between turns. Only Blink can
+     compensate within this turn as skipped segments gain their real height. */
+  [data-streaming-style-part="chat-scroll-container"]:has([data-chat-large-answer-part]) {
+    overflow-anchor: auto !important;
+  }
+}

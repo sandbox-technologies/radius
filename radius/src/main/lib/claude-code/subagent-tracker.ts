@@ -1,17 +1,13 @@
+import { SubagentStream } from '../chat/subagent-stream.ts'
 import { childFileChanges } from '../chat/subagent-file-changes.ts'
 import { randomUUID } from 'node:crypto'
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { AgentRunEntry, SubagentDetail, SubagentStatus } from '@inspector/chat-core'
-import * as chatCoreModule from '@inspector/chat-core'
-import * as canonicalEventsModule from '@inspector/chat-core/agent/canonical-radius-events'
 import type { RuntimeAgentCanonicalEventInput } from '../agent-runtime/extensions/types.ts'
-import { unwrapModuleNamespace } from '../module-interop.ts'
 import { SubagentStore } from '../chat/subagent-store.ts'
 import { ClaudeCodeCanonicalEventNormalizer } from './claude-code-canonical-events.ts'
 import { ClaudeTaskRuns } from './task-runs.ts'
 
-const { RadiusAgentEventReducer } = unwrapModuleNamespace(chatCoreModule)
-const { createCanonicalRadiusAgentEvent } = unwrapModuleNamespace(canonicalEventsModule)
 const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' ? value as Record<string, unknown> : {}
 const text = (value: unknown): string | undefined => typeof value === 'string' && value.trim() ? value : undefined
 
@@ -26,14 +22,11 @@ export function parseClaudeSubagentId(id: string): { sessionId: string; agentId:
 /** Full child messages use their own normalizer; they never enter the parent reducer. */
 export function createClaudeSubagentProjection(threadId: string, runId: string, cwd?: string) {
   const normalizer = new ClaudeCodeCanonicalEventNormalizer(runId, false, cwd)
-  const reducer = new RadiusAgentEventReducer()
-  let seq = 0
+  const stream = new SubagentStream(threadId, runId)
   let running = true
   let initialPrompt: string | null | undefined
   const apply = (events: RuntimeAgentCanonicalEventInput[]) => {
-    reducer.applyRetained(events.map(event => createCanonicalRadiusAgentEvent({
-      ...event, raw: undefined, conversationId: threadId, turnId: runId, runId, seq: ++seq, createdAt: Date.now(),
-    })), { isStreaming: running })
+    stream.append(events, running)
   }
   return {
     apply,
@@ -62,7 +55,7 @@ export function createClaudeSubagentProjection(threadId: string, runId: string, 
       apply([{ kind: 'turn.completed', source: 'claude-code', status: status === 'failed' ? 'failed' : status === 'interrupted' ? 'cancelled' : 'completed', payload: {} }])
     },
     run(index: number, nativeIdentity?: string): AgentRunEntry {
-      const { fileChanges, agentItems } = reducer.getState()
+      const { fileChanges, agentItems } = stream.getState()
       return { key: runId, runId, turnId: nativeIdentity ?? runId, turnIndex: index, items: agentItems, ...childFileChanges(fileChanges, cwd) }
     },
   }

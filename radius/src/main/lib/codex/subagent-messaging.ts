@@ -1,19 +1,16 @@
+import { SubagentStream } from '../chat/subagent-stream.ts'
 import { childFileChanges } from '../chat/subagent-file-changes.ts'
 import { createHash, randomUUID } from 'node:crypto'
-import * as chatCoreModule from '@inspector/chat-core'
-import * as canonicalModule from '@inspector/chat-core/agent/canonical-radius-events'
 import type { RuntimeAgentCanonicalEventInput } from '../agent-runtime/extensions/types.ts'
 import { cancelPermissionsForRequest, resolvePermissionReply } from '../agent-runtime/permission-router.ts'
 import { SubagentStore, registerSubagentPermissionRoute, sendStoredSubagentMessage, type SubagentMessageRequest } from '../chat/subagent-store.ts'
 import { CodexAppServerClient } from './app-server-client.ts'
 import { readExistingSubagent, readSubagentTurns } from './subagent-tracker.ts'
 import { CodexCanonicalEventNormalizer } from './codex-canonical-events.ts'
-import { handleApprovalRequest, handleCodexUserInputRequest } from './codex-bridge-runner.ts'
+import { handleApprovalRequest, handleCodexUserInputRequest } from './approvals.ts'
 import { CODEX_MCP_ELICITATION_METHOD, handleCodexMcpApprovalRequest } from './mcp-approvals.ts'
 import { buildCodexAppServerEnv } from './user-config.ts'
 
-const { RadiusAgentEventReducer } = (Reflect.get(chatCoreModule, 'default') ?? chatCoreModule) as typeof chatCoreModule
-const { createCanonicalRadiusAgentEvent } = (Reflect.get(canonicalModule, 'default') ?? canonicalModule) as typeof canonicalModule
 const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' ? value as Record<string, unknown> : {}
 export type ChildCodexClient = Pick<CodexAppServerClient, 'initialize' | 'request' | 'close' | 'on' | 'onServerRequest'>
 
@@ -37,10 +34,9 @@ export async function sendCodexSubagentMessage(request: SubagentMessageRequest, 
     const requestId = `codex-child-message-${randomUUID()}`
     const nativeId = `radius-child-${createHash('sha256').update(request.clientMessageId).digest('hex')}`
     const normalizer = new CodexCanonicalEventNormalizer(requestId)
-    const reducer = new RadiusAgentEventReducer()
+    const stream = new SubagentStream(request.threadId, requestId)
     const priorRuns = run.detail.runs
     const pendingPermissions = new Map<string, RuntimeAgentCanonicalEventInput>()
-    let seq = 0
     let childCwd: string | undefined
     let turnId: string | undefined
     let finished = false
@@ -60,10 +56,8 @@ export async function sendCodexSubagentMessage(request: SubagentMessageRequest, 
     timeout.unref?.()
     const emit = (events: RuntimeAgentCanonicalEventInput[]) => {
       for (const event of events) if (event.kind === 'permission.requested' && typeof event.payload?.permissionId === 'string') pendingPermissions.set(event.payload.permissionId, event)
-      reducer.apply(events.map(event => createCanonicalRadiusAgentEvent({ ...event, raw: undefined,
-        conversationId: request.threadId, runId: requestId, turnId: turnId ?? requestId, seq: ++seq, createdAt: Date.now(),
-      })), { isStreaming: !finished })
-      const { agentItems, fileChanges } = reducer.getState()
+      stream.append(events, !finished, Date.now(), turnId)
+      const { agentItems, fileChanges } = stream.getState()
       run.detail.runs = [...priorRuns, { key: requestId, runId: requestId, turnId, turnIndex: priorRuns.length, items: agentItems, ...childFileChanges(fileChanges, childCwd) }]
       run.save()
     }

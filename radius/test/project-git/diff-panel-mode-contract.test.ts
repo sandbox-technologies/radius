@@ -170,7 +170,7 @@ test('last-turn diff panel can fall back to Pi summary files', () => {
   assert.match(PANEL_SOURCE, /useProjectGitDiffData\(\{[\s\S]*projectPath,[\s\S]*turnId,[\s\S]*turnFiles,[\s\S]*onInitialContentReady,[\s\S]*\}\)/)
   assert.match(PANEL_DATA_HOOK_SOURCE, /normalizeTurnFallbackFiles\(turnFiles, projectPath\)/)
   assert.match(PANEL_DATA_HOOK_SOURCE, /fileProjectPath && fileProjectPath !== targetProjectPath/)
-  assert.match(PANEL_DATA_HOOK_SOURCE, /normalizedPath\.startsWith\(`\$\{normalizedProjectPath\}\/`\)/)
+  assert.match(PANEL_DATA_HOOK_SOURCE, /const path = normalizeTurnFilePath\(file\.path, targetProjectPath\)\s+if \(!path\) return \[\]/)
   assert.match(PANEL_DATA_HOOK_SOURCE, /const hasJournalTurnIdentity = Boolean\(inputConversationId && inputTurnId\)/)
   assert.match(PANEL_DATA_HOOK_SOURCE, /const turnFallbackActive = !hasJournalTurnIdentity &&/)
   assert.match(PANEL_DATA_HOOK_SOURCE, /turnId: hasJournalTurnIdentity \? inputTurnId : null/)

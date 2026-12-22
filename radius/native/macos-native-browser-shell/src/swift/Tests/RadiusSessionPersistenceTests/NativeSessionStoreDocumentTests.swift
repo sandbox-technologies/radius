@@ -1,7 +1,7 @@
 import CElectronNativeBrowser
 import Foundation
 import XCTest
-@testable import RadiusBrowserBridge
+@testable import ElectronBrowser
 @testable import RadiusSessionPersistence
 
 /// Value-only compatibility and bounds checks. The corpus uses the actual
