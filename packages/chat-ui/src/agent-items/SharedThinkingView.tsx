@@ -59,7 +59,7 @@ export function SharedThinkingView({
   return (
     <div
       data-streaming-style-part="thinking-inline"
-      className="space-y-1 text-sm leading-6 text-(--chat-message-text)"
+      className="space-y-1 text-sm leading-5 text-(--chat-message-text)"
     >
       {childItems!.map((childItem) => (
         <ThinkingChildRenderer

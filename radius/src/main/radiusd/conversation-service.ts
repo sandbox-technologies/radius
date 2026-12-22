@@ -139,6 +139,7 @@ export interface Subscription {
   conversationId: string
   limit: number
   initial?: boolean
+  metadata?: string
   activeId?: string
   /** Set only after reading a full canonical page with a known older row. */
   appendHead?: string

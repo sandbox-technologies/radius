@@ -23,7 +23,7 @@ export function useChatRecovery({ bridge, composerState, selection, history, sub
 }) {
   const {
     startSubmitError, setStartSubmitError, firstChatSubmit, post, snapshot, resolvedChatId,
-    chatCommandResultWaiter, postChatCommand, confirmedMessages, browserTabId, scopeId,
+    mutateConversation, confirmedMessages, browserTabId, scopeId,
     conversationId, hostVisibilityState,
   } = bridge
   const {
@@ -66,22 +66,12 @@ export function useChatRecovery({ bridge, composerState, selection, history, sub
       setDismissedErrorMessage(null)
       // An explicit receipt keeps repeated clicks from racing startup. This
       // appends a continuation and leaves both history and composer untouched.
-      const result = chatCommandResultWaiter.wait(clientMessageId, {
-        operation: 'context-recovery', conversationId: resolvedChatId,
+      const result = mutateConversation({
+        type: 'send', conversationId: resolvedChatId, clientMessageId,
+        runtime: runtimeCommandSnapshot(runtime), preserveDraft: true,
+        text: recoveryInput.text,
+        codexContextRecovery: recoveryInput.metadata.codexContextRecovery,
       })
-      try {
-        postChatCommand({
-          type: 'send', chatId: resolvedChatId, clientMessageId,
-          runtime: runtimeCommandSnapshot(runtime), preserveDraft: true,
-          text: recoveryInput.text,
-          codexContextRecovery: recoveryInput.metadata.codexContextRecovery,
-        })
-      } catch (error) {
-        chatCommandResultWaiter.settle({
-          clientMessageId, ok: false,
-          error: error instanceof Error ? error.message : String(error),
-        })
-      }
       void result.then((receipt) => {
         if (!receipt.ok) {
           setRecoveryRetryError({ chatId: resolvedChatId,
@@ -123,12 +113,11 @@ export function useChatRecovery({ bridge, composerState, selection, history, sub
       },
     })
   }, [
-    chatCommandResultWaiter,
     confirmedMessages,
     firstChatSubmit,
     isStreaming,
     post,
-    postChatCommand,
+    mutateConversation,
     recoveryInFlightRef,
     recoveryRetryError,
     resolvedChatId,
@@ -174,9 +163,9 @@ export function useChatRecovery({ bridge, composerState, selection, history, sub
     ) => {
       if (!chatIdForRuntime) return
       applyOptimisticRuntimePatch(runtimePatch, 'plan-reply')
-      postChatCommand({
+      mutateConversation({
         type: 'select-runtime',
-        chatId: chatIdForRuntime,
+        conversationId: chatIdForRuntime,
         runtime: runtimePatch,
       })
     },
@@ -184,7 +173,7 @@ export function useChatRecovery({ bridge, composerState, selection, history, sub
       if (!prompt) return
       void submitText(prompt)
     },
-  }), [applyOptimisticRuntimePatch, postChatCommand, submitText])
+  }), [applyOptimisticRuntimePatch, mutateConversation, submitText])
   const { activePlanReply, handlePlanReply } = usePlanReplyFlow({
     activeConversation: planReplyActiveConversation,
     agentRuns: surfaceAgentRuns,

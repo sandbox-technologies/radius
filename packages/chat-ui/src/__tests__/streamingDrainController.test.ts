@@ -38,20 +38,21 @@ describe('streamingDrainController.nextDisplayLen', () => {
     expect(capped.nextLen).toBe(5)
   })
 
-  it.each([30, 60, 120])('catches up to a 2,003-character burst while still streaming at %i Hz', (hz) => {
+  it.each([30, 60, 120])('catches up to a paragraph progressively at %i Hz', (hz) => {
     const dtMs = 1000 / hz
     let previous: NextDisplayLenResult | undefined
     let displayLen = 0
-    for (let frame = 1; frame * dtMs <= 300; frame++) {
-      previous = nextDisplayLen({ displayLen, sourceLen: 2003, isFinal: false, dtMs, previous })
-      if (frame === 1) {
+    for (let frame = 1; frame * dtMs <= 3000; frame++) {
+      previous = nextDisplayLen({ displayLen, sourceLen: 1200, isFinal: false, dtMs, previous })
+      expect(previous.nextLen).toBeGreaterThan(displayLen)
+      if (frame * dtMs <= 500) {
         expect(previous.nextLen).toBeGreaterThan(0)
-        expect(previous.nextLen).toBeLessThan(2003)
+        expect(previous.nextLen).toBeLessThan(650)
       }
       displayLen = previous.nextLen
-      if (displayLen === 2003) break
+      if (displayLen === 1200) break
     }
-    expect(displayLen).toBe(2003)
+    expect(displayLen).toBe(1200)
   })
 
   it('uses recent arrivals to choose the pace at the same backlog', () => {

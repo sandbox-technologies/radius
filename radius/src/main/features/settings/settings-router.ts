@@ -1224,37 +1224,6 @@ async function handleMacNativeActionImpl(action: NativeSettingsAction): Promise<
       scheduleMacPresenterRefresh()
       return
     }
-    case 'reset-preference': {
-      const defaults: Record<string, string | number | boolean | null | string[]> = {
-        defaultCloneDirectory: '',
-        devServerPort: null,
-        enabledCursorModels: [],
-      }
-      updateNativeSettingsPreferences({ [action.key]: defaults[action.key] })
-      broadcastSettingsPreferences()
-      scheduleMacPresenterRefresh()
-      return
-    }
-    case 'select-directory': {
-      const activeWindow = BrowserWindow.getFocusedWindow()
-      const result = activeWindow
-        ? await dialog.showOpenDialog(activeWindow, {
-            title: 'Choose Directory',
-            buttonLabel: 'Select',
-            properties: ['openDirectory', 'createDirectory'],
-          })
-        : await dialog.showOpenDialog({
-            title: 'Choose Directory',
-            buttonLabel: 'Select',
-            properties: ['openDirectory', 'createDirectory'],
-          })
-      if (!result.canceled && result.filePaths[0]) {
-        updateNativeSettingsPreferences({ [action.key]: result.filePaths[0] })
-        broadcastSettingsPreferences()
-        scheduleMacPresenterRefresh()
-      }
-      return
-    }
     case 'select-section':
       if (latestMacOptions?.section === 'imports' && action.section !== 'imports')
         getSettingsImportFlow().leave()

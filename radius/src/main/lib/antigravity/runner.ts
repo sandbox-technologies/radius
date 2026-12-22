@@ -19,6 +19,7 @@ type AntigravityTurnOptions = {
   spawnAcp: AntigravitySpawn
   onAuthRequired?: () => Promise<void>
   startAgentTurn?: StartAgentTurn
+  allowPlanMode?: boolean
 }
 
 export {
@@ -44,6 +45,7 @@ export function runAntigravityTurn(input: RuntimeAgentTurnStartInput, options: A
     allowLegacyModelVariants: true,
     allowUnadvertisedLoadSession: true,
     recoverStaleSession: false,
+    allowPlanMode: options.allowPlanMode === true,
     supportsSteering: antigravitySupportsSteering,
     supportsHttpMcp: antigravitySupportsHttpMcp,
     createBackgroundWork: () => new AntigravityBackgroundWork(),

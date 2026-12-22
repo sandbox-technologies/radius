@@ -14,17 +14,10 @@ test('permission replies are acknowledged and routed by the active turn provider
     readFile(join(repoRoot, 'radius/src/preload/lib/browser-shell.ts'), 'utf8'),
   ])
 
-  assert.match(preloadSource, /ipcRenderer\.invoke\(\s*CHAT_PERMISSION_REPLY_CHANNEL/)
-  // Every way of answering a chat's own prompt (the chat surface over IPC, the
-  // CLI over the automation socket) goes through the one function that delivers
-  // and journals it. The IPC handler first offers the reply to a subagent that
-  // is waiting on it, so look at the whole handler, not a fixed number of
-  // characters after the channel name.
-  const handlerStart = mainSource.search(/ipcMain\.handle\(\s*CHAT_PERMISSION_REPLY_CHANNEL,/)
-  assert.ok(handlerStart > 0, 'main registers a handler for permission replies')
-  const handlerEnd = mainSource.indexOf('ipcMain.handle(', handlerStart + 1)
-  const handlerSource = mainSource.slice(handlerStart, handlerEnd === -1 ? undefined : handlerEnd)
-  assert.match(handlerSource, /call\('replyToChatPermission', payload\)/)
+  assert.match(preloadSource, /ipcRenderer\.invoke\(CHAT_WRITE_CHANNEL, \{ type: 'replyToPermission', payload/)
+  assert.match(mainSource, /chatTurnService.write\(write, event.sender\)/)
+  const runtime = await readFile(join(repoRoot, 'radius/src/main/lib/chat/chat-turn-runtime.ts'), 'utf8')
+  assert.match(runtime, /call\('replyToChatPermission', write.payload\)/)
   assert.match(automationSource, /replyToPermission: replyToChatPermission|replyToChatPermission/)
   assert.match(replySource, /const provider = await chatTurnService\.pendingPermissionProvider\(/)
   assert.match(
@@ -60,6 +53,6 @@ test('radius chat pages preserve the permission acknowledgement round trip', asy
     readFile(join(repoRoot, 'radius/src/renderer/features/radius-core-surfaces/host-api-dispatch.ts'), 'utf8'),
   ])
 
-  assert.match(shimSource, /requestOne\(client, 'agent\.replyToPermission', payload\)/)
-  assert.match(dispatchSource, /return await browserShell\.chatPermissionReply\(/)
+  assert.match(shimSource, /'agent\.mutate', \{ type: 'replyToPermission', payload/)
+  assert.match(dispatchSource, /return browserShell\.chatWrite\(\{ type, payload: \{ ...payload, conversationId: id/)
 })

@@ -1,4 +1,4 @@
-import { harness } from '../chat-input/image-limit-page-fixture.ts'
+import { parseConversationMutation } from '../../src/renderer/features/chat/transport/conversation-mutation.ts'
 import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -46,32 +46,30 @@ test('chat page preserves quote attachments when queueing and editing a message'
   assert.doesNotMatch(surfaceSource, /browserShellQueuedMessagesStore\.beginDrain/)
 })
 
-test('the bridge keeps send, steer and queue payloads distinct while normalizing their attachments once', t => {
-  const { sandbox, waiter } = harness()
-  t.after(() => waiter.dispose())
+test('the admission parser keeps send, steer and queue payloads distinct', () => {
   const file = { id: 'f', originalName: 'report.txt' }
   const tab = { kind: 'browser-tab', tabIds: ['tab:1'] }
   for (const type of ['send', 'steer', 'queue'] as const) {
     let reads = 0
-    const command = sandbox.parse({
-      type, chatId: 'chat', text: 'send', inputText: 'raw', expectedTurnId: 'turn',
+    const command = parseConversationMutation({
+      type, conversationId: 'chat', text: 'send', inputText: 'raw', expectedTurnId: 'turn',
       preserveDraft: true, resubmit: { messageId: 'user-2', messageIndex: 2 }, codexContextRecovery: 'image-limit',
       get imageAttachments() { reads++; return [file, null] },
       quoteAttachments: [{ id: 'q', text: ' selection ' }, {}], tabAttachments: [tab, null],
     })
     assert.equal(reads, 1)
-    assert.equal(command.type, type)
+    assert.equal(command?.type, type)
     assert.deepEqual(structuredClone(command), {
-      type, chatId: 'chat', text: 'send', imageAttachments: [file],
+      type, conversationId: 'chat', text: 'send', imageAttachments: [file],
       quoteAttachments: [{ id: 'q', text: 'selection' }], tabAttachments: [tab],
       ...(type === 'queue' ? { inputText: 'raw' } : { preserveDraft: true }),
       ...(type === 'steer' ? { expectedTurnId: 'turn' } : {}),
       ...(type === 'send' ? { resubmit: { messageId: 'user-2', messageIndex: 2 }, codexContextRecovery: 'image-limit' } : {}),
     })
-    assert.equal(sandbox.parse({ type, chatId: 'chat', text: ' ' }), null)
+    assert.equal(parseConversationMutation({ type, conversationId: 'chat', text: ' ' }), null)
   }
   for (const type of ['queue-remove', 'queue-steer', 'queue-clear']) {
-    const command = { type, chatId: 'chat', ...(type === 'queue-clear' ? {} : { queuedMessageId: 'message' }) }
-    assert.deepEqual(structuredClone(sandbox.parse(command)), command)
+    const command = { type, conversationId: 'chat', ...(type === 'queue-clear' ? {} : { queuedMessageId: 'message' }) }
+    assert.deepEqual(structuredClone(parseConversationMutation(command)), command)
   }
 })

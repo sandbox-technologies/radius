@@ -3,17 +3,17 @@ import { isPathWithinWorkspace } from '../lib/workspace-activity-guard'
 import { getClaudeCodeSessionStore } from '../lib/claude-code/session-map'
 import { getCodexBridgeThreadStore, setInitialCodexLocation } from '../lib/codex/thread-map'
 import { CodexInspectorAttachments } from '../lib/codex/inspector-attachments'
+import { getChatConversationIndexStore } from '../lib/chat/chat-conversation-index'
 import { chatTurnService as turns } from '../lib/chat/chat-turn-service'
 import { replyToChatPermission } from '../lib/chat/chat-permission-reply'
 import { claudeSessionRuntime } from '../lib/claude-code/session-runtime'
-import { respondToRuntimeManagedAgentPlan } from '../lib/agent-runtime/extensions/service'
+import { agentHarnessRegistryService, respondToRuntimeManagedAgentPlan } from '../lib/agent-runtime/extensions/service'
 import { setHarnessReporter } from '../lib/agent-runtime/harness-events'
 import { emitHostEffect, hasDesktop, browserRpc } from './host'
 import {
   type BrowserShellChatSubagentsGetRequest,
   type BrowserShellSubagentMessageRequest,
   type BrowserShellPlanReplyPayload,
-  type BrowserShellPermissionMode,
 } from '@shared/chat/contracts'
 
 async function subagents(request: BrowserShellChatSubagentsGetRequest) {
@@ -122,7 +122,12 @@ export { turns }
 
 export async function shutdown() {
   unsubscribeBackgroundTasks()
-  await Promise.all([claudeSessionRuntime.closeAll(), closeAllAcpSessions()])
+  attachments.close()
+  await Promise.all([
+    claudeSessionRuntime.closeAll(),
+    closeAllAcpSessions(),
+    agentHarnessRegistryService.shutdownExternalProcesses(),
+  ])
 }
 
 function acpSessions(path: string) {
@@ -152,7 +157,15 @@ export const commands = {
     })
   },
   startTurn: turns.startTurn.bind(turns),
-  steerTurn: turns.steerTurn.bind(turns),
+  steerConversation: turns.steerConversation.bind(turns),
+  async selectRuntime(identity: import('@shared/chat/contracts').BrowserShellChatIdentity,
+    choice: import('@shared/chat/contracts').ConversationRuntimeChoice) {
+    getChatConversationIndexStore().selectRuntime(identity, choice)
+    const mode = choice.permissionMode
+    if (mode) {
+      await claudeSessionRuntime.ifStarted(service => service.setLivePermissionMode(identity.conversationId, mode), false)
+    }
+  },
   cancelTurn: turns.cancelTurn.bind(turns),
   cancelConversation: turns.cancelConversation.bind(turns),
   activeTurnForConversation: turns.activeTurnForConversation.bind(turns),
@@ -184,8 +197,6 @@ export const commands = {
   backgroundTasks: (id: string) => claudeSessionRuntime.peek()?.getBackgroundTasks(id) ?? [],
   stopBackgroundTask: (id: string, task: string) =>
     claudeSessionRuntime.ifStarted((service) => service.stopBackgroundTask(id, task), 'unreachable' as const),
-  setPermissionMode: (id: string, mode: BrowserShellPermissionMode) =>
-    claudeSessionRuntime.ifStarted((service) => service.setLivePermissionMode(id, mode), false),
   stopSession: (id: string, reason: string) => claudeSessionRuntime.stopSession(id, reason),
   async replyToPlan(payload: BrowserShellPlanReplyPayload) {
     const response = await respondToRuntimeManagedAgentPlan(payload)

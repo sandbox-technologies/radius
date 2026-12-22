@@ -2,10 +2,10 @@ import { summarizeFileChanges } from './file-change-totals'
 import { describe, expect, it } from 'vitest'
 
 import { createCanonicalRadiusAgentEvent, RadiusAgentEventReducer } from '../index'
-import type { AgentEventItem, ToolItem } from '../agent/output-types'
+import type { AgentEventItem, InterleavedItem, ToolItem } from '../agent/output-types'
 import type { CanonicalRadiusAgentEvent } from '../agent/canonical-radius-events'
 
-function toolsFromItems(items: AgentEventItem[]): ToolItem[] {
+function toolsFromItems(items: readonly (AgentEventItem | InterleavedItem)[]): ToolItem[] {
   return items.flatMap((item): ToolItem[] => {
     if (item.kind === 'tool') return [item]
     if (item.kind === 'explore' || item.kind === 'interleaved-explore') return toolsFromItems(item.items)

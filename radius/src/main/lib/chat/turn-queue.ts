@@ -64,12 +64,17 @@ export class TurnQueue {
       return
     }
     const entry = entries.find((e) => e.request.requestId === command.id)
-    if (!entry) return
+    if (!entry) return { ok: false, error: 'Message is no longer queued.' }
     if (command.action === 'remove') {
       this.drop(id, entry)
-      return this.drain(id)
+      void this.drain(id)
+      return
     }
-    if (!entry.request.queue?.steerBlockedReason && this.active(id)) await this.drain(id, entry)
+    if (!entry.request.queue?.steerBlockedReason && this.active(id)) {
+      const result = await this.drain(id, entry)
+      if (result) return result
+    }
+    return { ok: false, error: 'Message could not be steered.' }
   }
 
   async drain(id: string, steer?: Entry) {
@@ -91,10 +96,11 @@ export class TurnQueue {
         entry.request.queue.steerError = result.error ?? 'Message delivery failed.'
         this.entries.set(id, [...entries])
         conversationCommitted(id)
-        if (!steer) return
+        if (!steer) return result
       }
     }
     // Completion may have arrived while awaiting a steer acknowledgement.
     if (!this.active(id)) void this.drain(id)
+    return result
   }
 }

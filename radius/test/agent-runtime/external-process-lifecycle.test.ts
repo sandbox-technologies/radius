@@ -221,3 +221,28 @@ process.stdin.on('data', (chunk) => {
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
   }
 })
+
+test('shutdown stops a worker that never answers', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'radius-harness-silent-shutdown-'))
+  const pidFile = join(root, 'pid.txt')
+  const scriptPath = join(root, 'harness.mjs')
+  await writeFile(scriptPath, `
+import { writeFileSync } from 'node:fs'
+import { createInterface } from 'node:readline'
+writeFileSync(${JSON.stringify(pidFile)}, String(process.pid))
+createInterface({ input: process.stdin }).on('line', (line) => {
+  const { id, method } = JSON.parse(line)
+  if (method === 'initialize') console.log(JSON.stringify({ jsonrpc: '2.0', id, result: { ok: true, extensionId: 'fake-lifecycle', provider: 'fake-lifecycle', protocolVersion: 1 } }))
+})
+setInterval(() => {}, 1000)
+`)
+  const manager = new ExternalAgentHarnessProcessManager({ descriptor: descriptorFor(scriptPath) })
+  try {
+    await manager.initialize()
+    await manager.shutdown()
+    await waitForPidExit(Number(await readFile(pidFile, 'utf8')))
+  } finally {
+    manager.kill()
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+  }
+})

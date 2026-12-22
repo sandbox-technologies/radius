@@ -124,15 +124,15 @@ test('a legacy background answer keeps bubble order', async () => {
 })
 
 
-test('an immediate steer is visibly a steer before the first run starts, then reconciles once', async () => {
+test('an immediate steer shows one bubble without a second Steer label before confirmation', async () => {
   const pending = { ...steer('stable-client-id'), turnIndex: 0, turnId: undefined }
   await render([user, pending], [])
   expect(container.querySelectorAll('[data-user="stable-client-id"]')).toHaveLength(1)
-  expect(container.querySelector('[data-chat-steer-intent]')?.textContent).toBe('Steer')
+  expect(container.textContent).not.toContain('Steer')
   const started: AgentRunEntry = { ...rootRun, items: [] }
   await render([user, { ...pending, turnId: rootRun.turnId }], [started])
   expect(container.querySelectorAll('[data-user="stable-client-id"]')).toHaveLength(1)
-  expect(container.querySelectorAll('[data-chat-steer-intent]')).toHaveLength(1)
+  expect(container.textContent).not.toContain('Steer')
   const accepted: AgentRunEntry = { ...started, items: [{
     kind: 'system', key: 'accepted', runId: started.runId, level: 'info',
     message: 'Steered conversation', display: 'status', presentation: 'steering',

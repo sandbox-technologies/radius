@@ -935,7 +935,7 @@ function WorkDetailRow({
   return (
     <div
       data-streaming-style-part="interleaved-detail-row"
-      className="flex min-w-0 items-center gap-1.5 overflow-hidden text-sm leading-6 text-(--browser-chrome-icon)"
+      className="flex min-w-0 items-center gap-1.5 overflow-hidden text-sm leading-5 text-(--browser-chrome-icon)"
     >
       <WorkDetailContent detail={detail} active={active} />
     </div>
@@ -1066,7 +1066,7 @@ function FileChangeDisclosure({
         type="button"
         data-streaming-style-part="interleaved-file-change-title"
         aria-expanded={false}
-        className="group/file-change-row flex w-full min-w-0 cursor-pointer cursor-interaction items-center gap-1.5 overflow-hidden text-left text-sm leading-6 text-(--browser-chrome-icon) transition-colors hover:text-(--chat-message-text) focus-visible:outline-none"
+        className="group/file-change-row flex min-h-6 w-full min-w-0 cursor-pointer cursor-interaction items-center gap-1.5 overflow-hidden text-left text-sm leading-5 text-(--browser-chrome-icon) transition-colors hover:text-(--chat-message-text) focus-visible:outline-none"
         onClick={handleCollapsedClick}
         onKeyDown={handleDisclosureKeyDown}
       >
@@ -1085,7 +1085,7 @@ function FileChangeDisclosure({
         type="button"
         data-streaming-style-part="interleaved-file-change-title"
         aria-expanded={open}
-        className="group/file-change-row flex w-full min-w-0 cursor-pointer cursor-interaction items-center gap-1.5 overflow-hidden text-left text-sm leading-6 text-(--browser-chrome-icon) transition-colors hover:text-(--chat-message-text) focus-visible:outline-none"
+        className="group/file-change-row flex min-h-6 w-full min-w-0 cursor-pointer cursor-interaction items-center gap-1.5 overflow-hidden text-left text-sm leading-5 text-(--browser-chrome-icon) transition-colors hover:text-(--chat-message-text) focus-visible:outline-none"
         onClick={toggleDisclosure}
       >
         <span
@@ -1149,7 +1149,7 @@ function BrowserHarnessDisclosure({ detail, active }: { detail: WorkDetail; acti
         type="button"
         data-streaming-style-part="interleaved-browser-harness-title"
         aria-expanded={open}
-        className="group/browser-harness-row flex w-full min-w-0 cursor-pointer cursor-interaction items-center gap-1 overflow-hidden text-left text-sm leading-6 text-(--browser-chrome-icon) transition-colors hover:text-(--chat-message-text) focus-visible:outline-none"
+        className="group/browser-harness-row flex min-h-6 w-full min-w-0 cursor-pointer cursor-interaction items-center gap-1 overflow-hidden text-left text-sm leading-5 text-(--browser-chrome-icon) transition-colors hover:text-(--chat-message-text) focus-visible:outline-none"
         onClick={() => {
           virtualRowGeometry?.beginDisclosureTransition()
           setOpen((prev) => !prev)
@@ -1234,7 +1234,7 @@ function MemoryReadDisclosure({ detail, active }: { detail: WorkDetail; active: 
         type="button"
         data-streaming-style-part="interleaved-memory-title"
         aria-expanded={open}
-        className="group/memory-row flex w-full min-w-0 cursor-pointer cursor-interaction items-center gap-1 overflow-hidden text-left text-sm leading-6 text-(--browser-chrome-icon) transition-colors hover:text-(--chat-message-text) focus-visible:outline-none"
+        className="group/memory-row flex min-h-6 w-full min-w-0 cursor-pointer cursor-interaction items-center gap-1 overflow-hidden text-left text-sm leading-5 text-(--browser-chrome-icon) transition-colors hover:text-(--chat-message-text) focus-visible:outline-none"
         onClick={() => {
           virtualRowGeometry?.beginDisclosureTransition()
           setOpen((prev) => !prev)
@@ -1394,7 +1394,7 @@ function CommandShellDisclosure({ detail, active }: { detail: WorkDetail; active
         type="button"
         data-streaming-style-part="interleaved-command-title"
         aria-expanded={open}
-        className="group/command-row flex w-full min-w-0 cursor-pointer cursor-interaction items-center gap-1 overflow-hidden text-left text-sm leading-6 text-(--browser-chrome-icon) transition-colors hover:text-(--chat-message-text) focus-visible:outline-none"
+        className="group/command-row flex min-h-6 w-full min-w-0 cursor-pointer cursor-interaction items-center gap-1 overflow-hidden text-left text-sm leading-5 text-(--browser-chrome-icon) transition-colors hover:text-(--chat-message-text) focus-visible:outline-none"
         onClick={() => {
           virtualRowGeometry?.beginDisclosureTransition()
           setOpen((prev) => !prev)
@@ -1646,7 +1646,7 @@ export function SharedInterleavedExploreView({
     : undefined
   const summaryIsInteractive = isExpandable || Boolean(fallbackSummaryFilePath && openInEditor)
   const summaryClassName = clsx(
-    'group/collapsed-tool-activity group/summary inline-flex w-fit max-w-full items-center gap-1 self-start text-left leading-5 text-neutral-500 transition-colors focus-visible:outline-none dark:text-neutral-500',
+    'group/collapsed-tool-activity group/summary flex w-fit max-w-full items-center gap-1 self-start text-left leading-5 text-neutral-500 transition-colors focus-visible:outline-none dark:text-neutral-500',
     summaryIsInteractive
       ? 'cursor-pointer cursor-interaction hover:text-neutral-700 dark:hover:text-neutral-200'
       : 'cursor-default',
@@ -1714,7 +1714,7 @@ export function SharedInterleavedExploreView({
       )}
 
       {running && (
-        <div data-streaming-style-part="interleaved-activity" className="flex h-6 min-w-0 items-center text-[15px] leading-6 text-neutral-500">
+        <div data-streaming-style-part="interleaved-activity" className="mt-1 flex h-5 min-w-0 items-center text-sm leading-5 text-neutral-500">
           <span data-streaming-style-part="interleaved-running" className="shimmer-text min-w-0 truncate font-normal">
             {detailTitle(running, true)}
           </span>

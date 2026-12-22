@@ -76,7 +76,6 @@ export class RendererChatHostStore {
   private lifecycle = 0
   private subscriptions: Array<() => void> = []
   private publishedConversationIndexSignature = ''
-  private readonly publishedRuntimeSignatures = new Map<string, string>()
   private publishingIndex = false
   private indexPublishQueued = false
   private persistedInputs: readonly unknown[] | null = null
@@ -398,66 +397,28 @@ export class RendererChatHostStore {
       const ids = new Set(entries.map(entry => entry.conversationId))
       for (const id of cachedMetadata.signatures.keys()) if (!ids.has(id)) cachedMetadata.signatures.delete(id)
     }
-    const isBackfill = (id: string) => conversationRuntimePersistence.get(snapshot.runtimeByConversationId[id]) === 'cached'
-    // Choosing the same model shown by a stale startup snapshot is still a
-    // user write. Only the cached version is restricted to filling empty rows.
-    const signature = JSON.stringify(entries.map(entry => [entry, isBackfill(entry.conversationId), cachedIds.has(entry.conversationId)]))
+    const signature = JSON.stringify(entries.map(entry => [entry, cachedIds.has(entry.conversationId)]))
     if (!entries.length || signature === this.publishedConversationIndexSignature) {
-      if (!entries.length) {
-        this.publishedRuntimeSignatures.clear()
-        this.publishedConversationIndexSignature = signature
-      }
+      if (!entries.length) this.publishedConversationIndexSignature = signature
       this.indexedInputs = inputs
       return
     }
-
-    const backfills: typeof entries = []
-    const updates: typeof entries = []
-    const cachedBackfills: typeof entries = []
-    const cachedUpdates: typeof entries = []
-    const runtimeIds = new Set<string>()
-    for (const entry of entries) {
-      const { runtime, ...metadata } = entry
-      const id = entry.conversationId
-      const backfill = isBackfill(id)
-      const backfillBatch = cachedIds.has(id) ? cachedBackfills : backfills
-      const updateBatch = cachedIds.has(id) ? cachedUpdates : updates
-      const runtimeSignature = runtime && JSON.stringify([runtime, backfill])
-      if (runtime) runtimeIds.add(id)
-      if (!runtimeSignature || this.publishedRuntimeSignatures.get(id) === runtimeSignature) {
-        updateBatch.push(metadata)
-      } else if (backfill) {
-        backfillBatch.push(entry)
-      } else {
-        updateBatch.push(entry)
-      }
-    }
-
-    // These are deduplication hints, not authoritative product state. Forget
-    // unreachable signatures even if a later batch fails, otherwise repeated
-    // partial writes can accumulate every historical runtime. Dropping a hint
-    // may repeat a legitimate write on reappearance; it never acknowledges one.
-    for (const id of this.publishedRuntimeSignatures.keys()) {
-      if (!runtimeIds.has(id)) this.publishedRuntimeSignatures.delete(id)
-    }
+    const fresh = entries.filter(entry => !cachedIds.has(entry.conversationId))
+    const cached = entries.filter(entry => cachedIds.has(entry.conversationId))
     this.publishingIndex = true
     try {
-      for (const batch of [backfills, updates, cachedBackfills, cachedUpdates]) {
+      for (const batch of [fresh, cached]) {
         if (!batch.length) continue
         if (!this.started || this.lifecycle !== lifecycle) return
-        const cached = batch === cachedBackfills || batch === cachedUpdates
-        const backfill = batch === backfills || batch === cachedBackfills
-        await this.persistence.publishConversationIndex(batch, backfill, cached, cached ? cachedMetadata?.profileId : undefined)
+        // Only seed missing selections. Explicit changes and turns commit in radiusd.
+        await this.persistence.publishConversationIndex(batch, true, batch === cached,
+          batch === cached ? cachedMetadata?.profileId : undefined)
         // Disposal cannot retract an already-issued write. It must prevent
         // follow-up batches and cache acknowledgements from the old lifetime,
         // especially when the replacement owner has newer product metadata.
         if (!this.started || this.lifecycle !== lifecycle) return
-        for (const entry of batch) {
-          if (!cached && this.cachedMetadata === cachedMetadata) cachedMetadata?.signatures.delete(entry.conversationId)
-          if (entry.runtime) {
-            if (!backfill) conversationRuntimePersistence.set(snapshot.runtimeByConversationId[entry.conversationId], 'saved')
-            this.publishedRuntimeSignatures.set(entry.conversationId, JSON.stringify([entry.runtime, backfill]))
-          }
+        if (batch === fresh && this.cachedMetadata === cachedMetadata) {
+          for (const entry of batch) cachedMetadata?.signatures.delete(entry.conversationId)
         }
       }
       this.publishedConversationIndexSignature = signature

@@ -1347,6 +1347,8 @@ describe('ChatScrollableTranscript assistant actions', () => {
       '[data-streaming-style-part="worked-disclosure-title"]',
     )).toHaveLength(1)
     expect(container.textContent).toContain('Working for 7s')
+    expect(Array.from(container.querySelector('[data-streaming-style-part="worked-disclosure-title"]')!.parentElement!.classList))
+      .toEqual(expect.arrayContaining(['text-sm', 'leading-5']))
     expect(Array.from(container.querySelectorAll(
       '[data-streaming-style-part="worked-disclosure-pinned"]',
     )).map((segment) => segment.textContent)).toEqual([
@@ -1362,6 +1364,8 @@ describe('ChatScrollableTranscript assistant actions', () => {
       '[data-streaming-style-part="worked-disclosure"]',
     )).toHaveLength(1)
     expect(container.textContent).toContain('Worked for 4s')
+    expect(Array.from(container.querySelector('[data-streaming-style-part="worked-disclosure-title"]')!.parentElement!.classList))
+      .toEqual(expect.arrayContaining(['text-sm', 'leading-5']))
     expect(container.textContent).toContain('Reconnecting... 1/5')
     expect(container.textContent).toContain('Reconnecting... 2/5')
   })
@@ -1650,9 +1654,12 @@ describe('ChatScrollableTranscript assistant actions', () => {
         />,
       ))
       expect(container.querySelectorAll('[data-agent-event-kind]')).toHaveLength(1)
+      const summaryRow = container.querySelector('[data-streaming-style-part="interleaved-button"]')!
+      expect(summaryRow.classList).toContain('flex')
+      expect(summaryRow.querySelector('[data-streaming-style-part="interleaved-title"]')?.classList).toContain('truncate')
       expect(container.textContent).not.toContain('private reasoning')
       return {
-        summary: container.querySelector('[data-streaming-style-part="interleaved-button"]')!,
+        summary: summaryRow,
         activity: container.querySelector('[data-streaming-style-part="interleaved-activity"]'),
         thinking: container.querySelectorAll('[data-streaming-style-part="planning-label"]'),
       }
@@ -1668,7 +1675,9 @@ describe('ChatScrollableTranscript assistant actions', () => {
       expect(summary.textContent).toBe(count)
       if (runningTitle) {
         expect(state.activity?.textContent).toBe(runningTitle)
-        expect(state.activity?.classList.contains('h-6')).toBe(true)
+        for (const token of ['mt-1', 'h-5', 'text-sm', 'leading-5']) {
+          expect(state.activity?.classList).toContain(token)
+        }
       } else {
         expect(state.activity).toBeNull()
       }

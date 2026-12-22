@@ -65,7 +65,7 @@ test('Dead NUX stamp backend and website stamp bundle are removed while card-ope
   )
 })
 
-test('Chat telemetry and content-data sharing default OFF, honor RADIUS_TELEMETRY_DISABLED, and stay off in unpackaged builds', () => {
+test('Chat telemetry defaults OFF, honors RADIUS_TELEMETRY_DISABLED, and stays off in unpackaged builds', () => {
   assert.equal(shouldRecordChatTelemetry(false, {}), false)
   assert.equal(shouldRecordChatTelemetry(true, {}), false)
   const configuredEnv = { MAIN_VITE_INSPECTOR_API_BASE_URL: 'https://api.example.test' }
@@ -78,7 +78,6 @@ test('Chat telemetry and content-data sharing default OFF, honor RADIUS_TELEMETR
     'utf8',
   )
   assert.match(prefsSource, /shareChatTelemetry:\s*false/)
-  assert.match(prefsSource, /shareContentData:\s*false/)
 })
 
 test('ReleaseKit update checks stay OFF in dev and unsigned OSS builds, and ON for packaged official builds', () => {

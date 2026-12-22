@@ -4,11 +4,11 @@ import { buildHistoricalMessageAgentRuns } from './historical-agent-runs'
 
 export type WatchConversation = (limit: number, receive: (update: ConversationUpdate) => void, known: [string, string][]) => () => void
 
-function snapshot(turns: ConversationTurn[], hasEarlier: boolean, attached = true) {
+function snapshot(turns: ConversationTurn[], hasEarlier: boolean, attached = true, queued: ConversationUpdate['queued'] = []) {
   const latest = turns.findLast(turn => turn.messages.length > 0)
   const active = turns.findLast(turn => turn.status === 'running')
   return {
-    turns, attached,
+    turns, attached, queued,
     lastTurnEnd: !latest || latest.status === 'running' ? null : {
       ok: latest.status === 'completed', message: latest.error,
     },
@@ -51,9 +51,9 @@ export class ConversationStore {
     }
   }
 
-  private publish(turns: ConversationTurn[], hasEarlier: boolean) {
+  private publish(turns: ConversationTurn[], hasEarlier: boolean, queued = this.value.queued) {
     this.hiddenTurns = undefined
-    const next = snapshot(turns, hasEarlier)
+    const next = snapshot(turns, hasEarlier, true, queued)
     if (next.messages.length === this.value.messages.length && next.messages.every((m, i) => m === this.value.messages[i])) {
       next.messages = this.value.messages
     }
@@ -89,12 +89,19 @@ export class ConversationStore {
     }
   }
 
+  /** Keep the current queue's identity unless an entry really changed. */
+  private queueFrom(update: ConversationUpdate) {
+    if (update.queueUnchanged) return this.value.queued
+    const queued = update.queued ?? []
+    return JSON.stringify(queued) === JSON.stringify(this.value.queued) ? this.value.queued : queued
+  }
+
   // Ordinary text/tool suffixes replace only the final run. Verify the
   // transmitted ordering (not just its size) before sharing projections.
   private patchTail(update: ConversationUpdate): boolean {
     const patches = update.itemPatches
     if (this.loading || (this.hiddenTurns && !this.page?.hidden) ||
-        !patches?.length || update.changed.length || update.queued?.length ||
+        !patches?.length || update.changed.length || this.queueFrom(update) !== this.value.queued ||
         update.hasEarlier !== this.value.hasEarlier) return false
     const previous = this.hiddenTurns ?? this.value.turns
     const prior = previous.at(-1)
@@ -193,17 +200,18 @@ export class ConversationStore {
         turns.push(turn)
       }
       this.loading = false
-      if (this.value.attached && turns.length === this.value.turns.length && turns.every((t, i) => t === this.value.turns[i])
+      const queued = this.queueFrom(update)
+      if (this.value.attached && queued === this.value.queued && turns.length === this.value.turns.length && turns.every((t, i) => t === this.value.turns[i])
         && update.hasEarlier === this.value.hasEarlier) return
       const active = this.value.activeTurnId
-      if (active && this.page?.hidden && !update.queued?.length &&
+      if (active && this.page?.hidden && queued === this.value.queued &&
           update.hasEarlier === this.value.hasEarlier && turns.length === this.value.turns.length &&
           turns.every((turn, i) => turn === this.value.turns[i] ||
             (turn.id === active && turn.status === 'running' && turn.messages === this.value.turns[i].messages))) {
         this.hiddenTurns = turns
         return
       }
-      this.publish(turns, update.hasEarlier)
+      this.publish(turns, update.hasEarlier, queued)
     }, known)
     if (closed) stop()
   }
