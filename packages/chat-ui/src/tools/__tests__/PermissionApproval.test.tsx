@@ -6,8 +6,11 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ToolItem } from '@inspector/chat-core'
 import { Editor as CoreEditor } from '@tiptap/core'
 import type { Editor } from '@tiptap/react'
+import { ImagePreviewModal } from '../../components/ImagePreviewModal'
 import { ComposerLinkMenu } from '../../composer/ComposerLinkMenu'
 import { createChatInputExtensions } from '../../composer/createChatInputExtensions'
+import { PermissionSelector } from '../../composer/PermissionSelector'
+import { ProviderSelector } from '../../composer/ProviderSelector'
 import { PermissionApprovalCard } from '../PermissionApproval'
 import { ToolHostProvider } from '../ToolHostContext'
 import { McpTool } from '../Mcp/Container'
@@ -231,13 +234,24 @@ function mountComposer(container: HTMLElement) {
   })
   cleanups.push(() => editor.destroy())
   editor.view.dom.focus()
-  const escape = () => {
+  const escape = (target: Element = editor.view.dom) => {
     const key = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true, cancelable: true })
-    editor.view.dom.dispatchEvent(key)
+    target.dispatchEvent(key)
     return key
   }
   return { editor, escape }
 }
+
+async function mountPopup(node: React.ReactNode) {
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  cleanups.push(() => { act(() => root.unmount()); host.remove() })
+  await act(async () => root.render(node))
+  return host
+}
+
+const denied = { permissionId: 'command-permission', requestId: 'request', decision: 'deny' }
 
 it('Escape in a real composer denies exactly once', async () => {
   const reply = vi.fn().mockResolvedValue({ ok: true })
@@ -249,26 +263,80 @@ it('Escape in a real composer denies exactly once', async () => {
   expect(reply).toHaveBeenCalledExactlyOnceWith({ permissionId: 'command-permission', requestId: 'request', decision: 'deny' })
 })
 
-it('Escape closes the composer link menu before it denies', async () => {
+it.each(['composer', 'card'])('Escape closes the composer link menu before it denies, with focus on the %s', async (focused) => {
   const reply = vi.fn().mockResolvedValue({ ok: true })
   const { container } = renderMcp(reply, commandItem())
   const { editor, escape } = mountComposer(container)
-  const menuHost = document.createElement('div')
-  document.body.append(menuHost)
-  const menuRoot = createRoot(menuHost)
-  cleanups.push(() => { act(() => menuRoot.unmount()); menuHost.remove() })
-  await act(async () => menuRoot.render(<ComposerLinkMenu editor={editor as unknown as Editor} />))
-  // Clicking a link opens the menu and keeps focus in the editor.
+  await mountPopup(<ComposerLinkMenu editor={editor as unknown as Editor} />)
+  const target = focused === 'card'
+    ? container.querySelector<HTMLElement>('[data-permission-approval-card]')!
+    : editor.view.dom
+  target.focus()
+  // Clicking a link opens the menu and leaves focus where it was.
   const link = editor.view.dom.querySelector('[data-chat-composer-link]')!
   await act(async () => link.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, cancelable: true })))
   expect(document.querySelector('[data-chat-composer-link-menu]')).not.toBeNull()
 
-  await act(async () => { escape() })
+  await act(async () => { escape(target) })
   expect(document.querySelector('[data-chat-composer-link-menu]')).toBeNull()
   expect(reply).not.toHaveBeenCalled()
 
+  await act(async () => { escape(target) })
+  expect(reply).toHaveBeenCalledExactlyOnceWith(denied)
+})
+
+it('Escape from the composer does not deny when something above already used it', async () => {
+  const reply = vi.fn().mockResolvedValue({ ok: true })
+  const { container } = renderMcp(reply, commandItem())
+  const { escape } = mountComposer(container)
+  // the password save prompt declines like this: window capture, preventDefault only
+  const usedAbove = (event: KeyboardEvent) => { event.preventDefault() }
+  window.addEventListener('keydown', usedAbove, true)
   await act(async () => { escape() })
-  expect(reply).toHaveBeenCalledExactlyOnceWith({ permissionId: 'command-permission', requestId: 'request', decision: 'deny' })
+  window.removeEventListener('keydown', usedAbove, true)
+  expect(reply).not.toHaveBeenCalled()
+
+  await act(async () => { escape() })
+  expect(reply).toHaveBeenCalledExactlyOnceWith(denied)
+})
+
+it.each([
+  {
+    name: 'provider menu',
+    node: <ProviderSelector value="agent" enableShortcut options={[{ id: 'agent', label: 'Agent' }, { id: 'plan', label: 'Plan' }]} />,
+    // the shortcut opens it without moving focus out of the editor
+    open: (host: HTMLElement) => { host.dispatchEvent(new KeyboardEvent('keydown', { key: '/', metaKey: true, bubbles: true, cancelable: true })) },
+  },
+  {
+    name: 'permission menu',
+    node: <PermissionSelector value="ask" options={[{ id: 'ask', label: 'Ask' }, { id: 'auto', label: 'Auto' }]} />,
+    open: (host: HTMLElement) => { host.querySelector('button')!.click() },
+  },
+])('Escape closes an open $name before it denies', async ({ node, open }) => {
+  const reply = vi.fn().mockResolvedValue({ ok: true })
+  const { container } = renderMcp(reply, commandItem())
+  const { escape } = mountComposer(container)
+  const host = await mountPopup(node)
+  await act(async () => open(host))
+  expect(document.querySelector('[role="menu"]')).not.toBeNull()
+
+  await act(async () => { escape() })
+  expect(document.querySelector('[role="menu"]')).toBeNull()
+  expect(reply).not.toHaveBeenCalled()
+
+  await act(async () => { escape() })
+  expect(reply).toHaveBeenCalledExactlyOnceWith(denied)
+})
+
+it('Escape closes an image preview over the chat without denying', async () => {
+  const reply = vi.fn().mockResolvedValue({ ok: true })
+  const { container } = renderMcp(reply, commandItem())
+  const { escape } = mountComposer(container)
+  const onClose = vi.fn()
+  await mountPopup(<ImagePreviewModal open src="data:image/png;base64,preview" alt="screenshot.png" onClose={onClose} />)
+  await act(async () => { escape() })
+  await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+  expect(reply).not.toHaveBeenCalled()
 })
 
 it.each([

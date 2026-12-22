@@ -225,38 +225,33 @@ export function ComposerLinkMenu({ editor, onOpenLink }: ComposerLinkMenuProps) 
       setTarget(null)
       setEditState(null)
     }
+    // Clicking a link leaves focus where it was: the editor, or a pending
+    // permission card that denies on Esc. Capture at `document` so the menu
+    // gets the key first wherever focus is, and stop it there so the same
+    // press doesn't also deny a request or discard a message edit.
     const dismissOnEscape = (event: KeyboardEvent) => {
-      if (event.isComposing || event.key !== 'Escape') return
-      const focusWasInMenu = menuRef.current?.contains(document.activeElement) ?? false
-      setTarget(null)
-      setEditState(null)
-      if (focusWasInMenu) editor.commands.focus()
-    }
-    // Focus stays in the editor while the menu is open, and Esc from there
-    // reaches the composer's own handlers before `document`: a pending
-    // permission card denies on it. Close the menu at the editor and stop the
-    // key, the same way the @ and / menus do. ProseMirror has already marked
-    // it handled by now, so that can't be the check.
-    const editorRoot = editor.view?.dom
-    const dismissOnEditorEscape = (event: KeyboardEvent) => {
-      if (event.isComposing || event.key !== 'Escape') return
+      if (event.defaultPrevented || event.isComposing || event.key !== 'Escape') return
+      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
       event.preventDefault()
       event.stopPropagation()
-      setTarget(null)
+      const menu = menuRef.current
+      const focusWasInMenu = menu?.contains(document.activeElement) ?? false
+      // Esc in the edit field only goes back to the link actions.
+      const inEditField = event.target instanceof HTMLInputElement && menu?.contains(event.target)
       setEditState(null)
+      if (!inEditField) setTarget(null)
+      if (focusWasInMenu) editor.commands.focus()
     }
 
     window.addEventListener('resize', updatePosition)
     document.addEventListener('scroll', updatePosition, true)
     document.addEventListener('pointerdown', dismissOutside, true)
-    document.addEventListener('keydown', dismissOnEscape)
-    editorRoot?.addEventListener('keydown', dismissOnEditorEscape)
+    document.addEventListener('keydown', dismissOnEscape, true)
     return () => {
       window.removeEventListener('resize', updatePosition)
       document.removeEventListener('scroll', updatePosition, true)
       document.removeEventListener('pointerdown', dismissOutside, true)
-      document.removeEventListener('keydown', dismissOnEscape)
-      editorRoot?.removeEventListener('keydown', dismissOnEditorEscape)
+      document.removeEventListener('keydown', dismissOnEscape, true)
     }
   }, [editor, target, updatePosition])
 
@@ -276,12 +271,6 @@ export function ComposerLinkMenu({ editor, onOpenLink }: ComposerLinkMenuProps) 
     setTarget(null)
     setEditState(null)
   }, [onOpenLink, target])
-
-  const handleCancel = React.useCallback(() => {
-    setEditState(null)
-    // the input unmounts here, so hand the caret back to the composer
-    editor.commands.focus()
-  }, [editor])
 
   const handleSubmit = React.useCallback((event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -320,13 +309,6 @@ export function ComposerLinkMenu({ editor, onOpenLink }: ComposerLinkMenuProps) 
     setEditState(null)
   }, [editState, editor, target])
 
-  const handleInputKeyDown = React.useCallback((event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing || event.key !== 'Escape') return
-    event.preventDefault()
-    event.stopPropagation()
-    handleCancel()
-  }, [handleCancel])
-
   if (!target || typeof document === 'undefined') return null
 
   return createPortal(
@@ -355,7 +337,6 @@ export function ComposerLinkMenu({ editor, onOpenLink }: ComposerLinkMenuProps) 
             onChange={(event) => setEditState((current) => current
               ? { ...current, value: event.target.value }
               : current)}
-            onKeyDown={handleInputKeyDown}
           />
           <button
             type="submit"

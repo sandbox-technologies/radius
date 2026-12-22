@@ -29,6 +29,7 @@ export function PermissionApprovalPrompt({
   const [error, setError] = React.useState<string | null>(null)
   const submitting = React.useRef(false)
   const cardRef = React.useRef<HTMLDivElement>(null)
+  const unhandledEscape = React.useRef<KeyboardEvent | null>(null)
   const isMac = isMacKeyboard()
   const submit = async (action: ApprovalAction | undefined) => {
     if (!action || submitting.current) return
@@ -58,11 +59,13 @@ export function PermissionApprovalPrompt({
       const target = event.target
       if (!(target instanceof Element)) return
       const insideCard = card.contains(target)
-      // ProseMirror marks every Escape it sees as handled, so after the editor
-      // `defaultPrevented` says nothing about an Escape from the composer. A
-      // menu that closes on it (link, @, /) stops it in the editor instead,
-      // so an Escape that still bubbles up here had nothing else to close.
-      const composerEscape = event.key === 'Escape' && !insideCard && event.eventPhase !== Event.CAPTURING_PHASE
+      // ProseMirror marks every Escape it sees as handled, so once the key has
+      // been through the editor `defaultPrevented` can't tell us whether anyone
+      // used it. Note on the way in whether it was still unhandled, and go by
+      // that on the way out. Menus that close on Escape stop it before then.
+      const capturing = event.eventPhase === Event.CAPTURING_PHASE
+      if (capturing) unhandledEscape.current = event.key === 'Escape' && !event.defaultPrevented ? event : null
+      const composerEscape = !capturing && !insideCard && unhandledEscape.current === event
       if (event.defaultPrevented && !composerEscape) return
       const owningEditor = target.closest('[data-chat-composer-editor-row]')
       if (!insideCard && (!owningEditor || target.closest('[data-chat-input-drop-zone]') !== scope)) return
@@ -84,7 +87,7 @@ export function PermissionApprovalPrompt({
         : matchesComposerAccelerator(shortcutEvent, 'Escape', isMac) ? deny : undefined
       if (!action) return
       // esc from the composer waits so an open @ or / menu closes first
-      if (action === deny && !insideCard && event.eventPhase === Event.CAPTURING_PHASE) return
+      if (action === deny && !insideCard && capturing) return
       // Also consume while sending: a repeated shortcut must not fall through
       // to submit a preserved composer draft or send a duplicate decision.
       event.preventDefault()
