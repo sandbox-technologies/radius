@@ -1,4 +1,5 @@
 // Run from radius/ after the production build, with the pinned native CLIs in RADIUS_AGENT_RUNTIME_ROOT.
+// Set RADIUS_PREVIOUS_BUILD to the radius/ folder of an older build to start from that version.
 // Real desktop, private profile and loopback-only provider responses. No account credentials.
 const fs = require('node:fs'),
   { spawn } = require('node:child_process'),
@@ -26,7 +27,7 @@ const wait = async (f, ms = 20000) => {
   } while (Date.now() - start < ms)
   throw Error('timeout: ' + String(f).slice(0, 130))
 }
-let streamTail
+let streamTail, restartTurn
 let requests = 0,
   delay = 300
 const server = http.createServer(async (req, res) => {
@@ -108,7 +109,7 @@ const server = http.createServer(async (req, res) => {
       await control.hidden.promise
       res.write('event: response.output_text.delta\ndata: ' + JSON.stringify({ ...events[2], delta: tail }) + '\n\n')
       await control.finish.promise
-    } else if (i === 3) await sleep(delay)
+    } else if (i === 3) await (restartTurn?.promise ?? sleep(delay))
     res.write('event: ' + ev.type + '\ndata: ' + JSON.stringify(ev) + '\n\n')
   }
   res.end()
@@ -129,6 +130,7 @@ function config() {
     profile + '/native-nux-startup-state.json',
     JSON.stringify({ version: 1, startedAtMs: Date.now() - 2e3, completedAtMs: Date.now() - 1e3 }),
   )
+  fs.writeFileSync(home + '/.claude/.credentials.json', JSON.stringify({ claudeAiOauth: { accessToken: 'test-fixture' } }))
   return {
     BROWSER_SHELL_SKIP_QUIT_CONFIRMATION: '1',
     HOME: home,
@@ -204,6 +206,34 @@ function request(provider, id, req = 'first') {
     },
   }
 }
+// Use isolated installations so an update changes the desktop and daemon
+// build together without modifying the production output or the running server.
+let version = 1
+function installation() {
+  const dir = root + '/build-' + version
+  if (fs.existsSync(dir)) return dir
+  const source = version === 1 && process.env.RADIUS_PREVIOUS_BUILD || process.cwd()
+  fs.mkdirSync(dir + '/out', { recursive: true })
+  for (const name of ['node_modules', 'native', 'resources', 'assets', 'lib',
+    ...fs.readdirSync(source + '/out').filter(name => name !== 'main').map(name => 'out/' + name)]) {
+    fs.symlinkSync(source + '/' + name, dir + '/' + name, 'junction')
+  }
+  fs.cpSync(source + '/out/main', dir + '/out/main', { recursive: true })
+  const build = '1.0.' + version
+  fs.writeFileSync(dir + '/package.json', JSON.stringify({ ...require(source + '/package.json'), version: build }))
+  const chunks = dir + '/out/main/chunks/'
+  const protocol = fs.readdirSync(chunks).find(name => name.startsWith('protocol-') && name.endsWith('.js'))
+  assert(protocol, 'Missing built radiusd protocol chunk')
+  fs.appendFileSync(chunks + protocol, '\nhello.build = ' + JSON.stringify(build) + '\n')
+  // Inspect the actual main-owned AppKit publication, not a renderer echo.
+  fs.appendFileSync(dir + '/out/main/main.js', `
+    globalThis.prepareRestart = prepareUpdateRestartBrowserRestore
+    globalThis.chromeState = id => browserWindowRuntimes.get(id)?.adapter?.state
+  `)
+  return dir
+}
+const daemonSocket = () => fs.statSync(home + '/state/radiusd-v2.sock', { throwIfNoEntry: false })?.ino
+const chromeState = () => app.evaluate('chromeState(e.BrowserWindow.fromWebContents(e.webContents.fromId(' + app.host + ')).id)')
 let child, inspector
 const ws = require('ws')
 async function openApp(env) {
@@ -215,7 +245,7 @@ async function openApp(env) {
   const startOffset = fs.fstatSync(log).size
   child = spawn(
     electron,
-    ['--inspect=127.0.0.1:' + port, process.cwd(), '--use-mock-keychain', '--disable-background-networking'],
+    ['--inspect=127.0.0.1:' + port, installation(), '--use-mock-keychain', '--disable-background-networking'],
     { env, stdio: ['ignore', log, log] },
   )
   fs.closeSync(log)
@@ -263,7 +293,7 @@ async function openApp(env) {
   const run = (id, code) => evaluate('e.webContents.fromId(' + id + ').executeJavaScript(' + JSON.stringify(code) + ')')
   const host = await wait(async () => {
     for (const w of await windows()) {
-      if (w[1].includes('index.html') && !w[2] && (await run(w[0], '!!window.browserShell?.chatTurnStart'))) return w[0]
+      if (w[1].includes('index.html') && !w[2] && (await run(w[0], '!!(window.browserShell?.chatWrite || window.browserShell?.chatTurnStart)'))) return w[0]
     }
   }, 12000)
   await wait(() => run(host, '!!window.__browserShellBenchmark'))
@@ -290,8 +320,10 @@ const watch = (id, limit = 8) =>
         // Incremental text arrives as an opaque suffix, not a full changed row.
         // The actual chat page must still reconstruct and render it on reveal.
         receivedTail ||= [...u.changed, ...(u.itemPatches ?? [])].some(row => row.includes('Streamed paragraph 64'))
+        // A steer can arrive in a patch, whose turn carries the full message list.
+        for (const { turn } of (u.itemPatches ?? []).map(row => JSON.parse(row))) rows[turn.id] = { ...rows[turn.id], ...turn }
         window.last = {
-          order: u.order, active: u.active, queued: u.queued, more: u.hasEarlier, receivedTail,
+          order: u.order, active: u.active, queued: u.queueUnchanged ? window.last?.queued : u.queued, more: u.hasEarlier, receivedTail,
           states: u.order.map(id => rows[id].status), transcript: JSON.stringify(u.order.map(id => rows[id]))
         }
       })
@@ -303,6 +335,10 @@ const until = (cond) =>
   wait(async () => {
     const t = await state()
     if (t && cond(t)) return t
+  }).catch(async (error) => {
+    // Say what the watcher last saw; the bare condition does not.
+    console.log('last update', String(cond), JSON.stringify(await state()).slice(0, 6000))
+    throw error
   })
 async function finished(n) {
   const t = await until((t) => !t.active && t.order.length === n)
@@ -314,15 +350,38 @@ async function send(provider, id, suffix, extra = {}, queued = false) {
   Object.assign(r.request, extra)
   if (queued)
     r.queue = { id: r.requestId, text: suffix, inputText: suffix, html: '', imageAttachments: [], quoteAttachments: [] }
-  const result = await invoke('chatTurnStart', r)
+  // Builds before chatWrite start a turn with their own call.
+  const result = await app.exec('!browserShell.chatWrite') ? await invoke('chatTurnStart', r)
+    : await invoke('chatWrite', { type: 'submit', request: r })
   assert(result.ok)
   return result
 }
-async function restart(env) {
+async function restart(env, update = false) {
+  const intent = profile + '/browser-shell/update-restart-restore.json'
+  if (update) {
+    await app.evaluate('prepareRestart("1.0.' + ++version + '")')
+    assert(fs.existsSync(intent))
+  }
   await app.evaluate('setImmediate(()=>e.app.quit());true')
   inspector.close()
   await wait(() => child.exitCode === 0, 10000)
+  const start = Date.now()
   app = await openApp(env)
+  assert(!fs.existsSync(intent))
+  console.log(update ? 'update' : 'cold', version, 'host ready ms', Date.now() - start)
+}
+async function submit(wc, message, action = 'Send message') {
+  await app.run(wc, `(() => {
+    const editor = document.querySelector('.ProseMirror')
+    editor.focus()
+    document.execCommand('insertText', false, ${JSON.stringify(message)})
+  })()`)
+  await wait(() => app.run(wc, `(() => {
+    const send = [...document.querySelectorAll('button')].find(b =>
+      b.ariaLabel === ${JSON.stringify(action)} && !b.disabled)
+    send?.click()
+    return send?.ariaLabel
+  })()`))
 }
 async function providers(env) {
   for (const p of ['claude-code', 'codex-bridge']) {
@@ -344,15 +403,16 @@ async function providers(env) {
     const closed = await wait(async () => (await tabs()).find(t => t.url === link))
     await bench('closeTabs([' + closed.tabId + '])')
     await wait(async () => !(await tabs()).some(t => t.url === link))
+    await wait(async () => (await invoke('listRecentlyClosedTabs')).tabs.filter(t => t.url === link).length === 1)
     await bench('focusTab(' + projectTab.tabId + ')')
     const projectPage = await wait(async () =>
       (await app.windows()).find(w => !w[2] && decodeURIComponent(w[1]).includes(id))?.[0])
-    await wait(() => app.run(projectPage, '!!window.chrome?.corona?.agent?.sendCommand'))
-    await app.run(projectPage, 'chrome.corona.agent.sendCommand(' + JSON.stringify({
-      type: 'select-runtime', chatId: id, runtime: request(p, id).context.runtime,
+    await wait(() => app.run(projectPage, '!!window.chrome?.corona?.agent'))
+    await app.run(projectPage, '(chrome.corona.agent.mutate ?? chrome.corona.agent.sendCommand)(' + JSON.stringify({
+      type: 'select-runtime', conversationId: id, chatId: id, runtime: request(p, id).context.runtime,
     }) + ')')
     await wait(() => app.run(projectPage, 'document.body.innerText.includes("Full access")'))
-    delay = 8500
+    restartTurn = Promise.withResolvers()
     let before = requests
     const t = await send(p, id, 'slow')
     await wait(() => requests > before)
@@ -366,7 +426,28 @@ async function providers(env) {
     await wait(async () => (await tabs()).find(matches)?.title === 'test slow')
     assert.equal(await app.run(projectPage, 'document.title'), 'test slow')
     const firstId = t.turnId
+    const original = daemonSocket()
+    const beforeTabs = await tabs()
+    const chatTitles = tabs => tabs.filter(t => /[?&]id=chat(:|%3A)/.test(t.url)).map(t => t.title)
     await restart(env)
+    await watch(id)
+    await until(t => t.active?.turnId === firstId)
+    assert.equal(daemonSocket(), original)
+    async function checkChrome() {
+      const state = await chromeState()
+      const active = state.tabs.find(matches)
+      assert.equal(state.activeTabId, active.tabId)
+      assert.equal(active.title, 'test slow')
+      assert.equal(state.addressBarPresentation.displayTitle, 'test slow')
+      assert.equal(state.tabs.length, beforeTabs.length)
+      assert.deepEqual(chatTitles(state.tabs), chatTitles(beforeTabs))
+      assert(!state.tabs.some(t => t.url === link))
+      console.log('restored chrome', p, state.tabs.map(t => t.title), state.addressBarPresentation.displayTitle)
+    }
+    const cold = await wait(async () => (await tabs()).find(t => matches(t) && t.active && t.title === 'test slow'))
+    await wait(() => app.run(cold.tabId, 'document.body.innerText.includes("test slow") && document.body.innerText.includes("Full access")'))
+    await checkChrome()
+    await restart(env, true)
     const restored = await wait(async () => {
       const state = await tabs()
       return state.some(matches) && state
@@ -379,7 +460,8 @@ async function providers(env) {
     const tab = restored.find(matches)
     const groups = await bench('tabGroups()')
     assert.equal(groups.filter(g => g.kind === 'project-chat' && g.tabIds.includes(tab.tabId)).length, 1)
-    await bench('focusTab(' + tab.tabId + ')')
+    assert(tab.active)
+    assert.equal(daemonSocket(), original)
     await wait(async () => {
       const wc = (await app.windows()).find(w => !w[2] && decodeURIComponent(w[1]).includes(id))?.[0]
       if (!wc) return false
@@ -392,7 +474,27 @@ async function providers(env) {
       }
     })
     await wait(async () => (await tabs()).find(matches)?.title === 'test slow')
+    await checkChrome()
+    // The turn still belongs to the radiusd from before the update.
+    const updatedPage = (await app.windows()).find(w => !w[2] && decodeURIComponent(w[1]).includes(id))[0]
+    const mutate = command => app.run(updatedPage, 'chrome.corona.agent.mutate(' + JSON.stringify({ conversationId: id, ...command }) + ')')
+    const savedMode = async () => (await invoke('lookupChatConversation', { conversationId: id })).runtime.selection.permissionMode
+    for (const permissionMode of ['ask', 'bypass']) {
+      assert((await mutate({ type: 'select-runtime', runtime: { permissionMode } })).ok)
+      await wait(async () => await savedMode() === permissionMode)
+    }
+    assert((await mutate({ type: 'steer', text: 'after update', clientMessageId: id + 'after-update' })).ok)
+    assert((await mutate({ type: 'steer', text: 'to this turn', clientMessageId: id + 'to-this-turn', expectedTurnId: firstId })).ok)
+    assert.equal(daemonSocket(), original)
+    restartTurn.resolve()
+    restartTurn = undefined
     const a = await finished(1)
+    assert.match(a.transcript, /after update/)
+    assert.match(a.transcript, /to this turn/)
+    await wait(() => daemonSocket() && daemonSocket() !== original)
+    await verifyIndex()
+    await checkChrome()
+    console.log('busy handoff', original, daemonSocket())
     await watch(id)
     assert.equal((await finished(1)).transcript, a.transcript)
     const beforeReconnect = await app.exec('window.receipts')
@@ -417,12 +519,10 @@ async function providers(env) {
     await wait(() => requests > before)
     assert(
       (
-        await invoke('chatTurnSteer', {
-          turnId: c.turnId,
-          requestId: c.requestId,
-          message: 'steered',
-          clientMessageId: id + 'steer',
-        })
+        await app.run((await app.windows()).find(w => !w[2] && decodeURIComponent(w[1]).includes(id))[0],
+          'chrome.corona.agent.mutate(' + JSON.stringify({
+            type: 'steer', conversationId: id, expectedTurnId: c.turnId, text: 'steered', clientMessageId: id + 'steer',
+          }) + ')')
       ).ok,
     )
     const steered = await until((t) => !t.active)
@@ -470,6 +570,65 @@ async function providers(env) {
     await finished(9)
     await send(p, id, 'edit', { replacesMessageId: id + 'slow' })
     assert.match((await finished(1)).transcript, /test edit/)
+    async function reopen() {
+      const count = (await tabs()).length
+      const old = (await tabs()).find(matches).tabId
+      const closedChats = async () => (await invoke('listRecentlyClosedTabs')).tabs.filter(matches).length
+      await bench('closeTabs([' + old + '])')
+      await wait(async () => !(await tabs()).some(matches))
+      // A closed WebContents can still exist. Consult the fork, then
+      // address the restored tab by id instead of finding the old URL.
+      const native = () => app.evaluate('e.BrowserWindow.fromWebContents(e.webContents.fromId(' +
+        app.host + ')).getBrowserTabModelSnapshot()')
+      await wait(async () => !(await native()).ids.includes(old))
+      await wait(async () => await closedChats() === 1)
+      assert.equal((await tabs()).length, count - 1)
+      await bench("runShortcut('tabs.reopen-closed')")
+      const wc = await wait(async () => (await tabs()).find(t => matches(t) && t.active)?.tabId)
+      await wait(async () => (await native()).activeTabId === wc)
+      await wait(() => app.run(wc, 'document.body.innerText.includes("test edit") && document.body.innerText.includes("Full access") && !!document.querySelector(".ProseMirror")'))
+      await wait(async () => await closedChats() === 0)
+      assert.equal((await tabs()).length, count)
+      console.log('reopened', p, old, wc)
+      return wc
+    }
+    const completedPage = await reopen()
+    delay = 7000
+    const reply = 'Reply-m' + (requests + 1)
+    await submit(completedPage, 'live after restore')
+    const live = await until(t => t.active && t.transcript.includes('live after restore'))
+    await wait(() => app.run(completedPage, 'document.body.innerText.includes("' + reply + '")'))
+    const livePage = await reopen()
+    assert.equal((await state()).active.turnId, live.active.turnId)
+    delay = 500
+    await submit(livePage, 'steer after restore', 'Steer message')
+    const result = await finished(2)
+    assert.equal(result.order.at(-1), live.active.turnId)
+    assert.match(result.transcript, /steer after restore/)
+    delay = 4000
+    await submit(livePage, 'stop after restore')
+    await until(t => t.active && t.transcript.includes('stop after restore'))
+    await wait(() => app.run(livePage, `(() => {
+      const stop = document.querySelector('button[aria-label="Stop run"]:enabled')
+      stop?.click()
+      return !!stop
+    })()`))
+    assert.equal((await until(t => !t.active)).states.at(-1), 'cancelled')
+    delay = 500
+    await submit(livePage, 'send after stop')
+    await until(t => t.active && t.transcript.includes('send after stop'))
+    await finished(4)
+    await restart(env)
+    await watch(id)
+    assert.match((await finished(4)).transcript, /send after stop/)
+    const idle = daemonSocket()
+    await restart(env, true)
+    await watch(id)
+    await finished(4)
+    assert.notEqual(daemonSocket(), idle)
+    await verifyIndex()
+    await checkChrome()
+    console.log('idle handoff', idle, daemonSocket())
   }
 }
 async function tabs() {
@@ -560,8 +719,7 @@ async function tabs() {
   await bench('closeTabs([' + JSON.stringify(tb) + '])')
   await wait(async () => !(await bench('snapshot()')).some((t) => t.tabId === tb))
   await bench("runShortcut('tabs.reopen-closed')")
-  await gettab(b)
-  const reopened = await page(b)
+  const reopened = await gettab(b)
   await text(reopened, 'Reply-m' + (marker + 2))
   assert.deepEqual(await transcript(reopened), after)
   await bench('openBrowserWindowForTest()')
@@ -575,21 +733,169 @@ async function tabs() {
   assert.deepEqual(await transcript(other), after)
   await watch(b)
   assert.equal((await finished(1)).transcript, settled.transcript)
+  await focus(reopened)
+  const burst = { hidden: Promise.withResolvers(), finish: Promise.withResolvers() }
+  streamTail = burst
+  await submit(reopened, 'fresh after restore')
+  await until(t => t.active && t.transcript.includes('fresh after restore'))
+  await text(reopened, 'Reply-m' + (marker + 3))
+  assert((await state()).active)
+  const latest = 'Array.from(document.querySelectorAll("[data-chat-turn-group]")).at(-1).innerText'
+  burst.hidden.resolve()
+  await wait(() => app.run(reopened, latest + '.includes("Streamed paragraph 0")'))
+  await sleep(500)
+  const midway = await app.run(reopened, latest)
+  assert.match(midway, /Streamed paragraph 1/)
+  assert.doesNotMatch(midway, /Streamed paragraph 64/)
+  await wait(() => app.run(reopened, latest + '.includes("Streamed paragraph 64")'))
+  burst.finish.resolve()
+  await finished(2)
+  streamTail = undefined
+  await submit(other, 'from the second window')
+  const third = await finished(3)
+  assert.match(third.transcript, /from the second window/)
+  await text(reopened, 'from the second window')
+}
+
+async function exerciseSurfaces() {
+  const bench = (cmd) => app.exec('window.__browserShellBenchmark.' + cmd)
+  const snapshot = () => bench('snapshot()')
+  const focus = async (id) => {
+    await bench('focusTab(' + id + ')')
+    await wait(async () => (await snapshot()).some((t) => t.tabId === id && t.active))
+  }
+  const fresh = async (provider) => {
+    const before = new Set((await snapshot()).map((t) => t.tabId))
+    await bench('addTab("radius://chat/")')
+    const wc = await wait(async () => (await snapshot()).find((t) => !before.has(t.tabId) && t.active)?.tabId)
+    await wait(() => app.run(wc, '!!window.chrome?.corona?.agent?.mutate && !!document.querySelector(".ProseMirror")'))
+    const runtime = request(provider, '').context.runtime
+    const prompt = 'Fresh ' + provider
+    await app.run(
+      wc,
+      'window.contentViewPage.postMessage("newtab:start-chat",' +
+        JSON.stringify({
+          prompt,
+          displayText: prompt,
+          clientMessageId: 'first-' + provider,
+          runtime,
+        }) +
+        ')',
+    )
+    const id = await wait(async () =>
+      new URL((await snapshot()).find((t) => t.tabId === wc).url).searchParams.get('id'),
+    )
+    await watch(id)
+    await wait(async () => (await snapshot()).find((t) => t.tabId === wc)?.title === prompt)
+    await wait(() => app.run(wc, 'document.title === ' + JSON.stringify(prompt)))
+    await finished(1)
+    const row = await invoke('lookupChatConversation', { conversationId: id })
+    assert.equal(row.runtime.selection.provider, provider)
+    console.log('fresh', provider, id, wc)
+    return { wc, id }
+  }
+  delay = 500
+  const a = await fresh('claude-code')
+  const b = await fresh('codex-bridge')
+  const mutate = (tab, cmd) =>
+    app.run(
+      tab.wc,
+      'chrome.corona.agent.mutate(' +
+        JSON.stringify({
+          conversationId: tab.id,
+          clientMessageId: 'fixture-' + Math.random(),
+          ...cmd,
+        }) +
+        ')',
+    )
+  // Hold the two provider replies until the split panes have both stopped.
+  restartTurn = Promise.withResolvers()
+  for (const tab of [a, b]) {
+    await watch(tab.id)
+    assert((await mutate(tab, { type: 'send', text: 'dual stream' })).ok)
+    await until((t) => t.active)
+    await wait(() => app.run(tab.wc, '!!document.querySelector(\'button[aria-label="Stop run"]\')'))
+    for (const type of ['queue', 'queue-clear', 'queue', 'queue-remove', 'queue', 'queue-steer']) {
+      assert(
+        (await mutate(tab, { type, text: 'queued', clientMessageId: tab.id + '-q', queuedMessageId: tab.id + '-q' }))
+          .ok,
+      )
+      await until((t) => t.queued?.length === (type === 'queue' ? 1 : 0))
+    }
+    await until((t) => t.active && t.transcript.includes('queued'))
+    await wait(() => app.run(tab.wc, 'document.body.innerText.includes("queued")'))
+  }
+  const web = []
+  for (let i = 0; i < 2; i++) {
+    const url = 'http://127.0.0.1:' + server.address().port + '/heavy' + i
+    await bench('addTab("' + url + '")')
+    const wc = await wait(async () => (await snapshot()).find((t) => t.url === url)?.tabId)
+    await wait(() => app.run(wc, 'document.readyState==="complete"'))
+    await app.run(
+      wc,
+      'document.body.innerHTML="<article><h1>News</h1><p>Heavy web page</p></article>".repeat(5000);document.body.offsetHeight',
+    )
+    web.push(wc)
+  }
+  const gaps = []
+  for (let i = 0; i < 5; i++)
+    for (const pair of [
+      [web[0], a],
+      [web[1], b],
+    ]) {
+      const [away, tab] = pair
+      await focus(away)
+      await focus(tab.wc)
+      gaps.push(
+        await app.run(
+          tab.wc,
+          `new Promise(resolve=>requestAnimationFrame(()=>{
+      const s=document.querySelector('[data-streaming-style-part="chat-scroll-container"]')
+      resolve(s.scrollHeight-s.scrollTop-s.clientHeight)
+    }))`,
+        ),
+      )
+    }
+  console.log('dual gaps', gaps)
+  assert(gaps.every((gap) => gap === 0))
+  await bench('splitActiveWithTabs([' + a.wc + '])')
+  for (const tab of [a, b]) {
+    await watch(tab.id)
+    assert((await mutate(tab, { type: 'cancel' })).ok)
+    assert.equal((await until((t) => !t.active)).states.at(-1), 'cancelled')
+  }
+  restartTurn.resolve()
+  restartTurn = undefined
+  console.log('split cancel passed')
+  await focus(a.wc)
+  const lift = await bench('beginTabTearOutForTest(' + a.wc + ')')
+  assert(lift)
+  await bench('commitTabTearOutForTest(' + JSON.stringify(lift.previewSessionId) + ',' + a.wc + ')')
+  await wait(async () => !(await snapshot()).some((t) => t.tabId === a.wc))
+  const other = await wait(
+    async () => (await app.windows()).find((w) => !w[2] && decodeURIComponent(w[1]).includes(a.id))?.[0],
+  )
+  await watch(a.id)
+  assert((await mutate({ ...a, wc: other }, { type: 'send', text: 'sent from torn tab' })).ok)
+  await until((t) => t.transcript.includes('sent from torn tab') && !t.active)
+  console.log('tearout send passed')
 }
 
 server.listen(0, '127.0.0.1', async () => {
   const timeout = setTimeout(() => {
     child?.kill('SIGKILL')
     process.exit(1)
-  }, 180000)
+  }, 270000)
   try {
     const env = { ...config(), NODE_OPTIONS: '--trace-warnings' }
     app = await openApp(env)
     await providers(env)
     await tabs()
+    await exerciseSurfaces()
     await quit()
     const logs = fs.readFileSync(root + '/main.log', 'utf8')
-    assert.doesNotMatch(logs, /MaxListenersExceededWarning|failed to parse initial tab session snapshot/)
+    assert.equal(logs.match(/main:restore-initial-windows:used-update-restart/g)?.length, 4)
+    assert.doesNotMatch(logs, /MaxListenersExceededWarning|The tab is no longer owned|failed to parse initial tab session snapshot/)
     console.log('PASS: providers, commands, reconnect, restart and activation')
   } catch (error) {
     console.error(error)

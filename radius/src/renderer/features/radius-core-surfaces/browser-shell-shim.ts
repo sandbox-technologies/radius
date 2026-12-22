@@ -28,6 +28,7 @@ import {
   CORONA_API_VERSION,
   CORONA_READY_TIMEOUT_MS,
   CORONA_REQUEST_TIMEOUT_MS,
+  CORONA_SLOW_REQUEST_TIMEOUT_MS,
   CoronaApiError,
   getCoronaActionPath,
   getCoronaStatePaths,
@@ -505,7 +506,7 @@ function installCoronaBridgeClient(bridge = getBridge()): CoronaBridgeClient {
       })
       lastError = serializeError(error)
       reject(error)
-    }, path === 'agent.sendSubagentMessage' ? 330_000 : CORONA_REQUEST_TIMEOUT_MS)
+    }, CORONA_SLOW_REQUEST_TIMEOUT_MS[path] ?? CORONA_REQUEST_TIMEOUT_MS)
     const retryTimeoutIds: number[] = []
     pendingRequests.set(requestId, {
       requestId,
@@ -784,9 +785,8 @@ export function installRadiusCoreSurfaceBrowserShellShim(): void {
       if (!bridge) return () => {}
       return bridge.onMessage('chat:snapshot', callback)
     },
-    start: (request: unknown) => requestOne(client, 'agent.start', request),
-    steer: (request: unknown) => requestOne(client, 'agent.steer', request),
-    stop: (request: unknown) => requestOne(client, 'agent.stop', request),
+    mutate: (request: import('@shared/internal-pages/contracts/chat').ConversationMutation | import('@shared/chat/contracts').ConversationReply) =>
+      requestOne(client, 'agent.mutate', request),
     resumeAdvice: (request: unknown) => requestOne(client, 'agent.resumeAdvice', request),
     dismissResumeWarning: (request: unknown) => requestOne(client, 'agent.dismissResumeWarning', request),
     connectAuth: (request: unknown) => requestOne(client, 'agent.connectAuth', request),
@@ -795,9 +795,9 @@ export function installRadiusCoreSurfaceBrowserShellShim(): void {
     sendSubagentMessage: (request: unknown) => requestOne(client, 'agent.sendSubagentMessage', request),
     getBackgroundTasks: (request: unknown) => requestOne(client, 'agent.getBackgroundTasks', request),
     stopBackgroundTask: (request: unknown) => requestOne(client, 'agent.stopBackgroundTask', request),
-    replyToPermission: (request: unknown) => requestOne(client, 'agent.replyToPermission', request),
-    replyToPlan: (request: unknown) => requestOne(client, 'agent.replyToPlan', request),
-    resolveQuestion: (request: unknown) => requestOne(client, 'agent.resolveQuestion', request),
+    replyToPermission: (request: unknown) => requestOne(client, 'agent.mutate', { type: 'replyToPermission', payload: request }),
+    replyToPlan: (request: unknown) => requestOne(client, 'agent.mutate', { type: 'replyToPlan', payload: request }),
+    resolveQuestion: (request: unknown) => requestOne(client, 'agent.mutate', { type: 'resolveQuestion', payload: request }),
     resolveApplicationIcon: (request: ChatApplicationIconRequest) =>
       requestOne<string | null>(client, 'agent.resolveApplicationIcon', request),
     onConversation: (limit: number, callback: (payload: unknown) => void, known: [string, string][]) =>
@@ -1054,11 +1054,11 @@ export function installRadiusCoreSurfaceBrowserShellShim(): void {
       return Promise.resolve()
     }),
     chatPermissionReply: existingBrowserShell.chatPermissionReply ?? ((payload: unknown) =>
-      requestOne(client, 'agent.replyToPermission', payload)),
+      requestOne(client, 'agent.mutate', { type: 'replyToPermission', payload: payload })),
     chatQuestionResolve: existingBrowserShell.chatQuestionResolve ?? ((payload: unknown) =>
-      requestOne(client, 'agent.resolveQuestion', payload)),
+      requestOne(client, 'agent.mutate', { type: 'resolveQuestion', payload: payload })),
     chatPlanReply: existingBrowserShell.chatPlanReply ?? ((payload: unknown) =>
-      requestOne(client, 'agent.replyToPlan', payload)),
+      requestOne(client, 'agent.mutate', { type: 'replyToPlan', payload: payload })),
     // Full-page chat has no browser-shell preload; use the existing ContentView
     // request transport while preserving the direct preload on host surfaces.
     resolveChatApplicationIcon: existingBrowserShell.resolveChatApplicationIcon ?? agent.resolveApplicationIcon,

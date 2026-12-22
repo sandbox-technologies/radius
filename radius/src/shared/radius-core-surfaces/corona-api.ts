@@ -1,7 +1,15 @@
+import { RADIUSD_CALL_TIMEOUT_MS } from '../chat/conversation'
+
 export const CORONA_API_VERSION = 1
 
 export const CORONA_READY_TIMEOUT_MS = 10_000
 export const CORONA_REQUEST_TIMEOUT_MS = 15_000
+/** Requests whose owner may take longer than an ordinary call. A chat write must
+ * outlast radiusd: giving up first reports a failure for a message that can still arrive. */
+export const CORONA_SLOW_REQUEST_TIMEOUT_MS: Readonly<Record<string, number>> = {
+  'agent.sendSubagentMessage': 330_000,
+  'agent.mutate': RADIUSD_CALL_TIMEOUT_MS + 10_000,
+}
 
 export const CORONA_ERROR_CODES = [
   'HOST_NOT_READY',
@@ -357,9 +365,7 @@ export const CORONA_DOMAIN_REGISTRY = {
   },
   agent: {
     actions: {
-      start: 'agent.start',
-      steer: 'agent.steer',
-      stop: 'agent.stop',
+      mutate: 'agent.mutate',
       resumeAdvice: 'agent.resumeAdvice',
       dismissResumeWarning: 'agent.dismissResumeWarning',
       connectAuth: 'agent.connectAuth',
@@ -368,9 +374,6 @@ export const CORONA_DOMAIN_REGISTRY = {
       sendSubagentMessage: 'agent.sendSubagentMessage',
       getBackgroundTasks: 'agent.getBackgroundTasks',
       stopBackgroundTask: 'agent.stopBackgroundTask',
-      replyToPermission: 'agent.replyToPermission',
-      replyToPlan: 'agent.replyToPlan',
-      resolveQuestion: 'agent.resolveQuestion',
       resolveApplicationIcon: 'agent.resolveApplicationIcon',
       focusBrowserPreviewTarget: 'agent.focusBrowserPreviewTarget',
       resumeBrowserPreview: 'agent.resumeBrowserPreview',

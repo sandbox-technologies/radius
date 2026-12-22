@@ -152,7 +152,6 @@ test('Radius Core chat page owns the newtab UI and conversation chats', () => {
   const chatBranchDropdownSource = readRadiusSource('src/renderer/features/chat/components/chat-branch-dropdown.tsx')
   const chatBridgeSource = readRadiusSource('src/renderer/features/tabs/runtime/renderer-chat-internal-page-runtime.ts')
   const chatCommandBridgeSource = readRadiusSource('src/renderer/features/tabs/hooks/chat-command-bridge.ts')
-  const chatTitleRequestSource = readRadiusSource('src/renderer/internal-pages/chat/use-chat-title-request.ts')
   const commandHandlersSource = readRadiusSource('src/renderer/features/tabs/internal-pages/newtab-command-handlers.ts')
   const projectGitBridgeSource = readRadiusSource('src/renderer/features/tabs/runtime/renderer-project-git-bridge-service.ts')
   const projectGitSurfaceStateSource = readRadiusSource('src/renderer/features/tabs/internal-pages/project-git-surface-state.ts')
@@ -200,12 +199,10 @@ test('Radius Core chat page owns the newtab UI and conversation chats', () => {
   assert.match(chatPageSource, /draftHydratedRef/)
   assert.match(chatPageSource, /clearEditorContent\(editorRef\.current\)/)
   assert.match(chatPageSource, /const queueContent = React\.useCallback/)
-  assert.match(chatPageSource, /materializeImageAttachmentsForSend\(attachments\.attachments\)[\s\S]*enqueueContent\(/)
+  assert.match(chatPageSource, /takeComposer\(content, mentionContexts\)[\s\S]*enqueueContent\(/)
   assert.match(chatPageSource, /attachments\.restoreAttachments\(queued\.imageAttachments\)/)
-  assert.match(chatPageSource, /onSteer: \(id: string\) =>/)
+  assert.match(chatPageSource, /onSteer: !canSteer \? undefined : async \(id: string\) =>/)
   assert.match(chatPageSource, /type: 'queue-steer'[\s\S]*queuedMessageId: id/)
-  assert.match(chatPageSource, /useChatTitleRequest/)
-  assert.match(chatTitleRequestSource, /type: 'generate-title'/)
   // 57693d8c4f replaced the one-shot didAutoFocusComposerRef with the shared
   // pageFocus controller: the editor binds as the focus target and flushes.
   assert.match(chatPageSource, /const unbind = pageFocus\.bind\(focusChatInput\)/)
@@ -389,40 +386,22 @@ test('chat internal-page bridge exposes one snapshot stream and one command lane
   assert.match(bridgeSource, /conversation: toConversationSnapshot\(selected\)/)
   assert.match(bridgeSource, /const snapshotRuntime = context\?\.runtime/)
   assert.match(bridgeSource, /snapshotRuntime \? \{ runtime: snapshotRuntime \} : \{\}/)
-  assert.match(bridgeSource, /watchConversation\(selected\.conversation\.id/)
   assert.doesNotMatch(bridgeSource, /hydrateBrowserShellChatTurnJournal|subscribeHydratedBrowserShellActiveTurn|RadiusAgentEventReducer/)
   assert.match(turnHydrationSource, /agent\?\.onConversation/)
-  assert.match(bridgeSource, /submitPageMessage\(session\.context/)
-  assert.match(bridgeSource, /replacesMessageId: command\.resubmit\?\.messageId/)
-  assert.match(bridgeSource, /then\(\(\) => settleSendResult\(\{ ok: true \}\)/)
-  assert.deepEqual(toChatPageCommand({ type: 'generate-title', chatId: 'c', userMessage: ' First ' }),
-    { type: 'generate-title', chatId: 'c', userMessage: 'First' })
-  assert.equal(toChatPageCommand({ type: 'generate-title', chatId: 'c', userMessage: ' ' }), null)
-  assert.match(bridgeSource, /maybeGenerateConversationTitle/)
-  assert.match(bridgeSource, /updateConversationLabel\(/)
+  assert.doesNotMatch(bridgeSource, /submitPageMessage|settleSendResult|maybeGenerateConversationTitle/)
+  assert.equal(toChatPageCommand({ type: 'generate-title', chatId: 'c', userMessage: 'First' }), null)
   assert.match(hostBridgeSource, /browserTabs: chatState\.browserTabs/)
   assert.match(bridgeSource, /resolveChatContext\(selected, \{ browserTabs: getDeps\(\)\.browserTabs \}\)/)
   assert.doesNotMatch(bridgeSource, /refreshSelectedChatSnapshotRef/)
-  assert.match(
-    bridgeSource,
-    /selectedSessionStillCurrent[\s\S]*currentSelectedSession\.context\.identity\.scopeId === context\.identity\.scopeId[\s\S]*currentSelectedSession\.context\.identity\.projectPath === context\.identity\.projectPath/,
-    'send commands must refresh the cached live session after a project attachment migrates the same conversation into project scope',
-  )
   assert.doesNotMatch(bridgeSource, /persistSessionSoon/)
   assert.match(bridgeSource, /getPendingSeedForBrowserTab\(activeTab\.tabId\)/)
   assert.match(bridgeSource, /pendingSeedImageAttachmentsByBrowserTabId/)
   assert.match(bridgeSource, /imageAttachments\.length \? \{ imageAttachments \}/)
-  assert.match(bridgeSource, /clearPendingSeedForBrowserTab\(session\.identity\.browserTabId\)/)
   for (const command of [
-    { type: 'send', chatId: 'c', text: 'Hello' },
-    { type: 'steer', chatId: 'c', text: 'Next' },
-    { type: 'select-runtime', chatId: 'c', runtime: { model: 'chosen' }, userPick: true },
-    { type: 'update-runtime', chatId: 'c', runtime: { model: 'chosen' } },
     { type: 'set-draft', chatId: 'c', value: 'Draft' },
   ]) assert.deepEqual(toChatPageCommand(command), command)
   assert.match(chatContractSource, /export interface ChatPageSnapshot/)
   assert.match(chatContractSource, /export interface ChatPageConversationSnapshot/)
-  assert.match(chatContractSource, /export interface ChatPageSessionSnapshot/)
   assert.doesNotMatch(chatContractSource, /messages\?: ChatMessage\[\]/)
   assert.doesNotMatch(chatContractSource, /agentRuns\?: AgentRunEntry\[\]/)
   assert.match(chatContractSource, /export interface ChatPageComposerSnapshot/)
@@ -435,14 +414,11 @@ test('chat internal-page bridge exposes one snapshot stream and one command lane
   assert.match(chatContractSource, /type: 'cancel'/)
   assert.doesNotMatch(chatContractSource, /type: 'continue'/)
   assert.match(chatContractSource, /type: 'select-runtime'/)
-  assert.match(chatContractSource, /type: 'update-runtime'/)
   assert.match(chatContractSource, /type: 'set-draft'/)
   assert.match(chatContractSource, /'newtab:attach-files': channel<Record<string, never>>\(\)/)
-  assert.match(chatContractSource, /type: 'permission-reply'/)
   assert.match(chatContractSource, /type: 'open-settings'/)
   assert.match(chatContractSource, /'chat:command': channel<ChatPageCommand>/)
   assert.match(chatContractSource, /'chat:snapshot': channel<ChatPageSnapshot>/)
-  assert.match(chatContractSource, /'chat:command-result': channel<ChatPageCommandResult>/)
   assert.match(chatPageSource, /installRadiusCoreSurfaceBrowserShellShim\(\)/)
   assert.match(chatPageSource, /function getRadiusCoreChatApi/)
   assert.match(chatPageSource, /presentationGeneration: BOOTSTRAP_PRESENTATION_SEED\?\.generation \?\? null/)
@@ -453,8 +429,7 @@ test('chat internal-page bridge exposes one snapshot stream and one command lane
   assert.match(chatPageSource, /pendingUserMessages/)
   assert.match(chatPageSource, /internal-page:resubmit-requested/)
   assert.match(chatPageSource, /const resubmitAttachments = resolveResubmitAttachments\(payload\)/)
-  assert.match(chatPageSource, /chatCommandResultWaiter\.wait\(clientMessageId, \{\s*operation: options\.resubmit \? 'resubmit' : 'send', conversationId: resolvedChatId,\s*\}\)/)
-  assert.match(chatPageSource, /const result = await receipt/)
+  assert.match(chatPageSource, /const result = await mutateConversation/)
   assert.match(
     chatPageSource,
     /const submitted = await submitTextRef\.current\(payload\.combinedMessage,[\s\S]*attachments: resubmitAttachments,[\s\S]*includeComposerAttachments: false,[\s\S]*clearComposerOnSend: false,[\s\S]*messageIndex: payload\.messageIndex/,

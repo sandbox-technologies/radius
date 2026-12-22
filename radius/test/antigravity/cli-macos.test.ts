@@ -3,11 +3,11 @@ import { once } from 'node:events'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Readable, Writable } from 'node:stream'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { ClientSideConnection, PROTOCOL_VERSION, ndJsonStream } from '@agentclientprotocol/sdk'
 
+import { connectAcp, type AcpClient } from '../../src/main/lib/acp/connection.ts'
+import { acpCatalogFromModels, type AcpSessionCatalog } from '../../src/main/lib/acp/model-catalog.ts'
 import { ensureAgentRuntimeExecutable } from '../../src/main/lib/agent-runtime/binary-installer.ts'
 import { ANTIGRAVITY_ACP_APP_DATA_DIRECTORY, launchAntigravityAcp } from '../../src/main/lib/antigravity/launch.ts'
 
@@ -37,29 +37,17 @@ test('the pinned Antigravity CLI loads a session created by a previous process',
   }))
   const environment = { HOME: root, GEMINI_API_KEY: 'radius-session-test-key' }
 
-  async function withAcp<T>(use: (acp: ClientSideConnection) => Promise<T>): Promise<T> {
+  async function withAcp<T>(use: (acp: AcpClient) => Promise<T>): Promise<T> {
     const child = await launchAntigravityAcp(executable, cwd, profile, environment, AbortSignal.timeout(20_000))
     let stderr = ''
     child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk })
     const closed = once(child, 'close')
-    const acp = new ClientSideConnection(() => ({
-      async sessionUpdate() {},
-      async requestPermission() { return { outcome: { outcome: 'cancelled' } } },
-    }), ndJsonStream(
-      Writable.toWeb(child.stdin) as WritableStream<Uint8Array>,
-      Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>,
-    ))
-    void acp.closed.catch(() => {})
+    const exited = closed.then((): never => { throw new Error(`Antigravity exited during an ACP request. ${stderr}`) })
+    const acp = connectAcp(child, { label: 'Antigravity', exited })
     try {
-      return await Promise.race([
-        (async () => {
-          const initialized = await acp.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
-          assert.equal(initialized.protocolVersion, PROTOCOL_VERSION)
-          assert.equal(initialized.agentCapabilities?.loadSession, true)
-          return await use(acp)
-        })(),
-        closed.then(() => { throw new Error(`Antigravity exited during an ACP request. ${stderr}`) }),
-      ])
+      const initialized = await acp.initialize()
+      assert.equal(initialized.agentCapabilities?.loadSession, true)
+      return await use(acp)
     } finally {
       child.stdin.end()
       const [exitCode] = await closed
@@ -68,8 +56,16 @@ test('the pinned Antigravity CLI loads a session created by a previous process',
   }
 
   const params = { cwd, mcpServers: [] }
-  const { sessionId } = await withAcp((acp) => acp.newSession(params))
-  assert.ok(sessionId)
-  const loaded = await withAcp((acp) => acp.loadSession({ ...params, sessionId }))
-  assert.ok(loaded)
+  // Radius has no other source for the model picker.
+  const assertModels = (session: AcpSessionCatalog) => {
+    const catalog = acpCatalogFromModels({
+      provider: 'antigravity', label: 'Antigravity', shortLabel: 'Antigravity', defaultModel: 'antigravity-default', models: [],
+    }, session)
+    assert.ok(catalog?.models.length)
+    assert.ok(catalog.providerDefaultModel)
+  }
+  const created = await withAcp((acp) => acp.newSession(params))
+  assert.ok(created.sessionId)
+  assertModels(created)
+  assertModels(await withAcp((acp) => acp.loadSession({ ...params, sessionId: created.sessionId })))
 })

@@ -278,9 +278,9 @@ function parkAcpSession(
         const allowImages = peer.promptCapabilities === undefined || peer.promptCapabilities.image === true
         const steerImages = allowImages ? (images ?? []) : []
         try {
-          const result = await peer.call(peer.acp.prompt({
+          const result = await peer.acp.prompt({
             sessionId, prompt: [{ type: 'text', text: message }, ...steerImages],
-          }))
+          })
           setImmediate(() => finish(result.stopReason === 'end_turn'
             ? { ok: true, reason: 'completed' }
             : { ok: false, reason: 'error', message: `${label} stopped: ${result.stopReason}.` }))
@@ -472,21 +472,21 @@ export async function runAcpTurn(input: RuntimeAgentTurnStartInput, options: Acp
       }
       return requestAcpPermission(params, input, transcript, permissions, () => streaming && !aborted, { provider })
     }
-    currentPeer.configuration = await currentPeer.call(applyAcpApprovalMode(
+    currentPeer.configuration = await applyAcpApprovalMode(
       acp,
       sessionId,
       currentPeer.configuration,
       request.context.runtime.permissionMode,
       planMode ? 'plan' : undefined,
-    ))
-    currentPeer.configuration = await currentPeer.call(applyAcpModel(acp, sessionId, currentPeer.configuration,
+    )
+    currentPeer.configuration = await applyAcpModel(acp, sessionId, currentPeer.configuration,
       request.context.runtime.model?.trim() || request.request.model?.trim(),
       request.context.runtime.intelligenceLevel,
-      { provider, label, allowLegacyVariants: options.allowLegacyModelVariants }))
+      { provider, label, allowLegacyVariants: options.allowLegacyModelVariants })
     if (aborted) throw new Error(`${label} turn cancelled.`)
     streaming = true
     const activeSessionId = sessionId
-    prompt = blocks => currentPeer.call(acp.prompt({ sessionId: activeSessionId, prompt: blocks }))
+    prompt = blocks => acp.prompt({ sessionId: activeSessionId, prompt: blocks })
     latestPrompt = prompt(content)
     if (supportsSteering) sink.readyForSteer?.()
     let result: PromptResponse
@@ -501,7 +501,8 @@ export async function runAcpTurn(input: RuntimeAgentTurnStartInput, options: Acp
       if (latestPrompt !== current) continue
       if (!aborted && result.stopReason === 'end_turn') {
         const pending = background?.wait()
-        if (pending) await currentPeer.call(pending)
+        // Background work ends with a notification, so a dead agent has to end the wait.
+        if (pending) await Promise.race([pending, currentPeer.terminated])
       }
       if (latestPrompt === current) break
     }

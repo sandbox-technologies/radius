@@ -47,7 +47,6 @@ function createHarness(options: { enqueue?: () => unknown; navigate?: () => Prom
   const enqueued: unknown[] = []
   const runtimeTurns: unknown[] = []
   const runtimePatches: unknown[] = []
-  const labels: unknown[] = []
   const publishedContexts: unknown[] = []
   const navigations: unknown[] = []
   const createdConversations: unknown[] = []
@@ -128,10 +127,6 @@ function createHarness(options: { enqueue?: () => unknown; navigate?: () => Prom
         pendingSeeds.push(args)
         return true
       },
-      updateConversationLabel: (...args: unknown[]) => {
-        labels.push(args)
-        return true
-      },
     } as ConstructorParameters<typeof RendererChatTabRoutingService>[1],
     {
       beginConversationTurn: (...args: unknown[]) => {
@@ -163,10 +158,6 @@ function createHarness(options: { enqueue?: () => unknown; navigate?: () => Prom
         enqueued.push(message)
         return options.enqueue?.()
       },
-      generateTitle: async (options) => {
-        order.push('title')
-        options.onTitle('Native routing')
-      },
       publishContext: (...args) => {
         order.push('publish-context')
         publishedContexts.push(args)
@@ -180,7 +171,6 @@ function createHarness(options: { enqueue?: () => unknown; navigate?: () => Prom
     eventListener: () => eventListener,
     historyListener: () => historyListener,
     eventReleases: () => eventReleases,
-    labels,
     navigations,
     order,
     pendingSeeds,
@@ -237,7 +227,6 @@ test('newtab modern chat start commits identity and message before in-place navi
     'seed',
     'publish-context',
     'enqueue',
-    'title',
     'select',
     'replace',
   ])
@@ -260,7 +249,6 @@ test('newtab modern chat start commits identity and message before in-place navi
     options: { tabId: 7, chatId: 'chat-7' },
     url: 'radius://chat/?id=chat-7',
   }])
-  assert.equal(harness.labels.length, 1)
   assert.equal(harness.service.release(owner), true)
   assert.equal(harness.eventReleases(), 2)
 })

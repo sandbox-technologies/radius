@@ -70,7 +70,6 @@ test('Try again and its shortcut preserve failed work and append one Codex recov
     assert.equal(h.sends.length, 2)
     assert.equal(h.resubmits.length, 2, 'other errors retain the existing retry behavior')
   } finally {
-    h.waiter.dispose()
     await act(async () => root.unmount())
     for (const [key, descriptor] of previous) {
       if (descriptor) Object.defineProperty(globalThis, key, descriptor)

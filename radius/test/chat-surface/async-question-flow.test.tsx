@@ -7,7 +7,6 @@ import type { AgentRunEntry } from '@inspector/chat-core'
 import { serializeAsyncQuestionReplies, asyncQuestionItemId } from '../../src/shared/chat/async-question-replies'
 import { useAsyncQuestionFlow } from '../../src/renderer/features/chat/components/use-async-question-flow'
 import { AsyncQuestionChip, AsyncQuestionProvider } from '../../../packages/chat-ui/src/tools/AsyncQuestionChip'
-import { ChatCommandResultWaiter } from '../../src/renderer/internal-pages/chat/chat-command-result-waiter'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 const runs: AgentRunEntry[] = [{ key: 'run', runId: 'run', turnId: 'turn', turnIndex: 0, items: [{ kind: 'assistant', key: 'q', runId: 'run', segmentId: 'q', text: 'Which format?', isFinal: true, asyncQuestions: [{ question: 'Which format?', header: 'Format', answerKey: '0', options: [{ label: 'Markdown' }] }] }] }]
@@ -78,24 +77,20 @@ it('keeps question controls stable as unrelated text streams and refreshes them 
 })
 
 it('a matching host receipt completes Sending once and preserves the composer draft', async () => {
-  const waiter = new ChatCommandResultWaiter()
+  const receipt = Promise.withResolvers<void>()
   const resolve = vi.fn().mockResolvedValue({ ok: true })
   Object.defineProperty(window, 'browserShell', { configurable: true, value: { chatQuestionResolve: resolve } })
   await mountTranscript({ send: async () => {
-    const result = await waiter.wait('answer-1', { operation: 'question-answer', conversationId: 'chat', turnId: 'turn' })
-    if (!result.ok) throw new Error(result.error)
+    await receipt.promise
   } })
   await clickText('1Markdown')
   await clickText('Send')
   expect(container.textContent).toContain('Sending')
   expect(resolve).not.toHaveBeenCalled()
-  await act(async () => { waiter.settle({ clientMessageId: 'unrelated', ok: true }) })
-  expect(resolve).not.toHaveBeenCalled()
-  await act(async () => { waiter.settle({ clientMessageId: 'answer-1', ok: true }) })
+  await act(async () => { receipt.resolve() })
   expect(resolve).toHaveBeenCalledExactlyOnceWith({ conversationId: 'chat', turnId: 'turn', itemId: 'q', resolution: 'answered' })
   expect(container.querySelector('[data-async-question-state="answered"]')).not.toBeNull()
   expect(container.querySelector<HTMLInputElement>('[aria-label="Composer draft"]')?.value).toBe('Keep this draft')
-  waiter.dispose()
 })
 
 it('reopens a collapsed question in the active turn with its draft, then answers the original item once', async () => {
