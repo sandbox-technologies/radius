@@ -84,7 +84,7 @@ test('browser harness cursor coordinator scopes moves by explicit target id and 
 
   const desktop = await source('radius/src/main/lib/chat/chat-turn-runtime.ts')
   assert.match(chatTurnService, /emitHostEffect\(\{ type: 'started'[\s\S]*browserHarnessContextForTurn\(active\.request, active\.controlLease\)/)
-  assert.match(desktop, /adoptBrowserHarnessControlLease\(lease, effect\.provider\)/)
+  assert.match(desktop, /adoptBrowserHarnessControlLease\(lease, effect\.provider[,)]/)
   assert.match(desktop, /registerBrowserHarnessCursorTurn\(lease, origin\.sender\)/)
   assert.match(desktop, /unregisterBrowserHarnessCursorTurn\(lease\)/)
   assert.match(coordinator, /function unregisterBrowserHarnessCursorTurn[\s\S]*hideBrowserHarnessCursorForLease\(lease\)/)

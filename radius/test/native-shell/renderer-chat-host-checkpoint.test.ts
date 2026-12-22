@@ -9,6 +9,8 @@ import { createEmptyChatConversationsState, loadInitialChatConversationsState, p
 import { conversationRuntimePersistence, type BrowserShellChatHostState } from '../../src/renderer/features/chat/host/browser-shell-chat-host-state'
 import { encodeChatHostCheckpoint, decodeChatHostCheckpoint, prepareChatHostCheckpointRestore, type ChatHostCheckpointScope } from '../../src/renderer/features/chat/host/renderer-chat-host-checkpoint'
 import { buildChatConversationIndexEntries } from '../../src/renderer/features/chat/host/chat-conversation-index-sync'
+import { RendererChatRuntimeService } from '../../src/renderer/features/chat/host/renderer-chat-runtime-service'
+import type { ConversationWrite } from '../../src/shared/chat/contracts'
 import { RendererChatHostStore, type RendererChatHostPersistenceHost } from '../../src/renderer/features/chat/host/renderer-chat-host-store'
 
 const scope: ChatHostCheckpointScope = { windowId: 7, profileId: 'profile-a', spaceId: 'space-a', partition: 'profile-a', private: false }
@@ -85,8 +87,8 @@ test('restoring an acknowledged old choice cannot overwrite newer durable runtim
     assert.equal(store.getSnapshot().runtimeByConversationId[id].model, 'codex-bridge/old-choice', 'Checkpoint is lossless until fresh metadata is reconciled')
     store.dispatch({ kind: 'setRuntimeSelection', conversationId: id, patch: { model: 'codex-bridge/explicit-new-choice' } })
     await new Promise<void>(resolve => setImmediate(resolve))
-    assert.equal(writes.at(-1)?.[1], false, 'An actual user edit remains authoritative')
-    assert.equal(durableModel, 'codex-bridge/explicit-new-choice')
+    assert.equal(writes.at(-1)?.[1], true, 'The index only fills missing selections; explicit choices commit in radiusd')
+    assert.equal(durableModel, 'codex-bridge/newer-choice')
   } finally { store.dispose() }
 })
 
@@ -211,9 +213,30 @@ test('checkpoint preparation reads newer metadata from real SQLite while preserv
       await new Promise<void>(resolve => setImmediate(resolve))
       assert.equal(index.getByConversationId('chat-0')?.label, 'Even newer rename')
       assert.equal(index.getByConversationId('chat-0')?.lastUsedAt, 20)
-      store.dispatch({ kind: 'setRuntimeSelection', conversationId: 'chat-0', patch: { model: 'explicit-user-model' } })
-      await new Promise<void>(resolve => setImmediate(resolve))
-      assert.equal(index.getByConversationId('chat-0')?.runtime?.selection.model, 'explicit-user-model')
+      const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
+      Object.defineProperty(globalThis, 'window', { configurable: true, value: { browserShell: {
+        chatWrite: async (write: Extract<ConversationWrite, { type: 'select-runtime' }>) => {
+          assert.equal(write.type, 'select-runtime')
+          index.selectRuntime(write.identity, write.runtime)
+          return { ok: true }
+        },
+      } } })
+      try {
+        const runtime = new RendererChatRuntimeService(store,
+          { getSnapshot: () => ({ declaredChatDefaults: null }), subscribe: () => () => {} },
+          { getSnapshot: () => ({ statuses: null }), subscribe: () => () => {} },
+          { getExtras: (id: number) => extras[id], updateExtras: () => {} } as never)
+        runtime.setRuntimeSelection('chat-0', { model: 'codex-bridge/gpt-5.4', chatMode: 'agent' })
+        await new Promise<void>(resolve => setImmediate(resolve))
+        assert.equal(index.getByConversationId('chat-0')?.runtime?.selection.chatMode, 'agent', 'Approving a plan must survive the next metadata update')
+        const saved = index.getByConversationId('chat-0')?.updatedAt
+        runtime.setRuntimeSelection('chat-0', { agentExecutionMode: 'project' })
+        assert.equal(index.getByConversationId('chat-0')?.updatedAt, saved, 'Execution mode is not a saved choice')
+      } finally {
+        if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow)
+        else Reflect.deleteProperty(globalThis, 'window')
+      }
+      assert.equal(index.getByConversationId('chat-0')?.runtime?.selection.model, 'codex-bridge/gpt-5.4')
       assert.equal(index.getByConversationId('chat-0')?.label, 'Even newer rename')
       // Isolate the durable-ownership failure below from the separate pending
       // submission admission guard. Passive conversation drafts stay intact.

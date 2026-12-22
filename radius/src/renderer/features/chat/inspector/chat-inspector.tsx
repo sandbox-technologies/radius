@@ -33,7 +33,8 @@ function Collection({ size, title, children }: {
 export interface ChatInspectorProps {
   conversationId: string
   chatTitle?: string
-  inSplitPane?: boolean
+  // Until the host confirms standalone layout, leave the title to the shell.
+  inSplitPane: boolean | undefined
   workspacePath?: string
   api: ChatInspectorApi
   agents: SubagentSummary[]
@@ -49,6 +50,7 @@ const branchReview = { mode: 'branch' } as const
 
 export function ChatInspector(props: ChatInspectorProps) {
   const { conversationId, api, workspacePath, agents } = props
+  const showHeader = props.inSplitPane === false
   const [expanded, setExpanded] = React.useState(false)
   const { snapshot, loading, error, client } = useChatInspector(api, conversationId, workspacePath, expanded ? branchReview : undefined)
   const panel = React.useRef<HTMLElement>(null)
@@ -84,7 +86,7 @@ export function ChatInspector(props: ChatInspectorProps) {
     const document = inspector.ownerDocument
     const dismissOnEscape = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.key !== 'Escape' || !root.contains(event.target as Node)) return
-      if (!props.inSplitPane && !button.current?.getClientRects().length) return
+      if (showHeader && !button.current?.getClientRects().length) return
       event.preventDefault()
       close(true)
     }
@@ -99,7 +101,7 @@ export function ChatInspector(props: ChatInspectorProps) {
       document.removeEventListener('keydown', dismissOnEscape)
       document.removeEventListener('pointerdown', dismissOutside, true)
     }
-  }, [close, expanded, panel, props.inSplitPane])
+  }, [close, expanded, panel, showHeader])
   React.useEffect(() => {
     if (!expanded && restoreFocus.current) { restoreFocus.current = false; button.current?.focus() }
   }, [expanded])
@@ -165,7 +167,7 @@ export function ChatInspector(props: ChatInspectorProps) {
   const headerTitle = folderName ? `${folderName} / ${chatTitle}` : chatTitle
 
   return <>
-    {!props.inSplitPane ? <header className="chat-inspector-header">
+    {showHeader ? <header className="chat-inspector-header">
       <div className="chat-inspector-title" title={headerTitle}>
         {folderName ? <img src={projectFolderIconDataUri()} width={18} height={18} alt="" draggable={false} /> : null}
         <span className="chat-inspector-title-text">
@@ -203,7 +205,7 @@ export function ChatInspector(props: ChatInspectorProps) {
         </button>
       </div>
     </header> : null}
-    <aside ref={panel} className="chat-inspector" data-pane={props.inSplitPane === true} data-expanded={expanded} aria-label="Chat details">
+    <aside ref={panel} className="chat-inspector" data-pane={!showHeader} data-expanded={expanded} aria-label="Chat details">
     <div ref={panelBody} id={panelId} className="chat-inspector-body">
       {workspace && props.onOpenChanges ? (
         <button

@@ -9,6 +9,7 @@ import { pageReferencesFromTabAttachments } from '../../src/renderer/features/ch
 import { buildUserMessageEntries } from '../../src/renderer/features/chat/components/chat-surface.helpers.ts'
 import { createChatPageContextBootstrap } from '../../src/renderer/internal-pages/chat/page-context-bootstrap.ts'
 import { pageContextForChat, withChatPageContextSeed } from '../../src/shared/chat/chat-page-context.ts'
+import { runtimeSelectionForProviderExecution } from '../../src/shared/chat/browser-shell-runtime-selection.ts'
 import type { ChatMessage } from '@inspector/contracts'
 
 const page = { kind: 'browser-tab' as const, path: 'browser-tab', id: 'tab:7', tabId: 'tab:7',
@@ -48,7 +49,7 @@ for (const queue of [true, false]) {
       context: { runtime, identity: { sessionId: 's', conversationId: 'c', scopeId: 'd' } },
       message: { clientMessageId: 'sent', text: 'Question', displayText: 'Question', tabAttachments, mentionContexts: [page] },
       options: { queue }, pageReferencesFromTabAttachments,
-      window: { browserShell: { chatTurnStart: (request: unknown) => { calls.push(plain(request)); return { ok: true } } } },
+      window: { browserShell: { chatWrite: (write: any) => { assert.equal(write.type, 'submit'); calls.push(plain(write.request)); return { ok: true } } } },
       runtimeSelectionForProviderExecution: () => runtime, stripTransientAttachmentData: () => [],
       startChatSubmissionTrace: () => ({ finish() {} }), chatSteerBlockReason: () => null,
     })
@@ -63,6 +64,24 @@ for (const queue of [true, false]) {
     assert.equal(call.request.messages[0].metadata.tabAttachments, undefined)
   })
 }
+
+test('a provider permission fallback is sent beside the choice it replaces', async () => {
+  const transport = source('renderer/features/chat/transport/submit-page-message.ts')
+  const submit = find(transport, node => ts.isFunctionDeclaration(node) && node.name?.text === 'submitPageMessage')!
+  const send = async (permissionMode: string) => {
+    let request: any
+    await evaluate(submit.getText(transport) + '\nsubmitPageMessage(context, message, {})', {
+      context: { runtime: { provider: 'cursor', model: 'cursor/composer-2.5', permissionMode }, identity: { sessionId: 's', conversationId: 'c', scopeId: 'd' } },
+      message: { clientMessageId: 'sent', text: 'Hi', displayText: 'Hi' }, pageReferencesFromTabAttachments,
+      window: { browserShell: { chatWrite: (write: any) => { request = plain(write.request); return { ok: true } } } },
+      runtimeSelectionForProviderExecution, stripTransientAttachmentData: () => [],
+      startChatSubmissionTrace: () => ({ finish() {} }), chatSteerBlockReason: () => null,
+    })
+    return [request.context.runtime.permissionMode, request.selectedPermissionMode]
+  }
+  assert.deepEqual(await send('ask'), ['default', 'ask'])
+  assert.deepEqual(await send('default'), ['default', undefined])
+})
 
 test('consuming a sent seed survives reload and queue-edit restores only that document context', () => {
   let url = withChatPageContextSeed('radius://chat/?id=chat', { chatId: 'chat', page })
@@ -91,8 +110,8 @@ test('composer send, queue and edit paths keep the seed in exactly one place', (
   assert.equal((main.match(/consumePageContext\(mentionContexts\)/g) ?? []).length, 3,
     'start, ordinary send and the shared enqueue path each consume their snapshot once')
   assert.match(main, /pageReferences,\s+providerId:/)
-  assert.equal((main.match(/echoUserMessage\(clientMessageId\)/g) ?? []).length, 2,
-    'both optimistic send branches use the same page reference')
+  assert.equal((main.match(/echoUserMessage\(clientMessageId\)/g) ?? []).length, 3,
+    'start, ordinary send and its retry use the same page reference')
   assert.match(main, /const shouldClearComposer = \(\) => options\.clearComposerOnSend !== false && !heldDraftChanged\(\)/)
   assert.match(main, /if \(!shouldClearComposer\(\)\) return[\s\S]*if \(options\.includeComposerAttachments !== false\) \{[^}]+consumePageContext\(mentionContexts\)/)
   assert.match(main, /if \(clearComposer && options\.includeComposerAttachments !== false\) \{\s+consumePageContext\(mentionContexts\)/)

@@ -28,7 +28,7 @@ await json(join(fixture.profile,'browser-shell-profiles.json'),{version:1,defaul
 await json(join(fixture.profile,'browser-shell-space-catalog.json'),{version:1,spaces})
 await json(join(fixture.profile,'browser-shell-spaces.json'),{version:2,activeSpaceId:'work'})
 if(associations)await json(join(fixture.profile,'browser-shell-space-sessions.json'),associations)
-await writeFile(join(fixture.radiusHome,'config.toml'),'version = 1\n[browser]\ndefault_profile = "work"\n[preferences]\nwarn_before_quitting = false\nupdate_automatically = false\nshare_chat_telemetry = false\nshare_content_data = false\n')
+await writeFile(join(fixture.radiusHome,'config.toml'),'version = 1\n[browser]\ndefault_profile = "work"\n[preferences]\nwarn_before_quitting = false\nupdate_automatically = false\nshare_chat_telemetry = false\n')
 const originalBootstrap=await readFile(fixture.bootstrap,'utf8')
 const seeder=`import {app,session} from 'electron';
 import {writeFileSync,existsSync} from 'node:fs';

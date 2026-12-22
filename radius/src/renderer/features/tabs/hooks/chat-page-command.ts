@@ -1,8 +1,3 @@
-import type {
-  BrowserTabAttachmentDescriptor,
-  ChatAttachment,
-  MentionContextDescriptor,
-} from '@inspector/contracts'
 import {
   type ChatPageReadyCapabilities,
   type ChatPageCommand,
@@ -12,11 +7,6 @@ import {
   resolveChatLinkNavigationTarget,
   type ChatLinkNavigationTarget,
 } from '@shared/chat/link-navigation'
-import type {
-  BrowserShellChatQuoteAttachment,
-  BrowserShellPermissionReplyPayload,
-  BrowserShellRuntimeSelection,
-} from '@shared/chat/contracts'
 import { isBrowserShellPermissionMode } from '@shared/chat/agent-permission-settings'
 import {
   isRuntimeIntelligenceLevel,
@@ -27,25 +17,6 @@ type InternalPageMessagePayload = Record<string, unknown>
 
 export function summarizeChatPageCommand(command: ChatPageCommand | null): Record<string, unknown> {
   if (!command) return { parsed: false }
-  if (command.type === 'send' || command.type === 'steer') {
-    return {
-      parsed: true,
-      type: command.type,
-      chatId: command.chatId,
-      clientMessageId: command.clientMessageId ?? null,
-      textLength: command.text.length,
-      hasHtmlContent: Boolean(command.htmlContent),
-      mentionContextCount: command.mentionContexts?.length ?? 0,
-      imageAttachmentCount: command.imageAttachments?.length ?? 0,
-      quoteAttachmentCount: command.quoteAttachments?.length ?? 0,
-      tabAttachmentCount: command.tabAttachments?.length ?? 0,
-      isResubmit: command.type === 'send' && Boolean(command.resubmit),
-      resubmitMessageIndex: command.type === 'send' ? command.resubmit?.messageIndex ?? null : null,
-      runtimeProvider: command.runtime?.provider ?? null,
-      runtimeModel: command.runtime?.model ?? null,
-      runtimeRevision: command.runtime?.revision ?? null,
-    }
-  }
   if (command.type === 'open-review-diff') {
     return {
       parsed: true,
@@ -106,27 +77,6 @@ function toMessagePayload(payload: unknown): InternalPageMessagePayload {
   return payload !== null && typeof payload === 'object' ? payload as InternalPageMessagePayload : {}
 }
 
-function toChatAttachments(value: unknown): ChatAttachment[] | undefined {
-  if (!Array.isArray(value)) return undefined
-  const attachments = value.filter((item): item is ChatAttachment => (
-    item !== null &&
-    typeof item === 'object' &&
-    typeof (item as Partial<ChatAttachment>).originalName === 'string'
-  ))
-  return attachments.length > 0 ? attachments : undefined
-}
-
-function toQuoteAttachments(value: unknown): BrowserShellChatQuoteAttachment[] | undefined {
-  if (!Array.isArray(value)) return undefined
-  const attachments = value.flatMap((item) => {
-    const record = toMessagePayload(item)
-    const id = typeof record.id === 'string' ? record.id.trim() : ''
-    const text = typeof record.text === 'string' ? record.text.trim().slice(0, 20_000) : ''
-    return id && text ? [{ id, text }] : []
-  }).slice(0, 10)
-  return attachments.length > 0 ? attachments : undefined
-}
-
 function toReviewDiffFiles(value: unknown): ChatPageReviewDiffFile[] {
   if (!Array.isArray(value)) return []
   return value.flatMap((item) => {
@@ -147,49 +97,6 @@ function toReviewDiffFiles(value: unknown): ChatPageReviewDiffFile[] {
       ...(Number.isFinite(firstChangedLine) ? { firstChangedLine } : {}),
     }]
   })
-}
-
-function toTabAttachments(value: unknown): BrowserTabAttachmentDescriptor[] | undefined {
-  if (!Array.isArray(value)) return undefined
-  const attachments = value.filter((item): item is BrowserTabAttachmentDescriptor => (
-    item !== null &&
-    typeof item === 'object' &&
-    Array.isArray((item as Partial<BrowserTabAttachmentDescriptor>).tabIds)
-  ))
-  return attachments.length > 0 ? attachments : undefined
-}
-
-function toRuntimeSelectionPatch(value: unknown): Partial<BrowserShellRuntimeSelection> | undefined {
-  const record = toMessagePayload(value)
-  const patch: Partial<BrowserShellRuntimeSelection> = {}
-  if (typeof record.provider === 'string' && record.provider.trim()) {
-    patch.provider = record.provider.trim() as BrowserShellRuntimeSelection['provider']
-  }
-  if (typeof record.model === 'string' && record.model.trim()) {
-    patch.model = record.model.trim()
-  }
-  if (typeof record.credentialSource === 'string' && record.credentialSource.trim()) {
-    patch.credentialSource = record.credentialSource.trim()
-  }
-  if (typeof record.intelligenceLevel === 'string') {
-    patch.intelligenceLevel = record.intelligenceLevel as BrowserShellRuntimeSelection['intelligenceLevel']
-  }
-  if (typeof record.speed === 'string') {
-    patch.speed = record.speed as BrowserShellRuntimeSelection['speed']
-  }
-  if (record.agentExecutionMode === 'project' || record.agentExecutionMode === 'no-project-browsing') {
-    patch.agentExecutionMode = record.agentExecutionMode
-  }
-  if (record.chatMode === 'agent' || record.chatMode === 'plan') {
-    patch.chatMode = record.chatMode
-  }
-  if (typeof record.permissionMode === 'string') {
-    patch.permissionMode = record.permissionMode as BrowserShellRuntimeSelection['permissionMode']
-  }
-  if (typeof record.revision === 'number' && Number.isFinite(record.revision)) {
-    patch.revision = record.revision
-  }
-  return Object.keys(patch).length > 0 ? patch : undefined
 }
 
 export function toChatPageCommand(payload: unknown): ChatPageCommand | null {
@@ -231,80 +138,8 @@ export function toChatPageCommand(payload: unknown): ChatPageCommand | null {
       actionId: message.actionId.trim(),
     }
   }
-  if ((type === 'send' || type === 'steer' || type === 'queue') && typeof message.chatId === 'string') {
-    const text = typeof message.text === 'string' ? message.text : ''
-    if (!text.trim()) return null
-    const runtime = toRuntimeSelectionPatch(message.runtime)
-    const imageAttachments = toChatAttachments(message.imageAttachments)
-    const quoteAttachments = toQuoteAttachments(message.quoteAttachments)
-    const tabAttachments = toTabAttachments(message.tabAttachments)
-    const content = {
-      chatId: message.chatId,
-      text,
-      ...(typeof message.clientMessageId === 'string' ? { clientMessageId: message.clientMessageId } : {}),
-      ...(runtime ? { runtime } : {}),
-      ...(typeof message.htmlContent === 'string' ? { htmlContent: message.htmlContent } : {}),
-      ...(Array.isArray(message.mentionContexts)
-        ? { mentionContexts: message.mentionContexts as MentionContextDescriptor[] }
-        : {}),
-      ...(imageAttachments ? { imageAttachments } : {}),
-      ...(quoteAttachments ? { quoteAttachments } : {}),
-      ...(tabAttachments ? { tabAttachments } : {}),
-    }
-    if (type === 'queue') {
-      return { type, ...content, ...(typeof message.inputText === 'string' ? { inputText: message.inputText } : {}) }
-    }
-    const preserveDraft = message.preserveDraft === true ? { preserveDraft: true } : {}
-    if (type === 'steer') {
-      return {
-        type, ...content, ...preserveDraft,
-        ...(typeof message.expectedTurnId === 'string' ? { expectedTurnId: message.expectedTurnId } : {}),
-      }
-    }
-    const { messageIndex, messageId } = toMessagePayload(message.resubmit)
-    return {
-      type, ...content, ...preserveDraft,
-      ...(message.codexContextRecovery === 'image-limit' ? { codexContextRecovery: 'image-limit' as const } : {}),
-      ...(typeof messageIndex === 'number'
-        ? { resubmit: { messageId: typeof messageId === 'string' ? messageId : '', messageIndex: Math.max(0, Math.floor(messageIndex)) } }
-        : {}),
-    }
-  }
-  if (
-    (type === 'queue-steer' || type === 'queue-remove')
-    && typeof message.chatId === 'string'
-    && typeof message.queuedMessageId === 'string'
-  ) {
-    return { type, chatId: message.chatId, queuedMessageId: message.queuedMessageId }
-  }
-  if (type === 'queue-clear' && typeof message.chatId === 'string') {
-    return { type, chatId: message.chatId }
-  }
-  if (
-    (
-      type === 'cancel' ||
-      type === 'set-draft' ||
-      type === 'select-runtime' ||
-      type === 'update-runtime' ||
-      type === 'generate-title'
-    ) &&
-    typeof message.chatId === 'string'
-  ) {
-    if (type === 'set-draft') {
-      return { type, chatId: message.chatId, value: typeof message.value === 'string' ? message.value : '' }
-    }
-    if (type === 'select-runtime' || type === 'update-runtime') {
-      const runtime = toMessagePayload(message.runtime)
-      return type === 'select-runtime' && message.userPick === true
-        ? { type, chatId: message.chatId, runtime, userPick: true }
-        : { type, chatId: message.chatId, runtime }
-    }
-    if (type === 'generate-title') {
-      const userMessage = typeof message.userMessage === 'string' ? message.userMessage.trim() : ''
-      if (!userMessage) return null
-      return { type, chatId: message.chatId, userMessage }
-    }
-    return { type, chatId: message.chatId }
+  if (type === 'set-draft' && typeof message.chatId === 'string') {
+    return { type, chatId: message.chatId, value: typeof message.value === 'string' ? message.value : '' }
   }
   if (type === 'select-start-runtime') {
     const runtime = normalizeRuntimeSelection(message.runtime)
@@ -356,36 +191,5 @@ export function toChatPageCommand(payload: unknown): ChatPageCommand | null {
       ...(typeof message.section === 'string' ? { section: message.section } : {}),
     }
   }
-  if (type === 'permission-reply') {
-    const payload = toMessagePayload(message.payload)
-    if (
-      typeof payload.requestId === 'string' &&
-      typeof payload.permissionId === 'string' &&
-      typeof payload.decision === 'string'
-    ) {
-      const answers = toQuestionAnswers(payload.answers)
-      return {
-        type,
-        payload: {
-          requestId: payload.requestId,
-          permissionId: payload.permissionId,
-          decision: payload.decision as BrowserShellPermissionReplyPayload['decision'],
-          ...(typeof payload.guidance === 'string' ? { guidance: payload.guidance } : {}),
-          ...(answers ? { answers } : {}),
-        },
-      }
-    }
-  }
   return null
-}
-
-/** Question-card answers: a plain string→string record, else dropped. */
-function toQuestionAnswers(value: unknown): Record<string, string> | null {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
-  const answers: Record<string, string> = {}
-  for (const [key, entry] of Object.entries(value)) {
-    if (typeof entry !== 'string') return null
-    answers[key] = entry
-  }
-  return Object.keys(answers).length > 0 ? answers : null
 }

@@ -12,6 +12,7 @@ test('bootstrap subscribes before ready and replays the snapshot across the Reac
   let readyCount = 0
   const bridge = {
     onMessage(channel: string, callback: (payload: unknown) => void) {
+      if (channel === 'chat:visibility-state') return () => {}
       assert.equal(channel, 'chat:snapshot')
       listener = callback
       return () => {}
@@ -64,7 +65,7 @@ test('bootstrap retries an unacknowledged ready before React loads and stops aft
   let listener: ((payload: unknown) => void) | undefined
   let readyCount = 0
   inbox.connect({
-    onMessage(_channel, callback) { listener = callback; return () => {} },
+    onMessage(channel, callback) { if (channel === 'chat:snapshot') listener = callback; return () => {} },
     postMessage() { readyCount += 1 }, // Native transport drops the first ready during document startup.
   }, 'chat', null)
   assert.equal(readyCount, 1)
@@ -89,3 +90,37 @@ test('changing routes cancels bootstrap retries for the previous conversation', 
   scheduled[0]()
   assert.equal(readyCount, 2, 'one request per route, no stale retry')
 })
+
+for (const chatId of [null, 'restored']) {
+  test(`bootstrap retains pane changes through React startup for a ${chatId ?? 'new'} chat`, () => {
+    const inbox = createChatBootstrapSnapshot()
+    const handlers = new Map<string, (value: unknown) => void>()
+    const visibility = (inSplitPane: boolean) => handlers.get('chat:visibility-state')!({
+      browserTabId: 7, active: true, pageVisible: true, source: 'tab-runtime', inSplitPane,
+    })
+    const bridge = {
+      onMessage(channel: string, callback: (value: unknown) => void) {
+        assert.equal(handlers.has(channel), false, 'one listener per document and channel')
+        handlers.set(channel, callback)
+        return () => handlers.delete(channel)
+      },
+      postMessage(_channel: string, payload: unknown) {
+        visibility(true)
+        handlers.get('chat:snapshot')!({ route: { chatId: (payload as { chatId: string | null }).chatId } })
+      },
+    }
+    assert.equal(inbox.readVisibility(), null)
+    inbox.connect(bridge, chatId, null)
+    assert.equal(inbox.readVisibility()?.inSplitPane, true)
+    visibility(false) // Arrives between render and the layout effect.
+    const observed: Array<boolean | undefined> = []
+    const stop = inbox.subscribeVisibility(state => observed.push(state.inSplitPane))
+    assert.deepEqual(observed, [false])
+    visibility(true)
+    visibility(false)
+    stop()
+    inbox.connect(bridge, 'next', null)
+    assert.deepEqual(observed, [false, true, false])
+    assert.equal(inbox.readVisibility()?.inSplitPane, true)
+  })
+}

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { IncrementalAgentProcessor } from '../IncrementalAgentProcessor'
 import type { AgentThinkingEvent, AgentAssistantEvent, AgentToolCallEvent, AgentSystemEvent, AgentResultEvent, AgentErrorEvent, AgentEvent } from '../agent/types'
-import type { AssistantItem, InterleavedExploreItem } from '../agent/output-types'
+import type { AgentEventItem, AssistantItem, InterleavedExploreItem, InterleavedItem } from '../agent/output-types'
 
 function processWithOpencode(events: AgentEvent[], opts?: { isStreaming?: boolean }) {
   const processor = new IncrementalAgentProcessor()
@@ -899,7 +899,7 @@ describe('IncrementalAgentProcessor', () => {
 
       const result = processor.processEvents(events, { adapterId: 'claude-code', isStreaming: true })
       const backgroundTool = result.items
-        .flatMap((item) => (item.kind === 'interleaved-explore' ? item.items : [item]))
+        .flatMap<AgentEventItem | InterleavedItem>((item) => (item.kind === 'interleaved-explore' ? item.items : [item]))
         .find((item) => item.kind === 'tool' && item.toolName === 'Agent')
       expect(backgroundTool).toMatchObject({ status: 'started' })
     })

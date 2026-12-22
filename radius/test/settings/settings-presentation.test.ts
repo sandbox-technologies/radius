@@ -14,7 +14,7 @@ test('settings reorganization preserves control payloads and separates tasks', (
     account: pane('account', ['appearance-header', 'theme-preference']),
     tabs: pane('tabs', []),
     advanced: pane('advanced', ['files-header', 'radius-config', 'preferred-editor', 'advanced-extensions-header', 'disable-extension-newtab-overrides', 'advanced-chat-header', 'default-chat-effort', 'enter-during-turn', 'hide-reasoning-events', 'add-co-author-trailer', 'share-chat-telemetry', 'completion-sound']),
-    chat: pane('chat', []), privacy: pane('privacy', ['share-content-data']), about: pane('about', []),
+    chat: pane('chat', []), privacy: pane('privacy', []), about: pane('about', []),
   } as Record<SettingsSectionId, NativeSettingsPaneSnapshot>
   const editor = panes.advanced.rows!.find(row => row.id === 'preferred-editor')!
   const effort = panes.advanced.rows!.find(row => row.id === 'default-chat-effort')!

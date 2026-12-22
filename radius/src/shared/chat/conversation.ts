@@ -121,7 +121,11 @@ function patchRun(prior: ConversationTurn | undefined, patch: ConversationItemPa
 
 export interface ConversationUpdate {
   itemPatches?: ConversationItemPatch[]
+  metadata?: Pick<import('./history-contracts').BrowserShellChatConversationIndexEntry,
+    'label' | 'updatedAt' | 'lastMessageAt' | 'userTitle' | 'runtime'>
   queued?: ChatPageQueuedMessageSnapshot[]
+  /** Negotiated per subscription. Reuse its last queue; [] explicitly clears it. */
+  queueUnchanged?: true
   /** The command target belongs to the conversation, even in a second window. */
   active?: { turnId: string; requestId: string } | null
   conversationId: string
@@ -134,12 +138,12 @@ export const CONVERSATION_ATTACH = 'radius:conversation:attach'
 export const CONVERSATION_DETACH = 'radius:conversation:detach'
 export const conversationChannel = (id: string) => 'radius:conversation:' + id
 export const CONVERSATION_PAGE_SIZE = 8
+/** How long radiusd may take to answer, such as a steer waiting for a provider to start. */
+export const RADIUSD_CALL_TIMEOUT_MS = 120_000
 
 // Keep the transcript opaque through Electron, preload and the surface bridge.
 // Only the receiving document consumes the rows. The host uses routing fields.
 export type ConversationFrame = Omit<ConversationUpdate, 'changed' | 'itemPatches'> & {
-  /** Negotiated per subscription. Reuse its last host queue; [] explicitly clears it. */
-  queueUnchanged?: true
   itemPatches?: string[]
   changed: string[]
   /** A single opaque full replacement, not a delta. Absent for multi-row frames. */

@@ -104,11 +104,7 @@ test('renderer policy points re-deliver a refused steer instead of dropping it',
   // Composer: failed steer → queue, so the message drains as the next turn.
   assert.match(surfaceSource, /if \(isStreaming && !canSteerActiveTurn\) \{[\s\S]*?await queueContent\(content\)/)
 
-  // The bridge is the sole steer delivery path. Persist a bubble only after acceptance.
-  const dispatch = bridgeSource.indexOf('await window.browserShell.chatTurnSteer({')
-  const rejected = bridgeSource.indexOf('if (!response?.ok)', dispatch)
-  assert.ok(dispatch > 0 && rejected > dispatch)
-  assert.match(bridgeSource, /fallBackToQueue\(response\?\.error/)
-  assert.match(bridgeSource, /enqueuePageChatMessage\(session\.context/)
-  assert.doesNotMatch(bridgeSource, /injectUserMessage/)
+  assert.doesNotMatch(bridgeSource, /chatTurnSteer|fallBackToQueue/)
+  const service = await readFile(join(repoRoot, 'radius/src/main/lib/chat/chat-turn-service.ts'), 'utf8')
+  assert.match(service, /queued.steerError = result.error\s+this.queue.add\(request, host\)/)
 })

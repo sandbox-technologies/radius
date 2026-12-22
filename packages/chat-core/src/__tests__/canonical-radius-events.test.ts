@@ -10,7 +10,7 @@ import {
   type CanonicalRadiusAgentEvent,
 } from '../index'
 import type { AgentToolCallEvent } from '../agent/types'
-import type { AgentEventItem, InterleavedExploreItem, ToolItem } from '../agent/output-types'
+import type { AgentEventItem, InterleavedExploreItem, InterleavedItem, ToolItem } from '../agent/output-types'
 function findToolItem(items: AgentEventItem[], callId: string): ToolItem | undefined {
   for (const item of items) {
     if (item.kind === 'tool' && item.callId === callId) return item
@@ -275,7 +275,7 @@ describe('canonical Radius agent events', () => {
 
     const reducer = new RadiusAgentEventReducer()
     const state = reducer.apply([toolCompleted])
-    const toolItem = state.agentItems.flatMap<AgentEventItem>((item) => (
+    const toolItem = state.agentItems.flatMap<AgentEventItem | InterleavedItem>((item) => (
       item.kind === 'explore' || item.kind === 'interleaved-explore' ? item.items : [item]
     )).find((item): item is ToolItem => item.kind === 'tool')
     expect(toolItem?.payload).toMatchObject({ projectPath: '/tmp/work' })
@@ -331,7 +331,7 @@ describe('canonical Radius agent events', () => {
 
     const reducer = new RadiusAgentEventReducer()
     const state = reducer.apply([planCompleted])
-    const toolItem = state.agentItems.flatMap<AgentEventItem>((item) => (
+    const toolItem = state.agentItems.flatMap<AgentEventItem | InterleavedItem>((item) => (
       item.kind === 'explore' || item.kind === 'interleaved-explore' ? item.items : [item]
     )).find((item): item is ToolItem => item.kind === 'tool')
     expect(toolItem?.planProposal).toEqual(planProposal)

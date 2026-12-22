@@ -1,5 +1,4 @@
-import { activeChatTarget, observeConversation, watchConversation } from '../../src/renderer/features/chat/transport/active-chat-turns'
-import type { ConversationFrame } from '../../src/shared/chat/conversation'
+import type { ConversationFrame, ConversationUpdate } from '../../src/shared/chat/conversation'
 import { expect, it, vi } from 'vitest'
 import { createDetachedChatDelivery } from '../../src/renderer/features/radius-core-surfaces/detached-chat-delivery'
 import { ConversationStore } from '../../src/renderer/internal-pages/chat/conversation-store'
@@ -34,7 +33,8 @@ it('keeps the same hidden queue from waking the transcript and publishes the new
     off()
     return result
   }
-  expect(measure(false)).toEqual({ hidden: 100, total: 100, seq: 101 })
+  // An equal queue is no reason to wake a hidden page, whether it was resent or marked unchanged.
+  expect(measure(false)).toEqual({ hidden: 0, total: 1, seq: 101 })
   expect(measure(true)).toEqual({ hidden: 0, total: 1, seq: 101 })
 })
 
@@ -53,9 +53,7 @@ it('retains queued chip data while detached transcript patches batch, including 
   }
   const frames: ConversationFrame[] = []
   const delivery = createDetachedChatDelivery(target).conversation('a', frame => frames.push(frame))
-  const metadata = vi.fn()
-  const stop = watchConversation('a', metadata)
-  const detach = observeConversation('a', 8, [], delivery.push)
+  const detach = window.browserShell.onConversation('a', 8, [], delivery.push)
   try {
     const active = { turnId: 'turn', requestId: 'request' }
     const revision = { conversationId: 'a', active, order: ['turn'], changed: [], hasEarlier: false }
@@ -68,8 +66,7 @@ it('retains queued chip data while detached transcript patches batch, including 
     update(patch(2))
     update(patch(3))
     expect(frames).toHaveLength(2)
-    expect(metadata).toHaveBeenCalledTimes(1)
-    expect(activeChatTarget('a')?.queued).toEqual([chip])
+    expect(frames[0].queued).toEqual([chip])
     const failed = { ...chip, steerError: 'retry' }
     update({ ...revision, queued: [failed] })
     expect(frames[2].itemPatches).toEqual(['2', '3'])
@@ -79,48 +76,33 @@ it('retains queued chip data while detached transcript patches batch, including 
     target.pageVisible = true
     reveal()
     expect(frames.at(-1)?.itemPatches).toEqual(['5'])
-    expect(activeChatTarget('a')?.queued).toEqual([failed])
-    expect(metadata).toHaveBeenCalledTimes(2)
     update({ ...revision, queued: [] })
-    expect(activeChatTarget('a')?.queued).toEqual([])
-    expect(metadata).toHaveBeenCalledTimes(3)
+    expect(frames.at(-1)?.queued).toEqual([])
   } finally {
     delivery.release()
     detach()
-    stop()
     vi.unstubAllGlobals()
   }
 })
 
-it('routes commands from the same subscription that supplies the transcript', () => {
-  let update!: (value: ConversationFrame) => void
+it('updates queue chips independently of transcript revisions and ignores other conversations', () => {
+  let update!: (value: ConversationUpdate) => void
   const off = vi.fn()
-  vi.stubGlobal('window', { browserShell: {
-    onConversation: (_id: string, _limit: number, _known: unknown, receive: typeof update) => {
-      update = receive
-      return off
-    },
-  } })
-  const metadata = vi.fn()
+  const store = new ConversationStore('a', (_, receive) => { update = receive; return off })
   const render = vi.fn()
-  const stop = watchConversation('a', metadata)
-  const detach = observeConversation('a', 8, [], render)
-  try {
-    const active = { turnId: 'turn', requestId: 'request' }
-    const revision = { conversationId: 'a', active, order: ['turn'], changed: [], hasEarlier: false }
-    update(revision)
-    update({ ...revision, conversationId: 'other' })
-    expect(activeChatTarget('a')?.active).toEqual(active)
-    update(revision)
-    expect(metadata).toHaveBeenCalledTimes(1)
-    expect(render).toHaveBeenCalledTimes(2)
-    update({ ...revision, active: null })
-    expect(activeChatTarget('a')?.active).toBeNull()
-  } finally {
-    detach()
-    stop()
-    vi.unstubAllGlobals()
-  }
+  const stop = store.subscribe(render)
+  const revision = { conversationId: 'a', order: [], changed: [], hasEarlier: false }
+  update(revision)
+  const messages = store.getSnapshot().messages
+  const queued = [{ id: 'q', text: 'hello', inputText: 'hello', html: '', quoteAttachments: [], imageAttachments: [] }]
+  update({ ...revision, queued })
+  update({ ...revision, queued: structuredClone(queued) })
+  update({ ...revision, conversationId: 'other' })
+  expect(store.getSnapshot().queued).toEqual(queued)
+  expect(store.getSnapshot().messages).toBe(messages)
+  expect(render).toHaveBeenCalledTimes(2)
+  update(revision)
+  expect(store.getSnapshot().queued).toEqual([])
+  stop()
   expect(off).toHaveBeenCalledOnce()
-  expect(activeChatTarget('a')).toBeUndefined()
 })

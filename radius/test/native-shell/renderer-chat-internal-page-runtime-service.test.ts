@@ -163,7 +163,7 @@ test('every page dependency still propagates while unrelated chat bookkeeping is
   h.service.bind(owner, h.binding)
   const changes: Array<Partial<BrowserShellChatHostState>> = [
     { activeBrowserViewContext: { id: 'view', slotId: 'slot', focusedBrowserTabId: 7, visibleBrowserTabIds: [7] } },
-    { browserTabs: [] }, { conversationFaviconStatusById: {} },
+    { browserTabs: [] },
     { pendingSeedByBrowserTabId: {} }, { pendingSeedHtmlContentByBrowserTabId: {} },
     { pendingSeedImageAttachmentsByBrowserTabId: {} }, { pendingSeedMentionContextsByBrowserTabId: {} },
     { runtimeSelectionRevision: 1 },
@@ -174,6 +174,8 @@ test('every page dependency still propagates while unrelated chat bookkeeping is
     assert.equal(h.updates.length, count + 1, Object.keys(change).join(','))
   }
   const count = h.updates.length
+  h.chatState.publish({ ...h.chatState.getSnapshot(), conversationFaviconStatusById: {} })
+  assert.equal(h.updates.length, count, 'the page reads its own activity from its conversation subscription')
   h.tabs.publish(h.tabs.getSnapshot())
   h.appearance.publish(h.appearance.getSnapshot())
   h.profiles.publish(h.profiles.getSnapshot())
@@ -260,7 +262,6 @@ test('chat internal-page runtime projects service stores without a React lifecyc
   const updates: RendererChatInternalPageBridgeInput[] = []
   const releasedOwners: object[] = []
   let capturedRefresh: (() => void) | null = null
-  let titleListeners = 0
   const dependencies = {
     appearance,
     available: () => true,
@@ -279,10 +280,6 @@ test('chat internal-page runtime projects service stores without a React lifecyc
     },
     chatState,
     profiles,
-    subscribeTitles: () => {
-      titleListeners++
-      return () => { titleListeners-- }
-    },
     staticDeps: {},
   } as unknown as RendererChatInternalPageRuntimeDependencies
   const service = new RendererChatInternalPageRuntimeService(dependencies)
@@ -299,7 +296,6 @@ test('chat internal-page runtime projects service stores without a React lifecyc
     setDefaultChatPermissions: async () => ({}),
   })
 
-  assert.equal(titleListeners, 1)
   assert.equal(updates.length, 1)
   assert.equal(updates[0]?.activeTab, tab)
   assert.equal(updates[0]?.activeWebContents, webContents)
@@ -329,7 +325,6 @@ test('chat internal-page runtime projects service stores without a React lifecyc
   capturedRefresh = chatState.captureListener()
   const updateCountBeforeRelease = updates.length
   assert.equal(service.release(owner), true)
-  assert.equal(titleListeners, 0)
   assert.equal(updates.length, updateCountBeforeRelease)
   assert.deepEqual(releasedOwners, [owner])
   assert.equal(tabSource.releases(), 1)

@@ -22,7 +22,7 @@ test('desktop releases only the ended turn and detaches surviving cursor on disc
   const record = (action: string) => ({ turnId }: { turnId: string }) => calls.push(action + ':' + turnId)
   type Context = { controlLease: { turnId: string } }
   vm.runInNewContext(script, {
-    exports: api, origins, controls,
+    exports: api, origins, controls, takenOverTurnIds: new Set(), withSentryMain() {},
     setInterval: () => ({}), clearInterval: () => {},
     adoptBrowserHarnessControlLease: record('adopt'), releaseBrowserHarnessControlLease: record('release'),
     registerBrowserHarnessCursorTurn: record('register'), unregisterBrowserHarnessCursorTurn: record('unregister'),
@@ -50,6 +50,29 @@ test('desktop releases only the ended turn and detaches surviving cursor on disc
   assert.deepEqual(calls, ['label:turn-b', 'unregister:turn-b', 'release:turn-b'])
   assert.equal(controls.size, 0)
   assert.equal(origins.size, 0)
+})
+
+test('a user takeover survives the daemon reconnecting and re-announcing the turn', () => {
+  const adopted: string[] = []
+  const registered: string[] = []
+  const api = {} as { onEffect: (effect: unknown) => void; onDaemonDisconnect: () => void }
+  const takenOverTurnIds = new Set<string>()
+  vm.runInNewContext(script, {
+    exports: api, controls: new Map(), takenOverTurnIds, withSentryMain() {},
+    origins: { get: () => ({ sender: { isDestroyed: () => false } }), clear() {}, delete() {} },
+    setInterval: () => ({}), clearInterval() {},
+    adoptBrowserHarnessControlLease: (lease: { turnId: string }, _: string, state: string) => adopted.push(lease.turnId + ':' + state),
+    registerBrowserHarnessCursorTurn: (lease: { turnId: string }) => registered.push(lease.turnId),
+    releaseBrowserHarnessControlLease() {}, unregisterBrowserHarnessCursorTurn() {},
+    chatTurnTelemetryRecorder: { abandonTurn() {} }, chatTurnSentryRecorder: { finish() {} },
+  })
+  const started = (id: string) => ({ type: 'started', context: { controlLease: { requestId: id, turnId: id } } })
+  api.onEffect(started('a'))
+  takenOverTurnIds.add('a')
+  api.onDaemonDisconnect()
+  api.onEffect(started('a'))
+  assert.deepEqual(adopted, ['a:active', 'a:user-takeover'])
+  assert.deepEqual(registered, ['a'])
 })
 
 const runtimeScript = ts.transpileModule(source.slice(source.indexOf('export const chatTurnService')), {

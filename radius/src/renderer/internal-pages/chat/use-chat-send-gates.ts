@@ -67,19 +67,17 @@ export function useChatSendGates({
     if (resolvedChatId) {
       // Sequencing rides the host-owned queue: post the compact command ahead
       // of the held message; the store drains in order, waiting for the
-      // compact turn to settle before delivering the message.
-      const compactPosted = postQueueCommand({
+      // compact turn to settle before delivering the message. If the compact
+      // command is refused, the message still goes out, as sending as-is would.
+      void queueContent(held.content, () => postQueueCommand({
         inputText: summarizeCommand,
         html: '',
         ...(held.content.modelSelection ? { modelSelection: held.content.modelSelection } : {}),
         mentionContexts: [],
         imageAttachments: [],
         quoteAttachments: [],
-      })
-      if (compactPosted) {
-        void queueContent(held.content)
-        return
-      }
+      }))
+      return
     }
     proceedHeldStaleSubmit(held)
   }, [

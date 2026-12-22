@@ -1,5 +1,5 @@
 import { createConnection, createServer } from 'node:net'
-import { advanceCursor, hello, publication, send, receive, type Response } from '../../src/main/radiusd/protocol.ts'
+import { advanceCursor, hello, publication, send, receive, type Request, type Response } from '../../src/main/radiusd/protocol.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { fork } from 'node:child_process'
@@ -7,13 +7,13 @@ import { EventEmitter, once } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { conversationSocketPath, registerConversations } from '../../src/main/lib/chat/radiusd-client.ts'
+import { call, conversationSocketPath, registerConversations } from '../../src/main/lib/chat/radiusd-client.ts'
 import { claudePreferences } from '../../src/main/lib/claude-code/preferences.ts'
 import { providerHistory } from '../../src/main/lib/chat/provider-history.ts'
 import { defaultAgentChatDbPath, openAgentChatDatabase, ensureAgentChatSchema } from '../../src/main/lib/chat/chat-sqlite.ts'
 import { decodeConversation, CONVERSATION_ATTACH, CONVERSATION_DETACH, conversationChannel } from '../../src/shared/chat/conversation.ts'
 import { ConversationService } from '../../src/main/radiusd/conversation-service.ts'
-import { conversationCommitted, observeConversationCommits } from '../../src/main/lib/chat/conversation-changes.ts'
+import { conversationCommitted, conversationMetadataCommitted, observeConversationCommits } from '../../src/main/lib/chat/conversation-changes.ts'
 import { chatStorage } from '../../src/main/lib/chat/chat-storage-runtime.ts'
 import { ConversationStore } from '../../src/renderer/internal-pages/chat/conversation-store.ts'
 import type { ConversationUpdate } from '../../src/shared/chat/conversation.ts'
@@ -87,12 +87,23 @@ test('commit routing coalesces by conversation and resolves current listeners at
 
 test('only a single-turn commit can carry an append hint', async t => {
   const seen: (string | undefined)[] = []
-  t.after(observeConversationCommits('hint', id => { seen.push(id) }))
+  t.after(observeConversationCommits('hint', change => { seen.push(change.appendedTurn) }))
   for (const batch of [['a', 'a'], ['a', 'b', 'a'], [undefined, 'a'], ['b', undefined], ['c']]) {
     for (const turn of batch) conversationCommitted('hint', turn)
     await Promise.resolve()
   }
   assert.deepEqual(seen, ['a', undefined, undefined, undefined, 'c'])
+})
+
+test('a metadata-only commit does not claim a transcript change', async t => {
+  const seen: { transcript: boolean; metadata: boolean }[] = []
+  t.after(observeConversationCommits('meta', ({ transcript, metadata }) => { seen.push({ transcript, metadata }) }))
+  conversationMetadataCommitted('meta')
+  await Promise.resolve()
+  conversationMetadataCommitted('meta')
+  conversationCommitted('meta', 'a')
+  await Promise.resolve()
+  assert.deepEqual(seen, [{ transcript: false, metadata: true }, { transcript: true, metadata: true }])
 })
 
 test('single-head appends match full reads across observers, gaps, page changes and terminal updates', t => {
@@ -844,10 +855,33 @@ test('an updated desktop can replace an idle radiusd and reopen a fresh database
     t.after(() => { if (daemon.exitCode === null) daemon.kill() })
     const exited = once(daemon, 'exit')
     await once(daemon, 'message')
+    if (build !== hello.build) {
+      // An overlapping desktop keeps the old service busy. The new client
+      // must be able to read until the old one leaves and handoff is safe.
+      const owner = createConnection(socket)
+      const attached = new Promise<Response>(resolve => receive<Response>(owner, resolve))
+      send(owner, hello)
+      assert.deepEqual(await attached, { hello: 'accepted', protocol: hello.protocol, build: hello.build, idleHandoff: false })
+      const updated = createConnection(socket)
+      const messages = new EventEmitter()
+      receive<Response>(updated, message => messages.emit('response', message))
+      const accepted = once(messages, 'response')
+      send(updated, { ...hello, build })
+      assert.deepEqual((await accepted)[0], { hello: 'accepted', protocol: hello.protocol, build: hello.build, idleHandoff: true })
+      const read = once(messages, 'response')
+      send(updated, { op: 'command', method: 'listRecent', args: [10], id: 42 })
+      assert.deepEqual((await read)[0], { id: 42, value: [] })
+      const idle = once(messages, 'response')
+      owner.destroy()
+      assert.deepEqual((await idle)[0], { idle: true })
+      const closed = once(updated, 'close')
+      updated.destroy()
+      await closed
+    }
     const client = createConnection(socket)
     const reply = new Promise<Response>(resolve => receive<Response>(client, resolve))
     send(client, { ...hello, build })
-    assert.deepEqual(await reply, { hello: build === hello.build ? 'accepted' : 'replacing', protocol: hello.protocol, build: hello.build })
+    assert.deepEqual(await reply, { hello: build === hello.build ? 'accepted' : 'replacing', protocol: hello.protocol, build: hello.build, idleHandoff: build !== hello.build })
     const closed = once(client, 'close')
     client.destroy()
     await closed
@@ -855,4 +889,73 @@ test('an updated desktop can replace an idle radiusd and reopen a fresh database
     if (build === hello.build) daemon.kill()
     else assert.equal((await exited)[0], 0)
   }
+})
+
+test('an older radiusd that never ran a turn is still asked to hand off', { timeout: 5000 }, async t => {
+  const home = mkdtempSync(join(tmpdir(), 'legacy-'))
+  const previous = process.env.RADIUS_HOME
+  process.env.RADIUS_HOME = home
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const dispose = registerConversations(new EventEmitter() as never)
+  let connections = 0
+  const reconnected = new EventEmitter()
+  const server = createServer(socket => {
+    const generation = ++connections
+    if (generation === 2) reconnected.emit('again')
+    receive<Request>(socket, message => {
+      // No idleHandoff: this build predates the idle signal.
+      if (message.op === 'hello') send(socket, { hello: 'accepted', protocol: hello.protocol, build: generation === 1 ? 'old' : hello.build })
+      else if (message.op === 'command') send(socket, { id: message.id, value: [{ label: String(generation) }] })
+    })
+  })
+  t.after(() => {
+    dispose()
+    server.close()
+    if (previous === undefined) delete process.env.RADIUS_HOME
+    else process.env.RADIUS_HOME = previous
+    rmSync(home, { recursive: true, force: true })
+  })
+  server.listen(conversationSocketPath())
+  await once(server, 'listening')
+  assert.equal((await call('listRecent', 1))[0].label, '1')
+  const again = once(reconnected, 'again')
+  // Another caller keeps the client interested in a connection.
+  t.mock.timers.tick(30_000)
+  const next = call('listRecent', 2)
+  await again
+  assert.equal((await next)[0].label, '2')
+})
+
+test('a build handoff drains a racing command and holds the next one for the new server', { timeout: 5000 }, async t => {
+  const home = mkdtempSync(join(tmpdir(), 'handoff-'))
+  const previous = process.env.RADIUS_HOME
+  process.env.RADIUS_HOME = home
+  const dispose = registerConversations(new EventEmitter() as never)
+  const calls: number[] = []
+  let connections = 0
+  const server = createServer(socket => {
+    const generation = ++connections
+    receive<Request>(socket, message => {
+      if (message.op === 'hello') {
+        send(socket, { hello: 'accepted', protocol: hello.protocol, build: generation === 1 ? 'old' : hello.build,
+          idleHandoff: generation === 1 })
+      } else if (message.op === 'command') {
+        calls.push(generation)
+        if (generation === 1) send(socket, { idle: true })
+        send(socket, { id: message.id, value: [{ label: String(generation) }] })
+      }
+    })
+  })
+  t.after(() => {
+    dispose()
+    server.close()
+    if (previous === undefined) delete process.env.RADIUS_HOME
+    else process.env.RADIUS_HOME = previous
+    rmSync(home, { recursive: true, force: true })
+  })
+  server.listen(conversationSocketPath())
+  await once(server, 'listening')
+  assert.equal((await call('listRecent', 1))[0].label, '1')
+  assert.equal((await call('listRecent', 2))[0].label, '2')
+  assert.deepEqual(calls, [1, 2])
 })

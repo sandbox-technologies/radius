@@ -51,11 +51,10 @@ test('identical content with different object identity yields the same signature
   assert.deepEqual(sig(base()), sig(base()))
 })
 
-test('a new message changes the signature', () => {
+test('new messages do not change browser chrome', () => {
   const b = base()
-  b.session.messages.push({ id: 'm2', role: 'user', parts: [{ type: 'text', text: 'next' }] })
   b.session.messageCount = 3
-  assert.notDeepEqual(sig(base()), sig(b))
+  assert.deepEqual(sig(base()), sig(b))
 })
 
 test('streaming text stays outside the chrome signature', () => {
@@ -64,10 +63,10 @@ test('streaming text stays outside the chrome signature', () => {
   assert.deepEqual(sig(base()), sig(b))
 })
 
-test('toggling isStreaming changes the signature', () => {
+test('toggling isStreaming stays outside chrome', () => {
   const b = base()
   b.session.isStreaming = true
-  assert.notDeepEqual(sig(base()), sig(b))
+  assert.deepEqual(sig(base()), sig(b))
 })
 
 test('snapshot signatures never traverse page-owned run data', () => {
@@ -214,9 +213,9 @@ test('signature keeps adjacent fields separate', () => {
   // "a" + "" vs "" + "a" must not collide.
   const a = base()
   a.route.label = 'a'
-  a.session.faviconStatus = ''
+  a.composer.draft = ''
   const c = base()
   c.route.label = ''
-  c.session.faviconStatus = 'a'
+  c.composer.draft = 'a'
   assert.notDeepEqual(sig(a), sig(c))
 })

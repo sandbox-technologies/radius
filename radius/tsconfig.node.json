@@ -19,7 +19,8 @@
     "../packages/logger/src/**/*",
     "../packages/chat-core/src/**/*",
     "electron.vite.config.ts",
-    "internal-pages.vite.config.ts"
+    "internal-pages.vite.config.ts",
+    "scripts/radius-vite-esm-shim.ts"
   ],
   "compilerOptions": {
     "composite": true,

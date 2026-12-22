@@ -236,7 +236,9 @@ test('start-surface permission choices update defaults while conversation choice
     commandBridgeSource,
     /'set-default-chat-permissions': \(command\)[\s\S]*getDeps\(\)\.setDefaultChatPermissions\(command\.permissionMode\)/,
   )
-  assert.match(commandBridgeSource, /beginConversationTurn\([\s\S]*session\.context\.runtime/)
+  assert.doesNotMatch(commandBridgeSource, /'select-runtime'/)
+  const transport = await readSource('src/renderer/features/chat/transport/submit-page-message.ts')
+  assert.match(transport, /chatWrite\(\{ type: 'select-runtime', identity: context\.identity, runtime: selections\.getRuntimeChoice\(conversationId\) \}\)/)
   assert.match(routingSource, /this\.runtime\.beginConversationTurn\([\s\S]*await this\.effects\.enqueueMessage\(context, initialMessage\)/)
   for (const source of [internalPageSource, commandBridgeSource, routingSource]) {
     assert.doesNotMatch(source, /scopeConversationRuntime/)

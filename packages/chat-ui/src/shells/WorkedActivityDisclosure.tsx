@@ -248,6 +248,19 @@ export const WorkedActivityDisclosure: React.FC<{
   const endsWithCompaction = lastVisibleSegment?.kind === 'pinned' && lastVisibleSegment.isCompaction
   const showFooter = !isActive && hasFollowingContent && !endsWithCompaction
 
+  // The disclosure supplies its own bottom inset. Keep the item padding
+  // between events and before pinned segments, but never double it at the end.
+  const renderWorkBody = (segment: WorkDisclosureSegment) => (
+    <div className={clsx('mt-2', bodyClassName)}>
+      <div className={clsx(
+        'space-y-1',
+        segment === segments.at(-1) && '[&>[data-chat-agent-item-key]:last-child]:pb-0',
+      )}>
+        {segment.node}
+      </div>
+    </div>
+  )
+
   return (
     <div
       data-streaming-style-part="worked-disclosure"
@@ -258,7 +271,7 @@ export const WorkedActivityDisclosure: React.FC<{
           type="button"
           data-streaming-style-part="worked-disclosure-button"
           aria-expanded={open}
-          className="group/work inline-flex max-w-full cursor-pointer cursor-interaction items-center gap-1 text-left text-[15px] leading-6 text-neutral-500 transition-colors hover:text-neutral-800 focus-visible:outline-none dark:text-neutral-500 dark:hover:text-neutral-100"
+          className="group/work flex w-fit max-w-full cursor-pointer cursor-interaction items-center gap-1 text-left text-sm leading-5 text-neutral-500 transition-colors hover:text-neutral-800 focus-visible:outline-none dark:text-neutral-500 dark:hover:text-neutral-100"
           onClick={(event) => {
             const nextOpen = !open
             cancelPendingCollapseFrames()
@@ -284,7 +297,7 @@ export const WorkedActivityDisclosure: React.FC<{
       ) : (
         <div
           data-streaming-style-part="worked-disclosure-status"
-          className="inline-flex max-w-full items-center gap-1 text-[15px] leading-6 text-neutral-500 dark:text-neutral-500"
+          className="flex w-fit max-w-full items-center gap-1 text-sm leading-5 text-neutral-500 dark:text-neutral-500"
         >
           <span data-streaming-style-part="worked-disclosure-title" className="min-w-0 truncate font-normal">
             {label}
@@ -308,9 +321,7 @@ export const WorkedActivityDisclosure: React.FC<{
             style={{ display: 'grid', gridTemplateRows: `${playback.disclosureOpenFraction}fr`,
               opacity: playback.disclosureOpenFraction }}>
             <div style={{ minHeight: 0, overflow: 'hidden' }}>
-              <div className={clsx('mt-2', bodyClassName)}>
-                <div className="space-y-1">{segment.node}</div>
-              </div>
+              {renderWorkBody(segment)}
             </div>
           </div>
         ) : (
@@ -333,9 +344,7 @@ export const WorkedActivityDisclosure: React.FC<{
                 transition={{ duration: reducedMotion ? 0 : 0.22, ease: [0.33, 1, 0.68, 1] }}
                 style={{ overflow: 'hidden' }}
               >
-                <div className={clsx('mt-2', bodyClassName)}>
-                  <div className="space-y-1">{segment.node}</div>
-                </div>
+                {renderWorkBody(segment)}
               </motion.div>
             )}
           </AnimatePresence>

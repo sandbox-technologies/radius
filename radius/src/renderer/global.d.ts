@@ -254,7 +254,6 @@ import type {
 import type { DownloadRecord } from '@shared/downloads/types'
 import type {
   BrowserShellChatAuthFallbackPayload,
-  BrowserShellChatConversationTitleUpdatedPayload,
   BrowserShellPermissionMode,
   BrowserShellPermissionReplyPayload,
   BrowserShellPermissionReplyResponse,
@@ -265,8 +264,6 @@ import type {
   BrowserShellSaveTextFileResponse,
   BrowserShellPickProjectDirectoryResponse,
   BrowserShellPickFilesResponse,
-  BrowserShellChatConversationCancelRequest,
-  BrowserShellChatTurnCancelRequest,
   BrowserShellChatResumeAdviceRequest,
   BrowserShellChatResumeAdviceResponse,
   BrowserShellChatSubagentsGetRequest,
@@ -286,10 +283,6 @@ import type {
   BrowserShellChatTurnControlDetachRequest,
   BrowserShellChatTurnActiveForConversationRequest,
   BrowserShellChatTurnActiveForConversationResponse,
-  BrowserShellChatTurnStartRequest,
-  BrowserShellChatTurnStartResponse,
-  BrowserShellChatTurnSteerRequest,
-  BrowserShellChatTurnSteerResponse,
 } from '@shared/chat/contracts'
 import type {
   BrowserShellPersistedChatSession,
@@ -2806,8 +2799,7 @@ declare global {
       cancelTabGroupMetadata: (requestId: string) => void
       localGroupTitles: import('./browser-runtime/group-title-provider').LocalGroupTitleProviderPort
 
-      chatTurnStart: (request: BrowserShellChatTurnStartRequest) => Promise<BrowserShellChatTurnStartResponse>
-      chatQueue: (command: import('@shared/chat/contracts').QueueCommand) => Promise<void>
+      chatWrite: (write: import('@shared/chat/contracts').ConversationWrite) => Promise<import('@shared/chat/contracts').ConversationWriteResult>
       chatTurnControlAttach: (
         request: BrowserShellChatTurnControlAttachRequest,
       ) => Promise<BrowserShellChatTurnControlAttachResponse>
@@ -2823,9 +2815,6 @@ declare global {
       chatBackgroundTasksGet: (request: BrowserShellChatBackgroundTasksGetRequest) => Promise<BrowserShellChatBackgroundTasksGetResponse>
       chatBackgroundTaskStop: (request: BrowserShellChatBackgroundTaskStopRequest) => Promise<BrowserShellChatBackgroundTaskStopResponse>
       getChatBlob: (request: BrowserShellChatBlobGetRequest) => Promise<BrowserShellChatBlobGetResponse>
-      chatTurnCancel: (request: BrowserShellChatTurnCancelRequest) => void
-      chatConversationCancel: (request: BrowserShellChatConversationCancelRequest) => void
-      chatTurnSteer: (request: BrowserShellChatTurnSteerRequest) => Promise<BrowserShellChatTurnSteerResponse>
       pickAgentProjectDirectory: () => Promise<BrowserShellPickProjectDirectoryResponse>
       /** Asks where a new project is: a folder on this Mac, or on one of the person's other Macs. */
       chooseProject: () => Promise<import('@shared/workspaces/add-project').BrowserShellChooseProjectResponse>
@@ -2901,10 +2890,6 @@ declare global {
       chatPermissionReply: (
         payload: BrowserShellPermissionReplyPayload,
       ) => Promise<BrowserShellPermissionReplyResponse>
-      chatSetPermissionMode?: (
-        conversationId: string,
-        permissionMode: BrowserShellPermissionMode,
-      ) => Promise<boolean>
       chatQuestionResolve: (payload: BrowserShellQuestionResolvePayload) => Promise<BrowserShellPermissionReplyResponse>
       chatPlanReply: (payload: BrowserShellPlanReplyPayload) => Promise<BrowserShellPlanReplyResponse>
       onChatAuthFallback: (
@@ -2915,9 +2900,6 @@ declare global {
         get: (skillId: string) => Promise<BrowserShellSkillsGetResponse>
         onChanged: (callback: () => void) => () => void
       }
-      onChatConversationTitleUpdated: (
-        callback: (payload: BrowserShellChatConversationTitleUpdatedPayload) => void,
-      ) => () => void
       onChatBackgroundTasksChanged: (
         callback: (payload: BrowserShellChatBackgroundTasksSnapshot) => void,
       ) => () => void

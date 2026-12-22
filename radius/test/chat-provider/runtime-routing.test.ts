@@ -1,4 +1,4 @@
-import { toChatPageCommand } from '../../src/renderer/features/tabs/hooks/chat-page-command.ts'
+import { parseConversationMutation } from '../../src/renderer/features/chat/transport/conversation-mutation.ts'
 import { readChatPageSource } from '../helpers/chat-page-source.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -167,17 +167,14 @@ test('internal chat page uses select-runtime and host pushes runtime revision sn
 
   assert.match(internalChatSource, /type: 'select-runtime'/)
   assert.doesNotMatch(internalChatSource, /type: 'update-runtime'/)
-  assert.match(bridgeSource, /'select-runtime': handleRuntimeSelectionCommand/)
-  assert.match(bridgeSource, /'update-runtime': handleRuntimeSelectionCommand/)
-  assert.match(bridgeSource, /resolveBrowserShellRuntimeSelection\({/)
-  assert.match(bridgeSource, /selectedSession = \{ identity: session\.identity, context: optimisticContext \}/)
-  assert.match(bridgeSource, /setBrowserShellChatContext\(\s*optimisticContext\.identity\.scopeId/)
+  assert.doesNotMatch(bridgeSource, /handleRuntimeSelectionCommand/)
+  assert.match(internalChatSource, /mutateConversation\(\{[\s\S]*type: 'select-runtime'/)
   assert.match(bridgeSource, /chatSnapshotRefreshByWebContentsId/)
   assert.match(bridgeRuntimeSource, /runtimeSelectionRevision: chatState\.runtimeSelectionRevision/)
   assert.match(bridgeBootstrapSource, /refresh: refreshInstalledChatBridgeSnapshot/)
 })
 
-test('chat page send commands carry the selected runtime and bridge applies it before routing', async () => {
+test('conversation writes preserve selected runtime and revision at admission', async () => {
   const [contractSource, internalChatSource, bridgeSource] = await Promise.all([
     readFile(
       join(
@@ -199,8 +196,7 @@ test('chat page send commands carry the selected runtime and bridge applies it b
     ),
   ])
 
-  assert.match(contractSource, /type: 'send'[\s\S]*?runtime\?: Partial<BrowserShellRuntimeSelection>/)
-  assert.match(contractSource, /type: 'steer'[\s\S]*?runtime\?: Partial<BrowserShellRuntimeSelection>/)
+  assert.match(contractSource, /interface ConversationMessage[\s\S]*?runtime\?: Partial<BrowserShellRuntimeSelection>/)
   assert.match(internalChatSource, /function runtimeCommandSnapshot\(runtime: BrowserShellRuntimeSelection\)/)
   assert.match(internalChatSource, /const runtimeForModelSelection = React\.useCallback/)
   assert.match(internalChatSource, /resolveBrowserShellRuntimeSelectionForModelSelection\({/)
@@ -209,16 +205,11 @@ test('chat page send commands carry the selected runtime and bridge applies it b
   assert.match(internalChatSource, /type: 'steer'[\s\S]*?runtime: runtimeCommandSnapshot\(sendRuntime\)/)
   for (const type of ['send', 'steer'] as const) {
     const runtime = { provider: 'codex-bridge', model: 'gpt-5', revision: 7 }
-    const parsed = toChatPageCommand({ type, chatId: 'chat', text: 'hello', runtime })
+    const parsed = parseConversationMutation({ type, conversationId: 'chat', text: 'hello', runtime })
     assert.ok(parsed?.type === type)
     assert.deepEqual(parsed.runtime, runtime)
   }
-  assert.match(bridgeSource, /contextWithCommandRuntime\(/)
-  assert.match(bridgeSource, /ensureCommandSession\(command\.chatId, command\.runtime, 'send'\)/)
-  assert.match(bridgeSource, /ensureCommandSession\(command\.chatId, command\.runtime, 'steer'\)/)
-  assert.match(bridgeSource, /chat-bridge:command-runtime-applied/)
-  assert.match(bridgeSource, /getDeps\(\)\.setRuntimeSelection\(context\.identity\.conversationId/)
-  assert.match(bridgeSource, /chat-bridge:command-runtime-committed/)
+  assert.doesNotMatch(bridgeSource, /ensureCommandSession|contextWithCommandRuntime/)
 })
 
 test('chat context registry preserves fresher runtime revisions while accepting context updates', () => {
@@ -279,18 +270,6 @@ test('chat context registry preserves fresher runtime revisions while accepting 
   clearBrowserShellChatContext(scopeId, sessionId)
 })
 
-test('existing chat streaming snapshots use the latest runtime context after settings changes', async () => {
-  const bridgeSource = await readFile(
-    join(
-      import.meta.dirname,
-      '../../src/renderer/features/tabs/hooks/chat-command-bridge.ts',
-    ),
-    'utf8',
-  )
-
-  assert.match(bridgeSource, /watchConversation\(selected\.conversation\.id,[\s\S]*latestSessionForSnapshot\(selected, context\)/)
-})
-
 test('chat turn routing fails unsupported harnesses instead of falling back to Pi', async () => {
   const source = await readFile(
     join(
@@ -321,9 +300,9 @@ test('active turn steering is scoped to the selected harness runtime', async () 
   assert.match(source, /this\.steerActiveTurnFromStartRequest\(existingActive, request\)/)
 })
 
-test('binding a live chat updates the registered context before reusing subscriptions', async () => {
+test('chrome publishes updated context before snapshot delivery without owning the stream', async () => {
   const bridge = await readFile(join(import.meta.dirname, '../../src/renderer/features/tabs/hooks/chat-command-bridge.ts'), 'utf8')
-  const bind = bridge.slice(bridge.indexOf('const bindLiveSession ='), bridge.indexOf('const handleReady ='))
-  assert.match(bind, /const context = contextWithFreshSelectedRuntime\(rawContext\)/)
-  assert.match(bind, /setBrowserShellChatContext\(context\.identity\.scopeId, context\.identity\.sessionId, context\)[\s\S]*if \(sameSessionLive\)/)
+  assert.match(bridge, /resolveSelectedChatContext\(selected\)[\s\S]*bindLiveSession\(selected, context\)[\s\S]*sendChatSnapshot/)
+  assert.match(bridge, /setBrowserShellChatContext\(context\.identity\.scopeId, context\.identity\.sessionId, context\)/)
+  assert.doesNotMatch(bridge, /watchConversation\(/)
 })

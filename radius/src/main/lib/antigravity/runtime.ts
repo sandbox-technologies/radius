@@ -73,7 +73,7 @@ export async function runAntigravityLogin(signal?: AbortSignal): Promise<Antigra
     async verify(acp) {
       const session = await acp.newSession({ cwd, mcpServers: [] })
       if (!session.sessionId) throw new Error('Antigravity signed in, but could not start a chat session.')
-      configuration = { models: session.models, configOptions: session.configOptions, modes: session.modes }
+      configuration = { configOptions: session.configOptions, modes: session.modes }
     },
   })
   signal?.throwIfAborted()

@@ -10,7 +10,7 @@
 import { describe, it, expect } from 'vitest'
 import { buildAgentItemsOnce as buildAgentItems, IncrementalAgentProcessor } from '../IncrementalAgentProcessor'
 import type { AgentThinkingEvent, AgentToolCallEvent, AgentAssistantEvent, AgentEvent } from '../agent/types'
-import type { ThinkingItem, AssistantItem, InterleavedExploreItem } from '../agent/output-types'
+import type { AssistantItem, InterleavedExploreItem } from '../agent/output-types'
 
 describe('processor parity (buildAgentItemsOnce vs IncrementalAgentProcessor)', () => {
   describe('buildAgentItemsOnce', () => {

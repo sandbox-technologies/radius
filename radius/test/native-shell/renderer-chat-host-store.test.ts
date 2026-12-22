@@ -212,7 +212,7 @@ test('chat host store starts once and publishes synchronous state updates outsid
   assert.equal(store.dispose(), false)
 })
 
-test('changing the composer publishes the model without a turn or a metadata change', async () => {
+test('host metadata can only backfill a missing composer model', async () => {
   const state = initialState()
   const conversation = { id: 'chat:model', label: 'Chat', createdAt: 1, lastUsedAt: 1 }
   state.conversationsByScopeId.scope = [conversation]
@@ -231,15 +231,15 @@ test('changing the composer publishes the model without a turn or a metadata cha
   store.dispatch({ kind: 'setRuntimeSelection', conversationId: conversation.id, patch: { provider, model } })
   await new Promise<void>(resolve => setImmediate(resolve))
   assert.equal(published[1]?.[0][0]?.runtime?.selection.model, model)
-  assert.equal(published[1]?.[1], false)
+  assert.equal(published[1]?.[1], true)
   store.setState(previous => ({
     ...previous, conversationsByScopeId: { scope: [{ ...conversation, label: 'Renamed' }] },
   }))
-  assert.equal(published[2]?.[0][0]?.runtime, undefined)
+  assert.equal(published[2]?.[0][0]?.runtime?.selection.model, model)
   store.dispose()
 })
 
-test('a rename queued during a failed model save retries the model with the latest metadata', async () => {
+test('a rename queued during failed backfill retries with the latest metadata', async () => {
   const state = initialState()
   const chat = { id: 'chat:one', label: 'New chat', createdAt: 1, lastUsedAt: 1 }
   state.conversationsByScopeId.scope = [chat]
@@ -262,7 +262,7 @@ test('a rename queued during a failed model save retries the model with the late
   await new Promise<void>(resolve => setImmediate(resolve))
   assert.equal(batches[2]?.[0][0]?.label, 'Renamed')
   assert.equal(batches[2]?.[0][0]?.runtime?.selection.model, model)
-  assert.equal(batches[2]?.[1], false)
+  assert.equal(batches[2]?.[1], true)
   store.dispose()
 })
 
@@ -498,72 +498,8 @@ function checkpointFixture() {
     } }
 }
 
-test('acknowledged runtime signature cache releases removed conversations and empty histories', async () => {
-  const state = initialState()
-  state.conversationsByScopeId.scope = Array.from({ length: 500 }, (_, index) => ({
-    id: `chat-${index}`, label: `Chat ${index}`, createdAt: 1, lastUsedAt: 1,
-  }))
-  state.runtimeByConversationId = Object.fromEntries(state.conversationsByScopeId.scope.map(chat => [
-    chat.id, { provider: 'codex-bridge' as const, model: 'codex-bridge/gpt-5.4' },
-  ]))
-  const extras = {}
-  let writes = 0
-  const store = new RendererChatHostStore(state, undefined, { subscribe: () => () => {} },
-    { getSnapshot: () => extras, subscribe: () => () => {}, pruneExtras: (_expected, _ids, commit) => commit() },
-    { persist: () => true, publishConversationIndex: async () => { writes++ } }, emptyTabIds)
-  // Inspect only cache cardinality; it is deliberately not part of the public
-  // product snapshot or checkpoint. Native/browser authority is unaffected.
-  const cachedCount = () => (Reflect.get(store, 'publishedRuntimeSignatures') as Map<string, string>).size
-  try {
-    store.start()
-    await settleProductWork()
-    assert.equal(cachedCount(), 500)
-    store.setState(previous => ({ ...previous,
-      conversationsByScopeId: { scope: previous.conversationsByScopeId.scope.slice(0, 1) },
-      runtimeByConversationId: { 'chat-0': previous.runtimeByConversationId['chat-0'] },
-    }))
-    await settleProductWork()
-    assert.equal(cachedCount(), 1, 'A long-lived owner must not retain every historical signature')
-    const acknowledgedWrites = writes
-    store.setState(previous => ({ ...previous, activeBrowserTabId: 77 }))
-    await settleProductWork()
-    assert.equal(writes, acknowledgedWrites, 'Selection still uses the unchanged-input fast path')
-    store.setState(previous => ({ ...previous, conversationsByScopeId: {}, runtimeByConversationId: {} }))
-    await settleProductWork()
-    assert.equal(cachedCount(), 0, 'An empty index has no acknowledgement cache to retain')
-  } finally { store.dispose() }
-})
-
 const settleProductWork = () => new Promise<void>(resolve => setImmediate(resolve))
 const liveCheckpointTabs = { ids: [7], persistedIds: [], windowCount: 1 }
-
-test('partial index failures cannot accumulate historical runtime signatures across replacements', async () => {
-  const state = initialState()
-  const metadata = { id: 'metadata', label: 'Metadata', createdAt: 1, lastUsedAt: 1 }
-  const extras = {}
-  const store = new RendererChatHostStore(state, undefined, { subscribe: () => () => {} },
-    { getSnapshot: () => extras, subscribe: () => () => {}, pruneExtras: (_expected, _ids, commit) => commit() },
-    { persist: () => true, publishConversationIndex: async (_entries, backfill) => {
-      if (!backfill) throw new Error('Synthetic metadata failure after the runtime batch')
-    } }, emptyTabIds)
-  try {
-    store.start()
-    await settleProductWork()
-    for (let index = 0; index < 32; index++) {
-      const id = `replacement-${index}`
-      const runtime = { provider: 'codex-bridge' as const, model: 'codex-bridge/gpt-5.4' }
-      conversationRuntimePersistence.set(runtime, 'cached')
-      store.setState(previous => ({ ...previous,
-        conversationsByScopeId: { scope: [{ id, label: id, createdAt: 1, lastUsedAt: 1 }, metadata] },
-        runtimeByConversationId: { [id]: runtime },
-      }))
-      await settleProductWork()
-      assert.equal((Reflect.get(store, 'publishedRuntimeSignatures') as Map<string, string>).size, 1,
-        'A successful first batch must not accumulate dead signatures while the second batch keeps failing')
-      assert.equal(store.tryPauseForCheckpoint(), null, 'Cache pruning must not acknowledge failed persistence')
-    }
-  } finally { store.dispose() }
-})
 
 test('chat checkpoint preparation waits for real reconciliation and index completion, then fences writers', async () => {
   const f = checkpointFixture()

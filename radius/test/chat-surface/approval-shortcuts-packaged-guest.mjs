@@ -35,7 +35,7 @@ await writeFile(join(profile, 'workos-auth-session.json'), JSON.stringify({ sess
   user: { id: sessionId, email: 'approval@example.test', firstName: 'Synthetic', lastName: 'Approval' },
 }, pkce: null }), { mode: 0o600 })
 await writeFile(join(profile, 'native-nux-startup-state.json'), JSON.stringify({ version: 1, startedAtMs: now - 10000, completedAtMs: now - 9000 }))
-await writeFile(join(radiusHome, 'config.toml'), 'version = 1\n[preferences]\nwarn_before_quitting = false\nupdate_automatically = false\nshare_chat_telemetry = false\nshare_content_data = false\n')
+await writeFile(join(radiusHome, 'config.toml'), 'version = 1\n[preferences]\nwarn_before_quitting = false\nupdate_automatically = false\nshare_chat_telemetry = false\n')
 await mkdir(join(profile, 'agent-runtimes'))
 await writeFile(join(profile, 'agent-runtimes', '.radius-provisioning.json'), JSON.stringify({ schemaVersion: 1,
   agents: { codex: { retention: 'evicted' }, 'claude-code': { retention: 'evicted' } } }))

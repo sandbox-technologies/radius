@@ -1,22 +1,17 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { once } from 'node:events'
-import { Readable, Writable } from 'node:stream'
-import {
-  ClientSideConnection,
-  PROTOCOL_VERSION,
-  ndJsonStream,
-  type AvailableCommand,
-  type NewSessionResponse,
-} from '@agentclientprotocol/sdk'
+import type { AvailableCommand, LoadSessionResponse, NewSessionResponse } from '@agentclientprotocol/sdk'
 import { acpRuntimeModelId } from '@shared/agent-runtime/acp-model-id.ts'
 import type { AgentHarnessRuntimeProviderModelCatalog } from '@shared/agent-runtime/harness-model-catalog.ts'
+import type { BrowserShellChatMode } from '@shared/chat/contracts.ts'
 import {
   normalizeAgentHarnessSlashCommands,
   type AgentHarnessSlashCommand,
 } from '@shared/agent-runtime/harness-slash-commands.ts'
+import { connectAcp } from './connection.ts'
 import { acpSelectConfig, acpSupportsAuto, acpSupportsPlan } from './session-config.ts'
 
-export type AcpSessionCatalog = Pick<NewSessionResponse, 'models' | 'configOptions' | 'modes'> & {
+export type AcpSessionCatalog = Pick<NewSessionResponse, 'configOptions' | 'modes'> & {
   availableCommands?: readonly AvailableCommand[]
 }
 
@@ -60,47 +55,47 @@ export function acpSlashCommands(
   return normalizeAgentHarnessSlashCommands(candidates)
 }
 
+/**
+ * Plan mode is opt-in per harness manifest. A server advertising a `plan`
+ * mode must not add the composer toggle to a harness whose manifest only
+ * declares `[agent]`; a manifest that opts in still loses `plan` when the
+ * live session does not advertise it.
+ */
+export function acpCatalogChatModes(
+  chatModes: readonly BrowserShellChatMode[] | undefined,
+  session: Pick<LoadSessionResponse, 'modes' | 'configOptions'>,
+): readonly BrowserShellChatMode[] | undefined {
+  if (!chatModes?.length) return chatModes
+  if (!chatModes.includes('plan') || acpSupportsPlan(session)) return chatModes
+  const remaining = chatModes.filter(mode => mode !== 'plan')
+  return remaining.length > 0 ? remaining : undefined
+}
+
 export function acpCatalogFromModels(
   catalog: AgentHarnessRuntimeProviderModelCatalog,
   session?: AcpSessionCatalog,
 ): AgentHarnessRuntimeProviderModelCatalog | undefined {
   if (!session) return undefined
-  const { models: nativeModels, configOptions, availableCommands } = session
+  const { configOptions, availableCommands } = session
   const commands = acpSlashCommands(availableCommands)
-  const supportsPlan = acpSupportsPlan(session)
-  const chatModes = supportsPlan && !catalog.chatModes?.includes('plan')
-    ? [...(catalog.chatModes ?? ['agent']), 'plan' as const]
-    : catalog.chatModes
+  const { chatModes: manifestChatModes, ...catalogWithoutChatModes } = catalog
+  const chatModes = acpCatalogChatModes(manifestChatModes, session)
   const discovered: AgentHarnessRuntimeProviderModelCatalog = {
-    ...catalog,
+    ...catalogWithoutChatModes,
     ...(chatModes ? { chatModes } : {}),
     permissions: acpSupportsAuto(session) ? undefined : { unsupportedModes: ['auto-approve'] },
     ...(commands ? { commands } : {}),
   }
   const modelConfig = acpSelectConfig(configOptions, 'model')
-  if (modelConfig?.options.length) {
-    const levels = acpSelectConfig(configOptions, 'thought_level')?.options.map(option => option.value)
-    const models = modelConfig.options.map(({ value, name, description }) => ({
-      id: acpRuntimeModelId(catalog.provider, value),
-      runtimeModelId: value,
-      label: name,
-      ...(description ? { description } : {}),
-      ...(levels?.length ? { thinking: true, supportedThinkingLevels: levels } : {}),
-      providerDefault: value === modelConfig.currentValue,
-    }))
-    return {
-      ...discovered,
-      providerDefaultModel: models.find(model => model.providerDefault)?.id,
-      models: [...catalog.models, ...models],
-    }
-  }
-  if (!nativeModels?.availableModels.length) return undefined
-  const models = nativeModels.availableModels.map(({ modelId, name, description }) => ({
-    id: acpRuntimeModelId(catalog.provider, modelId),
-    runtimeModelId: modelId,
+  if (!modelConfig?.options.length) return undefined
+  const levels = acpSelectConfig(configOptions, 'thought_level')?.options.map(option => option.value)
+  const models = modelConfig.options.map(({ value, name, description }) => ({
+    id: acpRuntimeModelId(catalog.provider, value),
+    runtimeModelId: value,
     label: name,
     ...(description ? { description } : {}),
-    providerDefault: modelId === nativeModels.currentModelId,
+    ...(levels?.length ? { thinking: true, supportedThinkingLevels: levels } : {}),
+    providerDefault: value === modelConfig.currentValue,
   }))
   return {
     ...discovered,
@@ -123,7 +118,7 @@ export async function discoverAcpModels(
 ): Promise<AgentHarnessRuntimeProviderModelCatalog> {
   const label = options.label ?? catalog.label
   const child = await spawn(AbortSignal.timeout(15_000))
-  const terminated = once(child, 'close').then(() => {
+  const terminated = once(child, 'close').then((): never => {
     throw new Error(`${label} exited before returning its model list.`)
   })
   child.stderr.resume()
@@ -135,26 +130,18 @@ export async function discoverAcpModels(
   })
 
   try {
-    const acp = new ClientSideConnection(() => ({
-      async sessionUpdate({ update }) {
+    const acp = connectAcp(child, {
+      label,
+      exited: terminated,
+      sessionUpdate({ update }) {
         if (update.sessionUpdate === 'available_commands_update') {
           availableCommands = update.availableCommands
           resolveCommands?.()
         }
       },
-      async requestPermission() { return { outcome: { outcome: 'cancelled' } } },
-    }), ndJsonStream(
-      Writable.toWeb(child.stdin) as WritableStream<Uint8Array>,
-      Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>,
-    ))
-    void acp.closed.catch(() => {})
-    const initialized = await Promise.race([terminated, acp.initialize({
-      protocolVersion: PROTOCOL_VERSION,
-      clientInfo: { name: 'radius', title: 'Radius', version: '1' },
-      clientCapabilities: {},
-    })])
-    if (initialized.protocolVersion !== PROTOCOL_VERSION) throw new Error(`Unsupported ${label} protocol version.`)
-    const session = await Promise.race([terminated, acp.newSession({ cwd, mcpServers: [] })])
+    })
+    await acp.initialize()
+    const session = await acp.newSession({ cwd, mcpServers: [] })
     const waitMs = options.waitForCommandsMs ?? 0
     if (waitMs > 0 && !availableCommands) {
       let timer: NodeJS.Timeout | undefined

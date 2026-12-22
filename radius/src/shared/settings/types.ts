@@ -447,8 +447,6 @@ export type NativeSettingsAction =
         | 'language'
         | 'themePreference'
         | 'devToolsMode'
-        | 'suppressNextjsOverlay'
-        | 'enabledCursorModels'
         | 'openAtLogin'
         | 'keepMacAwake'
         | 'warnBeforeQuitting'
@@ -459,17 +457,13 @@ export type NativeSettingsAction =
         | 'updateAutomatically'
         | 'preferredEditor'
         | 'addCoAuthorTrailer'
-        | 'defaultCloneDirectory'
-        | 'devServerPort'
         | 'agentCompletionSound'
         | 'shareChatTelemetry'
         | 'hideReasoningEvents'
         | 'enterDuringTurn'
         | 'disableExtensionNewtabOverrides'
         | 'bookmarkBarVisibility'
-        | 'arrowKeysMoveElement'
         | 'tabLayout'
-        | 'shareContentData'
         | 'claudeCodeOtherMacs'
         | 'claudeCodeLendSignIn'
       value: string | number | boolean | null | string[]
@@ -568,14 +562,6 @@ export type NativeSettingsAction =
   | {
       type: 'open-provider-setup'
       agent: InferenceProviderId
-    }
-  | {
-      type: 'reset-preference'
-      key: 'defaultCloneDirectory' | 'devServerPort' | 'enabledCursorModels'
-    }
-  | {
-      type: 'select-directory'
-      key: 'defaultCloneDirectory'
     }
   | {
       type: 'open-profile-window'

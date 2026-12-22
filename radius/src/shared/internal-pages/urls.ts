@@ -108,7 +108,7 @@ function positiveIntegerValue(value: unknown): number | null {
   return numeric
 }
 
-function parsePositiveIntegerText(value: string | null): number | null {
+function parsePositiveIntegerText(value: string | null | undefined): number | null {
   if (!value) return null
   const numeric = Number(value)
   if (!Number.isSafeInteger(numeric) || numeric < 1) return null

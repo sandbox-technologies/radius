@@ -1,4 +1,4 @@
-import { CHAT_CONVERSATION_CHANGED_EVENT } from '@shared/chat/contracts'
+import { CHAT_AUTH_FALLBACK_EVENT, CHAT_CONVERSATION_CHANGED_EVENT, CHAT_DIFF_READY_EVENT } from '@shared/chat/contracts'
 import { reportHarnessEvent } from '../agent-runtime/harness-events'
 import { getNativeSettingsPreferences } from '@main/features/settings/settings-preferences-store'
 import { shouldRecordChatTelemetry } from '../observability/chat-telemetry/config'
@@ -9,7 +9,9 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { decodeTabId, encodeTabId, encodeWindowId } from '@sandbox-technologies/radius-cli/protocol'
 import { call } from './radiusd-client'
+import { olderRadiusd, queueResult } from './older-radiusd'
 import type { HostEffect } from './turn-host'
+import { BrowserTakeovers } from './browser-takeovers'
 import type {
   BrowserShellChatTurnStartRequest,
   BrowserShellChatTurnControlAttachRequest,
@@ -79,11 +81,12 @@ function environment(request: BrowserShellChatTurnStartRequest, sender: WebConte
 type Origin = { sender: WebContents; tabs?: TurnTabContext }
 const origins = new Map<string, Origin>()
 const preparing = new Map<string, { cwd: string; id: string; aborted: boolean; done: Promise<void> }>()
-type Control = Extract<HostEffect, { type: 'started' }> & { heartbeat: NodeJS.Timeout; attachments: Map<string, WebContents> }
+type Control = Extract<HostEffect, { type: 'started' }> & { heartbeat?: NodeJS.Timeout; attachments: Map<string, WebContents> }
 const controls = new Map<string, Control>()
+const takenOverTurnIds = new BrowserTakeovers()
 
 function releaseControl(id: string, control: Control) {
-  clearInterval(control.heartbeat)
+  if (control.heartbeat) clearInterval(control.heartbeat)
   controls.delete(id)
   const lease = control.context.controlLease
   if (lease) {
@@ -95,6 +98,12 @@ function releaseControl(id: string, control: Control) {
 // Only the desktop's leases expire here. The daemon owns the turns and
 // announces the ones still running when a desktop connects again.
 export function onDaemonDisconnect() {
+  withSentryMain(sentry => sentry.addBreadcrumb({
+    category: 'radiusd',
+    message: 'radiusd disconnected',
+    level: 'warning',
+    data: { activeControlCount: controls.size },
+  }))
   for (const [id, control] of controls) {
     releaseControl(id, control)
     chatTurnTelemetryRecorder.abandonTurn(id)
@@ -120,16 +129,25 @@ export function onEffect(effect: HostEffect) {
     for (const window of BrowserWindow.getAllWindows()) {
       if (window.webContents.isDestroyed()) continue
       if (effect.type === 'conversation') window.webContents.send(CHAT_CONVERSATION_CHANGED_EVENT, effect.change)
-      else window.webContents.send(effect.channel, effect.payload)
+      else if (effect.channel === CHAT_DIFF_READY_EVENT) window.webContents.send(CHAT_DIFF_READY_EVENT, effect.payload)
+      else if (effect.channel === CHAT_AUTH_FALLBACK_EVENT) window.webContents.send(CHAT_AUTH_FALLBACK_EVENT, effect.payload)
     }
     return
   }
   if (effect.type === 'daemon-error') {
-    withSentryMain(sentry => sentry.captureEvent({
-      message: 'radiusd ' + effect.operation,
-      level: 'error',
-      tags: { component: 'radiusd', code: effect.code },
-    }))
+    withSentryMain(sentry => {
+      sentry.addBreadcrumb({
+        category: 'radiusd',
+        message: 'radiusd ' + effect.operation,
+        level: 'error',
+        data: { operation: effect.operation, code: effect.code },
+      })
+      sentry.captureEvent({
+        message: 'radiusd ' + effect.operation,
+        level: 'error',
+        tags: { component: 'radiusd', operation: effect.operation, code: effect.code },
+      })
+    })
     return
   }
   if (effect.type === 'stall') return reportTurnStallToSentry(effect.report)
@@ -140,11 +158,12 @@ export function onEffect(effect: HostEffect) {
   if (effect.type === 'started') {
     const lease = effect.context.controlLease
     if (!lease || controls.has(lease.turnId)) return
+    const takenOver = takenOverTurnIds.has(lease.turnId)
     const origin = origins.get(lease.requestId)
-    adoptBrowserHarnessControlLease(lease, effect.provider)
-    if (origin && !origin.sender.isDestroyed()) registerBrowserHarnessCursorTurn(lease, origin.sender)
+    adoptBrowserHarnessControlLease(lease, effect.provider, takenOver ? 'user-takeover' : 'active')
+    if (!takenOver && origin && !origin.sender.isDestroyed()) registerBrowserHarnessCursorTurn(lease, origin.sender)
     const attachments = new Map<string, WebContents>()
-    const heartbeat = setInterval(() => {
+    const heartbeat = takenOver ? undefined : setInterval(() => {
       if (!origin || !origin.sender.isDestroyed() || [...attachments.values()].some((w) => !w.isDestroyed())) {
         refreshBrowserHarnessControlLease(lease)
       }
@@ -163,6 +182,7 @@ export function onEffect(effect: HostEffect) {
     const { context } = control
     const lease = context.controlLease
     if (lease?.requestId !== effect.requestId) continue
+    takenOverTurnIds.delete(id)
     releaseControl(id, control)
     void Promise.resolve(browserSessions.peek(context)?.releaseAgentControlledTabsAtTurnEnd(context))
       .finally(() => agentTabsController.releaseOwner(context))
@@ -171,7 +191,34 @@ export function onEffect(effect: HostEffect) {
 }
 
 export const chatTurnService = {
-  async startTurn(request: BrowserShellChatTurnStartRequest, sender: WebContents) {
+  async write(write: import('@shared/chat/contracts').ConversationWrite, sender: WebContents) {
+    switch (write.type) {
+      case 'submit': {
+        const { request } = write
+        if (!request.conversationId || request.context.identity.conversationId !== request.conversationId ||
+            request.sessionId !== request.context.identity.sessionId) throw Error('Invalid conversation identity')
+        return this.startTurn(request, sender, write.steer)
+      }
+      case 'replyToPermission': return call('replyToChatPermission', write.payload)
+      case 'replyToPlan': return call('replyToPlan', write.payload)
+      case 'resolveQuestion':
+        return await call('resolveAsyncQuestion', write.payload)
+          ? { ok: true } : { ok: false, error: 'This question is no longer available.' }
+      case 'queue':
+        return queueResult(await call('updateQueue', write.command))
+      case 'cancel':
+        await this.cancelConversation(write.conversationId)
+        break
+      case 'select-runtime':
+        await call('selectRuntime', write.identity, write.runtime)
+          .catch(error => olderRadiusd.selectRuntime(error, write.identity, write.runtime))
+        break
+      default: throw Error('Unknown conversation operation')
+    }
+    return { ok: true }
+  },
+  async startTurn(request: BrowserShellChatTurnStartRequest, sender: WebContents,
+    steer?: { strict?: boolean; expectedTurnId?: string }) {
     const cwd = resolveRuntimeCwd(request)
     let finish!: () => void
     const done = new Promise<void>((resolve) => { finish = resolve })
@@ -196,6 +243,15 @@ export const chatTurnService = {
         environment: environment(request, sender, cwd),
         shareTelemetry: shouldRecordChatTelemetry(getNativeSettingsPreferences().shareChatTelemetry, process.env, { isPackaged: app.isPackaged }),
         privateBrowsing: isPrivateBrowsingProfileId(request.context.identity.profileId),
+      }
+      if (steer) {
+        const result = await call('steerConversation', request, host, steer)
+          .catch(error => olderRadiusd.steerConversation(error, request, host, steer))
+        if (!result.queued) {
+          origins.delete(request.requestId)
+          tabs?.end(result.ok)
+        }
+        return result
       }
       if (request.queue) {
         await call('enqueue', request, host)
@@ -244,9 +300,17 @@ export const chatTurnService = {
     if (pending) pending.aborted = true
     void call('cancelTurn', request).catch(console.warn)
   },
+  takeOverTurn(request: { requestId: string; turnId: string }) {
+    takenOverTurnIds.add(request.turnId)
+    const control = controls.get(request.turnId)
+    if (control?.heartbeat) {
+      clearInterval(control.heartbeat)
+      control.heartbeat = undefined
+    }
+  },
   cancelConversation(id: string) {
     for (const pending of preparing.values()) if (pending.id === id) pending.aborted = true
-    void call('cancelConversation', id).catch(console.warn)
+    return call('cancelConversation', id)
   },
   async hasActiveProject(path: string) {
     return (

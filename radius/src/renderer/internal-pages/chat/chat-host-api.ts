@@ -1,7 +1,7 @@
 import type { ReadSubagents, SendSubagentMessage } from '@inspector/chat-core'
 import type { ChatInspectorApi } from '@shared/chat/inspector'
 import type { ChatInspectorOpenTarget } from '@renderer/features/chat/inspector/inspector-navigation'
-import { type ChatPageCommand, type ChatPageSnapshot } from '@shared/internal-pages/contracts/chat'
+import { type ChatPageCommand, type ConversationMutation, type MutationResult, type ChatPageSnapshot } from '@shared/internal-pages/contracts/chat'
 import {
   type BrowserShellChatResumeAdviceRequest, type BrowserShellChatResumeAdviceResponse,
   type BrowserShellChatBackgroundTasksGetRequest, type BrowserShellChatBackgroundTasksGetResponse,
@@ -16,6 +16,7 @@ import type {
 import { createChatBackgroundTasksRegistry } from '@renderer/features/chat/hooks/use-chat-background-tasks'
 
 type RadiusCoreChatApi = {
+  mutate(command: ConversationMutation): Promise<MutationResult>
   sendCommand(command: ChatPageCommand): void
   onSnapshot(listener: (snapshot: ChatPageSnapshot) => void): () => void
   resumeAdvice?(request: BrowserShellChatResumeAdviceRequest): Promise<BrowserShellChatResumeAdviceResponse>
@@ -58,7 +59,7 @@ export const sendInternalPageSubagentMessage: SendSubagentMessage = async reques
   return api.sendSubagentMessage(request)
 }
 
-export function getRadiusCoreChatApi(): RadiusCoreChatApi | null {
+export function getRadiusCoreChatApi(): Partial<RadiusCoreChatApi> | null {
   const root = window as Window & {
     chrome?: {
       corona?: {
@@ -66,14 +67,7 @@ export function getRadiusCoreChatApi(): RadiusCoreChatApi | null {
       }
     }
   }
-  const chat = root.chrome?.corona?.agent
-  if (
-    typeof chat?.sendCommand !== 'function' ||
-    typeof chat.onSnapshot !== 'function'
-  ) {
-    return null
-  }
-  return chat as RadiusCoreChatApi
+  return root.chrome?.corona?.agent ?? null
 }
 
 export const radiusCoreBackgroundTasksRegistry = createChatBackgroundTasksRegistry({
