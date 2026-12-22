@@ -7,7 +7,7 @@ import { getChatConversationIndexStore } from '../lib/chat/chat-conversation-ind
 import { chatTurnService as turns } from '../lib/chat/chat-turn-service'
 import { replyToChatPermission } from '../lib/chat/chat-permission-reply'
 import { claudeSessionRuntime } from '../lib/claude-code/session-runtime'
-import { respondToRuntimeManagedAgentPlan } from '../lib/agent-runtime/extensions/service'
+import { agentHarnessRegistryService, respondToRuntimeManagedAgentPlan } from '../lib/agent-runtime/extensions/service'
 import { setHarnessReporter } from '../lib/agent-runtime/harness-events'
 import { emitHostEffect, hasDesktop, browserRpc } from './host'
 import {
@@ -122,7 +122,12 @@ export { turns }
 
 export async function shutdown() {
   unsubscribeBackgroundTasks()
-  await Promise.all([claudeSessionRuntime.closeAll(), closeAllAcpSessions()])
+  attachments.close()
+  await Promise.all([
+    claudeSessionRuntime.closeAll(),
+    closeAllAcpSessions(),
+    agentHarnessRegistryService.shutdownExternalProcesses(),
+  ])
 }
 
 function acpSessions(path: string) {

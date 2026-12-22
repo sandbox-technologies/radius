@@ -45,6 +45,9 @@ import {
   warnHarnessRuntime,
 } from '@main/lib/agent-runtime/harness-debug-log.ts'
 
+/** A worker that does not answer a shutdown in this time is killed. */
+const SHUTDOWN_REPLY_TIMEOUT_MS = 2_000
+
 type PendingRpcRequest = {
   method: string
   resolve: (result: unknown) => void
@@ -396,7 +399,12 @@ export class ExternalAgentHarnessProcessManager {
       return
     }
     if (!activeInit) {
-      await this.request('shutdown', undefined).catch(() => {})
+      let timer: NodeJS.Timeout | undefined
+      await Promise.race([
+        this.request('shutdown', undefined).catch(() => {}),
+        new Promise<void>(resolve => { timer = setTimeout(resolve, SHUTDOWN_REPLY_TIMEOUT_MS) }),
+      ])
+      clearTimeout(timer)
     }
     this.kill()
     if (activeInit) await activeInit.catch(() => {})

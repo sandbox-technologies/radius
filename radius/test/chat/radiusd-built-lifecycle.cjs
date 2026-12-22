@@ -232,6 +232,13 @@ function installation() {
   `)
   return dir
 }
+// A daemon calls itself only "radiusd": find each one through the workers it started.
+const workers = () => require('node:child_process').execFileSync('ps', ['-axo', 'pid=,ppid=,command='], { encoding: 'utf8' })
+  .split('\n').filter(line => line.includes(root + '/build-') && line.includes('agent-harness-worker.js'))
+  .map(line => line.trim().split(/\s+/, 2).map(Number))
+const running = (pid) => {
+  try { return process.kill(pid, 0) } catch { return false }
+}
 const daemonSocket = () => fs.statSync(home + '/state/radiusd-v2.sock', { throwIfNoEntry: false })?.ino
 const chromeState = () => app.evaluate('chromeState(e.BrowserWindow.fromWebContents(e.webContents.fromId(' + app.host + ')).id)')
 let child, inspector
@@ -622,10 +629,14 @@ async function providers(env) {
     await watch(id)
     assert.match((await finished(4)).transcript, /send after stop/)
     const idle = daemonSocket()
+    const retired = workers().flat()
+    assert(p === 'claude-code' || retired.length, 'Codex runs in a worker')
     await restart(env, true)
     await watch(id)
     await finished(4)
     assert.notEqual(daemonSocket(), idle)
+    await wait(() => !retired.some(running))
+    console.log('retired', p, retired)
     await verifyIndex()
     await checkChrome()
     console.log('idle handoff', idle, daemonSocket())
