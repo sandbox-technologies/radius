@@ -23,6 +23,7 @@ import type { BrowserShellChatEndPayload, BrowserShellPermissionReplyPayload } f
 import { startAcpBrowserMcp, type AcpBrowserMcp } from './browser-mcp.ts'
 import { acpPrompt, hasAcpPromptInput } from './input.ts'
 import { requestAcpPermission, type PermissionReply } from './permissions.ts'
+import { requestAcpAnswers } from './questions.ts'
 import { AcpSession, type AcpSpawn } from './session.ts'
 import { applyAcpApprovalMode, applyAcpModel, applyAcpOptions, type AcpSessionOption } from './session-config.ts'
 import { AcpTranscript } from './transcript.ts'
@@ -65,6 +66,7 @@ export interface AcpTurnOptions {
   allowLegacyModelVariants?: boolean
   allowUnadvertisedLoadSession?: boolean
   recoverStaleSession?: boolean
+  answersForms?: boolean
   /**
    * Harness manifest opted into Plan mode (`chatModes: [agent, plan]`). When
    * false, a persisted `chatMode: 'plan'` never switches the ACP session into
@@ -459,6 +461,7 @@ export async function runAcpTurn(input: RuntimeAgentTurnStartInput, options: Acp
           supportsHttpMcp: options.supportsHttpMcp,
           allowUnadvertisedLoadSession: options.allowUnadvertisedLoadSession,
           recoverStaleSession: options.recoverStaleSession,
+          answersForms: options.answersForms,
           onClose: () => {
             if (sessions.get(key) === created) sessions.delete(key)
           },
@@ -491,6 +494,10 @@ export async function runAcpTurn(input: RuntimeAgentTurnStartInput, options: Acp
       }
       return requestAcpPermission(params, input, transcript, permissions, () => streaming && !aborted, { provider })
     }
+    currentPeer.requestAnswers = async (params, signal) =>
+      !streaming || aborted || (params as { sessionId?: string }).sessionId !== sessionId
+        ? { action: 'cancel' }
+        : requestAcpAnswers(params, signal, input, transcript, permissions, { provider })
     if (options.sessionOptions) {
       currentPeer.configuration = await applyAcpOptions(
         acp, sessionId, currentPeer.configuration, options.sessionOptions, label)

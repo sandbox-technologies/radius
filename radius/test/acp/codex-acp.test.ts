@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { RequestPermissionRequest } from '@agentclientprotocol/sdk'
+import type { CreateElicitationRequest, RequestPermissionRequest } from '@agentclientprotocol/sdk'
+import type { AgentPermissionRequest } from '@inspector/chat-core'
 import { requestAcpPermission, type PermissionReply } from '../../src/main/lib/acp/permissions.ts'
+import { requestAcpAnswers } from '../../src/main/lib/acp/questions.ts'
 import { applyAcpOptions } from '../../src/main/lib/acp/session-config.ts'
 import { AcpTranscript } from '../../src/main/lib/acp/transcript.ts'
 import type {
@@ -107,4 +109,55 @@ test('denying picks the refusal that lets the turn continue', async () => {
   const [[permissionId, reply]] = permissions
   reply({ requestId: 'r', permissionId, decision: 'deny' })
   assert.deepEqual(await pending, { outcome: { outcome: 'selected', optionId: 'decline' } })
+})
+
+const form = (meta: object = {}) => ({
+  sessionId: 's', toolCallId: 'q', mode: 'form', message: 'Codex needs your input to continue.', _meta: { codex: meta },
+  requestedSchema: { type: 'object', required: ['db'], properties: {
+    db: { type: 'string', title: 'Which database?', description: 'Database', oneOf: [
+      { const: 'Postgres', title: 'Postgres', description: 'Relational' },
+      { const: 'None of the above', title: 'None of the above' }] },
+    db_note: { type: 'string', title: 'Additional answer or note', _meta: { codex: { questionId: 'db', role: 'user_note' } } },
+  } },
+}) as unknown as CreateElicitationRequest
+
+function question(request = form(), signal = new AbortController().signal) {
+  const agent = turn({ permissionMode: 'bypass' })
+  const response = requestAcpAnswers(request, signal, agent.input, agent.transcript, agent.permissions, { provider: 'codex' })
+  const answer = (value: string) => {
+    const [[permissionId, reply]] = agent.permissions
+    reply({ requestId: 'r', permissionId, decision: 'allow_once', answers: { db: value } })
+  }
+  return { ...agent, response, answer }
+}
+
+test('a form becomes the question card, even with full access', async () => {
+  const { events, response, answer } = question()
+  const { request } = events.find(event => event.kind === 'permission.requested')!.payload as unknown as { request: AgentPermissionRequest }
+  assert.equal(request.kind, 'question')
+  assert.deepEqual(request.questions, [{
+    answerKey: 'db', question: 'Which database?', header: 'Database', options: [{ label: 'Postgres', description: 'Relational' }],
+  }])
+  answer('Postgres')
+  assert.deepEqual(await response, { action: 'accept', content: { db: 'Postgres' } })
+  assert.deepEqual(events.slice(-2).map(event => event.kind), ['permission.resolved', 'tool.completed'])
+})
+
+test('a typed answer goes into the note field', async () => {
+  const { response, answer } = question()
+  answer('SQLite')
+  assert.deepEqual(await response, { action: 'accept', content: { db_note: 'SQLite' } })
+})
+
+test('the card closes when the agent withdraws the question', async () => {
+  const withdrawn = new AbortController()
+  const { events, response, permissions } = question(form(), withdrawn.signal)
+  withdrawn.abort()
+  assert.deepEqual(await response, { action: 'cancel' })
+  assert.equal(permissions.size, 0)
+  assert.ok(events.some(event => event.kind === 'permission.cancelled'))
+})
+
+test('a question that outlives the turn is not reported as dismissed', async () => {
+  await assert.rejects(question(form({ delivery: 'async' })).response, /outlive the turn/)
 })

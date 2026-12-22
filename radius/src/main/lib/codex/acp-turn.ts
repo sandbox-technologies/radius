@@ -84,6 +84,7 @@ export function runCodexAcpTurn(input: RuntimeAgentTurnStartInput): Promise<void
     authRequiredMessage: 'Sign in to Codex in Settings → Agents and try again.',
     prefixErrorWithLabel: false,
     allowPlanMode: true,
+    answersForms: true,
     steering: 'extension',
     sessionOptions: codexAcpOptions(input.request),
     // Each sign-in has its own Codex home.

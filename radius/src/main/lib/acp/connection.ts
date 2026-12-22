@@ -10,6 +10,8 @@ import {
   type AgentRequestParamsByMethod,
   type AgentRequestResponsesByMethod,
   type ContentBlock,
+  type CreateElicitationRequest,
+  type CreateElicitationResponse,
   type InitializeResponse,
   type RequestPermissionRequest,
   type RequestPermissionResponse,
@@ -24,6 +26,8 @@ export interface AcpClientOptions {
   exited: Promise<never>
   sessionUpdate?: (notification: SessionNotification) => void | Promise<void>
   requestPermission?: (request: RequestPermissionRequest) => Promise<RequestPermissionResponse>
+  /** Answers the agent's forms. Without it Radius does not offer forms to the agent. */
+  requestAnswers?: (request: CreateElicitationRequest, signal: AbortSignal) => Promise<CreateElicitationResponse>
 }
 
 /** Radius's side of an ACP agent that speaks over its stdin and stdout. */
@@ -33,6 +37,8 @@ export function connectAcp(child: ChildProcessWithoutNullStreams, options: AcpCl
     .onNotification(methods.client.session.update, ({ params }) => options.sessionUpdate?.(params))
     .onRequest(methods.client.session.requestPermission, async ({ params }) =>
       await options.requestPermission?.(params) ?? { outcome: { outcome: 'cancelled' } })
+    .onRequest(methods.client.elicitation.create, async ({ params, signal }) =>
+      await options.requestAnswers?.(params, signal) ?? { action: 'cancel' })
     .connect(ndJsonStream(
       Writable.toWeb(child.stdin) as WritableStream<Uint8Array>,
       Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>,
@@ -55,7 +61,7 @@ export function connectAcp(child: ChildProcessWithoutNullStreams, options: AcpCl
       const initialized = await initialize({
         protocolVersion: PROTOCOL_VERSION,
         clientInfo: { name: 'radius', title: 'Radius', version: '1' },
-        clientCapabilities: {},
+        clientCapabilities: options.requestAnswers ? { elicitation: { form: {} } } : {},
       })
       if (initialized.protocolVersion !== PROTOCOL_VERSION) throw new Error(`Unsupported ${label} protocol version.`)
       return initialized

@@ -11,7 +11,7 @@ import type {
 import { acpRequestError } from '@main/lib/agent-runtime/acp-login.ts'
 import type { RuntimeAgentTurnStartInput } from '@main/lib/agent-runtime/extensions/types.ts'
 import type { AcpBrowserMcp } from './browser-mcp.ts'
-import { connectAcp, type AcpClient } from './connection.ts'
+import { connectAcp, type AcpClient, type AcpClientOptions } from './connection.ts'
 
 export type AcpSpawn = (cwd: string, environment?: NodeJS.ProcessEnv) =>
   Promise<ChildProcessWithoutNullStreams> | ChildProcessWithoutNullStreams
@@ -25,6 +25,8 @@ export interface AcpSessionOptions {
   supportsHttpMcp?: (initialized: InitializeResponse) => boolean
   allowUnadvertisedLoadSession?: boolean
   recoverStaleSession?: boolean
+  /** The agent may ask questions with a form (`elicitation/create`). */
+  answersForms?: boolean
   onClose: () => void
 }
 
@@ -76,6 +78,7 @@ export class AcpSession {
   httpMcpSupported = false
   sessionUpdate?: (update: SessionNotification) => void | Promise<void>
   requestPermission?: (request: RequestPermissionRequest) => Promise<RequestPermissionResponse>
+  requestAnswers?: AcpClientOptions['requestAnswers']
 
   constructor(
     readonly child: ChildProcessWithoutNullStreams,
@@ -127,6 +130,9 @@ export class AcpSession {
         await this.sessionUpdate?.(notification)
       },
       requestPermission: async request => this.requestPermission?.(request) ?? { outcome: { outcome: 'cancelled' } },
+      requestAnswers: options.answersForms
+        ? async (request, signal) => this.requestAnswers?.(request, signal) ?? { action: 'cancel' }
+        : undefined,
     })
   }
 
@@ -214,6 +220,7 @@ export class AcpSession {
     clearTimeout(this.idleTimer)
     this.sessionUpdate = undefined
     this.requestPermission = undefined
+    this.requestAnswers = undefined
     this.usedExistingSession = true
     this.browserMcp?.attach(input)
   }
@@ -222,6 +229,7 @@ export class AcpSession {
     if (this.closed) return
     this.browserMcp?.detach()
     this.requestPermission = undefined
+    this.requestAnswers = undefined
     this.sessionUpdate = undefined
     this.idleTimer = setTimeout(() => { void this.close().catch(() => {}) }, 30 * 60_000).unref()
   }
@@ -231,6 +239,7 @@ export class AcpSession {
     this.closed = true
     this.sessionUpdate = undefined
     this.requestPermission = undefined
+    this.requestAnswers = undefined
     clearTimeout(this.idleTimer)
     this.options.onClose()
     this.child.stdin.end()
