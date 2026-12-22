@@ -461,6 +461,9 @@ process.stdin.on('data', (chunk) => {
     newlineIndex = stdinBuffer.indexOf('\n')
   }
 })
+// The process that started this worker is gone. An agent this worker runs would
+// otherwise keep it alive and hold on to its session.
+process.stdin.on('end', () => process.exit(0))
 
 notify({
   jsonrpc: '2.0',

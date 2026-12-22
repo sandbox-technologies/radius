@@ -337,10 +337,15 @@ export class AgentHarnessRegistryService extends EventEmitter<AgentHarnessRegist
   }
 
   private shutdownExtensionById(id: string): void {
-    const extension = this.registry.list().find((candidate) => candidate.id === id)
-    const maybeExternal = extension as ExternalProcessRuntimeManagedAgentExtension | undefined
-    if (typeof maybeExternal?.shutdownExternalProcess !== 'function') return
-    void maybeExternal.shutdownExternalProcess().catch(() => {})
+    void this.shutdownExternalProcesses(id)
+  }
+
+  /** Stops the worker of one extension, or of every extension. */
+  async shutdownExternalProcesses(id?: string): Promise<void> {
+    await Promise.allSettled(this.registry.list()
+      .filter((extension) => id === undefined || extension.id === id)
+      .map((extension) =>
+        (extension as Partial<ExternalProcessRuntimeManagedAgentExtension>).shutdownExternalProcess?.()))
   }
 
   private installedSettingsConfigSources(
