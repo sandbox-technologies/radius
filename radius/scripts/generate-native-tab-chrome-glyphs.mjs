@@ -2,14 +2,17 @@
 // Build-time translation only: no SVG parsing, filesystem IO or web rendering
 // is needed by native controls. Unknown path commands fail explicitly.
 import assert from 'node:assert/strict'
-import {execFileSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {readFileSync,realpathSync} from 'node:fs'
 import {dirname,resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'../..')
-const reference='2477b908b6853f69c6da48933c7bfebe8d555216'
+// Radius-owned custom icon sources live in this checked-in fixture so the
+// generator and `--check` stay reproducible without depending on git history
+// or shallow CI clones. Update the fixture and regenerate the Swift file when
+// one of the custom web icons changes intentionally.
+const fixturePath='radius/scripts/native-tab-chrome-glyph-sources.json'
 const hash=s=>createHash('sha256').update(s).digest('hex')
 const number=x=>{assert(Number.isFinite(x));return String(Object.is(x,-0)?0:x)}
 const point=([x,y])=>`CGPoint(x: ${number(x)}, y: ${number(y)})`
@@ -29,12 +32,12 @@ const lucide=realpathSync(resolve(root,'radius/node_modules/lucide-react'))
 assert.equal(JSON.parse(readFileSync(resolve(lucide,'package.json'))).version,'0.500.0')
 const provenance=[]
 const glyphs=[]
-const sourcePath='radius/src/renderer/features/tabs/components/tabs-sidebar-primitives.tsx'
-const source=execFileSync('git',['show',reference+':'+sourcePath],{cwd:root,encoding:'utf8'})
-const close=source.match(/const CLOSE_ICON_PATH =\s*'([^']+)'/)?.[1]
-assert(close)
-provenance.push({path:sourcePath,commit:reference,sha256:hash(source)})
-glyphs.push({name:'sidebarClose',viewBox:8,filled:true,paths:[close]})
+const sources=JSON.parse(readFileSync(resolve(root,fixturePath),'utf8'))
+assert.equal(typeof sources.sidebarClose?.originPath,'string')
+assert.equal(typeof sources.sidebarClose?.path,'string')
+assert(sources.sidebarClose.path.length>0)
+provenance.push({path:fixturePath,glyph:'sidebarClose',originPath:sources.sidebarClose.originPath,sha256:hash(sources.sidebarClose.path)})
+glyphs.push({name:'sidebarClose',viewBox:8,filled:true,paths:[sources.sidebarClose.path]})
 for(const [name,file]of [['chevronDown','chevron-down'],['folderOpen','folder-open'],['folderClosed','folder-closed'],['squarePen','square-pen'],['groupClose','x'],['worktreeSplit','split'],['addressSplit','columns-2'],['addressBookmark','bookmark'],['addressDownload','download'],['addressSearch','search'],['profileUserRound','user-round'],
   ['gitPullRequest','git-pull-request'],['gitPullRequestDraft','git-pull-request-draft'],
   ['gitPullRequestClosed','git-pull-request-closed'],['gitMerge','git-merge'],['workflow','workflow']]){
@@ -45,16 +48,15 @@ for(const [name,file]of [['chevronDown','chevron-down'],['folderOpen','folder-op
   provenance.push({package:'lucide-react',version:'0.500.0',path,sha256:hash(source)})
   glyphs.push({name,viewBox:24,filled:false,paths,nodes})
 }
-const addressSourcePath='radius/src/renderer/features/navigation/components/address-bar.tsx'
-const addressSource=execFileSync('git',['show',reference+':'+addressSourcePath],{cwd:root,encoding:'utf8'})
-const siteSettings=addressSource.match(/function SiteSettingsIcon[\s\S]*?<path d="([^"]+)"/)?.[1]
-assert(siteSettings)
-provenance.push({path:addressSourcePath,commit:reference,sha256:hash(addressSource)})
-glyphs.push({name:'addressSettings',viewBox:256,filled:true,paths:[siteSettings]})
-const hatPath='radius/src/renderer/shared/icons/hat-glasses.ts'
-const hatSource=execFileSync('git',['show',reference+':'+hatPath],{cwd:root,encoding:'utf8'})
-const hatNodes=parseNodes(hatSource.match(/createLucideIcon\('hat-glasses', ([\s\S]+)\)/)?.[1])
-provenance.push({path:hatPath,commit:reference,sha256:hash(hatSource)})
+assert.equal(typeof sources.addressSettings?.originPath,'string')
+assert.equal(typeof sources.addressSettings?.path,'string')
+assert(sources.addressSettings.path.length>0)
+provenance.push({path:fixturePath,glyph:'addressSettings',originPath:sources.addressSettings.originPath,sha256:hash(sources.addressSettings.path)})
+glyphs.push({name:'addressSettings',viewBox:256,filled:true,paths:[sources.addressSettings.path]})
+assert.equal(typeof sources.privateHatGlasses?.originPath,'string')
+assert(Array.isArray(sources.privateHatGlasses?.nodes)&&sources.privateHatGlasses.nodes.length>0)
+const hatNodes=sources.privateHatGlasses.nodes
+provenance.push({path:fixturePath,glyph:'privateHatGlasses',originPath:sources.privateHatGlasses.originPath,sha256:hash(JSON.stringify(hatNodes))})
 glyphs.push({name:'privateHatGlasses',viewBox:24,filled:false,paths:hatNodes.flatMap(shapePaths),nodes:hatNodes})
 
 function parseNodes(array){
@@ -131,7 +133,7 @@ export function pathCommands(source){
   return lines
 }
 const cases=glyphs.map(g=>`    case .${g.name}:\n${g.paths.flatMap(pathCommands).map(x=>'      '+x).join('\n')}`).join('\n')
-const swift=`// Generated by radius/scripts/generate-native-tab-chrome-glyphs.mjs.\n// sidebarClose/addressSettings are exact Radius filled SVG assets.\n// Other shapes: lucide-react0.500.0 or Radius's custom Lucide node data;\n// see THIRD_PARTY_NOTICES.md. Source commit ${reference}.\n// Native draw geometry only: no runtime SVG parsing or web icon layer.\nimport CoreGraphics\n\nenum RadiusNativeTabChromeGlyph: CaseIterable, Sendable {\n  case ${glyphs.map(x=>x.name).join(', ')}\n  var viewBox: CGFloat {\n    switch self { case .sidebarClose: 8; case .addressSettings: 256; default: 24 }\n  }\n  var filled: Bool { self == .sidebarClose || self == .addressSettings }\n  func path() -> CGPath {\n    let path = CGMutablePath()\n    switch self {\n${cases}\n    }\n    return path\n  }\n}\n`
+const swift=`// Generated by radius/scripts/generate-native-tab-chrome-glyphs.mjs.\n// sidebarClose/addressSettings are exact Radius filled SVG assets.\n// Other shapes: lucide-react0.500.0 or Radius's custom Lucide node data;\n// see THIRD_PARTY_NOTICES.md. Source fixture: ${fixturePath}.\n// Native draw geometry only: no runtime SVG parsing or web icon layer.\nimport CoreGraphics\n\nenum RadiusNativeTabChromeGlyph: CaseIterable, Sendable {\n  case ${glyphs.map(x=>x.name).join(', ')}\n  var viewBox: CGFloat {\n    switch self { case .sidebarClose: 8; case .addressSettings: 256; default: 24 }\n  }\n  var filled: Bool { self == .sidebarClose || self == .addressSettings }\n  func path() -> CGPath {\n    let path = CGMutablePath()\n    switch self {\n${cases}\n    }\n    return path\n  }\n}\n`
 const target=resolve(root,'radius/native/macos-native-browser-shell/src/swift/Sources/RadiusNativeTabs/RadiusNativeTabChromeGlyphs.generated.swift')
 if(process.argv.includes('--check')){assert.equal(readFileSync(target,'utf8'),swift);console.log(JSON.stringify({generatedSourceCurrent:true,glyphs:glyphs.length,provenance}))}
 else console.log(JSON.stringify({swift,provenance,glyphs,license:readFileSync(resolve(lucide,'LICENSE'),'utf8')}))
