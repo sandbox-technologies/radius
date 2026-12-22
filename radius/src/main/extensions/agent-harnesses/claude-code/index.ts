@@ -157,16 +157,33 @@ export function createClaudeCodeRuntimeConfiguration(args: {
   return { options }
 }
 
+/** The Claude path over ACP, when this process has it switched on. */
+async function claudeAcp() {
+  if (process.env.RADIUS_CLAUDE_ACP !== '1') return undefined
+  return await import('@main/lib/claude-code/acp-turn.ts')
+}
+
+/** The ACP path runs Claude on this Mac only. */
+async function runsOnAnotherMac({ request }: RuntimeAgentTurnStartInput): Promise<boolean> {
+  const { getClaudeCodeSessionStore } = await import('@main/lib/claude-code/session-map.ts')
+  return Boolean(getClaudeCodeSessionStore().getLocation?.(request.conversationId))
+}
+
 const defaultDependencies: ClaudeCodeRuntimeExtensionDependencies = {
   startTurn: async (input) => {
+    const acp = await claudeAcp()
+    if (acp && !await runsOnAnotherMac(input)) return await acp.runClaudeAcpTurn(input)
     const { runClaudeCodeChat } = await import('@main/lib/claude-code/session-runtime.ts')
     await runClaudeCodeChat(input)
   },
   abortTurn: async (requestId) => {
+    ;(await claudeAcp())?.abortClaudeAcpTurn(requestId)
     const { abortClaudeCodeRun } = await import('@main/lib/claude-code/session-runtime.ts')
     abortClaudeCodeRun(requestId)
   },
   steerTurn: async (input) => {
+    const acp = await claudeAcp()
+    if (acp?.hasClaudeAcpTurn(input.requestId)) return await acp.steerClaudeAcpTurn(input)
     const { steerClaudeCodeRun } = await import('@main/lib/claude-code/session-runtime.ts')
     await steerClaudeCodeRun(input.requestId, input.message, input.images)
   },
@@ -396,9 +413,21 @@ export function createClaudeCodeRuntimeExtension(
         await settings.clear?.(input)
       },
     },
+    permissions: {
+      respond: async (input) => {
+        host?.requireCapability('permissions.radius-ui')
+        if ((await claudeAcp())?.replyToClaudeAcpPermission(input)) return true
+        const { resolvePermissionReply } = await import('../../../lib/agent-runtime/permission-router.ts')
+        return resolvePermissionReply(input)
+      },
+    },
     plan: {
       respond: async (input) => {
         host?.requireCapability('chat.plan.respond')
+        if (input.proposalId.startsWith('acp-plan-')) {
+          const { respondToAcpPlan } = await import('@main/lib/acp/plan.ts')
+          return respondToAcpPlan(input)
+        }
         const { resolveClaudeCodePlanResponse } = await import('../../../lib/claude-code/permissions.ts')
         return resolveClaudeCodePlanResponse(input)
       },

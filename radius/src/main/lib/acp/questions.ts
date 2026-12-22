@@ -6,11 +6,14 @@ import { buildQuestionPermissionRequest, mapQuestionReply } from '@main/lib/agen
 import type { PermissionReply } from './permissions.ts'
 import type { AcpTranscript } from './transcript.ts'
 
+interface FormChoice { const: string; title?: string; description?: string | null }
+
 interface FormField {
   type?: unknown
+  items?: { anyOf?: FormChoice[]; enum?: string[] } | null
   title?: string | null
   description?: string | null
-  oneOf?: Array<{ const: string; title?: string; description?: string | null }> | null
+  oneOf?: FormChoice[] | null
   enum?: string[] | null
   _meta?: { codex?: { questionId?: string; role?: string; isSecret?: boolean } } | null
 }
@@ -20,26 +23,50 @@ interface FormQuestion {
   question: AgentQuestion
   /** The value behind each option label. */
   values: Map<string, string>
-  /** Where codex-acp takes an answer that is not one of the options. */
+  /** Where the agent takes an answer that is not one of the options. */
   noteField?: string
 }
 
 /** codex-acp adds this option to mean "see the note". The card has its own text box. */
 const NOTE_OPTION = 'None of the above'
 
+/** Takes apart what the card joined with commas: the options picked, then any typed answer. */
+function splitAnswer(answer: string, values: Map<string, string>): { picks: string[]; rest: string } {
+  const labels = [...values.keys()].sort((a, b) => b.length - a.length)
+  const picks: string[] = []
+  let rest = answer
+  for (;;) {
+    const label = labels.find(candidate => rest === candidate || rest.startsWith(`${candidate}, `))
+    const value = label === undefined ? undefined : values.get(label)
+    if (label === undefined || value === undefined) return { picks, rest }
+    picks.push(value)
+    rest = rest.slice(label.length + 2)
+  }
+}
+
 /** The questions a form asks, or undefined when it has a field the question card cannot show. */
 function formQuestions(request: CreateElicitationRequest): FormQuestion[] | undefined {
   if (request.mode !== 'form') return undefined
   const { properties = {} } = (request as { requestedSchema?: { properties?: Record<string, FormField> } }).requestedSchema ?? {}
   const fields = Object.entries(properties)
+  // claude-agent-acp calls the text box of question_0 question_0_custom; codex-acp marks it.
   const notes = new Map(fields.flatMap(([id, { _meta }]) =>
-    _meta?.codex?.role === 'user_note' && _meta.codex.questionId ? [[_meta.codex.questionId, id] as const] : []))
+    _meta?.codex?.role === 'user_note' && _meta.codex.questionId ? [[_meta.codex.questionId, id] as const]
+      : `${id}_custom` in properties ? [[id, `${id}_custom`] as const] : []))
+  const noteFields = new Set(notes.values())
   const questions: FormQuestion[] = []
   for (const [field, schema] of fields) {
-    if (schema._meta?.codex?.role === 'user_note') continue
-    if (schema.type !== 'string') return undefined
+    if (noteFields.has(field)) continue
+    const multiSelect = schema.type === 'array'
+    if (schema.type !== 'string' && !(multiSelect && schema.items)) return undefined
     const noteField = notes.get(field)
-    const choices = (schema.oneOf ?? schema.enum?.map(value => ({ const: value, title: value, description: undefined })) ?? [])
+    // Claude puts the header in the title, and the question in the description or, when it asks only one, the message.
+    const isClaude = noteField === `${field}_custom`
+    const text = isClaude ? schema.description : schema.title
+    const header = isClaude ? schema.title : schema.description
+    const listed: FormChoice[] | undefined = (multiSelect ? schema.items?.anyOf : schema.oneOf)
+      ?? (multiSelect ? schema.items?.enum : schema.enum)?.map(value => ({ const: value }))
+    const choices = (listed ?? [])
       .filter(choice => !noteField || choice.const !== NOTE_OPTION)
       .map(choice => ({ value: choice.const, label: choice.title?.trim() || choice.const, description: choice.description ?? undefined }))
     questions.push({
@@ -48,9 +75,10 @@ function formQuestions(request: CreateElicitationRequest): FormQuestion[] | unde
       values: new Map(choices.map(({ label, value }) => [label, value])),
       question: {
         answerKey: field,
-        question: schema.title?.trim() || request.message,
-        header: schema.description?.trim() || 'Question',
+        question: text?.trim() || request.message,
+        header: header?.trim() || 'Question',
         options: choices.map(({ label, description }) => ({ label, description })),
+        ...(multiSelect ? { multiSelect } : {}),
         ...(schema._meta?.codex?.isSecret === true ? { isSecret: true } : {}),
       },
     })
@@ -92,10 +120,14 @@ export async function requestAcpAnswers(
       if (!answers) return resolve({ action: 'cancel' })
       resolve({
         action: 'accept',
-        content: Object.fromEntries(questions.map(({ field, values, noteField }) => {
+        content: Object.fromEntries(questions.flatMap(({ field, values, noteField, question }) => {
           const answer = answers[field].trim()
+          if (question.multiSelect) {
+            const { picks, rest } = splitAnswer(answer, values)
+            return [[field, picks], ...(rest && noteField ? [[noteField, rest]] : [])]
+          }
           const value = values.get(answer)
-          return value === undefined && noteField ? [noteField, answer] : [field, value ?? answer]
+          return [value === undefined && noteField ? [noteField, answer] : [field, value ?? answer]]
         })),
       })
     })

@@ -21,7 +21,7 @@ export async function requestAcpPermission(
   transcript: AcpTranscript,
   permissions: Map<string, PermissionReply>,
   isActive: () => boolean,
-  options: { provider: string },
+  options: { provider: string; approvesAutomatically?: boolean; planTools?: 'browser' },
 ): Promise<RequestPermissionResponse> {
   const { permissionMode: mode, chatMode } = input.request.context.runtime
   const refusal = params.options.find(option => option.kind === 'reject_once')
@@ -34,13 +34,15 @@ export async function requestAcpPermission(
   const tracked = transcript.trackedToolCall(params.toolCall.toolCallId)
   const kind = params.toolCall.kind ?? tracked?.kind
   // Radius's own tools: the browser asks for itself what needs asking.
-  const isBrowser = radiusBrowserToolCall(tracked?.rawInput) !== undefined
-  if (isBrowser && chatMode === 'plan' && refusal) {
+  const isBrowser = radiusBrowserToolCall(tracked) !== undefined
+  if (chatMode === 'plan' && refusal && !isQuestion && isBrowser === (options.planTools !== 'browser')) {
     return { outcome: { outcome: 'selected', optionId: refusal.optionId } }
   }
   const isRead = kind === 'read' || kind === 'search' || kind === 'think'
   const allow = !isQuestion && (
     mode === 'bypass'
+    // An agent that wants a person to look at a request lists the refusal first.
+    || (options.approvesAutomatically && mode === 'auto-approve' && !params.options[0]?.kind.startsWith('reject'))
     || isBrowser
     || ((mode === undefined || mode === 'default' || mode === 'auto-accept-edits') && isRead)
     || (mode === 'auto-accept-edits' && await acpEditStaysInWorkspace(input.cwd, params.toolCall, tracked))

@@ -30,6 +30,35 @@ function planChecklistMarkdown(entries: readonly PlanEntry[]): string {
     `- [${entry.status === 'completed' ? 'x' : ' '}] ${entry.content}`).join('\n')
 }
 
+const OUTPUT_LIMIT = 64 * 1024
+
+/** Keeps the start and the end of a long output. */
+function clipOutput(text: string): string {
+  if (text.length <= OUTPUT_LIMIT) return text
+  const half = OUTPUT_LIMIT / 2 - 100
+  return `${text.slice(0, half)}\n... output shortened ...\n${text.slice(-half)}`
+}
+
+/** claude-agent-acp marks what a subagent does with the call that started it. Its result still arrives on that call. */
+function isSubagentCall({ _meta }: ToolCallUpdate): boolean {
+  return (_meta as { claudeCode?: { parentToolUseId?: string } } | null | undefined)?.claudeCode?.parentToolUseId !== undefined
+}
+
+/** The next piece of a command's output, which codex-acp sends beside the call instead of in it. */
+function outputChunk({ _meta }: ToolCallUpdate): string | undefined {
+  const { terminal_output_delta: chunk } = (_meta ?? {}) as { terminal_output_delta?: { data?: unknown } }
+  return typeof chunk?.data === 'string' ? chunk.data : undefined
+}
+
+/** What a tool returned, without the code fence some agents put around all of it. */
+function toolText(tool: ToolCallUpdate): string | undefined {
+  const text = tool.content?.flatMap((content) =>
+    content?.type === 'content' && content.content?.type === 'text' ? [content.content.text] : []).join('\n')
+  // Claude sends a command's description as its content until there is output.
+  if (text && text === (tool.rawInput as { description?: unknown } | undefined)?.description) return ''
+  return text?.match(/^(`{3,})\w*\n([^]*?)\n?\1$/)?.[2] ?? text
+}
+
 export class AcpTranscript {
   private segment = 0
   private message = ''
@@ -38,6 +67,10 @@ export class AcpTranscript {
   private readonly tools = new Map<string, ToolCallUpdate>()
   private planMarkdown: string | undefined
   private planReviewId: string | undefined
+  private readonly questions = new Set<string>()
+  private readonly hidden = new Set<string>()
+  private readonly commandOutput = new Map<string, string>()
+  private readonly shownOutput = new Map<string, string>()
 
   constructor(
     private readonly input: RuntimeAgentTurnStartInput,
@@ -53,6 +86,20 @@ export class AcpTranscript {
     if (typeof plan !== 'string' || !plan.trim()) return false
     this.planReviewId = tool.toolCallId
     this.showPlan(plan)
+    return true
+  }
+
+  /** The agent handed over its plan this turn. Some agents call a turn that ends this way cancelled. */
+  get reviewedPlan(): boolean {
+    return this.planReviewId !== undefined
+  }
+
+  /** Calls that are not worth a row: loading tools, and handing over a plan, which has its own card. */
+  private isPlumbing(update: ToolCallUpdate): boolean {
+    if (this.hidden.has(update.toolCallId)) return true
+    const { name, kind } = update
+    if (name !== 'ToolSearch' && !(this.options.planMode && kind === 'switch_mode')) return false
+    this.hidden.add(update.toolCallId)
     return true
   }
 
@@ -153,7 +200,7 @@ export class AcpTranscript {
         break
       case 'tool_call':
       case 'tool_call_update':
-        if (update.toolCallId === this.planReviewId) break
+        if (update.toolCallId === this.planReviewId || isSubagentCall(update) || this.isPlumbing(update)) break
         this.closeThinking()
         this.closeMessage()
         this.updateTool(update)
@@ -194,6 +241,8 @@ export class AcpTranscript {
     if (update.content?.some((item) => item.type === 'diff')) {
       this.diffs.set(update.toolCallId, update.content)
     }
+    const chunk = outputChunk(update)
+    if (chunk) this.commandOutput.set(tool.toolCallId, clipOutput((this.commandOutput.get(tool.toolCallId) ?? '') + chunk))
     const payload = this.toolPayload(tool)
     const terminal = tool.status === 'completed' || tool.status === 'failed'
     if (!previous) this.emit('tool.started', payload, tool.status === 'pending' ? 'blocked' : 'running', tool.toolCallId)
@@ -203,9 +252,20 @@ export class AcpTranscript {
       }
       if (tool.status === 'completed') this.emitPatches(tool)
       this.diffs.delete(tool.toolCallId)
+      this.commandOutput.delete(tool.toolCallId)
+      this.shownOutput.delete(tool.toolCallId)
     } else if (previous) {
-      this.emit('tool.output.delta', payload, 'running', tool.toolCallId)
+      this.emit('tool.output.delta', { ...payload, text: chunk ?? this.newOutput(tool) }, 'running', tool.toolCallId)
     }
+  }
+
+  /** The chat adds each update to the output it has, and agents send all of it every time. */
+  private newOutput(tool: ToolCallUpdate): string | undefined {
+    const output = toolText(tool)
+    if (!output) return undefined
+    const shown = this.shownOutput.get(tool.toolCallId) ?? ''
+    this.shownOutput.set(tool.toolCallId, output)
+    return output.startsWith(shown) ? output.slice(shown.length) : output
   }
 
   private emitPatches(tool: ToolCallUpdate): void {
@@ -235,11 +295,11 @@ export class AcpTranscript {
 
   private toolPayload(tool: ToolCallUpdate): Record<string, unknown> {
     const args = typeof tool.rawInput === 'object' && tool.rawInput !== null ? tool.rawInput : undefined
-    const output = tool.content?.flatMap((content) =>
-      content?.type === 'content' && content.content?.type === 'text' ? [content.content.text] : []).join('\n')
-    const browser = radiusBrowserToolCall(tool.rawInput)
+    const output = toolText(tool) || this.commandOutput.get(tool.toolCallId)
+    const browser = radiusBrowserToolCall(tool)
     if (browser) return this.browserPayload(tool, browser)
-    const kind: ToolMetadata['kind'] = tool.kind === 'execute' ? 'terminal'
+    const kind: ToolMetadata['kind'] = this.questions.has(tool.toolCallId) ? 'question'
+      : tool.kind === 'execute' ? 'terminal'
       : tool.kind === 'move' || tool.kind === 'delete' ? 'edit'
         : tool.kind === 'fetch' ? 'browser'
           : tool.kind === 'edit' || tool.kind === 'read' || tool.kind === 'search' ? tool.kind
@@ -269,7 +329,7 @@ export class AcpTranscript {
       error?: { message?: unknown } | null
     }
     const text = typeof error?.message === 'string' ? error.message
-      : result?.content?.flatMap(item => typeof item.text === 'string' ? [item.text] : []).join('\n')
+      : result?.content?.flatMap(item => typeof item.text === 'string' ? [item.text] : []).join('\n') ?? toolText(tool)
     const metadata: ToolMetadata = {
       kind: 'browser', protocol: 'mcp', isExploreLike: false, provider: this.options.provider,
     }
@@ -294,6 +354,7 @@ export class AcpTranscript {
   ): void {
     this.closeThinking()
     this.closeMessage()
+    if (question) this.questions.add(tool.toolCallId)
     const merged = { ...this.tools.get(tool.toolCallId), ...tool }
     if (!this.tools.has(tool.toolCallId)) this.updateTool(merged)
     this.emit('permission.requested', {
@@ -330,6 +391,8 @@ export class AcpTranscript {
       this.emit('tool.completed', this.toolPayload(tool), 'cancelled', tool.toolCallId)
     }
     this.tools.clear()
+    this.commandOutput.clear()
+    this.shownOutput.clear()
     this.diffs.clear()
     this.finishPlan(options.proposePlan === true)
   }

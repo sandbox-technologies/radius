@@ -27,6 +27,8 @@ export interface AcpSessionOptions {
   recoverStaleSession?: boolean
   /** The agent may ask questions with a form (`elicitation/create`). */
   answersForms?: boolean
+  /** `_meta` for creating and resuming the session: settings only this agent has. */
+  sessionMeta?: Record<string, unknown>
   onClose: () => void
 }
 
@@ -185,7 +187,8 @@ export class AcpSession {
       await unusedMcp.close().catch(() => {})
     }
     const mcpServers = this.httpMcpSupported && this.browserMcp ? [this.browserMcp.server] : []
-    const params = { cwd, mcpServers }
+    const { sessionMeta } = this.options
+    const params = { cwd, mcpServers, ...(sessionMeta ? { _meta: sessionMeta } : {}) }
     const canResume = Boolean(initialized.agentCapabilities?.sessionCapabilities?.resume)
     const canLoad = initialized.agentCapabilities?.loadSession === true
       || this.options.allowUnadvertisedLoadSession === true
