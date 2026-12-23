@@ -117,7 +117,10 @@ test('executeLocalAcpSettingsAction creates missing config files and returns ope
     }
     const kimiRes = await executeLocalAcpSettingsAction('kimi', 'kimi.openConfig', emptyCatalog, undefined, { homeDir: root, env: {} })
     assert.equal(kimiRes?.openFilePath, join(root, '.kimi-code', 'config.toml'))
-    assert.equal((await stat(join(root, '.kimi-code', 'config.toml'))).isFile(), true)
+    const kimiConfigStat = await stat(join(root, '.kimi-code', 'config.toml'))
+    assert.equal(kimiConfigStat.isFile(), true)
+    assert.equal(kimiConfigStat.mode & 0o777, 0o600)
+    assert.equal((await stat(join(root, '.kimi-code'))).mode & 0o777, 0o700)
 
     const piAuthRes = await executeLocalAcpSettingsAction('pi-acp', 'pi-acp.openAuthFile', emptyCatalog, undefined, { homeDir: root, env: {} })
     assert.equal(piAuthRes?.openFilePath, join(root, '.pi', 'agent', 'auth.json'))
@@ -125,7 +128,10 @@ test('executeLocalAcpSettingsAction creates missing config files and returns ope
 
     const piModelsRes = await executeLocalAcpSettingsAction('pi-acp', 'pi-acp.openModelsFile', emptyCatalog, undefined, { homeDir: root, env: {} })
     assert.equal(piModelsRes?.openFilePath, join(root, '.pi', 'agent', 'models.json'))
-    assert.equal((await stat(join(root, '.pi', 'agent', 'models.json'))).isFile(), true)
+    const piModelsStat = await stat(join(root, '.pi', 'agent', 'models.json'))
+    assert.equal(piModelsStat.isFile(), true)
+    assert.equal(piModelsStat.mode & 0o777, 0o600)
+    assert.equal((await stat(join(root, '.pi', 'agent'))).mode & 0o777, 0o700)
   } finally {
     await rm(root, { recursive: true, force: true })
   }

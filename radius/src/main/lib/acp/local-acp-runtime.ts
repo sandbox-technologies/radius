@@ -1,6 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { constants } from 'node:fs'
-import { access, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { access, chmod, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 
@@ -479,11 +479,16 @@ export async function fetchLocalAcpModelCatalog(
   )
 }
 
-async function ensureLocalConfigFile(filePath: string, initialContent: string, mode?: number): Promise<string> {
+async function ensureLocalConfigFile(filePath: string, initialContent: string, mode = 0o600): Promise<string> {
   const existing = await stat(filePath).catch(() => null)
   if (!existing) {
-    await mkdir(dirname(filePath), { recursive: true })
-    await writeFile(filePath, initialContent, { encoding: 'utf8', flag: 'wx', ...(mode ? { mode } : {}) }).catch(() => {})
+    await mkdir(dirname(filePath), { recursive: true, mode: 0o700 })
+    try {
+      await writeFile(filePath, initialContent, { encoding: 'utf8', flag: 'wx', mode })
+      await chmod(filePath, mode).catch(() => {})
+    } catch {
+      // Ignore race if created concurrently.
+    }
   }
   return filePath
 }
@@ -519,7 +524,7 @@ export async function executeLocalAcpSettingsAction(
       const primaryExists = await stat(primaryConfig).catch(() => null)
       const legacyExists = primaryExists ? null : await stat(legacyConfig).catch(() => null)
       const target = legacyExists?.isFile() ? legacyConfig : primaryConfig
-      return { openFilePath: await ensureLocalConfigFile(target, '') }
+      return { openFilePath: await ensureLocalConfigFile(target, '', 0o600) }
     }
     if (actionId === 'kimi.refreshModels') {
       return { modelCatalog: await fetchLocalAcpModelCatalog('kimi', catalog) }
@@ -535,7 +540,7 @@ export async function executeLocalAcpSettingsAction(
     return { openFilePath: await ensureLocalConfigFile(join(piAgentDir, 'auth.json'), '{}\n', 0o600) }
   }
   if (actionId === 'pi-acp.openModelsFile') {
-    return { openFilePath: await ensureLocalConfigFile(join(piAgentDir, 'models.json'), '{\n  "providers": {}\n}\n') }
+    return { openFilePath: await ensureLocalConfigFile(join(piAgentDir, 'models.json'), '{\n  "providers": {}\n}\n', 0o600) }
   }
   throw new Error(`Unsupported Pi ACP settings action: ${actionId}`)
 }
