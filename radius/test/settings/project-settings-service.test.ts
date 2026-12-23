@@ -239,6 +239,40 @@ test('local UI writes are private, conflict-aware, excluded, and resettable', ()
   }
 })
 
+// `[app]` is a glob in an exclude rule and a common Next.js folder name.
+for (const folder of ['', 'apps/web', 'My App', 'apps/[app]', ' lead*ing?', 'caf\u00e9', 'back\\slash']) {
+  test(`local settings stay out of Git for a project at ${JSON.stringify(folder || 'the repository root')}`, () => {
+    const repositoryPath = makeProject()
+    const git = (...args: string[]) => execFileSync('git', ['-C', repositoryPath, ...args], { encoding: 'utf8' })
+    try {
+      const projectPath = path.join(repositoryPath, folder)
+      mkdirSync(projectPath, { recursive: true })
+      const save = () => {
+        const settings = structuredClone(getProjectSettingsSnapshot(projectPath).effective)
+        settings.environmentVariables = [{ id: 'local:secret:TOKEN', name: 'TOKEN', secret: true, value: 'secret' }]
+        assert.equal(updateLocalProjectSettings({ projectPath, settings }).success, true)
+      }
+      save()
+      assert.equal(existsSync(path.join(projectPath, '.radius/settings.local.toml')), true)
+      // The shared file beside it is meant to be committed.
+      writeFileSync(path.join(projectPath, '.radius/settings.toml'), 'version = 1\n')
+
+      git('add', '-A')
+      assert.deepEqual(git('ls-files', '-z').split('\0').filter(Boolean), [
+        path.posix.join(folder, '.radius/settings.toml'),
+      ])
+
+      const excludePath = path.join(repositoryPath, '.git/info/exclude')
+      const excluded = readFileSync(excludePath, 'utf8')
+      save()
+      assert.equal(readFileSync(excludePath, 'utf8'), excluded, 'saving again does not repeat the rule')
+    } finally {
+      shutdownProjectSettingsWatchers()
+      rmSync(repositoryPath, { recursive: true, force: true })
+    }
+  })
+}
+
 test('local UI writes keep unchanged shared fields inherited', () => {
   const projectPath = makeProject()
   try {
@@ -438,7 +472,7 @@ test('git exclude lookup enforces a timeout and ignores stdin/stderr when git ha
     assert.equal(calls.length, 2)
     for (const call of calls) {
       assert.equal(call.file, 'git')
-      assert.deepEqual(call.args, ['-C', canonicalProjectPath, 'rev-parse', '--git-path', 'info/exclude'])
+      assert.deepEqual(call.args, ['-C', canonicalProjectPath, 'rev-parse', '--git-path', 'info/exclude', '--show-prefix'])
       assert.equal(call.options.encoding, 'utf8')
       assert.equal(call.options.timeout, 5_000)
       assert.deepEqual(call.options.stdio, ['ignore', 'pipe', 'ignore'])

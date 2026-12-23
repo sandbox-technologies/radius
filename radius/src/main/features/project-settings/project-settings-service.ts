@@ -542,20 +542,25 @@ function settingsTomlObject(
 
 function ensureLocalSettingsExcluded(projectPath: string): void {
   try {
-    const rawPath = runProjectSettingsGit(
+    // One call prints the exclude file, then the project's path inside the
+    // repository: empty at the root, `apps/web/` for a project in a subfolder.
+    const [rawPath = '', projectPrefix = ''] = runProjectSettingsGit(
       'git',
-      ['-C', projectPath, 'rev-parse', '--git-path', 'info/exclude'],
+      ['-C', projectPath, 'rev-parse', '--git-path', 'info/exclude', '--show-prefix'],
       {
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'ignore'],
         timeout: GIT_EXCLUDE_TIMEOUT_MS,
       },
-    ).trim()
+    ).split('\n')
     if (!rawPath) return
     const excludePath = path.isAbsolute(rawPath) ? rawPath : path.resolve(projectPath, rawPath)
     mkdirSync(path.dirname(excludePath), { recursive: true })
     const existing = existsSync(excludePath) ? readFileSync(excludePath, 'utf8') : ''
-    const ignoreRule = `/${PROJECT_SETTINGS_DIRECTORY}/${LOCAL_SETTINGS_FILE}`
+    // The rule is anchored to the repository root, so it has to name the
+    // project's folder, with characters that are special in a pattern escaped.
+    const escapedPrefix = projectPrefix.replace(/[\\*?[]/g, '\\$&')
+    const ignoreRule = `/${escapedPrefix}${PROJECT_SETTINGS_DIRECTORY}/${LOCAL_SETTINGS_FILE}`
     if (existing.split(/\r?\n/).some((line) => line.trim() === ignoreRule)) return
     const next = `${existing.replace(/\s*$/, '')}${existing.trim() ? '\n' : ''}${ignoreRule}\n`
     writeUtf8Atomic(excludePath, next)
