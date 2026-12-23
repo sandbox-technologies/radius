@@ -213,9 +213,7 @@ export function ChatInspector(props: ChatInspectorProps) {
     setEditingTitle(false)
     const nextTitle = normalizeTabTitleOverride(rawValue)
     if (!nextTitle || nextTitle === editingInitialTitle.current) return
-    if (nextTitle !== chatTitle) {
-      setOptimisticTitle({ base: chatTitle, value: nextTitle })
-    }
+    setOptimisticTitle(nextTitle === chatTitle ? null : { base: chatTitle, value: nextTitle })
     onRenameChat?.(nextTitle)
   }
 

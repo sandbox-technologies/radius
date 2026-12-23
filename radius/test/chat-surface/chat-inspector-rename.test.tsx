@@ -222,3 +222,32 @@ it('retires optimistic titles once acknowledged so renaming back to the original
   await rerender({ chatTitle: 'Title A', onRenameChat })
   expect(container.querySelector('button.chat-inspector-title-button')?.textContent).toBe('Title A')
 })
+
+it('clears the pending optimistic title when renaming A -> B -> A before host delivery', async () => {
+  const onRenameChat = vi.fn()
+  const { container } = await mountInspector({ chatTitle: 'Title A', onRenameChat })
+
+  act(() => {
+    container.querySelector<HTMLButtonElement>('button.chat-inspector-title-button')!.click()
+  })
+  const firstInput = container.querySelector<HTMLInputElement>('input.chat-inspector-title-input')!
+  act(() => { setInputValue(firstInput, 'Title B') })
+  act(() => {
+    firstInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+  })
+  expect(container.querySelector('button.chat-inspector-title-button')?.textContent).toBe('Title B')
+
+  // Before the host delivers 'Title B', rename inline back to 'Title A'.
+  act(() => {
+    container.querySelector<HTMLButtonElement>('button.chat-inspector-title-button')!.click()
+  })
+  const secondInput = container.querySelector<HTMLInputElement>('input.chat-inspector-title-input')!
+  act(() => { setInputValue(secondInput, 'Title A') })
+  act(() => {
+    secondInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+  })
+
+  expect(onRenameChat).toHaveBeenNthCalledWith(1, 'Title B')
+  expect(onRenameChat).toHaveBeenNthCalledWith(2, 'Title A')
+  expect(container.querySelector('button.chat-inspector-title-button')?.textContent).toBe('Title A')
+})
