@@ -182,3 +182,43 @@ it('renders a static title span when onRenameChat is omitted', async () => {
   expect(container.querySelector('button.chat-inspector-title-button')).toBeNull()
   expect(container.querySelector('span.chat-inspector-title-chat')?.textContent).toBe('Read Only Title')
 })
+
+it('does not revert a host title update when blurring an untouched input', async () => {
+  const onRenameChat = vi.fn()
+  const { container, rerender } = await mountInspector({ chatTitle: 'New Chat', onRenameChat })
+
+  act(() => {
+    container.querySelector<HTMLButtonElement>('button.chat-inspector-title-button')!.click()
+  })
+  const input = container.querySelector<HTMLInputElement>('input.chat-inspector-title-input')!
+  expect(input.value).toBe('New Chat')
+
+  await rerender({ chatTitle: 'Generated Host Title', onRenameChat })
+  act(() => { input.blur() })
+
+  expect(onRenameChat).not.toHaveBeenCalled()
+  expect(container.querySelector('button.chat-inspector-title-button')?.textContent).toBe('Generated Host Title')
+})
+
+it('retires optimistic titles once acknowledged so renaming back to the original title displays accurately', async () => {
+  const onRenameChat = vi.fn()
+  const { container, rerender } = await mountInspector({ chatTitle: 'Title A', onRenameChat })
+
+  act(() => {
+    container.querySelector<HTMLButtonElement>('button.chat-inspector-title-button')!.click()
+  })
+  const input = container.querySelector<HTMLInputElement>('input.chat-inspector-title-input')!
+  act(() => { setInputValue(input, 'Title B') })
+  act(() => {
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+  })
+  expect(onRenameChat).toHaveBeenCalledWith('Title B')
+  expect(container.querySelector('button.chat-inspector-title-button')?.textContent).toBe('Title B')
+
+  // Host acknowledges 'Title B', then later renames back to 'Title A' via sidebar.
+  await rerender({ chatTitle: 'Title B', onRenameChat })
+  expect(container.querySelector('button.chat-inspector-title-button')?.textContent).toBe('Title B')
+
+  await rerender({ chatTitle: 'Title A', onRenameChat })
+  expect(container.querySelector('button.chat-inspector-title-button')?.textContent).toBe('Title A')
+})

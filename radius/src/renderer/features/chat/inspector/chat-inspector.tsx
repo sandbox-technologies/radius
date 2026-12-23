@@ -68,6 +68,7 @@ export function ChatInspector(props: ChatInspectorProps) {
   const restoreFocus = React.useRef(false)
   const restoreTitleFocus = React.useRef(false)
   const renameSettled = React.useRef(false)
+  const editingInitialTitle = React.useRef('')
   const [editingTitle, setEditingTitle] = React.useState(false)
   const [draftTitle, setDraftTitle] = React.useState('')
   const [optimisticTitle, setOptimisticTitle] = React.useState<{ base: string; value: string } | null>(null)
@@ -184,6 +185,9 @@ export function ChatInspector(props: ChatInspectorProps) {
     </small>}
   </>
   const chatTitle = props.chatTitle?.trim() || 'New Chat'
+  if (optimisticTitle && optimisticTitle.base !== chatTitle) {
+    setOptimisticTitle(null)
+  }
   const displayedTitle = optimisticTitle && optimisticTitle.base === chatTitle ? optimisticTitle.value : chatTitle
   const folderName = workspacePath ? projectLabelForRootPath(workspacePath) : null
   const headerTitle = folderName ? `${folderName} / ${displayedTitle}` : displayedTitle
@@ -191,6 +195,7 @@ export function ChatInspector(props: ChatInspectorProps) {
   const beginRename = () => {
     if (!onRenameChat) return
     renameSettled.current = false
+    editingInitialTitle.current = displayedTitle
     setDraftTitle(displayedTitle)
     setEditingTitle(true)
   }
@@ -207,8 +212,10 @@ export function ChatInspector(props: ChatInspectorProps) {
     if (focusButton) restoreTitleFocus.current = true
     setEditingTitle(false)
     const nextTitle = normalizeTabTitleOverride(rawValue)
-    if (!nextTitle || nextTitle === displayedTitle) return
-    setOptimisticTitle({ base: chatTitle, value: nextTitle })
+    if (!nextTitle || nextTitle === editingInitialTitle.current) return
+    if (nextTitle !== chatTitle) {
+      setOptimisticTitle({ base: chatTitle, value: nextTitle })
+    }
     onRenameChat?.(nextTitle)
   }
 
