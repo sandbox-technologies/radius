@@ -671,10 +671,13 @@ export function installChatCommandBridge(
         command.title,
         { source: 'user', replacePolicy: 'always' },
       )
+      // The tab can move to another conversation before this command lands.
+      // Leave it alone then: retitling or re-selecting would hit the wrong chat.
       const activeTab = getTab()
-      if (activeTab && isChatPageUrl(activeTab.url)) {
-        void rendererTabProductService.setTabTitleOverride(activeTab.tabId, command.title)
+      if (!activeTab || resolveReadyChatIdForActiveTab(activeTab, getDeps().getBrowserTabExtras) !== session.identity.conversation.id) {
+        return { handled: true }
       }
+      void rendererTabProductService.setTabTitleOverride(activeTab.tabId, command.title)
       if (updated) handleReady(session.identity.conversation.id, 'page')
       return { handled: true }
     },

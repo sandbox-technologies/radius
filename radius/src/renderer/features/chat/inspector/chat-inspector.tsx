@@ -185,9 +185,9 @@ export function ChatInspector(props: ChatInspectorProps) {
     </small>}
   </>
   const chatTitle = props.chatTitle?.trim() || 'New Chat'
-  if (optimisticTitle && optimisticTitle.base !== chatTitle) {
-    setOptimisticTitle(null)
-  }
+  React.useEffect(() => {
+    setOptimisticTitle(current => current && current.base !== chatTitle ? null : current)
+  }, [chatTitle])
   const displayedTitle = optimisticTitle && optimisticTitle.base === chatTitle ? optimisticTitle.value : chatTitle
   const folderName = workspacePath ? projectLabelForRootPath(workspacePath) : null
   const headerTitle = folderName ? `${folderName} / ${displayedTitle}` : displayedTitle

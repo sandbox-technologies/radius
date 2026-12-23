@@ -156,14 +156,17 @@ test('rename-conversation command normalizes input, avoids logging title text, a
   const source = readRadiusSource('src/renderer/features/tabs/hooks/chat-command-bridge.ts')
   const ast = ts.createSourceFile('bridge.ts', source, ts.ScriptTarget.Latest, true)
   let handler: ts.Expression | undefined
+  let resolveTabChatId: ts.FunctionDeclaration | undefined
   const visit = (node: ts.Node) => {
     if (ts.isPropertyAssignment(node) && ts.isStringLiteral(node.name)
       && node.name.text === 'rename-conversation') handler = node.initializer
+    if (ts.isFunctionDeclaration(node) && node.name?.text === 'resolveReadyChatIdForActiveTab') resolveTabChatId = node
     ts.forEachChild(node, visit)
   }
   visit(ast)
   assert.ok(handler, 'run the production rename-conversation command handler')
-  const executable = ts.transpileModule(`globalThis.handle = ${handler.getText(ast)}`, {
+  assert.ok(resolveTabChatId, 'run the production tab conversation lookup')
+  const executable = ts.transpileModule(`${resolveTabChatId.getText(ast)}\nglobalThis.handle = ${handler.getText(ast)}`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022 },
   }).outputText
   const calls: unknown[][] = []
@@ -173,10 +176,14 @@ test('rename-conversation command normalizes input, avoids logging title text, a
       conversation: { id: 'chat-42', label: 'Old Title' },
     },
   }
+  let tab: { tabId: number; url: string } | null = { tabId: 7, url: 'radius://chat/?id=chat-42' }
+  let restoredChatId: string | null = null
   const sandbox = {
     currentSession: (chatId: string) => (chatId === 'chat-42' ? session : null),
-    getTab: () => ({ tabId: 7, url: 'radius://chat/?id=chat-42' }),
+    getTab: () => tab,
+    getDeps: () => ({ getBrowserTabExtras: () => ({ activeConversationId: restoredChatId }) }),
     isChatPageUrl,
+    parseChatPageUrl,
     rendererChatConversationService: {
       updateConversationLabel: (...args: unknown[]) => {
         calls.push(['label', ...args])
@@ -201,4 +208,22 @@ test('rename-conversation command normalizes input, avoids logging title text, a
     ['ready', 'chat-42', 'page'],
   ])
   assert.equal(sandbox.handle({ type: 'rename-conversation', chatId: 'other-chat', title: 'Nope' }).handled, false)
+
+  const tabEffectsFor = (nextTab: typeof tab, activeConversationId: string | null = null) => {
+    tab = nextTab
+    restoredChatId = activeConversationId
+    calls.length = 0
+    assert.equal(sandbox.handle(parsed).handled, true)
+    assert.equal(calls[0]?.[0], 'label', 'the conversation itself is always renamed')
+    return structuredClone(calls.slice(1))
+  }
+  assert.deepEqual(tabEffectsFor({ tabId: 8, url: 'radius://chat/?id=other-chat' }), [],
+    'a late rename must not retitle or re-select a tab that moved to another conversation')
+  assert.deepEqual(tabEffectsFor({ tabId: 9, url: 'https://example.com/' }), [])
+  assert.deepEqual(tabEffectsFor({ tabId: 10, url: 'radius://chat/' }, 'chat-42'), [
+    ['override', 10, 'Renamed Chat'],
+    ['ready', 'chat-42', 'page'],
+  ], 'a restored chat tab without an id in its URL still takes the new title')
+  assert.deepEqual(tabEffectsFor({ tabId: 10, url: 'radius://chat/' }, 'other-chat'), [])
+  assert.deepEqual(tabEffectsFor(null), [])
 })
