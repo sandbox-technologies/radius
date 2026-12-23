@@ -57,6 +57,7 @@ export default {
     'radius/test/chat-surface/model-catalog-delivery.test.tsx',
     'radius/test/chat-surface/agent-auth-model-availability.test.tsx',
     'radius/test/chat-surface/agent-connect-gate.test.tsx',
+    'radius/test/chat-surface/chat-inspector-rename.test.tsx',
     'radius/test/chat-surface/stale-resume-gate.test.tsx',
     'packages/chat-ui/src/composer/__tests__/ModelSelector.test.tsx',
     'packages/chat-ui/src/composer/__tests__/ChatInput.test.tsx',

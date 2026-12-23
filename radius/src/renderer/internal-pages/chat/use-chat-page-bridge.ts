@@ -351,6 +351,15 @@ export function useChatPageBridge({ chatId, surfaceId, focus }: {
     })
   }, [postChatCommand])
 
+  const handleRenameChat = React.useCallback((nextTitle: string) => {
+    if (!resolvedChatId) return
+    postChatCommand({
+      type: 'rename-conversation',
+      chatId: resolvedChatId,
+      title: nextTitle,
+    })
+  }, [postChatCommand, resolvedChatId])
+
 
 
   const state = snapshot?.route ?? null
@@ -398,7 +407,7 @@ export function useChatPageBridge({ chatId, surfaceId, focus }: {
     branchDropdownBranchesUpdatedRef, info, post, isInternalChatPageVisible,
     transcriptFollowsBottom, followRequest, handleTerminalFocusChange, newtabGlobalSnapshot, newtabTabSnapshot,
     runtimeDefaultsReady, runtimeDefaultsAuthoritative, setProjectAttachment, postChatCommand,
-    routeChatId: chatId, resolvedChatId, pageDraft, editDraft, handleOpenLink, state, context,
+    routeChatId: chatId, resolvedChatId, pageDraft, editDraft, handleOpenLink, handleRenameChat, state, context,
     surfaceTurns, confirmedMessages, hostQueuedMessages, conversationId, scopeId, browserTabId,
     handleSetDefaultBrowserClick,
   }
