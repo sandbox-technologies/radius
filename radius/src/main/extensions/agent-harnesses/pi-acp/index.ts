@@ -22,9 +22,9 @@ export const piAcpAgentHarnessExtensionModule: AgentHarnessExtensionModule = {
         },
       },
       settings: {
-        async status() {
+        async status(input) {
           const { getLocalAcpAuthStatus } = await import('@main/lib/acp/local-acp-runtime.ts')
-          return await getLocalAcpAuthStatus('pi-acp')
+          return await getLocalAcpAuthStatus('pi-acp', input?.environment ? { environment: input.environment } : undefined)
         },
         async execute({ actionId, signal }) {
           const { executeLocalAcpSettingsAction } = await import('@main/lib/acp/local-acp-runtime.ts')
@@ -32,9 +32,9 @@ export const piAcpAgentHarnessExtensionModule: AgentHarnessExtensionModule = {
         },
       },
       auth: {
-        async status() {
+        async status(input) {
           const { getLocalAcpAuthStatus } = await import('@main/lib/acp/local-acp-runtime.ts')
-          return await getLocalAcpAuthStatus('pi-acp')
+          return await getLocalAcpAuthStatus('pi-acp', input?.environment ? { environment: input.environment } : undefined)
         },
       },
       permissions: {

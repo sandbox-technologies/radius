@@ -103,6 +103,8 @@ import type { BrowserShellAgentHarnessConnectResponse } from '@shared/agent-auth
 import type { BrowserShellRuntimeProvider } from '@shared/chat/contracts'
 import { getProfileRegistry } from '@main/features/profiles/registry/profile-registry'
 import { getProfileWindowManager } from '@main/features/profiles/window-manager/profile-window-manager'
+import { getProjectSettingsEnvironment } from '@main/features/project-settings/project-settings-service'
+import { resolveSourceProjectPathForWorkspace } from '@main/features/worktrees/worktree-service'
 import { openFileInRadiusTab } from '@main/lib/agent-runtime/open-path.ts'
 
 type ElectronContentBlockingPrefsPatch = {
@@ -688,6 +690,18 @@ export function connectNativeSettingsAgent(
 
 const CHAT_HARNESS_SIGN_IN_REPLY_WAIT_MS = 4_000
 
+function resolveProjectEnvironmentForAuthCheck(projectPath?: string): Record<string, string> | undefined {
+  const trimmed = projectPath?.trim()
+  if (!trimmed) return undefined
+  try {
+    const sourceProjectPath = resolveSourceProjectPathForWorkspace(trimmed)
+    const environment = getProjectSettingsEnvironment(sourceProjectPath)
+    return Object.keys(environment).length > 0 ? environment : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * Run a harness's sign-in for chat, when a message is held because its
  * provider is not connected. It goes through the same action Settings runs, so
@@ -697,6 +711,7 @@ const CHAT_HARNESS_SIGN_IN_REPLY_WAIT_MS = 4_000
 export async function connectAgentHarnessFromChat(
   provider: string,
   mode: 'sign-in' | 'check' = 'sign-in',
+  projectPath?: string,
 ): Promise<BrowserShellAgentHarnessConnectResponse> {
   const runtimeProvider = provider as BrowserShellRuntimeProvider
   const config = getAgentHarnessSetupLane(runtimeProvider)?.config
@@ -713,6 +728,19 @@ export async function connectAgentHarnessFromChat(
   if (activeStatus?.connected) {
     emitAgentAuthChanged()
     return { status: 'connected' }
+  }
+  // Project-scoped environment variables and secrets (`.radius/settings*.toml`)
+  // are merged when launching a turn, so pre-send checks honor them without
+  // mutating or re-broadcasting the global auth feed.
+  const projectEnvironment = resolveProjectEnvironmentForAuthCheck(projectPath)
+  if (projectEnvironment) {
+    const projectStatus = await getRuntimeManagedAgentAuthStatus(harnessProvider, {
+      ...(activeSetupLaneId ? { setupLaneId: activeSetupLaneId } : {}),
+      environment: projectEnvironment,
+    }).catch(() => null)
+    if (projectStatus?.connected) {
+      return { status: 'connected' }
+    }
   }
   if (mode === 'check') return { status: 'not-connected' }
 

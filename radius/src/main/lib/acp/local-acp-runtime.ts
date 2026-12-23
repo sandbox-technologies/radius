@@ -27,6 +27,7 @@ export interface LocalAcpPathOptions {
 export interface LocalAcpAuthOptions {
   homeDir?: string
   env?: NodeJS.ProcessEnv
+  environment?: NodeJS.ProcessEnv
   pathEnv?: string
   resolveShellEnv?: () => Promise<NodeJS.ProcessEnv>
 }
@@ -53,22 +54,38 @@ function hasEnvValue(env: NodeJS.ProcessEnv, name: string): boolean {
   return typeof value === 'string' && value.trim().length > 0
 }
 
+function mergeLocalAcpEnvironment(
+  baseEnv: NodeJS.ProcessEnv,
+  environment?: NodeJS.ProcessEnv,
+): NodeJS.ProcessEnv {
+  if (!environment) return { ...baseEnv }
+  const explicitOverridePath = environment.PATH && environment.PATH !== process.env.PATH
+    ? environment.PATH
+    : undefined
+  const mergedPath = mergePathValues(explicitOverridePath, baseEnv.PATH, environment.PATH)
+  return {
+    ...baseEnv,
+    ...environment,
+    ...(mergedPath ? { PATH: mergedPath } : {}),
+  }
+}
+
 async function resolveLocalAcpEnv(
-  options: Pick<LocalAcpAuthOptions, 'env' | 'pathEnv' | 'resolveShellEnv'> = {},
+  options: Pick<LocalAcpAuthOptions, 'env' | 'environment' | 'pathEnv' | 'resolveShellEnv'> = {},
 ): Promise<NodeJS.ProcessEnv> {
   if (options.env !== undefined) {
-    const env: NodeJS.ProcessEnv = { ...options.env }
-    if (options.pathEnv !== undefined) env.PATH = options.pathEnv
-    return env
+    const baseEnv: NodeJS.ProcessEnv = { ...options.env }
+    if (options.pathEnv !== undefined) baseEnv.PATH = options.pathEnv
+    return mergeLocalAcpEnvironment(baseEnv, options.environment)
   }
   const resolved = await (options.resolveShellEnv
     ? options.resolveShellEnv()
     : getShellEnhancedProcessEnv(process.env))
-  const env: NodeJS.ProcessEnv = { ...resolved }
+  const baseEnv: NodeJS.ProcessEnv = { ...resolved }
   if (options.pathEnv !== undefined) {
-    env.PATH = mergePathValues(resolved.PATH, options.pathEnv)
+    baseEnv.PATH = mergePathValues(resolved.PATH, options.pathEnv)
   }
-  return env
+  return mergeLocalAcpEnvironment(baseEnv, options.environment)
 }
 
 function hasConfiguredInferenceProviderEnv(
@@ -407,14 +424,7 @@ export async function spawnLocalAcp(
   signal?: AbortSignal,
 ): Promise<ChildProcessWithoutNullStreams> {
   const shellEnv = await getShellEnhancedProcessEnv(process.env)
-  const explicitOverridePath = environment?.PATH && environment.PATH !== process.env.PATH
-    ? environment.PATH
-    : undefined
-  const env: NodeJS.ProcessEnv = {
-    ...shellEnv,
-    ...environment,
-    PATH: mergePathValues(explicitOverridePath, shellEnv.PATH, environment?.PATH),
-  }
+  const env = mergeLocalAcpEnvironment(shellEnv, environment)
   const homeDir = homedir()
   if (provider === 'kimi') {
     const kimiExecutable = await resolveLocalExecutable(['kimi'], { homeDir, pathEnv: env.PATH })

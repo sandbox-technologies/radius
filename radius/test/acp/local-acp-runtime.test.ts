@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 
 import { BUNDLED_AGENT_HARNESS_EXTENSIONS, BUNDLED_AGENT_HARNESS_SETTINGS_CONFIGS } from '../../src/main/extensions/agent-harnesses/bundled.ts'
+import { getProjectSettingsEnvironment, shutdownProjectSettingsWatchers } from '../../src/main/features/project-settings/project-settings-service.ts'
 import { loadBundledAgentHarnessExtensions, parseAgentHarnessManifest } from '../../src/main/lib/agent-runtime/extensions/loader.ts'
 import { buildLocalAcpPath, executeLocalAcpSettingsAction, getLocalAcpAuthStatus, resolveLocalExecutable } from '../../src/main/lib/acp/local-acp-runtime.ts'
 import { parseAgentHarnessSettingsConfigSources } from '../../src/shared/agent-runtime/harness-settings-catalog.ts'
@@ -248,6 +249,81 @@ test('getLocalAcpAuthStatus recognizes cloud-provider companion and ambient cred
     assert.equal(cloudflareComplete.connected, true)
     assert.equal(cloudflareComplete.credentialSource, 'environment')
   } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('getLocalAcpAuthStatus merges project settings.local.toml environment secrets and PATH overrides', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'radius-local-acp-project-env-'))
+  try {
+    const homeDir = join(root, 'home')
+    const bareBin = join(root, 'bare-bin')
+    const shellBin = join(root, 'shell-bin')
+    const projectDir = join(root, 'project')
+    const projectBin = join(projectDir, 'node_modules', '.bin')
+    await mkdir(homeDir, { recursive: true })
+    await mkdir(bareBin, { recursive: true })
+    await makeExecutable(join(shellBin, 'pi'))
+    await makeExecutable(join(shellBin, 'pi-acp'))
+    await makeExecutable(join(projectBin, 'kimi'))
+
+    await mkdir(join(projectDir, '.radius'), { recursive: true })
+    await writeFile(
+      join(projectDir, '.radius', 'settings.local.toml'),
+      [
+        'version = 1',
+        '',
+        '[environment.variables]',
+        `PATH = ${JSON.stringify(projectBin)}`,
+        '',
+        '[environment.secrets]',
+        'ANTHROPIC_API_KEY = "sk-ant-project-only"',
+        'KIMI_API_KEY = "sk-kimi-project-only"',
+        '',
+      ].join('\n'),
+      'utf8',
+    )
+
+    const projectEnv = getProjectSettingsEnvironment(projectDir)
+    assert.equal(projectEnv.ANTHROPIC_API_KEY, 'sk-ant-project-only')
+    assert.equal(projectEnv.KIMI_API_KEY, 'sk-kimi-project-only')
+
+    // Without project environment, global-only check reports disconnected.
+    const globalOnlyPi = await getLocalAcpAuthStatus('pi-acp', {
+      homeDir,
+      pathEnv: bareBin,
+      resolveShellEnv: async () => ({ PATH: shellBin }),
+    })
+    assert.equal(globalOnlyPi.connected, false)
+
+    // Merging project settings.local.toml secrets unblocks Pi ACP while preserving shell PATH.
+    const projectPi = await getLocalAcpAuthStatus('pi-acp', {
+      homeDir,
+      pathEnv: bareBin,
+      resolveShellEnv: async () => ({ PATH: shellBin }),
+      environment: projectEnv,
+    })
+    assert.equal(projectPi.connected, true)
+    assert.equal(projectPi.credentialSource, 'environment')
+
+    // Project PATH override + KIMI_API_KEY secret also resolves project-local Kimi CLI.
+    const globalOnlyKimi = await getLocalAcpAuthStatus('kimi', {
+      homeDir,
+      pathEnv: bareBin,
+      env: {},
+    })
+    assert.equal(globalOnlyKimi.connected, false)
+
+    const projectKimi = await getLocalAcpAuthStatus('kimi', {
+      homeDir,
+      pathEnv: bareBin,
+      env: {},
+      environment: projectEnv,
+    })
+    assert.equal(projectKimi.connected, true)
+    assert.equal(projectKimi.credentialSource, 'environment')
+  } finally {
+    shutdownProjectSettingsWatchers()
     await rm(root, { recursive: true, force: true })
   }
 })

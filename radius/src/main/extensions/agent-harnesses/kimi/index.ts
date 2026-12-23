@@ -25,9 +25,9 @@ export const kimiAgentHarnessExtensionModule: AgentHarnessExtensionModule = {
         },
       },
       settings: {
-        async status() {
+        async status(input) {
           const { getLocalAcpAuthStatus } = await import('@main/lib/acp/local-acp-runtime.ts')
-          return await getLocalAcpAuthStatus('kimi')
+          return await getLocalAcpAuthStatus('kimi', input?.environment ? { environment: input.environment } : undefined)
         },
         async execute({ actionId, signal }) {
           const { executeLocalAcpSettingsAction } = await import('@main/lib/acp/local-acp-runtime.ts')
@@ -35,9 +35,9 @@ export const kimiAgentHarnessExtensionModule: AgentHarnessExtensionModule = {
         },
       },
       auth: {
-        async status() {
+        async status(input) {
           const { getLocalAcpAuthStatus } = await import('@main/lib/acp/local-acp-runtime.ts')
-          return await getLocalAcpAuthStatus('kimi')
+          return await getLocalAcpAuthStatus('kimi', input?.environment ? { environment: input.environment } : undefined)
         },
       },
       permissions: {

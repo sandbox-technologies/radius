@@ -106,6 +106,7 @@ export interface RuntimeAgentPermissionController {
 export interface RuntimeAgentAuthStatusInput {
   setupLaneId?: string
   secretValues?: Record<string, string>
+  environment?: Record<string, string>
 }
 
 export interface RuntimeAgentAuthApiKeyInput {
@@ -142,6 +143,7 @@ export type RuntimeAgentSettingsFieldValue = string | number | boolean | null
 export interface RuntimeAgentSettingsStatusInput {
   setupLaneId?: string
   secretValues?: Record<string, string>
+  environment?: Record<string, string>
 }
 
 export interface RuntimeAgentSettingsSubmitInput {
