@@ -129,3 +129,125 @@ test('executeLocalAcpSettingsAction creates missing config files and returns ope
     await rm(root, { recursive: true, force: true })
   }
 })
+
+test('getLocalAcpAuthStatus resolves nvm/Volta binaries from the login shell environment under bare GUI PATH', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'radius-local-acp-shell-path-'))
+  try {
+    const barePath = join(root, 'bare-bin')
+    const nvmBin = join(root, '.nvm', 'versions', 'node', 'v22.19.0', 'bin')
+    const voltaBin = join(root, '.volta', 'bin')
+    await mkdir(barePath, { recursive: true })
+    await makeExecutable(join(nvmBin, 'pi'))
+    await makeExecutable(join(voltaBin, 'pi-acp'))
+    await makeExecutable(join(voltaBin, 'kimi'))
+
+    const barePi = await getLocalAcpAuthStatus('pi-acp', { homeDir: root, pathEnv: barePath, env: {} })
+    assert.equal(barePi.connected, false)
+
+    const shellPi = await getLocalAcpAuthStatus('pi-acp', {
+      homeDir: root,
+      pathEnv: barePath,
+      resolveShellEnv: async () => ({
+        PATH: `${nvmBin}:${voltaBin}:${barePath}`,
+        AWS_PROFILE: 'bedrock-dev',
+      }),
+    })
+    assert.equal(shellPi.connected, true)
+    assert.equal(shellPi.credentialSource, 'environment')
+
+    const shellKimi = await getLocalAcpAuthStatus('kimi', {
+      homeDir: root,
+      pathEnv: barePath,
+      resolveShellEnv: async () => ({
+        PATH: `${voltaBin}:${barePath}`,
+        KIMI_API_KEY: 'test-key',
+      }),
+    })
+    assert.equal(shellKimi.connected, true)
+    assert.equal(shellKimi.credentialSource, 'environment')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('getLocalAcpAuthStatus recognizes cloud-provider companion and ambient credentials for Pi ACP', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'radius-local-acp-cloud-'))
+  try {
+    const binDir = join(root, 'bin')
+    await makeExecutable(join(binDir, 'pi'))
+    await makeExecutable(join(binDir, 'pi-acp'))
+
+    const azureKeyOnly = await getLocalAcpAuthStatus('pi-acp', {
+      homeDir: root,
+      pathEnv: binDir,
+      env: { AZURE_OPENAI_API_KEY: 'azure-key' },
+    })
+    assert.equal(azureKeyOnly.connected, false)
+
+    const azureComplete = await getLocalAcpAuthStatus('pi-acp', {
+      homeDir: root,
+      pathEnv: binDir,
+      env: { AZURE_OPENAI_API_KEY: 'azure-key', AZURE_OPENAI_RESOURCE_NAME: 'my-foundry' },
+    })
+    assert.equal(azureComplete.connected, true)
+    assert.equal(azureComplete.credentialSource, 'environment')
+
+    const bedrockIncomplete = await getLocalAcpAuthStatus('pi-acp', {
+      homeDir: root,
+      pathEnv: binDir,
+      env: { AWS_ACCESS_KEY_ID: 'AKIAEXAMPLE' },
+    })
+    assert.equal(bedrockIncomplete.connected, false)
+
+    const bedrockPair = await getLocalAcpAuthStatus('pi-acp', {
+      homeDir: root,
+      pathEnv: binDir,
+      env: { AWS_ACCESS_KEY_ID: 'AKIAEXAMPLE', AWS_SECRET_ACCESS_KEY: 'secret' },
+    })
+    assert.equal(bedrockPair.connected, true)
+    assert.equal(bedrockPair.credentialSource, 'environment')
+
+    const bedrockProfile = await getLocalAcpAuthStatus('pi-acp', {
+      homeDir: root,
+      pathEnv: binDir,
+      env: { AWS_PROFILE: 'work' },
+    })
+    assert.equal(bedrockProfile.connected, true)
+    assert.equal(bedrockProfile.credentialSource, 'environment')
+
+    const vertexMissingCreds = await getLocalAcpAuthStatus('pi-acp', {
+      homeDir: root,
+      pathEnv: binDir,
+      env: { GOOGLE_CLOUD_PROJECT: 'demo-proj', GOOGLE_CLOUD_LOCATION: 'us-central1' },
+    })
+    assert.equal(vertexMissingCreds.connected, false)
+
+    const adcPath = join(root, '.config', 'gcloud', 'application_default_credentials.json')
+    await mkdir(join(root, '.config', 'gcloud'), { recursive: true })
+    await writeFile(adcPath, '{"type":"authorized_user"}\n', 'utf8')
+    const vertexAmbient = await getLocalAcpAuthStatus('pi-acp', {
+      homeDir: root,
+      pathEnv: binDir,
+      env: { GOOGLE_CLOUD_PROJECT: 'demo-proj', GOOGLE_CLOUD_LOCATION: 'us-central1' },
+    })
+    assert.equal(vertexAmbient.connected, true)
+    assert.equal(vertexAmbient.credentialSource, 'ambient')
+
+    const cloudflareIncomplete = await getLocalAcpAuthStatus('pi-acp', {
+      homeDir: root,
+      pathEnv: binDir,
+      env: { CLOUDFLARE_API_KEY: 'cf-key' },
+    })
+    assert.equal(cloudflareIncomplete.connected, false)
+
+    const cloudflareComplete = await getLocalAcpAuthStatus('pi-acp', {
+      homeDir: root,
+      pathEnv: binDir,
+      env: { CLOUDFLARE_API_KEY: 'cf-key', CLOUDFLARE_ACCOUNT_ID: 'acct-123' },
+    })
+    assert.equal(cloudflareComplete.connected, true)
+    assert.equal(cloudflareComplete.credentialSource, 'environment')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})

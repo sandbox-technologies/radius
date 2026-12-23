@@ -10,6 +10,8 @@ import type {
 } from '@main/lib/agent-runtime/extensions/types.ts'
 import { runHiddenCliLogin } from '@main/lib/agent-runtime/hidden-cli-login.ts'
 import { createAgentHarnessModelCatalogFingerprint } from '@main/lib/agent-runtime/model-catalog-fingerprint.ts'
+import { getShellEnhancedProcessEnv, mergePathValues } from '@main/lib/process-env.ts'
+import { INFERENCE_PROVIDERS, type InferenceProviderDefinition } from '@shared/agent-auth/inference-providers.ts'
 import type { AgentHarnessRuntimeProviderModelCatalog } from '@shared/agent-runtime/harness-model-catalog.ts'
 
 import { discoverAcpModels } from './model-catalog.ts'
@@ -26,6 +28,7 @@ export interface LocalAcpAuthOptions {
   homeDir?: string
   env?: NodeJS.ProcessEnv
   pathEnv?: string
+  resolveShellEnv?: () => Promise<NodeJS.ProcessEnv>
 }
 
 const LOCAL_ACP_LABELS: Record<LocalAcpProviderId, string> = {
@@ -35,22 +38,85 @@ const LOCAL_ACP_LABELS: Record<LocalAcpProviderId, string> = {
 
 const KIMI_ENV_KEYS = ['KIMI_API_KEY', 'MOONSHOT_API_KEY', 'KIMI_CODE_API_KEY'] as const
 
-const PI_ENV_KEYS = [
-  'ANTHROPIC_API_KEY',
-  'ANTHROPIC_OAUTH_TOKEN',
-  'OPENAI_API_KEY',
-  'GEMINI_API_KEY',
-  'GOOGLE_API_KEY',
-  'MINIMAX_API_KEY',
-  'MOONSHOT_API_KEY',
-  'KIMI_API_KEY',
-  'OPENROUTER_API_KEY',
-  'GROQ_API_KEY',
-  'MISTRAL_API_KEY',
-  'DEEPSEEK_API_KEY',
-  'ZAI_API_KEY',
-  'XAI_API_KEY',
+const EXTRA_PI_ENV_KEYS = ['GOOGLE_API_KEY', 'GROQ_API_KEY', 'CEREBRAS_API_KEY'] as const
+
+const BEDROCK_NON_PAIR_ENV_KEYS = [
+  'AWS_PROFILE',
+  'AWS_BEARER_TOKEN_BEDROCK',
+  'AWS_CONTAINER_CREDENTIALS_RELATIVE_URI',
+  'AWS_CONTAINER_CREDENTIALS_FULL_URI',
+  'AWS_WEB_IDENTITY_TOKEN_FILE',
 ] as const
+
+function hasEnvValue(env: NodeJS.ProcessEnv, name: string): boolean {
+  const value = env[name]
+  return typeof value === 'string' && value.trim().length > 0
+}
+
+async function resolveLocalAcpEnv(
+  options: Pick<LocalAcpAuthOptions, 'env' | 'pathEnv' | 'resolveShellEnv'> = {},
+): Promise<NodeJS.ProcessEnv> {
+  if (options.env !== undefined) {
+    const env: NodeJS.ProcessEnv = { ...options.env }
+    if (options.pathEnv !== undefined) env.PATH = options.pathEnv
+    return env
+  }
+  const resolved = await (options.resolveShellEnv
+    ? options.resolveShellEnv()
+    : getShellEnhancedProcessEnv(process.env))
+  const env: NodeJS.ProcessEnv = { ...resolved }
+  if (options.pathEnv !== undefined) {
+    env.PATH = mergePathValues(resolved.PATH, options.pathEnv)
+  }
+  return env
+}
+
+function hasConfiguredInferenceProviderEnv(
+  provider: InferenceProviderDefinition,
+  env: NodeJS.ProcessEnv,
+): boolean {
+  if (!provider.envVars?.length && !provider.requiredAnyEnvVars?.length) return false
+  if (provider.envVars?.length && !provider.envVars.some(name => hasEnvValue(env, name))) {
+    return false
+  }
+  if (provider.requiredEnvVars?.length && !provider.requiredEnvVars.every(name => hasEnvValue(env, name))) {
+    return false
+  }
+  if (provider.requiredAnyEnvVars?.length && !provider.requiredAnyEnvVars.some(name => hasEnvValue(env, name))) {
+    return false
+  }
+  if (provider.id === 'amazon-bedrock') {
+    const hasNonPair = BEDROCK_NON_PAIR_ENV_KEYS.some(name => hasEnvValue(env, name))
+    return hasNonPair || (hasEnvValue(env, 'AWS_ACCESS_KEY_ID') && hasEnvValue(env, 'AWS_SECRET_ACCESS_KEY'))
+  }
+  return true
+}
+
+function hasPiConfiguredProviderEnv(env: NodeJS.ProcessEnv): boolean {
+  if (INFERENCE_PROVIDERS.some(provider => hasConfiguredInferenceProviderEnv(provider, env))) {
+    return true
+  }
+  return EXTRA_PI_ENV_KEYS.some(name => hasEnvValue(env, name))
+}
+
+async function hasGoogleVertexAmbientCredentials(
+  env: NodeJS.ProcessEnv,
+  homeDir: string,
+): Promise<boolean> {
+  const hasProject = hasEnvValue(env, 'GOOGLE_CLOUD_PROJECT') || hasEnvValue(env, 'GCLOUD_PROJECT')
+  const hasLocation = hasEnvValue(env, 'GOOGLE_CLOUD_LOCATION')
+  if (!hasProject || !hasLocation) return false
+  const credentialsPath = env.GOOGLE_APPLICATION_CREDENTIALS?.trim()
+  const targetPath = credentialsPath
+    ? expandHomePath(credentialsPath, homeDir)
+    : join(homeDir, '.config', 'gcloud', 'application_default_credentials.json')
+  try {
+    const info = await stat(targetPath)
+    return info.isFile()
+  } catch {
+    return false
+  }
+}
 
 function expandHomePath(rawPath: string, homeDir: string): string {
   const trimmed = rawPath.trim()
@@ -233,8 +299,8 @@ async function computeLocalAcpCatalogFingerprint(
   options: LocalAcpAuthOptions = {},
 ): Promise<string> {
   const homeDir = options.homeDir ?? homedir()
-  const env = options.env ?? process.env
-  const pathEnv = options.pathEnv ?? env.PATH
+  const env = await resolveLocalAcpEnv(options)
+  const pathEnv = env.PATH
   if (provider === 'kimi') {
     const kimiExecutable = await resolveLocalExecutable(['kimi'], { homeDir, pathEnv })
     const [binMtime, codeTomlMtime, legacyTomlMtime] = await Promise.all([
@@ -274,8 +340,8 @@ export async function getLocalAcpAuthStatus(
   options: LocalAcpAuthOptions = {},
 ): Promise<RuntimeAgentSettingsStatus> {
   const homeDir = options.homeDir ?? homedir()
-  const env = options.env ?? process.env
-  const pathEnv = options.pathEnv ?? env.PATH
+  const env = await resolveLocalAcpEnv(options)
+  const pathEnv = env.PATH
   if (provider === 'kimi') {
     const [kimiExecutable, hasCredFile, hasCodeToml, hasLegacyToml] = await Promise.all([
       resolveLocalExecutable(['kimi'], { homeDir, pathEnv }),
@@ -283,7 +349,7 @@ export async function getLocalAcpAuthStatus(
       hasKimiConfigProvider(join(homeDir, '.kimi-code', 'config.toml')),
       hasKimiConfigProvider(join(homeDir, '.kimi', 'config.toml')),
     ])
-    const hasEnvKey = KIMI_ENV_KEYS.some(key => Boolean(env[key]?.trim()))
+    const hasEnvKey = KIMI_ENV_KEYS.some(key => hasEnvValue(env, key))
     if (!kimiExecutable) {
       return {
         connected: false,
@@ -304,12 +370,13 @@ export async function getLocalAcpAuthStatus(
   }
 
   const piAgentDir = resolvePiAgentDir(homeDir, env)
-  const [piAcpCommand, hasAuthJson, hasModelsJson] = await Promise.all([
+  const [piAcpCommand, hasAuthJson, hasModelsJson, hasVertexAmbient] = await Promise.all([
     resolvePiAcpCommand({ homeDir, pathEnv, env }),
     hasNonEmptyJsonObject(join(piAgentDir, 'auth.json')),
     hasPiConfiguredModels(join(piAgentDir, 'models.json')),
+    hasGoogleVertexAmbientCredentials(env, homeDir),
   ])
-  const hasProviderEnv = PI_ENV_KEYS.some(key => Boolean(env[key]?.trim()))
+  const hasProviderEnv = hasPiConfiguredProviderEnv(env)
   if (!piAcpCommand || !piAcpCommand.piExecutable) {
     return {
       connected: false,
@@ -321,11 +388,13 @@ export async function getLocalAcpAuthStatus(
         : 'Install `pi` CLI on PATH so Pi ACP can launch it.',
     }
   }
-  const connected = hasAuthJson || hasModelsJson || hasProviderEnv
+  const connected = hasAuthJson || hasModelsJson || hasProviderEnv || hasVertexAmbient
   return {
     connected,
     credentialType: 'ambient',
-    credentialSource: hasProviderEnv && !hasAuthJson && !hasModelsJson ? 'environment' : (connected ? 'ambient' : 'none'),
+    credentialSource: hasProviderEnv && !hasAuthJson && !hasModelsJson && !hasVertexAmbient
+      ? 'environment'
+      : (connected ? 'ambient' : 'none'),
     authLabel: 'Pi providers (~/.pi/agent)',
     ...(connected ? {} : { description: 'Configure credentials in `~/.pi/agent/auth.json` or `~/.pi/agent/models.json`.' }),
   }
@@ -337,7 +406,15 @@ export async function spawnLocalAcp(
   environment?: NodeJS.ProcessEnv,
   signal?: AbortSignal,
 ): Promise<ChildProcessWithoutNullStreams> {
-  const env: NodeJS.ProcessEnv = { ...process.env, ...environment }
+  const shellEnv = await getShellEnhancedProcessEnv(process.env)
+  const explicitOverridePath = environment?.PATH && environment.PATH !== process.env.PATH
+    ? environment.PATH
+    : undefined
+  const env: NodeJS.ProcessEnv = {
+    ...shellEnv,
+    ...environment,
+    PATH: mergePathValues(explicitOverridePath, shellEnv.PATH, environment?.PATH),
+  }
   const homeDir = homedir()
   if (provider === 'kimi') {
     const kimiExecutable = await resolveLocalExecutable(['kimi'], { homeDir, pathEnv: env.PATH })
@@ -406,10 +483,10 @@ export async function executeLocalAcpSettingsAction(
   actionId: string,
   catalog: AgentHarnessRuntimeProviderModelCatalog,
   signal?: AbortSignal,
-  options: { homeDir?: string; env?: NodeJS.ProcessEnv } = {},
+  options: Pick<LocalAcpAuthOptions, 'homeDir' | 'env' | 'resolveShellEnv'> = {},
 ): Promise<RuntimeAgentSettingsExecuteResult | undefined> {
   const homeDir = options.homeDir ?? homedir()
-  const env = options.env ?? process.env
+  const env = await resolveLocalAcpEnv(options)
   if (provider === 'kimi') {
     if (actionId === 'kimi.login') {
       const kimiExecutable = await resolveLocalExecutable(['kimi'], { homeDir, pathEnv: env.PATH })
@@ -420,7 +497,7 @@ export async function executeLocalAcpSettingsAction(
         command: kimiExecutable,
         args: ['login'],
         label: 'Kimi Code CLI',
-        env: { PATH: buildLocalAcpPath(env.PATH, homeDir, [dirname(kimiExecutable)]) },
+        env: { ...env, PATH: buildLocalAcpPath(env.PATH, homeDir, [dirname(kimiExecutable)]) },
         signal,
       })
       const discovered = await fetchLocalAcpModelCatalog('kimi', catalog).catch(() => undefined)
