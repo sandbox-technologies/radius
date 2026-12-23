@@ -154,6 +154,40 @@ it('cancels on Escape without committing and without closing an open inspector p
   expect(container.querySelector('.chat-inspector')?.getAttribute('data-expanded')).toBe('true')
 })
 
+it('keeps the panel open and the draft unsaved when Escape cancels an IME composition', async () => {
+  const onRenameChat = vi.fn()
+  const { container } = await mountInspector({ chatTitle: 'Initial Title', onRenameChat })
+
+  await act(async () => {
+    container.querySelector<HTMLButtonElement>('button.chat-inspector-toggle')!.click()
+    await Promise.resolve()
+  })
+  // jsdom has no layout; report the toggle as visible so Escape can dismiss the panel.
+  const toggle = container.querySelector<HTMLButtonElement>('button.chat-inspector-toggle')!
+  toggle.getClientRects = () => [new DOMRect(0, 0, 24, 24)] as unknown as DOMRectList
+
+  act(() => {
+    container.querySelector<HTMLButtonElement>('button.chat-inspector-title-button')!.click()
+  })
+  const input = container.querySelector<HTMLInputElement>('input.chat-inspector-title-input')!
+  act(() => { setInputValue(input, 'Draft ni') })
+  for (const composing of [{ isComposing: true }, { keyCode: 229 }]) {
+    const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    for (const [name, value] of Object.entries(composing)) Object.defineProperty(escape, name, { value })
+    act(() => { input.dispatchEvent(escape) })
+    expect(escape.defaultPrevented).toBe(false)
+    expect(container.querySelector('.chat-inspector')?.getAttribute('data-expanded')).toBe('true')
+    expect(document.activeElement).toBe(input)
+    expect(onRenameChat).not.toHaveBeenCalled()
+  }
+
+  // Outside the title editor a plain Escape still dismisses the panel.
+  act(() => {
+    toggle.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+  })
+  expect(container.querySelector('.chat-inspector')?.getAttribute('data-expanded')).not.toBe('true')
+})
+
 it('commits on blur when changed and ignores blank or unchanged titles', async () => {
   const onRenameChat = vi.fn()
   const { container } = await mountInspector({ chatTitle: 'Keep Me', onRenameChat })

@@ -97,6 +97,8 @@ export function ChatInspector(props: ChatInspectorProps) {
     const document = inspector.ownerDocument
     const dismissOnEscape = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.key !== 'Escape' || !root.contains(event.target as Node)) return
+      // Escape that cancels an IME candidate belongs to the text field, not the panel.
+      if (event.isComposing || event.keyCode === 229) return
       if (showHeader && !button.current?.getClientRects().length) return
       event.preventDefault()
       close(true)
