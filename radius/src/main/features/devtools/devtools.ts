@@ -1,4 +1,4 @@
-import { BrowserWindow, ipcMain } from 'electron'
+import { BrowserWindow, ipcMain, webContents } from 'electron'
 
 import {
   DEVTOOLS_CLOSE_WINDOW_CHANNEL,
@@ -16,6 +16,40 @@ function resolveProfileIdForWindow(window: BrowserWindow | null): string | null 
   return window ? profileWindowManager.getWindowProfileId(window.id) : null
 }
 
+function sourceWindowOwnsInspectedWebContents(
+  sourceWindow: BrowserWindow | null,
+  inspectedWebContentsId: number,
+  inspected: Electron.WebContents,
+): boolean {
+  if (!sourceWindow || sourceWindow.isDestroyed()) return false
+  const tabs = typeof sourceWindow.getBrowserTabs === 'function' ? sourceWindow.getBrowserTabs() : []
+  if (
+    tabs.some(
+      (tab: { webContentsHandleId?: number; webContents?: { id?: number } | null }) =>
+        tab.webContentsHandleId === inspectedWebContentsId ||
+        tab.webContents?.id === inspectedWebContentsId,
+    )
+  ) {
+    return true
+  }
+  if (inspected.hostWebContents === sourceWindow.webContents) {
+    return true
+  }
+  return (inspected as Electron.WebContents & { embedder?: Electron.WebContents | null }).embedder === sourceWindow.webContents
+}
+
+function resolveOwnedInspectedWebContents(
+  sourceWindow: BrowserWindow | null,
+  inspectedWebContentsId: number,
+): Electron.WebContents | null {
+  const inspected = webContents.fromId(inspectedWebContentsId)
+  if (!inspected || inspected.isDestroyed()) return null
+  if (!sourceWindowOwnsInspectedWebContents(sourceWindow, inspectedWebContentsId, inspected)) {
+    throw new Error('Inspected WebContents is not owned by the requesting window')
+  }
+  return inspected
+}
+
 async function openDevToolsWindow(
   sourceWindow: BrowserWindow | null,
   request: DevToolsWindowRequest,
@@ -25,13 +59,21 @@ async function openDevToolsWindow(
     throw new Error('Invalid inspected WebContents id')
   }
 
+  const inspected = resolveOwnedInspectedWebContents(sourceWindow, inspectedWebContentsId)
+
   const existing = devToolsWindowsByInspectedContentsId.get(inspectedWebContentsId)
   if (existing && !existing.isDestroyed()) {
+    let boundInMain = false
+    if (inspected && !inspected.isDestroyed()) {
+      inspected.setDevToolsWebContents(existing.webContents)
+      boundInMain = true
+    }
     existing.show()
     existing.focus()
     return {
       windowId: existing.id,
       devToolsWebContentsId: existing.webContents.id,
+      boundInMain,
     }
   }
 
@@ -59,9 +101,15 @@ async function openDevToolsWindow(
   })
 
   await window.loadURL('about:blank')
+  let boundInMain = false
+  if (inspected && !inspected.isDestroyed() && !window.isDestroyed()) {
+    inspected.setDevToolsWebContents(window.webContents)
+    boundInMain = true
+  }
   return {
     windowId: window.id,
     devToolsWebContentsId: window.webContents.id,
+    boundInMain,
   }
 }
 

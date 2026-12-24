@@ -299,6 +299,12 @@ export interface PendingTearOutAdoption {
   tabs?: TearOutTabSnapshot[]
   transferToken: string
   /**
+   * Browser-minted, destination-bound Electron transfer token authorizing
+   * renderer-driven `transferTabsIntoCurrentWindow` when main did not already
+   * commit native ownership via `BrowserWindow.transferBrowserTabs`.
+   */
+  nativeTransferToken?: string
+  /**
    * Renderer-side insertion index for the adopted tab. Set when the tab
    * tear-out commits into an existing same-profile target window via
    * cross-window drop. Undefined for the legacy "create new window" path
