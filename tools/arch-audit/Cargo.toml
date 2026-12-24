@@ -1,0 +1,9 @@
+[package]
+name = "arch-audit"
+version = "0.1.0"
+edition = "2021"
+description = "Fast zero-dependency architectural import-graph and statistical rot analyzer for Radius"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
