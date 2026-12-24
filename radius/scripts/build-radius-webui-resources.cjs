@@ -152,6 +152,11 @@ function surfacePatterns(surface) {
   return unique(patterns.length > 0 ? patterns : [`/${surface.name}`])
 }
 
+function surfaceNativeDropPaths(surface) {
+  const webUiResource = isRecord(surface.webUiResource) ? surface.webUiResource : {}
+  return webUiResource.nativeDropPaths === true
+}
+
 function isWebUiResourceSurface(surface) {
   const webUiResource = isRecord(surface.webUiResource) ? surface.webUiResource : {}
   return webUiResource.enabled !== false
@@ -246,6 +251,7 @@ function manifestBundleForSurface(surface) {
     placements: surface.placements,
     restore: surface.restore,
     requiredPermissions: surface.requiredPermissions,
+    nativeDropPaths: surfaceNativeDropPaths(surface),
     bridge: surfaceBridgeConfig(surface),
   }
 }
