@@ -6590,7 +6590,7 @@ final class RadiusNativeBrowserShellController: NSObject {
         case .sideways, .down:
           guard !self.isCommandPending(.splitMenuCommand, tabId: tabId) else { return }
           self.emit(.splitMenuCommand(tabId: tabId, cellId: self.state.singlePaneLayout.enabled ? nil : cellId,
-            command: action == .sideways ? .addRightSplit : .addDownSplit, targetTabId: nil), envelope: commandEnvelope)
+            command: action == .sideways ? .addRightSplit : .addDownSplit, targetTabId: nil, chatCompanion: true), envelope: commandEnvelope)
         case .close:
           if self.state.singlePaneLayout.enabled {
             guard !self.isCommandPending(.closeTab, tabId: tabId) else { return }

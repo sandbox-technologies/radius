@@ -118,6 +118,7 @@ final class RadiusNativeSidebarBrowserTests: XCTestCase {
           XCTAssertEqual(intents.last?["action"] as? String, "close-tab")
         } else {
           XCTAssertEqual(intents.last?["command"] as? String, action == .down ? "add-down-split" : "add-right-split")
+          XCTAssertEqual(intents.last?["chatCompanion"] as? Bool, true)
         }
       }
     }
