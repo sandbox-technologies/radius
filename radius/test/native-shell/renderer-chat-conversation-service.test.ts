@@ -469,3 +469,38 @@ test('browser context sync and tab cleanup are owned outside React', () => {
   assert.deepEqual(state.getSnapshot().activeBrowserViewContext?.visibleBrowserTabIds, [8])
   assert.equal(state.getSnapshot().activeBrowserViewContext?.focusedBrowserTabId, 8)
 })
+
+test('desktop metadata follows a conversation through streaming, completion and release', () => {
+  const id = 'chat'
+  const state = new MutableChatState(chatState({
+    conversationsByScopeId: { scope: [{ id, label: 'New Chat', createdAt: 1, lastUsedAt: 1 }] },
+  }))
+  const service = new RendererChatConversationService(state, new MutableTabExtras({}))
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  let publish!: (frame: Partial<import('../../src/shared/chat/conversation').ConversationFrame>) => void
+  let released = false
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { browserShell: {
+    onConversation(key: string, limit: number, _known: unknown, callback: typeof publish) {
+      assert.equal(key, id)
+      assert.equal(limit, 0)
+      publish = callback
+      return () => { released = true }
+    },
+  } } })
+  try {
+    const stop = service.observeMetadata(id)
+    const metadata = { label: 'First turn', lastMessageAt: 20, updatedAt: 21 }
+    publish({ active: { turnId: 't', requestId: 'r' }, metadata })
+    assert.equal(state.getSnapshot().conversationFaviconStatusById[id], 'streaming')
+    assert.equal(state.getSnapshot().conversationsByScopeId.scope[0]?.lastMessageAt, 20)
+    publish({ active: null, metadata: { ...metadata, label: 'Provider title', updatedAt: 25 } })
+    assert.equal(state.getSnapshot().conversationFaviconStatusById[id], 'done')
+    publish({ active: null, metadata: { ...metadata, label: 'New Chat' } })
+    assert.equal(state.getSnapshot().conversationsByScopeId.scope[0]?.label, 'Provider title')
+    stop()
+    assert.equal(released, true)
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'window', original)
+    else Reflect.deleteProperty(globalThis, 'window')
+  }
+})

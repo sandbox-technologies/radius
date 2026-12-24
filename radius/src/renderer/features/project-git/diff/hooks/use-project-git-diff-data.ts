@@ -40,6 +40,7 @@ import {
   updateFileLoad,
   updateFileLoads,
 } from '../lib/project-git-diff-data-state'
+import { normalizeTurnFilePath } from '../lib/turn-fallback-files'
 import { acquireProjectGitChangeWatch } from '../../state/project-git-watch-registry'
 
 const FILE_BODY_BATCH_DELAY_MS = 16
@@ -96,24 +97,6 @@ type NormalizedTurnFallbackFile = ProjectGitDiffTurnFile & {
   status: ProjectGitBranchDiffEnumerateFile['status']
   patch: string | null
   revision: string
-}
-
-function normalizeTurnFilePath(
-  value: string | null | undefined,
-  targetProjectPath: string,
-): string | null {
-  const normalizedProjectPath = targetProjectPath.trim().replace(/\\/g, '/').replace(/\/+$/, '')
-  const normalizedPath = value?.trim().replace(/\\/g, '/') ?? ''
-  const projectRelativePath = normalizedProjectPath && normalizedPath.startsWith(`${normalizedProjectPath}/`)
-    ? normalizedPath.slice(normalizedProjectPath.length + 1)
-    : normalizedPath.replace(/^\/+/, '')
-  if (
-    !projectRelativePath ||
-    projectRelativePath === '.' ||
-    projectRelativePath === '..' ||
-    projectRelativePath.startsWith('../')
-  ) return null
-  return projectRelativePath
 }
 
 function hashString(value: string): string {

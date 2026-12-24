@@ -6,11 +6,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import type {
-  ClientSideConnection,
   ContentBlock,
   LoadSessionResponse,
 } from '@agentclientprotocol/sdk'
 
+import type { AcpClient } from '../../src/main/lib/acp/connection.ts'
 import { acpPrompt, hasAcpPromptInput } from '../../src/main/lib/acp/input.ts'
 import { acpCatalogFromModels, discoverAcpModels } from '../../src/main/lib/acp/model-catalog.ts'
 import { requestAcpPermission, type PermissionReply } from '../../src/main/lib/acp/permissions.ts'
@@ -465,7 +465,7 @@ test('ACP session omits mcpServers when mcpCapabilities.http is false and suppre
 
 test('applyAcpApprovalMode guards non-permission legacy modes and switches Plan/Auto modes cleanly', async () => {
   const calls: Array<{ method: string; value: string }> = []
-  const fakeAcp: Pick<ClientSideConnection, 'setSessionConfigOption' | 'setSessionMode'> = {
+  const fakeAcp: Pick<AcpClient, 'setSessionConfigOption' | 'setSessionMode'> = {
     async setSessionConfigOption(params) {
       calls.push({ method: 'setSessionConfigOption', value: String(params.value) })
       return {
@@ -531,7 +531,7 @@ test('applyAcpApprovalMode guards non-permission legacy modes and switches Plan/
 
   // Adapters whose normal mode is 'agent' (not 'default') must exit Plan mode cleanly.
   const agentPlanCalls: string[] = []
-  const agentPlanAcp: Pick<ClientSideConnection, 'setSessionConfigOption' | 'setSessionMode'> = {
+  const agentPlanAcp: Pick<AcpClient, 'setSessionConfigOption' | 'setSessionMode'> = {
     async setSessionConfigOption(params) {
       agentPlanCalls.push(String(params.value))
       return {
@@ -580,12 +580,9 @@ test('applyAcpModel rejects removed dated models unless allowLegacyVariants is e
       options: [{ value: 'anthropic/claude-haiku-4-5', name: 'Claude Haiku 4.5' }],
     }],
   }
-  const acp: Pick<ClientSideConnection, 'setSessionConfigOption' | 'unstable_setSessionModel'> = {
+  const acp: Pick<AcpClient, 'setSessionConfigOption'> = {
     async setSessionConfigOption() {
       return { configOptions: session.configOptions ?? [] }
-    },
-    async unstable_setSessionModel() {
-      return {}
     },
   }
 
@@ -731,8 +728,14 @@ test('ACP Plan mode is opt-in per harness manifest and hidden when the session d
     models: [{ id: 'mock-alpha-default', label: 'Default' }],
   })
   const sessionAdvertisesPlan = {
-    models: { currentModelId: 'm1', availableModels: [{ modelId: 'm1', name: 'Mock One' }] },
     configOptions: [{
+      id: 'model',
+      category: 'model' as const,
+      name: 'Model',
+      type: 'select' as const,
+      currentValue: 'm1',
+      options: [{ value: 'm1', name: 'Mock One' }],
+    }, {
       id: 'mode',
       category: 'mode' as const,
       name: 'Mode',
@@ -745,8 +748,14 @@ test('ACP Plan mode is opt-in per harness manifest and hidden when the session d
     }],
   }
   const sessionWithoutPlan = {
-    models: { currentModelId: 'm1', availableModels: [{ modelId: 'm1', name: 'Mock One' }] },
     configOptions: [{
+      id: 'model',
+      category: 'model' as const,
+      name: 'Model',
+      type: 'select' as const,
+      currentValue: 'm1',
+      options: [{ value: 'm1', name: 'Mock One' }],
+    }, {
       id: 'mode',
       category: 'mode' as const,
       name: 'Mode',
@@ -771,6 +780,31 @@ test('ACP Plan mode is opt-in per harness manifest and hidden when the session d
   const planOnlyUnsupported = acpCatalogFromModels(catalog(['plan']), sessionWithoutPlan)
   assert.equal(planOnlyUnsupported?.chatModes, undefined)
   assert.equal(planOnlyUnsupported ? 'chatModes' in planOnlyUnsupported : true, false)
+})
+
+test('an agent that dies while its background work runs ends the turn', { timeout: 10_000 }, async () => {
+  await withIsolatedRadiusHome(async (homeDir) => {
+    const cwd = join(homeDir, 'workspace')
+    await mkdir(cwd, { recursive: true })
+    const turn = makeTurnInput({
+      cwd, provider: 'mock-alpha', model: 'mock-alpha:mock/fast', conversationId: 'conv-background-exit',
+      requestId: 'req-background-exit', text: 'run it', events: [],
+    })
+    let agent: ReturnType<typeof spawnMockAcpServer> | undefined
+    await runAcpTurn(turn.input, {
+      provider: 'mock-alpha',
+      label: 'Mock Alpha ACP',
+      spawnAcp: () => agent = spawnMockAcpServer(join(homeDir, 'background-exit.jsonl'), { replyText: 'Started' }),
+      createBackgroundWork: () => ({
+        update() {},
+        wait: () => { agent?.kill(); return new Promise(() => {}) },
+        interrupt() {},
+      }),
+    })
+    const ended = await turn.ended
+    assert.equal(ended.ok, false)
+    assert.match(ended.message ?? '', /exited/)
+  })
 })
 
 test('runAcpTurn only switches an ACP session into Plan mode when the harness opts in', async () => {

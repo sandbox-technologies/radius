@@ -80,7 +80,7 @@ export function useChatComposer({
   } = focus
   const {
     info, pageDraft, context, newtabGlobalSnapshot, isStartingChat, snapshot, resolvedChatId,
-    postChatCommand, defaultBrowserPromptState, handleSetDefaultBrowserClick,
+    mutateConversation, defaultBrowserPromptState, handleSetDefaultBrowserClick,
     setDefaultBrowserPromptState,
   } = bridge
   const { runtimeSelectionAuthoritative, capabilities } = selection
@@ -255,7 +255,7 @@ export function useChatComposer({
     enterDuringTurn: newtabGlobalSnapshot.enterDuringTurn,
     onStop: isStartingChat && !surfaceTurns.isStreaming ? undefined : () => {
       if (!resolvedChatId) return
-      postChatCommand({ type: 'cancel', chatId: resolvedChatId })
+      mutateConversation({ type: 'cancel', conversationId: resolvedChatId })
     },
     sendDisabled: isStartSubmitPending || isStartingChat || isWorktreeUnavailable,
     projectContext: projectContextFeature,
@@ -306,7 +306,7 @@ export function useChatComposer({
     planProgressState.activePlan,
     pendingPermissionSurface.pendingPermissionItem,
     asyncQuestion.content,
-    postChatCommand,
+    mutateConversation,
     projectContextFeature,
     promptHistoryEntries,
     queueFeature,

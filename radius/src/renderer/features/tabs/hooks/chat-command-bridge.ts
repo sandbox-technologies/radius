@@ -3,7 +3,6 @@ import type {
 } from '@inspector/contracts'
 import {
   type ChatPageCommand,
-  type ChatPageCommandResult,
   type ChatPageConversationSnapshot,
   type ChatPageGitSnapshot,
   type ChatPageProjectSnapshot,
@@ -20,18 +19,12 @@ import { buildRadiusCoreProjectGitDiffPageUrl } from '@shared/internal-pages/url
 import type {
   BrowserShellBrowserViewContext,
   BrowserShellPermissionMode,
-  BrowserShellRuntimeSelection,
 } from '@shared/chat/contracts'
 import {
   type RuntimeIntelligenceLevel,
 } from '@shared/agent-runtime/model-controls'
 import {
-  normalizeBrowserShellRuntimeProvider,
-  resolveBrowserShellRuntimeSelection,
-} from '@renderer/features/chat/runtime/browser-shell-runtime-selection'
-import {
   capabilitiesForRuntimeProvider,
-  defaultModelForProvider,
 } from '@renderer/features/chat/runtime/browser-shell-runtime-provider-data'
 import type {
   BrowserShellHostBrowserTab,
@@ -40,15 +33,8 @@ import type {
 import type { ActiveConversationIdentity } from '@renderer/features/chat/context/chat-conversations-state'
 import { setBrowserShellChatContext } from '@renderer/features/chat/host/browser-shell-chat-context-registry'
 import { rendererChatConversationService } from '@renderer/features/chat/host/renderer-chat-conversation-service'
-import { submitPageMessage, enqueuePageChatMessage } from '@renderer/features/chat/transport/submit-page-message'
-import { chatSteerBlockReason } from '@renderer/features/chat/host/chat-steer-policy'
-import { chatSteerFileAttachments } from '@shared/chat/steer-attachments'
-import { activeChatTarget, watchConversation } from '@renderer/features/chat/transport/active-chat-turns'
 
-import { maybeGenerateConversationTitle } from '@renderer/features/chat/services/chat-title-service'
 import { debugChatSend as logChatSendDebug, warnChatSend as warnChatSendDebug } from '@renderer/features/chat/debug/chat-send-debug-log'
-import { debugHarnessSelection } from '@renderer/features/chat/debug/harness-selection-debug-log'
-import { stripTransientAttachmentData } from '@renderer/features/chat/input/browser-shell-image-attachments'
 import { DEFAULT_CHAT_CHROME_TITLE, getBrowserTabChromeTitle } from '@renderer/features/tabs/lib/browser-tab-title'
 import {
   postProfileStateToInternalPage,
@@ -71,7 +57,6 @@ import { debugProjectGitBranchSync } from '@renderer/features/project-git/debug/
 import { setProjectGitDiffTabStatsFromFiles } from '@renderer/features/tabs/state/project-git-diff-tab-stats-store'
 import { browserShellTabExtrasStore } from '@renderer/features/tabs/state/tab-extras-store'
 import { rendererChatRuntimeService } from '@renderer/features/chat/host/renderer-chat-runtime-service'
-import { fanOutInternalPageMessage } from '@renderer/features/tabs/internal-pages/newtab-host-bridge-helpers'
 import { postReviewDiffTurnFilesToSplit } from '@renderer/features/tabs/internal-pages/post-review-diff-turn-files'
 import { postAppearanceToInternalPage } from '@renderer/shared/appearance/internal-page-appearance-registry'
 import { dispatchNewtabReady } from '@renderer/features/tabs/internal-pages/newtab-events'
@@ -117,23 +102,6 @@ export function refreshInstalledChatBridgeSnapshot(webContentsId: number | null 
   chatSnapshotRefreshByWebContentsId.get(webContentsId)?.()
 }
 
-function runtimeSelectionsEqual(
-  left: BrowserShellRuntimeSelection,
-  right: BrowserShellRuntimeSelection,
-): boolean {
-  return (
-    left.provider === right.provider &&
-    left.model === right.model &&
-    left.credentialSource === right.credentialSource &&
-    left.intelligenceLevel === right.intelligenceLevel &&
-    left.speed === right.speed &&
-    left.agentExecutionMode === right.agentExecutionMode &&
-    left.permissionMode === right.permissionMode &&
-    left.chatMode === right.chatMode &&
-    left.revision === right.revision
-  )
-}
-
 export function postAppearanceStateToInternalPage(
   wc: (InternalPageThemeWebContents & ProfileStateWebContents) | null,
   appearanceSnapshot: AppearanceSnapshot,
@@ -141,19 +109,6 @@ export function postAppearanceStateToInternalPage(
 ): void {
   postAppearanceToInternalPage(wc, appearanceSnapshot)
   postProfileStateToInternalPage(wc, profilePayload)
-}
-
-/** Convert a chat image attachment's data URL into the steer image wire shape. */
-function toSteerImage(
-  attachment: { dataUrl?: string; mimeType?: string },
-): { type: 'image'; data: string; mimeType: string } | null {
-  const dataUrl = attachment.dataUrl
-  if (!dataUrl) return null
-  const match = /^data:([^;,]+);base64,(.*)$/s.exec(dataUrl)
-  if (!match) return null
-  const mimeType = attachment.mimeType || match[1]
-  if (!mimeType.toLowerCase().startsWith('image/') || !match[1].toLowerCase().startsWith('image/')) return null
-  return { type: 'image', mimeType, data: match[2] }
 }
 
 type ChatHost = ReturnType<typeof useBrowserShellChatHost>
@@ -327,21 +282,15 @@ export interface ChatCommandBridgeDeps {
   selectConversationForTab: ChatHost['selectConversationForTab']
   resolveChatContext: ChatHost['resolveChatContext']
   getBrowserTabExtras: ChatHost['getBrowserTabExtras']
-  setRuntimeSelection: ChatHost['setRuntimeSelection']
-  beginConversationTurn: ChatHost['beginConversationTurn']
-  setConversationFaviconStatus: ChatHost['setConversationFaviconStatus']
   setConversationHoverPreviewText: ChatHost['setConversationHoverPreviewText']
-  updateConversationLabel: ChatHost['updateConversationLabel']
   updateConversationInputState: ChatHost['updateConversationInputState']
   setPopoverPreviewTabId: (tabId: number | null) => void
   setDefaultChatEffort: (effort: RuntimeIntelligenceLevel) => Promise<unknown>
   setDefaultChatPermissions: (permissionMode: BrowserShellPermissionMode) => Promise<unknown>
-  clearPendingSeedForBrowserTab: ChatHost['clearPendingSeedForBrowserTab']
   pendingSeedByBrowserTabId: ChatHost['pendingSeedByBrowserTabId']
   pendingSeedHtmlContentByBrowserTabId: ChatHost['pendingSeedHtmlContentByBrowserTabId']
   pendingSeedImageAttachmentsByBrowserTabId: ChatHost['pendingSeedImageAttachmentsByBrowserTabId']
   pendingSeedMentionContextsByBrowserTabId: ChatHost['pendingSeedMentionContextsByBrowserTabId']
-  conversationFaviconStatusById: ChatHost['conversationFaviconStatusById']
   appearanceSnapshot: AppearanceSnapshot
   profilePayload: InternalPageProfileStatePayload
   currentProfileId: string | null
@@ -361,20 +310,9 @@ export interface ChatCommandBridgeOptions {
 }
 
 /**
- * Install the surface↔host chat bridge for a single webContents. Mirrors
- * `installRadiusCoreSurfaceHostApiBridge`: imperative, keyed on the webContents
- * lifetime, retry-until-ready listener attach, returns a cleanup. All volatile
- * values are read through `getTab()` / `getDeps()` so the bridge — and the
- * chat:command listener in particular — is NEVER torn down by render churn or a
- * conversation switch. Only a real webContents (tab) change re-installs it.
- *
- * `getTab` returns the tab THIS webContents lives in — not the window's active
- * tab. One bridge instance exists per chat-hosting tab (active or not), so a
- * backgrounded chat page's commands (queue drains, sends, steers) keep landing
- * while the user works in other tabs. Resolving sessions through the active
- * tab here was the bug that silently dropped every command from a hidden chat
- * page. (Local `activeTab` bindings below predate multi-instance and mean
- * "this bridge's tab".)
+ * Browser chrome and draft synchronization live for the owning webContents.
+ * Read its current tab through getTab even while a different tab is active.
+ * Conversation writes use the scoped agent API independently of this bridge.
  */
 // Pages that never post `ready` (none today) still receive a snapshot from a
 // host readiness signal after this grace period; every current chat document
@@ -388,14 +326,9 @@ export function installChatCommandBridge(
   options: ChatCommandBridgeOptions = {},
 ): () => void {
   let disposed = false
-  let unsubscribeSession: (() => void) | null = null
   let unsubscribeProjectGitLiveStatus: (() => void) | null = null
   let liveProjectGitPath: string | null = null
   let selectedSession: { identity: ActiveConversationIdentity; context: ResolvedChatContext } | null = null
-  // SESSION sub-lifetime: the conversation currently subscribed. Re-binding the
-  // SAME key is a no-op so a conversation switch never tears down subscriptions
-  // it doesn't need to — and never touches the connection-level command listener.
-  let boundSessionKey: string | null = null
   let historyBindingGeneration = 0
   const pendingConversationLookups = new Map<string, Promise<void>>()
   const completedConversationLookups = new Set<string>()
@@ -420,20 +353,6 @@ export function installChatCommandBridge(
   }
   let pendingChatActionFocusRequestId = 0
   const pendingChatActionFocusTimerIds = new Set<number>()
-  const handledClientMessageIds = new Set<string>()
-  // Both IPC paths can deliver an in-flight command across bridge setup.
-  // A queued steer explicitly releases its id when the user retries.
-  const isDuplicateMessage = (command: Extract<ChatPageCommand, { type: 'send' | 'steer' | 'queue' }>) => {
-    const { chatId, clientMessageId } = command
-    if (!clientMessageId) return false
-    if (handledClientMessageIds.has(clientMessageId)) {
-      logChatSendDebug(`chat-bridge:${command.type}-command-deduped`, { chatId, clientMessageId })
-      return true
-    }
-    handledClientMessageIds.add(clientMessageId)
-    return false
-  }
-  const lastFaviconStatusByConversationId = new Map<string, 'streaming' | 'done' | null>()
   const bindProjectGitLiveStatus = (projectPath: string | null) => {
     const normalizedProjectPath = projectPath?.trim() || null
     if (liveProjectGitPath === normalizedProjectPath) return
@@ -459,31 +378,6 @@ export function installChatCommandBridge(
     return getDeps().selectConversationForTab(request)
   }
 
-  const syncConversationFaviconStatus = (
-    chatId: string | null,
-    isStreaming: boolean,
-    storedStatus?: 'streaming' | 'done' | null,
-  ): 'streaming' | 'done' | null => {
-    if (!chatId) return null
-
-    const { conversationFaviconStatusById, setConversationFaviconStatus } = getDeps()
-    const currentStatus = storedStatus ?? conversationFaviconStatusById[chatId] ?? null
-    const previousStatus = lastFaviconStatusByConversationId.has(chatId)
-      ? lastFaviconStatusByConversationId.get(chatId) ?? null
-      : currentStatus
-    const nextStatus = isStreaming
-      ? 'streaming'
-      : previousStatus === 'streaming' || currentStatus === 'streaming'
-        ? 'done'
-        : currentStatus
-
-    lastFaviconStatusByConversationId.set(chatId, nextStatus)
-    if (nextStatus !== currentStatus) {
-      setConversationFaviconStatus(chatId, nextStatus)
-    }
-    return nextStatus
-  }
-
   const sendChatSnapshot = (
     chatId: string | null,
     exists: boolean,
@@ -495,13 +389,8 @@ export function installChatCommandBridge(
     // An unavailable route must not retain a former transcript capability,
     // trigger a queued seed, or keep its workspace/session producers alive.
     if (!exists) { label = undefined; selected = undefined; context = undefined; seed = undefined }
-    const { conversationFaviconStatusById, getBrowserTabExtras, setConversationHoverPreviewText } = getDeps()
+    const { getBrowserTabExtras, setConversationHoverPreviewText } = getDeps()
     const activeTab = getTab()
-    const storedFaviconStatus = exists && chatId ? conversationFaviconStatusById[chatId] ?? null : null
-    const target = exists && chatId ? activeChatTarget(chatId) : undefined
-    const isStreaming = !!target?.active
-    const messageCount = target?.count ?? 0
-    const faviconStatus = target ? syncConversationFaviconStatus(chatId, isStreaming, storedFaviconStatus) : storedFaviconStatus
     const extras = exists ? getBrowserTabExtras(selected?.browserTabId ?? activeTab?.tabId ?? -1) : undefined
     const project = buildProjectSnapshot(context, extras)
     bindProjectGitLiveStatus(project.projectPath)
@@ -549,21 +438,11 @@ export function installChatCommandBridge(
       ...(selected ? { conversation: toConversationSnapshot(selected) } : {}),
       ...(context ? { context } : {}),
       ...(snapshotRuntime ? { runtime: snapshotRuntime } : {}),
-      session: {
-        isStreaming,
-        faviconStatus,
-        messageCount,
-      },
       ...(selected || seed?.prompt
         ? {
             composer: {
               draft: selected?.conversation.inputState?.inputValue ?? '',
               ...(seed?.prompt ? { pendingSeed: seed } : {}),
-              ...(selected && context
-                ? {
-                    queuedMessages: target?.queued ?? [],
-                  }
-                : {}),
             },
           }
         : {}),
@@ -584,7 +463,6 @@ export function installChatCommandBridge(
         browserTabId: activeTab?.tabId ?? -1,
         webContentsId: wc.id,
         chatId,
-        messageCount,
       })
       return
     }
@@ -593,8 +471,6 @@ export function installChatCommandBridge(
       webContentsId: wc.id,
       chatId,
       exists,
-      isStreaming,
-      messageCount,
       hasSeed: Boolean(seed?.prompt),
       projectPath: project.projectPath,
       currentBranch: git.currentBranch,
@@ -615,166 +491,10 @@ export function installChatCommandBridge(
     })
   }
 
-  const sessionKeyForContext = (context: ResolvedChatContext): string =>
-    `${context.identity.scopeId}|${context.identity.sessionId}`
-
-  const runtimeRevisionValue = (runtime: Partial<BrowserShellRuntimeSelection> | null | undefined): number => {
-    const revision = runtime?.revision
-    return typeof revision === 'number' && Number.isFinite(revision) ? revision : -1
-  }
-
-  const contextWithRuntime = (
-    context: ResolvedChatContext,
-    runtime: BrowserShellRuntimeSelection,
-  ): ResolvedChatContext => ({
-    ...context,
-    runtime,
-    capabilities: capabilitiesForRuntimeProvider(runtime.provider),
-  })
-
-  const contextWithFreshSelectedRuntime = (context: ResolvedChatContext): ResolvedChatContext => {
-    const currentSession = selectedSession
-    if (
-      !currentSession ||
-      sessionKeyForContext(currentSession.context) !== sessionKeyForContext(context) ||
-      runtimeRevisionValue(currentSession.context.runtime) <= runtimeRevisionValue(context.runtime)
-    ) {
-      return context
-    }
-    debugHarnessSelection('chat-bridge:preserve-selected-runtime', {
-      scopeId: context.identity.scopeId,
-      sessionId: context.identity.sessionId,
-      incomingProvider: context.runtime.provider,
-      incomingModel: context.runtime.model,
-      incomingRevision: context.runtime.revision ?? null,
-      preservedProvider: currentSession.context.runtime.provider,
-      preservedModel: currentSession.context.runtime.model,
-      preservedRevision: currentSession.context.runtime.revision ?? null,
-    })
-    return contextWithRuntime(context, currentSession.context.runtime)
-  }
-
-  const contextWithCommandRuntime = (
-    context: ResolvedChatContext,
-    runtimePatch: Partial<BrowserShellRuntimeSelection> | undefined,
-    commandType: 'send' | 'steer',
-  ): ResolvedChatContext => {
-    if (!runtimePatch) return context
-    if (
-      runtimeRevisionValue(runtimePatch) >= 0 &&
-      runtimeRevisionValue(context.runtime) >= 0 &&
-      runtimeRevisionValue(runtimePatch) < runtimeRevisionValue(context.runtime)
-    ) {
-      debugHarnessSelection('chat-bridge:ignore-stale-command-runtime', {
-        commandType,
-        scopeId: context.identity.scopeId,
-        sessionId: context.identity.sessionId,
-        contextProvider: context.runtime.provider,
-        contextModel: context.runtime.model,
-        contextRevision: context.runtime.revision ?? null,
-        commandProvider: runtimePatch.provider ?? null,
-        commandModel: runtimePatch.model ?? null,
-        commandRevision: runtimePatch.revision ?? null,
-      })
-      return context
-    }
-    const provider = normalizeBrowserShellRuntimeProvider(runtimePatch.provider ?? context.runtime.provider)
-    const providerChanged = provider !== context.runtime.provider
-    const runtime = resolveBrowserShellRuntimeSelection({
-      patch: {
-        ...context.runtime,
-        ...runtimePatch,
-        provider,
-        model: runtimePatch.model ?? (providerChanged ? defaultModelForProvider(provider) : context.runtime.model),
-      },
-    })
-    if (!runtimeSelectionsEqual(context.runtime, runtime)) {
-      debugHarnessSelection('chat-bridge:command-runtime-applied', {
-        commandType,
-        scopeId: context.identity.scopeId,
-        sessionId: context.identity.sessionId,
-        previousProvider: context.runtime.provider,
-        previousModel: context.runtime.model,
-        previousRevision: context.runtime.revision ?? null,
-        nextProvider: runtime.provider,
-        nextModel: runtime.model,
-        nextRevision: runtime.revision ?? null,
-      })
-      getDeps().setRuntimeSelection(context.identity.conversationId, {
-        provider: runtime.provider,
-        model: runtime.model,
-        credentialSource: runtime.credentialSource,
-        intelligenceLevel: runtime.intelligenceLevel,
-        speed: runtime.speed,
-        permissionMode: runtime.permissionMode,
-        chatMode: runtime.chatMode,
-        agentExecutionMode: runtime.agentExecutionMode,
-      })
-      debugHarnessSelection('chat-bridge:command-runtime-committed', {
-        commandType,
-        chatId: context.identity.conversationId,
-        provider: runtime.provider,
-        model: runtime.model,
-        credentialSource: runtime.credentialSource ?? null,
-      })
-    }
-    return contextWithRuntime(context, runtime)
-  }
-
-  const latestSessionForSnapshot = (
-    selected: ActiveConversationIdentity,
-    context: ResolvedChatContext,
-  ) => {
-    const currentSession = selectedSession
-    if (
-      currentSession &&
-      currentSession.identity.conversation.id === selected.conversation.id &&
-      sessionKeyForContext(currentSession.context) === sessionKeyForContext(context)
-    ) {
-      return currentSession
-    }
-    return { identity: selected, context }
-  }
-
-  const bindLiveSession = (
-    selected: ActiveConversationIdentity,
-    rawContext: ResolvedChatContext,
-    seed?: ChatPageSeedSnapshot,
-  ) => {
-    const context = contextWithFreshSelectedRuntime(rawContext)
-    const sessionKey = sessionKeyForContext(context)
-    const sameSessionLive = boundSessionKey === sessionKey && unsubscribeSession !== null
-    logChatSendDebug('chat-bridge:bind-live-session', {
-      browserTabId: getTab()?.tabId ?? -1,
-      chatId: selected.conversation.id,
-      scopeId: context.identity.scopeId,
-      sessionId: context.identity.sessionId,
-      hasSeed: Boolean(seed?.prompt),
-      cwdPath: context.identity.cwdPath ?? null,
-      provider: context.runtime.provider,
-      model: context.runtime.model,
-      credentialSource: context.runtime.credentialSource ?? null,
-      chatMode: context.runtime.chatMode ?? 'agent',
-      sameSessionLive,
-    })
+  const bindLiveSession = (selected: ActiveConversationIdentity, context: ResolvedChatContext) => {
+    if (selectedSession?.identity.conversation.id !== selected.conversation.id) historyBindingGeneration++
     selectedSession = { identity: selected, context }
     setBrowserShellChatContext(context.identity.scopeId, context.identity.sessionId, context)
-    // Re-binding the SAME conversation must not tear down + recreate the live
-    // subscriptions: that re-pushes/flickers the surface and can drop an
-    // in-flight send. selectedSession/context were already refreshed above.
-    if (sameSessionLive) return
-
-    unsubscribeSession?.()
-    boundSessionKey = sessionKey
-    historyBindingGeneration += 1
-    // The shared live-status subscription performs one initial request per
-    // project and owns subsequent refreshes. Ready retries must not fan out
-    // another Git request and transcript snapshot to every background chat.
-    bindProjectGitLiveStatus(context.identity.projectPath ?? null)
-    unsubscribeSession = watchConversation(selected.conversation.id, () => {
-      const current = latestSessionForSnapshot(selected, context)
-      sendChatSnapshot(current.identity.conversation.id, true, current.identity.conversation.label, current.identity, current.context, seed)
-    })
   }
 
   const getRequest = (activeTab: BrowserTab) => ({
@@ -918,398 +638,13 @@ export function installChatCommandBridge(
       hasSeed: Boolean(seed?.prompt),
     })
     if (selected && context) {
-      bindLiveSession(selected, context, seed)
+      bindLiveSession(selected, context)
     }
     if (deferSnapshot) return
     sendChatSnapshot(effectiveChatId, Boolean(selected), selected?.conversation.label, selected, context, seed)
   }
 
-  const ensureCommandSession = (
-    chatId: string,
-    runtimePatch?: Partial<BrowserShellRuntimeSelection>,
-    commandType?: 'send' | 'steer',
-  ) => {
-    const activeTab = getTab()
-    if (!activeTab) return null
-    const selected = selectConversationForSurface(activeTab, chatId)
-    const resolvedContext = selected ? resolveSelectedChatContext(selected) : null
-    const context = resolvedContext
-      ? contextWithCommandRuntime(
-          contextWithFreshSelectedRuntime(resolvedContext),
-          runtimePatch,
-          commandType ?? 'send',
-        )
-      : null
-    const currentSelectedSession = selectedSession
-    const selectedSessionStillCurrent =
-      selected !== null &&
-      currentSelectedSession !== null &&
-      currentSelectedSession.identity.conversation.id === chatId &&
-      context !== null &&
-      currentSelectedSession.context.identity.scopeId === context.identity.scopeId &&
-      currentSelectedSession.context.identity.sessionId === context.identity.sessionId &&
-      currentSelectedSession.context.identity.cwdPath === context.identity.cwdPath &&
-      currentSelectedSession.context.identity.projectPath === context.identity.projectPath &&
-      runtimeSelectionsEqual(currentSelectedSession.context.runtime, context.runtime)
-
-    if (selectedSessionStillCurrent && currentSelectedSession) {
-      logChatSendDebug('chat-bridge:ensure-session-hit-current', {
-        browserTabId: activeTab.tabId,
-        chatId,
-        scopeId: currentSelectedSession.context.identity.scopeId,
-        sessionId: currentSelectedSession.context.identity.sessionId,
-        projectPath: currentSelectedSession.context.identity.projectPath ?? null,
-        cwdPath: currentSelectedSession.context.identity.cwdPath ?? null,
-        chatMode: currentSelectedSession.context.runtime.chatMode ?? 'agent',
-      })
-      selectedSession = { identity: selected, context }
-      setBrowserShellChatContext(context.identity.scopeId, context.identity.sessionId, context)
-      return selectedSession
-    }
-    logChatSendDebug('chat-bridge:ensure-session-refresh', {
-      browserTabId: activeTab.tabId,
-      chatId,
-      previousScopeId: selectedSession?.identity.conversation.id === chatId
-        ? selectedSession.context.identity.scopeId
-        : null,
-      nextScopeId: context?.identity.scopeId ?? null,
-      previousProjectPath: selectedSession?.identity.conversation.id === chatId
-        ? selectedSession.context.identity.projectPath ?? null
-        : null,
-      nextProjectPath: context?.identity.projectPath ?? null,
-    })
-    if (!selected || !context) {
-      warnChatSendDebug('chat-bridge:ensure-session-missing', {
-        browserTabId: activeTab.tabId,
-        chatId,
-        hasSelected: Boolean(selected),
-        hasContext: Boolean(context),
-      })
-      sendChatSnapshot(chatId, false)
-      return null
-    }
-    bindLiveSession(selected, context)
-    return { identity: selected, context }
-  }
-
-  const handleSteerCommand = (
-    command: Extract<ChatPageCommand, { type: 'steer' }>,
-  ): CommandOutcome => {
-    let resultSettled = false
-    const settleQuestionReply = (ok: boolean, error?: string) => {
-      if (!command.preserveDraft || !command.clientMessageId || resultSettled) return
-      resultSettled = true
-      fanOutInternalPageMessage(wc, 'chat:command-result', { clientMessageId: command.clientMessageId, ok, ...(error ? { error } : {}) } satisfies ChatPageCommandResult)
-    }
-    if (isDuplicateMessage(command)) return { handled: true }
-    const session = ensureCommandSession(command.chatId, command.runtime, 'steer')
-    if (!session) {
-      settleQuestionReply(false, 'No chat session is available.')
-      return { handled: false, reason: 'steer: no session for chat' }
-    }
-    const trimmed = command.text.trim()
-    if (!trimmed) {
-      settleQuestionReply(false, 'Your answer is empty.')
-      return { handled: false, reason: 'steer: empty text' }
-    }
-    getDeps().beginConversationTurn(
-      session.identity.scopeId,
-      session.identity.conversation.id,
-      session.context.runtime,
-    )
-    // An undeliverable steer stays in the host queue until the active turn
-    // settles. Sending it immediately would route through startTurn's
-    // send-while-active shortcut and attempt the same rejected steer again.
-    const fallBackToQueue = (reason: string): CommandOutcome => {
-      if (command.preserveDraft || command.expectedTurnId !== undefined) {
-        settleQuestionReply(false, 'This question is no longer accepting answers.')
-        return { handled: true }
-      }
-      logChatSendDebug('chat-bridge:steer-fallback-queue', {
-        chatId: command.chatId,
-        clientMessageId: command.clientMessageId ?? null,
-        reason,
-      })
-      void enqueuePageChatMessage(session.context, {
-          clientMessageId: command.clientMessageId,
-          text: trimmed,
-          steerError: reason,
-          displayText: trimmed,
-          inputText: trimmed,
-          htmlContent: command.htmlContent,
-          mentionContexts: command.mentionContexts,
-          imageAttachments: command.imageAttachments,
-          quoteAttachments: command.quoteAttachments,
-          tabAttachments: command.tabAttachments,
-          ...(command.runtime ? { runtime: session.context.runtime } : {}),
-      }).catch(console.error)
-      if (command.clientMessageId) {
-        fanOutInternalPageMessage(wc, 'chat:command-result', {
-          clientMessageId: command.clientMessageId, ok: false, queued: true, error: reason,
-        } satisfies ChatPageCommandResult)
-      }
-      return { handled: true }
-    }
-    const blockReason = chatSteerBlockReason({
-      imageAttachments: command.imageAttachments,
-      mentionContexts: command.mentionContexts,
-      tabAttachments: command.tabAttachments,
-    })
-    if (blockReason) return fallBackToQueue(blockReason)
-    const dispatch = async (): Promise<void> => {
-      const target = activeChatTarget(command.chatId)?.active ?? await window.browserShell.chatTurnActiveForConversation({ conversationId: command.chatId })
-      const activeTurnId = target.turnId
-      const activeRequestId = target.requestId
-      if (command.expectedTurnId !== undefined && command.expectedTurnId !== activeTurnId) {
-        fallBackToQueue('the originating question turn is no longer active')
-        return
-      }
-      if (!activeTurnId || !activeRequestId) {
-        fallBackToQueue('no active turn to steer')
-        return
-      }
-      const images = (command.imageAttachments ?? [])
-        .map(toSteerImage)
-        .filter((image): image is { type: 'image'; data: string; mimeType: string } => Boolean(image))
-      const metadata = {
-        clientMessageId: command.clientMessageId,
-        delivery: 'steer' as const,
-        turnId: activeTurnId,
-        provider: session.context.runtime.provider,
-        model: session.context.runtime.model,
-        ...(command.htmlContent ? { htmlContent: command.htmlContent } : {}),
-        imageAttachments: stripTransientAttachmentData(command.imageAttachments ?? []),
-        quoteAttachments: command.quoteAttachments,
-      }
-      const attachments = chatSteerFileAttachments({ imageAttachments: command.imageAttachments })
-      await window.browserShell.chatTurnSteer({
-        turnId: activeTurnId,
-        requestId: activeRequestId,
-        message: trimmed,
-        metadata,
-        clientMessageId: command.clientMessageId,
-        ...(images.length ? { images } : {}),
-        ...(attachments.length ? { attachments } : {}),
-      }).then((response) => {
-        if (!response?.ok) {
-          // The service reported the steer as not delivered (turn.steer
-          // contract: the turn ended between our check and the IPC, or the
-          // harness refused the message). Recover by sending it as the next
-          // turn instead of silently dropping it.
-          warnChatSendDebug('chat-bridge:steer-rejected', {
-            chatId: command.chatId,
-            clientMessageId: command.clientMessageId ?? null,
-            error: response?.error ?? null,
-          })
-          fallBackToQueue(response?.error ?? 'steer rejected')
-          return
-        }
-        settleQuestionReply(true)
-      })
-    }
-    void dispatch().catch((error) => {
-      warnChatSendDebug('chat-bridge:steer-failed', {
-        chatId: command.chatId,
-        clientMessageId: command.clientMessageId ?? null,
-        message: error instanceof Error ? error.message : String(error),
-      })
-      fallBackToQueue(error instanceof Error ? error.message : String(error))
-    })
-    return { handled: true }
-  }
-
-  const handleSendCommand = (command: Extract<ChatPageCommand, { type: 'send' }>) => {
-    const { beginConversationTurn, updateConversationInputState, clearPendingSeedForBrowserTab } = getDeps()
-    let sendResultSettled = false
-    const settleSendResult = (result: Omit<ChatPageCommandResult, 'clientMessageId'>): void => {
-      if (sendResultSettled || !command.clientMessageId) return
-      sendResultSettled = true
-      if (!result.ok) handledClientMessageIds.delete(command.clientMessageId)
-      fanOutInternalPageMessage(wc, 'chat:command-result', {
-        clientMessageId: command.clientMessageId,
-        ...result,
-      } satisfies ChatPageCommandResult)
-    }
-    logChatSendDebug('chat-bridge:send-command-received', {
-      browserTabId: getTab()?.tabId ?? -1,
-      ...summarizeChatPageCommand(command),
-    })
-    if (isDuplicateMessage(command)) return
-    const session = ensureCommandSession(command.chatId, command.runtime, 'send')
-    if (!session) {
-      warnChatSendDebug('chat-bridge:send-command-no-session', {
-        chatId: command.chatId,
-        clientMessageId: command.clientMessageId ?? null,
-      })
-      settleSendResult({ ok: false, error: 'No chat session is available for this message.' })
-      return
-    }
-    const trimmed = command.text.trim()
-    if (!trimmed) {
-      warnChatSendDebug('chat-bridge:send-command-empty-text', {
-        chatId: command.chatId,
-        clientMessageId: command.clientMessageId ?? null,
-      })
-      settleSendResult({ ok: false, error: 'The message is empty.' })
-      return
-    }
-
-    beginConversationTurn(session.identity.scopeId, session.identity.conversation.id, session.context.runtime)
-    if (!command.preserveDraft) {
-      updateConversationInputState(session.identity.scopeId, session.identity.conversation.id, { inputValue: '' })
-      clearPendingSeedForBrowserTab(session.identity.browserTabId)
-    }
-    void submitPageMessage(session.context, {
-      ...command, runtime: session.context.runtime, text: trimmed, displayText: trimmed,
-    }, { replacesMessageId: command.resubmit?.messageId, codexContextRecovery: command.codexContextRecovery })
-      .then(() => settleSendResult({ ok: true }))
-      .catch(error => {
-        const result = { ok: false, error: error instanceof Error ? error.message : String(error) }
-        settleSendResult(result)
-      })
-  }
-
-  // Exhaustive handler map: the mapped type forces one entry per
-  // ChatPageCommand variant, so a new command cannot compile until it is
-  // either handled here or declared a gap in CHAT_COMMAND_HANDLING.
-  const handleRuntimeSelectionCommand = (
-    command: Extract<ChatPageCommand, { type: 'select-runtime' | 'update-runtime' }>,
-  ): CommandOutcome => {
-    debugHarnessSelection('chat-bridge:runtime-command-received', {
-      commandType: command.type,
-      chatId: command.chatId,
-      patch: command.runtime,
-    })
-    getDeps().setRuntimeSelection(command.chatId, command.runtime)
-    // Reflect the change on the surface immediately. setRuntimeSelection
-    // dispatches to host React state, which only commits (and updates
-    // stateRef) on the next render — so re-reading host runtime here would
-    // be stale. Instead merge the patch we were just given onto the current
-    // context and push that optimistic snapshot.
-    const session = ensureCommandSession(command.chatId)
-    if (!session) {
-      debugHarnessSelection('chat-bridge:runtime-command-no-session', {
-        commandType: command.type,
-        chatId: command.chatId,
-      })
-      return { handled: false, reason: `${command.type}: no session for chat` }
-    }
-    const provider = normalizeBrowserShellRuntimeProvider(command.runtime.provider ?? session.context.runtime.provider)
-    const providerChanged = provider !== session.context.runtime.provider
-    const revision = (session.context.runtime.revision ?? 0) + 1
-    const optimisticRuntime = {
-      ...resolveBrowserShellRuntimeSelection({
-        patch: {
-          ...session.context.runtime,
-          ...command.runtime,
-          provider,
-          model: command.runtime.model
-            ?? (providerChanged ? defaultModelForProvider(provider) : session.context.runtime.model),
-        },
-      }),
-      revision,
-    }
-    const optimisticContext = {
-      ...session.context,
-      runtime: optimisticRuntime,
-      capabilities: capabilitiesForRuntimeProvider(optimisticRuntime.provider),
-    }
-    if (command.type === 'select-runtime' && command.userPick) {
-      rendererChatRuntimeService.recordRuntimePick(
-        { conversationId: command.chatId, browserTabId: session.identity.browserTabId },
-        optimisticRuntime,
-      )
-    }
-    selectedSession = { identity: session.identity, context: optimisticContext }
-    setBrowserShellChatContext(
-      optimisticContext.identity.scopeId,
-      optimisticContext.identity.sessionId,
-      optimisticContext,
-    )
-    debugHarnessSelection('chat-bridge:runtime-command-optimistic-snapshot', {
-      commandType: command.type,
-      chatId: command.chatId,
-      previousProvider: session.context.runtime.provider,
-      previousModel: session.context.runtime.model,
-      previousRevision: session.context.runtime.revision ?? null,
-      nextProvider: optimisticRuntime.provider,
-      nextModel: optimisticRuntime.model,
-      nextRevision: optimisticRuntime.revision,
-      chatMode: optimisticRuntime.chatMode ?? 'agent',
-    })
-    sendChatSnapshot(
-      session.identity.conversation.id,
-      true,
-      session.identity.conversation.label,
-      session.identity,
-      optimisticContext,
-    )
-    return { handled: true }
-  }
-
-  // Queue commands land in the host-owned queued-messages store — the single
-  // queue + drain for every surface. The page renders chips back from the
-  // snapshot's composer.queuedMessages projection.
-  const handleQueueCommand = (
-    command: Extract<ChatPageCommand, { type: 'queue' }>,
-  ): CommandOutcome => {
-    if (isDuplicateMessage(command)) return { handled: true }
-    const session = ensureCommandSession(command.chatId, command.runtime, 'send')
-    if (!session) return { handled: false, reason: 'queue: no session for chat' }
-    const trimmed = command.text.trim()
-    if (!trimmed) return { handled: false, reason: 'queue: empty text' }
-    const inputText = (command.inputText ?? command.text).trim()
-    getDeps().beginConversationTurn(
-      session.identity.scopeId,
-      session.identity.conversation.id,
-      session.context.runtime,
-    )
-    void enqueuePageChatMessage(session.context, {
-      clientMessageId: command.clientMessageId,
-      text: trimmed,
-      displayText: inputText || 'Attachment',
-      inputText,
-      htmlContent: command.htmlContent,
-      mentionContexts: command.mentionContexts,
-      imageAttachments: command.imageAttachments,
-      quoteAttachments: command.quoteAttachments,
-      tabAttachments: command.tabAttachments,
-      // Presence marks an explicit per-message pick for edit/steer restore.
-      ...(command.runtime ? { runtime: session.context.runtime } : {}),
-    }).catch(console.error)
-    logChatSendDebug('chat-bridge:queue-command-enqueued', {
-      chatId: command.chatId,
-      clientMessageId: command.clientMessageId ?? null,
-      textLength: trimmed.length,
-      imageAttachmentCount: command.imageAttachments?.length ?? 0,
-      quoteAttachmentCount: command.quoteAttachments?.length ?? 0,
-    })
-    return { handled: true }
-  }
-
-  const updateQueue = (command: Extract<ChatPageCommand, { type: 'queue-steer' | 'queue-clear' | 'queue-remove' }>): CommandOutcome => {
-    // Success reconciles through the transcript. Only a refusal needs a page reply.
-    const restoreQueuedSteer = () => {
-      if (command.type !== 'queue-steer') return
-      fanOutInternalPageMessage(wc, 'chat:command-result', {
-        clientMessageId: command.queuedMessageId, ok: false, queued: true,
-      } satisfies ChatPageCommandResult)
-    }
-    const session = ensureCommandSession(command.chatId)
-    if (!session) {
-      restoreQueuedSteer()
-      return { handled: false, reason: 'queue: no session for chat' }
-    }
-    const conversationId = session.identity.conversation.id
-    void window.browserShell.chatQueue(command.type === 'queue-clear'
-      ? { conversationId, action: 'clear' }
-      : { conversationId, action: command.type === 'queue-steer' ? 'steer' : 'remove', id: command.queuedMessageId })
-      .then(accepted => { if (accepted === false) restoreQueuedSteer() }, error => {
-        restoreQueuedSteer()
-        console.error(error)
-      })
-    return { handled: true }
-  }
+  const currentSession = (id: string) => selectedSession?.identity.conversation.id === id ? selectedSession : null
 
   const commandHandlers: {
     [K in ChatPageCommand['type']]: (command: Extract<ChatPageCommand, { type: K }>) => CommandOutcome
@@ -1318,17 +653,8 @@ export function installChatCommandBridge(
       handleReady(command.chatId, 'page')
       return { handled: true }
     },
-    send: (command) => {
-      handleSendCommand(command)
-      return { handled: true }
-    },
-    steer: (command) => handleSteerCommand(command),
-    queue: handleQueueCommand,
-    'queue-steer': updateQueue,
-    'queue-remove': updateQueue,
-    'queue-clear': updateQueue,
     'set-draft': (command) => {
-      const session = ensureCommandSession(command.chatId)
+      const session = currentSession(command.chatId)
       if (!session) return { handled: false, reason: 'set-draft: no session for chat' }
       getDeps().updateConversationInputState(session.identity.scopeId, session.identity.conversation.id, {
         inputValue: command.value,
@@ -1341,43 +667,6 @@ export function installChatCommandBridge(
       rendererChatRuntimeService.setStartRuntimeSelection(tab.tabId, command.runtime)
       if (command.userPick) rendererChatRuntimeService.recordRuntimePick({ browserTabId: tab.tabId }, command.runtime)
       sendChatSnapshot(null, true, DEFAULT_CHAT_CHROME_TITLE)
-      return { handled: true }
-    },
-    'select-runtime': handleRuntimeSelectionCommand,
-    'update-runtime': handleRuntimeSelectionCommand,
-    'generate-title': (command) => {
-      const session = ensureCommandSession(command.chatId)
-      if (!session) return { handled: false, reason: 'generate-title: no session for chat' }
-      const pendingSeed = getPendingSeedForBrowserTab(session.identity.browserTabId)?.prompt ?? null
-      void maybeGenerateConversationTitle({
-        conversationId: session.identity.conversation.id,
-        currentLabel: session.identity.conversation.label,
-        context: session.context,
-        pendingSeed,
-        userMessage: command.userMessage,
-        onTitle: (title) => {
-          getDeps().updateConversationLabel(
-            session.identity.scopeId,
-            session.identity.conversation.id,
-            title,
-            { source: 'radius-generated', replacePolicy: 'if-generic' },
-          )
-        },
-      })
-      return { handled: true }
-    },
-    cancel: (command) => {
-      const session = ensureCommandSession(command.chatId)
-      if (!session) return { handled: false, reason: 'cancel: no session for chat' }
-      window.browserShell.chatConversationCancel({ conversationId: session.identity.conversation.id })
-      syncConversationFaviconStatus(session.identity.conversation.id, false)
-      sendChatSnapshot(
-        session.identity.conversation.id,
-        true,
-        session.identity.conversation.label,
-        session.identity,
-        session.context,
-      )
       return { handled: true }
     },
     'focus-chat-action': (command) => {
@@ -1428,12 +717,8 @@ export function installChatCommandBridge(
       })
       return { handled: true }
     },
-    'permission-reply': (command) => {
-      window.browserShell.chatPermissionReply(command.payload)
-      return { handled: true }
-    },
     'open-review-diff': (command) => {
-      const session = ensureCommandSession(command.chatId)
+      const session = currentSession(command.chatId)
       if (!session) return { handled: false, reason: 'open-review-diff: no session for chat' }
       const projectPath = command.projectPath?.trim() ||
         session.context.identity.projectPath?.trim() ||
@@ -1587,8 +872,6 @@ export function installChatCommandBridge(
         if (attachChatCommandListener()) return
         await new Promise((resolve) => setTimeout(resolve, 50))
       }
-      // Loop exhausted without attaching: the surface→host command channel
-      // never bound, so every send/steer on this tab would be silently dropped.
     })()
   }
   commandCleanups.push(subscribeProjectGitSurfaceStatus((projectPath) => {
@@ -1694,7 +977,7 @@ export function installChatCommandBridge(
     if (activeTabSnapshotRefreshTimer) clearTimeout(activeTabSnapshotRefreshTimer)
     activeTabSnapshotRefreshTimer = setTimeout(() => {
       activeTabSnapshotRefreshTimer = null
-      // Settings, Git and queue changes only need a fresh snapshot. Reading
+      // Settings and Git changes only need a fresh snapshot. Reading
       // durable history is reserved for a page ready/reload or a new binding.
       runChatReadyForUrl(getTab()?.url)
     }, 0)
@@ -1808,7 +1091,6 @@ export function installChatCommandBridge(
 
   return () => {
     disposed = true
-    unsubscribeSession?.()
     unsubscribeProjectGitLiveStatus?.()
     if (activeTabSnapshotRefreshTimer) clearTimeout(activeTabSnapshotRefreshTimer)
     for (const cleanup of commandCleanups) cleanup()

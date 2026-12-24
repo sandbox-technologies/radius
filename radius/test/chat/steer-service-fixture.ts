@@ -11,7 +11,8 @@ const source = ts.createSourceFile('chat-turn-service.ts', readFileSync(new URL(
 ), 'utf8'), ts.ScriptTarget.Latest, true)
 const service = source.statements.find((node): node is ts.ClassDeclaration =>
   ts.isClassDeclaration(node) && node.name?.text === 'ChatTurnService')!
-const members = ['steerAttempts', 'steerTurn', 'deliverSteer', 'buildRuntimeExtensionSink', 'cancelActiveTurn', 'cancelActiveTurnForReplacement', 'disposeActiveTurn', 'runAgentTurn', 'endTurn'].map(name =>
+import { latestUserTextFromRequest, steerImagesFromRequest, steerMessageFromRequest } from '../../src/shared/chat/steer-message'
+const members = ['steerConversation', 'steerActiveTurnFromStartRequest', 'steerAttempts', 'steerTurn', 'deliverSteer', 'buildRuntimeExtensionSink', 'cancelActiveTurn', 'cancelActiveTurnForReplacement', 'disposeActiveTurn', 'runAgentTurn', 'endTurn'].map(name =>
   service.members.find(node => node.name?.getText(source) === name)!.getText(source))
 const helpers = source.statements.filter(node => ts.isFunctionDeclaration(node)
   && ['isTurnSteerable', 'createSteerReadiness'].includes(node.name?.text ?? ''))
@@ -29,6 +30,7 @@ export function steerServiceFixture(options: {
   const notices: Record<string, unknown>[] = []
   const deliveries: { message: string; images: BrowserShellChatTurnSteerRequest['images'] }[] = []
   const exports = {} as { Service: new () => {
+    steerConversation(request: unknown, host: unknown, options: unknown): Promise<{ok: boolean; queued?: boolean}>
     steerTurn(request: BrowserShellChatTurnSteerRequest): Promise<BrowserShellChatTurnSteerResponse>
     buildRuntimeExtensionSink(active: unknown, extensionId: string): { readyForSteer(): void }
     cancelActiveTurn(active: unknown): void
@@ -39,7 +41,7 @@ export function steerServiceFixture(options: {
   }; createSteerReadiness: () => { promise: Promise<void>; resolve: () => void } }
   vm.runInNewContext(compiled, {
     randomUUID: () => "steer-id",
-    exports, Error, queueMicrotask, conversationCommitted() {}, emitHostEffect() {}, discardBrowserTraceForTurn() {}, reportTurnStall() {}, parseAsyncQuestionReplies, clearInterval, clearTimeout,
+    latestUserTextFromRequest, steerImagesFromRequest, steerMessageFromRequest, exports, Error, queueMicrotask, conversationCommitted() {}, emitHostEffect() {}, discardBrowserTraceForTurn() {}, reportTurnStall() {}, parseAsyncQuestionReplies, clearInterval, clearTimeout,
     logChatSendDebug() {}, warnChatSendDebug() {},
     blockedWorkspaceActivity: () => false,
     hideBrowserHarnessCursorForLease() {}, cancelPermissionsForRequest() {}, abortActiveRuntimeRun() {}, reportHarnessFailureToSentry() {},
@@ -53,7 +55,8 @@ export function steerServiceFixture(options: {
     prepareSteerFileAttachments: options.prepare ?? prepareSteerFileAttachments,
     normalizeProviderImages: async (images: BrowserShellChatTurnSteerRequest['images']) => ({ sourceTextParts: [], images }),
   })
-  const active = { requestId: 'request', turnId: 'turn', cwd: '/test', phase: options.starting ? 'launching' : 'running',
+  const fallback: unknown[] = []
+  const active = { conversationId: 'chat', requestId: 'request', turnId: 'turn', cwd: '/test', phase: options.starting ? 'launching' : 'running',
     request: { context: { runtime: { provider: 'codex-bridge', model: 'test' } } },
     startedAt: Date.now(), pendingPermissions: new Map(), subscribers: new Map(),
     observerAttachments: new Map(), controlAttachments: new Map(),
@@ -63,7 +66,7 @@ export function steerServiceFixture(options: {
   const activeByTurnId = new Map([['turn', active]])
   const activeByRequestId = new Map([['request', active]])
   const instance = Object.assign(new exports.Service(), {
-    activeByTurnId, activeByRequestId, queue: { drain: async () => {} },
+    activeByTurnId, activeByRequestId, queue: { drain: async () => {}, add: (request: unknown) => fallback.push(request) },
     journal: { completeTurn() {} }, hydration: { precomputeViewportProjection: async () => {} }, finishTurnTelemetry() {}, sendEnd() {},
     async releaseAgentControlledTabsAtTurnEnd() {}, stopDetachedBrowserControlHold() {},
     cancelPendingPermissions() {}, finalizeTurn() {},
@@ -75,7 +78,11 @@ export function steerServiceFixture(options: {
       if (payload.presentation === 'steering') notices.push(payload)
     },
   })
-  return { active, activeByTurnId, activeByRequestId, notices, deliveries,
+  return { fallback, direct: (expectedTurnId?: string, attachments: unknown[] = []) =>
+    instance.steerConversation({ conversationId: 'chat', requestId: 'answer', queue: { id: 'answer' },
+      request: { attachments, messages: [{ role: 'user', parts: [{ type: 'text', text: 'Yes' }] }] },
+    }, {}, { expectedTurnId }),
+    active, activeByTurnId, activeByRequestId, notices, deliveries,
     ready: () => instance.buildRuntimeExtensionSink(active, 'codex').readyForSteer(),
     cancel: () => instance.cancelActiveTurn(active),
     replace: () => instance.cancelActiveTurnForReplacement(active, 'replacement-request'),

@@ -88,7 +88,7 @@ it('retains settled rows through live updates, retries, child turns and steers',
   const session = { activeTurnIndex: 1, activeTurnId: 'live' }
   const bridge = {
     surfaceTurns: turns, resolvedChatId: 'chat', snapshot: { session },
-    firstChatSubmit: { finishStarting: vi.fn(), reconcile: vi.fn() }, chatCommandResultWaiter: { reconcile: vi.fn() },
+    firstChatSubmit: { finishStarting: vi.fn(), reconcile: vi.fn() },
     setPendingUserMessages: vi.fn(), pendingUserMessages: [] as PendingUserMessage[], isInternalChatPageVisible: true,
     pageContextBootstrap: {},
   }
@@ -141,7 +141,7 @@ it('releases the composer when the journal ends the turn named by a stale host s
   const session = { isStreaming: true, activeTurnId: 'remote' as string | null }
   const bridge = {
     surfaceTurns: { ...turns, messages: [], agentRuns: [], isStreaming: false }, resolvedChatId: 'chat', snapshot: { session },
-    firstChatSubmit: { finishStarting: vi.fn(), reconcile: vi.fn() }, chatCommandResultWaiter: { reconcile: vi.fn() },
+    firstChatSubmit: { finishStarting: vi.fn(), reconcile: vi.fn() },
     setPendingUserMessages: vi.fn(), pendingUserMessages: [], isInternalChatPageVisible: true,
     isStartingChat: false, pageContextBootstrap: {},
   }

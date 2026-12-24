@@ -1,7 +1,6 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { once } from 'node:events'
-import { Readable, Writable } from 'node:stream'
-import { ClientSideConnection, PROTOCOL_VERSION, ndJsonStream } from '@agentclientprotocol/sdk'
+import { connectAcp, type AcpClient } from '@main/lib/acp/connection.ts'
 
 export const GOOGLE_ACP_AUTH_METHOD = 'oauth-personal'
 const LOGIN_TIMEOUT_MS = 5 * 60_000
@@ -11,7 +10,7 @@ type AcpLoginOptions = {
   signal?: AbortSignal
   spawn: (signal: AbortSignal) => Promise<ChildProcessWithoutNullStreams> | ChildProcessWithoutNullStreams
   requestErrorMessage: (message: string) => string
-  verify?: (acp: ClientSideConnection) => Promise<void>
+  verify?: (acp: AcpClient) => Promise<void>
 }
 
 const activeLogins = new Map<string, { signal?: AbortSignal; completion: Promise<void> }>()
@@ -53,34 +52,20 @@ async function authenticate({ label, signal, spawn, requestErrorMessage, verify 
     const spawned = spawn(loginSignal)
     const child = spawned instanceof Promise ? await spawned : spawned
     const closed = new Promise<void>((resolve) => child.once('close', resolve))
-    const terminated = once(child, 'close').then(() => {
+    const terminated = once(child, 'close').then((): never => {
       throw new Error(`${label} exited before completing sign-in.`)
     })
     child.stderr.resume()
 
     try {
-      const acp = new ClientSideConnection(() => ({
-        async sessionUpdate() {},
-        async requestPermission() {
-          return { outcome: { outcome: 'cancelled' } }
-        },
-      }), ndJsonStream(
-        Writable.toWeb(child.stdin) as WritableStream<Uint8Array>,
-        Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>,
-      ))
-      void acp.closed.catch(() => {})
-      const initialized = await Promise.race([terminated, acp.initialize({
-        protocolVersion: PROTOCOL_VERSION,
-        clientInfo: { name: 'radius', title: 'Radius', version: '1' },
-        clientCapabilities: {},
-      })])
-      if (initialized.protocolVersion !== PROTOCOL_VERSION ||
-        !initialized.authMethods?.some(({ id }) => id === GOOGLE_ACP_AUTH_METHOD)) {
+      const acp = connectAcp(child, { label, exited: terminated })
+      const initialized = await acp.initialize()
+      if (!initialized.authMethods?.some(({ id }) => id === GOOGLE_ACP_AUTH_METHOD)) {
         throw new Error(`This version of ${label} cannot start Google sign-in.`)
       }
 
       try {
-        await Promise.race([terminated, acp.authenticate({ methodId: GOOGLE_ACP_AUTH_METHOD })])
+        await acp.authenticate({ methodId: GOOGLE_ACP_AUTH_METHOD })
         if (verify) await Promise.race([terminated, verify(acp)])
       } catch (error) {
         const requestError = acpRequestError(error)

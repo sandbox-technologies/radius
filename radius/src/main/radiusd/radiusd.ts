@@ -3,6 +3,7 @@ import { initializeRuntimeHost, runtimeHost } from '../lib/runtime-host'
 import { appendFileSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { CONVERSATION_PAGE_SIZE } from '@shared/chat/conversation'
+import { SqliteChatConversationIndexStore } from '../lib/chat/chat-conversation-index'
 import { ConversationService, type Subscription } from './conversation-service'
 import { observeConversationCommits } from '../lib/chat/conversation-changes'
 import { CHAT_STORAGE_METHODS, type ChatStorage } from '../lib/chat/chat-storage-contracts'
@@ -16,6 +17,7 @@ const [, , socketPath, databasePath, config] = process.argv
 initializeRuntimeHost({ ...(config ? JSON.parse(config) : runtimeHost()), databasePath })
 const observers = new Set<Subscription>()
 let service: ConversationService
+let index: SqliteChatConversationIndexStore
 // Report operation and error class only. Exceptions can contain user prompts,
 // credentials, command lines, or database paths.
 function report(operation: string, error: unknown) {
@@ -122,7 +124,7 @@ const server = createServer((socket) => {
     pending.delete(key)
     service.retain(observers)
   }
-  function publish(key: string, appendedTurn?: string) {
+  function publish(key: string, appendedTurn?: string, metadataChanged = true) {
     const sub = subscriptions.get(key)
     if (!sub || sub.opening || socket.destroyed) return
     if (socket.writableNeedDrain) {
@@ -133,10 +135,21 @@ const server = createServer((socket) => {
     const target = active.at(-1) ?? null
     const queue = execution?.turns.queue.snapshot(sub.conversationId)
     if (sub.activeId !== target?.turnId || sub.queue !== queue) sub.initial = true
-    if (!sub.initial && !sub.limit) return
     // TurnQueue replaces its snapshot on every edit, including steer errors.
     // Capture before read() consumes initial. Reattaches must always get a base.
     const reuseQueue = sub.queueDeltas && !sub.initial && target && queue?.length
+    // Zero-window observers belong to desktop chrome, even when the page is discarded.
+    if (!sub.limit && !sub.initial && !metadataChanged) return
+    const entry = !sub.limit && index.getByConversationId(sub.conversationId)
+    const metadata = entry ? {
+      label: entry.label, updatedAt: entry.updatedAt, lastMessageAt: entry.lastMessageAt,
+      userTitle: entry.userTitle, runtime: entry.runtime,
+    } : undefined
+    if (!sub.limit) {
+      const signature = JSON.stringify(metadata)
+      if (!sub.initial && sub.metadata === signature) return
+      sub.metadata = signature
+    }
     sub.activeId = target?.turnId
     sub.queue = queue
     const before = sub.revisions
@@ -155,7 +168,7 @@ const server = createServer((socket) => {
         ? { queueUnchanged: true as const }
         : { queued: queue?.flatMap(({ request }) => request.queue ?? []) ?? [] }
       const appendHead = sub.tailRevisions && before === sub.revisions ? sub.appendHead : undefined
-      send(socket, publication(key, { ...update, active: target, ...queueUpdate }, sub.revisions, appendHead), compressSnapshots)
+      send(socket, publication(key, { ...update, active: target, ...queueUpdate, metadata }, sub.revisions, appendHead), compressSnapshots)
     }
   }
   function drain() {
@@ -252,9 +265,10 @@ const server = createServer((socket) => {
             return new Set(execution?.turns.runningTurns(id).map(turn => turn.turnId))
           }, error => socket.destroy(error))
         } else {
-          sub.unsubscribe = observeConversationCommits(id, appendedTurn => {
+          sub.unsubscribe = observeConversationCommits(id, ({ transcript, appendedTurn, metadata }) => {
+            if (sub.limit && !transcript) return
             try {
-              publish(key, appendedTurn)
+              publish(key, appendedTurn, metadata)
             } catch (error) {
               report('publish', error)
               socket.destroy(error as Error)
@@ -292,6 +306,7 @@ server.listen(socketPath, () => {
   const db = openAgentChatDatabase({ dbPath: databasePath })
   ensureAgentChatSchema(db)
   service = new ConversationService(db)
+  index = new SqliteChatConversationIndexStore(db)
   idle()
   process.send?.({ ready: true, hello })
 })

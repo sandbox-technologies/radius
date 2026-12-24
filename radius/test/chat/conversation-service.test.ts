@@ -13,7 +13,7 @@ import { providerHistory } from '../../src/main/lib/chat/provider-history.ts'
 import { defaultAgentChatDbPath, openAgentChatDatabase, ensureAgentChatSchema } from '../../src/main/lib/chat/chat-sqlite.ts'
 import { decodeConversation, CONVERSATION_ATTACH, CONVERSATION_DETACH, conversationChannel } from '../../src/shared/chat/conversation.ts'
 import { ConversationService } from '../../src/main/radiusd/conversation-service.ts'
-import { conversationCommitted, observeConversationCommits } from '../../src/main/lib/chat/conversation-changes.ts'
+import { conversationCommitted, conversationMetadataCommitted, observeConversationCommits } from '../../src/main/lib/chat/conversation-changes.ts'
 import { chatStorage } from '../../src/main/lib/chat/chat-storage-runtime.ts'
 import { ConversationStore } from '../../src/renderer/internal-pages/chat/conversation-store.ts'
 import type { ConversationUpdate } from '../../src/shared/chat/conversation.ts'
@@ -87,12 +87,23 @@ test('commit routing coalesces by conversation and resolves current listeners at
 
 test('only a single-turn commit can carry an append hint', async t => {
   const seen: (string | undefined)[] = []
-  t.after(observeConversationCommits('hint', id => { seen.push(id) }))
+  t.after(observeConversationCommits('hint', change => { seen.push(change.appendedTurn) }))
   for (const batch of [['a', 'a'], ['a', 'b', 'a'], [undefined, 'a'], ['b', undefined], ['c']]) {
     for (const turn of batch) conversationCommitted('hint', turn)
     await Promise.resolve()
   }
   assert.deepEqual(seen, ['a', undefined, undefined, undefined, 'c'])
+})
+
+test('a metadata-only commit does not claim a transcript change', async t => {
+  const seen: { transcript: boolean; metadata: boolean }[] = []
+  t.after(observeConversationCommits('meta', ({ transcript, metadata }) => { seen.push({ transcript, metadata }) }))
+  conversationMetadataCommitted('meta')
+  await Promise.resolve()
+  conversationMetadataCommitted('meta')
+  conversationCommitted('meta', 'a')
+  await Promise.resolve()
+  assert.deepEqual(seen, [{ transcript: false, metadata: true }, { transcript: true, metadata: true }])
 })
 
 test('single-head appends match full reads across observers, gaps, page changes and terminal updates', t => {

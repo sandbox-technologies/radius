@@ -63,7 +63,6 @@
     ],
     "chatHost": [
       "chat:snapshot",
-      "chat:command-result",
       "chat:visibility-state",
       "theme:changed",
       "profiles:updated",
@@ -213,9 +212,7 @@
         "fs.list"
       ],
       "agent": [
-        "agent.start",
-        "agent.steer",
-        "agent.stop",
+        "agent.mutate",
         "agent.resumeAdvice",
         "agent.dismissResumeWarning",
         "agent.connectAuth",
@@ -224,9 +221,6 @@
         "agent.sendSubagentMessage",
         "agent.getBackgroundTasks",
         "agent.stopBackgroundTask",
-        "agent.replyToPermission",
-        "agent.replyToPlan",
-        "agent.resolveQuestion",
         "agent.resolveApplicationIcon",
         "agent.focusBrowserPreviewTarget",
         "agent.resumeBrowserPreview",

@@ -15,7 +15,7 @@ test('all declared chat and diff messages have surface-scoped capabilities', () 
 })
 
 for (const [group, channels] of Object.entries({
-  chatHost: ['chat:command-result', 'newtab:start-chat-result', 'chat:visibility-state',
+  chatHost: ['newtab:start-chat-result', 'chat:visibility-state',
     'newtab:focus-input', 'newtab:omnibar-focus-changed', 'newtab:auth-completed'],
   diffsHost: ['project-git-diff:set-turn-files', 'project-git-diff:live-turn'],
   diffsPage: ['project-git-diff:stats-changed'],
