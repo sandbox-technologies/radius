@@ -16,6 +16,7 @@ import { BashLsTool } from '../BashLs/Container'
 import { FindTool } from '../Find/Container'
 import { SharedInterleavedExploreView } from '../../agent-items/SharedInterleavedExploreView'
 import { StandaloneCommandRow } from '../../agent-items/StandaloneCommandRow'
+import { isBashFindCommand, isBashLsCommand } from '../helpers'
 
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -179,5 +180,57 @@ it('search card uses the query codex sends before parsing the command', async ()
     expect(container.textContent).toContain('"needle"')
   } finally {
     act(() => root.unmount())
+  }
+})
+
+const withCommand = (command: string) => ({ args: { command } })
+
+it('sends piped, chained and redirected ls commands to the plain command row', () => {
+  for (const command of [
+    'ls | wc -l',
+    'ls -la src | head -20',
+    'ls src && cat package.json',
+    'ls src || echo missing',
+    'ls src; npm test',
+    'ls src > files.txt',
+    'ls src &> files.txt',
+    'ls src >&2',
+    'ls src &',
+    "bash -lc 'ls | wc -l'",
+  ]) expect(isBashLsCommand(withCommand(command)), command).toBe(false)
+})
+
+it('keeps plain ls commands, including ones that only silence stderr', () => {
+  for (const command of [
+    'ls',
+    'ls -la src',
+    'ls src 2>/dev/null',
+    'ls src 2>&1',
+    'ls "a|b"',
+    "ls 'x && y'",
+    "bash -lc 'ls -la src'",
+  ]) expect(isBashLsCommand(withCommand(command)), command).toBe(true)
+})
+
+it('applies the same listing rule to find', () => {
+  expect(isBashFindCommand(withCommand("find . -name '*.ts' | xargs wc -l"))).toBe(false)
+  expect(isBashFindCommand(withCommand('find . -name x && echo done'))).toBe(false)
+  expect(isBashFindCommand(withCommand("find . -name '*.ts'"))).toBe(true)
+  expect(isBashFindCommand(withCommand("find . -name '*.ts' 2>/dev/null"))).toBe(true)
+})
+
+it('names the listed directory, not a stderr redirect or the shell wrapper', async () => {
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  const render = (command: string) => act(async () => root.render(
+    <BashLsTool item={{ ...item, toolName: 'Bash' }} payload={{ args: { command }, result: { success: { text: 'a.ts\nb.ts\n' } } }} />,
+  ))
+  try {
+    for (const command of ['ls 2>/dev/null src', 'ls 2> /dev/null src', "bash -lc 'ls -la src'"]) {
+      await render(command)
+      expect(container.textContent, command).toContain('2 files in src')
+    }
+  } finally {
+    await act(async () => root.unmount())
   }
 })

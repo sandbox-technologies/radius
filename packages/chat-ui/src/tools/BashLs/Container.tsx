@@ -2,7 +2,7 @@ import * as React from 'react'
 
 import { ToolDisclosureView } from '../../ToolDisclosureView'
 import { ChatPathIcon } from '../../components/ChatPathIcon'
-import type { ToolItem } from '@inspector/chat-core'
+import { stripShellWrapper, type ToolItem } from '@inspector/chat-core'
 import { useToolHostContext } from '../ToolHostContext'
 
 interface LsEntry {
@@ -68,8 +68,18 @@ function formatSize(bytes: number): string {
 }
 
 function extractLsPath(command: string): string {
-  const parts = command.split(/\s+/).filter((p) => !p.startsWith('-') && p !== 'ls')
-  return parts[0] || '.'
+  const tokens = stripShellWrapper(command).split(/\s+/).filter(Boolean)
+  for (let index = tokens[0] === 'ls' ? 1 : 0; index < tokens.length; index += 1) {
+    const token = tokens[index]
+    if (/^[|;&]/.test(token)) break
+    // `2>/dev/null` is one token; `2> /dev/null` puts the target in the next one.
+    if (/^\d*>/.test(token)) {
+      if (/^\d*>&?$/.test(token)) index += 1
+      continue
+    }
+    if (!token.startsWith('-')) return token
+  }
+  return '.'
 }
 
 function getDirectoryNameLocal(path: string): string {
