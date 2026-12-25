@@ -131,6 +131,7 @@ export class RendererDownloadsPresentationService {
   private minimumProgress: MinimumDownloadProgress | null = null
   private snapshot: RendererDownloadsPresentationSnapshot = EMPTY_SNAPSHOT
   private generation = 0
+  private mutationCount = 0
   private pollingHandle: ReturnType<typeof setInterval> | null = null
   private recencyHandle: ReturnType<typeof setInterval> | null = null
   private progressHandle: ReturnType<typeof setTimeout> | null = null
@@ -169,6 +170,7 @@ export class RendererDownloadsPresentationService {
     if (!this.downloadsApi) return
     const { success } = await this.downloadsApi.remove(id)
     if (!success) return
+    this.mutationCount += 1
     this.downloadsById.delete(id)
     if (this.minimumProgress?.downloadId === id) this.minimumProgress = null
     this.refresh(this.scheduler.now())
@@ -219,6 +221,7 @@ export class RendererDownloadsPresentationService {
 
   private readonly observeDownload = (download: DownloadRecord): void => {
     const observedAt = this.scheduler.now()
+    this.mutationCount += 1
     this.downloadsById.set(download.id, download)
     this.minimumProgress = updateMinimumDownloadProgress(
       this.minimumProgress,
@@ -229,6 +232,7 @@ export class RendererDownloadsPresentationService {
   }
 
   private readonly removeObservedDownload = (id: string): void => {
+    this.mutationCount += 1
     this.downloadsById.delete(id)
     if (this.minimumProgress?.downloadId === id) this.minimumProgress = null
     this.refresh(this.scheduler.now())
@@ -236,9 +240,14 @@ export class RendererDownloadsPresentationService {
 
   private async syncDownloads(expectedGeneration = this.generation): Promise<void> {
     if (!this.downloadsApi) return
+    const expectedMutationCount = this.mutationCount
     try {
       const items = await this.downloadsApi.list()
-      if (expectedGeneration !== this.generation || this.owners.size === 0) return
+      if (
+        expectedGeneration !== this.generation
+        || this.owners.size === 0
+        || expectedMutationCount !== this.mutationCount
+      ) return
       this.downloadsById = toDownloadsMap(items)
       this.refresh(this.scheduler.now())
     } catch {
