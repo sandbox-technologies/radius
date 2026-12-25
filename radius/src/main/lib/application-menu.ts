@@ -224,10 +224,15 @@ export function syncApplicationUpdateMenu(state: BrowserShellUpdateState): void 
   item.enabled = presentation.enabled
 }
 
+const menuLabelGraphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+
 function truncateMenuLabel(label: string): string {
   const normalized = label.trim() || t('appMenu.newChatFallback')
-  return normalized.length > HISTORY_MENU_LABEL_LENGTH
-    ? `${normalized.slice(0, HISTORY_MENU_LABEL_LENGTH - 3)}...`
+  if (normalized.length <= HISTORY_MENU_LABEL_LENGTH) return normalized
+  // Cut whole characters so an emoji is never split into a broken half.
+  const graphemes = Array.from(menuLabelGraphemes.segment(normalized), ({ segment }) => segment)
+  return graphemes.length > HISTORY_MENU_LABEL_LENGTH
+    ? `${graphemes.slice(0, HISTORY_MENU_LABEL_LENGTH - 3).join('')}...`
     : normalized
 }
 
