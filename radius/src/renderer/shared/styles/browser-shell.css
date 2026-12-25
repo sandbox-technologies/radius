@@ -11537,6 +11537,16 @@ diffs-container {
   white-space: nowrap;
 }
 
+.newtab-project-dropdown-item-missing {
+  flex-shrink: 0;
+  font-size: 10px;
+  color: var(--newtab-fg-subtle);
+}
+
+.newtab-project-dropdown-item.is-missing .newtab-project-dropdown-item-name {
+  color: var(--newtab-fg-subtle);
+}
+
 .newtab-project-dropdown-item-check {
   color: var(--newtab-fg) !important;
 }

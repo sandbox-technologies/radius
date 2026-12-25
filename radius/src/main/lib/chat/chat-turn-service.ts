@@ -46,6 +46,7 @@ import { parseAsyncQuestionReplies } from '@shared/chat/async-question-replies'
 import { CODEX_BRIDGE_DEFAULT_RUNTIME_MODEL_ID } from '@shared/codex/codex-bridge-runtime'
 import { CLAUDE_CODE_DEFAULT_RUNTIME_MODEL_ID } from '@shared/claude-code/claude-code-runtime'
 import { CURSOR_AGENT_DEFAULT_RUNTIME_MODEL_ID } from '@shared/cursor/cursor-agent-runtime'
+import { missingProjectFolderError } from './chat-turn-cwd'
 import {
   blockedWorkspaceActivity,
   isPathWithinWorkspace,
@@ -440,6 +441,10 @@ export class ChatTurnService {
         requestId: request.requestId,
         error: 'This workspace is being deleted and cannot start new activity.',
       }
+    }
+    const missingFolder = missingProjectFolderError(cwd)
+    if (missingFolder) {
+      return { ok: false, requestId: request.requestId, error: missingFolder }
     }
     const source = activeTurnSourceForRequest(request)
     if (!source) {

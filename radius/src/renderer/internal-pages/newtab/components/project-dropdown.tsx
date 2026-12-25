@@ -17,6 +17,7 @@ import type {
   NewtabRecentProject,
 } from '@shared/internal-pages/newtab-commands'
 import { WorkspaceIcon } from '@renderer/features/workspaces/components/workspace-icon'
+import { recentProjectsStore } from '@renderer/features/tabs/state/recent-projects-store'
 import {
   filterRecentProjects,
   nextHighlightedIndex,
@@ -214,6 +215,12 @@ export function ProjectDropdown({
     })
   }, [dropdownRef, highlightedIndex, isOpen, menuId, portalOwnerId, position, triggerRef])
 
+  // `missing` is derived from disk when the list is read, so a folder restored
+  // after its row was flagged otherwise stays unselectable until a restart.
+  React.useEffect(() => {
+    if (isOpen) recentProjectsStore.refresh()
+  }, [isOpen])
+
   React.useEffect(() => {
     if (!isOpen) return
     let lastLoggedAt = 0
@@ -292,7 +299,7 @@ export function ProjectDropdown({
       if (highlightedIndex < 0) return
       if (highlightedIndex < projectCount) {
         const project = filteredProjects[highlightedIndex]
-        if (project) onSelectRecentProject(project)
+        if (project && !project.missing) onSelectRecentProject(project)
         return
       }
       const action = enabledFooterActions[highlightedIndex - projectCount]
@@ -377,10 +384,11 @@ export function ProjectDropdown({
                 <button
                   type="button"
                   role="menuitem"
-                  title={canArchive ? undefined : project.path}
+                  title={project.missing ? `${project.path} — this folder is missing` : canArchive ? undefined : project.path}
+                  aria-disabled={project.missing || undefined}
                   aria-describedby={visibleDetailCard?.project.path === project.path ? detailCardId : undefined}
-                  className={`newtab-project-dropdown-item${canArchive ? ' has-end-action' : ''}${isHighlighted ? ' is-highlighted' : ''}`}
-                  onClick={() => onSelectRecentProject(project)}
+                  className={`newtab-project-dropdown-item${canArchive ? ' has-end-action' : ''}${isHighlighted ? ' is-highlighted' : ''}${project.missing ? ' is-missing' : ''}`}
+                  onClick={() => { if (!project.missing) onSelectRecentProject(project) }}
                   onPointerMove={(event) => logPointerEvent('project-row-pointermove', event, {
                     index,
                     projectPath: project.path,
@@ -404,6 +412,9 @@ export function ProjectDropdown({
                     workspace={project}
                   />
                   <span className="newtab-project-dropdown-item-name">{project.name}</span>
+                  {project.missing ? (
+                    <span className="newtab-project-dropdown-item-missing">Missing</span>
+                  ) : null}
                   {isSelected ? (
                     <Check
                       size={14}

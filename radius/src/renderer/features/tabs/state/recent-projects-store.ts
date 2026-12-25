@@ -75,6 +75,7 @@ function normalizeRecentProjects(entries: readonly RecentProject[]): readonly Re
       ...((entry.worktreeOrigin === 'user' || entry.worktreeOrigin === 'session')
         ? { worktreeOrigin: entry.worktreeOrigin }
         : {}),
+      ...(entry.missing === true ? { missing: true } : {}),
     }))
     .sort((a, b) => b.lastOpened - a.lastOpened)
     .slice(0, MAX_RECENT_PROJECTS)
@@ -207,6 +208,7 @@ function getArchivedProjects(): readonly ArchivedProject[] {
 export const recentProjectsStore = {
   getSnapshot: getRecentProjects,
   subscribe: base.subscribe,
+  refresh: reconcileDurableSnapshot,
 
   recordProjectOpen(
     path: string,
