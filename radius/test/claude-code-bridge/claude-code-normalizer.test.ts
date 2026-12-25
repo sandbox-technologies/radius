@@ -426,6 +426,34 @@ test('tool_progress heartbeats repaint long-running top-level tools only', () =>
   assert.deepEqual(subagent, [])
 })
 
+test('long tool and subagent timers read as minutes and hours, not raw seconds', () => {
+  const normalizer = new ClaudeCodeCanonicalEventNormalizer('run-1')
+  normalizer.normalize(assistantToolUse({ toolId: 'bash-long', toolName: 'Bash', input: { command: 'pnpm test' } }))
+  const heartbeat = normalizer.normalize({
+    type: 'tool_progress', tool_use_id: 'bash-long', tool_name: 'Bash', parent_tool_use_id: null, elapsed_time_seconds: 754,
+  } as unknown as SDKMessage)
+  assert.equal(heartbeat[0].payload.label, 'Running command (12m 34s)')
+
+  normalizer.normalize(assistantToolUse({
+    toolId: 'agent-long',
+    toolName: 'Agent',
+    input: { description: 'audit the repo', prompt: '...', run_in_background: true },
+  }))
+  normalizer.normalize(systemMessage({
+    subtype: 'task_started', task_id: 'task-long', tool_use_id: 'agent-long', description: 'audit the repo', task_type: 'local_agent',
+  }))
+  const activity = (durationMs: number) => normalizer.normalize(systemMessage({
+    subtype: 'task_progress',
+    task_id: 'task-long',
+    tool_use_id: 'agent-long',
+    description: 'audit the repo',
+    summary: 'Reading files',
+    usage: { total_tokens: 1, tool_uses: 12, duration_ms: durationMs },
+  }))[0].payload.label
+  assert.equal(activity(59_000), 'Reading files · 12 tools · 59s')
+  assert.equal(activity(3_725_000), 'Reading files · 12 tools · 1h 2m 5s')
+})
+
 test('a background launch keeps the tool row running until task_notification', () => {
   const normalizer = new ClaudeCodeCanonicalEventNormalizer('run-1')
   normalizer.normalize(assistantToolUse({
