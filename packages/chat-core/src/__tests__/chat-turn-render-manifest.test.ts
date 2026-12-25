@@ -10,7 +10,7 @@ import {
 } from '../index'
 
 describe('chat turn render manifest', () => {
-  it('advances past each work boundary and preserves adjacent answers after the last one', () => {
+  it('preserves assistant prose chronologically across work boundaries', () => {
     const text = (key: string) => ({
       kind: 'assistant' as const, key, runId: 'r', segmentId: key, text: key, isFinal: true,
     })
@@ -21,8 +21,44 @@ describe('chat turn render manifest', () => {
       key: 'r', runId: 'r', turnIndex: 0,
       items: [text('a'), text('b'), tool('one'), text('c'), tool('two'), text('d'), text('e')],
     }])
-    expect(source.finalAssistantBlocks).toEqual(['d', 'e'])
-    expect(source.orderedBlocks.map(block => block.kind)).toEqual(['work', 'final-assistant', 'final-assistant'])
+    expect(source.finalAssistantBlocks).toEqual(['a', 'b', 'c', 'd', 'e'])
+    expect(source.orderedBlocks.map(block => block.kind)).toEqual([
+      'final-assistant',
+      'final-assistant',
+      'work',
+      'final-assistant',
+      'work',
+      'final-assistant',
+      'final-assistant',
+    ])
+  })
+
+  it('keeps every prose and work block beyond 64 prose and 32 work blocks', () => {
+    const pairs = 70
+    const items: AgentRunEntry['items'] = []
+    for (let index = 0; index < pairs; index += 1) {
+      items.push({ kind: 'assistant', key: `c${index}`, runId: 'r', segmentId: `c${index}`, text: `Step ${index}`, isFinal: true })
+      items.push({ kind: 'tool', key: `t${index}`, runId: 'r', callId: `t${index}`, label: 'Read', toolName: 'Read', status: 'completed' })
+    }
+    items.push({ kind: 'assistant', key: 'answer', runId: 'r', segmentId: 'answer', text: 'Final answer', phase: 'final_answer', isFinal: true })
+    const runs: AgentRunEntry[] = [{ key: 'r', runId: 'r', turnIndex: 0, items }]
+
+    const source = buildChatTurnRenderSource(runs)
+    expect(source.finalAssistantBlocks).toHaveLength(pairs + 1)
+    expect(source.finalAssistantBlocks.at(-1)).toBe('Final answer')
+    expect(source.workBlocks).toHaveLength(pairs)
+    expect(source.orderedBlocks).toHaveLength(pairs * 2 + 1)
+    expect(source.orderedBlocks.at(-1)).toEqual({ kind: 'final-assistant', blockIndex: pairs })
+
+    const manifest = buildChatTurnRenderManifest(runs)
+    expect(manifest.finalAssistantBlocks).toHaveLength(pairs + 1)
+    expect(manifest.workBlocks).toHaveLength(pairs)
+
+    // A restoration source is either the complete chronological turn or none.
+    const restored = buildChatTurnRestorationSource(runs)
+    expect(restored).not.toBeNull()
+    expect(restored!.orderedBlocks).toEqual(source.orderedBlocks)
+    expect(isChatTurnRestorationSource(restored)).toBe(true)
   })
 
   it('restores partial answers outside work in their original order', () => {

@@ -48,32 +48,11 @@ import { useToolHostContext } from '../tools/ToolHostContext'
 import { BrowserActivityIcon } from './BrowserActivityIcon'
 import { MeasuredDisclosure } from '../components/MeasuredDisclosure'
 import { ChatVirtualRowGeometryContext } from '../contexts/ChatVirtualRowGeometryContext'
+import { isInterleavedToolVisible } from './interleavedToolVisibility'
 
 const FILE_LINK_CLASS_NAME = 'inline-flex min-w-0 items-center gap-0.5 truncate text-left text-[#339CFF] decoration-[#339CFF] underline-offset-2 hover:underline focus-visible:underline'
 
-function isToolVisible(tool: ToolItem): boolean {
-  // Claude's ToolSearch only materializes deferred tool definitions. It is
-  // provider bookkeeping, not user-visible work, and has no shell command or
-  // meaningful output to display. Keep this guard for persisted older events.
-  if (tool.toolName?.toLowerCase() === 'toolsearch') return false
-  if (tool.status === 'started' || tool.status === 'streaming') {
-    const toolName = tool.toolName?.toLowerCase() ?? ''
-    if (tool.tool?.protocol === 'mcp' || isMcpTool(tool.toolName)) return true
-    if (getBrowserHarnessPresentationToolName(tool)) return true
-    // Older Claude streams can include a start event before the path arrives.
-    if (tool.toolName === 'Write' || tool.toolName === 'Edit') return Boolean(pathFromTool(tool))
-    if (tool.tool?.kind === 'edit' || tool.tool?.kind === 'write' || /(?:edit|write|patch|filechange)/.test(toolName)) return true
-    const payload = tool.payload as Record<string, unknown> | undefined
-    const args = payload?.args as Record<string, unknown> | undefined
-    // WebFetch has no shell command and may produce no incremental output.
-    // Its URL is already enough to render the real fetching target.
-    if (toolName === 'webfetch' && typeof args?.url === 'string' && args.url.trim()) return true
-    const command = args?.command || (args as { cmd?: unknown })?.cmd || ''
-    const streamingOutput = (payload as { streamingOutput?: unknown })?.streamingOutput || ''
-    if (!command && !streamingOutput) return false
-  }
-  return true
-}
+const isToolVisible = isInterleavedToolVisible
 
 function extractTaskDescription(items: InterleavedItem[]): string | null {
   const taskTool = items.find(
@@ -1540,10 +1519,6 @@ export function SharedInterleavedExploreView({
   }, [isActive])
 
   const hasTools = React.useMemo(() => items.some((i) => i.kind === 'tool'), [items])
-  const hasNonEmptyThinking = React.useMemo(
-    () => items.some((i) => i.kind === 'thinking-segment' && i.text && i.text.trim() !== ''),
-    [items],
-  )
   const workModel = React.useMemo(() => buildWorkModel(items), [items])
   React.useEffect(() => {
     if (!preloadBrowserActivityIcons) return
@@ -1560,13 +1535,16 @@ export function SharedInterleavedExploreView({
   const completed = React.useMemo(() => isActive
     ? workModel.details.filter(detail => !detail.isRunning)
     : workModel.details, [isActive, workModel])
-  const showActivity = isActive && completed.length > 0
-  const running = showActivity ? workModel.details.findLast(detail => detail.isRunning) : undefined
+  const running = React.useMemo(
+    () => (isActive && completed.length > 0 ? workModel.details.findLast((detail) => detail.isRunning) : undefined),
+    [completed.length, isActive, workModel.details],
+  )
+  const hasCompletedHistory = isActive && completed.length > 0
   const toolSummary = React.useMemo(() => generateWorkSummary(
-    showActivity && completed.length !== workModel.details.length
+    hasCompletedHistory && completed.length !== workModel.details.length
       ? { ...workModel, details: completed, counts: countWork(completed) }
       : workModel,
-  ), [completed, showActivity, workModel])
+  ), [completed, hasCompletedHistory, workModel])
 
   const summary = React.useMemo(() => {
     return toolSummary || taskDescription || ''
@@ -1597,17 +1575,17 @@ export function SharedInterleavedExploreView({
         singleFileChangeDetail.isRunning === true,
       )
     }
-    if (hasTools && isActive && !showActivity && latestDetail) {
+    if (hasTools && isActive && !hasCompletedHistory && latestDetail) {
       if (latestDetail.verb === 'created') return summary
-      return detailTitle(latestDetail, true)
+      return detailTitle(latestDetail, latestDetail.isRunning === true)
     }
     if (hasTools) return summary
     if (isActive) return 'Thinking'
     if (startedAtMs && completedAtMs) return getThoughtTitle(completedAtMs - startedAtMs, summary)
     return 'Thought'
-  }, [hasTools, singleFileChangeDetail, isActive, showActivity, latestDetail, startedAtMs, completedAtMs, summary])
+  }, [hasTools, singleFileChangeDetail, isActive, hasCompletedHistory, latestDetail, startedAtMs, completedAtMs, summary])
 
-  const compactActiveFileChange = isActive && !showActivity && isFileChangeDetail(latestDetail)
+  const compactActiveFileChange = isActive && !hasCompletedHistory && isFileChangeDetail(latestDetail)
   const ActivityIcon = activityIconForWorkModel(workModel, latestDetail, isActive)
   const isBrowserActivity = Boolean(latestDetail && isBrowserHarnessDetail(latestDetail))
   const browserActivityTarget = isBrowserActivity
@@ -1647,35 +1625,14 @@ export function SharedInterleavedExploreView({
     toggleSummary()
   }, [toggleSummary])
 
-  if (!items.length || (!hasTools && !hasNonEmptyThinking)) return null
-
-  // Reasoning is surfaced ONLY as a generic "Thinking" shimmer while active;
-  // the actual reasoning text is never rendered, and the line vanishes once
-  // the reasoning completes (no persisted "Thought" trace).
-  const thinkingShimmer = (
-    <div
-      data-streaming-style-part="interleaved-thinking-inline"
-      className="flex w-fit max-w-full items-center gap-1 text-left text-sm leading-5 text-neutral-500 dark:text-neutral-500"
-    >
-      <span data-streaming-style-part="thinking-shimmer" className="shimmer-text min-w-0 select-none truncate font-normal">
-        Thinking
-      </span>
-    </div>
-  )
+  if (!items.length || !hasTools) return null
 
   // A group whose tools are all still invisible (started, args not yet
   // streamed, nothing classified) has no title and no detail rows — render
-  // nothing instead of a bare activity icon flashing beside empty text. The
-  // header pops in the moment classification lands; live reasoning in the
-  // same group keeps the Thinking shimmer up so the transcript isn't blank
-  // while work is happening.
-  if (hasTools && !titlePrefix.trim() && !hasDetailRows) {
-    return isActive && hasNonEmptyThinking ? thinkingShimmer : null
-  }
-
-  if (!hasTools && hasNonEmptyThinking) {
-    if (!isActive) return null
-    return thinkingShimmer
+  // nothing instead of a bare activity icon flashing beside empty text.
+  // Turn-tail "Thinking" is owned in one place by ChatAgentMessage.
+  if (!titlePrefix.trim() && !hasDetailRows) {
+    return null
   }
 
   const inlineFileChangeTitle = singleFileChangeDetail && !directFileChangeDetail
@@ -1722,7 +1679,7 @@ export function SharedInterleavedExploreView({
       <span
         data-streaming-style-part="interleaved-header"
         className="flex min-w-0 max-w-full items-center gap-1.5 overflow-hidden text-sm leading-5"
-        style={isActive && !showActivity && (!fileChangeTitleDetail || fileChangeTitleIsRunning) ? shimmerTextStyles : undefined}
+        style={isActive && !hasCompletedHistory && (!fileChangeTitleDetail || fileChangeTitleIsRunning) ? shimmerTextStyles : undefined}
         title={[displayedTitlePrefix, durationText].filter(Boolean).join(' ')}
       >
         {summaryTitleContent}
@@ -1756,10 +1713,10 @@ export function SharedInterleavedExploreView({
         </div>
       )}
 
-      {showActivity && (
+      {running && (
         <div data-streaming-style-part="interleaved-activity" className="mt-1 flex h-5 min-w-0 items-center text-sm leading-5 text-neutral-500">
-          <span data-streaming-style-part={running ? 'interleaved-running' : 'thinking-shimmer'} className="shimmer-text min-w-0 truncate font-normal">
-            {running ? detailTitle(running, true) : 'Thinking'}
+          <span data-streaming-style-part="interleaved-running" className="shimmer-text min-w-0 truncate font-normal">
+            {detailTitle(running, true)}
           </span>
         </div>
       )}
