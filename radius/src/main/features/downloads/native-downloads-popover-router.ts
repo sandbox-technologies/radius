@@ -19,6 +19,7 @@ import {
   getVisibleTrayDownloads,
   isActiveDownload,
 } from '@shared/downloads/visibility'
+import { formatDownloadEta } from '@shared/downloads/eta'
 
 import {
   createMacNativeDownloadsBridge,
@@ -76,18 +77,6 @@ function formatBytes(value: number): string {
   return `${nextValue.toFixed(digits)} ${units[unitIndex]}`
 }
 
-function formatEta(seconds: number): string {
-  if (seconds < 60) return `${Math.ceil(seconds)}s`
-  if (seconds < 3600) {
-    const mins = Math.floor(seconds / 60)
-    const secs = Math.ceil(seconds % 60)
-    return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`
-  }
-  const hrs = Math.floor(seconds / 3600)
-  const mins = Math.ceil((seconds % 3600) / 60)
-  return mins > 0 ? `${hrs}h ${mins}m` : `${hrs}h`
-}
-
 function getProgressText(item: DownloadRecord): string {
   const { progress } = item
 
@@ -112,7 +101,7 @@ function getProgressText(item: DownloadRecord): string {
         ? (progress.totalBytes - progress.receivedBytes) / progress.bytesPerSecond
         : Number.NaN)
     if (etaSeconds > 0 && etaSeconds < 360000) {
-      parts.push(formatEta(etaSeconds))
+      parts.push(formatDownloadEta(etaSeconds))
     } else {
       parts.push(`${formatBytes(progress.bytesPerSecond)}/s`)
     }

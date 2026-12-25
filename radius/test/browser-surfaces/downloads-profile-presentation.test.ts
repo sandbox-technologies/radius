@@ -6,6 +6,8 @@ import test from 'node:test'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 
+import { formatDownloadEta } from '../../src/shared/downloads/eta.ts'
+
 type Action = { type: string; id?: string }
 type Snapshot = { downloads: { id: string }[] }
 function harness(swift: boolean) {
@@ -55,6 +57,7 @@ function harness(swift: boolean) {
       },
     },
     '@shared/downloads/contracts': { DOWNLOADS_NATIVE_VIEW_ALL_EVENT: 'view-all', DOWNLOADS_NATIVE_CLEARED_EVENT: 'cleared', DOWNLOADS_NATIVE_POPOVER_CLOSED_EVENT: 'closed' },
+    '@shared/downloads/eta': { formatDownloadEta },
     '@shared/downloads/visibility': { getVisibleTrayDownloads: (value: unknown) => value, isActiveDownload: () => false },
     './native-downloads-bridge': { createMacNativeDownloadsBridge: () => bridge },
     './native-downloads-presenter': { presentNativeDownloadsPopover: (options: Record<string, () => boolean>) => {
