@@ -585,8 +585,8 @@ export function createBrowserWindow(options: CreateBrowserWindowOptions = {}): B
       windowId,
       profileId,
       requestedShow,
-      currentUrl: webContents.getURL(),
-      bounds: window.getBounds(),
+      currentUrl: readWebContentsDiagnostic(() => webContents.getURL()),
+      bounds: readWebContentsDiagnostic(() => window.getBounds()),
     })
   })
   window.on('hide', () => {
@@ -598,8 +598,8 @@ export function createBrowserWindow(options: CreateBrowserWindowOptions = {}): B
       windowId,
       profileId,
       requestedShow,
-      currentUrl: webContents.getURL(),
-      isVisible: window.isVisible(),
+      currentUrl: readWebContentsDiagnostic(() => webContents.getURL()),
+      isVisible: readWebContentsDiagnostic(() => window.isVisible()),
     })
     showWindowAfterReady('ready-to-show')
   })
@@ -608,7 +608,7 @@ export function createBrowserWindow(options: CreateBrowserWindowOptions = {}): B
       traceId,
       windowId,
       profileId,
-      currentUrl: webContents.getURL(),
+      currentUrl: readWebContentsDiagnostic(() => webContents.getURL()),
     })
   })
   window.on('unresponsive', () => {
@@ -616,7 +616,7 @@ export function createBrowserWindow(options: CreateBrowserWindowOptions = {}): B
       traceId,
       windowId,
       profileId,
-      currentUrl: webContents.getURL(),
+      currentUrl: readWebContentsDiagnostic(() => webContents.getURL()),
     })
   })
   window.on('responsive', () => {
@@ -624,7 +624,7 @@ export function createBrowserWindow(options: CreateBrowserWindowOptions = {}): B
       traceId,
       windowId,
       profileId,
-      currentUrl: webContents.getURL(),
+      currentUrl: readWebContentsDiagnostic(() => webContents.getURL()),
     })
   })
   webContents.on('did-start-navigation', (_event, url, isInPlace, isMainFrame, frameProcessId, frameRoutingId) => {
@@ -644,8 +644,8 @@ export function createBrowserWindow(options: CreateBrowserWindowOptions = {}): B
       traceId,
       windowId,
       profileId,
-      currentUrl: webContents.getURL(),
-      isLoading: webContents.isLoading(),
+      currentUrl: readWebContentsDiagnostic(() => webContents.getURL()),
+      isLoading: readWebContentsDiagnostic(() => webContents.isLoading()),
     })
   })
   webContents.on('dom-ready', () => {
@@ -653,8 +653,8 @@ export function createBrowserWindow(options: CreateBrowserWindowOptions = {}): B
       traceId,
       windowId,
       profileId,
-      currentUrl: webContents.getURL(),
-      isVisible: window.isVisible(),
+      currentUrl: readWebContentsDiagnostic(() => webContents.getURL()),
+      isVisible: readWebContentsDiagnostic(() => window.isVisible()),
     })
   })
   webContents.on('did-frame-finish-load', (_event, isMainFrame, frameProcessId, frameRoutingId) => {
@@ -662,7 +662,7 @@ export function createBrowserWindow(options: CreateBrowserWindowOptions = {}): B
       traceId,
       windowId,
       profileId,
-      currentUrl: webContents.getURL(),
+      currentUrl: readWebContentsDiagnostic(() => webContents.getURL()),
       isMainFrame,
       frameProcessId,
       frameRoutingId,
@@ -673,9 +673,9 @@ export function createBrowserWindow(options: CreateBrowserWindowOptions = {}): B
       traceId,
       windowId,
       profileId,
-      currentUrl: webContents.getURL(),
-      title: webContents.getTitle(),
-      isVisible: window.isVisible(),
+      currentUrl: readWebContentsDiagnostic(() => webContents.getURL()),
+      title: readWebContentsDiagnostic(() => webContents.getTitle()),
+      isVisible: readWebContentsDiagnostic(() => window.isVisible()),
     })
   })
   webContents.on('did-stop-loading', () => {
@@ -683,8 +683,8 @@ export function createBrowserWindow(options: CreateBrowserWindowOptions = {}): B
       traceId,
       windowId,
       profileId,
-      currentUrl: webContents.getURL(),
-      isLoading: webContents.isLoading(),
+      currentUrl: readWebContentsDiagnostic(() => webContents.getURL()),
+      isLoading: readWebContentsDiagnostic(() => webContents.isLoading()),
     })
   })
   webContents.on('preload-error', (_event, preloadPath, error) => {
@@ -713,7 +713,7 @@ export function createBrowserWindow(options: CreateBrowserWindowOptions = {}): B
         line,
         sourceId,
         message,
-        currentUrl: webContents.getURL(),
+        currentUrl: readWebContentsDiagnostic(() => webContents.getURL()),
       })
     }
     console.log(message)
