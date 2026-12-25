@@ -70,6 +70,44 @@ test('invalid move destinations fail before connecting or mutating', async () =>
   }
 })
 
+test('numeric flags reject values that are not whole numbers in range before connecting', async () => {
+  for (const args of [
+    ['tab', 'list', '--timeout-ms', '30s'],
+    ['tab', 'list', '--timeout-ms', '0'],
+    ['tab', 'list', '--timeout-ms', '-1'],
+    ['tab', 'list', '--timeout-ms', '1.5'],
+    ['tab', 'list', '--timeout-ms', '2147483648'],
+    ['chat', 'events', 'conversation_1', '--limit', 'all'],
+    ['chat', 'events', 'conversation_1', '--limit', '0'],
+    ['tab', 'close', 'tab_12', '--if-workspace-revision', 'NaN'],
+    ['tab', 'close', 'tab_12', '--if-workspace-revision', '-1'],
+    ['tab', 'move', 'tab_12', '--group', 'g', '--index', '1e0'],
+  ]) {
+    await assert.rejects(execFileAsync(cli, [...args, '--json']), (error: unknown) => {
+      const result = error as { code: number; stderr: string }
+      assert.equal(result.code, 2, args.join(' '))
+      const failure = JSON.parse(result.stderr).error
+      assert.equal(failure.code, 'INVALID_REQUEST', args.join(' '))
+      assert.match(failure.message, new RegExp(`^${args.at(-2)} must be a whole number`), args.join(' '))
+      return true
+    })
+  }
+})
+
+test('a valid --timeout-ms reaches the app unchanged', async () => {
+  let received: RadiusAutomationCommand | undefined
+  await withFakeRadius(request => {
+    if (request.method === 'handshake') return { id: request.id, ok: true, value: {
+      appVersion: 'test', capabilities: { 'tabs.list': 1 }, channel: 'development', instanceId: 'fake', protocol: 1,
+    } }
+    received = request.params?.command as RadiusAutomationCommand
+    return { id: request.id, ok: true, value: [] }
+  }, async env => {
+    await execFileAsync(cli, ['tab', 'list', '--timeout-ms', '30000', '--json'], { env })
+  })
+  assert.equal(received?.options?.timeoutMs, 30_000)
+})
+
 test('move is not sent to an older app without the capability', async () => {
   await withFakeRadius(request => {
     assert.equal(request.method, 'handshake')

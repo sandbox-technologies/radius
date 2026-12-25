@@ -12,6 +12,7 @@ import {
   type SetupStep,
 } from './agent-setup.js'
 import { AutomationConnection } from './connection.js'
+import { MAX_TIMEOUT_MS, parseIntegerFlag } from './integer-flag.js'
 import { runMcpServer, type RadiusBrowserLink } from './mcp-server.js'
 import { describeInstances, printInstallScript, runMachineCommand } from './machine-cli.js'
 import { machineId } from './machine-identity.js'
@@ -156,22 +157,22 @@ function parse(argv: string[]): Parsed {
       case '--watch': follow = resource === 'chat'; break
       case '--conversation': options.conversationId = next(); break
       case '--after': options.after = next(); break
-      case '--limit': options.limit = Number(next()); break
+      case '--limit': options.limit = parseIntegerFlag(arg, next(), { min: 1 }); break
       case '--guidance': options.guidance = next(); break
       case '--provider': options.provider = next(); break
       case '--model': options.model = next(); break
       case '--launch': launch = true; break
       case '--instance': instance = next(); break
-      case '--timeout-ms': timeoutMs = Number(next()); break
+      case '--timeout-ms': timeoutMs = parseIntegerFlag(arg, next(), { min: 1, max: MAX_TIMEOUT_MS }); break
       case '--window': options.windowId = next(); break
       case '--group': options.groupId = next(); break
       case '--space': options.spaceId = next(); break
       case '--ungrouped': options.ungrouped = true; break
-      case '--index': options.index = Number(next()); break
+      case '--index': options.index = parseIntegerFlag(arg, next(), { min: 0 }); break
       case '--tab': options.tabId = next(); break
       case '--project-path': options.projectPath = resolve(next()); break
       case '--background': options.background = true; break
-      case '--if-workspace-revision': options.ifWorkspaceRevision = Number(next()); break
+      case '--if-workspace-revision': options.ifWorkspaceRevision = parseIntegerFlag(arg, next(), { min: 0 }); break
       case '--left-of': options.direction = 'left'; options.anchorTabId = next(); break
       case '--right-of': options.direction = 'right'; options.anchorTabId = next(); break
       case '--above':
