@@ -94,7 +94,10 @@ export const CodexLsTool: React.FC<{ item: ToolItem; payload: any }> = ({ item, 
   // Completion can restore an early prefix omitted from output deltas.
   const rawOutput = active ? streamingOutput : (result?.stdout ?? streamingOutput)
   const output = filterSandboxNoise(rawOutput)
-  const path = extractPathFromCommand(command, cwd)
+  // Codex reports the listed path with the command action; re-reading the
+  // command would keep long flags, quotes and pipeline tails in the header.
+  const reportedPath = typeof args?.path === 'string' ? args.path.trim() : ''
+  const path = reportedPath || extractPathFromCommand(command, cwd)
   const directoryName = getDirectoryName(path)
 
   const classify = lsUsesClassifyFlag(stripShellWrapper(command))
