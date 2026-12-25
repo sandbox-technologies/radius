@@ -69,9 +69,7 @@ const updatesSupportedOnPlatform = process.platform === 'darwin'
 const buildMetadata = telemetryDisabled() || !updatesSupportedOnPlatform
   ? { ...getRadiusBrowserBuildMetadata(), updateChecksEnabled: false }
   : getRadiusBrowserBuildMetadata()
-const updateDebugLoggingEnabled =
-  process.env.RADIUS_BROWSER_DEBUG_UPDATES === '1' ||
-  process.env.RELEASE_KIT_DEBUG_UPDATES === '1'
+const updateDebugLoggingEnabled = process.env.RADIUS_BROWSER_DEBUG_UPDATES === '1'
 type UpdateRestartWindowCloseGuardDisarm = () => void
 type UpdateRestartWindowCloseGuardArm = () => UpdateRestartWindowCloseGuardDisarm
 let beforeInstallBrowserShellUpdate: ((targetVersion?: string) => Promise<boolean | void> | boolean | void) | null = null
