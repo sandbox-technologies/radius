@@ -334,3 +334,103 @@ for (const pinned of [true, false]) {
     registry.releaseTarget()
   })
 }
+
+test('toolbar service handles both sidePanel and clicked fallback results for per-tab side panels', async () => {
+  const openPanelByTab = new Map<number, string | null>([[101, null], [202, null]])
+  const sidePanelListeners = new Set<(event: {
+    reason: 'opened' | 'updated' | 'closed' | 'tab-changed'
+    windowId: number
+    panel: null
+    widthPx: number
+  }) => void>()
+  const fixture = createHost({
+    list: async ({ tabId }) => ({
+      supported: true,
+      actions: [action({ extensionId: 'ext-sidepanel', hasPopup: false, popupUrl: '', tabId })],
+    }),
+    getSidePanel: async (request) => {
+      const extId = request?.tabId ? (openPanelByTab.get(request.tabId) ?? null) : null
+      return {
+        panel: extId
+          ? {
+              extensionId: extId,
+              extensionName: 'Side Panel Ext',
+              title: 'Side Panel Ext',
+              path: 'panel.html',
+              url: `chrome-extension://${extId}/panel.html`,
+              windowId: 7,
+              tabId: request?.tabId ?? undefined,
+              surface: {
+                type: 'side-panel',
+                url: `chrome-extension://${extId}/panel.html`,
+                defaultWidth: 360,
+                minWidth: 280,
+                maxWidth: 520,
+                focusMode: 'side-panel',
+                closeOnBlur: false,
+                closeOnEscape: true,
+              },
+            }
+          : null,
+        widthPx: 360,
+      }
+    },
+    onSidePanelChanged: (listener) => {
+      sidePanelListeners.add(listener as never)
+      return () => sidePanelListeners.delete(listener as never)
+    },
+    execute: async ({ extensionId, tabId }) => {
+      if (tabId === 101) {
+        openPanelByTab.set(101, extensionId)
+        return {
+          success: true,
+          result: {
+            extensionId,
+            extensionName: 'Side Panel Ext',
+            type: 'action',
+            action: 'sidePanel',
+            tabId,
+            windowId: 7,
+            sidePanelPath: 'panel.html',
+            sidePanelUrl: `chrome-extension://${extensionId}/panel.html`,
+          },
+        }
+      }
+      // Tab 202 disabled its side panel -> falls back to action.onClicked ('clicked')
+      return {
+        success: true,
+        result: {
+          extensionId,
+          extensionName: 'Side Panel Ext',
+          type: 'action',
+          action: 'clicked',
+          tabId,
+          windowId: 7,
+        },
+      }
+    },
+  })
+
+  const service = new RendererExtensionActionToolbarService(fixture.host)
+  service.updateTarget({ tabId: 11, browserTabId: 101, openUrl: () => {} })
+  await waitFor(() => service.getSnapshot().visibleActions.length === 1)
+
+  // Tab 101 returns 'sidePanel' -> hides popup, updates openSidePanelExtensionId
+  assert.equal(await service.execute('ext-sidepanel', { x: 0, y: 0, width: 28, height: 28 }), true)
+  assert.equal(service.getSnapshot().openSidePanelExtensionId, 'ext-sidepanel')
+  assert.equal(fixture.calls.showPopup.length, 0)
+
+  // Switch to Tab 202 where side panel is disabled -> returns 'clicked' cleanly
+  service.updateTarget({ tabId: 12, browserTabId: 202, openUrl: () => {} })
+  await waitFor(() => service.getSnapshot().browserTabId === 202 && service.getSnapshot().visibleActions.length === 1)
+  assert.equal(await service.execute('ext-sidepanel', { x: 0, y: 0, width: 28, height: 28 }), true)
+  assert.equal(service.getSnapshot().openSidePanelExtensionId, null)
+
+  // Extension's action.onClicked asynchronously enables and opens Tab 202's side panel
+  openPanelByTab.set(202, 'ext-sidepanel')
+  for (const listener of sidePanelListeners) {
+    listener({ reason: 'opened', windowId: 7, panel: null, widthPx: 360 })
+  }
+  await waitFor(() => service.getSnapshot().openSidePanelExtensionId === 'ext-sidepanel')
+  service.releaseTarget()
+})

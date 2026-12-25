@@ -8138,6 +8138,9 @@ app.whenReady().then(async () => {
       partition: profile.partition,
     })),
     getWindowsForProfile: (profileId) => profileWindowManager.getWindowsForProfile(profileId),
+    openUrlInWindow: (window, url, active) => {
+      sendOpenUrlInTab(window, { url, active })
+    },
   })
   refreshNewtabOverrideSessionRefreshListeners()
   await loadPersistedExtensionsForAllProfiles()

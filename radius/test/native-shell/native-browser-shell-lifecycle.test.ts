@@ -68,6 +68,22 @@ function setup(showSucceeds = true, spacesForSender?: () => contracts.NativeBrow
   let previewPolicyListener: (() => void) | undefined
   let previewsBlocked = false
   let updateListener: ((state: BrowserShellUpdateState) => void) | undefined
+  let sidePanelReconciler: ((targetWindow: typeof window) => void) | null = null
+  let sidePanelAugmenter: ((
+    targetWindow: typeof window,
+    state: contracts.NativeBrowserShellState,
+    latestGeometry: contracts.NativeBrowserShellGeometry | null,
+    tabViewports: readonly geometry.NativeBrowserShellBrowserTabViewport[],
+  ) => {
+    tabViewports: readonly geometry.NativeBrowserShellBrowserTabViewport[]
+    allViewports: readonly geometry.NativeBrowserShellBrowserTabViewport[]
+  }) | null = null
+  let sidePanelRectShrinker: ((
+    targetWindow: typeof window,
+    state: contracts.NativeBrowserShellState,
+    latestGeometry: contracts.NativeBrowserShellGeometry | null,
+    rect: contracts.NativeBrowserShellRect | null,
+  ) => contracts.NativeBrowserShellRect | null) | null = null
   let intentListener: ((intent: contracts.NativeBrowserShellIntent) => void) | undefined
   let geometryListener: ((value: contracts.NativeBrowserShellGeometry) => void) | undefined
   let nativeTabs: Array<{ id: number }> = []
@@ -127,6 +143,27 @@ function setup(showSucceeds = true, spacesForSender?: () => contracts.NativeBrow
     '@shared/chat/chat-creation-seed': chatCreationSeed,
     './space-look-projection': spaceLookProjection,
     '../pdf/pdf-split-view': { syncPdfSplitView: () => {} },
+    '../browser-extensions/lib/side-panel-viewport-host': {
+      setExtensionSidePanelLayoutReconciler: (reconciler: ((targetWindow: typeof window) => void) | null) => {
+        sidePanelReconciler = reconciler
+      },
+      augmentNativeBrowserTabViewportsForExtensionSidePanel: (
+        targetWindow: typeof window,
+        state: contracts.NativeBrowserShellState,
+        latestGeometry: contracts.NativeBrowserShellGeometry | null,
+        tabViewports: readonly geometry.NativeBrowserShellBrowserTabViewport[],
+      ) => sidePanelAugmenter
+        ? sidePanelAugmenter(targetWindow, state, latestGeometry, tabViewports)
+        : { tabViewports, allViewports: tabViewports },
+      shrinkNativeBrowserShellRectForExtensionSidePanel: (
+        targetWindow: typeof window,
+        state: contracts.NativeBrowserShellState,
+        latestGeometry: contracts.NativeBrowserShellGeometry | null,
+        rect: contracts.NativeBrowserShellRect | null,
+      ) => sidePanelRectShrinker
+        ? sidePanelRectShrinker(targetWindow, state, latestGeometry, rect)
+        : rect,
+    },
     '@main/lib/observability/startup-readiness': { recordStartupReadiness: (phase: string) => diagnostics.push(phase) },
     '../profiles/window-manager/profile-space-presentation': {
       stableProfileWindowEnabled: stableHost,
@@ -239,6 +276,11 @@ function setup(showSucceeds = true, spacesForSender?: () => contracts.NativeBrow
     setNativeTabs: (ids: number[]) => { nativeTabs = ids.map(id => ({ id })) },
     tabSessionActivations: () => tabSessionActivations,
     setTabSessionActivationAccepted: (accepted: boolean) => { tabSessionActivationAccepted = accepted },
+    setSidePanelAugmenter: (augmenter: typeof sidePanelAugmenter) => { sidePanelAugmenter = augmenter },
+    setSidePanelRectShrinker: (shrinker: typeof sidePanelRectShrinker) => { sidePanelRectShrinker = shrinker },
+    reconcileSidePanel: () => { sidePanelReconciler?.(window) },
+    viewportRectFor: (targetWebContentsId: number) =>
+      exports.getNativeBrowserShellViewportRect(sender as unknown as Electron.WebContents, targetWebContentsId),
     updateState: (state: Partial<contracts.NativeBrowserShellState>) => handlers.get(contracts.NATIVE_BROWSER_SHELL_UPDATE_CHANNEL)!({ sender },
       { shellId: 'lifecycle-test', ...state }),
     geometry: (value: contracts.NativeBrowserShellGeometry) => geometryListener?.(value),
@@ -688,5 +730,98 @@ test('cold-chat viewport hold bypasses when a retained tab closes or spaceCreati
   runtime.geometry(coldChatGeometry(6, 5, 40, { spaceCreationActive: true, visibleViewportTargetWebContentsIds: [] }))
   assert.equal(runtime.viewports.length, afterTab20 + 1)
   assert.equal(runtime.viewports.at(-1)?.every(v => !v.visible), true, 'Space creation must hide viewports even during a cold-chat hold')
+  runtime.destroy()
+})
+
+test('extension side panel reconciler republishes shrunk tab viewports alongside auxiliary panel surfaces', () => {
+  const runtime = setup()
+  assert.equal(runtime.show(), true)
+  assert.equal(runtime.updateState(coldChatState(1, 10, [{ tabId: 10, url: 'https://example.com/' }])), true)
+  runtime.geometry(coldChatGeometry(1, 1, 10))
+  assert.deepEqual(runtime.viewports.at(-1)?.map(entry => ({ id: entry.webContentsHandleId, bounds: entry.bounds })), [
+    { id: 10, bounds: { x: 240, y: 0, width: 960, height: 800 } },
+  ])
+
+  runtime.setSidePanelAugmenter((_window, state, _geometry, rawViewports) => {
+    if (rawViewports.length === 0) return { tabViewports: rawViewports, allViewports: rawViewports }
+    assert.equal(state.activeTabId, 10)
+    const tabViewports = rawViewports.map(entry => ({
+      ...entry,
+      bounds: { ...entry.bounds, width: entry.bounds.width - 360 },
+    }))
+    return {
+      tabViewports,
+      allViewports: [
+        ...tabViewports,
+        { webContentsHandleId: 901, bounds: { x: 840, y: 0, width: 360, height: 36 }, visible: true },
+        { webContentsHandleId: 902, bounds: { x: 840, y: 36, width: 360, height: 764 }, visible: true },
+      ],
+    }
+  })
+  runtime.reconcileSidePanel()
+  assert.deepEqual(runtime.viewports.at(-1)?.map(entry => ({ id: entry.webContentsHandleId, bounds: entry.bounds })), [
+    { id: 10, bounds: { x: 240, y: 0, width: 600, height: 800 } },
+    { id: 901, bounds: { x: 840, y: 0, width: 360, height: 36 } },
+    { id: 902, bounds: { x: 840, y: 36, width: 360, height: 764 } },
+  ])
+
+  // Even during a nativeLayoutRevision gap (state revision 2 ahead of geometry revision 1),
+  // closing the side panel immediately unbinds auxiliary handles via the fallback refresher.
+  assert.equal(runtime.updateState(coldChatState(2, 10, [{ tabId: 10, url: 'https://example.com/' }])), true)
+  runtime.setSidePanelAugmenter(null)
+  runtime.reconcileSidePanel()
+  assert.deepEqual(runtime.viewports.at(-1)?.map(entry => ({ id: entry.webContentsHandleId, bounds: entry.bounds })), [
+    { id: 10, bounds: { x: 240, y: 0, width: 960, height: 800 } },
+  ])
+
+  // Find-in-Page / dialog viewport queries respect shrinkNativeBrowserShellRectForExtensionSidePanel,
+  // including in split-pane mode where geometry.viewportRect is null and panes live in splitViewports.
+  runtime.geometry(coldChatGeometry(2, 2, 10))
+  runtime.setSidePanelRectShrinker((_w, _s, _g, rect) => rect ? { ...rect, width: rect.width - 360 } : null)
+  assert.deepEqual(runtime.viewportRectFor(10), { x: 240, y: 0, width: 600, height: 800 })
+
+  const splitState = sanitize.sanitizeNativeBrowserShellState({
+    shellId: 'lifecycle-test',
+    revision: 3,
+    nativeRevision: 3,
+    nativeLayoutRevision: 3,
+    activeTabId: 20,
+    tabs: [
+      { tabId: 10, title: 'Left', url: 'https://example.com/1', active: false },
+      { tabId: 20, title: 'Right', url: 'https://example.com/2', active: true },
+    ],
+    singlePaneLayout: { enabled: false, layoutRevision: 3, targetWebContentsId: null, urlBarVisible: false, contentFullscreen: false },
+    splitLayout: {
+      activeSlotId: 'slot-split',
+      focusedCellId: 'cell-20',
+      slots: [{
+        id: 'slot-split',
+        root: {
+          kind: 'split',
+          id: 'pair',
+          axis: 'horizontal',
+          sizes: [0.3, 0.7],
+          children: [
+            { kind: 'leaf', id: 'cell-10', tabId: 10 },
+            { kind: 'leaf', id: 'cell-20', tabId: 20 },
+          ],
+        },
+      }],
+    },
+  })
+  assert.equal(runtime.updateState(splitState), true)
+  runtime.geometry({
+    ...coldChatGeometry(3, 3, 20),
+    enabled: false,
+    targetWebContentsId: null,
+    viewportRect: null,
+    managedViewportTargetWebContentsIds: [10, 20],
+    visibleViewportTargetWebContentsIds: [10, 20],
+    splitViewports: [
+      { cellId: 'cell-10', tabId: 10, targetWebContentsId: 10, viewportRect: { x: 240, y: 0, width: 288, height: 800 } },
+      { cellId: 'cell-20', tabId: 20, targetWebContentsId: 20, viewportRect: { x: 528, y: 0, width: 672, height: 800 } },
+    ],
+  })
+  assert.deepEqual(runtime.viewportRectFor(20), { x: 528, y: 0, width: 312, height: 800 })
   runtime.destroy()
 })

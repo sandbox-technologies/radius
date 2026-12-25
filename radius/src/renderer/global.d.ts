@@ -421,6 +421,10 @@ import type {
   BrowserShellExtensionActionSetPinnedResponse,
   BrowserShellExtensionActionShowPopupRequest,
   BrowserShellExtensionActionShowPopupResponse,
+  BrowserShellExtensionSidePanelChangedEvent,
+  BrowserShellExtensionSidePanelCloseRequest,
+  BrowserShellExtensionSidePanelGetRequest,
+  BrowserShellExtensionSidePanelState,
 } from '@shared/browser-extensions/action-contracts'
 import type {
   BrowserShellExtensionBrowserDisplayNameResponse,
@@ -2437,6 +2441,15 @@ declare global {
         ) => () => void
         onPopupClosed: (
           callback: (event: BrowserShellExtensionActionPopupClosedEvent) => void,
+        ) => () => void
+        getSidePanel: (
+          request?: BrowserShellExtensionSidePanelGetRequest,
+        ) => Promise<BrowserShellExtensionSidePanelState>
+        closeSidePanel: (
+          request?: BrowserShellExtensionSidePanelCloseRequest,
+        ) => Promise<boolean>
+        onSidePanelChanged: (
+          callback: (event: BrowserShellExtensionSidePanelChangedEvent) => void,
         ) => () => void
       }
       print: {

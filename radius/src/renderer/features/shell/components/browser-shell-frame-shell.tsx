@@ -1,6 +1,7 @@
 import * as React from 'react'
 
 import type { BrowserShellFrameSurface } from '@renderer/features/shell/lib/browser-shell-frame-surface'
+import { ExtensionSidePanelCompatibilityDock } from '@renderer/features/browser-extensions/components/extension-side-panel-dock'
 import { BrowserSplitLayout } from '@renderer/features/shell/components/browser-split-layout'
 import { FindInPageSessionController } from '@renderer/features/shell/components/find-in-page-session-controller'
 import { BrowserFrameBenchmarkProfiler } from '@renderer/features/shell/components/browser-frame-benchmark-profiler'
@@ -44,9 +45,13 @@ export const BrowserShellFrameShell = React.memo(function BrowserShellFrameShell
     >
       {showSplit && splitTree.activeSlot ? (
         <>
-          <BrowserFrameBenchmarkProfiler id="SplitLayout">
-            <BrowserSplitLayout node={splitTree.activeSlot.root} />
-          </BrowserFrameBenchmarkProfiler>
+          <ExtensionSidePanelCompatibilityDock
+            fullscreen={layout.htmlFullscreenWebContentsId !== null}
+          >
+            <BrowserFrameBenchmarkProfiler id="SplitLayout">
+              <BrowserSplitLayout node={splitTree.activeSlot.root} />
+            </BrowserFrameBenchmarkProfiler>
+          </ExtensionSidePanelCompatibilityDock>
           <BrowserFrameBenchmarkProfiler id="FindInPage">
             <FindInPageSessionController />
           </BrowserFrameBenchmarkProfiler>
