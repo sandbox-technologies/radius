@@ -5865,7 +5865,11 @@ export function useContentViewRuntime(options: {
     const url = getTargetUrl()
     if (!url) return
     try {
-      await navigator.clipboard.writeText(url)
+      // Main writes the clipboard: the ⌘⇧C shortcut fires while the page,
+      // not this document, has focus, and navigator.clipboard rejects then.
+      if (!await window.browserShell.writeClipboardText(url)) {
+        throw new Error('The clipboard could not be written.')
+      }
     } catch (error) {
       console.error('[browser-shell] copy current URL failed', error)
     }

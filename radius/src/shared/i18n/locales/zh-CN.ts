@@ -131,6 +131,7 @@ export const zhCN: TranslationCatalogShape<RadiusEnCatalog> = {
     tabsNext: '下一个标签页',
     tabsMoveLeft: '向左移动标签页',
     tabsMoveRight: '向右移动标签页',
+    tabsCopyUrl: '复制链接',
     tabsSplit: '分屏标签页',
     tabsSplitLeft: '向左添加分屏',
     tabsSplitRight: '向右添加分屏',

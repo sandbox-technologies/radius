@@ -191,3 +191,57 @@ test('tab and group menus offer other Spaces and preserve destination identity',
     assert.equal(item.enabled, false)
   }
 })
+
+function acceleratorsByAction(items: ReturnType<typeof buildTabContextMenuModel>['items']) {
+  return Object.fromEntries(items.flatMap(item => item.kind === 'action' ? [[item.action, item.accelerator]] : []))
+}
+
+const MENUS_WITH_SHORTCUT_HINTS = [
+  { context: 'sidebar-background' as const, canReopenClosedEntry: true, screenX: 0, screenY: 0 },
+  { tabId: 7, tabBookmarkable: true, screenX: 0, screenY: 0 },
+  { groupId: 'group', groupTabIds: [7], screenX: 0, screenY: 0 },
+]
+
+test('shortcut hints default to the shortcut catalog', () => {
+  const [background, tab, group] = MENUS_WITH_SHORTCUT_HINTS.map(request =>
+    acceleratorsByAction(buildTabContextMenuModel(request).items))
+  assert.equal(background['new-tab'], getDefaultShortcutAccelerator('tabs.new'))
+  assert.equal(background['reopen-closed-tab'], getDefaultShortcutAccelerator('tabs.reopen-closed'))
+  assert.equal(background['enter-focus-mode'], getDefaultShortcutAccelerator('sidebar.toggle'))
+  assert.equal(tab['bookmark-tab'], getDefaultShortcutAccelerator('bookmark.toggle') ?? undefined)
+  assert.equal(tab['copy-tab-url'], getDefaultShortcutAccelerator('tabs.copy-url') ?? undefined)
+  assert.equal(tab['close-tab'], getDefaultShortcutAccelerator('tabs.close'))
+  assert.equal(group['new-tab-in-group'], getDefaultShortcutAccelerator('tabs.new-in-active-group'))
+})
+
+test('shortcut hints follow the keys the user mapped in config.toml', () => {
+  const remapped: Record<string, string> = {
+    'tabs.new': 'Alt+Command+T',
+    'tabs.reopen-closed': 'Alt+Command+R',
+    'sidebar.toggle': 'Alt+Command+S',
+    'bookmark.toggle': 'Alt+Command+B',
+    'tabs.copy-url': 'Alt+Command+C',
+    'tabs.close': 'Alt+Command+W',
+    'tabs.new-in-active-group': 'Alt+Command+G',
+  }
+  const [background, tab, group] = MENUS_WITH_SHORTCUT_HINTS.map(request =>
+    acceleratorsByAction(buildTabContextMenuModel(request, id => remapped[id] ?? null).items))
+  assert.deepEqual(
+    [background['new-tab'], background['reopen-closed-tab'], background['enter-focus-mode']],
+    ['Alt+Command+T', 'Alt+Command+R', 'Alt+Command+S'],
+  )
+  assert.deepEqual(
+    [tab['bookmark-tab'], tab['copy-tab-url'], tab['close-tab']],
+    ['Alt+Command+B', 'Alt+Command+C', 'Alt+Command+W'],
+  )
+  assert.equal(group['new-tab-in-group'], 'Alt+Command+G')
+})
+
+test('a shortcut the user unbound shows no hint', () => {
+  for (const request of MENUS_WITH_SHORTCUT_HINTS) {
+    const items = buildTabContextMenuModel(request, () => null).items
+    for (const item of items) {
+      if (item.kind === 'action') assert.equal(item.accelerator, undefined, item.action)
+    }
+  }
+})

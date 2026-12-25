@@ -35,6 +35,7 @@ const OWNED_SHORTCUTS = [
   'tabs.select-9',
   'tabs.move-left',
   'tabs.move-right',
+  'tabs.copy-url',
 ] as const satisfies readonly BrowserShortcutId[]
 
 type OwnedShortcut = (typeof OWNED_SHORTCUTS)[number]
@@ -130,6 +131,9 @@ export class RendererNativeTabShortcutService {
         return
       case 'tabs.move-right':
         this.moveActiveTab(snapshot, 1)
+        return
+      case 'tabs.copy-url':
+        this.runAsync(id, snapshot.copyCurrentUrl())
         return
       default:
         this.selectNumberedTab(id)

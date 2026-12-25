@@ -16,6 +16,7 @@ import {
 } from '@main/features/native-shell/native-browser-shell-bridge'
 import { getNativeBrowserShellIdForWebContents } from '@main/features/native-shell/native-browser-shell'
 import { getNativeAppearanceForWindow } from '@main/lib/native-appearance'
+import { getEffectiveShortcutEntries } from '@main/lib/keybindings/keybindings-store'
 import {
   buildTabContextMenuModel,
   tabContextMenuResponseForItem,
@@ -178,7 +179,11 @@ export function registerTabContextMenuHandlers(
           ? sourceWindowBounds.y + nativeAnchorPoint.y
           : Number(request.screenY) || 0,
       }
-      const model = buildTabContextMenuModel(sanitizedRequest)
+      // Show the keys the user actually has bound, as the application menu does.
+      const effectiveAccelerators = new Map(
+        getEffectiveShortcutEntries().map(entry => [entry.id, entry.accelerator]),
+      )
+      const model = buildTabContextMenuModel(sanitizedRequest, id => effectiveAccelerators.get(id) ?? null)
       const shellId = getNativeBrowserShellIdForWebContents(event.sender)
       const useSwift =
         (process.env.RADIUS_SWIFT_TAB_CONTEXT_MENU !== '0'
