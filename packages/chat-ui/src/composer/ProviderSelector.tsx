@@ -70,17 +70,24 @@ export function ProviderSelector({
         setOpen(false)
       }
     }
-    const onEsc = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false)
-    }
 
     document.addEventListener('mousedown', onDocClick)
-    document.addEventListener('keydown', onEsc)
-    return () => {
-      document.removeEventListener('mousedown', onDocClick)
-      document.removeEventListener('keydown', onEsc)
-    }
+    return () => document.removeEventListener('mousedown', onDocClick)
   }, [])
+
+  React.useEffect(() => {
+    if (!open) return undefined
+    // Capture, so Esc closes the menu before a pending permission card denies on it.
+    const onEsc = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      setOpen(false)
+    }
+
+    document.addEventListener('keydown', onEsc, true)
+    return () => document.removeEventListener('keydown', onEsc, true)
+  }, [open])
 
   React.useEffect(() => {
     if (!enableShortcut || disabled) return undefined

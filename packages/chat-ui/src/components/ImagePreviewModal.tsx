@@ -54,12 +54,15 @@ export function ImagePreviewModal({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault()
+        event.stopPropagation()
         handleClose()
       }
     }
 
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
+    // Capture: the preview covers the chat, so Esc closes it before anything
+    // underneath (a pending permission card, a message edit) can act on it.
+    window.addEventListener('keydown', handleKeyDown, true)
+    return () => window.removeEventListener('keydown', handleKeyDown, true)
   }, [open, handleClose])
 
   const clearDocumentSelection = React.useCallback(() => {

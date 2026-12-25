@@ -444,6 +444,58 @@ describe('TipTapEditor', () => {
       editorRoot.remove()
     })
 
+    it('closes the menu on Esc from the editor before the editor sees the key', async () => {
+      const { editorRoot, focus } = await openLinkMenu()
+      editorRoot.focus()
+      // an open @ or / menu listens here, and should need its own Esc
+      const reachedEditor = vi.fn()
+      editorRoot.addEventListener('keydown', reachedEditor)
+      const key = escape()
+
+      await act(async () => {
+        editorRoot.dispatchEvent(key)
+      })
+
+      expect(document.querySelector('[data-chat-composer-link-menu]')).toBeNull()
+      expect(key.defaultPrevented).toBe(true)
+      expect(reachedEditor).not.toHaveBeenCalled()
+      expect(focus).not.toHaveBeenCalled()
+      expect(document.activeElement).toBe(editorRoot)
+      editorRoot.remove()
+    })
+
+    it.each(['Open link', 'Save link changes'])('keeps Esc on "%s" from reaching the window', async (label) => {
+      const { editorRoot } = await openLinkMenu()
+      if (label === 'Save link changes') await act(async () => button('Edit link').click())
+      const target = document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`) ?? button(label)
+      target.focus()
+      // editing a sent message discards the edit on an Esc that gets this far
+      const discardEdit = vi.fn()
+      window.addEventListener('keydown', discardEdit)
+
+      await act(async () => {
+        target.dispatchEvent(escape())
+      })
+      window.removeEventListener('keydown', discardEdit)
+
+      expect(document.querySelector('[data-chat-composer-link-menu]')).toBeNull()
+      expect(discardEdit).not.toHaveBeenCalled()
+      editorRoot.remove()
+    })
+
+    it('leaves Esc with a modifier alone', async () => {
+      const { editorRoot } = await openLinkMenu()
+      const key = new KeyboardEvent('keydown', { key: 'Escape', metaKey: true, bubbles: true, cancelable: true })
+
+      await act(async () => {
+        editorRoot.dispatchEvent(key)
+      })
+
+      expect(document.querySelector('[data-chat-composer-link-menu]')).not.toBeNull()
+      expect(key.defaultPrevented).toBe(false)
+      editorRoot.remove()
+    })
+
     it('leaves focus where it is when Esc comes from outside the menu', async () => {
       const { editorRoot, focus } = await openLinkMenu()
       const elsewhere = document.createElement('input')
