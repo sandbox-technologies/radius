@@ -40,10 +40,17 @@ export function defaultComposerKeybindings(isMac = isMacKeyboard()): ComposerKey
     label: action => {
       const accelerator = COMPOSER_SHORTCUTS.find(item => item.action === action)?.accelerator
       if (!accelerator) return null
-      return isMac ? accelerator.replace('CommandOrControl+', '⌘').replace('Alt+', '⌥').replace('Shift+', '⇧').replace('Up', '↑').replace('Down', '↓')
-        : accelerator.replace('CommandOrControl', 'Ctrl')
+      return isMac ? macAcceleratorLabel(accelerator) : accelerator.replace('CommandOrControl', 'Ctrl')
     },
   }
+}
+// Apple's ⌃⌥⇧⌘ order, matching NORMALIZED_MODIFIER_ORDER in radius/src/shared/shortcuts/contracts.ts.
+const MAC_MODIFIER_SYMBOLS = [['Control', '⌃'], ['Alt', '⌥'], ['Shift', '⇧'], ['CommandOrControl', '⌘']] as const
+function macAcceleratorLabel(accelerator: string): string {
+  const tokens = accelerator.split('+')
+  const key = tokens.pop()!
+  const modifiers = MAC_MODIFIER_SYMBOLS.filter(([token]) => tokens.includes(token)).map(([, symbol]) => symbol).join('')
+  return modifiers + (({ Up: '↑', Down: '↓' } as Record<string, string>)[key] ?? key)
 }
 
 export default { COMPOSER_SHORTCUTS, defaultComposerKeybindings, matchesComposerAccelerator }
