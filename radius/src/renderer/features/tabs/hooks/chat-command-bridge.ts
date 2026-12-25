@@ -65,6 +65,7 @@ import {
   settingsPreferencesStore,
 } from '@renderer/features/settings/state/settings-preferences-store'
 import type { BrowserTab } from '../runtime/browser-tab-model'
+import { rendererTabProductService } from '../runtime/renderer-tab-product-service'
 import type { WebContentsHandle } from '../runtime/tab-manager'
 import type { AppearanceSnapshot } from '@shared/appearance/contracts'
 import { summarizeChatPageCommand, toChatPageCommand } from './chat-page-command'
@@ -659,6 +660,25 @@ export function installChatCommandBridge(
       getDeps().updateConversationInputState(session.identity.scopeId, session.identity.conversation.id, {
         inputValue: command.value,
       })
+      return { handled: true }
+    },
+    'rename-conversation': (command) => {
+      const session = currentSession(command.chatId)
+      if (!session) return { handled: false, reason: 'rename-conversation: no session for chat' }
+      const updated = rendererChatConversationService.updateConversationLabel(
+        null,
+        session.identity.conversation.id,
+        command.title,
+        { source: 'user', replacePolicy: 'always' },
+      )
+      // The tab can move to another conversation before this command lands.
+      // Leave it alone then: retitling or re-selecting would hit the wrong chat.
+      const activeTab = getTab()
+      if (!activeTab || resolveReadyChatIdForActiveTab(activeTab, getDeps().getBrowserTabExtras) !== session.identity.conversation.id) {
+        return { handled: true }
+      }
+      void rendererTabProductService.setTabTitleOverride(activeTab.tabId, command.title)
+      if (updated) handleReady(session.identity.conversation.id, 'page')
       return { handled: true }
     },
     'select-start-runtime': (command) => {

@@ -7,6 +7,7 @@ import type { CitationSourceSnapshot } from '../components/citation-hydration-he
 import { pullRequestIndicator, pullRequestStatusLabel, type ChatInspectorApi, type InspectorAttachment, type InspectorPullRequest } from '@shared/chat/inspector'
 import type { ProjectGitDiffPageUrlPayload } from '@shared/internal-pages/urls'
 import { getSubagentFaviconDataUri } from '@shared/tabs/page-favicon'
+import { normalizeTabTitleOverride } from '@shared/tabs/tab-title-override-metadata'
 import { projectLabelForRootPath } from '@shared/workspaces/project-record'
 import { useChatInspector } from './inspector-client'
 import { subscribeChatInspectorOpen } from './inspector-navigation'
@@ -33,6 +34,7 @@ function Collection({ size, title, children }: {
 export interface ChatInspectorProps {
   conversationId: string
   chatTitle?: string
+  onRenameChat?: (title: string) => void
   // Until the host confirms standalone layout, leave the title to the shell.
   inSplitPane: boolean | undefined
   workspacePath?: string
@@ -58,9 +60,18 @@ export function ChatInspector(props: ChatInspectorProps) {
   const [actionError, setActionError] = React.useState<string | null>(null)
   const [busy, setBusy] = React.useState(false)
   const openSubagent = props.onOpenSubagent
+  const onRenameChat = props.onRenameChat
   const button = React.useRef<HTMLButtonElement>(null)
+  const titleButtonRef = React.useRef<HTMLButtonElement>(null)
+  const titleInputRef = React.useRef<HTMLInputElement>(null)
   const panelId = React.useId()
   const restoreFocus = React.useRef(false)
+  const restoreTitleFocus = React.useRef(false)
+  const renameSettled = React.useRef(false)
+  const editingInitialTitle = React.useRef('')
+  const [editingTitle, setEditingTitle] = React.useState(false)
+  const [draftTitle, setDraftTitle] = React.useState('')
+  const [optimisticTitle, setOptimisticTitle] = React.useState<{ base: string; value: string } | null>(null)
   const close = React.useCallback((focusToggle: boolean) => {
     restoreFocus.current = focusToggle
     setExpanded(false)
@@ -86,6 +97,8 @@ export function ChatInspector(props: ChatInspectorProps) {
     const document = inspector.ownerDocument
     const dismissOnEscape = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.key !== 'Escape' || !root.contains(event.target as Node)) return
+      // Escape that cancels an IME candidate belongs to the text field, not the panel.
+      if (event.isComposing || event.keyCode === 229) return
       if (showHeader && !button.current?.getClientRects().length) return
       event.preventDefault()
       close(true)
@@ -105,6 +118,17 @@ export function ChatInspector(props: ChatInspectorProps) {
   React.useEffect(() => {
     if (!expanded && restoreFocus.current) { restoreFocus.current = false; button.current?.focus() }
   }, [expanded])
+  React.useEffect(() => {
+    if (editingTitle) {
+      titleInputRef.current?.focus()
+      titleInputRef.current?.select()
+      return
+    }
+    if (restoreTitleFocus.current) {
+      restoreTitleFocus.current = false
+      titleButtonRef.current?.focus()
+    }
+  }, [editingTitle])
   const wasStreaming = React.useRef(props.isStreaming)
   React.useEffect(() => {
     if (wasStreaming.current && !props.isStreaming) void client.refresh(true)
@@ -163,19 +187,85 @@ export function ChatInspector(props: ChatInspectorProps) {
     </small>}
   </>
   const chatTitle = props.chatTitle?.trim() || 'New Chat'
+  React.useEffect(() => {
+    setOptimisticTitle(current => current && current.base !== chatTitle ? null : current)
+  }, [chatTitle])
+  const displayedTitle = optimisticTitle && optimisticTitle.base === chatTitle ? optimisticTitle.value : chatTitle
   const folderName = workspacePath ? projectLabelForRootPath(workspacePath) : null
-  const headerTitle = folderName ? `${folderName} / ${chatTitle}` : chatTitle
+  const headerTitle = folderName ? `${folderName} / ${displayedTitle}` : displayedTitle
+
+  const beginRename = () => {
+    if (!onRenameChat) return
+    renameSettled.current = false
+    editingInitialTitle.current = displayedTitle
+    setDraftTitle(displayedTitle)
+    setEditingTitle(true)
+  }
+
+  const cancelRename = (focusButton: boolean) => {
+    renameSettled.current = true
+    if (focusButton) restoreTitleFocus.current = true
+    setEditingTitle(false)
+  }
+
+  const commitRename = (rawValue: string, focusButton: boolean) => {
+    if (renameSettled.current) return
+    renameSettled.current = true
+    if (focusButton) restoreTitleFocus.current = true
+    setEditingTitle(false)
+    const nextTitle = normalizeTabTitleOverride(rawValue)
+    if (!nextTitle || nextTitle === editingInitialTitle.current) return
+    setOptimisticTitle(nextTitle === chatTitle ? null : { base: chatTitle, value: nextTitle })
+    onRenameChat?.(nextTitle)
+  }
 
   return <>
     {showHeader ? <header className="chat-inspector-header">
-      <div className="chat-inspector-title" title={headerTitle}>
+      <div className="chat-inspector-title" data-editing={editingTitle || undefined} title={editingTitle ? undefined : headerTitle}>
         {folderName ? <img src={projectFolderIconDataUri()} width={18} height={18} alt="" draggable={false} /> : null}
         <span className="chat-inspector-title-text">
           {folderName ? <>
             <span className="chat-inspector-title-folder">{folderName}</span>
             <span className="chat-inspector-title-slash">{' / '}</span>
           </> : null}
-          <span className="chat-inspector-title-chat">{chatTitle}</span>
+          {editingTitle ? (
+            <input
+              ref={titleInputRef}
+              type="text"
+              className="chat-inspector-title-input"
+              aria-label="Chat title"
+              maxLength={160}
+              spellCheck={false}
+              value={draftTitle}
+              onChange={(event) => setDraftTitle(event.target.value)}
+              onBlur={(event) => commitRename(event.currentTarget.value, false)}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing || event.keyCode === 229) return
+                if (event.key === 'Enter') {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  commitRename(event.currentTarget.value, true)
+                } else if (event.key === 'Escape') {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  cancelRename(true)
+                }
+              }}
+            />
+          ) : onRenameChat ? (
+            <button
+              ref={titleButtonRef}
+              type="button"
+              className="chat-inspector-title-chat chat-inspector-title-button"
+              title="Rename chat"
+              aria-label={`Rename chat: ${displayedTitle}`}
+              onClick={beginRename}
+            >
+              {displayedTitle}
+            </button>
+          ) : (
+            <span className="chat-inspector-title-chat">{displayedTitle}</span>
+          )}
         </span>
       </div>
       <div className="chat-inspector-actions">
