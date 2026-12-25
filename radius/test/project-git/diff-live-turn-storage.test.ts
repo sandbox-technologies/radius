@@ -117,3 +117,59 @@ test('live turn update cannot cross conversation or project boundaries', () => {
   assert.equal(applyProjectGitDiffLiveTurnUpdate(CURRENT_PAYLOAD, otherProject), CURRENT_PAYLOAD)
   assert.equal(parseProjectGitDiffLiveTurnUpdate('{bad-json'), null)
 })
+
+test('live turn update preserves active diff mode and base branch selection', () => {
+  const update = parseProjectGitDiffLiveTurnUpdate(serializeProjectGitDiffLiveTurnUpdate({
+    conversationId: 'conversation-a',
+    projectPath: '/repo/a',
+    turnId: 'turn-2',
+    turnIndex: 2,
+  }))
+  assert.ok(update)
+
+  assert.deepEqual(
+    applyProjectGitDiffLiveTurnUpdate(CURRENT_PAYLOAD, update, {
+      mode: 'unstaged',
+      baseBranch: 'main',
+    }),
+    {
+      ...CURRENT_PAYLOAD,
+      turnId: 'turn-2',
+      turnIndex: 2,
+      turnFiles: [],
+      mode: 'unstaged',
+      baseBranch: null,
+    },
+  )
+
+  assert.deepEqual(
+    applyProjectGitDiffLiveTurnUpdate(CURRENT_PAYLOAD, update, {
+      mode: 'branch',
+      baseBranch: 'develop',
+    }),
+    {
+      ...CURRENT_PAYLOAD,
+      turnId: 'turn-2',
+      turnIndex: 2,
+      turnFiles: [],
+      mode: 'branch',
+      baseBranch: 'develop',
+    },
+  )
+
+  assert.deepEqual(
+    applyProjectGitDiffLiveTurnUpdate(
+      { ...CURRENT_PAYLOAD, mode: 'branch', baseBranch: 'develop' },
+      update,
+      { mode: null, baseBranch: null },
+    ),
+    {
+      ...CURRENT_PAYLOAD,
+      turnId: 'turn-2',
+      turnIndex: 2,
+      turnFiles: [],
+      mode: null,
+      baseBranch: null,
+    },
+  )
+})
