@@ -121,6 +121,7 @@ export const en = {
     tabsNext: 'Next Tab',
     tabsMoveLeft: 'Move Tab Left',
     tabsMoveRight: 'Move Tab Right',
+    tabsCopyUrl: 'Copy Link',
     tabsSplit: 'Split Tab',
     tabsSplitLeft: 'Add Left Split',
     tabsSplitRight: 'Add Right Split',

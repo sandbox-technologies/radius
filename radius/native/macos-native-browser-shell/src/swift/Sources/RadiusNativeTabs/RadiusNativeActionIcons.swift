@@ -23,6 +23,7 @@ enum RadiusNativeActionIcons {
     "tabs.next": "arrow.right",
     "tabs.move-left": "arrow.left.square",
     "tabs.move-right": "arrow.right.square",
+    "tabs.copy-url": "doc.on.doc",
     "tabs.select-1": "1.square",
     "tabs.select-2": "2.square",
     "tabs.select-3": "3.square",
