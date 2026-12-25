@@ -6,6 +6,10 @@ export interface ClaudeCodeNotice {
   display?: 'notice' | 'status'
 }
 
+// Notices are English, so the reset time is too. It uses the Mac's time zone
+// rather than a raw UTC ISO timestamp.
+const limitResetFormat = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' })
+
 /** User-facing runtime notices. Lifecycle and transcript mutations stay with their owners. */
 export function claudeCodeNotices(message: SDKMessage): ClaudeCodeNotice[] {
   if (message.type === 'auth_status') {
@@ -30,7 +34,7 @@ export function claudeCodeNotices(message: SDKMessage): ClaudeCodeNotice[] {
       ? new Date(resetsAt * 1000) : undefined
     return [{
       message: reset && Number.isFinite(reset.getTime()) && !extraAllowed
-        ? `${text} Resets at ${reset.toISOString()}.` : text,
+        ? `${text} Resets ${limitResetFormat.format(reset)}.` : text,
       level: extraAllowed ? 'info' : 'warning',
     }]
   }
