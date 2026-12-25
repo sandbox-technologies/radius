@@ -131,7 +131,6 @@ export interface UserMessageState {
   handleEditorKeyDown: (event: KeyboardEvent) => boolean
 
   shouldShowToolbar: boolean
-  shortProviderText: boolean
 }
 
 export const useUserMessageState = (props: UserMessageProps): UserMessageState => {
@@ -145,7 +144,6 @@ export const useUserMessageState = (props: UserMessageProps): UserMessageState =
     refreshConnectionStatus: refreshConnectionStatusProp,
     onProviderChange,
     contentAsHTML = false,
-    showToolbar = false,
     attachments,
     quoteAttachments,
     pageReferences,
@@ -175,23 +173,6 @@ export const useUserMessageState = (props: UserMessageProps): UserMessageState =
     if (!refreshConnectionStatusProp) return
     await refreshConnectionStatusProp()
   }, [refreshConnectionStatusProp])
-
-  const [shortProviderText, setShortProviderText] = React.useState(true)
-
-  React.useEffect(() => {
-    const el = containerRef.current
-    if (!el) return
-
-    const compute = () => {
-      const w = el.clientWidth
-      setShortProviderText(w < 400)
-    }
-
-    compute()
-    const ro = new ResizeObserver(compute)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
 
   const editingContext = React.useContext(ChatMessageEditingContext)
   const editingStateContext = React.useContext(UserMessageEditingStateContext)
@@ -930,7 +911,7 @@ export const useUserMessageState = (props: UserMessageProps): UserMessageState =
     [sendDisabled, isMentionSuggestionActive, handleSubmitAttempt],
   )
 
-  const shouldShowToolbar = showToolbar || isEditing
+  const shouldShowToolbar = isEditing
 
   const setModel = React.useCallback((next: string) => {
     setModelState(next)
@@ -972,6 +953,5 @@ export const useUserMessageState = (props: UserMessageProps): UserMessageState =
     handleRequestConsoleLogs,
     handleEditorKeyDown,
     shouldShowToolbar,
-    shortProviderText,
   }
 }

@@ -122,27 +122,6 @@ export type UserMessageAttachmentsFeature = {
   ) => ChatAttachment | null | Promise<ChatAttachment | null>
 }
 
-export type UserMessageRenderSelectorApi = {
-  value: string
-  onChange: (next: string) => void
-  disabled: boolean
-}
-
-export type RenderProviderSelector = (
-  api: UserMessageRenderSelectorApi & {
-    options: ChatInputProviderOption[]
-    connectionStatus?: ChatInputProviderStatusMap
-    onBeforeOpen?: () => void
-    shortText?: boolean
-  },
-) => React.ReactNode
-
-export type RenderModelSelector = (
-  api: UserMessageRenderSelectorApi & {
-    options: ReadonlyArray<ChatInputModelOption>
-  },
-) => React.ReactNode
-
 export interface UserMessageProps {
   text: string
   className?: string
@@ -166,7 +145,6 @@ export interface UserMessageProps {
   /** Structured display content; text remains the accessible copy representation. */
   readOnlyContent?: React.ReactNode
   contentAsHTML?: boolean
-  showToolbar?: boolean
   attachments?: ChatAttachment[]
   quoteAttachments?: ChatQuoteAttachment[]
   pageReferences?: PageReferenceLike[]
@@ -223,6 +201,4 @@ export interface UserMessageProps {
    * reserves the necessary right padding when this is present.
    */
   endAdornment?: React.ReactNode
-  renderProviderSelector?: RenderProviderSelector
-  renderModelSelector?: RenderModelSelector
 }
