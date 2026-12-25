@@ -10,6 +10,7 @@ import {
   parseRuntimeSpeed,
 } from '@shared/agent-runtime/model-controls'
 import type { BrowserTabFaviconStatus } from '@renderer/features/tabs/lib/browser-tab-display-metadata'
+import type { ChatTabConversationRecoveryEntry } from '@renderer/features/tabs/lib/chat-tab-conversation-match'
 import {
   clampRuntimeIntelligenceLevelForRuntimeModel,
   clampRuntimeSpeedForRuntimeModel,
@@ -64,6 +65,7 @@ export type BrowserShellChatHostState = ChatConversationsState & {
     BrowserTabFaviconStatus | null | undefined
   >
   conversationHoverPreviewTextById: Record<string, string | null | undefined>
+  conversationRecoveryByTabId?: Record<number, ChatTabConversationRecoveryEntry | undefined>
 }
 
 export const CHAT_HOST_REDUCER_DEPS: ChatHostReducerDeps = {
@@ -98,6 +100,7 @@ export function createInitialBrowserShellChatHostState(): BrowserShellChatHostSt
     displayedCurrentTabByConversationId: persisted.displayedCurrentTabByConversationId ?? {},
     conversationFaviconStatusById: {},
     conversationHoverPreviewTextById: {},
+    conversationRecoveryByTabId: {},
   }
 }
 

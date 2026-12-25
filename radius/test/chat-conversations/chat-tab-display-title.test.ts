@@ -347,9 +347,81 @@ test('chat tab metadata carries dark favicon theme for response state', () => {
   )
 })
 
-test('missing chat ids render a not-found title', () => {
+test('uncached chat ids show a neutral title until recovery confirms not-found for the tab, profile, and conversation', () => {
   assert.deepEqual(
     deriveChatTabDisplayMetadata('radius://chat/?id=missing', EMPTY_STATE),
+    {
+      displayTitle: DEFAULT_CHAT_CHROME_TITLE,
+      displayTitleSource: 'chat',
+      faviconOverride: CHAT_PAGE_CONVERSATION_FAVICON_DATA_URI,
+    },
+  )
+
+  assert.deepEqual(
+    deriveChatTabDisplayMetadata('radius://chat/?id=saved-chat', {
+      ...EMPTY_STATE,
+      browserTabId: 7,
+      profileId: 'profile-1',
+      conversationRecoveryByTabId: {
+        7: { profileId: 'profile-1', conversationId: 'saved-chat', status: 'pending' },
+      },
+    }),
+    {
+      displayTitle: DEFAULT_CHAT_CHROME_TITLE,
+      displayTitleSource: 'chat',
+      faviconOverride: CHAT_PAGE_CONVERSATION_FAVICON_DATA_URI,
+    },
+  )
+
+  assert.deepEqual(
+    deriveChatTabDisplayMetadata('radius://chat/?id=saved-chat', {
+      ...EMPTY_STATE,
+      browserTabId: 7,
+      profileId: 'profile-1',
+      conversationRecoveryByTabId: {
+        7: {
+          profileId: 'profile-1',
+          conversationId: 'saved-chat',
+          status: 'pending',
+          label: 'Saved Conversation',
+        },
+      },
+    }),
+    {
+      displayTitle: 'Saved Conversation',
+      displayTitleSource: 'chat',
+      faviconOverride: CHAT_PAGE_CONVERSATION_FAVICON_DATA_URI,
+    },
+  )
+
+  // Confirmed not-found on another tab, profile, or conversation must not leak.
+  for (const mismatch of [
+    { browserTabId: 8, profileId: 'profile-1', url: 'radius://chat/?id=missing' },
+    { browserTabId: 7, profileId: 'profile-2', url: 'radius://chat/?id=missing' },
+    { browserTabId: 7, profileId: 'profile-1', url: 'radius://chat/?id=other-chat' },
+  ]) {
+    assert.equal(
+      deriveChatTabDisplayMetadata(mismatch.url, {
+        ...EMPTY_STATE,
+        browserTabId: mismatch.browserTabId,
+        profileId: mismatch.profileId,
+        conversationRecoveryByTabId: {
+          7: { profileId: 'profile-1', conversationId: 'missing', status: 'not-found' },
+        },
+      })?.displayTitle,
+      DEFAULT_CHAT_CHROME_TITLE,
+    )
+  }
+
+  assert.deepEqual(
+    deriveChatTabDisplayMetadata('radius://chat/?id=missing', {
+      ...EMPTY_STATE,
+      browserTabId: 7,
+      profileId: 'profile-1',
+      conversationRecoveryByTabId: {
+        7: { profileId: 'profile-1', conversationId: 'missing', status: 'not-found' },
+      },
+    }),
     {
       displayTitle: CHAT_NOT_FOUND_CHROME_TITLE,
       displayTitleSource: 'chat',
@@ -493,13 +565,43 @@ test('chat address bar project path stays null for scratch workspaces', () => {
   )
 })
 
-test('chat address bar display keeps missing chat ids as not found without a project suffix', () => {
+test('chat address bar display keeps uncached ids neutral until confirmed not found without a project suffix', () => {
   assert.deepEqual(
     deriveChatAddressBarDisplayMetadata(
       'radius://chat/?id=missing',
       {
         conversationsByScopeId: {},
         conversationHistoryByScopeId: {},
+        profileId: 'profile-1',
+        conversationRecoveryByTabId: {
+          8: { profileId: 'profile-1', conversationId: 'missing', status: 'pending' },
+        },
+        tabExtrasById: {
+          8: {
+            activeConversationId: 'missing',
+            projectPath: '/Users/dev/work/checkout-app',
+          },
+        },
+      },
+      8,
+    ),
+    {
+      displayTitle: DEFAULT_CHAT_CHROME_TITLE,
+      displaySubtitle: null,
+      projectPath: null,
+    },
+  )
+
+  assert.deepEqual(
+    deriveChatAddressBarDisplayMetadata(
+      'radius://chat/?id=missing',
+      {
+        conversationsByScopeId: {},
+        conversationHistoryByScopeId: {},
+        profileId: 'profile-1',
+        conversationRecoveryByTabId: {
+          8: { profileId: 'profile-1', conversationId: 'missing', status: 'not-found' },
+        },
         tabExtrasById: {
           8: {
             activeConversationId: 'missing',

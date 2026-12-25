@@ -11,6 +11,7 @@ import {
   DEFAULT_CHAT_CHROME_TITLE,
 } from '@renderer/features/tabs/lib/browser-tab-title'
 import type { BrowserTabFaviconStatus } from '@renderer/features/tabs/lib/browser-tab-display-metadata'
+import type { ChatTabConversationRecoveryEntry } from '@renderer/features/tabs/lib/chat-tab-conversation-match'
 import {
   dedupeConversations,
   generateConversationId,
@@ -250,6 +251,9 @@ export function chatPageSurfaceBinding(
  * tabs; this service joins conversations to explicit chat-page bindings.
  */
 export class RendererChatConversationService {
+  private recoveryRequestSeq = 0
+  private readonly recoveryTokenByTabId = new Map<number, number>()
+
   constructor(
     private readonly state: RendererChatConversationStateStore = rendererChatHostStore,
     private readonly tabExtras: RendererChatConversationTabExtrasStore = browserShellTabExtrasStore,
@@ -665,6 +669,44 @@ export class RendererChatConversationService {
     return { browserTabId: request.browserTabId, scopeId: found.scopeId, conversation: found.conversation }
   }
 
+  private setConversationRecovery(
+    browserTabId: number,
+    entry: ChatTabConversationRecoveryEntry | null,
+    onlyIfMatches?: Pick<ChatTabConversationRecoveryEntry, 'profileId' | 'conversationId' | 'status'>,
+  ): void {
+    this.state.setState(previous => {
+      const current = previous.conversationRecoveryByTabId?.[browserTabId]
+      if (onlyIfMatches && (
+        !current
+        || current.profileId !== onlyIfMatches.profileId
+        || current.conversationId !== onlyIfMatches.conversationId
+        || current.status !== onlyIfMatches.status
+      )) {
+        return previous
+      }
+      if (!entry) {
+        if (!current) return previous
+        const next = { ...previous.conversationRecoveryByTabId }
+        delete next[browserTabId]
+        return { ...previous, conversationRecoveryByTabId: next }
+      }
+      if (current
+        && current.profileId === entry.profileId
+        && current.conversationId === entry.conversationId
+        && current.status === entry.status
+        && current.label === entry.label) {
+        return previous
+      }
+      return {
+        ...previous,
+        conversationRecoveryByTabId: {
+          ...previous.conversationRecoveryByTabId,
+          [browserTabId]: entry,
+        },
+      }
+    })
+  }
+
   /** Rebind a restored URL from durable history without creating a new chat.
    * The caller fences document changes before any renderer state is mutated.
    */
@@ -674,12 +716,43 @@ export class RendererChatConversationService {
     lookup: (conversationId: string) => Promise<BrowserShellChatConversationIndexEntry | null> =
       conversationId => window.browserShell.lookupChatConversation({ conversationId }),
   ): Promise<ActiveConversationIdentity | null> => {
+    const profileId = request.profileId ?? this.getBrowserTabExtras(request.browserTabId)?.profileId ?? null
+    const token = ++this.recoveryRequestSeq
+    this.recoveryTokenByTabId.set(request.browserTabId, token)
+    if (!this.findConversationForTab(request)) {
+      this.setConversationRecovery(request.browserTabId, {
+        profileId,
+        conversationId: request.conversationId,
+        status: 'pending',
+      })
+    }
     const mayRestoreRuntime = this.shouldRestoreRuntime(request.conversationId)
     const runtimeBeforeLookup = this.state.getSnapshot().runtimeByConversationId[request.conversationId]
-    const entry = await lookup(request.conversationId)
-    if (!isCurrent()) return null
+    let entry: BrowserShellChatConversationIndexEntry | null
+    try {
+      entry = await lookup(request.conversationId)
+    } catch (error) {
+      if (this.recoveryTokenByTabId.get(request.browserTabId) === token) {
+        this.recoveryTokenByTabId.delete(request.browserTabId)
+        if (isCurrent()) {
+          this.setConversationRecovery(request.browserTabId, null, {
+            profileId,
+            conversationId: request.conversationId,
+            status: 'pending',
+          })
+        }
+      }
+      throw error
+    }
+    if (!isCurrent() || this.recoveryTokenByTabId.get(request.browserTabId) !== token) return null
+    this.recoveryTokenByTabId.delete(request.browserTabId)
     const runtimeUnchanged = runtimeBeforeLookup === this.state.getSnapshot().runtimeByConversationId[request.conversationId]
-    return this.restoreConversationFromIndex(request, entry, mayRestoreRuntime && runtimeUnchanged)
+    const restored = this.restoreConversationFromIndex(request, entry, mayRestoreRuntime && runtimeUnchanged)
+    this.setConversationRecovery(
+      request.browserTabId,
+      restored ? null : { profileId, conversationId: request.conversationId, status: 'not-found' },
+    )
+    return restored
   }
 
   private restoreConversationFromIndex(

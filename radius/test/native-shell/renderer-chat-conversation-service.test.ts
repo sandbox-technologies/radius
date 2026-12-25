@@ -104,7 +104,17 @@ test('an unavailable record cannot be recreated from a stale URL or a foreign/un
   for (const entry of [null, { ...durableEntry, profileId: 'foreign' },
     { ...durableEntry, profileId: undefined, workspaceKind: 'project' as const, scopeId: 'scope:project:/unowned', projectPath: '/unowned' }]) {
     assert.equal(await service.recoverConversationForTab(request, () => true, async () => entry), null)
-    assert.equal(state.getSnapshot(), before)
+    const after = state.getSnapshot()
+    assert.deepEqual(after.conversationsByScopeId, before.conversationsByScopeId)
+    assert.deepEqual(after.conversationHistoryByScopeId, before.conversationHistoryByScopeId)
+    assert.deepEqual(after.unavailableConversationsById, before.unavailableConversationsById)
+    assert.deepEqual(after.projectsById, before.projectsById)
+    assert.deepEqual(after.runtimeByConversationId, before.runtimeByConversationId)
+    assert.deepEqual(after.conversationRecoveryByTabId?.[7], {
+      profileId: 'profile-1',
+      conversationId: 'saved-chat',
+      status: 'not-found',
+    })
     assert.equal(extras.getSnapshot(), beforeExtras)
   }
 })
@@ -332,8 +342,99 @@ test('restore lookup rejects missing and foreign chats without creating a conver
     const before = state.getSnapshot()
     assert.equal(await service.recoverConversationForTab({ browserTabId: 7, profileId: 'profile-1',
       conversationId: durableEntry.conversationId }, () => true, async () => entry), null)
-    assert.equal(state.getSnapshot(), before)
+    const after = state.getSnapshot()
+    assert.deepEqual(after.conversationsByScopeId, before.conversationsByScopeId)
+    assert.deepEqual(after.conversationHistoryByScopeId, before.conversationHistoryByScopeId)
+    assert.deepEqual(after.projectsById, before.projectsById)
+    assert.deepEqual(after.runtimeByConversationId, before.runtimeByConversationId)
+    assert.deepEqual(after.conversationRecoveryByTabId?.[7], {
+      profileId: 'profile-1',
+      conversationId: durableEntry.conversationId,
+      status: 'not-found',
+    })
   }
+})
+
+test('restore lookup tracks pending recovery until an uncached conversation resolves or confirms missing', async () => {
+  const state = new MutableChatState(chatState())
+  const service = new RendererChatConversationService(state, new MutableTabExtras({}))
+  let finishExisting!: (entry: BrowserShellChatConversationIndexEntry | null) => void
+  const existingRequest = service.recoverConversationForTab(
+    { browserTabId: 7, profileId: 'profile-1', conversationId: durableEntry.conversationId },
+    () => true,
+    () => new Promise(done => { finishExisting = done }),
+  )
+  assert.deepEqual(state.getSnapshot().conversationRecoveryByTabId?.[7], {
+    profileId: 'profile-1',
+    conversationId: durableEntry.conversationId,
+    status: 'pending',
+  })
+  finishExisting(durableEntry)
+  assert.equal((await existingRequest)?.conversation.label, durableEntry.label)
+  assert.equal(state.getSnapshot().conversationRecoveryByTabId?.[7], undefined)
+
+  let finishDeleted!: (entry: BrowserShellChatConversationIndexEntry | null) => void
+  const deletedRequest = service.recoverConversationForTab(
+    { browserTabId: 8, profileId: 'profile-1', conversationId: 'deleted-chat' },
+    () => true,
+    () => new Promise(done => { finishDeleted = done }),
+  )
+  assert.deepEqual(state.getSnapshot().conversationRecoveryByTabId?.[8], {
+    profileId: 'profile-1',
+    conversationId: 'deleted-chat',
+    status: 'pending',
+  })
+  finishDeleted(null)
+  assert.equal(await deletedRequest, null)
+  assert.deepEqual(state.getSnapshot().conversationRecoveryByTabId?.[8], {
+    profileId: 'profile-1',
+    conversationId: 'deleted-chat',
+    status: 'not-found',
+  })
+})
+
+test('restore lookup scopes recovery per tab and ignores superseded lookups or transient errors', async () => {
+  const state = new MutableChatState(chatState())
+  const service = new RendererChatConversationService(state, new MutableTabExtras({}))
+  let finishTab7First!: (entry: BrowserShellChatConversationIndexEntry | null) => void
+  let finishTab7Second!: (entry: BrowserShellChatConversationIndexEntry | null) => void
+  let failTab8!: (error: Error) => void
+
+  const tab7First = service.recoverConversationForTab(
+    { browserTabId: 7, profileId: 'profile-1', conversationId: 'chat-a' },
+    () => true,
+    () => new Promise(done => { finishTab7First = done }),
+  )
+  const tab8Request = service.recoverConversationForTab(
+    { browserTabId: 8, profileId: 'profile-1', conversationId: 'chat-b' },
+    () => true,
+    () => new Promise((_done, reject) => { failTab8 = reject }),
+  )
+  const tab7Second = service.recoverConversationForTab(
+    { browserTabId: 7, profileId: 'profile-1', conversationId: 'chat-c' },
+    () => true,
+    () => new Promise(done => { finishTab7Second = done }),
+  )
+
+  finishTab7First(null)
+  assert.equal(await tab7First, null)
+  assert.deepEqual(state.getSnapshot().conversationRecoveryByTabId?.[7], {
+    profileId: 'profile-1',
+    conversationId: 'chat-c',
+    status: 'pending',
+  })
+
+  failTab8(new Error('IPC unavailable'))
+  await assert.rejects(tab8Request, /IPC unavailable/)
+  assert.equal(state.getSnapshot().conversationRecoveryByTabId?.[8], undefined)
+
+  finishTab7Second(null)
+  assert.equal(await tab7Second, null)
+  assert.deepEqual(state.getSnapshot().conversationRecoveryByTabId?.[7], {
+    profileId: 'profile-1',
+    conversationId: 'chat-c',
+    status: 'not-found',
+  })
 })
 
 test('late restore lookup cannot rebind a navigated, reloaded or disposed surface', async () => {
