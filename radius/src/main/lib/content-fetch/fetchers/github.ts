@@ -4,7 +4,6 @@
 
 import type { ContentFetchErrorCategory } from './errors.ts'
 import { ContentFetchError, parsingError, validationError } from './errors.ts'
-import { CONTENT_FETCH_FLAGS } from './feature-flags.ts'
 import type { ContentFetcher } from './types.ts'
 import { execInTab, parseTabWebContentsId } from './webcontents-exec.ts'
 
@@ -141,16 +140,6 @@ export const githubFetcher: ContentFetcher = {
     return url.hostname === 'github.com' && Boolean(descriptor.tabId)
   },
   async fetch(ctx) {
-    if (!CONTENT_FETCH_FLAGS.GITHUB_FETCH) {
-      return {
-        ok: false,
-        error: validationError('GitHub integration disabled', {
-          integrationName: githubFetcher.name,
-          method: 'dom-fallback',
-          isBenign: true,
-        }),
-      }
-    }
 
     const tabId = parseTabWebContentsId(ctx.descriptor.tabId)
     if (tabId === undefined) {

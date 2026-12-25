@@ -1,7 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { CONTENT_FETCH_FLAGS } from '../../../src/main/lib/content-fetch/fetchers/feature-flags.ts'
 import { notionFetcher } from '../../../src/main/lib/content-fetch/fetchers/notion.ts'
 import { recordContentFetch } from '../../../src/main/lib/content-fetch/fetchers/telemetry.ts'
 import { setExecInTabForTesting } from '../../../src/main/lib/content-fetch/fetchers/webcontents-exec.ts'
@@ -36,7 +35,6 @@ function stubExecInTab(result: unknown): string[] {
 
 test.afterEach(() => {
   setExecInTabForTesting(null)
-  ;(CONTENT_FETCH_FLAGS as { NOTION_AUTO_TOOLS: boolean }).NOTION_AUTO_TOOLS = true
 })
 
 test('notionFetcher returns markdown for page content and tables', async () => {
@@ -70,24 +68,6 @@ test('notionFetcher extracts page content when analytics tab is absent', async (
   assert.equal(result.ok, true)
   assert.equal(result.ok && result.method, 'dom-xpath')
   assert.equal(result.ok ? result.content.markdown : '', '# Notion Page\n\nShared public page')
-})
-
-test('notionFetcher returns benign validation when feature flag is disabled', async () => {
-  ;(CONTENT_FETCH_FLAGS as { NOTION_AUTO_TOOLS: boolean }).NOTION_AUTO_TOOLS = false
-  const calls = stubExecInTab({
-    ok: true,
-    page: 'Should not execute',
-    tables: [],
-    hadAnalyticsTab: false,
-  })
-
-  const result = await notionFetcher.fetch(makeContext())
-
-  assert.equal(result.ok, false)
-  assert.equal(result.ok ? undefined : result.error.category, 'VALIDATION')
-  assert.equal(result.ok ? undefined : result.error.message, 'Notion integration disabled')
-  assert.equal(result.ok ? undefined : result.error.isBenign, true)
-  assert.equal(calls.length, 0)
 })
 
 test('notionFetcher maps page-side errors to content fetch errors', async () => {

@@ -44,13 +44,6 @@ export type ExtractorName =
   | 'reddit'
   | 'linkedin'
   | 'google-serp'
-  | 'youtube-transcript'
-  | 'youtube-video-details'
-  | 'canvas-file-url'
-  | 'canvas-lms'
-  | 'google-docs'
-  | 'google-sheets'
-  | 'google-slides'
   | 'pdf'
 
 export interface ExtractorContext {

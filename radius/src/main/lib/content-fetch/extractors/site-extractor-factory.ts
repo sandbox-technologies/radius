@@ -101,8 +101,8 @@ export function buildSiteExtractor(opts: BuildSiteExtractorOptions): Extractor {
 }
 
 /**
- * Helper used by tests / Phase 8's `fetch_web_content` tool: run a
- * site-aware extraction directly against pre-acquired HTML.
+ * Helper used by the test tools: run a site-aware extraction directly
+ * against pre-acquired HTML.
  */
 export function siteExtractFromHTML(
   rule: HTMLScrapingRule,

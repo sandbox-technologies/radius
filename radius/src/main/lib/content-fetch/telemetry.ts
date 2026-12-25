@@ -18,12 +18,6 @@ export type TelemetryEventName =
   | 'inspector.tab-context.ocr.success'
   | 'inspector.tab-context.ocr.memory_pressure_abort'
   | 'inspector.tab-context.tokenizer.budget'
-  | 'inspector.tab-context.tool.fetch_web_content'
-  | 'inspector.tab-context.tool.allowlist_miss'
-  | 'inspector.tab-context.integration.error.NETWORK'
-  | 'inspector.tab-context.integration.error.VALIDATION'
-  | 'inspector.tab-context.integration.error.NOT_FOUND'
-  | 'inspector.tab-context.integration.error.PARSING'
   | 'inspector.tab-context.error.contentAccessedMoreThanOnceWithRefreshModeNone'
   | 'inspector.tab-context.error.excessiveHTMLPayload'
   | 'inspector.tab-context.error.tabClosedDuringFetch'
@@ -81,14 +75,4 @@ export function emitCacheHit(attrs: TelemetryEvent['attributes']): void {
 
 export function emitCacheMiss(attrs: TelemetryEvent['attributes']): void {
   emitTelemetry({ name: 'inspector.tab-context.cache_miss', attributes: attrs })
-}
-
-export function emitIntegrationError(
-  category: 'NETWORK' | 'VALIDATION' | 'NOT_FOUND' | 'PARSING',
-  attrs: TelemetryEvent['attributes'],
-): void {
-  emitTelemetry({
-    name: `inspector.tab-context.integration.error.${category}` as TelemetryEventName,
-    attributes: attrs,
-  })
 }

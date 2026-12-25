@@ -1,7 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { CONTENT_FETCH_FLAGS } from '../../../src/main/lib/content-fetch/fetchers/feature-flags.ts'
 import { linkedInFetcher } from '../../../src/main/lib/content-fetch/fetchers/linkedin.ts'
 import { recordContentFetch } from '../../../src/main/lib/content-fetch/fetchers/telemetry.ts'
 import { setExecInTabForTesting } from '../../../src/main/lib/content-fetch/fetchers/webcontents-exec.ts'
@@ -36,7 +35,6 @@ function stubExecInTab(result: unknown): string[] {
 
 test.afterEach(() => {
   setExecInTabForTesting(null)
-  ;(CONTENT_FETCH_FLAGS as { LINKEDIN_SEARCH: boolean }).LINKEDIN_SEARCH = true
 })
 
 test('linkedInFetcher returns markdown for a profile experience section', async () => {
@@ -70,19 +68,3 @@ test('linkedInFetcher.match rejects look-alike attacker domains', () => {
   assert.equal(linkedInFetcher.match(new URL('https://notlinkedin.com/in/example'), descriptor), false)
 })
 
-test('linkedInFetcher returns benign validation when the flag is disabled', async () => {
-  ;(CONTENT_FETCH_FLAGS as { LINKEDIN_SEARCH: boolean }).LINKEDIN_SEARCH = false
-  const calls = stubExecInTab({
-    ok: true,
-    name: 'Should not run',
-    experience: 'Should not run',
-  })
-
-  const result = await linkedInFetcher.fetch(makeContext())
-
-  assert.equal(result.ok, false)
-  assert.equal(result.ok ? undefined : result.error.category, 'VALIDATION')
-  assert.equal(result.ok ? undefined : result.error.message, 'LinkedIn integration disabled')
-  assert.equal(result.ok ? undefined : result.error.isBenign, true)
-  assert.equal(calls.length, 0)
-})

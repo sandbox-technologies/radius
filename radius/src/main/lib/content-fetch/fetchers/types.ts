@@ -1,11 +1,8 @@
 // `ContentFetcher` contract for the ported electron-dev fetchers.
 //
-// Radius's `Integration<T>` (integrations/integration-controller.ts)
-// returns parsed structured data and leaves markdown formatting to the
-// caller. This contract is different — fetchers return formatted
-// markdown directly inside `ContentFetchResult.content`, plus the raw
-// JSON the page script produced (so callers can re-format if they
-// want). Both contracts coexist in radius.
+// Fetchers return formatted markdown directly inside
+// `ContentFetchResult.content`, plus the raw JSON the page script produced
+// (so callers can re-format if they want).
 
 import type { Session } from 'electron'
 import type { BrowserTabAttachmentDescriptor } from '@inspector/contracts'

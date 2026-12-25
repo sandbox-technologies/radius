@@ -14,21 +14,12 @@
 // the existing selector extractors and integration registrations.
 
 import { registerExtractor } from '../content-fetch-controller.ts'
-import { canvasLmsFetcher } from './canvas-lms.ts'
 import { fetcherAsExtractor } from './extractor-adapter.ts'
 import { githubFetcher } from './github.ts'
-import { googleDocsFetcher } from './google-docs.ts'
-import { googleSheetsFetcher } from './google-sheets.ts'
-import { googleSlidesFetcher } from './google-slides.ts'
 import { linkedInFetcher } from './linkedin.ts'
 import { notionFetcher } from './notion.ts'
 import { redditFetcher } from './reddit.ts'
-import { youtubeTranscriptFetcher } from './youtube-transcript.ts'
-import { youtubeVideoDetailsFetcher } from './youtube-video-details.ts'
 
-// Flag-key map: each fetcher → the radius `tab-context-*` flag that
-// controls it. youtube-video-details shares a flag with the transcript
-// fetcher (they cover the same youtube watch-page intent).
 registerExtractor(
   fetcherAsExtractor(githubFetcher, { featureFlagKey: 'tab-context-github' }),
 )
@@ -40,28 +31,4 @@ registerExtractor(
 )
 registerExtractor(
   fetcherAsExtractor(notionFetcher, { featureFlagKey: 'tab-context-notion' }),
-)
-registerExtractor(
-  fetcherAsExtractor(googleDocsFetcher, { featureFlagKey: 'tab-context-google-docs' }),
-)
-registerExtractor(
-  fetcherAsExtractor(googleSheetsFetcher, { featureFlagKey: 'tab-context-google-sheets' }),
-)
-registerExtractor(
-  fetcherAsExtractor(googleSlidesFetcher, { featureFlagKey: 'tab-context-google-slides' }),
-)
-registerExtractor(
-  fetcherAsExtractor(youtubeTranscriptFetcher, {
-    featureFlagKey: 'tab-context-youtube-transcript',
-  }),
-)
-registerExtractor(
-  fetcherAsExtractor(youtubeVideoDetailsFetcher, {
-    // Shares the youtube-transcript flag intentionally — they cover the
-    // same user intent (give the agent youtube watch-page context).
-    featureFlagKey: 'tab-context-youtube-transcript',
-  }),
-)
-registerExtractor(
-  fetcherAsExtractor(canvasLmsFetcher, { featureFlagKey: 'tab-context-canvas' }),
 )

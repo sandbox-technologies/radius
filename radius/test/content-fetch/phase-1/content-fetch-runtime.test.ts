@@ -7,7 +7,6 @@ import { setContentFetchAdmission } from '../../../src/main/lib/content-fetch/co
 import { fetchTabAttachment, registerExtractor } from '../../../src/main/lib/content-fetch/content-fetch-controller.ts'
 import { extractFromPDFBytes } from '../../../src/main/lib/content-fetch/pdf/pdf-content-fetch-controller.ts'
 import { getPDFTextBackend, setPDFTextBackend } from '../../../src/main/lib/content-fetch/pdf/pdf-utilities.ts'
-import { registerIntegration, runIntegration } from '../../../src/main/lib/content-fetch/integrations/integration-controller.ts'
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -79,7 +78,7 @@ test('partial installation failures still release the loaded implementation duri
   assert.equal(disposed, 1)
 })
 
-test('tab, PDF and named integration entrypoints wait for demand initialization and execute real controllers', async () => {
+test('tab and PDF entrypoints wait for demand initialization and execute real controllers', async () => {
   const loading = deferred<void>(), prior = getPDFTextBackend()
   let loads = 0
   const runtime = createContentFetchRuntime(async () => {
@@ -91,7 +90,6 @@ test('tab, PDF and named integration entrypoints wait for demand initialization 
         setPDFTextBackend({ available: true, async extractText() { return { pages: [
           { pageNumber: 1, text: 'Demand-loaded PDF content is ready for this page.', empty: false },
         ] } } })
-        registerIntegration({ name: 'demand-test', version: 1, match: () => undefined, async run() { return 'integration-ready' } })
       },
       async dispose() { setPDFTextBackend(prior) },
     }
@@ -101,20 +99,17 @@ test('tab, PDF and named integration entrypoints wait for demand initialization 
     const tab = fetchTabAttachment({ kind: 'browser-tab', tabId: 'tab:90', tabIds: ['tab:90'], url: 'https://demand.test' },
       { source: 'user-attached-tab', callSource: 'chat' })
     const pdf = extractFromPDFBytes(new Uint8Array(), { enableOCR: false })
-    const integration = runIntegration('demand-test', { url: 'https://demand.test', fetchWithSession: fetch,
-      evaluateInPage: async () => { throw Error('not used') } })
     await Promise.resolve()
     assert.equal(loads, 1)
     loading.resolve()
     assert.equal((await tab).resolved.contentMarkdown, 'Demand-loaded tab content')
     assert.match((await pdf).fullText, /Demand-loaded PDF/)
-    assert.equal(await integration, 'integration-ready')
   } finally { await runtime.close(); release() }
 })
 
 test('browser startup registers admission, not content catalogs, PDF engines or the unused persistent cache', () => {
   const main = readFileSync(resolve(import.meta.dirname, '../../../src/main/index.ts'), 'utf8')
   assert.match(main, /installContentFetchRuntime\(\)/)
-  assert.doesNotMatch(main, /import ['"]@main\/lib\/content-fetch\/(?:extractors|integrations|fetchers|pdf)\//)
+  assert.doesNotMatch(main, /import ['"]@main\/lib\/content-fetch\/(?:extractors|fetchers|pdf)\//)
   assert.doesNotMatch(main, /installContentFetchCachePersistence|installPDFJSBackend|installTesseractOCRBackend/)
 })
