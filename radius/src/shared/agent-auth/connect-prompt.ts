@@ -38,6 +38,18 @@ const CONNECT_PROMPT_COPY: Record<string, AgentConnectPromptCopy> = {
     actionLabel: 'Open settings',
     action: 'settings',
   },
+  kimi: {
+    title: 'Connect Kimi Code CLI',
+    description: 'Sign in with `kimi login` or configure Kimi Code CLI credentials in Settings.',
+    actionLabel: 'Open settings',
+    action: 'settings',
+  },
+  'pi-acp': {
+    title: 'Configure Pi providers',
+    description: 'Configure your Pi CLI credentials in ~/.pi/agent/auth.json or Settings.',
+    actionLabel: 'Open settings',
+    action: 'settings',
+  },
 }
 
 const FALLBACK_CONNECT_PROMPT_COPY: AgentConnectPromptCopy = {

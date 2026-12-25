@@ -349,6 +349,7 @@ export function registerAgentAuthIpcHandlers(handlers: {
   connectHarness?: (
     provider: string,
     mode: 'sign-in' | 'check',
+    projectPath?: string,
   ) => Promise<BrowserShellAgentHarnessConnectResponse>
 } = {}): void {
   if (registered) return
@@ -362,12 +363,19 @@ export function registerAgentAuthIpcHandlers(handlers: {
   ): Promise<BrowserShellAgentHarnessConnectResponse> => {
     const provider = typeof request?.provider === 'string' ? request.provider.trim() : ''
     if (!provider) return { status: 'needs-settings' }
+    const projectPath = typeof request?.projectPath === 'string' && request.projectPath.trim()
+      ? request.projectPath.trim()
+      : undefined
     // A project on another Mac: its chats run there, with that Mac's sign-in or
     // the one this Mac hands over, so this Mac's own status must not hold them.
-    if (request?.mode === 'check' && typeof request.projectPath === 'string' && remoteProjectOf(request.projectPath)) {
+    if (request?.mode === 'check' && projectPath && remoteProjectOf(projectPath)) {
       return { status: 'connected' }
     }
     if (!handlers.connectHarness) return { status: 'needs-settings' }
-    return await handlers.connectHarness(provider, request?.mode === 'check' ? 'check' : 'sign-in')
+    return await handlers.connectHarness(
+      provider,
+      request?.mode === 'check' ? 'check' : 'sign-in',
+      projectPath,
+    )
   })
 }

@@ -32,6 +32,24 @@ import {
   agentHarnessSettingsConfigSourceLabel as antigravityAgentHarnessSettingsConfigSourceLabel,
   agentHarnessSettingsConfigToml as antigravityAgentHarnessSettingsConfigToml,
 } from './antigravity/config.generated.ts'
+import { kimiAgentHarnessExtensionModule } from './kimi/index.ts'
+import {
+  agentHarnessManifestSourceLabel as kimiAgentHarnessManifestSourceLabel,
+  agentHarnessManifestYaml as kimiAgentHarnessManifestYaml,
+} from './kimi/manifest.generated.ts'
+import {
+  agentHarnessSettingsConfigSourceLabel as kimiAgentHarnessSettingsConfigSourceLabel,
+  agentHarnessSettingsConfigToml as kimiAgentHarnessSettingsConfigToml,
+} from './kimi/config.generated.ts'
+import { piAcpAgentHarnessExtensionModule } from './pi-acp/index.ts'
+import {
+  agentHarnessManifestSourceLabel as piAcpAgentHarnessManifestSourceLabel,
+  agentHarnessManifestYaml as piAcpAgentHarnessManifestYaml,
+} from './pi-acp/manifest.generated.ts'
+import {
+  agentHarnessSettingsConfigSourceLabel as piAcpAgentHarnessSettingsConfigSourceLabel,
+  agentHarnessSettingsConfigToml as piAcpAgentHarnessSettingsConfigToml,
+} from './pi-acp/config.generated.ts'
 
 import { createCodexBridgeModelCatalog } from '@shared/codex/codex-bridge-model-catalog'
 import { createCursorAgentModelCatalog } from '@shared/cursor/cursor-agent-model-catalog'
@@ -61,6 +79,16 @@ export const BUNDLED_AGENT_HARNESS_EXTENSIONS: readonly BundledAgentHarnessExten
     sourceLabel: cursorAgentHarnessManifestSourceLabel,
     modelCatalog: (input = {}) => createCursorAgentModelCatalog(input.preferences),
   },
+  {
+    manifestYaml: kimiAgentHarnessManifestYaml,
+    module: kimiAgentHarnessExtensionModule,
+    sourceLabel: kimiAgentHarnessManifestSourceLabel,
+  },
+  {
+    manifestYaml: piAcpAgentHarnessManifestYaml,
+    module: piAcpAgentHarnessExtensionModule,
+    sourceLabel: piAcpAgentHarnessManifestSourceLabel,
+  },
 ]
 
 export const BUNDLED_AGENT_HARNESS_SETTINGS_CONFIGS: readonly AgentHarnessSettingsConfigSource[] = [
@@ -79,5 +107,13 @@ export const BUNDLED_AGENT_HARNESS_SETTINGS_CONFIGS: readonly AgentHarnessSettin
   {
     toml: cursorAgentHarnessSettingsConfigToml,
     sourceLabel: cursorAgentHarnessSettingsConfigSourceLabel,
+  },
+  {
+    toml: kimiAgentHarnessSettingsConfigToml,
+    sourceLabel: kimiAgentHarnessSettingsConfigSourceLabel,
+  },
+  {
+    toml: piAcpAgentHarnessSettingsConfigToml,
+    sourceLabel: piAcpAgentHarnessSettingsConfigSourceLabel,
   },
 ]

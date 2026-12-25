@@ -1,0 +1,32 @@
+schemaVersion = 1
+id = "pi-acp"
+label = "Pi ACP"
+shortLabel = "Pi ACP"
+logo = "pi"
+description = "Local Pi coding agent over pi-acp"
+runtimeProvider = "pi-acp"
+runtimeLabel = "Pi ACP"
+permissionsConfigurable = true
+overview = "Radius launches pi-acp connected to your local pi CLI, sharing ~/.pi/agent/auth.json and models.json. Browser MCP tools are not supported by pi-acp (mcpCapabilities.http: false)."
+defaultSetupLane = "pi-acp-cli"
+advancedSetupLabel = "Pi provider configuration"
+advancedSetupDescription = "Pi ACP reads your existing providers, models, and credentials from ~/.pi/agent/auth.json and ~/.pi/agent/models.json."
+advancedSetupFile = "models.json"
+advancedSetupActionId = "pi-acp.openModelsFile"
+advancedSetupActionLabel = "Open models.json"
+models = ["Configured Pi models"]
+settings = ["Existing ~/.pi/agent/auth.json", "Custom providers in models.json", "Thinking levels via Pi CLI"]
+capabilities = ["Steering during turns", "Session load", "Images, embedded context & slash commands", "Radius approval prompts"]
+
+[[setupLanes]]
+id = "pi-acp-cli"
+credentialSource = "ambient"
+label = "Pi CLI"
+logo = "pi"
+description = "Use your existing pi installation and ~/.pi/agent/auth.json"
+credentialType = "ambient"
+primaryActionId = "pi-acp.refreshModels"
+primaryActionLabel = "Refresh Pi ACP models"
+secondaryActionId = "pi-acp.openAuthFile"
+secondaryActionLabel = "Open auth.json"
+default = true

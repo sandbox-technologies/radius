@@ -1,4 +1,4 @@
-export const ACP_RUNTIME_PROVIDERS = ['antigravity'] as const
+export const ACP_RUNTIME_PROVIDERS = ['antigravity', 'kimi', 'pi-acp'] as const
 
 export type AcpRuntimeProviderId = (typeof ACP_RUNTIME_PROVIDERS)[number]
 
