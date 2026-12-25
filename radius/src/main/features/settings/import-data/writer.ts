@@ -140,7 +140,9 @@ export class ChromiumDestinationWriter implements ImportDestinationWriter {
     const untouched = plan.batches.length === 1 && !plan.batches[0].parentId
       && plan.batches[0].nodes.length === entries.length
     const notes = plan.alreadyPresent
-      ? [`${plan.alreadyPresent} bookmarks were already here and were left as they are.`]
+      ? [plan.alreadyPresent === 1
+          ? '1 bookmark was already here and was left as it is.'
+          : `${plan.alreadyPresent} bookmarks were already here and were left as they are.`]
       : []
     // Once called it may have created folders/URLs before failing.
     // Never replay this stage on a retry of another store in the same job.
@@ -166,7 +168,9 @@ export class ChromiumDestinationWriter implements ImportDestinationWriter {
         count,
         skipped,
         warnings: [...new Set(warnings)],
-        notes: [...notes, ...(empty ? [`${empty} empty bookmark folders were skipped.`] : [])],
+        notes: [...notes, ...(empty
+          ? [empty === 1 ? '1 empty bookmark folder was skipped.' : `${empty} empty bookmark folders were skipped.`]
+          : [])],
         retryable: false,
       }
     } catch {
@@ -269,7 +273,9 @@ export class ChromiumDestinationWriter implements ImportDestinationWriter {
       count,
       skipped,
       warnings: [...new Set(warnings)],
-      ...(kept ? { notes: [`${kept} sign-ins were already here and were left as they are.`] } : {}),
+      ...(kept ? { notes: [kept === 1
+        ? '1 sign-in was already here and was left as it is.'
+        : `${kept} sign-ins were already here and were left as they are.`] } : {}),
       // A refused cookie is refused again on retry; only an unfinished save is worth repeating.
       ...(skipped && flushed ? { retryable: false } : {}),
     }

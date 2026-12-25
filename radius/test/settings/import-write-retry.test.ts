@@ -59,7 +59,7 @@ test('empty bookmark folders are reported without offering a duplicate-producing
   assert.equal(outcome.count, 1)
   assert.equal(outcome.skipped, 1)
   assert.equal(outcome.warnings.length, 0)
-  assert.match(outcome.notes!.join(' '), /empty bookmark folders/)
+  assert.match(outcome.notes!.join(' '), /1 empty bookmark folder was skipped/)
   assert.equal(outcome.retryable, false)
 })
 
@@ -231,7 +231,7 @@ test('bookmarks that are all here already make no native call', async t => {
   const result = await writer.write({ kind: 'bookmarks', entries: [bookmarkBatch.entries[1]] })
   assert.equal(result.count, 0)
   assert.equal(result.warnings.length, 0)
-  assert.match(result.notes!.join(' '), /1 bookmarks were already here/)
+  assert.match(result.notes!.join(' '), /1 bookmark was already here/)
 })
 
 function cookieSession(existing: object[], reject: (name: string) => boolean = () => false) {
@@ -326,7 +326,7 @@ test('bookmarks are planned against the saved file only once it holds everything
   const entries = [{ title: 'Research', children: [{ title: 'Example', url: link.url }, { title: 'New', url: 'https://new.invalid' }] }]
   const result = await new module.ChromiumDestinationWriter(session as never).write({ kind: 'bookmarks', entries })
   assert.equal(JSON.stringify(calls), JSON.stringify([{ titles: ['New'], parentId: '10' }]), 'waited for the file instead of adding the folder again')
-  assert.match(result.notes!.join(' '), /1 bookmarks were already here/)
+  assert.match(result.notes!.join(' '), /1 bookmark was already here/)
 
   // A file that never catches up: nothing is written, and the step can be repeated.
   write([])

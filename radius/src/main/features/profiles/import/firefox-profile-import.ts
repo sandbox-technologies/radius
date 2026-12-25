@@ -49,7 +49,11 @@ function acknowledge(result: FirefoxNativeImportResult, surface: 'bookmarks' | '
     if ((!item.surface || item.surface === surface) && item.reason) warnings.push(`Firefox ${surface}: ${item.reason}`)
   }
   if (result.success === false) warnings.push(`Firefox ${surface}: native API reported a failure; acknowledged partial writes are retained in the count.`)
-  if (imported < requested) warnings.push(`Firefox ${surface}: ${requested - imported} submitted records were not acknowledged as imported.`)
+  if (imported < requested) {
+    warnings.push(requested - imported === 1
+      ? `Firefox ${surface}: 1 submitted record was not acknowledged as imported.`
+      : `Firefox ${surface}: ${requested - imported} submitted records were not acknowledged as imported.`)
+  }
   return { imported, skipped: Math.max(skipped, requested - imported), warnings }
 }
 
