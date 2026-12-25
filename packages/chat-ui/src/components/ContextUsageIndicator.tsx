@@ -21,7 +21,8 @@ function getTextColorClass(percentageRemaining: number): string {
 
 function formatTokens(tokens: number): string {
   if (tokens < 1000) return `${tokens}`
-  if (tokens < 1000000) return `${Math.round(tokens / 1000)}k`
+  // Round before choosing the unit, so 999,600 reads 1.0m, not 1000k.
+  if (Math.round(tokens / 1000) < 1000) return `${Math.round(tokens / 1000)}k`
   return `${(tokens / 1000000).toFixed(1)}m`
 }
 
