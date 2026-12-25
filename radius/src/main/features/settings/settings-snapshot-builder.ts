@@ -32,6 +32,7 @@ import {
   type SettingsSectionId,
   type SettingsWindowShowOptions,
   type ThemePreference,
+  type BookmarkBarVisibilityPreference,
 } from '@shared/settings/contracts'
 import {
   PROJECT_GIT_OPEN_FILE_APP_OPTIONS,
@@ -350,6 +351,34 @@ function buildThemePreferenceMenuOptions(selectedPreference: ThemePreference) {
       value: option.id,
     },
   }))
+}
+
+const BOOKMARK_BAR_VISIBILITY_OPTIONS: ReadonlyArray<{ id: BookmarkBarVisibilityPreference; label: string }> = [
+  { id: 'always', label: 'Always' },
+  { id: 'newtab', label: 'On New Tab Only' },
+  { id: 'never', label: 'Never' },
+]
+
+/**
+ * Settings is the way back after choosing Never: the bar's own context menu
+ * is hidden along with the bar.
+ */
+function buildBookmarkBarVisibilityRow(visibility: BookmarkBarVisibilityPreference): NativeSettingsInfoRowSnapshot {
+  const selected = BOOKMARK_BAR_VISIBILITY_OPTIONS.find((option) => option.id === visibility)
+    ?? BOOKMARK_BAR_VISIBILITY_OPTIONS[1]
+  return infoRow('bookmark-bar-visibility', 'Show bookmarks bar', {
+    value: selected.label,
+    menuOptions: BOOKMARK_BAR_VISIBILITY_OPTIONS.map((option) => ({
+      id: option.id,
+      label: option.label,
+      selected: option.id === selected.id,
+      actionPayload: {
+        type: 'update-preference' as const,
+        key: 'bookmarkBarVisibility' as const,
+        value: option.id,
+      },
+    })),
+  })
 }
 
 type DefaultChatModelMenu = {
@@ -1383,6 +1412,7 @@ export async function buildNativeSettingsSnapshot(
                   actionPayload: { type: 'update-preference', key: 'sidebarOnRight', value: true } },
               ],
             },
+            buildBookmarkBarVisibilityRow(preferences.bookmarkBarVisibility),
             sectionHeader('split-tabs-header', 'Split Tabs'),
             infoRow('stack-split-tab-favicons', 'Stack split tab favicons', {
               checkboxValue: preferences.stackSplitTabFavicons,
