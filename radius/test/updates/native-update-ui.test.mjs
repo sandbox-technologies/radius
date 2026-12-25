@@ -161,6 +161,23 @@ test('a cancelled restart remains actionable without hiding why it was cancelled
   }
 })
 
+test('General update row says how long ago it last checked, in days once past a day', () => {
+  const minute = 60_000, hour = 60 * minute, day = 24 * hour
+  const cases = [
+    [30_000, 'Up to date. Checked just now.'],
+    [5 * minute, 'Up to date. Checked 5 min ago.'],
+    [3 * hour, 'Up to date. Checked 3 hr ago.'],
+    [30 * hour, 'Up to date. Checked 1 day ago.'],
+    [7 * day + 2 * hour, 'Up to date. Checked 7 days ago.'],
+  ]
+  for (const [ago, description] of cases) {
+    const row = presentationModule.generalSettingsUpdateRow(state({
+      status: 'no-update', updateChecksEnabled: false, lastCheckedAt: new Date(Date.now() - ago).toISOString(),
+    }))
+    assert.equal(row.description, description)
+  }
+})
+
 test('disabled builds and stale channels never offer a download or install', () => {
   for (const status of ['update-available', 'downloaded', 'ready-to-install', 'error']) {
     const stale = getNativeUpdatePresentation(state({ status, channel: 'stable', canDownload: true, canInstall: true }))
