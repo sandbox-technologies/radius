@@ -33,6 +33,18 @@ export function preferenceConfigPath(key: string): string[] {
     : ['preferences', key.replace(/[A-Z]/g, letter => `_${letter.toLowerCase()}`)]
 }
 
+function shortcutActionIds(config: Record<string, unknown>): Set<string> {
+  const actions = config.actions as ActionsConfiguration | undefined
+  return new Set([...BROWSER_SHORTCUTS.map(action => action.id), ...(actions?.custom ?? []).map(action => action.id)])
+}
+
+/** shortcut entries for actions this build doesn't have, e.g. from a newer build. they stay in the file and are ignored. */
+export function unknownShortcutActions(config: RadiusConfiguration): string[] {
+  const ids = shortcutActionIds(config)
+  const configured = [config.shortcuts, config.shortcut_conflicts].flatMap(table => isConfigRecord(table) ? Object.keys(table) : [])
+  return [...new Set(configured)].filter(id => !ids.has(id))
+}
+
 export function validateRadiusConfiguration(config: unknown): asserts config is RadiusConfiguration {
   if (!isConfigRecord(config)) throw new Error('Configuration must be a TOML table.')
   if (config.version !== undefined && config.version !== 1) throw new Error('Unsupported config version. Expected version = 1.')
@@ -82,11 +94,10 @@ export function validateRadiusConfiguration(config: unknown): asserts config is 
     if (config.chat.permissions !== undefined && !isAgentPermissionSetting(config.chat.permissions)) throw new Error('Invalid chat.permissions.')
   }
   if (config.actions !== undefined) validateActionsConfiguration(config.actions)
-  const actions = config.actions as ActionsConfiguration | undefined
-  const ids = new Set<string>([...BROWSER_SHORTCUTS.map(action => action.id), ...(actions?.custom ?? []).map(action => action.id)])
+  const ids = shortcutActionIds(config)
   const used = new Map<string, string>()
   if (isConfigRecord(config.shortcuts)) for (const [id, keys] of Object.entries(config.shortcuts)) {
-    if (!ids.has(id)) throw new Error(`Unknown shortcut action: ${id}`)
+    if (!ids.has(id)) continue
     const builtin = BROWSER_SHORTCUTS.find(action => action.id === id)
     if (builtin && !isShortcutRemappable(builtin)) throw new Error(`${id} is not remappable.`)
     if (!Array.isArray(keys) || keys.length > 8) throw new Error(`shortcuts.${id} must be an array of up to 8 shortcuts.`)
@@ -111,7 +122,8 @@ export function validateRadiusConfiguration(config: unknown): asserts config is 
     }
   }
   if (isConfigRecord(config.shortcut_conflicts)) for (const [id, policy] of Object.entries(config.shortcut_conflicts)) {
-    if (!ids.has(id) || !['radius-first', 'website-first', 'prompt-after-website'].includes(String(policy))) throw new Error(`Invalid shortcut conflict policy for ${id}.`)
+    if (!ids.has(id)) continue
+    if (!['radius-first', 'website-first', 'prompt-after-website'].includes(String(policy))) throw new Error(`Invalid shortcut conflict policy for ${id}.`)
   }
 }
 
@@ -129,6 +141,8 @@ export class RadiusConfigFile {
   private timer: ReturnType<typeof setTimeout> | undefined
   private get migrationReceipt(): string { return join(dirname(this.path), 'state', 'config-migration-v1.json') }
   diagnostic: string | null = null
+  /** a note about a valid config, like ignored shortcut actions. unlike `diagnostic` it never blocks writes. */
+  notice: string | null = null
 
   constructor(readonly path: string, private readonly migrations: ConfigMigrationSource[] = []) {}
 
@@ -146,7 +160,9 @@ export class RadiusConfigFile {
       const source = stat ? readFileSync(this.path, 'utf8') : ''
       const next = parse(migrateRetiredTerminalConfig(source))
       validateRadiusConfiguration(next)
+      const unknown = unknownShortcutActions(next)
       this.snapshot = next; this.source = source; this.diagnostic = null
+      this.notice = unknown.length ? `${this.path}: Ignoring unknown shortcut action${unknown.length === 1 ? '' : 's'}: ${unknown.join(', ')}` : null
       if (!existsSync(this.migrationReceipt)) writeUtf8Atomic(this.migrationReceipt, '{"version":1}\n')
     } catch (error) {
       this.diagnostic = `${this.path}: ${error instanceof Error ? error.message : 'Cannot read configuration.'}`

@@ -1563,7 +1563,7 @@ export async function buildNativeSettingsSnapshot(
           rows: [
             sectionHeader('files-header', 'Files'),
             infoRow('radius-config', 'Open config.toml', {
-              description: getRadiusConfig().diagnostic ?? 'One file for settings, shortcuts and Actions. Changes reload automatically.',
+              description: getRadiusConfig().diagnostic ?? getRadiusConfig().notice ?? 'One file for settings, shortcuts and Actions. Changes reload automatically.',
               value: getRadiusConfig().path,
               actionPayload: { type: 'open-radius-config' },
             }),

@@ -499,12 +499,18 @@ export function enableChromeInternalPagesForProfile(
   const metadata = enableChromeInternalPages(browserSession, profile)
   registerDownloadsForSession(browserSession, profile)
   startPreparingProfileBuiltIns(profile)
-  return registry.upsertProfile({
-    ...profile,
-    allowChromeHistory: metadata.allowChromeHistory ?? true,
-    allowChromeSettings: metadata.allowChromeSettings ?? true,
-    storagePath: metadata.storagePath ?? profile.storagePath,
-  })
+  try {
+    return registry.upsertProfile({
+      ...profile,
+      allowChromeHistory: metadata.allowChromeHistory ?? true,
+      allowChromeSettings: metadata.allowChromeSettings ?? true,
+      storagePath: metadata.storagePath ?? profile.storagePath,
+    })
+  } catch (error) {
+    // a config.toml that can't be saved must not stop startup. the registry already holds the update in memory.
+    console.error('[profiles] could not save profile settings', error)
+    return registry.getProfile(profileId)
+  }
 }
 
 export function enableChromeInternalPagesForAllProfiles(

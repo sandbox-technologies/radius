@@ -99,8 +99,26 @@ test('legacy retired conflict policies cannot block unrelated settings and profi
   file.update([{ path: ['appearance', 'theme'], value: 'light' }])
   assert.equal(new RadiusConfigFile(file.path).read().appearance?.theme, 'light')
   assert.throws(() => validateRadiusConfiguration({ shortcut_conflicts: {
-    'chat.toggle-side-panel': 'website-first',
-  } }), /Invalid shortcut conflict policy/, 'manual unknown IDs must still be rejected')
+    'tabs.close': 'always',
+  } }), /Invalid shortcut conflict policy/, 'a bad policy for a known action is still rejected')
+})
+
+test('an unknown shortcut action is ignored and does not block unrelated writes', t => {
+  const home = mkdtempSync(join(tmpdir(), 'radius-config-')); t.after(() => rmSync(home, { recursive: true, force: true }))
+  const path = join(home, 'config.toml')
+  writeFileSync(path, '[shortcuts]\n"tabs.new-web" = ["CommandOrControl+Shift+Y"]\n\n[shortcut_conflicts]\n"tabs.new-web" = "website-first"\n')
+  const file = new RadiusConfigFile(path)
+  file.read()
+  assert.equal(file.diagnostic, null)
+  assert.match(file.notice!, /config\.toml: Ignoring unknown shortcut action: tabs\.new-web$/)
+  file.update([{ path: ['appearance', 'theme'], value: 'dark' }])
+  const source = readFileSync(path, 'utf8')
+  assert.ok(source.includes('"tabs.new-web" = ["CommandOrControl+Shift+Y"]'))
+  assert.ok(source.includes('"tabs.new-web" = "website-first"'))
+  assert.ok(source.includes('theme = "dark"'))
+  writeFileSync(path, '[appearance]\ntheme = "light"\n')
+  file.read(true)
+  assert.equal(file.notice, null)
 })
 
 test('malformed manual edits retain last good config and cannot be overwritten by Settings', t => {
@@ -118,7 +136,6 @@ test('malformed manual edits retain last good config and cannot be overwritten b
 })
 
 test('config validates action identities, URL safety, duplicates and shortcut ownership', () => {
-  assert.throws(() => validateRadiusConfiguration({ shortcuts: { missing: ['Command+K'] } }), /Unknown shortcut/)
   assert.throws(() => validateRadiusConfiguration({ shortcuts: { 'tabs.close': ['X'] } }), /modifier/)
   assert.throws(() => validateRadiusConfiguration({ shortcuts: { 'tabs.close': ['Command+K'], 'tabs.next': ['Command+K'] } }), /conflict/)
   assert.throws(() => validateRadiusConfiguration({ shortcuts: { 'tabs.close': ['CommandOrControl+Shift+-'] } }), /page.zoom-out/)
@@ -208,11 +225,15 @@ test('watcher publishes manual edits and diagnostics without publishing invalid 
     const timer = setTimeout(() => { unsubscribe(); reject(new Error('no config change event')) }, 3000)
     const unsubscribe = file.subscribe(() => { clearTimeout(timer); unsubscribe(); resolve() })
   })
-  let changed = event()
-  writeFileSync(file.path, '[appearance]\ntheme = "dark"\n')
-  await changed
+  // on macOS fs.watch starts listening a moment after it returns, so a write made
+  // right away can be missed under load. retry the first write with new content.
+  for (let attempt = 1; ; attempt++) {
+    const first = event()
+    writeFileSync(file.path, `# attempt ${attempt}\n[appearance]\ntheme = "dark"\n`)
+    try { await first; break } catch (error) { if (attempt === 3) throw error }
+  }
   assert.equal(file.read().appearance?.theme, 'dark')
-  changed = event()
+  const changed = event()
   writeFileSync(file.path, '[appearance]\ntheme = "invalid"\n')
   await changed
   assert.equal(file.read().appearance?.theme, 'dark')

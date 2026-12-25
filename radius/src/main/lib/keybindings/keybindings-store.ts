@@ -117,6 +117,8 @@ function writeStore(next: KeybindingsFile): void {
   const current = sanitizeStore(next).platforms?.[process.platform] ?? {}
   const changes: Array<{ path: string[]; value: unknown }> = []
   for (const id of new Set([...Object.keys(config.shortcuts ?? {}), ...Object.keys(current.overrides ?? {})])) {
+    // keep entries for actions this build doesn't know
+    if (!isBrowserShortcutId(id)) continue
     const value = current.overrides?.[id as BrowserShortcutId]
     const previous = config.shortcuts?.[id]
     const keys = value === undefined ? undefined : value === null ? []
@@ -124,6 +126,7 @@ function writeStore(next: KeybindingsFile): void {
     changes.push({ path: ['shortcuts', id], value: keys })
   }
   for (const id of new Set([...Object.keys(config.shortcut_conflicts ?? {}), ...Object.keys(current.conflictPolicies ?? {})])) {
+    if (!isBrowserShortcutId(id)) continue
     changes.push({ path: ['shortcut_conflicts', id], value: current.conflictPolicies?.[id as BrowserShortcutId] })
   }
   file.update(changes)

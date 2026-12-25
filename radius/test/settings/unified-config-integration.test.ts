@@ -99,4 +99,12 @@ test('Settings, shortcuts, custom commands and legacy stores share one configura
   file.update([{ path: ['profiles', 'default', 'name'], value: undefined }])
   assert.equal(api.configuredProfile({ id: 'default', name: 'Stale', avatar: '', partition: 'persist:default', createdAtMs: 1 }).name, 'Profile', 'removing a setting restores defaults, not stale cached values')
   assert.equal(parse(readFileSync(file.path, 'utf8')).version, 1)
+  // a shortcut written by another build is ignored, and Settings writes keep it in the file
+  file.update([{ path: ['shortcuts', 'tabs.new-web'], value: ['CommandOrControl+Shift+Y'] }])
+  assert.equal(file.diagnostic, null)
+  assert.match(file.notice ?? '', /Ignoring unknown shortcut action: tabs\.new-web/)
+  api.resetKeybinding('tabs.close')
+  api.writeProfilePreferences([{ id: 'default', name: 'Work', avatar: '', partition: 'persist:default', createdAtMs: 1 }], 'default')
+  assert.deepEqual(file.read(true).shortcuts?.['tabs.new-web'], ['CommandOrControl+Shift+Y'])
+  assert.ok(!api.getBrowserKeybindingsSnapshot().commands.some(command => (command.id as string) === 'tabs.new-web'))
 })
