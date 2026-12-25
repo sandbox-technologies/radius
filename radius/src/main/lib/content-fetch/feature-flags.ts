@@ -15,6 +15,7 @@ export interface TabContextFeatureFlags {
   'tab-context-reddit': boolean
   'tab-context-linkedin': boolean
   'tab-context-google-serp': boolean
+  'tab-context-nextjs-dev-errors': boolean
   'tab-context-youtube-transcript': boolean
   'tab-context-google-docs': boolean
   'tab-context-google-sheets': boolean
@@ -34,6 +35,8 @@ const DEFAULTS: TabContextFeatureFlags = {
   'tab-context-reddit': true,
   'tab-context-linkedin': true,
   'tab-context-google-serp': true,
+  // Loopback URLs only, and it returns at once when no overlay is open.
+  'tab-context-nextjs-dev-errors': true,
   // Phase 3+ integrations stay off by default until battle-tested.
   'tab-context-youtube-transcript': false,
   'tab-context-google-docs': false,

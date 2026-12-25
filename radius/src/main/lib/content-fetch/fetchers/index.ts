@@ -21,6 +21,7 @@ import { googleDocsFetcher } from './google-docs.ts'
 import { googleSheetsFetcher } from './google-sheets.ts'
 import { googleSlidesFetcher } from './google-slides.ts'
 import { linkedInFetcher } from './linkedin.ts'
+import { nextjsDevErrorsFetcher } from './nextjs-dev-errors.ts'
 import { notionFetcher } from './notion.ts'
 import { redditFetcher } from './reddit.ts'
 import { youtubeTranscriptFetcher } from './youtube-transcript.ts'
@@ -40,6 +41,9 @@ registerExtractor(
 )
 registerExtractor(
   fetcherAsExtractor(notionFetcher, { featureFlagKey: 'tab-context-notion' }),
+)
+registerExtractor(
+  fetcherAsExtractor(nextjsDevErrorsFetcher, { featureFlagKey: 'tab-context-nextjs-dev-errors' }),
 )
 registerExtractor(
   fetcherAsExtractor(googleDocsFetcher, { featureFlagKey: 'tab-context-google-docs' }),
