@@ -29,6 +29,7 @@ export type ChatErrorCategory =
   | 'credits_exhausted'
   | 'claude_code_beta_headers'
   | 'image_limit'
+  | 'model_unavailable'
 
 export interface ClassifiedChatError {
   category: ChatErrorCategory
@@ -116,6 +117,13 @@ function isClaudeCodeBetaHeadersUnsupported(message: string): boolean {
     && /\bcontext_management\b/i.test(message)
 }
 
+// Codex sends this when the ChatGPT plan doesn't include the model, or when the
+// bundled Codex is too old for it. Sending the same model again fails the same
+// way, so the user has to pick another model.
+function isModelUnavailableError(message: string): boolean {
+  return /\bmodel is not supported when using Codex with a ChatGPT account\b/i.test(message)
+}
+
 function matchesAny(message: string, patterns: RegExp[]): boolean {
   return patterns.some(p => p.test(message))
 }
@@ -155,6 +163,19 @@ export function classifyChatError(error: Error): ClassifiedChatError {
 
   if (isImageCountLimitError(error)) {
     return { ...CLIENT_ERROR, category: 'image_limit', provider }
+  }
+
+  if (isModelUnavailableError(message)) {
+    return {
+      category: 'model_unavailable',
+      title: 'Model unavailable',
+      description: "This model isn't available. Choose another model.",
+      retryable: false,
+      autoRetry: false,
+      autoRetryMaxAttempts: 0,
+      retryDelayMs: 0,
+      provider,
+    }
   }
 
   if (isCreditsExhaustedError(message)) {

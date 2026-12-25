@@ -255,6 +255,36 @@ describe('classifyChatError', () => {
   // Priority: credits_exhausted > network > provider > inspector
   // -------------------------------------------------------------------------
 
+  describe('model_unavailable', () => {
+    const CODEX_MESSAGE = "The 'gpt-6.2-sol' model is not supported when using Codex with a ChatGPT account."
+
+    it('classifies the Codex unsupported-model error as non-retryable', () => {
+      const result = classifyChatError(makeError(CODEX_MESSAGE))
+      expect(result.retryable).toBe(false)
+      expect(result.autoRetry).toBe(false)
+      expect(result.autoRetryMaxAttempts).toBe(0)
+      expect(result.category).toBe('model_unavailable')
+      expect(result.title).toBe('Model unavailable')
+      expect(result.description).toBe("This model isn't available. Choose another model.")
+    })
+
+    it('wins over the provider-outage fallback when the message has a provider prefix', () => {
+      const result = classifyChatError(makeError(`[provider:codex] ${CODEX_MESSAGE}`))
+      expect(result.category).toBe('model_unavailable')
+      expect(result.provider).toBe('codex')
+    })
+
+    it('wins over the 4xx client-error path when Codex reports a status', () => {
+      const result = classifyChatError(makeError(`HTTP 400: ${CODEX_MESSAGE}`))
+      expect(result.category).toBe('model_unavailable')
+    })
+
+    it('does not match other "not supported" errors', () => {
+      const result = classifyChatError(makeError('Image input is not supported by this model.'))
+      expect(result.category).not.toBe('model_unavailable')
+    })
+  })
+
   describe('classification priority', () => {
     it('credits_exhausted takes priority over network errors', () => {
       const result = classifyChatError(makeError('Failed to fetch: upgrade your plan'))

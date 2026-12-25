@@ -58,6 +58,8 @@ type Props = {
   favorites?: ChatInputModelsFeature['favorites']
   disabled?: boolean
   enableShortcut?: boolean
+  /** Open the model picker each time this value changes after mount. */
+  openRequest?: number
   openDirection?: 'up' | 'down'
   onActivate?: () => void
   onChange?: (model: string, selection: ChatInputModelSelection) => void
@@ -135,7 +137,7 @@ function ModelPickerPlaceholder({ groups, visibleEntries, jumpEntries, selected,
 }
 
 export function T3RuntimePicker({ value, groups, effort, defaultModel, keybindings: suppliedKeybindings, favorites: hostFavorites, disabled, enableShortcut = true,
-  openDirection = 'up', onActivate, onChange, onDefaultModelChange, onOpenSettings, onConnectProvider,
+  openRequest, openDirection = 'up', onActivate, onChange, onDefaultModelChange, onOpenSettings, onConnectProvider,
   settingsLabel = 'Harnesses', onModelSelected, onToggleSpeed }: Props) {
   const [open, setOpen] = React.useState<'model' | 'effort' | null>(null)
   const [query, setQuery] = React.useState('')
@@ -251,6 +253,15 @@ export function T3RuntimePicker({ value, groups, effort, defaultModel, keybindin
     document.addEventListener('keydown', handler, true)
     return () => document.removeEventListener('keydown', handler, true)
   }, [])
+  // A host asks for the picker by bumping openRequest. The value present at
+  // mount is not a request, so a remounted composer doesn't pop it open.
+  const seenOpenRequestRef = React.useRef(openRequest)
+  const handleOpenRequest = React.useEffectEvent(() => openModel())
+  React.useEffect(() => {
+    if (openRequest === seenOpenRequestRef.current) return
+    seenOpenRequestRef.current = openRequest
+    handleOpenRequest()
+  }, [openRequest])
   React.useEffect(() => {
     // Fetch the popover body right behind the composer's first paint. Waiting
     // for an idle period left a busy page (a restoring transcript) cold for

@@ -197,6 +197,11 @@ export type ChatInputModelsFeature = {
   menuBoundarySelector?: string
   onActivate?: () => void
   enableShortcut?: boolean
+  /**
+   * Bump to open the model picker, for example from an error that asks the
+   * user to choose another model. The value present at mount opens nothing.
+   */
+  openRequest?: number
 }
 
 export type ChatInputIntelligenceFeature = {

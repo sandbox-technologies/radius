@@ -72,6 +72,8 @@ export default {
     'packages/chat-ui/src/__tests__/streamingDrainController.test.ts',
     'packages/chat-ui/src/markdown/__tests__/MarkdownMessage.streaming.test.tsx',
     'radius/test/chat-surface/claude-code-beta-error-banner.test.ts',
+    'radius/test/chat-surface/model-unavailable-error-banner.test.ts',
+    'packages/chat-core/src/__tests__/chat-error-classifier.test.ts',
     'radius/test/chat-surface/claude-question-ui.test.tsx',
     'radius/test/chat-surface/claude-file-streaming.test.tsx',
     'radius/test/chat-surface/question-steer-race.test.tsx',

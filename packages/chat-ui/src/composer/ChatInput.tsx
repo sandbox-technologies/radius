@@ -953,6 +953,7 @@ export function ChatInput({
           effort={intelligenceFeature ? { ...intelligenceFeature, value: intelligenceValue,
             onChange: (level) => handleIntelligenceChange(level, false) } : undefined}
           disabled={disabled || modelFeature.disabled} enableShortcut={modelFeature.enableShortcut ?? isEditorFocused}
+          openRequest={modelFeature.openRequest}
           openDirection={modelFeature.openDirection} onActivate={modelFeature.onActivate}
           onChange={(model, selection) => handleModelChange(model, selection, false)}
           onDefaultModelChange={modelFeature.onDefaultModelChange}
@@ -993,6 +994,7 @@ export function ChatInput({
             menuBoundarySelector={modelFeature.menuBoundarySelector}
             onActivate={modelFeature.onActivate}
             enableShortcut={modelFeature.enableShortcut ?? isEditorFocused}
+            openRequest={modelFeature.openRequest}
             compact={compactRuntimeControls}
             onChange={(model, selection) => handleModelChange(model, selection, !groupedModelPicker)}
             onDefaultModelChange={modelFeature.onDefaultModelChange}

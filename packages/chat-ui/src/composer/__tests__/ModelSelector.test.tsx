@@ -518,4 +518,16 @@ describe('ModelSelector', () => {
     expect(onChange).toHaveBeenCalledTimes(1)
     expect(document.body.querySelector('#model-selector-dropdown')).toBeNull()
   })
+
+  it('opens when the host bumps openRequest, but not for the value it mounts with', async () => {
+    const renderSelector = (openRequest: number, disabled = false) => act(async () => root.render(
+      <ModelSelector value="gpt-5.5" options={[]} groups={groupedModels} openRequest={openRequest} disabled={disabled} />,
+    ))
+    await renderSelector(2)
+    expect(document.body.querySelector('#model-selector-dropdown')).toBeNull()
+    await renderSelector(3, true)
+    expect(document.body.querySelector('#model-selector-dropdown')).toBeNull()
+    await renderSelector(4)
+    expect(document.body.querySelector('#model-selector-dropdown')).not.toBeNull()
+  })
 })

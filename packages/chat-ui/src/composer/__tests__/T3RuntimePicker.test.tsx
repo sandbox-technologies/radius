@@ -303,4 +303,54 @@ describe('T3 runtime picker', () => {
     expect(document.activeElement?.getAttribute('aria-label')).toBe('Search models')
   })
 
+  const isOpen = () => container.querySelector('[aria-label="Select model"]')?.getAttribute('aria-expanded') === 'true'
+
+  it('opens when the host bumps openRequest', async () => {
+    await render({ openRequest: 0 })
+    expect(isOpen()).toBe(false)
+    await render({ openRequest: 1 })
+    expect(isOpen()).toBe(true)
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Search models')
+  })
+
+  it('does not open for the openRequest value it mounts with', async () => {
+    await render({ openRequest: 3 })
+    expect(isOpen()).toBe(false)
+    await render({ openRequest: 3, value: 'sol' })
+    expect(isOpen()).toBe(false)
+  })
+
+  it('ignores openRequest while disabled', async () => {
+    await render({ openRequest: 0, disabled: true })
+    await render({ openRequest: 1, disabled: true })
+    expect(isOpen()).toBe(false)
+  })
+
+  it('stays open when a click outside the picker is what bumps openRequest', async () => {
+    // The popover closes on an outside mouse click. The click that asks it to
+    // open (for example "Choose model" in an error banner) must not close it.
+    const Host = () => {
+      const [request, setRequest] = React.useState(0)
+      return <>
+        <button type="button" id="choose-model" onClick={() => setRequest(value => value + 1)}>Choose model</button>
+        <button type="button" id="elsewhere">Elsewhere</button>
+        <T3RuntimePicker value="astra" groups={groups} effort={effort} openRequest={request} />
+      </>
+    }
+    await act(async () => root.render(<Host />))
+    const press = async (selector: string) => act(async () => {
+      const target = document.querySelector<HTMLElement>(selector)!
+      const Pointer = window.PointerEvent ?? MouseEvent
+      const init = { bubbles: true, cancelable: true, composed: true, button: 0, pointerType: 'mouse' }
+      target.dispatchEvent(new Pointer('pointerdown', init)); target.dispatchEvent(new MouseEvent('mousedown', init))
+      target.dispatchEvent(new Pointer('pointerup', init)); target.dispatchEvent(new MouseEvent('mouseup', init))
+      target.dispatchEvent(new MouseEvent('click', init))
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    await press('#choose-model')
+    expect(isOpen()).toBe(true)
+    // Control: the same press elsewhere does close it, so the check above means something.
+    await press('#elsewhere')
+    expect(isOpen()).toBe(false)
+  })
 })

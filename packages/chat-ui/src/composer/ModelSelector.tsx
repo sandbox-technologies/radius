@@ -29,6 +29,8 @@ type ModelSelectorProps = {
   menuBoundarySelector?: string
   onActivate?: () => void
   enableShortcut?: boolean
+  /** Open the model menu each time this value changes after mount. */
+  openRequest?: number
   compact?: boolean
   onOpenSettings?: () => void
   settingsLabel?: string
@@ -336,6 +338,7 @@ export function ModelSelector({
   menuBoundarySelector,
   onActivate,
   enableShortcut = true,
+  openRequest,
   compact = false,
   onOpenSettings,
   settingsLabel = 'Add Models',
@@ -1029,6 +1032,22 @@ export function ModelSelector({
       document.removeEventListener('keydown', handleKeyDown, true)
     }
   }, [enableShortcut, disabled, onActivate, openModelMenu])
+
+  // A host asks for the menu by bumping openRequest. The value present at
+  // mount is not a request, so a remounted composer doesn't pop it open.
+  const seenOpenRequestRef = React.useRef(openRequest)
+  const handleOpenRequest = React.useEffectEvent(() => {
+    if (disabled) return
+    onActivate?.()
+    setActiveGroupedMoreMenu(null)
+    focusWithoutScrolling(buttonRef.current)
+    openModelMenu()
+  })
+  React.useEffect(() => {
+    if (openRequest === seenOpenRequestRef.current) return
+    seenOpenRequestRef.current = openRequest
+    handleOpenRequest()
+  }, [openRequest])
 
   React.useEffect(() => {
     if (!open) return
