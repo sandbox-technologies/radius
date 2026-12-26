@@ -49,7 +49,6 @@ export default {
     'packages/chat-ui/src/components/__tests__/SystemNoticeView.test.tsx',
     'packages/chat-ui/src/markdown/__tests__/assistantMarkdownComponents.test.tsx',
     'packages/chat-ui/src/UserMessage/__tests__/UserMessage.copy.test.tsx',
-    'packages/chat-core/src/__tests__/StreamingSessionService.test.ts',
     'radius/test/chat-surface/codex-model-dropdown.test.tsx',
     'radius/test/chat-surface/codex-native-activity.test.tsx',
     'radius/test/chat-surface/codex-subagent-workspace.test.tsx',

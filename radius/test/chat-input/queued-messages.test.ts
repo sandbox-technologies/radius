@@ -73,10 +73,9 @@ test('the confirmed queue steer stays anchored to its stamped turn when a later 
 })
 
 test('Radius composer prepares queued payloads once and drains them after the active turn', async () => {
-  const [helpersSource, bridgeSource, streamingServiceSource, internalPageSource] = await Promise.all([
+  const [helpersSource, bridgeSource, internalPageSource] = await Promise.all([
     readFile(join(repoRoot, 'radius/src/renderer/features/chat/components/chat-surface.helpers.ts'), 'utf8'),
     readFile(join(repoRoot, 'radius/src/renderer/features/tabs/hooks/chat-command-bridge.ts'), 'utf8'),
-    readFile(join(repoRoot, 'packages/chat-core/src/StreamingSessionService.ts'), 'utf8'),
     readChatPageSource(
       'chat-editor-content.ts', 'use-chat-composer-state.ts', 'use-chat-session.ts',
       'use-chat-history.ts', 'use-chat-submission.ts', 'use-chat-queue.ts',
@@ -110,5 +109,4 @@ test('Radius composer prepares queued payloads once and drains them after the ac
   assert.doesNotMatch(bridgeSource, /chatConversationCancel|chatTurnSteer/)
   assert.match(internalPageSource, /mutateConversation\(\{\s*type: 'steer'/)
   assert.match(internalPageSource, /mutateConversation\(\{\s*type: 'cancel'/)
-  assert.match(streamingServiceSource, /case 'append-message': \{[\s\S]*appendChunk\.message\.role === 'user'[\s\S]*assistantMessage = null/)
 })

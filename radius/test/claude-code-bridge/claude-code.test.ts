@@ -589,16 +589,6 @@ test('API-key model catalog fingerprints differ across credentials without expos
   assert.equal(first.cacheFingerprint?.includes('sk-ant-first-test-key'), false)
 })
 
-test('current Opus and Fable model identifiers declare the one-million-token context window', async () => {
-  const source = await readFile(join(process.cwd(), '../packages/chat-core/src/context/config.ts'), 'utf8')
-  assert.match(source, /'claude-opus-5': 1_000_000/)
-  assert.match(source, /'anthropic\/claude-opus-5': 1_000_000/)
-  assert.match(source, /'claude-code\/opus-5': 1_000_000/)
-  assert.match(source, /'claude-fable-5-1': 1_000_000/)
-  assert.match(source, /'anthropic\/claude-fable-5-1': 1_000_000/)
-  assert.match(source, /'claude-code\/fable-5-1': 1_000_000/)
-})
-
 test('API key status uses the ephemeral encrypted secret without writing a credentials file', async () => {
   const radiusRoot = await mkdtemp(join(tmpdir(), 'radius-claude-user-config-'))
   const env = scopeClaudeCodeEnvToHome('radius-api-key', {

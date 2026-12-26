@@ -67,16 +67,6 @@ export {
 export { ChatEmptyState } from './shells/ChatEmptyState'
 
 // ----------------------------------------------------------------------------
-// Hooks — primary chat session driver
-// ----------------------------------------------------------------------------
-export {
-  useChatSession,
-  type UseChatSessionOptions,
-  type UseChatSessionReturn,
-  type UseChatSessionExtras,
-} from './hooks/useChatSession'
-
-// ----------------------------------------------------------------------------
 // Public ChatInput / composer types — used by every host that owns its own
 // ChatInput state. The implementation lives in `./composer/composerTypes`.
 // ----------------------------------------------------------------------------

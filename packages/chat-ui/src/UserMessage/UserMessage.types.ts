@@ -79,9 +79,8 @@ export type FormatConsoleLogsSnapshot = (logs: ConsoleLogsLike) => ConsoleLogsSn
 export type ExtractMentionContexts = (editorJSON: unknown) => MentionContextDescriptor[]
 
 /**
- * Lifecycle phases used to detect whether a turn is mid-flight; mirrors
- * the desktop StreamingSessionLifecycle but uses plain strings so the
- * shared component does not depend on chat-core internals.
+ * Lifecycle phases used to detect whether a turn is mid-flight. Plain
+ * strings keep the shared component independent of chat-core internals.
  */
 export type SessionLifecyclePhase =
   | 'idle'
