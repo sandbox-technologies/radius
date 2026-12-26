@@ -15,6 +15,7 @@ export const zhCN: TranslationCatalogShape<RadiusEnCatalog> = {
       languageEnglish: 'English',
       languageChineseSimplified: '简体中文',
       languageSystem: '跟随系统',
+      languageRelaunchDescription: '重启 Radius 以更新开发者工具和内置浏览器界面。',
     },
   },
   appMenu: {
