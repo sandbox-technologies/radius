@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
+import { readdirSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -74,12 +75,14 @@ test('partial tarballs are cleaned before retry and only verified bytes replace 
   await downloadFile(url, destination, { ...quick, expectedSha256,
     onRetry() {
       retries++
-      observations.push(Promise.all([readdir(dir), readFile(destination, 'utf8')]))
+      // Read synchronously: the next attempt's temporary directory can appear
+      // before an async read runs, which made this assertion flaky on CI.
+      observations.push([readdirSync(dir), readFileSync(destination, 'utf8')])
     },
   })
   assert.equal(requests, 2)
   assert.equal(retries, 1)
-  assert.deepEqual(await Promise.all(observations), [[['headers.tar.gz'], 'previous cache']])
+  assert.deepEqual(observations, [[['headers.tar.gz'], 'previous cache']])
   assert.deepEqual(await readFile(destination), bytes)
   assert.deepEqual(await readdir(dir), ['headers.tar.gz'])
 })
