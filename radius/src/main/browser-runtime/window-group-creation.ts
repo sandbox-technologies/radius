@@ -5,6 +5,7 @@ import { prepareWindowCreationUrl } from './split-url-policy'
 import { browserShellMetadataWithTabExtras, browserShellTabExtrasFromMetadata, type BrowserShellTabExtras } from '@shared/tabs/tab-extras'
 import { isProjectFolderTabGroup, type TabGroup } from '@shared/tabs/tab-group-observation'
 import { isValidAddressBarUrl, normalizeAddressBarInput } from '@shared/navigation/omnibox/url'
+import { FOCUSED_NEWTAB_URL, NEWTAB_URL } from '@shared/internal-pages/urls'
 import { withInitialChatComposerFocus } from '@shared/chat/chat-url'
 import type { NewtabSeedResolver } from './split-url-policy'
 
@@ -74,7 +75,8 @@ export class WindowGroupCreationService {
     const placement = { groupId: nativeId }
     const raw = (value.url as string | undefined)?.trim() ?? ''
     const active = value.active !== false
-    let receipt = active && !raw && value.tabExtras === undefined && !group.managed && !group.projectId
+    const blank = !raw || raw === NEWTAB_URL || raw === FOCUSED_NEWTAB_URL
+    let receipt = active && blank && value.tabExtras === undefined && !group.managed && !group.projectId
       && !group.workspaceKind && !workspace && !nativeScope && group.kind !== 'project-chat'
       ? this.promoteInFolder(model, group) : undefined
     if (!receipt) {

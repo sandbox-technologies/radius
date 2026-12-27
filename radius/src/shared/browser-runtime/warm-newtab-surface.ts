@@ -1,4 +1,5 @@
 import {
+  isReadyChatCommand,
   WARM_NEWTAB_ADOPT_ACK_TIMEOUT_MS,
   WARM_NEWTAB_PAGE_ADOPT_ACK_CHANNEL,
   WARM_NEWTAB_PAGE_ADOPT_CHANNEL,
@@ -139,16 +140,6 @@ function payloadAdoptId(payload: unknown): string | null {
   if (payload === null || typeof payload !== 'object') return null
   const adoptId = (payload as { adoptId?: unknown }).adoptId
   return typeof adoptId === 'string' && adoptId ? adoptId : null
-}
-
-function isReadyChatCommand(payload: unknown, expectedGeneration: string): boolean {
-  return (
-    payload !== null &&
-    typeof payload === 'object' &&
-    (payload as { type?: unknown }).type === 'ready' &&
-    (payload as { capabilities?: { warmNewtabReset?: unknown } }).capabilities?.warmNewtabReset === 1 &&
-    (payload as { presentationGeneration?: unknown }).presentationGeneration === expectedGeneration
-  )
 }
 
 export class WarmNewtabSurfaceKeeper<H extends WarmNewtabSurfaceHandle> {

@@ -34,7 +34,7 @@ struct RadiusNativeViewportPresentationGate {
 @MainActor
 final class RadiusNativeViewportLoadingView: NSView {
   private let shape = CAShapeLayer()
-  private var openingLabel: NSTextField?
+  private var coversNewChat = false
   override var isFlipped: Bool { true }
   // Covered pages must not receive a click before their pixels are exposed.
   override func hitTest(_ point: NSPoint) -> NSView? {
@@ -60,27 +60,18 @@ final class RadiusNativeViewportLoadingView: NSView {
     // The controller removes this view on receipt, hide, or target replacement.
     guard let destination, destination.hasPrefix("radius://chat/"),
       let url = URLComponents(string: destination), url.host == "chat",
-      openingLabel != nil || url.queryItems?.contains(where: {
+      coversNewChat || url.queryItems?.contains(where: {
         $0.name == "radiusChatCreation" && $0.value?.isEmpty == false
       }) == true else {
       layer?.backgroundColor = NSColor.clear.cgColor
-      openingLabel?.removeFromSuperview()
-      openingLabel = nil
+      coversNewChat = false
       setAccessibilityLabel("Loading page")
       return
     }
-    layer?.backgroundColor = NSColor(white: dark ? 0.063 : 0.984, alpha: 1).cgColor
-    if openingLabel == nil {
-      let label = NSTextField(labelWithString: "Opening chat…")
-      label.font = .systemFont(ofSize: 14, weight: .medium)
-      label.alignment = .center
-      label.lineBreakMode = .byTruncatingTail
-      label.setAccessibilityElement(false)
-      setAccessibilityLabel(label.stringValue)
-      addSubview(label)
-      openingLabel = label
-    }
-    openingLabel?.textColor = NSColor(white: dark ? 0.78 : 0.35, alpha: 1)
-    openingLabel?.frame = NSRect(x: 0, y: floor(bounds.midY - 10), width: bounds.width, height: 20)
+    // Match chat/index.html while the old page is still behind the input gate.
+    coversNewChat = true
+    let white: CGFloat = dark ? 27.0 / 255 : 250.0 / 255
+    layer?.backgroundColor = NSColor(srgbRed: white, green: white, blue: white, alpha: 1).cgColor
+    setAccessibilityLabel("Opening chat…")
   }
 }

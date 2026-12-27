@@ -206,7 +206,7 @@ target = "new-tab"
     BROWSER_SHELL_KEEP_WINDOWS_HIDDEN: '0', BSHELL_TEST_BRIDGE: '1', RADIUS_AUTH_BYPASS: '1',
     ELECTRON_RENDERER_URL: origin }
   if (warmOnly) {
-    env.RADIUS_ENABLE_WARM_NEWTAB_SURFACE = '1'
+    delete env.RADIUS_ENABLE_WARM_NEWTAB_SURFACE
     delete env.RADIUS_DISABLE_WARM_NEWTAB_SURFACE
   }
   if (resilienceOnly) {

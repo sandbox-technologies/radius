@@ -1,24 +1,15 @@
-import type { WebContents } from 'electron'
+// Compatibility for Electron releases before BrowserTabs.setPrerenderPolicy.
 import { WarmNewtabSurfaceKeeper, type WarmNewtabSurfaceHandle } from '@shared/browser-runtime/warm-newtab-surface'
-import type { NewtabPresentationSeed } from '@shared/internal-pages/newtab-presentation-seed'
-import { stripNewtabPresentationSeedFromUrl, withNewtabPresentationSeed } from '@shared/internal-pages/newtab-presentation-seed'
-import { stripChatCreationSeed } from '@shared/chat/chat-creation-seed'
-import { stripInitialChatComposerFocus } from '@shared/chat/chat-url'
+import { withNewtabPresentationSeed } from '@shared/internal-pages/newtab-presentation-seed'
+import { bootUrls, type NativeMessage, type ChatPagePort, type ChatPagePortWindow } from './window-chat-page'
+import type { WebContents } from 'electron'
 import { metadataWithRadiusCoreSurfaceInstanceForInternalPageUrl } from '@shared/internal-pages/urls'
 
-type NativeMessage = { webContentsHandleId: number; url: string; message: {
-  kind?: string; channel?: string; args?: unknown; documentId?: string; documentNavigationId?: number
-} }
-export interface NativeWarmSurfaceWindow {
-  isDestroyed(): boolean
+export interface NativeWarmSurfaceWindow extends ChatPagePortWindow {
   getBrowserPrewarmBudget(): { limit: number; reserved: number; retiring: number; canCreate: boolean }
   createDetachedBrowserSurface(options: Record<string, unknown>): { webContentsHandleId: number; webContents: WebContents } | null
   destroyDetachedBrowserSurface(id: number): boolean
-  setBrowserSurfaceMessagesEnabled(id: number, enabled: boolean): boolean
-  postBrowserSurfaceMessage(id: number, documentId: string, channel: string, payload: unknown): Promise<void>
   promoteDetachedWebContents(id: number, options: Record<string, unknown>): { promoted: boolean; reason?: string }
-  on(event: 'browser-surface-message', listener: (event: unknown, payload: NativeMessage) => void): unknown
-  removeListener(event: 'browser-surface-message', listener: (event: unknown, payload: NativeMessage) => void): unknown
 }
 function hasNativeSurfaceApi(value: unknown): value is NativeWarmSurfaceWindow {
   return value !== null && typeof value === 'object' && [
@@ -31,29 +22,15 @@ export function requireNativeWarmSurfaceWindow(value: unknown): NativeWarmSurfac
   if (!hasNativeSurfaceApi(value)) throw Error('This Electron build lacks native detached-surface ownership')
   return value
 }
-export interface WindowWarmSurfacePort {
+export interface WindowWarmSurfacePort extends ChatPagePort {
   window: NativeWarmSurfaceWindow
-  enabled(): boolean
-  authorized(): boolean
-  target(): string
-  options(url: string): Record<string, unknown>
-  seed(): NewtabPresentationSeed
   observePrewarmBudget(changed: () => void): () => void
   schedule?(callback: () => void, initial: boolean): () => void
   /** Observes the existing native frame fence; must not replace its waiter. */
   observePresentation?(presented: () => void): () => void
 }
-type Handle = WarmNewtabSurfaceHandle & { metadata: unknown; release(): void; receive(message: NativeMessage): void }
 
-// Boot removes one-shot presentation parameters with replaceState. Accept
-// only those exact removals, never a changed seed, route, scope or fragment.
-function bootUrls(url: string): Set<string> {
-  const urls = new Set([url])
-  for (const strip of [stripNewtabPresentationSeedFromUrl, stripChatCreationSeed, stripInitialChatComposerFocus]) {
-    for (const candidate of [...urls]) urls.add(strip(candidate))
-  }
-  return urls
-}
+type Handle = WarmNewtabSurfaceHandle & { metadata: unknown; release(): void; receive(message: NativeMessage): void }
 
 /** Optional prewarm belongs to the native window, not the host document.
  * There is one surface, one generation and one synchronous native promotion.
@@ -136,6 +113,9 @@ export class WindowWarmSurface {
   }
   hold(id: string): void { this.holds.add(id); this.keeper?.holdRefill(id) }
   release(id: string): void { this.holds.delete(id); this.keeper?.releaseRefill(id) }
+  open(cause?: unknown): number | null {
+    return this.promoteTab({ highlighted: true, ...(cause ? { currentWindowCauseJson: JSON.stringify(cause) } : {}) })
+  }
   promote(options: Record<string, unknown>): boolean {
     return this.promoteTab(options) !== null
   }

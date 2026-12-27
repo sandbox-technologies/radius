@@ -12,12 +12,21 @@ import {
   WARM_NEWTAB_SURFACE_DISABLE_ENV,
   WARM_NEWTAB_SURFACE_ENABLE_ENV,
   isWarmNewtabSurfaceDisabled,
+  managedChatPrewarmEnabled,
 } from '../../src/shared/tabs/warm-newtab-surface.ts'
 
 type Listener = (payload: unknown) => void
 const PRESENTATION_GENERATION = 'presentation:test'
 
-test('warm newtab surface is opt-in and force-disable wins', () => {
+test('managed windows prewarm by default and respect both opt-outs', () => {
+  assert.equal(managedChatPrewarmEnabled({}), true)
+  assert.equal(managedChatPrewarmEnabled({ [WARM_NEWTAB_SURFACE_ENABLE_ENV]: '0' }), false)
+  assert.equal(managedChatPrewarmEnabled({
+    [WARM_NEWTAB_SURFACE_ENABLE_ENV]: '1', [WARM_NEWTAB_SURFACE_DISABLE_ENV]: '1',
+  }), false)
+})
+
+test('legacy warm newtab surface is opt-in and force-disable wins', () => {
   assert.equal(isWarmNewtabSurfaceDisabled({}), true)
   assert.equal(isWarmNewtabSurfaceDisabled({
     [WARM_NEWTAB_SURFACE_ENABLE_ENV]: '1',

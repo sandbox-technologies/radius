@@ -7,6 +7,7 @@ import {
   type Session,
 } from 'electron'
 
+import { managedChatPrewarmEnabled } from '@shared/tabs/warm-newtab-surface'
 import type { BrowserShellProfileRecord } from '@shared/profiles/contracts'
 import {
   parseRadiusWebUiResourceBundleManifest,
@@ -97,7 +98,12 @@ async function registerRadiusWebUiResourceBundles(
     }
   }
 
-  const registration = await contentViewPages.registerResourceBundleManifest(manifest, {
+  // Managed Electron windows may prepare the exact blank route only. Radius
+  // uses raw session restore and its own seeded, document-fenced handshake.
+  const bundles = manifest.bundles.map(bundle =>
+    managedChatPrewarmEnabled() && bundle.name === 'chat' && bundle.patterns.length === 1 && bundle.patterns[0] === '/chat'
+      ? { ...bundle, prerender: true } : bundle)
+  const registration = await contentViewPages.registerResourceBundleManifest({ ...manifest, bundles }, {
     baseDirectory: resourcesPath,
   })
 

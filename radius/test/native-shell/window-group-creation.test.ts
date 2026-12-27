@@ -179,3 +179,19 @@ test('native rejection is not replayed and post-commit focus failure retains acc
   assert.match(result.focusWarning, /Focus unavailable/)
   assert.equal(accepted.calls.length, 1)
 })
+
+test('a focused blank chat can promote inside an ordinary folder, never a project or existing chat', async () => {
+  for (const project of [false, true]) {
+    for (const url of ['radius://chat/', 'radius://chat/?id=existing']) {
+      const f = fixture()
+      if (!project) f.model.groups[0].metadataJson = JSON.stringify({ radius: { group: { id: 'repo', kind: 'user' } } })
+      f.model.ids.push(10)
+      f.model.states.push({ id: 10, groupId: 7 })
+      let attempts = 0
+      f.port.promoteWarm = () => { attempts++; return null }
+      await f.service.execute('open', { groupId: 'native-7', url })
+      assert.equal(attempts, !project && url === 'radius://chat/' ? 1 : 0)
+      assert.equal(f.calls.length, 1)
+    }
+  }
+})

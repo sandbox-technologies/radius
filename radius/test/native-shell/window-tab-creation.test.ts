@@ -74,7 +74,7 @@ test('unanchored URL, background, warm and resolved workspace creation need no w
   }
   const f = fixture()
   f.port.window.getBrowserTabModelSnapshot = () => { throw Error('Unexpected full snapshot') }
-  f.port.promoteWarm = () => { f.model.ids.push(42); f.model.activeTabId = 42; return 42 }
+  f.port.openDefault = () => { f.model.ids.push(42); f.model.activeTabId = 42; return 42 }
   assert.equal((await f.service.execute('open', {})).tabId, 42)
   assert.equal(f.calls.length, 0)
 })
@@ -99,7 +99,7 @@ test('page attachments still read and validate their actual native source on una
 
 test('accepted native prewarm is never followed by cold creation, even when focus fails', async () => {
   const f = fixture()
-  f.port.promoteWarm = () => { f.model.ids.push(42); f.model.activeTabId = 42; return 42 }
+  f.port.openDefault = () => { f.model.ids.push(42); f.model.activeTabId = 42; return 42 }
   f.port.focus = async () => { throw Error('Post-commit focus failed') }
   const result = await f.service.execute('open', {})
   assert.equal(result.tabId, 42)
@@ -110,7 +110,7 @@ test('accepted native prewarm is never followed by cold creation, even when focu
 test('cold creation remains exact-once when prewarm is unavailable; placed/background tabs never consume it', async () => {
   for (const input of [{}, { active: false }, { afterTabId: 1 }]) {
     const f = fixture(); let warm = 0
-    f.port.promoteWarm = () => { warm++; return null }
+    f.port.openDefault = () => { warm++; return null }
     await f.service.execute('open', input)
     assert.equal(f.calls.length, 1)
     assert.equal(warm, Object.keys(input).length ? 0 : 1)
@@ -281,5 +281,18 @@ test('terminal and diff automation destinations resolve explicit workspace scope
     assert.equal(browserShellTabExtrasFromMetadata(f.calls[0].options.metadata)?.projectPath, '/repo')
     await assert.rejects(f.service.execute('open', { url, workspace: { rootPath: '/other', label: 'Other' } }), /destination workspace/)
     assert.equal(f.calls.length, 1)
+  }
+})
+
+test('plain chat promotes before building a cold destination and scoped URLs never consume the spare', async () => {
+  const f = fixture()
+  f.port.openDefault = () => 42
+  f.port.policy.newTabOptions = () => { throw Error('Unexpected cold preparation') }
+  assert.equal((await f.service.execute('open', { url: 'radius://chat/' })).tabId, 42)
+  for (const url of ['radius://chat/?id=existing', 'radius://chat/?projectPath=other', 'https://example.org/']) {
+    const cold = fixture()
+    cold.port.openDefault = () => { throw Error('Unexpected promotion') }
+    await cold.service.execute('open', { url })
+    assert.equal(cold.calls.length, 1)
   }
 })
