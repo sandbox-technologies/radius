@@ -18,7 +18,7 @@ export interface WindowTabCreationPort {
   authorize(): () => boolean
   profileId(): string
   seed: NewtabSeedResolver
-  promoteWarm?(url: string): number | null
+  openDefault?(url: string): number | null
   workspace?(request: WorkspaceTabDescriptor): Promise<WorkspaceTabDescriptor>
   focus(tabId: number, mode: CreatedTabFocus): Promise<void>
   report?(error: unknown): void
@@ -77,14 +77,14 @@ export class WindowTabCreationService {
     if (workspace && (workspace.rootPath !== request?.rootPath || workspace.worktreeStatus === 'deleting')) throw Error('The requested workspace is no longer available')
     const placement = value.afterTabId === undefined ? undefined : { afterTabId: value.afterTabId as number }
     const mode = (value.focus as CreatedTabFocus | undefined) ?? (!raw ? 'address' : isChatComposerSurfaceUrl(url) ? 'chat-composer' : 'page')
-    // Only a plain request can use the already validated, already seeded
+    // Only a plain request can use the default page factory or a prepared
     // document. Never strip query data supplied by a caller to make it fit.
     const blank = !raw || url === NEWTAB_URL || url === FOCUSED_NEWTAB_URL
-    const warmId = blank && value.active !== false && !placement && !workspace && value.tabExtras === undefined
-      ? this.port.promoteWarm?.(raw ? url : NEWTAB_URL) : null
+    const defaultTabId = blank && value.active !== false && !placement && !workspace && value.tabExtras === undefined
+      ? this.port.openDefault?.(raw ? url : NEWTAB_URL) : null
     let receipt: { tabId: number }
-    if (warmId) {
-      receipt = { tabId: warmId }
+    if (defaultTabId) {
+      receipt = { tabId: defaultTabId }
     } else {
       const prepared = prepareWindowCreationUrl(model, placement, url, value.tabExtras, profile, this.port.seed,
         workspace ? workspaceTabExtras(workspace) : undefined)

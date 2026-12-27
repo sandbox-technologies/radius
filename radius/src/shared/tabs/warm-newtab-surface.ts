@@ -1,5 +1,6 @@
 /**
- * Warm newtab surface protocol — opt-in Cmd+T experiment.
+ * Blank chat preparation protocol. Electron owns the document lifecycle
+ * on builds supporting BrowserTabs.setPrerenderPolicy.
  *
  * The window session keeps ONE hidden, detached, already-navigated chat
  * surface per window (the singleton "warm surface"). The main-process Cmd+T
@@ -62,6 +63,16 @@ export const WARM_NEWTAB_SURFACE_ENABLE_ENV = 'RADIUS_ENABLE_WARM_NEWTAB_SURFACE
 
 /** Handshake budget: past this the shell falls back to the cold path. */
 export const WARM_NEWTAB_ADOPT_ACK_TIMEOUT_MS = 100
+
+export function isReadyChatCommand(payload: unknown, expectedGeneration: string): boolean {
+  return (
+    payload !== null &&
+    typeof payload === 'object' &&
+    (payload as { type?: unknown }).type === 'ready' &&
+    (payload as { capabilities?: { warmNewtabReset?: unknown } }).capabilities?.warmNewtabReset === 1 &&
+    (payload as { presentationGeneration?: unknown }).presentationGeneration === expectedGeneration
+  )
+}
 
 export interface WarmNewtabAvailabilityPayload {
   ready: boolean

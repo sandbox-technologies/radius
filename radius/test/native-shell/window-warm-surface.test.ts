@@ -3,11 +3,12 @@ import test from 'node:test'
 import { EventEmitter } from 'node:events'
 import type { WebContents } from 'electron'
 import { WindowWarmSurface, type WindowWarmSurfacePort } from '../../src/main/browser-runtime/window-warm-surface'
+import { configureChatPage } from '../../src/main/browser-runtime/window-chat-page'
 import { createNewtabPresentationSeed, stripNewtabPresentationSeedFromUrl } from '@shared/internal-pages/newtab-presentation-seed'
 import { withChatCreationSeed, stripChatCreationSeed } from '@shared/chat/chat-creation-seed'
 
 function fixture(observePresentation = false) {
-  const events = new EventEmitter(), idle: (() => void)[] = [], destroyed: number[] = [], promotions: number[] = [], posted: unknown[] = []
+  const events = new EventEmitter(), idle: (() => void)[] = [], destroyed: number[] = [], promotions: number[] = [], posted: { id: number; document: string; channel: string; args: unknown }[] = []
   const guests = new Map<number, EventEmitter & { url: string; dead: boolean; isDestroyed(): boolean }>()
   let authorized = true, enabled = true, nextId = 10, promoted = true
   let canCreate = true
@@ -310,4 +311,66 @@ test('an already-destroyed guest releases message and navigation subscriptions',
   assert.equal(guest.listenerCount('render-process-gone'), 0)
   assert.equal(f.service.promote({}), false)
   f.service.dispose()
+})
+
+function managedFixture() {
+  const f = fixture()
+  f.service.dispose()
+  type Tabs = Parameters<typeof configureChatPage>[0]
+  let policy!: Parameters<NonNullable<Tabs['setPrerenderPolicy']>>[0]
+  const calls: unknown[] = []
+  const tabs = { create: (request?: unknown) => { calls.push(request); return 42 } }
+  assert.equal(configureChatPage(tabs, f.port), null)
+  const service = configureChatPage({
+    ...tabs,
+    setPrerenderPolicy(next) {
+      policy = next
+      return { refresh() {}, dispose() {}, promote: commit => commit(42, 'chat') ? 42 : null }
+    },
+  }, f.port)!
+  const page = policy.create()
+  const { webContentsHandleId: id } = f.port.window.createDetachedBrowserSurface({ ...page, disposablePrewarm: true })!
+  const controller = new AbortController()
+  const activate: (() => void)[] = []
+  policy.prepare({
+    id, url: page.url, version: policy.version()!, signal: controller.signal,
+    invalidate: () => controller.abort(), ready: callback => activate.push(callback),
+  })
+  return { ...f, id, service, policy, calls, activate, controller }
+}
+
+test('managed chat waits for the current editor and commits to the same native document', () => {
+  const f = managedFixture()
+  f.ready(f.id, 'stale')
+  assert.equal(f.posted.length, 0)
+  f.guests.get(f.id)!.url = 'radius://chat/'
+  f.ready(f.id)
+  assert.equal(f.activate.length, 1)
+  assert.equal(f.posted.length, 1)
+  f.activate[0]()
+  assert.deepEqual(f.posted.map(({ document, channel }) => [document, channel]), [
+    ['native-token:1', 'newtab:adopt'], ['native-token:1', 'newtab:adopt-commit'],
+  ])
+  f.controller.abort()
+  assert.equal(f.events.listenerCount('browser-surface-message'), 0)
+})
+
+test('managed chat retires replaced documents and respects overrides and authorization', () => {
+  const f = managedFixture()
+  f.message(f.id, 'chat:command', {})
+  f.message(f.id, 'chat:command', {}, { message: { kind: 'message', documentId: 'new', documentNavigationId: 2 } })
+  assert.equal(f.controller.signal.aborted, true)
+  f.ready(f.id)
+  assert.equal(f.activate.length, 0)
+  assert.equal(f.service.open(), 42)
+  assert.equal(f.service.promoteTabWith((id, metadata) => id === 42 && metadata === 'chat'), 42)
+  const version = f.policy.version()
+  f.reseed()
+  assert.notEqual(f.policy.version(), version)
+  f.disable()
+  assert.equal(f.policy.version(), null)
+  assert.equal(f.service.open(), null)
+  f.retire()
+  assert.throws(() => f.policy.create(), /no longer available/)
+  assert.deepEqual(f.calls, [undefined])
 })
