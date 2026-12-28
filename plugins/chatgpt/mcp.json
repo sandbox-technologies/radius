@@ -1,0 +1,28 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "radius": {
+      "type": "streamable-http",
+      "url": "https://cloud-agents.radiusbrowser.com/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "authorizationUrl": "https://auth.radiusbrowser.com/oauth2/authorize",
+            "tokenUrl": "https://auth.radiusbrowser.com/oauth2/token",
+            "client": {
+              "mode": "cimd"
+            },
+            "resource": "https://cloud-agents.radiusbrowser.com/mcp",
+            "baseScopes": [
+              "openid",
+              "profile",
+              "email",
+              "offline_access"
+            ]
+          }
+        }
+      }
+    }
+  }
+}
