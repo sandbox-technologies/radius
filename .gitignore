@@ -46,7 +46,8 @@ Thumbs.db
 .codex/
 .cursor/
 .agents/*
-# Shared contributor skills are tracked; everything else under .agents/ stays local.
+# Shared contributor skills and the plugin marketplace are tracked; everything else under .agents/ stays local.
 !.agents/skills/
+!.agents/plugins/
 .tab-context-debug.log
 

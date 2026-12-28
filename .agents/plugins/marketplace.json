@@ -1,0 +1,12 @@
+{
+  "name": "radius",
+  "interface": { "displayName": "Radius" },
+  "plugins": [
+    {
+      "name": "radius",
+      "source": { "source": "local", "path": "./plugins/chatgpt" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Developer Tools"
+    }
+  ]
+}

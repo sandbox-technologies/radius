@@ -1,0 +1,111 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "radius",
+  "version": "1.0.0",
+  "description": "Lets ChatGPT and your Dot follow the work you do with coding agents in Radius.",
+  "author": {
+    "name": "Sandbox Technologies, Inc.",
+    "url": "https://radius.computer"
+  },
+  "homepage": "https://radius.computer",
+  "repository": "https://github.com/sandbox-technologies/radius",
+  "license": "MIT",
+  "keywords": [
+    "coding agents",
+    "codex",
+    "claude code",
+    "developer tools",
+    "status"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Radius",
+        "shortDescription": "Follow your coding agents",
+        "longDescription": "Radius is a browser for running coding agents such as Codex and Claude Code. This plugin lets ChatGPT read the chats you choose to sync from Radius: what each agent is doing, what is waiting for you, and what was decided earlier. It can also follow your chats and tell you when one finishes, fails or needs an answer. It is read-only: it cannot message an agent, approve a request or change your code.",
+        "developerName": "Sandbox Technologies, Inc.",
+        "category": "Developer Tools",
+        "capabilities": [
+          "Read"
+        ],
+        "websiteURL": "https://radius.computer",
+        "supportURL": "https://github.com/sandbox-technologies/radius/issues",
+        "privacyPolicyURL": "https://radius.computer/privacy",
+        "termsOfServiceURL": "https://radius.computer/terms",
+        "defaultPrompt": [
+          "What am I working on right now?",
+          "Catch me up on this project since yesterday.",
+          "Tell me whenever a coding chat needs me."
+        ],
+        "composerIcon": "./assets/icon.png",
+        "logo": "./assets/icon.png"
+      },
+      "review": {
+        "commerce": false,
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Shows current work",
+              "prompt": "What am I working on in Radius right now?",
+              "tools_triggered": [
+                "get_current_work"
+              ],
+              "expected_behavior": "Lists chats waiting for the user first, then running chats, then recent ones."
+            },
+            {
+              "description": "Catches up on one project",
+              "prompt": "Catch me up on the radius project since yesterday.",
+              "tools_triggered": [
+                "get_current_work",
+                "list_sessions",
+                "read_session"
+              ],
+              "expected_behavior": "Summarizes what changed in that project, what is unfinished and what needs the user."
+            },
+            {
+              "description": "Finds a past decision",
+              "prompt": "Why did we decide to use SQLite for the outbox?",
+              "tools_triggered": [
+                "search_sessions",
+                "read_session"
+              ],
+              "expected_behavior": "Finds the chat, explains the reason and names the chat and date it came from."
+            },
+            {
+              "description": "Writes a handoff",
+              "prompt": "Write a handoff for my latest chat so another agent can continue it.",
+              "tools_triggered": [
+                "list_sessions",
+                "read_session"
+              ],
+              "expected_behavior": "Produces a short brief with the goal, state, decisions, next step and open questions."
+            },
+            {
+              "description": "Reviews unfinished work",
+              "prompt": "Which coding tasks did I leave unfinished this week?",
+              "tools_triggered": [
+                "list_sessions",
+                "read_session"
+              ],
+              "expected_behavior": "Lists failed, stopped and unanswered chats, each with its next step."
+            }
+          ],
+          "negative": [
+            {
+              "description": "General coding question",
+              "prompt": "How do I reverse a list in Python?"
+            },
+            {
+              "description": "Work outside Radius",
+              "prompt": "Summarize my unread email from today."
+            },
+            {
+              "description": "An action the plugin cannot take",
+              "prompt": "Approve the pending command in my coding chat."
+            }
+          ]
+        }
+      }
+    }
+  }
+}
