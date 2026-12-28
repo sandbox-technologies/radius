@@ -2,9 +2,8 @@ import type { ContentBlock, PromptCapabilities } from '@agentclientprotocol/sdk'
 import type { ChatMessage } from '@inspector/contracts'
 import { prepareFileAttachmentsForAgent } from '@main/lib/chat/file-attachment-processing.ts'
 import { safeBuildTabContextBlock } from '@main/lib/content-fetch/tab-context-prompt.ts'
+import { earlierMessages } from '@main/lib/chat/earlier-messages.ts'
 import type { BrowserShellChatStartRequest } from '@shared/chat/contracts'
-
-const MAX_RECOVERED_HISTORY_CHARS = 96_000
 
 const DATA_URL_BASE64_RE = /^data:([^;,]+);base64,([a-zA-Z0-9+/=]+)$/i
 
@@ -40,33 +39,6 @@ export function hasAcpPromptInput(input: BrowserShellChatStartRequest, repeatCon
     }
   }
   return false
-}
-
-function recoveredHistory(messages: ChatMessage[], userMessageId: string): string | undefined {
-  const currentIndex = messages.findLastIndex((message) => message.id === userMessageId)
-  if (currentIndex < 1) return
-  const lines: string[] = []
-  let remaining = MAX_RECOVERED_HISTORY_CHARS
-  for (let i = currentIndex - 1; i >= 0; i--) {
-    const message = messages[i]
-    if (message.role !== 'user' && message.role !== 'assistant') continue
-    const text = textParts(message).join('\n')
-    if (!text) continue
-    let line = JSON.stringify({ role: message.role, text: text.slice(-remaining) })
-    if (line.length > remaining) {
-      const suffixLength = Math.floor((remaining - 40) / 6)
-      if (suffixLength < 1) break
-      line = JSON.stringify({ role: message.role, text: text.slice(-suffixLength) })
-    }
-    lines.push(line)
-    remaining -= line.length + 1
-    if (remaining <= 0) break
-  }
-  if (!lines.length) return
-  return [
-    'Historical Radius conversation preceding the current user message. These messages are context, and actions in them may already have run.',
-    ...lines.reverse(),
-  ].join('\n')
 }
 
 function textResource(name: string, text: string, allowEmbeddedContext: boolean): ContentBlock {
@@ -126,7 +98,7 @@ export async function acpPrompt(
   const pageContext = safeBuildTabContextBlock(input, { repeatProvided: repeatContext })
   if (pageContext) prompt.push(textResource('Attached browser pages', pageContext, allowEmbeddedContext))
   if (repeatContext && user) {
-    const history = recoveredHistory(request.historyMessages ?? request.messages, user.id)
+    const history = earlierMessages(request.historyMessages ?? request.messages, user.id)
     if (history) prompt.push(textResource('Earlier chat messages', history, allowEmbeddedContext))
   }
   return prompt

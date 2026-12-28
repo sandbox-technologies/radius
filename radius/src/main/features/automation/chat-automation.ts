@@ -1,3 +1,4 @@
+import { isAbsolute } from 'node:path'
 import {
   decodeChatCursor,
   encodeChatCursor,
@@ -7,12 +8,15 @@ import {
   type RadiusChatEventsPage,
   type RadiusChatStatus,
 } from '@sandbox-technologies/radius-cli/protocol'
+import type { CloudHistoryChatSummary } from '@inspector/contracts/cloud-history'
 import type { BrowserShellPermissionReplyResponse } from '@shared/chat/contracts'
 
 import type { ChatConversationJournalPage } from '@main/lib/chat/chat-turn-service'
 
 /** What chat automation needs from the turn service; narrow so it can be faked. */
 export interface ChatAutomationHost {
+  syncedChats: (project?: string) => Promise<CloudHistoryChatSummary[]>
+  pullChat: (chatId: string, projectPath: string) => Promise<{ conversationId: string; projectPath: string; added: number }>
   cancelConversation: (conversationId: string) => void
   readConversationJournal: (
     conversationId: string,
@@ -73,14 +77,28 @@ async function requirePage(
 /** True for the chat verbs the main process answers itself; `send` belongs to the window. */
 export function isMainChatCommand(command: RadiusAutomationCommand): boolean {
   return command.resource === 'chat'
-    && ['events', 'status', 'approve', 'deny', 'cancel'].includes(command.verb)
+    && ['events', 'status', 'approve', 'deny', 'cancel', 'synced', 'pull'].includes(command.verb)
 }
 
 export async function executeChatCommand(
   command: RadiusAutomationCommand,
   host: ChatAutomationHost,
 ): Promise<unknown> {
+  if (command.verb === 'synced') {
+    return (await host.syncedChats(command.subject?.trim() || undefined)).map((chat) => ({
+      id: chat.chatId, title: chat.title, agent: chat.agent, project: chat.projectKey, computer: chat.machineName,
+      status: chat.status, at: new Date(chat.statusAtMs).toISOString(),
+    }))
+  }
   const conversationId = conversationIdOf(command)
+
+  if (command.verb === 'pull') {
+    const projectPath = command.options?.projectPath
+    if (typeof projectPath !== 'string' || !isAbsolute(projectPath)) {
+      throw failure('INVALID_REQUEST', 'chat pull requires --project-path')
+    }
+    return await host.pullChat(conversationId, projectPath)
+  }
 
   if (command.verb === 'status') {
     return statusOf(conversationId, await requirePage(host, conversationId, null, 0))

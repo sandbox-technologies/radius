@@ -4,6 +4,8 @@ import type { VisualizationIdentity, VisualizationSnapshot } from '@inspector/ch
 import type { VisualizationStateRequest } from '@shared/chat/visualization-contracts'
 import type { InspectorAttachment, InspectorChangeSelection, InspectorChangesPage } from '@shared/chat/inspector'
 import type { SqlitePersistedChatSession } from './chat-history-store'
+import type { HistoryReceipt, HistoryReport } from './history-outbox'
+import type { PulledChat } from './chat-pull'
 import type { InspectorAttachmentState, InspectorOwedChange } from './inspector-attachments'
 
 /** radiusd owns history hydration, menu queries, and chat artifact storage. */
@@ -22,8 +24,16 @@ export interface ChatStorage {
   saveInspectorSnapshot(conversationId: string, attachments: InspectorAttachment[], threadId: string | null, owed?: InspectorOwedChange): Promise<void>
   setInspectorPreferences(conversationId: string, primary: string | null, dismissed: string[]): Promise<void>
   deleteInspectorAttachments(conversationId: string): Promise<void>
+  /** Chat changes the person's Radius account has not been told about, oldest first. */
+  pendingHistory(limit: number): Promise<HistoryReport[]>
+  acknowledgeHistory(receipt: HistoryReceipt): Promise<void>
+  /** Forgets unsent turns after sync is turned off. Pending deletions stay. */
+  discardHistory(): Promise<void>
+  deleteHistory(conversationId: string): Promise<void>
+  importPulledChat(chat: PulledChat): Promise<{ added: number }>
 }
 
 export const CHAT_STORAGE_METHODS = ['estimateTranscriptChars', 'loadHistory', 'upsertConversations',
   'lookupConversation', 'lookupConversations', 'listRecent', 'loadVisualization', 'saveVisualization',
-  'inspectorWorkDirectories', 'readInspectorChanges', 'readInspectorState', 'saveInspectorSnapshot', 'setInspectorPreferences', 'deleteInspectorAttachments'] as const satisfies readonly (keyof ChatStorage)[]
+  'inspectorWorkDirectories', 'readInspectorChanges', 'readInspectorState', 'saveInspectorSnapshot', 'setInspectorPreferences', 'deleteInspectorAttachments',
+  'pendingHistory', 'acknowledgeHistory', 'discardHistory', 'deleteHistory', 'importPulledChat'] as const satisfies readonly (keyof ChatStorage)[]

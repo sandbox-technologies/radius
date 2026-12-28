@@ -49,6 +49,20 @@ function finalAssistantSegmentFromEvents(events: CanonicalRadiusAgentEvent[]): {
   return null
 }
 
+/** One turn as a reader sees it: what was asked, including steering, and the final reply. */
+export function turnText(db: AgentChatDatabase, turnId: string): { user: string; assistant: string } {
+  const rows = db.prepare(`SELECT payload_json FROM events WHERE turn_id = ?
+    AND kind IN ('turn.started','system.notice','message.delta','message.completed','transcript.retracted')
+    ORDER BY seq`).all(turnId) as { payload_json: string }[]
+  const events = rows.map(row => JSON.parse(row.payload_json) as CanonicalRadiusAgentEvent)
+  const user = events.flatMap(event => {
+    const message = event.payload.userMessage as ChatMessage | undefined
+    if (message?.role !== 'user' || !Array.isArray(message.parts)) return []
+    return message.parts.flatMap(part => part.type === 'text' && typeof part.text === 'string' ? [part.text] : [])
+  }).join('\n\n').trim()
+  return { user, assistant: finalAssistantSegmentFromEvents(events)?.text ?? '' }
+}
+
 // Context uses the same ordered, retractable source as the transcript. Do
 // not fetch tool output, raw reasoning, or turns removed by an edit.
 export function providerHistory(db: AgentChatDatabase, id: string, before = Number.MAX_SAFE_INTEGER): ChatMessage[] {

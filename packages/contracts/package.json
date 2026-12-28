@@ -11,7 +11,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./browser-sync": "./src/browser-sync.ts",
-    "./cloud-agents": "./src/cloud-agents.ts"
+    "./cloud-agents": "./src/cloud-agents.ts",
+    "./cloud-history": "./src/cloud-history.ts"
   },
   "devDependencies": {
     "typescript": "^6.0.2"

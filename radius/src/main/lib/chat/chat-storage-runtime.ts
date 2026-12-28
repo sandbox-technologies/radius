@@ -16,4 +16,9 @@ export const chatStorage: ChatStorage = {
   saveInspectorSnapshot: (...args) => call('saveInspectorSnapshot', ...args),
   setInspectorPreferences: (...args) => call('setInspectorPreferences', ...args),
   deleteInspectorAttachments: (...args) => call('deleteInspectorAttachments', ...args),
+  pendingHistory: (...args) => call('pendingHistory', ...args),
+  acknowledgeHistory: (...args) => call('acknowledgeHistory', ...args),
+  discardHistory: (...args) => call('discardHistory', ...args),
+  deleteHistory: (...args) => call('deleteHistory', ...args),
+  importPulledChat: (...args) => call('importPulledChat', ...args),
 }

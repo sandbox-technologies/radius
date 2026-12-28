@@ -78,6 +78,7 @@ export function buildRadiusViteAliases(input: {
     { find: '@inspector/brand-icons/file-icons', replacement: resolve(input.packagesDir, 'brand-icons/src/file-icons/index.mts') },
     { find: '@inspector/brand-icons', replacement: resolve(input.packagesDir, 'brand-icons/src/index.tsx') },
     { find: '@inspector/contracts/cloud-agents', replacement: resolve(input.packagesDir, 'contracts/src/cloud-agents.ts') },
+    { find: '@inspector/contracts/cloud-history', replacement: resolve(input.packagesDir, 'contracts/src/cloud-history.ts') },
     { find: '@inspector/contracts', replacement: resolve(input.packagesDir, 'contracts/src/index.ts') },
     { find: /^@inspector\/ghostty-terminal\/ghostty-vt\.wasm/, replacement: resolve(input.packagesDir, 'ghostty-terminal/assets/ghostty-vt.wasm') },
     { find: /^@inspector\/ghostty-terminal$/, replacement: resolve(input.packagesDir, 'ghostty-terminal/src/index.ts') },

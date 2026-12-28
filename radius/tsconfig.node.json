@@ -37,6 +37,7 @@
       "@shared/*": ["./src/shared/*"],
       "@inspector/contracts": ["../packages/contracts/src/index.ts"],
       "@inspector/contracts/cloud-agents": ["../packages/contracts/src/cloud-agents.ts"],
+      "@inspector/contracts/cloud-history": ["../packages/contracts/src/cloud-history.ts"],
       "@inspector/chat-agents": ["../packages/chat-agents/src/index.ts"],
       "@inspector/profile-extractor": ["../packages/profile-extractor/src/index.ts"],
       "@sandbox-technologies/radius-cli/protocol": ["../packages/radius-cli/src/protocol.ts"],

@@ -19,6 +19,7 @@
       "@inspector/brand/assets/*": ["../packages/brand/src/assets/*"],
       "@inspector/contracts": ["../packages/contracts/src/index.ts"],
       "@inspector/contracts/cloud-agents": ["../packages/contracts/src/cloud-agents.ts"],
+      "@inspector/contracts/cloud-history": ["../packages/contracts/src/cloud-history.ts"],
       "@inspector/ghostty-terminal": ["../packages/ghostty-terminal/src/index.ts"],
       "@sandbox-technologies/radius-cli/protocol": ["../packages/radius-cli/src/protocol.ts"],
       "@sandbox-technologies/radius-cli/machines": ["../packages/radius-cli/src/machines-api.ts"],

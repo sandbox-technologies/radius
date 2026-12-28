@@ -27,8 +27,19 @@ export function amikaControlPlaneUrl(
   env: NodeJS.ProcessEnv = process.env,
   options: { signInConfigured: boolean } = { signInConfigured: false },
 ): string | null {
-  if (!options.signInConfigured) return null
-  if (env.RADIUS_CLOUD_AGENTS_ENABLED === '0' || env.RADIUS_AMIKA === '0') return null
+  if (env.RADIUS_AMIKA === '0') return null
+  return chatHistoryUrl(env, options)
+}
+
+/**
+ * Where a signed-in person's chats sync once they turn it on in Settings. It
+ * does not depend on Cloud Macs, and a build without sign-in has nowhere to sync.
+ */
+export function chatHistoryUrl(
+  env: NodeJS.ProcessEnv = process.env,
+  options: { signInConfigured: boolean } = { signInConfigured: false },
+): string | null {
+  if (!options.signInConfigured || env.RADIUS_CLOUD_AGENTS_ENABLED === '0') return null
   const raw = env.RADIUS_CLOUD_AGENTS_URL?.trim()
   return raw ? raw.replace(/\/$/, '') : DEFAULT_CLOUD_AGENTS_URL
 }

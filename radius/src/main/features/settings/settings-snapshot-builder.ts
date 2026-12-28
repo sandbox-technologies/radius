@@ -1457,6 +1457,15 @@ export async function buildNativeSettingsSnapshot(
                 value: !preferences.shareChatTelemetry,
               },
             }),
+            ...(isWorkOSAuthConfigured() ? [infoRow('sync-chat-history', 'Sync chats to my Radius account', {
+              description: 'Your messages and agents’ replies, for ChatGPT and your other Macs. Private windows are never synced.',
+              checkboxValue: preferences.syncChatHistory,
+              actionPayload: {
+                type: 'update-preference',
+                key: 'syncChatHistory',
+                value: !preferences.syncChatHistory,
+              },
+            })] : []),
           ],
         }
         break

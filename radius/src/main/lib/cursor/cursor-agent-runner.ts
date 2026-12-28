@@ -50,6 +50,7 @@ import {
   isImageAttachmentKind,
 } from '@shared/chat/attachment-kinds'
 import { safeBuildTabContextBlock, withFullTabContext } from '@main/lib/content-fetch/tab-context-prompt.ts'
+import { withPulledChat } from '@main/lib/chat/earlier-messages.ts'
 import { buildSelectedSkillPrompt } from '@main/lib/skills/selected-skill-context.ts'
 import { getCursorAgentThreadStore } from './thread-map.ts'
 import { cursorCustomToolsFromDefinitions } from './dynamic-tools.ts'
@@ -497,7 +498,7 @@ export async function runCursorAgentChat(opts: RunOptions): Promise<void> {
     })
     active.agent = agent
     // A new agent has none of the conversation's earlier messages.
-    if (!resumed) userMessage.text = withFullTabContext(userMessage.text, request)
+    if (!resumed) userMessage.text = withPulledChat(withFullTabContext(userMessage.text, request), request)
     if (active.aborted) {
       debugHarnessRuntime('cursor-agent:aborted-before-send', {
         requestId,
