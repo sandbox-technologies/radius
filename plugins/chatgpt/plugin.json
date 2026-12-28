@@ -26,7 +26,9 @@
         "developerName": "Sandbox Technologies, Inc.",
         "category": "Developer Tools",
         "capabilities": [
-          "Read"
+          "Read synced chats",
+          "Search synced chats",
+          "Follow chat status"
         ],
         "websiteURL": "https://radius.computer",
         "supportURL": "https://github.com/sandbox-technologies/radius/issues",
@@ -47,46 +49,31 @@
             {
               "description": "Shows current work",
               "prompt": "What am I working on in Radius right now?",
-              "tools_triggered": [
-                "get_current_work"
-              ],
+              "tools_triggered": "get_current_work",
               "expected_behavior": "Lists chats waiting for the user first, then running chats, then recent ones."
             },
             {
               "description": "Catches up on one project",
               "prompt": "Catch me up on the radius project since yesterday.",
-              "tools_triggered": [
-                "get_current_work",
-                "list_sessions",
-                "read_session"
-              ],
+              "tools_triggered": "get_current_work, list_sessions, read_session",
               "expected_behavior": "Summarizes what changed in that project, what is unfinished and what needs the user."
             },
             {
               "description": "Finds a past decision",
               "prompt": "Why did we decide to use SQLite for the outbox?",
-              "tools_triggered": [
-                "search_sessions",
-                "read_session"
-              ],
+              "tools_triggered": "search_sessions, read_session",
               "expected_behavior": "Finds the chat, explains the reason and names the chat and date it came from."
             },
             {
               "description": "Writes a handoff",
               "prompt": "Write a handoff for my latest chat so another agent can continue it.",
-              "tools_triggered": [
-                "list_sessions",
-                "read_session"
-              ],
+              "tools_triggered": "list_sessions, read_session",
               "expected_behavior": "Produces a short brief with the goal, state, decisions, next step and open questions."
             },
             {
               "description": "Reviews unfinished work",
               "prompt": "Which coding tasks did I leave unfinished this week?",
-              "tools_triggered": [
-                "list_sessions",
-                "read_session"
-              ],
+              "tools_triggered": "list_sessions, read_session",
               "expected_behavior": "Lists failed, stopped and unanswered chats, each with its next step."
             }
           ],
