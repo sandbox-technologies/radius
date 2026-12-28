@@ -78,6 +78,7 @@ test('Chat telemetry defaults OFF, honors RADIUS_TELEMETRY_DISABLED, and stays o
     'utf8',
   )
   assert.match(prefsSource, /shareChatTelemetry:\s*false/)
+  assert.match(prefsSource, /syncChatHistory:\s*false/)
 })
 
 test('ReleaseKit update checks stay OFF in dev and unsigned OSS builds, and ON for packaged official builds', () => {

@@ -69,6 +69,7 @@ for (const fault of ['turn', 'event', 'ignore', 'none']) {
       journal, activeByRequestId: new Map(), activeByTurnId: new Map(),
       planContinuationRuntimeGate: { consume: () => ({}) },
       begin() { state.starts++ },
+      reportHistory() {},
       launch(active: { nextSeq: number }) {
         state.launches++
         if (fault === 'none') {

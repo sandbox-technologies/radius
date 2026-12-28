@@ -1,6 +1,7 @@
 import { CHAT_AUTH_FALLBACK_EVENT, CHAT_CONVERSATION_CHANGED_EVENT, CHAT_DIFF_READY_EVENT } from '@shared/chat/contracts'
 import { reportHarnessEvent } from '../agent-runtime/harness-events'
 import { getNativeSettingsPreferences } from '@main/features/settings/settings-preferences-store'
+import { historySync } from '@main/features/chat-history-sync'
 import { shouldRecordChatTelemetry } from '../observability/chat-telemetry/config'
 import { chatTurnTelemetryRecorder } from '../observability/chat-telemetry/chat-turn-recorder'
 import { chatTurnSentryRecorder } from '../observability/chat-turn-sentry'
@@ -114,6 +115,7 @@ export function onDaemonDisconnect() {
 
 export function onEffect(effect: HostEffect) {
   if (effect.type === 'worker') return reportHarnessEvent(effect.event)
+  if (effect.type === 'history') return historySync.changed()
   if (effect.type === 'measure') {
     const { start, requestId, trace } = effect
     chatTurnSentryRecorder.start({ ...start, requestId, trace, model: start.modelId })
@@ -243,6 +245,7 @@ export const chatTurnService = {
         environment: environment(request, sender, cwd),
         shareTelemetry: shouldRecordChatTelemetry(getNativeSettingsPreferences().shareChatTelemetry, process.env, { isPackaged: app.isPackaged }),
         privateBrowsing: isPrivateBrowsingProfileId(request.context.identity.profileId),
+        syncHistory: getNativeSettingsPreferences().syncChatHistory,
       }
       if (steer) {
         const result = await call('steerConversation', request, host, steer)

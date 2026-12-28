@@ -87,3 +87,26 @@ command: in a terminal that Radius opened for an agent, they are refused.
 ```bash
 radius chat cancel <conversation-id>
 ```
+
+## Continue a chat on another Mac
+
+Turn on **Settings, Privacy, Sync chats to my Radius account** on both Macs.
+It is off by default. New messages and final replies are then saved to your
+Radius account, for every agent. Tool output, file contents and attachments are
+not sent, recognized credentials are removed first, and private browsing chats
+are never synced.
+
+```bash
+radius chat synced
+radius chat pull <conversation-id> --project-path /Users/me/code/app
+radius chat send "Keep going" --conversation <conversation-id>
+```
+
+`chat pull` copies the messages, not the code: push and check out your branch
+yourself. The agent starts a new session and receives the most recent messages
+as context. A chat that is still running, or that continued separately on both
+Macs, is refused and nothing changes.
+
+Chats from before the setting was on are not uploaded. Deleting a chat in Radius
+deletes its synced copy. Turning the setting off stops syncing but keeps what is
+already in your account.

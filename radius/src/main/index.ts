@@ -934,6 +934,7 @@ import { buildHarnessDiagnosticBreadcrumb } from './lib/agent-runtime/harness-di
 import { reportClaudeLoginFailureToSentry } from './lib/observability/cli-login-failure-sentry'
 import { setDesktopShell } from './lib/agent-runtime/open-path'
 import { initializeRuntimeHost } from './lib/runtime-host'
+import { historySync } from '@main/features/chat-history-sync'
 import { chatTurnService, onEffect, onDaemonDisconnect } from '@main/lib/chat/chat-turn-runtime'
 import { registerChatVisualizationHandlers } from '@main/lib/chat/chat-visualization-ipc'
 import { registerChatInspectorHandlers } from '@main/lib/chat/chat-inspector-ipc'
@@ -2777,6 +2778,7 @@ function handleSettingsPreferenceSideEffects(updates: Partial<NativeSettingsPref
     publishNativeProfileSpaces()
   }
   if ('updateAutomatically' in updates) refreshAutomaticUpdateSettings()
+  if ('syncChatHistory' in updates) historySync.changed()
   if ('disableExtensionNewtabOverrides' in updates) {
     registerExtensionWindowCreateHandlers()
     broadcastProfilesUpdated()
@@ -8367,6 +8369,7 @@ app.whenReady().then(async () => {
     onChanged: () => {
       browserSync.accountChanged()
       amikaAccountChanged()
+      historySync.changed()
       for (const runtime of browserWindowRuntimes.values()) void runtime.refreshAuthorization()
       workOSAuthDebug('main:on-changed:start', {
         startupNativeNuxInProgress,
@@ -8886,6 +8889,9 @@ app.whenReady().then(async () => {
     },
   })
   onAppQuit(app, disposeConversations)
+  // Turns can end in radiusd while the app is closed.
+  historySync.changed()
+  onAppQuit(app, () => historySync.stop())
   ipcMain.handle(CHAT_TURN_CONTROL_ATTACH_CHANNEL, (event, request: BrowserShellChatTurnControlAttachRequest) =>
     chatTurnService.attachBrowserControl(request, event.sender))
   ipcMain.on(CHAT_TURN_CONTROL_DETACH_CHANNEL, (event, request: BrowserShellChatTurnControlDetachRequest) =>

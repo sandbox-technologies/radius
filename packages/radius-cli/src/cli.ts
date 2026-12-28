@@ -73,6 +73,8 @@ Examples:
   radius chat send "Run the tests and fix what fails" --project-path "$PWD" --watch
   radius chat events <conversation-id> --after <cursor> --watch
   radius chat approve <conversation-id>
+  radius chat synced
+  radius chat pull <conversation-id> --project-path "$PWD"
   radius machine add studio
   radius --on studio chat send "Run the tests" --project-path /Users/me/code/app --watch
 
@@ -397,9 +399,22 @@ async function runChatCommand(
     })
     return
   }
-  const value = await requestInstance(instance, 'command', { command }, parsed.timeoutMs)
+  const value = await requestInstance(instance, 'command', { command },
+    // A long chat arrives from the account in many parts.
+    command.verb === 'pull' ? Math.max(parsed.timeoutMs, 120_000) : parsed.timeoutMs)
   if (parsed.json || parsed.jsonl) {
     process.stdout.write(`${JSON.stringify(value, null, parsed.jsonl ? 0 : 2)}\n`)
+    return
+  }
+  if (command.verb === 'synced') {
+    const chats = value as Array<Record<'id' | 'title' | 'agent' | 'project' | 'computer' | 'status', string>>
+    for (const chat of chats) {
+      process.stdout.write(`${[chat.id, chat.title, chat.agent, chat.project, chat.computer, chat.status].join('\t')}\n`)
+    }
+    return
+  }
+  if (command.verb === 'pull') {
+    process.stdout.write(`${(value as { conversationId: string }).conversationId}\n`)
     return
   }
   if (command.verb === 'status') {

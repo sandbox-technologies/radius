@@ -115,7 +115,12 @@ export function registerAgentHarnessIpcHandlers(): void {
           .then(({ CodexRecoveryImageStore }) => new CodexRecoveryImageStore().deleteConversation(payload.conversationId))
           .catch(() => {})
         void import('@main/lib/chat/radiusd-client')
-          .then(({ call }) => call('stopSession', payload.conversationId, reason))
+          .then(({ call }) => Promise.all([
+            call('stopSession', payload.conversationId, reason),
+            call('deleteHistory', payload.conversationId),
+          ]))
+          .then(() => import('@main/features/chat-history-sync'))
+          .then(({ historySync }) => historySync.changed())
           .catch(() => {})
       }
     },

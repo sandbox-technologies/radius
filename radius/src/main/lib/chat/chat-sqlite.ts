@@ -260,6 +260,19 @@ export function ensureAgentChatSchema(db: AgentChatDatabase): void {
       reason TEXT NOT NULL DEFAULT 'invalid-encrypted-content'
     );
 
+    -- What the person's Radius account has not been told yet; see history-outbox.ts.
+    -- turn_id '' is the chat itself: 'synced' once reported, 'deleted' until that is reported.
+    CREATE TABLE IF NOT EXISTS chat_history_outbox (
+      conversation_id TEXT NOT NULL,
+      turn_id TEXT NOT NULL,
+      status TEXT NOT NULL,
+      agent TEXT NOT NULL DEFAULT '',
+      cwd TEXT NOT NULL DEFAULT '',
+      attention_json TEXT,
+      replaces_from INTEGER,
+      changed_at INTEGER NOT NULL,
+      PRIMARY KEY (conversation_id, turn_id)
+    );
     CREATE TABLE IF NOT EXISTS claude_code_sessions (
       conversation_id TEXT PRIMARY KEY,
       claude_session_id TEXT NOT NULL,

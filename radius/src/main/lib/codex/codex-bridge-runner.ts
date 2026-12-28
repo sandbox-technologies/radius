@@ -28,6 +28,7 @@ import {
 } from '@shared/codex/codex-bridge-runtime'
 import { normalizeChatAttachmentForProvider } from '@main/lib/chat/image-normalization.ts'
 import { safeBuildTabContextBlock, withFullTabContext } from '@main/lib/content-fetch/tab-context-prompt.ts'
+import { withPulledChat } from '@main/lib/chat/earlier-messages.ts'
 import {
   buildAttachedFilesPromptBlock,
   prepareFileAttachmentsForAgent,
@@ -1218,6 +1219,10 @@ async function runCodexBridgeChatWithLease(opts: RunOptions, continuation?: Cont
           item.text = withFullTabContext(item.text, request)
         }
       }
+    }
+    if (thread.sessionState === 'create') {
+      const message = turnInput.input.find((item) => item.type === 'text' && typeof item.text === 'string')
+      if (message) message.text = withPulledChat(String(message.text), request)
     }
     if (thread.recoveryInput) {
       turnInput.input.unshift(thread.recoveryInput)

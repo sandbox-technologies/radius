@@ -63,6 +63,7 @@ export function steerServiceFixture(options: {
     worktreeBaselinePromise: options.worktreeBaseline ?? Promise.resolve(null),
     ...(options.starting ? { steerReadiness: exports.createSteerReadiness() } : {}),
   }
+  const reported: string[] = []
   const activeByTurnId = new Map([['turn', active]])
   const activeByRequestId = new Map([['request', active]])
   const instance = Object.assign(new exports.Service(), {
@@ -70,6 +71,7 @@ export function steerServiceFixture(options: {
     journal: { completeTurn() {} }, hydration: { precomputeViewportProjection: async () => {} }, finishTurnTelemetry() {}, sendEnd() {},
     async releaseAgentControlledTabsAtTurnEnd() {}, stopDetachedBrowserControlHold() {},
     cancelPendingPermissions() {}, finalizeTurn() {},
+    reportHistory: (_active: unknown, status: string) => { reported.push(status) },
     dispatchSteerToHarness: async (_active: unknown, message: string, images: BrowserShellChatTurnSteerRequest['images']) => {
       deliveries.push({ message, images })
       return options.dispatch ? options.dispatch() : null
@@ -82,7 +84,7 @@ export function steerServiceFixture(options: {
     instance.steerConversation({ conversationId: 'chat', requestId: 'answer', queue: { id: 'answer' },
       request: { attachments, messages: [{ role: 'user', parts: [{ type: 'text', text: 'Yes' }] }] },
     }, {}, { expectedTurnId }),
-    active, activeByTurnId, activeByRequestId, notices, deliveries,
+    active, activeByTurnId, activeByRequestId, notices, deliveries, reported,
     ready: () => instance.buildRuntimeExtensionSink(active, 'codex').readyForSteer(),
     cancel: () => instance.cancelActiveTurn(active),
     replace: () => instance.cancelActiveTurnForReplacement(active, 'replacement-request'),

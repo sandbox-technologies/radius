@@ -1,3 +1,5 @@
+import type { CloudHistoryStatus } from '@inspector/contracts/cloud-history'
+import { attentionFor, HistoryOutbox } from './history-outbox'
 import { localConversationTitle } from './conversation-title'
 import { runtimeHost } from '../runtime-host'
 import { createTurnMetrics, collectTurnMetrics, type TurnMetrics } from '../observability/chat-telemetry/turn-metrics'
@@ -390,9 +392,11 @@ export class ChatTurnService {
   }
 
   private readonly journal: ChatTurnJournal
+  private readonly outbox: HistoryOutbox
 
   constructor(journal: ChatTurnJournal = openChatTurnJournal()) {
     this.journal = journal
+    this.outbox = new HistoryOutbox(database)
 
   }
 
@@ -615,6 +619,7 @@ export class ChatTurnService {
     this.activeByRequestId.set(request.requestId, active)
     this.activeByTurnId.set(turnId, active)
     this.begin(active, 'user')
+    this.reportHistory(active, 'working', replaceActive ? activeTurnIndex : null)
     logChatSendDebug('chat-turn-service:start-turn-created', {
       requestId: request.requestId,
       turnId,
@@ -738,6 +743,7 @@ export class ChatTurnService {
     this.activeByRequestId.set(requestId, active)
     this.activeByTurnId.set(turnId, active)
     this.begin(active, 'agent')
+    this.reportHistory(active, 'working')
     logChatSendDebug('chat-turn-service:agent-initiated-turn-created', {
       requestId,
       turnId,
@@ -1360,6 +1366,7 @@ export class ChatTurnService {
     this.host?.emitHostEffect({ type: 'finish', turnId: active.turnId, end: { status: 'cancelled', completedAt }, metrics: active.metrics })
     discardBrowserTraceForTurn(active.turnId)
     this.journal.completeTurn(active.turnId, 'cancelled', undefined, completedAt)
+    this.reportHistory(active, 'stopped')
     this.host?.emitHostEffect({ type: 'ended', requestId: active.requestId, ok: false })
     this.disposeActiveTurn(active)
   }
@@ -1696,6 +1703,7 @@ export class ChatTurnService {
       reason: endPayload.reason,
     }, status === 'completed' ? 'completed' : status === 'cancelled' ? 'cancelled' : 'failed')
     this.journal.completeTurn(active.turnId, status, endPayload.message, completedAt, endPayload.reportedRunId)
+    this.reportHistory(active, status === 'completed' ? 'finished' : status === 'cancelled' ? 'stopped' : 'failed')
     this.host?.emitHostEffect({ type: 'finish', turnId: active.turnId, metrics: active.metrics,
       end: { status, completedAt, message: endPayload.message, usedModelId: active.modelId } })
     if (!active.host.privateBrowsing) {
@@ -1806,7 +1814,23 @@ export class ChatTurnService {
       noteTurnActivity(active.stall, event as { kind: string; seq?: number; status?: string; payload?: Record<string, unknown> }, turnStallContext(active, !!this.host?.hasDesktop()), this.reportTurnStall)
     }
     if (!alreadyJournaled) this.journal.appendEvents(events)
+    if (active.phase !== 'ended' && events.some(event => event.kind.startsWith('permission.'))) {
+      this.reportHistory(active, active.pendingPermissions.size ? 'needs_input' : 'working')
+    }
     if (active.metrics) collectTurnMetrics(active.metrics, events)
+  }
+
+  /** Same moments for every agent: a turn starts, waits for the person, resumes or ends. */
+  private reportHistory(active: ActiveTurn, status: CloudHistoryStatus, replacesFrom: number | null = null): void {
+    if (!active.host.syncHistory || active.host.privateBrowsing) return
+    try {
+      const [waiting] = status === 'needs_input' ? active.pendingPermissions : []
+      this.outbox.record({
+        conversationId: active.conversationId, turnId: active.turnId, agent: active.source, cwd: active.cwd, status, replacesFrom,
+        attention: waiting ? attentionFor(waiting[0], waiting[1]) : null,
+      })
+      this.host?.emitHostEffect({ type: 'history' })
+    } catch (error) { console.warn('[radiusd] History report failed', error) }
   }
 
   private sendAuthFallback(active: ActiveTurn, message: string): void {

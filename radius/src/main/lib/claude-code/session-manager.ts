@@ -31,6 +31,7 @@ import {
 } from '@shared/claude-code/claude-code-runtime'
 import { normalizeChatAttachmentForProvider } from '@main/lib/chat/image-normalization.ts'
 import { safeBuildTabContextBlock, withFullTabContext } from '@main/lib/content-fetch/tab-context-prompt.ts'
+import { withPulledChat } from '@main/lib/chat/earlier-messages.ts'
 import {
   attachmentScratchRoot,
   buildAttachedFilesPromptBlock,
@@ -1021,7 +1022,7 @@ export class ClaudeCodeSessionManager {
     // With no Claude session to resume, the agent starts without the
     // conversation's earlier messages and the page content they carried.
     if (!this.store().getClaudeSessionId(request.conversationId)) {
-      input.text = withFullTabContext(input.text, request)
+      input.text = withPulledChat(withFullTabContext(input.text, request), request)
     }
     input.uuid = randomUUID()
     const history = request.request.historyMessages ?? request.request.messages

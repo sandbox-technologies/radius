@@ -4,6 +4,7 @@ import { SqliteChatConversationIndexStore } from './chat-conversation-index'
 import { SqliteChatHistoryStore } from './chat-history-store'
 import { ChatVisualizationStore } from './chat-visualization-store'
 import { InspectorAttachmentStore } from './inspector-attachments'
+import { HistoryOutbox } from './history-outbox'
 import type { ChatTurnJournal } from './chat-turn-journal'
 import type { ChatStorage } from './chat-storage-contracts'
 
@@ -14,6 +15,7 @@ export function createChatStorage(dbPath?: string): ChatStorage {
   const history = new SqliteChatHistoryStore(db, index)
   const visualizations = new ChatVisualizationStore(db)
   const inspector = new InspectorAttachmentStore(db)
+  const outbox = new HistoryOutbox(db)
   const workDirectories = db.prepare(`
     WITH activity AS (
       SELECT json_extract(e.payload_json, '$.payload.args.cwd') AS location, 0 AS isFile, e.created_at AS at
@@ -59,5 +61,13 @@ export function createChatStorage(dbPath?: string): ChatStorage {
     saveInspectorSnapshot: async (...args) => { inspector.saveSnapshot(...args) },
     setInspectorPreferences: async (...args) => { inspector.setPreferences(...args) },
     deleteInspectorAttachments: async id => { inspector.deleteConversation(id) },
+    pendingHistory: async limit => outbox.pending(limit),
+    acknowledgeHistory: async receipt => { outbox.acknowledge(receipt) },
+    discardHistory: async () => { outbox.discard() },
+    deleteHistory: async id => { outbox.deleteChat(id) },
+    importPulledChat: async pulled => {
+      const [turns, { importPulledChat }] = await Promise.all([getJournal(), import('./chat-pull')])
+      return importPulledChat(db, turns, index, pulled)
+    },
   }
 }

@@ -1,3 +1,4 @@
+import { historyPull } from '@main/features/chat-history-sync'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
@@ -106,6 +107,8 @@ function automationError(code: RadiusAutomationError['code'], message: string, d
 
 async function chatAutomationHost(): Promise<ChatAutomationHost> {
   return {
+    syncedChats: (project) => historyPull.list(project),
+    pullChat: (chatId, projectPath) => historyPull.pull(chatId, projectPath),
     cancelConversation: (conversationId) => call('cancelConversation', conversationId),
     readConversationJournal: (conversationId, after, limit) => (
       call('readConversationJournal', conversationId, after, limit)

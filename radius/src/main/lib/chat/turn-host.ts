@@ -15,6 +15,8 @@ export interface TurnContext {
   radiusProductSkills?: RadiusProductSkillRuntimeContext
   privateBrowsing: boolean
   shareTelemetry?: boolean
+  /** Report this turn to the person's own Radius account (see history-outbox.ts). */
+  syncHistory?: boolean
 }
 
 export type HostEffect =
@@ -27,6 +29,8 @@ export type HostEffect =
   | { type: 'stall'; report: TurnStallReport }
   | { type: 'cursor'; turnId: string; label: string }
   | { type: 'compacted'; requestId: string }
+  /** The history outbox has something to send. */
+  | { type: 'history' }
   | { type: 'conversation'; change: ChatConversationChange }
   | { type: 'notify'; channel: typeof CHAT_AUTH_FALLBACK_EVENT; payload: BrowserShellChatAuthFallbackPayload }
   | { type: 'notify'; channel: typeof CHAT_DIFF_READY_EVENT; payload: ProjectGitDiffLiveTurnMessage }

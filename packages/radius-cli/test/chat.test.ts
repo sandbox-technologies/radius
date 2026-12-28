@@ -232,3 +232,15 @@ test('chat commands fail before dispatch against an app that cannot do them, and
     assert.equal(missing.code, 3)
   }, older)
 })
+
+test('chat synced lists chats; chat pull forwards the folder and prints the conversation id', async () => {
+  const seen: RadiusAutomationCommand[] = []
+  await withRadius((command) => {
+    seen.push(command)
+    return { value: command.verb === 'pull' ? { conversationId: 'conv-1', added: 2 } : [{ id: 'conv-1', title: 'Fix login' }] }
+  }, async (invoke) => {
+    assert.match((await invoke(['chat', 'synced'])).stdout, /Fix login/)
+    assert.equal((await invoke(['chat', 'pull', 'conv-1', '--project-path', '/code/app'])).stdout, 'conv-1\n')
+  })
+  assert.equal(seen[1]?.options?.projectPath, '/code/app')
+})

@@ -56,6 +56,8 @@ export type NativeSettingsPreferences = {
   addCoAuthorTrailer: boolean
   agentCompletionSound: boolean
   shareChatTelemetry: boolean
+  /** Off until turned on: sends chat text to the person's own Radius account. */
+  syncChatHistory: boolean
   agentHarnessModelCatalogs: AgentHarnessModelCatalogsByProvider
   agentHarnessModelCatalogsByCredentialSource: AgentHarnessModelCatalogsByCredentialSource
   agentHarnessModelCatalogActiveCacheKeys: Record<string, string>
@@ -156,6 +158,7 @@ const DEFAULT_SETTINGS_PREFERENCES: NativeSettingsPreferences = {
   addCoAuthorTrailer: true,
   agentCompletionSound: false,
   shareChatTelemetry: false,
+  syncChatHistory: false,
   agentHarnessModelCatalogs: {},
   agentHarnessModelCatalogsByCredentialSource: {},
   agentHarnessModelCatalogActiveCacheKeys: {},
@@ -207,6 +210,7 @@ function sanitizePreferences(input: NativeSettingsPreferencesInput | null | unde
     addCoAuthorTrailer: Boolean(next.addCoAuthorTrailer),
     agentCompletionSound: Boolean(next.agentCompletionSound),
     shareChatTelemetry: Boolean(next.shareChatTelemetry),
+    syncChatHistory: next.syncChatHistory === true,
     agentHarnessModelCatalogs: normalizeAgentHarnessModelCatalogs(next.agentHarnessModelCatalogs),
     agentHarnessModelCatalogsByCredentialSource: normalizeAgentHarnessModelCatalogsByCredentialSource(
       next.agentHarnessModelCatalogsByCredentialSource,

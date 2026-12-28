@@ -209,13 +209,13 @@ test('chat belongs to a person: an agent token is offered none of it and is refu
   const agent = automationCapabilitiesForAccess(RADIUS_AUTOMATION_CAPABILITIES, 'agent')
   const user = automationCapabilitiesForAccess(RADIUS_AUTOMATION_CAPABILITIES, 'user')
   const chatCapabilities = Object.keys(RADIUS_AUTOMATION_CAPABILITIES).filter((name) => name.startsWith('chat.'))
-  assert.deepEqual(chatCapabilities.sort(), ['chat.cancel', 'chat.events', 'chat.reply', 'chat.send', 'chat.status'])
+  assert.deepEqual(chatCapabilities.sort(), ['chat.cancel', 'chat.events', 'chat.pull', 'chat.reply', 'chat.send', 'chat.status', 'chat.synced'])
   for (const name of chatCapabilities) {
     assert.equal(agent[name], undefined, name)
     assert.equal(user[name], 1, name)
   }
   assert.equal(agent['tabs.open'], 1)
-  for (const verb of ['send', 'events', 'status', 'approve', 'deny', 'cancel']) {
+  for (const verb of ['send', 'events', 'status', 'approve', 'deny', 'cancel', 'synced', 'pull']) {
     assert.equal(isAgentChatCommand(chat(verb, 'conv-1')), true, verb)
   }
   assert.equal(isAgentChatCommand({ resource: 'tab', verb: 'open' }), false)

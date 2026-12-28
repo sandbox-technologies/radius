@@ -459,6 +459,7 @@ export type NativeSettingsAction =
         | 'addCoAuthorTrailer'
         | 'agentCompletionSound'
         | 'shareChatTelemetry'
+        | 'syncChatHistory'
         | 'hideReasoningEvents'
         | 'enterDuringTurn'
         | 'disableExtensionNewtabOverrides'
