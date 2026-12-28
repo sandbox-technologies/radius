@@ -216,8 +216,17 @@ function stripHtmlTags(html: string): string {
     endLine(false)
     return lines.join('\n')
   }
-  return html
+  // No DOM: turn line ends into newlines, then drop everything from '<' to '>'.
+  // A scan, not a one-pass regex, so input like '<<b>b>' can't leave a tag behind.
+  const withBreaks = html
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(?:p|div|li|h[1-6]|pre|blockquote)>/gi, '\n')
-    .replace(/<[^>]*>/g, '')
+  let text = ''
+  let inTag = false
+  for (const char of withBreaks) {
+    if (char === '<') inTag = true
+    else if (char === '>') inTag = false
+    else if (!inTag) text += char
+  }
+  return text
 }
