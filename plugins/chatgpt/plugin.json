@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "radius",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Lets ChatGPT and your Dot follow the work you do with coding agents in Radius.",
   "author": {
     "name": "Sandbox Technologies, Inc.",
@@ -31,7 +31,7 @@
           "Follow chat status"
         ],
         "websiteURL": "https://radius.computer",
-        "supportURL": "https://github.com/sandbox-technologies/radius/issues",
+        "supportURL": "https://radius.computer/get-help",
         "privacyPolicyURL": "https://radius.computer/privacy",
         "termsOfServiceURL": "https://radius.computer/terms",
         "defaultPrompt": [
@@ -92,6 +92,9 @@
             }
           ]
         }
+      },
+      "publication": {
+        "release_notes": "First public release. Lets ChatGPT read the coding chats you choose to sync from Radius, search past work, and follow chats that finish, fail or need an answer. Read-only."
       }
     }
   }
