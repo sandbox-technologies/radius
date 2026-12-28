@@ -209,6 +209,23 @@ final class RadiusNativeWindowBackdropTests: XCTestCase {
     }
   }
 
+  func testSlowSeededChatShowsSpinnerAfterSeedIsStripped() async throws {
+    let root = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+    let view = RadiusNativeViewportLoadingView(frame: root.bounds)
+    root.addSubview(view)
+    view.update(corners: .square, destination: "radius://chat/?radiusChatCreation=new", dark: false)
+    let spinner = try XCTUnwrap(view.subviews.first as? NSProgressIndicator)
+    try await Task.sleep(for: .milliseconds(100))
+    XCTAssertTrue(spinner.isHidden)
+    view.update(corners: .square, destination: "radius://chat/?id=created", dark: false)
+    try await Task.sleep(for: .milliseconds(300))
+    XCTAssertTrue(spinner.superview === view)
+    XCTAssertFalse(spinner.isHidden)
+    view.update(corners: .square, destination: "https://example.test/", dark: false)
+    XCTAssertNil(spinner.superview)
+    XCTAssertEqual(view.layer?.backgroundColor?.alpha, 0)
+  }
+
   func testSeededChatHidesRetainedPageOnlyUntilMatchingPresentation() throws {
     for dark in [false, true] {
       try withShell(native: true) { controller, backdrop, _, geometries in
@@ -228,12 +245,16 @@ final class RadiusNativeWindowBackdropTests: XCTestCase {
         XCTAssertEqual(view.layer?.backgroundColor?.alpha, 1)
         XCTAssertEqual(view.frame, birth.viewportRect?.cgRect)
         XCTAssertEqual(view.accessibilityLabel(), "Opening chat…")
+        XCTAssertTrue(view.subviews.compactMap { $0 as? NSTextField }.isEmpty)
+        let spinner = try XCTUnwrap(view.subviews.first as? NSProgressIndicator)
+        XCTAssertTrue(spinner.isHidden)
         XCTAssertFalse(controller.acknowledgeViewportPresentation(sequence: source.sequence, tabID: 1))
         XCTAssertNotNil(view.superview)
         controller.acknowledgeBrowserCardGeometry(birth, succeeded: true)
         XCTAssertFalse(controller.panePresentationReadyForHandoff)
         XCTAssertTrue(controller.acknowledgeViewportPresentation(sequence: birth.sequence, tabID: 2))
         XCTAssertNil(view.superview)
+        XCTAssertNil(spinner.superview)
         _ = try select(3, "radius://chat/?id=existing")
         let returning = try XCTUnwrap(root.subviews.compactMap { $0 as? RadiusNativeViewportLoadingView }.first)
         XCTAssertEqual(returning.layer?.backgroundColor?.alpha, 0)

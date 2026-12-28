@@ -34,7 +34,7 @@ struct RadiusNativeViewportPresentationGate {
 @MainActor
 final class RadiusNativeViewportLoadingView: NSView {
   private let shape = CAShapeLayer()
-  private var openingLabel: NSTextField?
+  private var openingSpinner: NSProgressIndicator?
   override var isFlipped: Bool { true }
   // Covered pages must not receive a click before their pixels are exposed.
   override func hitTest(_ point: NSPoint) -> NSView? {
@@ -60,27 +60,45 @@ final class RadiusNativeViewportLoadingView: NSView {
     // The controller removes this view on receipt, hide, or target replacement.
     guard let destination, destination.hasPrefix("radius://chat/"),
       let url = URLComponents(string: destination), url.host == "chat",
-      openingLabel != nil || url.queryItems?.contains(where: {
+      openingSpinner != nil || url.queryItems?.contains(where: {
         $0.name == "radiusChatCreation" && $0.value?.isEmpty == false
       }) == true else {
       layer?.backgroundColor = NSColor.clear.cgColor
-      openingLabel?.removeFromSuperview()
-      openingLabel = nil
+      clearSpinner()
       setAccessibilityLabel("Loading page")
       return
     }
     layer?.backgroundColor = NSColor(white: dark ? 0.063 : 0.984, alpha: 1).cgColor
-    if openingLabel == nil {
-      let label = NSTextField(labelWithString: "Opening chat…")
-      label.font = .systemFont(ofSize: 14, weight: .medium)
-      label.alignment = .center
-      label.lineBreakMode = .byTruncatingTail
-      label.setAccessibilityElement(false)
-      setAccessibilityLabel(label.stringValue)
-      addSubview(label)
-      openingLabel = label
+    guard openingSpinner == nil else { return }
+    setAccessibilityLabel("Opening chat…")
+    let spinner = NSProgressIndicator()
+    spinner.style = .spinning
+    spinner.controlSize = .small
+    spinner.sizeToFit()
+    spinner.frame.origin = NSPoint(x: floor(bounds.midX - spinner.frame.width / 2),
+      y: floor(bounds.midY - spinner.frame.height / 2))
+    spinner.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
+    spinner.setAccessibilityElement(false)
+    spinner.isHidden = true
+    addSubview(spinner)
+    openingSpinner = spinner
+
+    // Avoid flashing a spinner for fast opens. Layout updates keep the original deadline.
+    DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(300)) { [weak self, weak spinner] in
+      guard let spinner, self?.openingSpinner === spinner else { return }
+      spinner.isHidden = false
+      spinner.startAnimation(nil)
     }
-    openingLabel?.textColor = NSColor(white: dark ? 0.78 : 0.35, alpha: 1)
-    openingLabel?.frame = NSRect(x: 0, y: floor(bounds.midY - 10), width: bounds.width, height: 20)
+  }
+
+  override func viewDidMoveToSuperview() {
+    super.viewDidMoveToSuperview()
+    if superview == nil { clearSpinner() }
+  }
+
+  private func clearSpinner() {
+    openingSpinner?.stopAnimation(nil)
+    openingSpinner?.removeFromSuperview()
+    openingSpinner = nil
   }
 }
