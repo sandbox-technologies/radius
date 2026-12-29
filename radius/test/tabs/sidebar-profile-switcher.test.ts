@@ -84,6 +84,15 @@ test('sidebar profile switcher truncates long profile names before CSS ellipsis'
   )
 })
 
+test('sidebar profile switcher counts and cuts profile names by grapheme', () => {
+  const loneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
+  const straddling = truncateProfileSwitcherLabel('Team 🚀🚀🚀🚀🚀🚀🚀🚀🚀', SIDEBAR_PROFILE_LABEL_MAX_CHARS)
+  assert.doesNotMatch(straddling, loneSurrogate)
+  assert.equal(straddling, 'Team 🚀🚀🚀🚀🚀...')
+  assert.equal(truncateProfileSwitcherLabel('Work stuff 🏢!', SIDEBAR_PROFILE_LABEL_MAX_CHARS), 'Work stuff 🏢!')
+  assert.equal(truncateProfileSwitcherLabel('Trip to 🇯🇵 Japan!', SIDEBAR_PROFILE_LABEL_MAX_CHARS), 'Trip to 🇯🇵...')
+})
+
 test('sidebar profile switcher uses a thick clipped border without border animation', () => {
   const stylesSource = readBrowserShellSource('src/renderer/shared/styles/browser-shell.css')
   const pillRule = stylesSource.match(/\.profile-switcher-pill\s*\{[^}]*\}/s)?.[0] ?? ''
