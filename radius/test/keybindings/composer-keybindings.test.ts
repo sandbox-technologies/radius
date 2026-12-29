@@ -41,3 +41,16 @@ test('internal chat pages can read and subscribe to live keyboard preferences', 
     assert.equal(requests.includes('settings.getPreferences'), false)
   }
 })
+test('Mac labels list modifiers in the ⌃⌥⇧⌘ order; PC labels are unchanged', () => {
+  const mac = defaultComposerKeybindings(true)
+  assert.equal(mac.label('provider-previous'), '⇧⌘↑')
+  assert.equal(mac.label('provider-next'), '⇧⌘↓')
+  assert.equal(mac.label('model-picker'), '⌘P')
+  assert.equal(mac.label('speed-toggle'), '⌥F')
+  assert.equal(mac.label('model-select-3'), '⌥3')
+  const pc = defaultComposerKeybindings(false)
+  assert.equal(pc.label('provider-previous'), 'Ctrl+Shift+Up')
+  assert.equal(pc.label('provider-next'), 'Ctrl+Shift+Down')
+  assert.equal(pc.label('model-picker'), 'Ctrl+P')
+  assert.equal(pc.label('speed-toggle'), 'Alt+F')
+})
