@@ -54,9 +54,16 @@ function normalizeMenuEntry(entry: unknown): NavigationHistoryMenuEntry | null {
 }
 
 function menuLabelForEntry(entry: NavigationHistoryMenuEntry): string {
-  const label = entry.title.trim() || entry.url.trim() || t('contextMenu.navigationHistory.untitled')
-  return label.length > MAX_MENU_LABEL_LENGTH
-    ? `${label.slice(0, MAX_MENU_LABEL_LENGTH - 3)}...`
+  const label = (entry.title.trim() || entry.url.trim() || t('contextMenu.navigationHistory.untitled'))
+    .replace(/\s+/g, ' ')
+  if (label.length <= MAX_MENU_LABEL_LENGTH) return label
+  // Cut whole characters so an emoji is never split into a broken half.
+  const graphemes = Array.from(
+    new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(label),
+    ({ segment }) => segment,
+  )
+  return graphemes.length > MAX_MENU_LABEL_LENGTH
+    ? `${graphemes.slice(0, MAX_MENU_LABEL_LENGTH - 3).join('')}...`
     : label
 }
 
