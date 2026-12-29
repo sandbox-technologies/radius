@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
 import type { AgentRunEntry } from '@inspector/chat-core'
 
@@ -152,6 +153,27 @@ describe('copy chat history', () => {
     expect(copied).toContain('User: hello\n\nUser: actually steer')
     expect(copied).toContain('First reply.\n\nSteered reply.')
     expect(copied).toContain('---\n\nUser: next turn')
+  })
+
+  it('keeps the line breaks of a composer HTML message', () => {
+    const copied = buildChatHistoryString(
+      [
+        user({ text: '<p>first line</p><p>second line</p>', contentAsHTML: true }),
+        user({ key: 'steer-1', messageIndex: 1, text: '<p>steer one<br>steer two</p>', contentAsHTML: true, delivery: 'steer' }),
+      ],
+      [],
+    )
+
+    expect(copied).toBe('User: first line\nsecond line\n\nUser: steer one\nsteer two')
+  })
+
+  it('decodes entities and keeps list items and empty paragraphs apart', () => {
+    const copied = buildChatHistoryString(
+      [user({ text: '<p>Tom &amp; Jerry</p><p></p><ul><li><p>one</p></li><li><p>two</p></li></ul>', contentAsHTML: true })],
+      [],
+    )
+
+    expect(copied).toBe('User: Tom & Jerry\n\none\ntwo')
   })
 
   it('redacts sensitive browser harness payloads when copying chat history', () => {

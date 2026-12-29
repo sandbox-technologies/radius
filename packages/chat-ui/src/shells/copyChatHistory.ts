@@ -185,11 +185,48 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value))
 }
 
+const BLOCK_TAGS = new Set(['P', 'DIV', 'LI', 'UL', 'OL', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'PRE', 'BLOCKQUOTE'])
+
+// Composer messages are TipTap HTML: one <p> per line and <br> for Shift+Enter.
+// textContent alone would run those lines together.
 function stripHtmlTags(html: string): string {
   if (typeof document !== 'undefined') {
     const temp = document.createElement('div')
     temp.innerHTML = html
-    return temp.textContent || temp.innerText || ''
+    const lines: string[] = []
+    let line = ''
+    const endLine = (force: boolean) => {
+      if (force || line) lines.push(line)
+      line = ''
+    }
+    const walk = (parent: Node) => {
+      for (const node of Array.from(parent.childNodes)) {
+        if (node.nodeType === 3) line += node.textContent ?? ''
+        else if (node.nodeName === 'BR') endLine(true)
+        else if (BLOCK_TAGS.has(node.nodeName)) {
+          endLine(false)
+          // An empty paragraph is a blank line the user typed.
+          if (!node.hasChildNodes()) lines.push('')
+          walk(node)
+          endLine(false)
+        } else walk(node)
+      }
+    }
+    walk(temp)
+    endLine(false)
+    return lines.join('\n')
   }
-  return html.replace(/<[^>]*>/g, '')
+  // No DOM: turn line ends into newlines, then drop everything from '<' to '>'.
+  // A scan, not a one-pass regex, so input like '<<b>b>' can't leave a tag behind.
+  const withBreaks = html
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(?:p|div|li|h[1-6]|pre|blockquote)>/gi, '\n')
+  let text = ''
+  let inTag = false
+  for (const char of withBreaks) {
+    if (char === '<') inTag = true
+    else if (char === '>') inTag = false
+    else if (!inTag) text += char
+  }
+  return text
 }

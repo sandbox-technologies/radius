@@ -101,6 +101,7 @@ export default {
     'packages/chat-ui/src/agent-items/__tests__/fileChangeModel.test.ts',
     'packages/chat-ui/src/shells/__tests__/chatTurnDeterministicLayout.test.ts',
     'packages/chat-ui/src/shells/__tests__/chatTurnSteeringPresentation.test.ts',
+    'packages/chat-ui/src/shells/__tests__/copyChatHistory.test.ts',
     'packages/chat-ui/src/shells/__tests__/chatTurnVirtualization.test.ts',
     'packages/chat-ui/src/markdown/__tests__/normalizeCodeFences.test.ts',
   ] },
