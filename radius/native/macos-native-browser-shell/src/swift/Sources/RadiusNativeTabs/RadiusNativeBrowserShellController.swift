@@ -8838,11 +8838,7 @@ final class RadiusNativeBrowserShellController: NSObject {
         viewportLoadingViews[pane.tabID] = view
       }
       view.frame = pane.frame
-      let singleChatCandidate = state.singlePaneLayout.enabled &&
-        state.singlePaneLayout.targetWebContentsId == pane.tabID && state.activeTabId == pane.tabID &&
-        !state.contentFullscreen && !state.browserContentHidden && !spaceCreationActive
-      let destination = singleChatCandidate ? state.tabs.first(where: { $0.tabId == pane.tabID })?.url : nil
-      view.update(corners: pane.corners, destination: destination, dark: state.dark)
+      view.update(corners: pane.corners)
     }
   }
 
