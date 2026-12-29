@@ -4,7 +4,8 @@ import { capOutputForDisplay, type ToolOutputDisplayCapOptions } from './output-
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
+  // Round before choosing the unit, so 1,048,575 bytes reads 1.0 MB, not 1024 KB.
+  if (Math.round(bytes / 1024) < 1024) return `${Math.round(bytes / 1024)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 

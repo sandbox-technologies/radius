@@ -101,6 +101,15 @@ describe('assistant markdown shell blocks', () => {
     expect(small).toContain('width:80px')
   })
 
+  it('labels a capped code block just under 1 MB as 1.0 MB, not 1024 KB', () => {
+    const Pre = createAssistantMarkdownComponents().pre
+    const label = (length: number) => renderToStaticMarkup(
+      <>{Pre?.({ children: <code className="language-ts">{'x'.repeat(length)}</code> })}</>,
+    )
+    expect(label(1024 * 1024 - 1)).toContain('Show full code (1.0 MB)')
+    expect(label(1024 * 1024 - 600)).toContain('Show full code (1023 KB)')
+  })
+
   it('keeps text architecture diagrams as code instead of inferring a file tree', () => {
     expect(classifyAssistantFence('text')).toBe('code')
     expect(classifyAssistantFence('plaintext')).toBe('code')

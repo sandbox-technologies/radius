@@ -62,8 +62,9 @@ function parseLsOutput(output: string): LsEntry[] {
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes}B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)}K`
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)}M`
+  // Round before choosing the unit, so a size just under 1M reads 1.0M, not 1024K.
+  if (Math.round(bytes / 1024) < 1024) return `${(bytes / 1024).toFixed(0)}K`
+  if (Number((bytes / (1024 * 1024)).toFixed(1)) < 1024) return `${(bytes / (1024 * 1024)).toFixed(1)}M`
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)}G`
 }
 
