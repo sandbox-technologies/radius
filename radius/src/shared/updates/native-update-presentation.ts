@@ -125,7 +125,9 @@ export function generalSettingsUpdateRow(state: BrowserShellUpdateState): Native
   const view = getNativeUpdatePresentation(state)
   const checked = state.lastCheckedAt ? new Date(state.lastCheckedAt) : null
   const age = checked && Number.isFinite(checked.getTime()) ? Math.max(0, Math.floor((Date.now() - checked.getTime()) / 60000)) : null
-  const recency = age === null ? '' : age < 1 ? ' Checked just now.' : age < 60 ? ` Checked ${age} min ago.` : ` Checked ${Math.floor(age / 60)} hr ago.`
+  const days = age === null ? 0 : Math.floor(age / 1440)
+  const recency = age === null ? '' : age < 1 ? ' Checked just now.' : age < 60 ? ` Checked ${age} min ago.`
+    : days < 1 ? ` Checked ${Math.floor(age / 60)} hr ago.` : days === 1 ? ' Checked 1 day ago.' : ` Checked ${days} days ago.`
   const detail = state.status === 'no-update' ? 'Up to date.' : view.detail
   return { id: 'general-update', label: `Radius ${state.currentVersion}`, leadingIcon: 'app-icon',
     description: `${detail}${recency}${state.updateChecksEnabled && !state.canDownload && !state.canInstall ? ' Checks every hour.' : ''}`.trim(),
