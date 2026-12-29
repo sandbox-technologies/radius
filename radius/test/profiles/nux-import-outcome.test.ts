@@ -354,3 +354,26 @@ test('an expected entry accounts for one occurrence, and warnings raised outside
   assert.deepEqual(countBrowserImportWarnings(result, { warnings: ['Dia tabs could not be decrypted.'] }),
     { total: 3, expected: 2, loss: 1, unique: 3, uniqueLoss: 1 })
 })
+
+test('import result counts use the singular for one, on onboarding and Settings', () => {
+  const outcome = (count: number): BrowserImportOutcome => ({ status: 'failed', reason: 'import-failed',
+    importedProfileCount: count, failedProfileCount: count, preservedProfileCount: count, warningCount: count })
+  const onboarding = (count: number) => nuxImportResultMessage(outcome(count)).detail.split('\n')
+  const settings = (count: number) => nuxImportResultMessage(outcome(count), 'settings').detail.split('\n')
+  for (const line of ['1 profile imported.', '1 profile could not be imported.',
+    '1 existing profile kept because replacement was incomplete.', '1 import warning reported.']) {
+    assert.ok(onboarding(1).includes(line), `onboarding: ${line}`)
+  }
+  for (const line of ['2 profiles imported.', '2 profiles could not be imported.',
+    '2 existing profiles kept because replacement was incomplete.', '2 import warnings reported.']) {
+    assert.ok(onboarding(2).includes(line), `onboarding: ${line}`)
+  }
+  for (const line of ['1 profile imported.', '1 profile could not be imported.',
+    '1 existing profile kept because replacement was incomplete.', '1 import warning requires review.']) {
+    assert.ok(settings(1).includes(line), `settings: ${line}`)
+  }
+  for (const line of ['2 profiles imported.', '2 profiles could not be imported.',
+    '2 existing profiles kept because replacement was incomplete.', '2 import warnings require review.']) {
+    assert.ok(settings(2).includes(line), `settings: ${line}`)
+  }
+})

@@ -297,7 +297,9 @@ function settingsImportResultMessage(outcome: Exclude<BrowserImportOutcome, { st
   if (outcome.failedProfileCount) {
     lines.push(`${outcome.failedProfileCount} ${outcome.failedProfileCount === 1 ? 'profile' : 'profiles'} could not be imported.`)
   }
-  if (outcome.preservedProfileCount) lines.push(`${outcome.preservedProfileCount} existing profiles kept because replacement was incomplete.`)
+  if (outcome.preservedProfileCount) {
+    lines.push(`${outcome.preservedProfileCount} existing ${outcome.preservedProfileCount === 1 ? 'profile' : 'profiles'} kept because replacement was incomplete.`)
+  }
   const affected = new Map<BrowserImportSurface, { count: bigint; unknown: boolean }>()
   for (const category of outcome.categories ?? []) {
     if (category.warningCount <= 0 || !Object.hasOwn(IMPORT_SURFACE_LABELS, category.surface)) continue
@@ -348,11 +350,17 @@ export function nuxImportResultMessage(outcome: BrowserImportOutcome, context: '
   const message = outcome.status === 'completed' ? 'Browser import completed'
     : outcome.status === 'partial' ? 'Browser import partially completed' : 'Browser import failed'
   const lines: string[] = []
-  if (outcome.importedProfileCount !== undefined) lines.push(`${outcome.importedProfileCount} profiles imported.`)
-  if (outcome.failedProfileCount !== undefined) lines.push(`${outcome.failedProfileCount} profiles could not be imported.`)
-  if (outcome.preservedProfileCount) lines.push(`${outcome.preservedProfileCount} existing profiles kept because replacement was incomplete.`)
+  if (outcome.importedProfileCount !== undefined) {
+    lines.push(`${outcome.importedProfileCount} ${outcome.importedProfileCount === 1 ? 'profile' : 'profiles'} imported.`)
+  }
+  if (outcome.failedProfileCount !== undefined) {
+    lines.push(`${outcome.failedProfileCount} ${outcome.failedProfileCount === 1 ? 'profile' : 'profiles'} could not be imported.`)
+  }
+  if (outcome.preservedProfileCount) {
+    lines.push(`${outcome.preservedProfileCount} existing ${outcome.preservedProfileCount === 1 ? 'profile' : 'profiles'} kept because replacement was incomplete.`)
+  }
   lines.push(...categorySummaryLines(outcome.categories ?? []))
-  if (outcome.warningCount) lines.push(`${outcome.warningCount} import warnings reported.`)
+  if (outcome.warningCount) lines.push(`${outcome.warningCount} import ${outcome.warningCount === 1 ? 'warning' : 'warnings'} reported.`)
   if (outcome.status === 'failed' && outcome.reason === 'unexpected-error') {
     lines.push('The import did not finish normally. Any data already imported is kept; completion counts are unavailable.')
   }
