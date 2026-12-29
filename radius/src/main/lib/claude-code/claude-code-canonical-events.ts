@@ -16,6 +16,7 @@ import type { RuntimeAgentCanonicalEventInput } from '@main/lib/agent-runtime/ex
 import { browserTranscriptDetails } from '@main/lib/browser-use/presentation-details.ts'
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { claudeCodeNotices } from './claude-code-notices.ts'
+import { formatStoppedChatDuration } from '@shared/chat/stopped-turn'
 import { StreamedFilePath } from './streamed-file-path.ts'
 import { ClaudeTaskRuns } from './task-runs.ts'
 import { CLAUDE_CODE_SWITCH_WORKSPACE_TOOL, CLAUDE_CODE_WORKSPACE_MCP_SERVER } from './workspace-tools.ts'
@@ -1700,7 +1701,7 @@ export class ClaudeCodeCanonicalEventNormalizer {
     return [this.buildToolUpdate({
       toolName: info.name,
       toolId,
-      label: `${claudeToolLabel(info.name, kind, false)} (${elapsedSeconds}s)`,
+      label: `${claudeToolLabel(info.name, kind, false)} (${formatStoppedChatDuration(elapsedSeconds * 1000)})`,
       args: info.args,
       raw,
     })]
@@ -2357,7 +2358,7 @@ function taskToolNameForTaskType(taskType: string | undefined, subagentType: str
   return 'Bash'
 }
 
-/** "{base} · {last tool} · {n} tools · {s}s" — the one-line live activity label. */
+/** "{base} · {last tool} · {n} tools · {elapsed}" — the one-line live activity label. */
 function composeActivityLabel(base: string, activity: {
   lastToolName?: string
   toolUses?: number
@@ -2369,7 +2370,7 @@ function composeActivityLabel(base: string, activity: {
     parts.push(`${activity.toolUses} ${activity.toolUses === 1 ? 'tool' : 'tools'}`)
   }
   if (typeof activity.elapsedSeconds === 'number' && activity.elapsedSeconds > 0) {
-    parts.push(`${activity.elapsedSeconds}s`)
+    parts.push(formatStoppedChatDuration(activity.elapsedSeconds * 1000))
   }
   return parts.join(' · ')
 }
