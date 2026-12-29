@@ -485,7 +485,9 @@ async function runImportJob(job: ImportJob): Promise<ImportOutcome> {
         warnings: result.warnings,
         notes: result.copiedCount
           ? [
-              `${result.copiedCount} extensions used the source browser’s copy because store installation was unavailable.`,
+              result.copiedCount === 1
+                ? '1 extension used the source browser’s copy because store installation was unavailable.'
+                : `${result.copiedCount} extensions used the source browser’s copy because store installation was unavailable.`,
             ]
           : [],
       }
