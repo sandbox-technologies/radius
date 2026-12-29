@@ -76,6 +76,27 @@ it('shows file artwork on successful find results and distinguishes folders from
   }
 })
 
+it('names the directory Codex reported instead of re-reading flags, quotes or pipes', async () => {
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  const render = (args: Record<string, unknown>) => act(async () => root.render(
+    <CodexLsTool item={item} payload={{ args, result: { success: { stdout: 'a.ts\nb.ts\n' } } }} />,
+  ))
+  try {
+    await render({ command: 'ls -l --color=never src', path: 'src' })
+    expect(container.textContent).toContain('2 files in src')
+    await render({ command: 'ls -la "My Folder"', path: 'My Folder' })
+    expect(container.textContent).toContain('2 files in My Folder')
+    await render({ command: 'ls -la docs | head -20', path: 'docs' })
+    expect(container.textContent).toContain('2 files in docs')
+    // Without a reported path the command is still read as before.
+    await render({ command: 'ls -la lib' })
+    expect(container.textContent).toContain('2 files in lib')
+  } finally {
+    await act(async () => root.unmount())
+  }
+})
+
 it('Claude child shell rows render retained text results and error messages', async () => {
   const container = document.createElement('div')
   const root = createRoot(container)
