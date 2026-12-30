@@ -116,4 +116,41 @@ describe('normalizeCodeFences', () => {
     const markdown = '```Python\r\nx\r\n```'
     expect(normalizeCodeFences(markdown)).toBe(markdown)
   })
+
+  it('treats a fence line with an info string inside a block as code', () => {
+    const markdown = '```md\n```ts\nconst a = 1\n```\n\n```Python\nprint(1)\n```'
+    expect(normalizeCodeFences(markdown)).toBe(markdown)
+  })
+
+  it('does not open a block on an inline triple-backtick span', () => {
+    expect(normalizeCodeFences('Use ```hello``` here.\n\n```Python\nprint(1)\n```')).toBe(
+      'Use \n```hello``` here.\n\n```Python\nprint(1)\n```',
+    )
+  })
+
+  it('keeps a block open past a closing fence with lowercase text after it', () => {
+    // Not a closing fence in CommonMark, so the renderer keeps the block open too.
+    const markdown = '```\nx\n```then\ny\n```\n\n```Python\nprint(1)\n```'
+    expect(normalizeCodeFences(markdown)).toBe(markdown)
+  })
+
+  it('adds the blank line before next-line prose after a CRLF closing fence', () => {
+    expect(normalizeCodeFences('```ts\r\nx\r\n```\r\nThe end')).toBe('```ts\r\nx\r\n```\r\n\r\nThe end')
+  })
+
+  it('adds the blank line before next-line prose after a closing fence with trailing spaces', () => {
+    expect(normalizeCodeFences('```ts\nx\n``` \nThe end')).toBe('```ts\nx\n``` \n\nThe end')
+  })
+
+  it('handles a long line with thousands of glued fences', () => {
+    // A digit, so the info-string part of each match stops at its own span.
+    const line = 'x```1'.repeat(50_000)
+    expect(normalizeCodeFences(line)).toBe(line.replaceAll('x```', 'x\n```'))
+  })
+
+  it('still tells nested fences from glued ones after a glued fence on an earlier line', () => {
+    expect(normalizeCodeFences('See:```ts\nx\n```\n- ```sh\n  make\n  ```')).toBe(
+      'See:\n```ts\nx\n```\n\n- ```sh\n  make\n  ```',
+    )
+  })
 })
