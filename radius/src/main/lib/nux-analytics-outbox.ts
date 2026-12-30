@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   isProductAnalyticsNuxEvent,
@@ -16,7 +16,9 @@ type Event = {
 
 const MAX_EVENTS = 512
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
+const TEMP_FILE_GRACE_MS = 60 * 1000
 const OUTBOX_FILE = /^\d{13}-\d+-\d{6}-[a-f\d-]{36}\.json$/
+const OUTBOX_TEMP_FILE = /^\d{13}-\d+-\d{6}-[a-f\d-]{36}\.json\.tmp$/
 
 /** Persist only normalized analytics data; account credentials never go to disk. */
 export function createNuxAnalyticsOutbox(options: {
@@ -41,6 +43,11 @@ export function createNuxAnalyticsOutbox(options: {
       writeFileSync(tempPath, JSON.stringify(item), { mode: 0o600 })
       renameSync(tempPath, path)
     } catch {
+      try {
+        rmSync(tempPath, { force: true })
+      } catch {
+        // Best-effort cleanup; the storage failure is reported below.
+      }
       options.report('storage')
     }
   }
@@ -56,20 +63,41 @@ export function createNuxAnalyticsOutbox(options: {
   const load = () => {
     if (loaded) return
     loaded = true
-    let files: string[]
+    let entries: string[]
     try {
-      files = readdirSync(options.path).filter(file => OUTBOX_FILE.test(file)).sort()
+      entries = readdirSync(options.path)
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') options.report('storage')
       return
     }
+    const now = Date.now()
+    const files: string[] = []
+    for (const entry of entries) {
+      if (OUTBOX_FILE.test(entry)) {
+        files.push(entry)
+      } else if (OUTBOX_TEMP_FILE.test(entry)) {
+        try {
+          if (now - statSync(join(options.path, entry)).mtimeMs > TEMP_FILE_GRACE_MS) removeFile(entry)
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') options.report('storage')
+        }
+      }
+    }
+    files.sort()
+    // Keep the oldest MAX_EVENTS valid events so restart recovery matches enqueue's retention policy.
+    let overflowed = false
     for (const file of files) {
+      if (queue.length >= MAX_EVENTS) {
+        removeFile(file)
+        overflowed = true
+        continue
+      }
       try {
-        const item: { event: ProductAnalyticsEvent; properties: ProductAnalyticsNuxProperties } =
+        const item: { event: ProductAnalyticsEvent; properties: ProductAnalyticsNuxProperties } | null =
           JSON.parse(readFileSync(join(options.path, file), 'utf8'))
-        const eventId = item.properties?.event_id
-        const occurredAt = item.properties?.occurred_at
-        if (isProductAnalyticsNuxEvent(item.event) && eventId && file.endsWith(`-${eventId}.json`)
+        const eventId = item?.properties?.event_id
+        const occurredAt = item?.properties?.occurred_at
+        if (item && typeof item === 'object' && isProductAnalyticsNuxEvent(item.event) && eventId && file.endsWith(`-${eventId}.json`)
           && occurredAt && Number.isFinite(Date.parse(occurredAt))) {
           const properties = normalizeProductAnalyticsProperties(item.event, item.properties)
           if (properties && 'nux_run_id' in properties) {
@@ -80,9 +108,12 @@ export function createNuxAnalyticsOutbox(options: {
         removeFile(file)
         options.report('storage')
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') options.report('storage')
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue
+        options.report('storage')
+        if (error instanceof SyntaxError) removeFile(file)
       }
     }
+    if (overflowed) options.report('overflow')
   }
 
   const drain = async () => {
