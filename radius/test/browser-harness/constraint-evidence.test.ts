@@ -4,12 +4,11 @@ import { JSDOM, VirtualConsole } from 'jsdom'
 
 import { classifyConstraintEvidence, contentTokens, mergeEvidence } from '../../src/main/features/browser-harness/user-runtime/constraint-evidence.ts'
 import { createConstraintStore } from '../../src/main/features/browser-harness/user-runtime/constraint-store.ts'
-import { installReleaseGate, type ReleaseGuardState } from '../../src/main/features/browser-harness/user-runtime/release-gate.ts'
 import { browserPageHelperFactory } from '../../src/main/features/browser-harness/page-session/helper-source.ts'
 
 // Page-state grading of the constraint checklist (2026-10-06 fleet-250 review):
-// constraints satisfied via the search box or an unapplied facet are weak and
-// veto the first release; applied facets / URL params are page-backed.
+// constraints satisfied via the search box or an unapplied facet are weak;
+// applied facets / URL params are page-backed.
 
 const quietConsole = new VirtualConsole()
 quietConsole.on('jsdomError', () => {})
@@ -64,35 +63,6 @@ test('the constraint store grades declared constraints from page facts and lists
   assert.match(snapshot.pageEvidence?.weak[0].evidence ?? '', /filter-available/)
 })
 
-test('weak page evidence is graded and echoed but no longer defers the release', async () => {
-  const session = fakeSession()
-  const store = createConstraintStore(session as unknown as Parameters<typeof createConstraintStore>[0], currentGuard)
-  store.declare(["women's blazers", 'size M'])
-  const guard: ReleaseGuardState = { decisiveFailed: false, releaseDeferred: false, decisivePassed: true, gateSatisfied: false }
-  const calls: unknown[] = []
-  const tabs: Record<string, unknown> & { release?: (input?: unknown) => Promise<unknown> } = {
-    release: async (input?: unknown) => { calls.push(input); return { ok: true, released: true } },
-  }
-  let observed = 0
-  installReleaseGate({ tabs, releaseGuard: guard, constraintStore: store, observePage: async () => { observed += 1; return facts } })
-  const first = await (tabs.release as (input?: unknown) => Promise<Record<string, unknown>>)({ tabId: 1 })
-  assert.equal(observed, 0, 'gate off: no page read at release time')
-  store.observe(facts)
-  assert.equal(first.released, true)
-  assert.equal(calls.length, 1)
-  assert.deepEqual(store.snapshot()?.pageEvidence?.filterAvailable, ["women's blazers"])
-})
-
-test('veto-only release gate lets a fully page-backed checklist through', async () => {
-  const store = createConstraintStore(fakeSession() as unknown as Parameters<typeof createConstraintStore>[0], currentGuard)
-  store.declare(['size M', 'cheapest first'])
-  const guard: ReleaseGuardState = { decisiveFailed: false, releaseDeferred: false, decisivePassed: true, gateSatisfied: false }
-  const tabs: Record<string, unknown> & { release?: (input?: unknown) => Promise<unknown> } = { release: async () => ({ ok: true, released: true }) }
-  installReleaseGate({ tabs, releaseGuard: guard, constraintStore: store, mode: 'veto-only', observePage: async () => facts })
-  const result = await (tabs.release as (input?: unknown) => Promise<Record<string, unknown>>)({ tabId: 1 })
-  assert.equal(result.released, true)
-})
-
 test('pageFacts reports the search query and the visible unapplied facets', () => {
   const dom = new JSDOM(`<!doctype html><html><head><title>Shop</title></head><body>
     <form role="search"><input type="search" aria-label="Search products" value="women blazer size M"></form>
@@ -145,15 +115,10 @@ test('a short facet label contained in the constraint is that constraint\'s face
   assert.match(graded.via ?? '', /Black/)
 })
 
-test('approximate ranges are graded in pageEvidence without deferring the release', async () => {
+test('approximate ranges are graded in pageEvidence', () => {
   const store = createConstraintStore(fakeSession() as unknown as Parameters<typeof createConstraintStore>[0], currentGuard)
   store.declare(['price between $25 and $60'])
-  const guard: ReleaseGuardState = { decisiveFailed: false, releaseDeferred: false, decisivePassed: true, gateSatisfied: false }
-  const tabs: Record<string, unknown> & { release?: (input?: unknown) => Promise<unknown> } = { release: async () => ({ ok: true, released: true }) }
-  installReleaseGate({ tabs, releaseGuard: guard, constraintStore: store })
   store.observe({ appliedFilters: [{ label: 'Under $25', kind: 'chip' }] })
-  const first = await (tabs.release as (input?: unknown) => Promise<Record<string, unknown>>)({ tabId: 1 })
-  assert.equal(first.released, true)
   assert.deepEqual(store.snapshot()?.pageEvidence?.approximate, ['price between $25 and $60'])
 })
 

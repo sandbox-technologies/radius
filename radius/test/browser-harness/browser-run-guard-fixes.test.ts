@@ -12,7 +12,6 @@ function fakeSession(): BrowserRunSession {
     vmContext: {} as never,
     lastUsedAt: 0,
     cellCount: 0,
-    releaseGuard: { decisiveFailed: false, releaseDeferred: false, decisivePassed: false, gateSatisfied: false },
     guardTurnId: null,
     taskConstraints: [],
     cellEpoch: 0,
@@ -44,17 +43,25 @@ test('aborted cell is fenced out of tabs.release/claim/open in the pre-next-cell
   const tabs: Record<string, unknown> = {
     claim: async () => { calls.push('claim'); return { ok: true } },
     open: async () => { calls.push('open'); return { ok: true } },
+    release: async () => { calls.push('release'); return { ok: true, released: true } },
   }
   guardTabLifecycleMethods(tabs, guard)
 
   abort.abort(new Error('cell timed out'))
   const claimResult = await (tabs.claim as (i?: unknown) => Promise<Record<string, unknown>>)()
   const openResult = await (tabs.open as (i?: unknown) => Promise<Record<string, unknown>>)()
+  const releaseResult = await (tabs.release as (i?: unknown) => Promise<Record<string, unknown>>)()
 
   assert.equal(claimResult.ignoredStaleCell, true)
   assert.equal(openResult.ignoredStaleCell, true)
+  assert.equal(releaseResult.ignoredStaleCell, true)
+  assert.match(String(releaseResult.reason), /^browser\.tabs\.release came from a browser_run cell that already timed out/)
   assert.deepEqual(calls, [], 'no real tab-lifecycle call should run from an aborted cell')
-  assert.equal(session.staleCellNotices.length, 2)
+  assert.deepEqual(session.staleCellNotices, [
+    'Blocked browser.tabs.claim from timed-out cell #1.',
+    'Blocked browser.tabs.open from timed-out cell #1.',
+    'Blocked browser.tabs.release from timed-out cell #1.',
+  ])
 })
 
 test('a newer cell also marks the earlier one stale (epoch path still holds)', () => {

@@ -61,15 +61,15 @@ export function createCellGuard(
 }
 
 /**
- * Zombie fence for tab-lifecycle mutations: claim/open from a cell that
- * already timed out must not retarget or spawn tabs under the feet of the
- * current cell.
+ * Zombie fence for tab-lifecycle mutations: claim/open/release from a cell
+ * that already timed out must not retarget, spawn or hand back tabs under the
+ * feet of the current cell.
  */
 export function guardTabLifecycleMethods(
   tabs: Record<string, unknown>,
   cellGuard: CellGuard,
 ): void {
-  for (const mutating of ['claim', 'open'] as const) {
+  for (const mutating of ['claim', 'open', 'release'] as const) {
     const real = tabs[mutating]
     if (typeof real !== 'function') continue
     const bound = (real as (input?: unknown) => Promise<unknown>).bind(tabs)
