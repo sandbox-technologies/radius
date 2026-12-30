@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
+import {tmpdir} from 'node:os'
 import {fileURLToPath} from 'node:url'
 
 const generator=fileURLToPath(new URL('./generate-native-tab-chrome-glyphs.mjs',import.meta.url))
@@ -57,12 +58,15 @@ test('unrecognized, truncated, nonfinite and unsupported SVG cannot silently dra
   }
 })
 test('committed generated geometry remains exactly reproducible',()=>{
-  const result=spawnSync(process.execPath,[generator,'--check'],{encoding:'utf8'})
+  const result=spawnSync(process.execPath,[generator,'--check'],{cwd:tmpdir(),encoding:'utf8'})
   assert.equal(result.status,0,result.stderr)
   const receipt=JSON.parse(result.stdout)
   assert.equal(receipt.generatedSourceCurrent,true)
   assert.equal(receipt.glyphs,19)
   assert.equal(receipt.provenance.length,19)
+  const fixtureEntries=receipt.provenance.filter(entry=>entry.path==='radius/scripts/native-tab-chrome-glyph-sources.json')
+  assert.deepEqual(fixtureEntries.map(entry=>entry.glyph),['sidebarClose','addressSettings','privateHatGlasses'])
+  assert.equal(receipt.provenance.some(entry=>'commit' in entry),false)
 })
 
 function shape(node){return spawnSync(process.execPath,[generator,'--shape',JSON.stringify(node)],{encoding:'utf8'})}

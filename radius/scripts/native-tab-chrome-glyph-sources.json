@@ -1,0 +1,20 @@
+{
+  "sidebarClose": {
+    "originPath": "radius/src/renderer/features/tabs/components/tabs-sidebar-primitives.tsx",
+    "path": "M4.7 4l2.15-2.15a.5.5 0 0 0-.7-.7L4 3.29 1.85 1.15a.5.5 0 1 0-.7.7L3.29 4 1.15 6.15a.5.5 0 0 0 .7.7L4 4.71l2.15 2.14a.5.5 0 0 0 .7-.7L4.71 4z"
+  },
+  "addressSettings": {
+    "originPath": "radius/src/renderer/features/navigation/components/address-bar.tsx",
+    "path": "M40,88H73a32,32,0,0,0,62,0h81a8,8,0,0,0,0-16H135a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16Zm64-24A16,16,0,1,1,88,80,16,16,0,0,1,104,64ZM216,168H199a32,32,0,0,0-62,0H40a8,8,0,0,0,0,16h97a32,32,0,0,0,62,0h17a8,8,0,0,0,0-16Zm-48,24a16,16,0,1,1,16-16A16,16,0,0,1,168,192Z"
+  },
+  "privateHatGlasses": {
+    "originPath": "radius/src/renderer/shared/icons/hat-glasses.ts",
+    "nodes": [
+      ["path", { "d": "M14 18a2 2 0 0 0-4 0", "key": "1v8fkw" }],
+      ["path", { "d": "m19 11-2.11-6.657a2 2 0 0 0-2.752-1.148l-1.276.61A2 2 0 0 1 12 4H8.5a2 2 0 0 0-1.925 1.456L5 11", "key": "1fkr7p" }],
+      ["path", { "d": "M2 11h20", "key": "3eubbj" }],
+      ["circle", { "cx": "17", "cy": "18", "r": "3", "key": "82mm0e" }],
+      ["circle", { "cx": "7", "cy": "18", "r": "3", "key": "lvkj7j" }]
+    ]
+  }
+}
