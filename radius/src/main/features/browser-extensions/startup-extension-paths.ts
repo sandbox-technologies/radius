@@ -2,7 +2,6 @@ import { homedir } from 'os'
 import { isAbsolute, resolve } from 'path'
 
 export const BROWSER_SHELL_LOAD_EXTENSION_ENV = 'BROWSER_SHELL_LOAD_EXTENSION'
-export const BROWSER_SHELL_LOAD_EXTENSIONS_ENV = 'BROWSER_SHELL_LOAD_EXTENSIONS'
 
 export interface StartupExtensionPathOptions {
   cwd?: string
@@ -23,7 +22,6 @@ export function resolveStartupExtensionPaths({
 }: StartupExtensionPathOptions = {}): string[] {
   const rawValues = [
     env[BROWSER_SHELL_LOAD_EXTENSION_ENV],
-    env[BROWSER_SHELL_LOAD_EXTENSIONS_ENV],
   ].filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
 
   const seen = new Set<string>()

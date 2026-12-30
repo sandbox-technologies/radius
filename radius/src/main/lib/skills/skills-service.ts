@@ -146,11 +146,6 @@ export function invalidateSkillsCache(): void {
   bundledBrowserHarnessSiteSkillContentCache.clear()
 }
 
-function getSkillsCacheTtlMs(): number {
-  const parsed = Number.parseInt(process.env.BROWSER_SHELL_SKILLS_CACHE_TTL_MS ?? '', 10)
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : DEFAULT_SKILLS_CACHE_TTL_MS
-}
-
 async function readJsonFile<T>(filePath: string, fallback: T): Promise<T> {
   try {
     return JSON.parse(await readFile(filePath, 'utf8')) as T
@@ -342,7 +337,7 @@ async function loadSkillsRegistry(): Promise<SkillsRegistry> {
   const pending = loadSkillsRegistryUncached()
   const entry: SkillsCacheEntry = {
     key,
-    expiresAt: now + getSkillsCacheTtlMs(),
+    expiresAt: now + DEFAULT_SKILLS_CACHE_TTL_MS,
     promise: pending,
   }
   skillsCache = entry
@@ -352,7 +347,7 @@ async function loadSkillsRegistry(): Promise<SkillsRegistry> {
     if (skillsCache === entry) {
       skillsCache = {
         key,
-        expiresAt: Date.now() + getSkillsCacheTtlMs(),
+        expiresAt: Date.now() + DEFAULT_SKILLS_CACHE_TTL_MS,
         registry,
       }
     }
@@ -465,7 +460,7 @@ export async function generateSkillHint(): Promise<string> {
     if (skillHintCache.promise) return skillHintCache.promise
   }
 
-  const expiresAt = now + getSkillsCacheTtlMs()
+  const expiresAt = now + DEFAULT_SKILLS_CACHE_TTL_MS
   const promise = buildSkillHint().then((value) => {
     skillHintCache = { expiresAt, value }
     return value

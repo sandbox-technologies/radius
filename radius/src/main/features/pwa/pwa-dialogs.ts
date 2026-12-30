@@ -1,5 +1,5 @@
 import { showBrowserMessageBox } from '@main/features/dialogs/native-browser-dialog'
-import { app, type BrowserWindow, type MessageBoxOptions } from 'electron'
+import { type BrowserWindow, type MessageBoxOptions } from 'electron'
 import type {
   PwaConfirmOpenAppWindowRequest,
   PwaConfirmOpenAppWindowResponse,
@@ -33,9 +33,6 @@ export async function confirmInstallPwa(
   request: PwaConfirmInstallRequest,
   signal?: AbortSignal,
 ): Promise<PwaConfirmInstallResponse> {
-  if (!app.isPackaged && process.env.BROWSER_SHELL_AUTO_CONFIRM_PWA_INSTALL === '1' && !signal?.aborted) {
-    return { install: true, openAfterInstall: false }
-  }
   const appName = String(request?.name || '').trim() || 'this app'
   const serviceWorkerDetail = (() => {
     if (!request?.serviceWorker) return 'Service worker status is unknown.'
