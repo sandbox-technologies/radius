@@ -31,7 +31,9 @@ export async function resolveWindowWorkspace(request: WorkspaceTabDescriptor, po
   }
   let workspace = resolve()
   if (workspace.kind !== 'worktree') {
-    if (!await source.isDirectory(request.rootPath)) throw Error('The workspace folder is unavailable')
+    // A folder that was moved or deleted makes the lookup throw (ENOENT) before
+    // the check could answer: an unreadable folder is an unavailable one.
+    if (!await source.isDirectory(request.rootPath).catch(() => false)) throw Error('The workspace folder is unavailable')
     workspace = resolve()
   }
   if (request.kind !== undefined && request.kind !== workspace.kind

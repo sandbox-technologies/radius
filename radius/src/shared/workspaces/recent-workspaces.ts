@@ -25,6 +25,8 @@ export interface BrowserShellRecentWorkspaceRecord {
   setupStatus?: BrowserShellWorktreeSetupStatus
   worktreeStatus?: BrowserShellWorktreeStatus
   worktreeOrigin?: BrowserShellWorktreeOrigin
+  /** Derived when listing: the folder is no longer on disk. The entry is kept. */
+  missing?: boolean
 }
 
 export interface BrowserShellArchivedWorkspaceRecord extends BrowserShellRecentWorkspaceRecord {

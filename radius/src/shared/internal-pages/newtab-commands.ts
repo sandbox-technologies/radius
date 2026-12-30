@@ -63,6 +63,7 @@ export type NewtabRecentProject = {
   setupStatus?: BrowserShellWorktreeSetupStatus
   worktreeStatus?: BrowserShellWorktreeStatus
   worktreeOrigin?: BrowserShellWorktreeOrigin
+  missing?: boolean
 }
 
 export type NewtabArchivedProject = NewtabRecentProject & {

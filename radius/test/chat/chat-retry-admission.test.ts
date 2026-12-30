@@ -57,6 +57,8 @@ for (const fault of ['turn', 'event', 'ignore', 'none']) {
       ...indexes, database, journal, randomUUID, providerHistory, createCanonicalRadiusAgentEvent,
       history: { touch: (_identity: unknown, _now: number, _title: unknown, runtime: typeof saved[number]) => { saved.push(runtime) } }, summarizeStartRequest() {}, logChatSendDebug() {},
       blockedWorkspaceActivity: () => false, activeTurnSourceForRequest: () => 'pi',
+      // The folder guard runs before admission; a live cwd keeps it out of the way.
+      missingProjectFolderError: () => null,
       modelIdForRequest: () => 'local', runIdPrefixForSource: () => 'pi',
       remoteHostForTurn: () => null, createTurnStallState: () => ({}),
       captureTurnWorktreeSnapshot: async () => { state.snapshots++; return null },
