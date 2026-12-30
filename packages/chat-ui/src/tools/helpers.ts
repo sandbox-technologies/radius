@@ -111,6 +111,35 @@ export function isCodexSearchCommand(payload?: unknown): payload is CodexSearchP
   return SEARCH_COMMAND_PATTERNS.some((pattern) => pattern.test(command))
 }
 
+/**
+ * True when the command's stdout may not be the listing itself: a pipe, a
+ * chain or background `&`, or stdout sent to a file. Quoted text is skipped,
+ * and `2>/dev/null` / `2>&1` only touch stderr, so they keep the listing.
+ */
+function changesListingOutput(command: string): boolean {
+  let quote = ''
+  for (let index = 0; index < command.length; index += 1) {
+    const char = command[index]
+    if (quote) {
+      if (char === quote) quote = ''
+      else if (char === '\\' && quote === '"') index += 1
+      continue
+    }
+    if (char === '\\') { index += 1; continue }
+    if (char === '"' || char === "'") { quote = char; continue }
+    if (char === '|' || char === ';' || char === '\n') return true
+    if (char === '&') {
+      if (command[index - 1] === '>') continue
+      return true
+    }
+    if (char === '>') {
+      const stderrOnly = command[index - 1] === '2' && (index < 2 || /\s/.test(command[index - 2]))
+      if (!stderrOnly) return true
+    }
+  }
+  return false
+}
+
 export function isBashFindCommand(payload?: unknown): boolean {
   if (!payload || typeof payload !== 'object') return false
   const p = payload as Record<string, unknown>
@@ -120,7 +149,7 @@ export function isBashFindCommand(payload?: unknown): boolean {
   const rawCommand = (success?.command ?? args?.command ?? '') as string
   if (!rawCommand) return false
   const command = stripShellWrapper(rawCommand)
-  return /^\s*find\b/.test(command)
+  return /^\s*find\b/.test(command) && !changesListingOutput(command)
 }
 
 export function isCodexFindCommand(payload?: unknown): boolean {
@@ -136,7 +165,7 @@ export function isBashLsCommand(payload?: unknown): boolean {
   const rawCommand = (success?.command ?? args?.command ?? '') as string
   if (!rawCommand) return false
   const command = stripShellWrapper(rawCommand)
-  return /^\s*ls\b/.test(command)
+  return /^\s*ls\b/.test(command) && !changesListingOutput(command)
 }
 
 /** Identity slice the kind-first routing predicates need. */
