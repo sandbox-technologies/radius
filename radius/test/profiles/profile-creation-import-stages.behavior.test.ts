@@ -182,6 +182,18 @@ test('reopening a Safari profile preserves a user-selected search provider witho
   assert.deepEqual(f.searchPrefs, [])
 })
 
+test('a config.toml that cannot be saved does not stop startup', () => {
+  const f = fixture()
+  const profile = f.creation.ensureProfileRecord({ name: 'Work', sourceBrowser: 'safari', importedFrom: '/synthetic/Library/Safari' })
+  const registry = {
+    listProfiles: () => [profile],
+    getProfile: (id: string) => (id === profile.id ? profile : null),
+    upsertProfile: () => { throw new Error('config.toml: Invalid shortcut for tabs.close: include a modifier key.') },
+  }
+  const enabled = f.creation.enableChromeInternalPagesForAllProfiles(registry as never)
+  assert.deepEqual(enabled.map(entry => entry.id), [profile.id])
+})
+
 test('an import does not finish until its startup tabs have been preloaded into the engine', async () => {
   const f = fixture()
   let finished = false
