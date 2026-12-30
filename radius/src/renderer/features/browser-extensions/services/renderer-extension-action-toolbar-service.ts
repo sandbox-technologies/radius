@@ -5,6 +5,8 @@ import type {
   BrowserShellExtensionActionPopupAnchorRect,
   BrowserShellExtensionActionPopupClosedEvent,
   BrowserShellExtensionActionsChangedEvent,
+  BrowserShellExtensionSidePanelChangedEvent,
+  BrowserShellExtensionSidePanelState,
 } from '@shared/browser-extensions/action-contracts'
 
 import {
@@ -26,6 +28,7 @@ export interface RendererExtensionActionToolbarSnapshot {
   browserTabId: number | null
   executingExtensionId: string | null
   openPopupExtensionId: string | null
+  openSidePanelExtensionId?: string | null
   pinnedActions: readonly BrowserShellExtensionActionMetadata[]
   revision: number
   tabId: number | null
@@ -53,6 +56,10 @@ export interface RendererExtensionActionToolbarHost {
   ) => () => void
   onPopupClosed: (
     listener: (event: BrowserShellExtensionActionPopupClosedEvent) => void,
+  ) => () => void
+  getSidePanel?: (request?: { tabId?: number | null }) => Promise<BrowserShellExtensionSidePanelState>
+  onSidePanelChanged?: (
+    listener: (event: BrowserShellExtensionSidePanelChangedEvent) => void,
   ) => () => void
   remove: (request: { extensionId: string }) => Promise<boolean>
   reportError: (message: string, error?: unknown) => void
@@ -139,6 +146,7 @@ export class RendererExtensionActionToolbarService {
   private target: RendererExtensionActionToolbarTarget | null = null
   private unsubscribeChanged: (() => void) | null = null
   private unsubscribePopupClosed: (() => void) | null = null
+  private unsubscribeSidePanelChanged: (() => void) | null = null
   private snapshot: RendererExtensionActionToolbarSnapshot = EMPTY_SNAPSHOT
 
   constructor(private readonly host: RendererExtensionActionToolbarHost) {}
@@ -295,6 +303,9 @@ export class RendererExtensionActionToolbarService {
         this.replace({ ...this.snapshot, openPopupExtensionId: null })
       }
     })
+    this.unsubscribeSidePanelChanged = this.host.onSidePanelChanged?.(() => {
+      void this.refresh()
+    }) ?? null
     this.refreshTimer = this.host.setInterval(() => {
       void this.refresh()
     }, ACTION_REFRESH_INTERVAL_MS)
@@ -308,6 +319,8 @@ export class RendererExtensionActionToolbarService {
     this.unsubscribeChanged = null
     this.unsubscribePopupClosed?.()
     this.unsubscribePopupClosed = null
+    this.unsubscribeSidePanelChanged?.()
+    this.unsubscribeSidePanelChanged = null
     if (this.snapshot.openPopupExtensionId) {
       void this.host.hidePopup({ extensionId: this.snapshot.openPopupExtensionId })
     }
@@ -320,25 +333,36 @@ export class RendererExtensionActionToolbarService {
     if (!target) return
     const generation = this.generation
     try {
-      const response = await this.host.list({ tabId: target.browserTabId })
+      const [response, sidePanelState] = await Promise.all([
+        this.host.list({ tabId: target.browserTabId }),
+        this.host.getSidePanel
+          ? this.host.getSidePanel({ tabId: target.browserTabId }).catch(() => null)
+          : Promise.resolve(null),
+      ])
       if (!this.isCurrent(generation, target)) return
       if (!response.supported) {
-        this.publishActions([])
+        this.publishActions([], null)
         return
       }
       if (response.error) {
         this.host.reportError('[browser-shell] extension action list failed', response.error)
       }
       rememberExtensionActionIcons(response.actions)
-      this.publishActions(orderedActions(response.actions))
+      this.publishActions(
+        orderedActions(response.actions),
+        sidePanelState?.panel?.extensionId ?? null,
+      )
     } catch (error) {
       if (!this.isCurrent(generation, target)) return
       this.host.reportError('[browser-shell] extension action list failed', error)
-      this.publishActions([])
+      this.publishActions([], null)
     }
   }
 
-  private publishActions(actions: readonly BrowserShellExtensionActionMetadata[]): void {
+  private publishActions(
+    actions: readonly BrowserShellExtensionActionMetadata[],
+    openSidePanelExtensionId: string | null = this.snapshot.openSidePanelExtensionId ?? null,
+  ): void {
     const target = this.target
     if (!target) return
     const visibleActions = actions.filter((action) => action.visible)
@@ -351,13 +375,15 @@ export class RendererExtensionActionToolbarService {
       actionsEqual(this.snapshot.actions, actions) &&
       this.snapshot.browserTabId === target.browserTabId &&
       this.snapshot.tabId === target.tabId &&
-      this.snapshot.openPopupExtensionId === openPopupExtensionId
+      this.snapshot.openPopupExtensionId === openPopupExtensionId &&
+      (this.snapshot.openSidePanelExtensionId ?? null) === openSidePanelExtensionId
     ) return
     this.replace({
       actions,
       browserTabId: target.browserTabId,
       executingExtensionId: this.snapshot.executingExtensionId,
       openPopupExtensionId,
+      openSidePanelExtensionId,
       pinnedActions,
       revision: this.snapshot.revision + 1,
       tabId: target.tabId,
@@ -626,6 +652,8 @@ function createWindowHost(): RendererExtensionActionToolbarHost {
     list: (request) => window.browserShell.extensionActions.list(request),
     onChanged: (listener) => window.browserShell.extensionActions.onChanged(listener),
     onPopupClosed: (listener) => window.browserShell.extensionActions.onPopupClosed(listener),
+    getSidePanel: (request) => window.browserShell.extensionActions.getSidePanel(request),
+    onSidePanelChanged: (listener) => window.browserShell.extensionActions.onSidePanelChanged(listener),
     remove: (request) => window.browserShell.extensions.remove(request),
     reportError: (message, error) => console.warn(message, error),
     screenOrigin: () => ({ x: window.screenX, y: window.screenY }),

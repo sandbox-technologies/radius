@@ -18,6 +18,7 @@ export interface NativeBrowserSurfaceCloseContext {
 
 export interface NativeBrowserSurfaceRegistration {
   close?: (context: NativeBrowserSurfaceCloseContext) => void
+  reposition?: () => void
   kind: NativeBrowserSurfaceKind
   token: string
 }
@@ -31,6 +32,7 @@ export interface ActiveNativeBrowserSurface {
 
 interface StoredNativeBrowserSurface extends ActiveNativeBrowserSurface {
   close?: (context: NativeBrowserSurfaceCloseContext) => void
+  reposition?: () => void
 }
 
 export interface NativeBrowserSurfaceEnterResult {
@@ -71,6 +73,7 @@ export function enterNativeBrowserSurface(
   const previous = activeSurfacesByWindowId.get(windowId)
   const active: StoredNativeBrowserSurface = {
     close: registration.close,
+    reposition: registration.reposition,
     kind: registration.kind,
     openedAtMs: Date.now(),
     token: registration.token,
@@ -127,6 +130,25 @@ export function closeNativeBrowserSurfaceForWindow(
   activeSurfacesByWindowId.delete(windowId)
   invokeClose(active, { reason })
   return true
+}
+
+export function repositionNativeBrowserSurfaceForWindow(
+  windowId: number,
+  kind?: NativeBrowserSurfaceKind,
+): boolean {
+  const active = activeSurfacesByWindowId.get(windowId)
+  if (!active || !active.reposition) {
+    return false
+  }
+  if (kind && active.kind !== kind) {
+    return false
+  }
+  try {
+    active.reposition()
+    return true
+  } catch {
+    return false
+  }
 }
 
 export function getActiveNativeBrowserSurfaceForWindow(

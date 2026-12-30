@@ -1006,7 +1006,9 @@ export class NativeBrowserShellApplicationController {
           badgeBackgroundColor: action.badgeBackgroundColor,
           badgeTextColor: action.badgeTextColor,
           hasPopup: action.hasPopup,
-          popupOpen: snapshot.openPopupExtensionId === action.extensionId,
+          popupOpen:
+            snapshot.openPopupExtensionId === action.extensionId ||
+            snapshot.openSidePanelExtensionId === action.extensionId,
           iconUrl: action.iconUrl ?? '',
         }))
       : []

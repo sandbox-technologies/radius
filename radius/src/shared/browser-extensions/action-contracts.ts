@@ -9,12 +9,30 @@ export const EXTENSION_ACTIONS_SET_PINNED_CHANNEL = 'browser-shell:extensions:ac
 export const EXTENSION_ACTIONS_SHOW_MENU_CHANNEL = 'browser-shell:extensions:actions:show-menu'
 export const EXTENSION_ACTIONS_SHOW_CONTEXT_MENU_CHANNEL =
   'browser-shell:extensions:actions:show-context-menu'
+export const EXTENSION_ACTIONS_GET_SIDE_PANEL_CHANNEL =
+  'browser-shell:extensions:actions:get-side-panel'
+export const EXTENSION_ACTIONS_CLOSE_SIDE_PANEL_CHANNEL =
+  'browser-shell:extensions:actions:close-side-panel'
 export const EXTENSION_ACTIONS_CHANGED_EVENT = 'browser-shell:extensions:actions:changed'
 export const EXTENSION_ACTIONS_POPUP_CLOSED_EVENT = 'browser-shell:extensions:actions:popup-closed'
+export const EXTENSION_ACTIONS_SIDE_PANEL_CHANGED_EVENT =
+  'browser-shell:extensions:actions:side-panel-changed'
 
 export type BrowserShellExtensionActionType = 'action' | 'browserAction' | 'pageAction'
 
-export type BrowserShellExtensionActionInvocationKind = 'clicked' | 'popup'
+export type BrowserShellExtensionActionInvocationKind = 'clicked' | 'popup' | 'sidePanel'
+
+export interface BrowserShellExtensionSidePanelSurface extends BrowserShellBrowserSurface {
+  type: 'side-panel'
+  url: string
+  defaultWidth: number
+  minWidth: number
+  maxWidth: number
+  focusMode: 'side-panel'
+  anchorHint?: 'side-panel-button'
+  closeOnBlur: boolean
+  closeOnEscape: boolean
+}
 
 export interface BrowserShellExtensionActionPopupSurface extends BrowserShellBrowserSurface {
   type: 'extension-action-popup'
@@ -74,6 +92,9 @@ export interface BrowserShellExtensionActionInvocation {
   windowId: number
   popupUrl?: string
   popupSurface?: BrowserShellExtensionActionPopupSurface
+  sidePanelPath?: string
+  sidePanelUrl?: string
+  sidePanelSurface?: BrowserShellExtensionSidePanelSurface
 }
 
 export interface BrowserShellExtensionActionExecuteResponse {
@@ -209,4 +230,45 @@ export interface BrowserShellExtensionActionsChangedEvent {
   extensionId?: string
   extensionName?: string
   action?: BrowserShellExtensionActionMetadata
+}
+
+export interface BrowserShellExtensionSidePanelEntry {
+  extensionId: string
+  extensionName: string
+  title: string
+  path: string
+  url: string
+  iconUrl?: string
+  partition?: string
+  windowId: number
+  tabId?: number
+  webContentsHandleId?: number
+  surface: BrowserShellExtensionSidePanelSurface
+}
+
+export interface BrowserShellExtensionSidePanelGetRequest {
+  tabId?: number | null
+}
+
+export interface BrowserShellExtensionSidePanelCloseRequest {
+  extensionId?: string | null
+  tabId?: number | null
+}
+
+export interface BrowserShellExtensionSidePanelState {
+  panel: BrowserShellExtensionSidePanelEntry | null
+  widthPx: number
+}
+
+export type BrowserShellExtensionSidePanelChangedReason =
+  | 'opened'
+  | 'updated'
+  | 'closed'
+  | 'tab-changed'
+
+export interface BrowserShellExtensionSidePanelChangedEvent {
+  reason: BrowserShellExtensionSidePanelChangedReason
+  windowId: number
+  panel: BrowserShellExtensionSidePanelEntry | null
+  widthPx: number
 }
