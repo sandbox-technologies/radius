@@ -1,0 +1,29 @@
+diff --git a/dist/index.js b/dist/index.js
+index a0c6624726ba78a379c677cd6fbc8a073f4bb1b2..bba5edba61f9dbd6d9458f6793b983e6cad3837a 100755
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -47033,6 +47033,10 @@ function sameNetworkAmendment(left, right) {
+ function commandDecisionOptions(params) {
+   const decisions = parseAvailableCommandDecisions(params);
+   if (!decisions) return void 0;
++  // Radius patch: Codex accepts "decline" here without listing it. "cancel" ends the turn.
++  if (decisions.includes("cancel") && !decisions.includes("decline")) {
++    decisions.splice(decisions.indexOf("cancel"), 0, "decline");
++  }
+   const options = [];
+   let networkIndex = 0;
+   for (const decision of decisions) {
+@@ -47106,6 +47110,13 @@ function fileChangeDecisionOptions() {
+       "allow_always",
+       "acceptForSession"
+     ),
++    // Radius patch: see commandDecisionOptions.
++    decisionOption(
++      ApprovalOptionId.Decline,
++      "No, continue without making these edits",
++      "reject_once",
++      "decline"
++    ),
+     decisionOption(
+       ApprovalOptionId.Cancel,
+       "No, and tell Codex what to do differently",

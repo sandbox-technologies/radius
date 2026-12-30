@@ -11,6 +11,13 @@ import { browserToolMcpDescription, mcpCallToolResultFromToolResult } from '@mai
 
 const SERVER_NAME = 'radius_browser'
 
+/** The Radius browser tool a call names, for agents that report MCP calls as `{ server, tool, arguments }`. */
+export function radiusBrowserToolCall(rawInput: unknown): { tool: string; args: unknown } | undefined {
+  if (!rawInput || typeof rawInput !== 'object') return undefined
+  const { server, tool, arguments: args } = rawInput as Record<string, unknown>
+  return server === SERVER_NAME && typeof tool === 'string' ? { tool, args } : undefined
+}
+
 function browserDefinitions(input: RuntimeAgentTurnStartInput) {
   return createRadiusBrowserToolDefinitions(toRadiusBrowserHarnessContext(input.request, input.browserHarnessControlLease), {
     rpc: input.browserHarnessRpc,
