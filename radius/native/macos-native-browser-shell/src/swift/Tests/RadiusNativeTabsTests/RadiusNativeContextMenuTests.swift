@@ -255,6 +255,16 @@ struct RadiusNativeContextMenuTests {
     #expect(copy.modifiers == [.command, .shift])
   }
 
+  @Test("remapped accelerators in Electron spelling keep the Option modifier")
+  func electronAltAccelerator() {
+    let remapped = RadiusNativeContextMenuPresentation.keyEquivalent(
+      for: "Alt+Shift+Command+T"
+    )
+
+    #expect(remapped.key == "t")
+    #expect(remapped.modifiers == [.command, .shift, .option])
+  }
+
   @Test("Space submenu targets survive native decoding and response encoding")
   func spaceTargetRoundTrip() throws {
     let item = try JSONDecoder().decode(RadiusNativeContextMenuItem.self, from: Data(

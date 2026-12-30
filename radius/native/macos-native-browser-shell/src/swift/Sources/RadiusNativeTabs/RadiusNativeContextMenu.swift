@@ -182,7 +182,10 @@ enum RadiusNativeContextMenuPresentation {
       modifiers.insert(.command)
     }
     if parts.dropLast().contains("Shift") { modifiers.insert(.shift) }
-    if parts.dropLast().contains("Option") { modifiers.insert(.option) }
+    // Remapped shortcuts arrive in Electron's spelling, which uses Alt.
+    if parts.dropLast().contains(where: { $0 == "Option" || $0 == "Alt" }) {
+      modifiers.insert(.option)
+    }
     if parts.dropLast().contains("Control") { modifiers.insert(.control) }
     return (key, modifiers)
   }

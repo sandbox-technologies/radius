@@ -39,6 +39,7 @@ function setup(reply: string | null) {
       if (name === '@main/features/native-shell/native-browser-shell-bridge') return { getNativeBrowserShellBridge: () => native }
       if (name === '@main/features/native-shell/native-browser-shell') return { getNativeBrowserShellIdForWebContents: () => 'owned-shell' }
       if (name === '@main/lib/native-appearance') return { getNativeAppearanceForWindow: () => 'light' }
+      if (name === '@main/lib/keybindings/keybindings-store') return { getEffectiveShortcutEntries: () => [] }
       if (name === '@main/features/tabs/tab-context-menu-model') return { buildTabContextMenuModel, tabContextMenuResponseForItem }
       if (name === '@shared/tabs/tab-context-menu') return contracts
       return require(name)

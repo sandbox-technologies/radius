@@ -151,6 +151,7 @@ const SHORTCUT_MENU_LABEL_KEYS: Partial<Record<BrowserShortcutId, RadiusPlainTra
   'tabs.next': 'shortcuts.tabsNext',
   'tabs.move-left': 'shortcuts.tabsMoveLeft',
   'tabs.move-right': 'shortcuts.tabsMoveRight',
+  'tabs.copy-url': 'shortcuts.tabsCopyUrl',
   'tabs.split': 'shortcuts.tabsSplit',
   'tabs.split-left': 'shortcuts.tabsSplitLeft',
   'tabs.split-right': 'shortcuts.tabsSplitRight',
