@@ -755,3 +755,65 @@ test('external handoffs release the same Space preparation barrier after accepta
   await h.spaces.prepareSpace(target, 'space-6')
   assert.equal(h.companions.length, 1)
 })
+
+test('mints destination-bound nativeTransferToken on renderer-adopted new-window tear-out and cross-window merge', async () => {
+  const h = harness()
+  const mintedCalls: Array<{ wcIds: number[]; options: { targetWindowId?: number } | undefined }> = []
+  ;(h.source as any).createBrowserTabTransferToken = (
+    wcIds: number[],
+    options?: { targetWindowId?: number },
+  ) => {
+    mintedCalls.push({ wcIds, options })
+    return `native-tok-${options?.targetWindowId ?? 'any'}-${wcIds.join(',')}`
+  }
+
+  // 1. New-window tear-out
+  const first = await h.begin()
+  h.call(channels.TEAROUT_PREVIEW_UPDATE_CHANNEL, {
+    previewSessionId: first.previewSessionId,
+    pointer: { x: 500, y: 300 },
+  })
+  h.call(channels.TEAROUT_PREVIEW_COMMIT_CHANNEL, {
+    previewSessionId: first.previewSessionId,
+    closeSourceWindow: false,
+    tab: { ...h.tab, tabId: 81, webContentsId: 81 },
+    transferToken: 'corr-1',
+  })
+  const createdTarget = h.created[0]
+  const createdPending = h.call(channels.TEAROUT_CONSUME_PENDING_CHANNEL, {}, createdTarget)
+  assert.equal(createdPending.nativeTransferToken, `native-tok-${createdTarget.id}-81`)
+  h.call(
+    channels.TEAROUT_TARGET_ADOPTED_CHANNEL,
+    { previewSessionId: first.previewSessionId, transferToken: 'corr-1' },
+    createdTarget,
+  )
+
+  // 2. Existing-window merge-into-window
+  const existingTarget = h.addWindow()
+  h.call(channels.TEAROUT_TARGET_BAR_LAYOUT_CHANNEL, {
+    tabBarRect: { x: 1400, y: 100, width: 600, height: 40 },
+    slots: [{ rect: { x: 1400, y: 100, width: 200, height: 40 }, tabIds: [1] }],
+  }, existingTarget)
+  const second = await h.begin()
+  h.call(channels.TEAROUT_PREVIEW_UPDATE_CHANNEL, {
+    previewSessionId: second.previewSessionId,
+    pointer: { x: 1500, y: 120 },
+  })
+  h.call(channels.TEAROUT_PREVIEW_COMMIT_CHANNEL, {
+    previewSessionId: second.previewSessionId,
+    closeSourceWindow: false,
+    tab: { ...h.tab, tabId: 81, webContentsId: 81 },
+    transferToken: 'corr-2',
+  })
+  const mergedPending = h.call(channels.TEAROUT_CONSUME_PENDING_CHANNEL, {}, existingTarget)
+  assert.equal(mergedPending.nativeTransferToken, `native-tok-${existingTarget.id}-81`)
+  assert.deepEqual(mintedCalls, [
+    { wcIds: [81], options: { targetWindowId: createdTarget.id } },
+    { wcIds: [81], options: { targetWindowId: existingTarget.id } },
+  ])
+  h.call(
+    channels.TEAROUT_TARGET_ADOPTED_CHANNEL,
+    { previewSessionId: second.previewSessionId, transferToken: 'corr-2' },
+    existingTarget,
+  )
+})

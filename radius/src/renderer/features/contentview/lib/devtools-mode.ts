@@ -41,7 +41,9 @@ export async function openDevToolsForPreference(
     const host = await window.browserShell.openDevToolsWindow({
       inspectedWebContentsId: webContents.id,
     })
-    webContents.setDevToolsWebContents(host.devToolsWebContentsId)
+    if (!host.boundInMain) {
+      webContents.setDevToolsWebContents(host.devToolsWebContentsId)
+    }
     webContents.addEventListener?.(
       'devtools-closed',
       () => {

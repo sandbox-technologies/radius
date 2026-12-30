@@ -8,4 +8,5 @@ export type DevToolsWindowRequest = {
 export type DevToolsWindowResponse = {
   windowId: number
   devToolsWebContentsId: number
+  boundInMain?: boolean
 }

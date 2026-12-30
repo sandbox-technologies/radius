@@ -1633,6 +1633,8 @@ declare global {
 
   interface BrowserShellElectronWebContentsAdoptTabsIntoCurrentWindowOptions {
     index?: number
+    transferToken?: string
+    transferTokens?: Readonly<Record<number, string>>
     cause?: BrowserShellElectronWebContentsCurrentWindowOperationCauseInput
   }
 
@@ -1649,6 +1651,7 @@ declare global {
     expectedSourceRevision?: number
     replaceCurrentTabs?: boolean
     activeTab?: BrowserShellElectronWebContentsRef
+    transferToken?: string
     group?: {
       groupId?: number
       collapsed?: boolean
@@ -1668,6 +1671,7 @@ declare global {
   interface BrowserShellElectronWebContentsMoveTabGroupToCurrentWindowOptions {
     anchor?: BrowserShellElectronWebContentsRef
     index?: number
+    transferToken?: string
     cause?: BrowserShellElectronWebContentsCurrentWindowOperationCauseInput
   }
 
