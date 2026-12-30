@@ -54,6 +54,17 @@ function setDiffPageTitle(title: string) {
 function DiffsPage() {
   const initialPayload = React.useMemo(() => parseProjectGitDiffPageUrl(window.location.href), [])
   const [payload, setPayload] = React.useState(initialPayload)
+  const selectionRef = React.useRef<{
+    mode: NonNullable<typeof initialPayload>['mode']
+    baseBranch: NonNullable<typeof initialPayload>['baseBranch']
+  } | null>(
+    initialPayload
+      ? {
+          mode: initialPayload.mode ?? null,
+          baseBranch: initialPayload.baseBranch ?? null,
+        }
+      : null,
+  )
   const initialTurnFiles = React.useMemo(
     () => turnFilesFromValue(initialPayload?.turnFiles ?? null),
     [initialPayload],
@@ -78,8 +89,15 @@ function DiffsPage() {
     if (!storageKey) return undefined
 
     const applyLiveTurn = (update: NonNullable<ReturnType<typeof parseProjectGitDiffLiveTurnUpdate>>) => {
-      const nextPayload = applyProjectGitDiffLiveTurnUpdate(payload, update)
-      if (nextPayload === payload) return
+      const nextBasePayload = applyProjectGitDiffLiveTurnUpdate(payload, update)
+      if (nextBasePayload === payload) return
+      const nextPayload = selectionRef.current
+        ? {
+            ...nextBasePayload,
+            mode: selectionRef.current.mode,
+            baseBranch: selectionRef.current.mode === 'branch' ? selectionRef.current.baseBranch : null,
+          }
+        : nextBasePayload
       logDiffsPageDebug('page:live-turn-received', {
         projectPath: update.projectPath,
         conversationId: update.conversationId,
@@ -169,10 +187,14 @@ function DiffsPage() {
   }, [payload])
   const handleSelectionChange = React.useCallback((selection: { mode: 'branch' | 'staged' | 'unstaged' | 'last-turn'; baseBranch: string | null }) => {
     if (!payload) return
-    const nextUrl = buildRadiusCoreProjectGitDiffPageUrl({
-      ...payload,
+    const nextSelection = {
       mode: selection.mode === 'last-turn' ? null : selection.mode,
       baseBranch: selection.mode === 'last-turn' ? null : selection.baseBranch,
+    }
+    selectionRef.current = nextSelection
+    const nextUrl = buildRadiusCoreProjectGitDiffPageUrl({
+      ...payload,
+      ...nextSelection,
     })
     if (nextUrl && nextUrl !== window.location.href) {
       window.history.replaceState(null, '', nextUrl)

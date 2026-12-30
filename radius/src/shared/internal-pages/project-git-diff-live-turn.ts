@@ -85,9 +85,15 @@ export function publishProjectGitDiffLiveTurnUpdate(
   return 'written'
 }
 
+export interface ProjectGitDiffLiveTurnSelection {
+  mode: ProjectGitDiffPageUrlPayload['mode']
+  baseBranch: ProjectGitDiffPageUrlPayload['baseBranch']
+}
+
 export function applyProjectGitDiffLiveTurnUpdate(
   current: ProjectGitDiffPageUrlPayload,
   update: ProjectGitDiffLiveTurnUpdate,
+  selection?: ProjectGitDiffLiveTurnSelection,
 ): ProjectGitDiffPageUrlPayload {
   if (current.conversationId?.trim() !== update.conversationId) return current
   if (current.projectPath.trim() !== update.projectPath) return current
@@ -99,6 +105,12 @@ export function applyProjectGitDiffLiveTurnUpdate(
   if (current.turnId?.trim() === update.turnId) return current
   return {
     ...current,
+    ...(selection
+      ? {
+          mode: selection.mode ?? null,
+          baseBranch: selection.mode === 'branch' ? selection.baseBranch ?? null : null,
+        }
+      : {}),
     turnId: update.turnId,
     turnIndex: update.turnIndex,
     turnFiles: [],
