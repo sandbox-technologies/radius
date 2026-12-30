@@ -4,7 +4,15 @@
  */
 
 const SHELL_SAFE_PATH_PATTERN = /^[A-Za-z0-9_\-./~+@%:,]+$/
-const RADIUS_NATIVE_FILE_PATHS_TYPE = 'application/x-radius-native-file-paths'
+/**
+ * Drop data types that carry native file paths. Electron writes them only for
+ * a page registered with `nativeDropPaths` (see `surfaces.json`). The second
+ * is the name older Electron builds used; newer builds write both.
+ */
+const NATIVE_FILE_PATHS_TYPES = [
+  'application/x-electron-native-file-paths',
+  'application/x-radius-native-file-paths',
+] as const
 
 export function quotePathForShellPaste(path: string): string {
   if (SHELL_SAFE_PATH_PATTERN.test(path)) return path
@@ -28,15 +36,7 @@ export function getDroppedFilesFromDataTransfer(dataTransfer: DataTransfer | nul
   return files
 }
 
-/** Read trusted native paths injected only for first-party radius:// surfaces. */
-export function getNativeDroppedFilePaths(dataTransfer: DataTransfer | null): string[] {
-  if (!dataTransfer || typeof dataTransfer.getData !== 'function') return []
-  let serialized = ''
-  try {
-    serialized = dataTransfer.getData(RADIUS_NATIVE_FILE_PATHS_TYPE)
-  } catch {
-    return []
-  }
+function parseNativeFilePaths(serialized: string): string[] {
   if (!serialized) return []
   try {
     const paths = JSON.parse(serialized) as unknown
@@ -45,6 +45,22 @@ export function getNativeDroppedFilePaths(dataTransfer: DataTransfer | null): st
   } catch {
     return []
   }
+}
+
+/** Read the native paths Electron adds to a drop on a page that opted in. */
+export function getNativeDroppedFilePaths(dataTransfer: DataTransfer | null): string[] {
+  if (!dataTransfer || typeof dataTransfer.getData !== 'function') return []
+  for (const type of NATIVE_FILE_PATHS_TYPES) {
+    let serialized = ''
+    try {
+      serialized = dataTransfer.getData(type)
+    } catch {
+      continue
+    }
+    const paths = parseNativeFilePaths(serialized)
+    if (paths.length > 0) return paths
+  }
+  return []
 }
 
 export function buildDroppedPathsPasteText(paths: readonly string[]): string | null {

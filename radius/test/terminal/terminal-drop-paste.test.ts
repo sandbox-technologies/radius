@@ -73,6 +73,21 @@ test('terminal drop reads trusted native paths from the Radius drag payload', ()
   assert.deepEqual(getNativeDroppedFilePaths(dataTransfer), ['/tmp/shot.png'])
 })
 
+test('terminal drop prefers the app-neutral native path type and falls back to the Radius one', () => {
+  const payloads: Record<string, string> = {
+    'application/x-electron-native-file-paths': JSON.stringify(['/tmp/new.png']),
+    'application/x-radius-native-file-paths': JSON.stringify(['/tmp/old.png']),
+  }
+  const dataTransfer = { getData: (type: string) => payloads[type] ?? '' } as unknown as DataTransfer
+  assert.deepEqual(getNativeDroppedFilePaths(dataTransfer), ['/tmp/new.png'])
+
+  payloads['application/x-electron-native-file-paths'] = 'not json'
+  assert.deepEqual(getNativeDroppedFilePaths(dataTransfer), ['/tmp/old.png'])
+
+  const empty = { getData: () => '' } as unknown as DataTransfer
+  assert.deepEqual(getNativeDroppedFilePaths(empty), [])
+})
+
 test('buildDroppedFilesPasteText skips files without a filesystem path', () => {
   withPathResolver((file) => (file.name === 'real.png' ? '/drop/real.png' : ''), () => {
     assert.equal(

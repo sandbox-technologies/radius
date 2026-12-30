@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import test from 'node:test'
-import { electronSourceTest } from '../helpers/electron-source.ts'
+import { parseRadiusWebUiResourceBundleManifest } from '../../src/shared/radius-webui-resource-bundles/manifest.ts'
 
 const dockPath = join(
   import.meta.dirname,
@@ -169,10 +169,13 @@ const viewRetentionPath = join(
   import.meta.dirname,
   '../../src/renderer/features/terminal/terminal-view-retention.ts',
 )
-const electronBrowserClientPath = join(
-  process.env.INSPECTOR_ELECTRON_SRC_ROOT
-    ?? join(import.meta.dirname, '../../../electron-dev/src'),
-  'electron/shell/browser/electron_browser_client.cc',
+const surfacesPath = join(
+  import.meta.dirname,
+  '../../src/shared/radius-core-surfaces/surfaces.json',
+)
+const webUiResourceBuildScriptPath = join(
+  import.meta.dirname,
+  '../../scripts/build-radius-webui-resources.cjs',
 )
 
 test('project terminal dock remains a fullscreen chat bottom dock', async () => {
@@ -322,18 +325,35 @@ test('project terminal owns file drops before xterm child handlers can consume t
   )
 })
 
-electronSourceTest('native file paths are exposed only to first-party Radius drop targets', async () => {
-  const source = await readFile(electronBrowserClientPath, 'utf8')
-
-  assert.match(source, /url\.SchemeIs\("radius"\)/)
-  for (const surface of ['chat', 'newtab', 'terminal', 'diffs', 'files']) {
-    assert.match(source, new RegExp(`host == "${surface}"`))
+test('only the surfaces that host a terminal ask Electron for dropped files\' native paths', async () => {
+  // Electron adds native paths to a drop only for a page whose route was
+  // registered with `nativeDropPaths`. The flag has to survive from
+  // surfaces.json through the bundle manifest to registerResourceBundleManifest.
+  const surfaces = JSON.parse(await readFile(surfacesPath, 'utf8')) as {
+    surfaces: Array<{ name: string; webUiResource?: { nativeDropPaths?: boolean } | null }>
   }
-  assert.match(
-    source,
-    /custom_data\[u"application\/x-radius-native-file-paths"\]/,
-    'the browser process must carry authoritative native paths through the trusted Radius-only drag payload',
-  )
+  const optedIn = surfaces.surfaces
+    .filter((surface) => surface.webUiResource?.nativeDropPaths === true)
+    .map((surface) => surface.name)
+    .sort()
+  assert.deepEqual(optedIn, ['chat', 'diffs', 'files', 'newtab', 'terminal'])
+
+  const bundle = {
+    name: 'terminal',
+    sourcePage: 'terminal',
+    title: 'Terminal',
+    patterns: ['/terminal'],
+    directory: 'terminal',
+  }
+  const parsed = parseRadiusWebUiResourceBundleManifest({
+    schemaVersion: 1,
+    scheme: 'radius',
+    bundles: [{ ...bundle, nativeDropPaths: true }, { ...bundle, name: 'other', nativeDropPaths: 'yes' }, bundle],
+  })
+  assert.deepEqual(parsed?.bundles.map((entry) => entry.nativeDropPaths), [true, false, false])
+
+  const buildScript = await readFile(webUiResourceBuildScriptPath, 'utf8')
+  assert.match(buildScript, /nativeDropPaths: surfaceNativeDropPaths\(surface\)/)
 })
 
 test('project terminal follows the resolved dark appearance', async () => {

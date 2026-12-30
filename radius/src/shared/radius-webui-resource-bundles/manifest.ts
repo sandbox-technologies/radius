@@ -12,6 +12,12 @@ export interface RadiusWebUiResourceBundleDeclaration {
   placements: string[]
   restore: string
   requiredPermissions: string[]
+  /**
+   * Passed through to `session.contentViewPages`: the page receives the
+   * native paths of files dropped on it. Electron gives them to no page that
+   * does not ask.
+   */
+  nativeDropPaths: boolean
   bridge: RadiusWebUiResourceBundleBridgeConfig
 }
 
@@ -71,6 +77,7 @@ function readBundle(value: unknown): RadiusWebUiResourceBundleDeclaration | null
     placements: readStringArray(value.placements),
     restore: readString(value.restore) || 'restorable',
     requiredPermissions: readStringArray(value.requiredPermissions),
+    nativeDropPaths: value.nativeDropPaths === true,
     bridge: readBridgeConfig(value.bridge),
   }
 }

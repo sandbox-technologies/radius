@@ -20,6 +20,12 @@ export interface RadiusCoreSurfaceDefinition {
   webUiResource?: {
     enabled?: boolean
     patterns?: string[]
+    /**
+     * Ask Electron to add the native paths of files dropped on this page to
+     * the drop's data. Only pages that turn dropped files into paths (a
+     * terminal prompt, an attachment) should set it.
+     */
+    nativeDropPaths?: boolean
   }
 }
 
