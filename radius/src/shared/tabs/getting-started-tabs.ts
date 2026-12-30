@@ -9,7 +9,7 @@ export const GETTING_STARTED_TAB_GROUP_NAME = 'Getting Started'
 export const GETTING_STARTED_TAB_URLS = [
   'https://radius.computer/getting-started',
   'https://radius.computer/docs',
-  'https://x.com/radius_browser',
+  'https://x.com/radius_computer',
   'https://www.linkedin.com/company/radiusbrowser',
 ] as const
 

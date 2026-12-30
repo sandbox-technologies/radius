@@ -10,7 +10,7 @@
 
 <h3><a href="https://radiusbrowser.com/download/latest/darwin/arm64">下载 macOS 版</a></h3>
 
-<p><a href="https://radiusbrowser.com/docs">文档</a> &nbsp;&middot;&nbsp; <a href="https://discord.gg/tJ5JAryCWK">Discord</a> &nbsp;&middot;&nbsp; <a href="https://x.com/radius_browser">X</a></p>
+<p><a href="https://radiusbrowser.com/docs">文档</a> &nbsp;&middot;&nbsp; <a href="https://discord.gg/tJ5JAryCWK">Discord</a> &nbsp;&middot;&nbsp; <a href="https://x.com/radius_computer">X</a></p>
 
 <p>
   <a href="https://github.com/sandbox-technologies/radius/stargazers"><img src="https://img.shields.io/github/stars/sandbox-technologies/radius?style=flat&logo=github" alt="GitHub Stars" /></a>
@@ -143,7 +143,7 @@ curl -fsSL https://radiusbrowser.com/install.sh | RADIUS_TELEMETRY_DISABLED=1 sh
 带有 **`maintainer-only`** 标签的 Issue 仅限核心团队（@mklikushin 与 @QuentinRomeroLauro）处理。如需认领面向社区开放的 Issue，请参照 [认领 Issue](./CONTRIBUTING.md#claiming-an-issue) 的说明在对应 Issue 下评论 `/assign`。
 
 - **文档：** [radiusbrowser.com/docs](https://radiusbrowser.com/docs)
-- **社区：** [Discord](https://discord.gg/tJ5JAryCWK) · [X (@radius_browser)](https://x.com/radius_browser) · [GitHub Discussions](https://github.com/sandbox-technologies/radius/discussions)
+- **社区：** [Discord](https://discord.gg/tJ5JAryCWK) · [X (@radius_computer)](https://x.com/radius_computer) · [GitHub Discussions](https://github.com/sandbox-technologies/radius/discussions)
 - **安全：** [SECURITY.md](./SECURITY.md)
 
 ## 许可证
