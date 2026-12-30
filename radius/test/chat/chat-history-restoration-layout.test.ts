@@ -101,13 +101,14 @@ for (const format of ['legacy', 'canonical', 'both']) test('initial frame preser
   assert.ok(JSON.stringify(source).length < 4000)
 })
 
-test('work following progress is not a final answer; a retry cannot borrow the old geometry', () => {
+test('chronological progress prose stays top-level without emitting a file summary; a retry cannot borrow the old geometry', () => {
   const { db, append, source } = fixture()
   append('message.completed', { itemId: 'progress', text: 'Checking the regression.' })
   append('reasoning.started', {})
   append('reasoning.delta', { text: 'More work' })
   append('reasoning.completed', {})
-  assert.deepEqual(source().finalAssistantBlocks, [])
+  assert.deepEqual(source().finalAssistantBlocks, ['Checking the regression.'])
+  assert.deepEqual(source().fileSummaryCounts, [])
   db.exec("DELETE FROM events WHERE turn_id='turn'")
   append('message.completed', { itemId: 'new', text: 'A different attempt', phase: 'final_answer' })
   assert.deepEqual(source().finalAssistantBlocks, ['A different attempt'])

@@ -1,12 +1,14 @@
 import { isDocumentHidden } from '../helpers/isDocumentHidden'
 import * as React from 'react'
 import clsx from 'clsx'
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
+import { useReducedMotion } from 'framer-motion'
 import { ChevronRight } from 'lucide-react'
 import type { AgentEventItem } from '@inspector/chat-core'
 import { TranscriptPlaybackContext } from '../contexts/TranscriptPlaybackContext'
 import { ChatVirtualRowGeometryContext } from '../contexts/ChatVirtualRowGeometryContext'
 import { formatDurationShort } from '../helpers/streamingTextUtils'
+
+const CLOSE_UNMOUNT_FALLBACK_MS = 220
 
 function getAgentItemStartedAtMs(item: AgentEventItem): number | undefined {
   if (
@@ -59,8 +61,8 @@ function getWorkTiming(items: AgentEventItem[], isActive: boolean, finalAnswerSt
   if (isActive && startedAtMs !== undefined) {
     completedAtMs = undefined
   } else if (finalAnswerStartedAtMs !== undefined) {
-    // A tool can outlive the answer; otherwise the answer's start closes the
-    // work interval, independently of provider hooks and turn finalization.
+    // A tool can outlive the following prose; otherwise the prose's start closes
+    // the work interval independently of provider hooks and turn finalization.
     completedAtMs = Math.max(completedAtMs ?? finalAnswerStartedAtMs, finalAnswerStartedAtMs)
   }
 
@@ -92,120 +94,136 @@ export const WorkedActivityDisclosure: React.FC<{
   bodyClassName,
   segments,
 }) => {
-  const [open, setOpen] = React.useState(defaultOpen)
-  const playback = React.useContext(TranscriptPlaybackContext)
+  const initialOpen = defaultOpen || hasError
+  const [open, setOpen] = React.useState(initialOpen)
+  const [mounted, setMounted] = React.useState(initialOpen)
+  const [expanded, setExpanded] = React.useState(initialOpen)
   const [settledClosed, setSettledClosed] = React.useState(false)
-  const [presenceGeneration, setPresenceGeneration] = React.useState(0)
+  const playback = React.useContext(TranscriptPlaybackContext)
   const reducedMotion = useReducedMotion()
-  const openRef = React.useRef(defaultOpen)
+  const openRef = React.useRef(initialOpen)
+  const mountedRef = React.useRef(initialOpen)
   const settledClosedRef = React.useRef(false)
-  const collapsePendingRef = React.useRef(false)
-  const collapseFrameIdsRef = React.useRef<number[]>([])
+  const openFrameRef = React.useRef<number | null>(null)
+  const unmountTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
   const [activeNowMs, setActiveNowMs] = React.useState<number | undefined>(() => (isActive ? Date.now() : undefined))
   const virtualRowGeometry = React.useContext(ChatVirtualRowGeometryContext)
   const beginDisclosureTransition = virtualRowGeometry?.beginDisclosureTransition
-  const cancelPendingCollapseFrames = React.useCallback(() => {
-    for (const frameId of collapseFrameIdsRef.current) cancelAnimationFrame(frameId)
-    collapseFrameIdsRef.current = []
+
+  const cancelPendingAnimation = React.useCallback(() => {
+    if (openFrameRef.current !== null) {
+      cancelAnimationFrame(openFrameRef.current)
+      openFrameRef.current = null
+    }
+    if (unmountTimerRef.current !== null) {
+      clearTimeout(unmountTimerRef.current)
+      unmountTimerRef.current = null
+    }
   }, [])
+
+  React.useEffect(() => cancelPendingAnimation, [cancelPendingAnimation])
+
   const clearSettledClosed = React.useCallback(() => {
     if (!settledClosedRef.current) return
     settledClosedRef.current = false
     setSettledClosed(false)
   }, [])
-  const setOpenForTransition = React.useCallback((nextOpen: boolean) => {
-    if (nextOpen) {
-      collapsePendingRef.current = false
-      clearSettledClosed()
-    } else if (openRef.current) {
-      collapsePendingRef.current = true
-    }
-    if (openRef.current === nextOpen) return
-    openRef.current = nextOpen
-    beginDisclosureTransition?.()
-    setOpen(nextOpen)
-  }, [beginDisclosureTransition, clearSettledClosed])
-  // A hidden document runs no animation frames, so an armed or in-flight
-  // collapse would otherwise resume on the first frame after tab return.
-  // Remount AnimatePresence under a new generation for this closed state
-  // instead of merely asking Framer for a zero-duration exit: discarding
-  // the old presence makes the exiting body unmount in the same hidden
-  // render, while the fresh empty presence stays mounted so the next
-  // visible reopen is a post-mount insertion and keeps its enter animation.
+
+  // A hidden document runs no CSS transitions, so an in-flight collapse would
+  // otherwise resume on the first frame after tab return. Immediately unmount
+  // the collapsed body when hidden while keeping reopening animated on return.
   const settleClosedNow = React.useCallback(() => {
-    cancelPendingCollapseFrames()
-    const wasCollapsePending = collapsePendingRef.current
-    collapsePendingRef.current = false
-    if (openRef.current) {
+    cancelPendingAnimation()
+    const wasOpen = openRef.current
+    const wasMounted = mountedRef.current
+    if (wasOpen) {
       openRef.current = false
       beginDisclosureTransition?.()
       setOpen(false)
-    } else if (wasCollapsePending) {
+    } else if (wasMounted) {
       beginDisclosureTransition?.()
     }
-    setPresenceGeneration((generation) => generation + 1)
+    setExpanded(false)
+    if (wasMounted) {
+      mountedRef.current = false
+      setMounted(false)
+    }
     if (!settledClosedRef.current) {
       settledClosedRef.current = true
       setSettledClosed(true)
     }
-  }, [beginDisclosureTransition, cancelPendingCollapseFrames])
+  }, [beginDisclosureTransition, cancelPendingAnimation])
 
-  // Active work stays expanded. A final answer can settle this disclosure
-  // before the provider finishes its hooks and ends the actual turn.
-  const wasActiveRef = React.useRef(isActive)
+  const openBody = React.useCallback((instant: boolean) => {
+    cancelPendingAnimation()
+    clearSettledClosed()
+    openRef.current = true
+    setOpen(true)
+    if (instant) {
+      mountedRef.current = true
+      setMounted(true)
+      setExpanded(true)
+      return
+    }
+    if (!mountedRef.current) {
+      mountedRef.current = true
+      setMounted(true)
+      setExpanded(false)
+      openFrameRef.current = requestAnimationFrame(() => {
+        openFrameRef.current = null
+        if (openRef.current) setExpanded(true)
+      })
+    } else {
+      setExpanded(true)
+    }
+  }, [cancelPendingAnimation, clearSettledClosed])
+
+  const closeBody = React.useCallback((instant: boolean) => {
+    cancelPendingAnimation()
+    if (instant) {
+      settleClosedNow()
+      return
+    }
+    openRef.current = false
+    setOpen(false)
+    setExpanded(false)
+    if (mountedRef.current) {
+      unmountTimerRef.current = setTimeout(() => {
+        unmountTimerRef.current = null
+        if (!openRef.current && mountedRef.current) {
+          mountedRef.current = false
+          setMounted(false)
+        }
+      }, CLOSE_UNMOUNT_FALLBACK_MS)
+    }
+  }, [cancelPendingAnimation, settleClosedNow])
+
+  // Active or errored work stays expanded. When active work settles, prose is
+  // already rendered in its own chronological block outside this disclosure, so
+  // the drawer collapses immediately with a pure CSS grid-template-rows transition.
   React.useEffect(() => {
-    const wasActive = wasActiveRef.current
-    wasActiveRef.current = isActive
-
     if (isActive || hasError) {
-      cancelPendingCollapseFrames()
-      setOpenForTransition(true)
+      if (!openRef.current) beginDisclosureTransition?.()
+      openBody(true)
       return
     }
 
-    if (wasActive) {
-      if (isDocumentHidden()) {
-        collapsePendingRef.current = true
-        settleClosedNow()
-        return
-      }
-
-      // active -> done. The parent has, in this same render, reorganized the run
-      // (the final answer is split out into its own block below this one). If we
-      // collapse now, the reorg and the height animation land in the same frame
-      // and framer never gets a painted expanded frame to animate *from*, so it
-      // just snaps shut. Hold the work detail open for one painted frame so the
-      // reorganized-but-still-expanded layout settles, then animate the drawer
-      // closed on the next frame.
-      setOpenForTransition(true)
-      collapsePendingRef.current = true
-      cancelPendingCollapseFrames()
-      const forgetCollapseFrame = (frameId: number) => {
-        collapseFrameIdsRef.current = collapseFrameIdsRef.current.filter(
-          (candidate) => candidate !== frameId,
-        )
-      }
-      const firstRaf = requestAnimationFrame(() => {
-        forgetCollapseFrame(firstRaf)
-        const secondRaf = requestAnimationFrame(() => {
-          forgetCollapseFrame(secondRaf)
-          setOpenForTransition(false)
-        })
-        collapseFrameIdsRef.current.push(secondRaf)
-      })
-      collapseFrameIdsRef.current.push(firstRaf)
-      return cancelPendingCollapseFrames
+    const instant = Boolean(reducedMotion) || isDocumentHidden()
+    if (openRef.current) {
+      beginDisclosureTransition?.()
+      closeBody(instant)
+      return
     }
-
-    setOpenForTransition(false)
-    return undefined
-  }, [cancelPendingCollapseFrames, hasError, isActive, setOpenForTransition, settleClosedNow])
+    if (mountedRef.current && instant) {
+      settleClosedNow()
+    }
+  }, [beginDisclosureTransition, closeBody, hasError, isActive, openBody, reducedMotion, settleClosedNow])
 
   React.useEffect(() => {
     if (isActive || hasError || typeof document === 'undefined') return undefined
     const handleVisibilityChange = () => {
       if (!isDocumentHidden()) return
-      if (collapsePendingRef.current || !openRef.current) settleClosedNow()
+      if (!openRef.current && mountedRef.current) settleClosedNow()
     }
     document.addEventListener('visibilitychange', handleVisibilityChange)
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange)
@@ -273,13 +291,14 @@ export const WorkedActivityDisclosure: React.FC<{
           aria-expanded={open}
           className="group/work flex w-fit max-w-full cursor-pointer cursor-interaction items-center gap-1 text-left text-sm leading-5 text-neutral-500 transition-colors hover:text-neutral-800 focus-visible:outline-none dark:text-neutral-500 dark:hover:text-neutral-100"
           onClick={(event) => {
-            const nextOpen = !open
-            cancelPendingCollapseFrames()
-            collapsePendingRef.current = !nextOpen && openRef.current
-            if (nextOpen) clearSettledClosed()
+            const nextOpen = !openRef.current
             virtualRowGeometry?.syncDisclosureState(event.currentTarget.parentElement ?? event.currentTarget, nextOpen)
-            openRef.current = nextOpen
-            setOpen(nextOpen)
+            const instant = Boolean(reducedMotion) || isDocumentHidden()
+            if (nextOpen) {
+              openBody(instant)
+            } else {
+              closeBody(instant)
+            }
           }}
         >
           <span data-streaming-style-part="worked-disclosure-title" className="min-w-0 truncate font-normal">
@@ -305,8 +324,8 @@ export const WorkedActivityDisclosure: React.FC<{
         </div>
       )}
 
-      {/* One header, multiple body segments. Work segments collapse as a drawer
-          (shared toggle); pinned reply bubbles stay visible in arrival order. */}
+      {/* One header, multiple body segments. Work segments collapse as a CSS
+          grid drawer (shared toggle); pinned reply bubbles stay visible in arrival order. */}
       {segments.map((segment) =>
         segment.kind === 'pinned' ? (
           <div
@@ -324,31 +343,39 @@ export const WorkedActivityDisclosure: React.FC<{
               {renderWorkBody(segment)}
             </div>
           </div>
-        ) : (
-          <AnimatePresence
-            key={`${segment.key}:${presenceGeneration}`}
-            initial={false}
-            onExitComplete={() => { collapsePendingRef.current = false }}
-          >
-            {bodyVisible && (
-              <motion.div
-                key="body"
-                data-streaming-style-part="worked-disclosure-body"
-                initial={{ height: reducedMotion ? 'auto' : 0, opacity: 0 }}
-                animate={{ height: 'auto', opacity: 1 }}
-                exit={{
-                  height: reducedMotion ? 'auto' : 0,
-                  opacity: 0,
-                  transition: { duration: reducedMotion ? 0 : 0.15, ease: [0.33, 1, 0.68, 1] },
-                }}
-                transition={{ duration: reducedMotion ? 0 : 0.22, ease: [0.33, 1, 0.68, 1] }}
-                style={{ overflow: 'hidden' }}
-              >
-                {renderWorkBody(segment)}
-              </motion.div>
+        ) : (mounted || isActive) ? (
+          <div
+            key={segment.key}
+            data-streaming-style-part="worked-disclosure-body"
+            style={{
+              display: 'grid',
+              gridTemplateRows: expanded ? '1fr' : '0fr',
+              opacity: expanded ? 1 : 0,
+            }}
+            className={clsx(
+              !reducedMotion && !settledClosed && (
+                expanded
+                  ? 'transition-[grid-template-rows,opacity] duration-[220ms] ease-[cubic-bezier(0.33,1,0.68,1)]'
+                  : 'transition-[grid-template-rows,opacity] duration-[150ms] ease-[cubic-bezier(0.33,1,0.68,1)]'
+              ),
             )}
-          </AnimatePresence>
-        ),
+            onTransitionEnd={(event) => {
+              if (
+                event.target === event.currentTarget &&
+                event.propertyName === 'grid-template-rows' &&
+                !openRef.current
+              ) {
+                cancelPendingAnimation()
+                mountedRef.current = false
+                setMounted(false)
+              }
+            }}
+          >
+            <div style={{ minHeight: 0, overflow: 'hidden' }}>
+              {renderWorkBody(segment)}
+            </div>
+          </div>
+        ) : null,
       )}
     </div>
   )

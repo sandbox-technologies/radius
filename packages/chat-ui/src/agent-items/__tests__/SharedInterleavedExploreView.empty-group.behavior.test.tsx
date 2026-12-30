@@ -69,16 +69,13 @@ describe('SharedInterleavedExploreView with nothing to say yet', () => {
     expect(container.innerHTML).toBe('')
   })
 
-  it('shows only the generic Thinking shimmer while live reasoning shares that group', async () => {
+  it('renders nothing for reasoning-only or unclassified-tool groups so ChatAgentMessage owns single-source Thinking', async () => {
     await render(group([thinking, unclassifiedTool()], true), true)
-    expect(container.textContent).toBe('Thinking')
-    expect(container.querySelector('svg')).toBeNull()
+    expect(container.innerHTML).toBe('')
     expect(container.textContent).not.toContain(REASONING)
-  })
 
-  it('shows reasoning only as an inline Thinking line while active, never its text or a Thought dropdown', async () => {
     await render(group([thinking], true), true)
-    expect(container.textContent).toBe('Thinking')
+    expect(container.innerHTML).toBe('')
     expect(container.querySelector('details, summary, button')).toBeNull()
 
     await render(group([thinking], false), false)
