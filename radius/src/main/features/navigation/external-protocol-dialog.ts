@@ -1,5 +1,6 @@
 import { showBrowserMessageBox } from '@main/features/dialogs/native-browser-dialog'
 import {
+  app,
   BrowserWindow,
   ipcMain,
 } from 'electron'
@@ -19,7 +20,19 @@ function displayOrigin(request: ExternalProtocolDialogRequest): string {
   }
 }
 
+// The OS knows which app handles the link ("Mail" for mailto:); it returns ''
+// when none is registered.
+function registeredAppName(url: string): string {
+  try {
+    return app.getApplicationNameForProtocol(url).trim().replace(/\.app$/iu, '').trim()
+  } catch {
+    return ''
+  }
+}
+
 function externalProtocolAppName(request: ExternalProtocolDialogRequest): string {
+  const registered = registeredAppName(request.url)
+  if (registered) return registered
   const scheme = request.scheme.trim().toLowerCase()
   if (!scheme) return 'application'
   const knownNames: Record<string, string> = {
