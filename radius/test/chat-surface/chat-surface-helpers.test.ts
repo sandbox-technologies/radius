@@ -523,6 +523,39 @@ test('buildModelChangeEvents marks top-level user messages that switch models', 
   ])
 })
 
+function modelSwitchLabels(
+  fromModelId: string,
+  toModelId: string,
+  resolveModelLabel?: (modelId: string) => string | undefined,
+): [string, string] {
+  const entry = (key: string, modelId: string, index: number): UserMessageEntry => ({
+    key, turnIndex: index, messageIndex: index, text: key, contentAsHTML: false, modelId, imageAttachments: [],
+  })
+  const [event] = buildModelChangeEvents([entry('u1', fromModelId, 0), entry('u2', toModelId, 1)], resolveModelLabel)
+  assert.ok(event, 'model change event')
+  return [event.fromModelLabel, event.toModelLabel]
+}
+
+test('buildModelChangeEvents spells models without a catalog label the way the picker does', () => {
+  assert.deepEqual(modelSwitchLabels('openai-codex/gpt-5.5', 'openai-codex/gpt-5.4'), ['GPT-5.5', 'GPT-5.4'])
+  assert.deepEqual(
+    modelSwitchLabels('claude-code/claude-opus-4-5', 'claude-code/claude-sonnet-4'),
+    ['Claude Opus 4.5', 'Claude Sonnet 4'],
+  )
+  assert.deepEqual(
+    modelSwitchLabels('openai-codex/gpt-5.5-mini', 'claude-code/claude-haiku-4-5-20251001'),
+    ['GPT-5.5 Mini', 'Claude Haiku 4.5'],
+  )
+})
+
+test('buildModelChangeEvents prefers the resolver label and falls back when it has none', () => {
+  const labels: Record<string, string> = { 'codex-bridge/gpt-5.6-sol': 'GPT-5.6 Sol' }
+  assert.deepEqual(
+    modelSwitchLabels('codex-bridge/gpt-5.6-sol', 'claude-code/claude-opus-4-5', (id) => labels[id]),
+    ['GPT-5.6 Sol', 'Claude Opus 4.5'],
+  )
+})
+
 test('buildProviderConnectionStatus keeps Claude provider auth and Codex harness setup independent', () => {
   assert.deepEqual(buildProviderConnectionStatus(null), {
     [CODEX_BRIDGE_PROVIDER_ID]: true,

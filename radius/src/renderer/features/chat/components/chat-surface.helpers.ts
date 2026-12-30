@@ -496,23 +496,34 @@ export function buildUserMessageEntryRecords(
   return position === previousRecords.length ? previousRecords : previousRecords.slice(0, position)
 }
 
+// Spells a model the picker no longer lists the way the picker would:
+// "gpt-5.5" is "GPT-5.5" and "claude-opus-4-5-20251101" is "Claude Opus 4.5".
 function defaultModelLabel(modelId: string): string {
   const modelName = modelId.split('/').pop() || modelId
-  return modelName
-    .split('-')
-    .filter(Boolean)
-    .map((part) => {
-      if (/^gpt$/i.test(part)) return 'GPT'
-      if (/^api$/i.test(part)) return 'API'
-      return part.charAt(0).toUpperCase() + part.slice(1)
-    })
-    .join(' ')
+  const words: string[] = []
+  for (const part of modelName.split('-').filter(Boolean)) {
+    const previous = words.at(-1)
+    if (/^\d{8}$/.test(part)) continue
+    if (previous === 'GPT' && /^\d/.test(part)) {
+      words[words.length - 1] = `GPT-${part}`
+    } else if (previous && /\d$/.test(previous) && /^\d{1,2}$/.test(part)) {
+      words[words.length - 1] = `${previous}.${part}`
+    } else if (/^gpt$/i.test(part)) {
+      words.push('GPT')
+    } else if (/^api$/i.test(part)) {
+      words.push('API')
+    } else {
+      words.push(part.charAt(0).toUpperCase() + part.slice(1))
+    }
+  }
+  return words.join(' ')
 }
 
 export function buildModelChangeEvents(
   entries: readonly UserMessageEntry[],
-  resolveModelLabel: (modelId: string) => string = defaultModelLabel,
+  resolveModelLabel: (modelId: string) => string | undefined = defaultModelLabel,
 ): ModelChangeEvent[] {
+  const labelFor = (modelId: string) => resolveModelLabel(modelId) || defaultModelLabel(modelId)
   const events: ModelChangeEvent[] = []
   let previousModelId: string | undefined
 
@@ -526,8 +537,8 @@ export function buildModelChangeEvents(
         beforeUserMessageKey: entry.key,
         fromModelId: previousModelId,
         toModelId: modelId,
-        fromModelLabel: resolveModelLabel(previousModelId),
-        toModelLabel: resolveModelLabel(modelId),
+        fromModelLabel: labelFor(previousModelId),
+        toModelLabel: labelFor(modelId),
       })
     }
     previousModelId = modelId

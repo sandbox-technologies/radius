@@ -10,6 +10,9 @@ import {
   type UserMessageEntryRecord,
 } from '@renderer/features/chat/components/chat-surface.helpers'
 import { useConversationSources } from '@renderer/features/chat/components/use-conversation-sources'
+import {
+  modelsForRuntimeModel, useRuntimeProviderCatalogsVersion,
+} from '@renderer/features/chat/runtime/browser-shell-runtime-providers'
 import { useBrowserShellMessageAttachmentPreviews } from '@renderer/features/chat/input/browser-shell-image-attachments'
 import {
   getConfirmedUserMessageIds, isPendingUserMessageConfirmed, pendingMessageToEntry,
@@ -99,9 +102,13 @@ export function useChatHistory({ bridge, composerState }: {
     [userMessageEntries],
   )
 
+  // Label each model as the picker does, for whichever provider it belongs to.
+  const runtimeCatalogsVersion = useRuntimeProviderCatalogsVersion()
   const modelChangeEvents = React.useMemo(
-    () => buildModelChangeEvents(userMessageEntries),
-    [userMessageEntries],
+    () => buildModelChangeEvents(userMessageEntries, (modelId) =>
+      modelsForRuntimeModel(modelId).find((option) => option.id === modelId)?.label),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [userMessageEntries, runtimeCatalogsVersion],
   )
   const canSteerActiveTurn = isStreaming && canSteerActiveAgentRuns(surfaceAgentRuns, activeTurnId ?? null)
   const pendingPermissionSurface = React.useMemo(
