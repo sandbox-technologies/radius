@@ -1,5 +1,6 @@
 import type { ToolItem } from './output-types'
 import type { BrowserToolInfo, BrowserToolTargetInfo } from './types'
+import { truncateLabel } from './truncate-label'
 
 export type { BrowserToolTargetInfo } from './types'
 
@@ -302,7 +303,7 @@ function browserRunTitleFromPayload(payload: unknown): string {
   const args = pickRecord(record?.args)
   const title = stringValue(args?.title).replace(/\s+/g, ' ').trim()
   if (!title) return ''
-  return title.length <= 80 ? title : `${title.slice(0, 79)}…`
+  return truncateLabel(title, 80, '…')
 }
 
 export function getBrowserHarnessToolInfo(

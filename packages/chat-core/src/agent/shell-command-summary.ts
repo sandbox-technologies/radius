@@ -7,6 +7,7 @@ import {
   type ShellInvocation,
 } from './shell-command-rules'
 import { shellSearchQuery } from './shell-search-query'
+import { truncateLabel } from './truncate-label'
 import { tokenizeShell } from './shell-tokenizer'
 
 export type { ShellCommandKind } from './shell-command-rules'
@@ -103,7 +104,7 @@ function findRead(invocations: ShellInvocation[]): ShellRead | undefined {
 
 function summarizeRunningCommand(command: string): string {
   const inner = stripShellWrapper(command)
-  const truncated = inner.length > 72 ? `${inner.slice(0, 69)}...` : inner
+  const truncated = truncateLabel(inner, 72, '...')
   return `Running ${truncated || 'command'}`
 }
 
@@ -147,7 +148,7 @@ export function summarizeShellCommand(command: string): string {
   const search = shellSearchQuery(command)
   if (search?.quoted) {
     const query = search.value
-    return `Searching for ${query.length > 32 ? `${query.slice(0, 29)}...` : query}`
+    return `Searching for ${truncateLabel(query, 32, '...')}`
   }
   if (kind === 'search') return 'Searching files'
 

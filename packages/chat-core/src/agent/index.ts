@@ -98,6 +98,7 @@ export type {
 
 export { normalizePlanStepStatus, type PlanStepStatus } from './plan-step-status'
 export { countDiffLines, type DiffLineCounts } from './diff-line-counts'
+export { truncateLabel } from './truncate-label'
 
 export type {
   RadiusAgentEventReducerState,

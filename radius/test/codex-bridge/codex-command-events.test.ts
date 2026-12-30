@@ -153,3 +153,27 @@ test('commands without app-server actions stay generic instead of being regex-cl
   assert.deepEqual(started.payload.tool?.commandAction, { type: 'unknown' })
   assert.equal(started.payload.label, 'Running rg needle src')
 })
+
+test('command labels never cut an emoji in half when they shorten', () => {
+  const hasLoneSurrogate = (value: string) =>
+    /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(value)
+  const normalizer = new CodexCanonicalEventNormalizer('emoji-labels')
+  const query = `${'q'.repeat(28)}🎉 tail`
+  const search = { id: 'emoji-search', type: 'commandExecution', command: `rg "${query}" src`,
+    commandActions: [{ type: 'search', command: `rg "${query}" src`, query, path: 'src' }] }
+  const command = `echo ${'a'.repeat(63)}🎉 done and more`
+  const unknown = { id: 'emoji-command', type: 'commandExecution', command, commandActions: [{ type: 'unknown', command }] }
+
+  const [searchStarted] = normalizer.normalize({ method: 'item/started', params: { item: search } })
+  const [searchCompleted] = normalizer.normalize({
+    method: 'item/completed', params: { item: { ...search, status: 'completed', exitCode: 0 } },
+  })
+  const [unknownStarted] = normalizer.normalize({ method: 'item/started', params: { item: unknown } })
+
+  assert.equal(searchStarted.payload.label, `Searching for ${'q'.repeat(28)}🎉...`)
+  assert.equal(searchCompleted.payload.label, `Searched for "${'q'.repeat(28)}🎉..."`)
+  assert.equal(unknownStarted.payload.label, `Running echo ${'a'.repeat(63)}🎉...`)
+  for (const label of [searchStarted, searchCompleted, unknownStarted].map(event => String(event.payload.label))) {
+    assert.equal(hasLoneSurrogate(label), false)
+  }
+})

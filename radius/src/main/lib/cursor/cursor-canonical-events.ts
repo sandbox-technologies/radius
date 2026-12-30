@@ -14,10 +14,12 @@ import type {
 } from '@inspector/chat-core'
 import type { RuntimeAgentCanonicalEventInput } from '@main/lib/agent-runtime/extensions/types.ts'
 
+import * as chatCore from '@inspector/chat-core'
 import * as canonicalEvents from '@inspector/chat-core/agent/canonical-radius-events'
 import { unwrapModuleNamespace } from '../module-interop.ts'
 
 const { filePatchFromPayload, fileDelta } = unwrapModuleNamespace(canonicalEvents) as typeof canonicalEvents
+const { truncateLabel } = unwrapModuleNamespace(chatCore) as typeof chatCore
 const CURSOR_EVENT_SOURCE = 'cursor' as const
 
 type CursorToolCall = {
@@ -184,7 +186,7 @@ function toolLabel(toolCall: CursorToolCall | null | undefined, completed: boole
     case 'shell': {
       const command = commandFromShellArgs(args)
       return command
-        ? `${completed ? 'Ran' : 'Running'} ${command.length > 72 ? `${command.slice(0, 69)}...` : command}`
+        ? `${completed ? 'Ran' : 'Running'} ${truncateLabel(command, 72, '...')}`
         : completed ? 'Ran command' : 'Running command'
     }
     case 'read': {

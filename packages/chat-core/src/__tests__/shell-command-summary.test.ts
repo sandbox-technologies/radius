@@ -10,6 +10,7 @@ import {
   shellCommandKind,
   summarizeShellCommand,
 } from '../agent/shell-command-summary'
+import { truncateLabel } from '../agent/truncate-label'
 
 describe('shell command summary helpers', () => {
   it('keeps sed line-selection commands in the terminal command lane', () => {
@@ -53,6 +54,26 @@ describe('shell command summary helpers', () => {
     expect(fileFromShellReadCommand("cat <<'EOF'\nhello\nEOF")).toBe('')
     expect(fileFromShellReadCommand('cat - ')).toBe('')
     expect(summarizeShellCommand("cat <<'EOF'\nhello\nEOF")).toMatch(/^Running cat/)
+  })
+
+  it('never cuts an emoji in half when shortening a label', () => {
+    const hasLoneSurrogate = (value: string) =>
+      /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(value)
+
+    const running = summarizeShellCommand(`echo ${'a'.repeat(63)}🎉 done and more`)
+    expect(running).toBe(`Running echo ${'a'.repeat(63)}🎉...`)
+    expect(hasLoneSurrogate(running)).toBe(false)
+
+    const search = summarizeShellCommand(`rg "${'q'.repeat(28)}🎉 tail" src`)
+    expect(search).toBe(`Searching for ${'q'.repeat(28)}🎉...`)
+    expect(hasLoneSurrogate(search)).toBe(false)
+  })
+
+  it('truncateLabel keeps whole characters, the limit and the ellipsis', () => {
+    expect(truncateLabel('short', 10, '...')).toBe('short')
+    expect(truncateLabel('abcdefghijk', 10, '...')).toBe('abcdefg...')
+    expect(truncateLabel(`${'x'.repeat(8)}👩‍💻 rest`, 10, '…')).toBe(`${'x'.repeat(8)}👩‍💻…`)
+    expect(truncateLabel('🇬🇷🇬🇷🇬🇷', 3, '…')).toBe('🇬🇷🇬🇷🇬🇷')
   })
 
   it('reads the file name in linear time on long flag runs', () => {

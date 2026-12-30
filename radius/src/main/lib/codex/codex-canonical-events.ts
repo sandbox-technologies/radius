@@ -18,7 +18,7 @@ type BrowserHarnessModule = typeof import('@inspector/chat-core/agent/browser-ha
 
 const { getBrowserHarnessTarget } =
   (Reflect.get(browserHarnessModule, 'default') ?? browserHarnessModule) as BrowserHarnessModule
-const { countDiffLines } =
+const { countDiffLines, truncateLabel } =
   (Reflect.get(chatCoreModule, 'default') ?? chatCoreModule) as typeof chatCoreModule
 
 type CodexFileChangeKind =
@@ -347,7 +347,7 @@ function isBroadComputerUseDiscovery(code: string): boolean {
 
 function computerUseLabel(args: Record<string, unknown>, completed: boolean): string {
   const title = cleanedString(args.title)?.replace(/\s+/g, ' ')
-  if (title) return title.length <= 80 ? title : `${title.slice(0, 79)}…`
+  if (title) return truncateLabel(title, 80, '…')
   return completed ? 'Used the computer' : 'Using the computer'
 }
 
@@ -532,12 +532,12 @@ function commandActionLabel(action: CodexCommandAction, completed: boolean): str
       return completed ? 'Listed files' : 'Listing files'
     case 'search': {
       if (!action.query) return completed ? 'Searched files' : 'Searching files'
-      const query = action.query.length > 32 ? `${action.query.slice(0, 29)}...` : action.query
+      const query = truncateLabel(action.query, 32, '...')
       return completed ? `Searched for "${query}"` : `Searching for ${query}`
     }
     case 'unknown': {
       const command = action.command.trim()
-      const truncated = command.length > 72 ? `${command.slice(0, 69)}...` : command
+      const truncated = truncateLabel(command, 72, '...')
       return `${completed ? 'Ran' : 'Running'} ${truncated || 'command'}`
     }
   }
