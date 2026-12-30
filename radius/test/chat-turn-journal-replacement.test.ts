@@ -1,19 +1,16 @@
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
-import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 
 import type { CanonicalRadiusAgentEvent } from '@inspector/chat-core'
-import type { ChatMessage, ChatMessageMetadata, UIMessageChunk } from '@inspector/contracts'
-const { StreamingSessionServiceImpl } = createRequire(import.meta.url)('../../packages/chat-core/src/StreamingSessionService.ts') as typeof import('../../packages/chat-core/src/StreamingSessionService.ts')
 import type { BrowserShellChatTurnStartRequest } from '../src/shared/chat/contracts.ts'
 import {
   countNonSteerUserMessages,
   proposedActiveTurnIndex,
+  resolveAssignedActiveTurnIndex,
   resolveReplaceActiveTurnIndex,
-  stampedActiveTurnIndex,
 } from '../src/main/lib/chat/chat-turn-index-assignment.ts'
 import { openAgentChatDatabase } from '../src/main/lib/chat/chat-sqlite.ts'
 import { SqliteChatTurnJournal } from '../src/main/lib/chat/chat-turn-journal.ts'
@@ -144,34 +141,20 @@ test('editing a middle user message preserves an earlier background journal turn
       journal.appendEvents([event(id, `run-${index}`, `REPLY-${index}`)])
       journal.completeTurn(id, 'completed', undefined, index + 1)
     }
-    const service = new StreamingSessionServiceImpl<ChatMessage, ChatMessageMetadata>({
-      hostCapabilities: {},
-      messageBuilder: {
-        createUserMessage: input => ({ id: 'edited', role: 'user', parts: [{ type: 'text', text: input.text }], metadata: input.metadata }),
-        createAssistantMessage: () => ({ id: 'reply', role: 'assistant', parts: [] }),
+    // The edit as ChatTurnService.startTurn sees it once it has resolved the
+    // edited message's stored turn index.
+    const request = {
+      request: {
+        messages: [{ id: 'request-edit', role: 'user', parts: [{ type: 'text', text: 'edited middle message' }] }],
+        activeTurnIndex: 2, restartPolicy: 'replace-active', replacesMessageId: 'user-2',
       },
-      transport: {
-        async send() { throw new Error('unused') },
-        async sendEvents(chatRequest) {
-          const request = { request: chatRequest } as BrowserShellChatTurnStartRequest
-          const activeTurnIndex = resolveReplaceActiveTurnIndex({
-            stamped: stampedActiveTurnIndex(request), requested: proposedActiveTurnIndex(request) ?? 0,
-            latestUserTurnIndex: journal.maxUserActiveTurnIndex(conversationId),
-            userMessageCount: countNonSteerUserMessages(request), userTurnCount: journal.countUserTurnIndexes(conversationId),
-          })
-          journal.createTurn({ id: 'turn-edit', conversationId, requestId: 'request-edit', status: 'running', model: 'model',
-            activeTurnIndex, replaceFromTurnIndex: activeTurnIndex, createdAt: 5 })
-          return (async function* () { yield { type: 'finish' } satisfies UIMessageChunk<ChatMessage> })()
-        },
-      },
+    } as unknown as BrowserShellChatTurnStartRequest
+    const activeTurnIndex = resolveAssignedActiveTurnIndex({
+      requested: proposedActiveTurnIndex(request) ?? 0,
+      maxExisting: journal.maxActiveTurnIndex(conversationId) ?? -1, replaceActive: true,
     })
-    const snapshot: ChatMessage[] = [0, 2, 3].map(index => ({ id: `user-${index}`, role: 'user',
-      parts: [{ type: 'text', text: `question ${index}` }], metadata: { activeTurnIndex: index } }))
-    service.getOrCreateSession('scope', conversationId)
-    service.setMessages('scope', conversationId, snapshot)
-    await service.sendMessageWithPreflight('scope', conversationId, { text: 'edited middle message' }, {
-      kind: 'resubmit', baseMessages: snapshot.slice(0, 1), rollbackMessagesOnError: snapshot,
-    })
+    journal.createTurn({ id: 'turn-edit', conversationId, requestId: 'request-edit', status: 'running', model: 'model',
+      activeTurnIndex, replaceFromTurnIndex: activeTurnIndex, createdAt: 5 })
     const turns = journal.listConversationTurns(conversationId).map(row => journal.getTurnForRequest(row.conversationId, row.requestId)!)
     assert.deepEqual(turns.map(turn => turn.id), ['turn-0', 'turn-1', 'turn-edit'])
     assert.equal(turns.at(-1)?.activeTurnIndex, 2)

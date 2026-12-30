@@ -1,9 +1,9 @@
 /**
  * @inspector/chat-core
  *
- * Framework-agnostic chat engine, agent event processor, agent adapter
- * framework (no concrete adapters), context-window subsystem, and supporting
- * utilities. Concrete adapters live in `@inspector/chat-agents`.
+ * Framework-agnostic agent event processor, agent adapter framework (no
+ * concrete adapters), and supporting utilities. Concrete adapters live in
+ * `@inspector/chat-agents`.
  */
 
 import type { UIMessageChunk } from '@inspector/contracts'
@@ -146,32 +146,13 @@ export function isContentSnippet(content: string, fileContent?: string): boolean
 // Re-exports from internal helper modules
 // ============================================================================
 
-export { generateInstanceId, getSessionKey } from './ids'
 export { getAgentErrorDetails, type AgentErrorDetails } from './agent-error'
-export { notifyListeners } from './listeners'
-export { SyncBus } from './sync-bus'
-export { parseSSEStream } from './sse'
 export { getActiveUserTurnIndex, isSteeringUserMessage } from './chat-turns'
 export type { UIMessageChunk }
 
 // ============================================================================
-// Engine
+// Agent event processor
 // ============================================================================
-
-export type {
-  StreamingSessionServiceImpl,
-  StreamingSessionState,
-  StreamingSessionTtftMetrics,
-  StreamingSession,
-  StreamingSessionListener,
-  StreamingSessionStatus,
-  StreamingSessionLifecycle,
-  StreamingSessionLifecyclePhase,
-  SendMessageOptions,
-  SendMessageWithPreflightOptions,
-  StreamingSessionServiceOptions,
-  MessageInput,
-} from './StreamingSessionService'
 
 export {
   IncrementalAgentProcessor,
@@ -180,8 +161,6 @@ export {
   processAgentDataOnce,
   type IncrementalProcessorOptions,
 } from './IncrementalAgentProcessor'
-
-export { ChatSyncBus, ChatSyncBusImpl, type ChatSyncPayload, type ChatSyncListener } from './ChatSyncBus'
 
 // ============================================================================
 // Agent framework
@@ -262,22 +241,8 @@ export { AgentAdapterRegistry, AgentAdapterRegistryImpl } from './agent/registry
 export { groupInterleavedBatches, type GroupInterleavedOptions } from './agent/group-interleaved'
 
 // ============================================================================
-// Context window subsystem
-// ============================================================================
-
-export type * from './context'
-
-// ============================================================================
 // Misc subsystems
 // ============================================================================
-
-export {
-  EditBaselineStore,
-  type PendingEdit,
-  type ChatEditState,
-} from './EditBaselineStore'
-
-export { CheckpointRefStore } from './CheckpointRefStore'
 
 export {
   hasSameContent,

@@ -3,7 +3,6 @@ import type { AppearanceSnapshot } from '@shared/appearance/contracts'
 import type {
   BrowserTabAttachmentDescriptor,
   ChatAttachment,
-  ChatMessagePart,
   MentionContextDescriptor,
 } from '@inspector/contracts'
 import type {
@@ -118,13 +117,6 @@ export interface ChatPageConversationSnapshot {
     projectId?: string
     scratchId?: string
   }
-}
-
-export interface ChatPageMessagePartsPatch {
-  messageId: string
-  basePartCount: number
-  /** Existing indexes only; new parts are in messagePatch.messages[0].parts. */
-  updates: Array<{ index: number; part: ChatMessagePart } | { index: number; baseTextLength: number; textAppend: string }>
 }
 
 export interface ChatPageSeedSnapshot {
