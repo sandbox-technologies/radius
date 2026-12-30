@@ -138,3 +138,90 @@ test('a loaded router whose configuration fails still receives shutdown', async 
   await f.runtime.shutdownSettingsRouter()
   assert.deepEqual(f.events, [['shutdown']])
 })
+
+test('connectAgentHarnessFromChat forwards projectPath and honors project environment without global auth broadcast', async () => {
+  const f = fixture()
+  const forwarded = f.runtime.connectAgentHarnessFromChat('pi-acp', 'check', '/tmp/project-a')
+  f.loaded.resolve(f.router)
+  assert.deepEqual(await forwarded, { status: 'not-connected' })
+  assert.deepEqual(f.events, [['connect', 'pi-acp', 'check', '/tmp/project-a']])
+  await f.runtime.shutdownSettingsRouter()
+
+  const statusCalls: Array<{ provider: string; input: Record<string, unknown> }> = []
+  let broadcastCount = 0
+  const router = loadSourceDeclarations('src/main/features/settings/settings-router.ts', [
+    'resolveProjectEnvironmentForAuthCheck',
+    'connectAgentHarnessFromChat',
+  ], {
+    CHAT_HARNESS_SIGN_IN_REPLY_WAIT_MS: 4_000,
+    getAgentHarnessSetupLane: () => ({
+      config: { id: 'pi-acp', runtimeProvider: 'pi-acp', setupLanes: [] },
+    }),
+    getNativeSettingsPreferences: () => ({ agentHarnessActiveSetupLanes: {} }),
+    resolveSourceProjectPathForWorkspace: (projectPath: string) => `${projectPath}/resolved`,
+    getProjectSettingsEnvironment: (projectPath: string) => {
+      if (projectPath === '/missing/resolved') throw new Error('Project folder was not found.')
+      return projectPath === '/project-with-secret/resolved'
+        ? { ANTHROPIC_API_KEY: 'sk-ant-project-only' }
+        : {}
+    },
+    getRuntimeManagedAgentAuthStatus: async (provider: string, input: Record<string, unknown>) => {
+      statusCalls.push({ provider, input })
+      const env = input.environment as Record<string, string> | undefined
+      return { connected: Boolean(env?.ANTHROPIC_API_KEY) }
+    },
+    emitAgentAuthChanged: () => { broadcastCount += 1 },
+  })
+
+  const projectResult = await router.connectAgentHarnessFromChat('pi-acp', 'check', '/project-with-secret')
+  assert.deepEqual(projectResult, { status: 'connected' })
+  assert.equal(broadcastCount, 0)
+  assert.deepEqual(statusCalls, [
+    { provider: 'pi-acp', input: {} },
+    { provider: 'pi-acp', input: { environment: { ANTHROPIC_API_KEY: 'sk-ant-project-only' } } },
+  ])
+
+  const missingResult = await router.connectAgentHarnessFromChat('pi-acp', 'check', '/missing')
+  assert.deepEqual(missingResult, { status: 'not-connected' })
+  assert.equal(broadcastCount, 0)
+})
+
+test('registerAgentAuthIpcHandlers forwards trimmed projectPath for local project checks', async () => {
+  const handlers = new Map<string, (...args: unknown[]) => unknown>()
+  const connectCalls: unknown[][] = []
+  const authService = loadSourceDeclarations('src/main/lib/agent-auth/agent-auth-service.ts', [
+    'registered',
+    'registerAgentAuthIpcHandlers',
+  ], {
+    AGENT_AUTH_GET_STATUSES_CHANNEL: 'get-statuses',
+    AGENT_AUTH_CONNECT_HARNESS_CHANNEL: 'connect-harness',
+    getAgentAuthStatuses: async () => ({}),
+    remoteProjectOf: (projectPath: string) => projectPath === '/remote/project',
+    ipcMain: {
+      handle: (channel: string, handler: (...args: unknown[]) => unknown) => {
+        handlers.set(channel, handler)
+      },
+    },
+  })
+
+  authService.registerAgentAuthIpcHandlers({
+    connectHarness: async (...args: unknown[]) => {
+      connectCalls.push(args)
+      return { status: 'connected' }
+    },
+  })
+
+  const connectHandler = handlers.get('connect-harness')
+  assert.ok(connectHandler)
+  assert.deepEqual(
+    await connectHandler({}, { provider: 'pi-acp', mode: 'check', projectPath: ' /local/project ' }),
+    { status: 'connected' },
+  )
+  assert.deepEqual(connectCalls, [['pi-acp', 'check', '/local/project']])
+
+  assert.deepEqual(
+    await connectHandler({}, { provider: 'pi-acp', mode: 'check', projectPath: '/remote/project' }),
+    { status: 'connected' },
+  )
+  assert.equal(connectCalls.length, 1)
+})

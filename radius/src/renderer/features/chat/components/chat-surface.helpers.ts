@@ -887,6 +887,10 @@ export function getProviderLabel(provider: string | undefined): string | null {
       return 'Gemini CLI'
     case 'antigravity':
       return 'Antigravity'
+    case 'kimi':
+      return 'Kimi Code CLI'
+    case 'pi-acp':
+      return 'Pi ACP'
     default:
       return provider
   }

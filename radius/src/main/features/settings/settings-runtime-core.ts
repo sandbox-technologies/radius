@@ -22,7 +22,11 @@ export interface ProfileSettingsActions {
 
 interface SettingsRouter {
   configureProfileSettingsActions(handlers: ProfileSettingsActions): void
-  connectAgentHarnessFromChat(provider: string, mode?: 'sign-in' | 'check'): Promise<BrowserShellAgentHarnessConnectResponse>
+  connectAgentHarnessFromChat(
+    provider: string,
+    mode?: 'sign-in' | 'check',
+    projectPath?: string,
+  ): Promise<BrowserShellAgentHarnessConnectResponse>
   setSpaceProfileFromMenu(spaceId: string, profileId: string): Promise<void>
   openSettingsWindow(options?: SettingsWindowShowOptions): unknown
   refreshSettingsWindow(options?: SettingsWindowShowOptions): unknown

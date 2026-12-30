@@ -27,8 +27,11 @@ export function getBrowserShellRuntimeCapabilities(
   provider?: BrowserShellRuntimeProvider | null,
   options: BrowserShellRuntimeCapabilityOptions = {},
 ): BrowserShellChatCapabilities {
-  if (provider === 'antigravity') {
+  if (provider === 'antigravity' || provider === 'kimi') {
     return { ...UNSUPPORTED_CAPABILITIES, images: true, attachments: true, pdfs: true, mcp: true }
+  }
+  if (provider === 'pi-acp') {
+    return { ...UNSUPPORTED_CAPABILITIES, images: true, attachments: true, pdfs: true, mcp: false }
   }
   if (provider === CODEX_BRIDGE_PROVIDER_ID) {
     return {
