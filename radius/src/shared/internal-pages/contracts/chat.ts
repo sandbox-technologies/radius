@@ -289,6 +289,7 @@ export type ChatPageCommand =
   | { type: 'set-default-chat-effort'; effort: RuntimeIntelligenceLevel }
   | { type: 'set-default-chat-permissions'; permissionMode: BrowserShellPermissionMode }
   | { type: 'set-draft'; chatId: string; value: string }
+  | { type: 'rename-conversation'; chatId: string; title: string }
   | {
       type: 'open-review-diff'
       chatId: string

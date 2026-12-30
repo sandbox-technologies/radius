@@ -12,6 +12,7 @@ import {
   isRuntimeIntelligenceLevel,
 } from '@shared/agent-runtime/model-controls'
 import { normalizeRuntimeSelection } from '@shared/internal-pages/newtab-presentation-seed'
+import { normalizeTabTitleOverride } from '@shared/tabs/tab-title-override-metadata'
 
 type InternalPageMessagePayload = Record<string, unknown>
 
@@ -140,6 +141,12 @@ export function toChatPageCommand(payload: unknown): ChatPageCommand | null {
   }
   if (type === 'set-draft' && typeof message.chatId === 'string') {
     return { type, chatId: message.chatId, value: typeof message.value === 'string' ? message.value : '' }
+  }
+  if (type === 'rename-conversation' && typeof message.chatId === 'string' && typeof message.title === 'string') {
+    const chatId = message.chatId.trim()
+    const title = normalizeTabTitleOverride(message.title)
+    if (!chatId || !title) return null
+    return { type, chatId, title }
   }
   if (type === 'select-start-runtime') {
     const runtime = normalizeRuntimeSelection(message.runtime)

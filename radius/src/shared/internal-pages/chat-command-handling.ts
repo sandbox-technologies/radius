@@ -26,6 +26,7 @@ export const CHAT_COMMAND_HANDLING: Record<ChatPageCommand['type'], true | strin
   'focus-chat-action': true,
   'select-start-runtime': true,
   'set-draft': true,
+  'rename-conversation': true,
   'open-review-diff': true,
   'open-settings': true,
   'set-default-chat-model': true,

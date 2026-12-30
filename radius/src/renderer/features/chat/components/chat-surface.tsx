@@ -138,7 +138,7 @@ export interface ChatSurfaceController {
   fadeOutContent: boolean
   inputContent: React.ReactNode
   subagents?: Pick<SubagentWorkspaceProps, 'runs' | 'read'>
-  inspector?: Pick<ChatInspectorProps, 'api' | 'chatTitle' | 'inSplitPane' | 'plan' | 'backgroundTasks' | 'sources'>
+  inspector?: Pick<ChatInspectorProps, 'api' | 'chatTitle' | 'onRenameChat' | 'inSplitPane' | 'plan' | 'backgroundTasks' | 'sources'>
   toolHost: {
     conversationId?: string
     onVisualizationFollowUp?: (prompt: string) => void | Promise<unknown>

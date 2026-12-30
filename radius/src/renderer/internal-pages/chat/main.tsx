@@ -126,7 +126,7 @@ function ChatInternalPage({ chatId, surfaceId }: { chatId: string | null; surfac
   const {
     browserTabId, conversationId, scopeId, profileColorHex, state, showMissingChat, post,
     handleTerminalFocusChange, startSubmitError, snapshot, hostVisibilityState, resolvedChatId,
-    context, handleOpenLink,
+    context, handleOpenLink, handleRenameChat,
   } = bridge
   const {
     fallbackNewtabTerminalId, isTerminalOpen, terminalHeightPx, isTerminalResizing,
@@ -251,8 +251,8 @@ function ChatInternalPage({ chatId, surfaceId }: { chatId: string | null; surfac
         inputContent: composerInputContent,
         subagents: { runs: transcriptAgentRuns, read: readInternalPageSubagents },
         inspector: { api: readInternalPageInspector, chatTitle: snapshot?.conversation?.label ?? snapshot?.route.label,
-          inSplitPane: hostVisibilityState?.inSplitPane, plan: planProgressState.activePlan, sources: citationSources,
-          backgroundTasks: backgroundTaskEntries.length ? <BackgroundTasksStrip tasks={backgroundTaskEntries} onStopTask={handleStopBackgroundTask} presentation="inline" /> : null },
+          onRenameChat: handleRenameChat, inSplitPane: hostVisibilityState?.inSplitPane, plan: planProgressState.activePlan,
+          sources: citationSources, backgroundTasks: backgroundTaskEntries.length ? <BackgroundTasksStrip tasks={backgroundTaskEntries} onStopTask={handleStopBackgroundTask} presentation="inline" /> : null },
         toolHost: {
           conversationId: resolvedChatId ?? undefined,
           onVisualizationFollowUp: async prompt => {
