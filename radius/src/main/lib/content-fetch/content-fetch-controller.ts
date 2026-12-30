@@ -44,6 +44,7 @@ export type ExtractorName =
   | 'reddit'
   | 'linkedin'
   | 'google-serp'
+  | 'nextjs-dev-errors'
   | 'youtube-transcript'
   | 'youtube-video-details'
   | 'canvas-file-url'
