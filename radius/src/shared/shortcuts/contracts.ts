@@ -118,6 +118,7 @@ export type BrowserShortcutId =
   | BrowserTabNumberShortcutId
   | 'tabs.move-left'
   | 'tabs.move-right'
+  | 'tabs.copy-url'
   | 'tabs.split'
   | 'tabs.split-right'
   | 'tabs.split-down'
@@ -417,6 +418,13 @@ export const BROWSER_SHORTCUTS: readonly BrowserShortcutDefinition[] = [
     accelerator: 'CommandOrControl+Shift+Alt+Right',
     label: 'Move Tab Right',
     description: 'Move the active tab one position to the right.',
+    category: 'tabs',
+  },
+  {
+    id: 'tabs.copy-url',
+    accelerator: 'CommandOrControl+Shift+C',
+    label: 'Copy Link',
+    description: 'Copy the active page link to the clipboard.',
     category: 'tabs',
   },
   {

@@ -163,7 +163,7 @@ export function buildTabContextMenuModel(
     })
     pushSeparatorIfNeeded(items)
     items.push(actionItem('copy-tab-url', t('contextMenu.tab.copyLink'), {
-      accelerator: 'CommandOrControl+Shift+C',
+      accelerator: getDefaultShortcutAccelerator('tabs.copy-url') ?? undefined,
     }))
     pushSeparatorIfNeeded(items)
     items.push(actionItem('rename-tab', t('contextMenu.tab.rename'), {

@@ -305,3 +305,38 @@ test('native tab shortcut registrations retarget to the latest source', async ()
 
   assert.deepEqual(calls, [1, 2])
 })
+
+test('Copy Link shortcut copies the active page URL once and reports failures', async () => {
+  assert.equal(getDefaultShortcutAccelerator('tabs.copy-url', 'darwin'), 'CommandOrControl+Shift+C')
+  const registry = new RendererBrowserShortcutRegistry()
+  let copies = 0
+  let fail = false
+  const failures: Array<[BrowserShortcutId, unknown]> = []
+  const service = new RendererNativeTabShortcutService(registry, runtime(), () => false, {
+    reportFailure: (id, error) => { failures.push([id, error]) },
+  }, {
+    openNewTabSearch: async () => true,
+    addTabToActiveGroupFromShortcut: async () => null,
+  })
+  service.update({
+    getSnapshot: () => snapshot({
+      copyCurrentUrl: async () => {
+        copies += 1
+        if (fail) throw new Error('clipboard unavailable')
+      },
+    }),
+  })
+
+  registry.get('tabs.copy-url')?.()
+  assert.equal(copies, 1)
+
+  fail = true
+  registry.get('tabs.copy-url')?.()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(copies, 2)
+  assert.equal(failures.length, 1)
+  assert.equal(failures[0]?.[0], 'tabs.copy-url')
+
+  service.stop()
+  assert.equal(registry.get('tabs.copy-url'), undefined)
+})
