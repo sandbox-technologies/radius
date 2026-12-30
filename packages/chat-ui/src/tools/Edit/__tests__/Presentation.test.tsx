@@ -146,6 +146,57 @@ describe('EditToolPresentation', () => {
     expect(counts.slice(0, 2)).toEqual(['1', '1'])
   })
 
+  it('keeps removed lines that start with -- in the focused diff', async () => {
+    let copied = ''
+    const host = window as Window & { browserShell?: { writeClipboardText: (text: string) => Promise<boolean> } }
+    host.browserShell = {
+      writeClipboardText: async (text) => {
+        copied = text
+        return true
+      },
+    }
+    const diffContent = [
+      'diff --git a/schema.sql b/schema.sql',
+      '--- a/schema.sql',
+      '+++ b/schema.sql',
+      '@@ -1,3 +1,2 @@',
+      ' CREATE TABLE users (id INTEGER);',
+      '--- note one',
+      '--- note two',
+      '+-- merged note',
+    ].join('\n')
+
+    try {
+      await act(async () => {
+        root.render(
+          <EditToolPresentation
+            active={false}
+            wasCancelled={false}
+            hasError={false}
+            fileName="schema.sql"
+            diffContent={diffContent}
+            linesAdded={1}
+            linesRemoved={2}
+          />,
+        )
+      })
+
+      const copyButton = container.querySelector<HTMLButtonElement>('button[aria-label="Copy diff"]')
+      expect(copyButton).not.toBeNull()
+      await act(async () => {
+        copyButton?.click()
+        await Promise.resolve()
+      })
+
+      expect(copied).toContain('\n--- note one\n')
+      expect(copied).toContain('\n--- note two\n')
+      expect(copied).toContain('\n+-- merged note')
+      expect(copied).toContain('@@ -1,3 +1,2 @@')
+    } finally {
+      delete host.browserShell
+    }
+  })
+
   it('uses the Radius dark theme for completed diffs when the app is dark', async () => {
     document.documentElement.classList.add('dark')
     document.documentElement.setAttribute('data-theme', 'dark')

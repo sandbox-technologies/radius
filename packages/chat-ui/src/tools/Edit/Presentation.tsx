@@ -251,23 +251,22 @@ function createFocusedPatch(patch: string, filePath: string, fallbackName: strin
   const hunkEndIndex = (() => {
     for (let index = hunkHeaderIndex + 1; index < lines.length; index += 1) {
       if (HUNK_HEADER_RE.test(lines[index]) || lines[index].startsWith('diff --git ')) return index
+      // A `--- `/`+++ ` pair starts the next file; a lone `---` line is content.
+      if (lines[index].startsWith('--- ') && lines[index + 1]?.startsWith('+++ ')) return index
     }
     return lines.length
   })()
   const hunkLines = lines.slice(hunkHeaderIndex + 1, hunkEndIndex)
-  const firstChangeIndex = hunkLines.findIndex((line) =>
-    (line.startsWith('-') && !line.startsWith('---')) ||
-    (line.startsWith('+') && !line.startsWith('+++')),
-  )
+  // Inside a hunk, removed `-- note` and `---` lines read as `--- note` and
+  // `----`; they are changes, not file headers.
+  const isChangeLine = (line: string) => line.startsWith('-') || line.startsWith('+')
+  const firstChangeIndex = hunkLines.findIndex(isChangeLine)
   if (firstChangeIndex < 0) return trimmedPatch
 
   let lastChangeIndex = firstChangeIndex
   for (let index = firstChangeIndex + 1; index < hunkLines.length; index += 1) {
     const line = hunkLines[index]
-    if (
-      (line.startsWith('-') && !line.startsWith('---')) ||
-      (line.startsWith('+') && !line.startsWith('+++'))
-    ) {
+    if (isChangeLine(line)) {
       lastChangeIndex = index
       continue
     }
