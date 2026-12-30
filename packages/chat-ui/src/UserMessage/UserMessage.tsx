@@ -22,10 +22,8 @@ import { AttachmentMediaThumbnail, ImagePreviewCard } from '../components/ImageP
 import { ImagePreviewModal } from '../components/ImagePreviewModal'
 import { FileAttachmentCard } from '../components/FileAttachmentCard'
 import { ChatPathIcon } from '../components/ChatPathIcon'
-import { ModelSelector } from '../composer/ModelSelector'
 import { PageReferenceCard } from '../components/PageReferenceCard'
 import { middleTruncateText, QuoteReferenceCard } from '../components/QuoteReferenceCard'
-import { ProviderSelector } from '../composer/ProviderSelector'
 import { observeReadOnlyOverflow } from '../composer/observeReadOnlyOverflow'
 import { TipTapEditor } from '../composer/TipTapEditor'
 import { copyTextToClipboard } from '../helpers/copyTextToClipboard'
@@ -319,22 +317,12 @@ export const UserMessage: React.FC<UserMessageProps> = (props) => {
     messageKey,
     resolveAttachmentUrl = defaultResolveAttachmentUrl,
     endAdornment,
-    renderProviderSelector,
-    renderModelSelector,
     editorExtensions,
   } = props
 
   const {
     containerRef,
     editorRef,
-    providerOptions,
-    providerConnectionStatus,
-    refreshConnectionStatus,
-    modelOptions,
-    provider,
-    setProvider,
-    model,
-    setModel,
     isEditing,
     handleStartEditing,
     draftText,
@@ -360,7 +348,6 @@ export const UserMessage: React.FC<UserMessageProps> = (props) => {
     handleRequestConsoleLogs,
     handleEditorKeyDown,
     shouldShowToolbar,
-    shortProviderText,
   } = useUserMessageState(props)
 
   const hasEndAdornment = Boolean(endAdornment)
@@ -399,7 +386,6 @@ export const UserMessage: React.FC<UserMessageProps> = (props) => {
   const inlineActionButtonClassName =
     'inline-flex size-6 items-center justify-center rounded-[9px] text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-700 dark:text-neutral-500 dark:hover:bg-neutral-800 dark:hover:text-neutral-200'
   const inlineActionIconClassName = 'size-3.5 translate-y-[0.5px]'
-  const shouldRenderRuntimeSelectors = shouldShowToolbar && !isEditing
   const hasPageReferences = pageReferences.length > 0
   const shouldRenderReadOnlyAttachmentPreview = isInlineReadOnly
     && (hasAnyAttachments || hasPageReferences || quoteAttachments.length > 0)
@@ -483,52 +469,6 @@ export const UserMessage: React.FC<UserMessageProps> = (props) => {
     },
     [contentAsHTML, copyText, editorRef, getCopyText, text],
   )
-
-  let providerSelectorNode: React.ReactNode = null
-  if (shouldRenderRuntimeSelectors) {
-    providerSelectorNode = renderProviderSelector
-      ? renderProviderSelector({
-          value: provider,
-          onChange: setProvider,
-          disabled: !isEditing,
-          options: providerOptions,
-          connectionStatus: providerConnectionStatus,
-          onBeforeOpen: refreshConnectionStatus,
-          shortText: shortProviderText,
-        })
-      : (
-        <ProviderSelector
-          value={provider}
-          options={providerOptions}
-          connectionStatus={providerConnectionStatus}
-          onBeforeOpen={refreshConnectionStatus}
-          disabled={!isEditing}
-          openDirection="down"
-          shortText={shortProviderText}
-          onChange={setProvider}
-        />
-      )
-  }
-
-  let modelSelectorNode: React.ReactNode = null
-  if (shouldRenderRuntimeSelectors) {
-    modelSelectorNode = renderModelSelector
-      ? renderModelSelector({
-          value: model,
-          onChange: setModel,
-          disabled: !isEditing,
-          options: modelOptions,
-        })
-      : (
-        <ModelSelector
-          value={model}
-          options={modelOptions}
-          disabled={!isEditing}
-          openDirection="down"
-          onChange={setModel}
-        />
-      )
-  }
 
   return (
     <>
@@ -732,14 +672,7 @@ export const UserMessage: React.FC<UserMessageProps> = (props) => {
 
             {shouldShowToolbar && (
               <div className="flex items-center justify-between gap-2 px-1" data-prevent-edit="true">
-                {shouldRenderRuntimeSelectors ? (
-                  <div className="flex items-center gap-2 min-w-0">
-                    <div className="shrink-0 min-w-[105px]">{providerSelectorNode}</div>
-                    <div className="transition-none min-w-0">{modelSelectorNode}</div>
-                  </div>
-                ) : (
-                  <div className="min-w-0" />
-                )}
+                <div className="min-w-0" />
 
                 <div className="flex shrink-0 items-center justify-end gap-1">
                   {onRequestElementSelector ? (

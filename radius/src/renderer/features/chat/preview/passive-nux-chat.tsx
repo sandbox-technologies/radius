@@ -129,7 +129,7 @@ function Preview() {
       renderUserMessage={(entry, args) => <UserMessage text={entry.text} turnIndex={entry.turnIndex}
         messageIndex={args.index} providerOptions={[]} modelOptions={modelOptions}
         pageReferences={[pageReference]}
-        visualStyle={args.visualStyle} enableEditing={false} showToolbar={false} />}
+        visualStyle={args.visualStyle} enableEditing={false} />}
       renderAgentItem={(item) => <SharedStreamingAgentItemRenderer item={item} isStreaming={item.kind === 'interleaved-explore' ? toolWorking : working}
         renderTool={(tool, _streaming, options) => <ToolEventRenderer item={tool} nestedInSharedHeading={options?.nestedInSharedHeading} />}
         renderFallback={(fallback, streaming) => fallback.kind === 'tool'

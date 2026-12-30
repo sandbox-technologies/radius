@@ -19,13 +19,10 @@ export type {
   ExtractMentionContexts,
   FormatConsoleLogsSnapshot,
   PageReferenceLike,
-  RenderModelSelector,
-  RenderProviderSelector,
   ResubmitMessageMetadata,
   ResubmitMessageRequest,
   SessionLifecycleLike,
   SessionLifecyclePhase,
   UserMessageAttachmentsFeature,
   UserMessageProps,
-  UserMessageRenderSelectorApi,
 } from './UserMessage.types'
