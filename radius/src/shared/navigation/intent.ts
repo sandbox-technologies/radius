@@ -282,6 +282,19 @@ function isLocalhostInput(input: string): boolean {
   return !/\s/.test(input) && /^(?:[a-z\d-]+\.)*localhost(?::\d+)?(?=[/?#]|$)/i.test(input)
 }
 
+// File and library names people type to search for (`next.js`, `package.json`).
+// None is a top-level domain, so as a host it could never open; Chrome
+// searches them too. Each entry was checked against the IANA root zone
+// (https://data.iana.org/TLD/tlds-alpha-by-domain.txt) on 2026-12-24: real TLDs
+// such as io, md, py, rs, sh, zip, java and cc are left out on purpose and
+// still open as hosts. Re-check before adding an entry.
+const NON_TLD_FILE_EXTENSIONS: ReadonlySet<string> = new Set([
+  'cjs', 'cpp', 'css', 'csv', 'dmg', 'exe', 'gif', 'go', 'hpp', 'htm', 'html',
+  'ini', 'jpeg', 'jpg', 'js', 'json', 'jsx', 'kt', 'less', 'lock', 'log', 'mjs',
+  'pdf', 'php', 'png', 'rb', 'sass', 'scss', 'sql', 'svelte', 'svg', 'swift',
+  'toml', 'ts', 'tsx', 'txt', 'vue', 'xml', 'yaml', 'yml',
+])
+
 function hasDottedHost(input: string): boolean {
   if (/\s/.test(input)) return false
 
@@ -289,10 +302,13 @@ function hasDottedHost(input: string): boolean {
   // Only hasIpv4Host should accept dotted numbers. The URL parser also
   // accepts shorthand like `3.14` and silently turns it into `3.0.0.14`.
   if (/^[\d.]+$/.test(host)) return false
+  // A username without a scheme (`user@example.com`) reads as an email
+  // address, as in Chrome. `https://user@host` is handled as an explicit scheme.
+  if (host.includes('@')) return false
 
   const segments = host.split('.')
   const tld = segments[segments.length - 1] ?? ''
-  return segments.length > 1 && tld.length > 1
+  return segments.length > 1 && tld.length > 1 && !NON_TLD_FILE_EXTENSIONS.has(tld.toLowerCase())
 }
 
 function isUnsafeChromeCommandUrl(rawUrl: string): boolean {
