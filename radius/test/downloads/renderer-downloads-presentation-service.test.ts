@@ -89,6 +89,11 @@ class FakeDownloadsApi implements RendererDownloadsApi {
     this.items = [item]
     for (const listener of this.updated) listener(item)
   }
+
+  emitRemoved(id: string): void {
+    this.items = this.items.filter((item) => item.id !== id)
+    for (const listener of this.removed) listener({ id })
+  }
 }
 
 function scheduler(now: () => number): RendererDownloadsPresentationScheduler {
@@ -175,4 +180,103 @@ test('download presentation service shares one window-lifetime subscription acro
   assert.equal(api.removed.size, 0)
   assert.equal(api.events.size, 0)
   unsubscribe()
+})
+
+test('a pending list() result does not overwrite a newer push update', async () => {
+  const now = STARTED_AT
+  let poll: (() => void) | null = null
+  const sched = {
+    ...scheduler(() => now),
+    setInterval: (cb: () => void, delayMs: number) => {
+      if (delayMs === 700) poll = cb
+      return 1 as unknown as ReturnType<typeof setInterval>
+    },
+  }
+  const api = new FakeDownloadsApi()
+  const service = new RendererDownloadsPresentationService(api, sched)
+  service.retain({})
+  await Promise.resolve()
+
+  api.emitUpdated(download('active'))
+  assert.ok(poll)
+
+  let resolveList!: (items: DownloadRecord[]) => void
+  api.list = () => new Promise((resolve) => { resolveList = resolve })
+  poll()
+  const stale = [download('active')]
+
+  const newer = download('active', {
+    progress: { receivedBytes: 60, totalBytes: 100, bytesPerSecond: 10, fraction: 0.6 },
+  })
+  api.emitUpdated(newer)
+  assert.equal(service.getSnapshot().downloadProgress, 0.6)
+
+  resolveList(stale)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+
+  assert.equal(service.getSnapshot().downloadProgress, 0.6)
+})
+
+test('a pending list() result does not restore a download removed while in flight', async () => {
+  const now = STARTED_AT
+  let poll: (() => void) | null = null
+  const sched = {
+    ...scheduler(() => now),
+    setInterval: (cb: () => void, delayMs: number) => {
+      if (delayMs === 700) poll = cb
+      return 1 as unknown as ReturnType<typeof setInterval>
+    },
+  }
+  const api = new FakeDownloadsApi()
+  const service = new RendererDownloadsPresentationService(api, sched)
+  service.retain({})
+  await Promise.resolve()
+
+  const active = download('active')
+  api.emitUpdated(active)
+  assert.ok(poll)
+
+  let resolveList!: (items: DownloadRecord[]) => void
+  api.list = () => new Promise((resolve) => { resolveList = resolve })
+  poll()
+
+  api.emitRemoved(active.id)
+  assert.equal(service.getSnapshot().downloads.length, 0)
+
+  resolveList([active])
+  await new Promise((resolve) => setTimeout(resolve, 0))
+
+  assert.equal(service.getSnapshot().downloads.length, 0)
+})
+
+test('a pending list() result does not restore a download removed via removeDownload', async () => {
+  const now = STARTED_AT
+  let poll: (() => void) | null = null
+  const sched = {
+    ...scheduler(() => now),
+    setInterval: (cb: () => void, delayMs: number) => {
+      if (delayMs === 700) poll = cb
+      return 1 as unknown as ReturnType<typeof setInterval>
+    },
+  }
+  const api = new FakeDownloadsApi()
+  const service = new RendererDownloadsPresentationService(api, sched)
+  service.retain({})
+  await Promise.resolve()
+
+  const active = download('active')
+  api.emitUpdated(active)
+  assert.ok(poll)
+
+  let resolveList!: (items: DownloadRecord[]) => void
+  api.list = () => new Promise((resolve) => { resolveList = resolve })
+  poll()
+
+  await service.removeDownload(active.id)
+  assert.equal(service.getSnapshot().downloads.length, 0)
+
+  resolveList([active])
+  await new Promise((resolve) => setTimeout(resolve, 0))
+
+  assert.equal(service.getSnapshot().downloads.length, 0)
 })
