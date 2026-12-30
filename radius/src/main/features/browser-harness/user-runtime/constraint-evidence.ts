@@ -17,8 +17,7 @@
  *   unobserved        nothing on the page speaks to it (info-only constraints,
  *                     or the site has no such control)
  *
- * The result is echoed every cell as `taskConstraints.pageEvidence`, and the
- * release gate vetoes once on `search-only` / `filter-available` entries.
+ * The result is echoed every cell as `taskConstraints.pageEvidence`.
  */
 
 export type ConstraintEvidenceKind = 'filter' | 'approximate' | 'search-only' | 'filter-available' | 'unobserved'

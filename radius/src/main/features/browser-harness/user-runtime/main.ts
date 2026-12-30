@@ -16,14 +16,6 @@ import { createCellGuard, guardTabLifecycleMethods, type CellGuard } from './cel
 import { inspectRouteBudget } from './inspect-routes-budget.ts'
 import { afterActionEnabled, collectAfterActionObservation, shouldObserveAfterAction, type AfterActionObservation } from './after-action.ts'
 import { createConstraintStore } from './constraint-store.ts'
-import {
-  applyCheckpointToReleaseGuard,
-  installReleaseGate,
-  resetReleaseGuard,
-  type ReleaseGuardState,
-  evaluateFinalCheck,
-  type FinalCheckNotice,
-} from './release-gate.ts'
 import { normalizeBrowserRunErrorMessage } from './run-error-message.ts'
 import { createOperationReview } from './operation-review.ts'
 import { describePartialCell } from './partial-cell.ts'
@@ -126,15 +118,8 @@ type BrowserRuntimeApiOptions = BrowserRunRuntimeOptions & {
   recordAction?: BrowserRunActionTraceRecorder
   recordReview?: BrowserRunReviewRecorder
   recordCheckpoint?: BrowserRunVerificationRecorder
-  releaseGuard?: ReleaseGuardState
-  // Fired when the gate defers a release. User code routinely discards the
-  // release call's return value, so the runtime surfaces the deferral at the
-  // top of the browser_run result — the model must see the gate to act on it.
-  onReleaseDeferred?: (reason: string) => void
   constraintStore?: ConstraintStore
   cellGuard?: CellGuard
-  /** Fresh page facts for the release gate's page-state veto (see release-gate.ts). */
-  observePage?: () => Promise<Record<string, unknown> | undefined>
 }
 
 /**
@@ -432,26 +417,10 @@ function createBrowserRuntimeApi(
     agentTabs: options.agentTabs,
   })
 
-  // Release gate: the first release of a session is always deferred once, with a
-  // message keyed to the verification state. This forces the model to confront
-  // the task text and its ledger at teardown — the moment it has stopped
-  // re-reading the task — instead of ending the turn on "I saw the answer".
-  // One-shot: the second release call goes through, so a tab is never stranded.
-  const releaseGuard = options.releaseGuard
   const cellGuard = options.cellGuard
-  const tabs = (browser as { tabs?: Record<string, unknown> & { release?: (input?: unknown) => Promise<unknown> } }).tabs
+  const tabs = (browser as { tabs?: Record<string, unknown> }).tabs
   if (cellGuard && tabs) {
     guardTabLifecycleMethods(tabs, cellGuard)
-  }
-  if (releaseGuard && tabs) {
-    installReleaseGate({
-      tabs,
-      releaseGuard,
-      cellGuard,
-      constraintStore: options.constraintStore,
-      onReleaseDeferred: options.onReleaseDeferred,
-      observePage: options.observePage,
-    })
   }
 
   return {
@@ -577,24 +546,15 @@ export async function runBrowserHarnessCode(options: BrowserRunRuntimeOptions): 
   const verificationLedger: BrowserRunVerificationEntry[] = []
   const session = getBrowserRunSession(options.context)
   const sessionKey = browserRunSessionKey(options.context)
-  let releaseGateNotice: string | null = null
-  // Verification gate shared across all cells of this session (not per-call): a
-  // failed *decisive* checkpoint means the agent's claimed end state is not
-  // actually true, so we must not let it tear the page down and end the turn on
-  // red — even when the release comes from a later browser_run call. A later
-  // green decisive checkpoint supersedes the red and stands the guard down.
-  const releaseGuard: ReleaseGuardState = session.releaseGuard
-  // The session outlives turns; re-arm the gate and reset the constraint
-  // checklist whenever a new turn starts so state consumed (or abandoned) in a
-  // previous turn cannot leak into this one. When there is no turnId we cannot
-  // scope a turn, so we reset every cell: that forfeits cross-cell gate
-  // persistence (unachievable without a turn identity anyway) but is the safe
-  // default — never let gateSatisfied/releaseDeferred or stale constraints from
-  // an earlier task carry into an unrelated one.
+  // The session outlives turns; reset the constraint checklist whenever a new
+  // turn starts so constraints declared (or abandoned) in a previous turn cannot
+  // leak into this one. When there is no turnId we cannot scope a turn, so we
+  // reset every cell: that forfeits cross-cell persistence (unachievable
+  // without a turn identity anyway) but is the safe default — never let stale
+  // constraints from an earlier task carry into an unrelated one.
   const currentTurnId = options.context?.controlLease?.turnId ?? null
   if (!currentTurnId || session.guardTurnId !== currentTurnId) {
     session.guardTurnId = currentTurnId
-    resetReleaseGuard(releaseGuard)
     session.taskConstraints = []
   }
   // Fence for this cell's continuations: a newer cell's start marks this one
@@ -611,26 +571,22 @@ export async function runBrowserHarnessCode(options: BrowserRunRuntimeOptions): 
   const constraintStore = createConstraintStore(session, cellGuard)
   const recordCheckpoint: BrowserRunVerificationRecorder = (entry) => {
     if (!cellGuard.isCurrent()) {
-      // A checkpoint that lands after its cell timed out must not satisfy (or
-      // trip) the release gate the current cell is negotiating with.
+      // A checkpoint that lands after its cell timed out must not land in the
+      // ledger of the cell that is running now.
       cellGuard.noteStale(`Blocked checkpoint "${entry.claim}" recorded by timed-out cell #${cellGuard.epoch}.`)
       return
     }
     recordBrowserMetric(entry.ok ? 'checkpoint_passed' : 'checkpoint_failed')
     if (entry.decisive && !entry.ok) recordBrowserMetric('decisive_checkpoint_failed')
     verificationLedger.push(entry)
-    applyCheckpointToReleaseGuard(releaseGuard, entry)
   }
   const api = createBrowserRuntimeApi({
     ...options,
     recordAction,
     recordReview,
     recordCheckpoint,
-    releaseGuard,
-    onReleaseDeferred: (reason) => { releaseGateNotice = reason },
     constraintStore,
     cellGuard,
-    observePage: process.env.RADIUS_HARNESS_OBSERVED_FACTS?.trim() !== '0' ? () => observePageFacts(options.wc, () => cellGuard.isCurrent() ? cellDeadline.remainingMs() : 0) : undefined,
   }, timers.sleep)
   Object.assign(session.sandbox, {
     ...timers.sandboxTimers,
@@ -775,7 +731,6 @@ export async function runBrowserHarnessCode(options: BrowserRunRuntimeOptions): 
         failedAssertions: failedDecisive.flatMap((entry) => (entry.assertions ?? [])
           .filter((assertion) => !assertion.ok)
           .map((assertion) => ({ claim: entry.claim, matcher: assertion.matcher, target: assertion.target }))),
-        ...(releaseGuard.releaseDeferred ? { releaseDeferred: true } : {}),
       }
     : undefined
 
@@ -797,16 +752,6 @@ export async function runBrowserHarnessCode(options: BrowserRunRuntimeOptions): 
   if (!failure && process.env.RADIUS_HARNESS_OBSERVED_FACTS?.trim() !== '0') {
     observed = await observePageFacts(options.wc, evidenceRemainingMs)
     constraintStore.observeHost(observed)
-  }
-
-  // Final check without a release call: the host releases agent tabs when the
-  // turn ends, so the page-state veto that used to ride on the agent's
-  // `browser.tabs.release` runs here, at the cell that recorded a green
-  // decisive checkpoint (the moment the agent is about to stop). One-shot per
-  // turn; see release-gate.ts.
-  let finalCheck: FinalCheckNotice | null = null
-  if (!failure && hostIsCurrent() && verificationLedger.some((entry) => entry.decisive && entry.ok)) {
-    finalCheck = evaluateFinalCheck({ releaseGuard, constraintStore })
   }
 
   // Post-action view (bounded): the tree diff, URL and title after the cell's
@@ -856,8 +801,6 @@ export async function runBrowserHarnessCode(options: BrowserRunRuntimeOptions): 
     ...((shouldRecordActionTrace || failure) ? { reviewEvidence: { ...reviewSnapshot, geometry: { status: 'partial', dropped: reviewTraceDropped, note: 'Geometry is sampled. A script may read properties not covered by DOM instrumentation.' } } } : {}),
     ...(verificationLedger.length > 0 ? { verificationLedger } : {}),
     ...(decisiveCheckpointFailed ? { decisiveCheckpointFailed } : {}),
-    ...(releaseGateNotice ? { releaseGate: { released: false, message: releaseGateNotice } } : {}),
-    ...(finalCheck ? { finalCheck } : {}),
     ...(observed ? { observed } : {}),
     ...(keyNotes.length > 0 ? { keyNotes } : {}),
     ...(afterAction ? { afterAction } : {}),

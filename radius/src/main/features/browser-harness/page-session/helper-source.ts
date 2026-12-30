@@ -3896,8 +3896,8 @@ const browserPageHelperFactory = (readText = readElementText, captureSource = ca
         if (entry.kind === 'chip' && queries.has(entry.label.toLowerCase())) appliedFilters.splice(index, 1)
       }
     }
-    // Visible, unapplied facets inside filter containers: tells the agent (and
-    // the release gate) that a filter for a constraint exists on this page.
+    // Visible, unapplied facets inside filter containers: tells the agent that
+    // a filter for a constraint exists on this page.
     const availableFilters: Array<{ label: string; kind: string }> = []
     const seenAvailable = new Set<string>()
     const pushAvailable = (label: unknown, kind: string) => {

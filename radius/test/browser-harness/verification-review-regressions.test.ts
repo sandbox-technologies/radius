@@ -47,7 +47,6 @@ import { classifyConstraintEvidence, mergeEvidence } from '../../src/main/featur
 
 import { createOperationReview } from '../../src/main/features/browser-harness/user-runtime/operation-review.ts'
 import { shouldObserveAfterAction } from '../../src/main/features/browser-harness/user-runtime/after-action.ts'
-import { evaluateFinalCheck, applyCheckpointToReleaseGuard, installReleaseGate } from '../../src/main/features/browser-harness/user-runtime/release-gate.ts'
 
 
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
@@ -129,19 +128,6 @@ test('969.6: a bounded receipt list and progress summary retain a final click af
   })
   assert.equal(review.snapshot().dropped, 1)
   assert.equal(shouldObserveAfterAction(review.snapshot().operations, 2, review.snapshot().progress), true)
-})
-
-test('969.7: a weak-evidence final notice does not disable deferral for a later red checkpoint', async () => {
-  const guard: any = { decisiveFailed: false, decisivePassed: true, releaseDeferred: false, gateSatisfied: false }
-  const store: any = { snapshot: () => ({ unmet: ['color black'], pageEvidence: { weak: [{ constraint: 'color black', evidence: 'search-only' }] } }) }
-  assert.ok(evaluateFinalCheck({ releaseGuard: guard, constraintStore: store, mode: 'veto-only' }))
-  applyCheckpointToReleaseGuard(guard, { decisive: true, ok: false } as any)
-  let released = 0
-  const tabs: any = { release: async () => { released++; return { released: true } } }
-  installReleaseGate({ tabs, releaseGuard: guard, mode: 'veto-only' })
-  assert.equal((await tabs.release()).released, false)
-  assert.equal(released, 0)
-  assert.equal((await tabs.release()).released, true)
 })
 
 test('969.10: evidence mode caps screenshot work before evidence collection', async () => {

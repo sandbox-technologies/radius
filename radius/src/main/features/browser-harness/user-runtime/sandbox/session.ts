@@ -6,7 +6,6 @@ import { BROWSER_RUN_SESSION_TTL_MS } from '../constants.ts'
 import { getBrowserHarnessWorkspaceKey } from '../../workspace/workspace.ts'
 
 import { createBrowserRunWebPrimitives } from './web-primitives.ts'
-import type { ReleaseGuardState } from '../release-gate.ts'
 import type { ConstraintEvidence } from '../constraint-evidence.ts'
 
 export type BrowserRunSession = {
@@ -14,16 +13,12 @@ export type BrowserRunSession = {
   vmContext: Context
   lastUsedAt: number
   cellCount: number
-  // Verification gate shared across the browser_run cells of one session: a red
-  // decisive checkpoint in one cell must still veto a release issued from a
-  // later cell, so the guard cannot be scoped to a single invocation.
-  releaseGuard: ReleaseGuardState
-  // Turn that last touched the guard. Sessions outlive turns (they are keyed by
-  // workspace), so without a per-turn reset a consumed deferral from one turn
-  // would leave the gate disarmed for every later turn in the same workspace.
+  // Turn that last reset the constraint checklist. Sessions outlive turns (they
+  // are keyed by workspace), so without a per-turn reset one task's
+  // constraints would carry into every later turn in the same workspace.
   guardTurnId: string | null
   // Task-constraint checklist declared by the agent (tab.constraints), marked
-  // met by passing checkpoints. Turn-scoped: reset alongside the guard.
+  // met by passing checkpoints. Turn-scoped: reset when guardTurnId changes.
   taskConstraints: Array<{ text: string; met: boolean; evidence?: ConstraintEvidence }>
   // Monotonic cell counter used to fence zombie continuations: a timed-out
   // cell's promise keeps running after the tool call has returned, holding the
@@ -76,7 +71,6 @@ export function getBrowserRunSession(context: RadiusAgentHostBrowserHarnessConte
     vmContext: createContext(sandbox),
     lastUsedAt: now,
     cellCount: 0,
-    releaseGuard: { decisiveFailed: false, releaseDeferred: false, decisivePassed: false, gateSatisfied: false },
     guardTurnId: null,
     taskConstraints: [],
     cellEpoch: 0,
