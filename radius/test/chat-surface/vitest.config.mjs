@@ -80,6 +80,7 @@ export default {
     'radius/test/chat-surface/queued-send.test.ts',
     'radius/test/chat-surface/chat-page-queue.test.tsx',
     'radius/test/chat-surface/first-chat-submit-editor.test.tsx',
+    'radius/test/chat-surface/first-submit-transcript-identity.test.tsx',
     'packages/chat-ui/src/tools/__tests__/QuestionPrompt.test.tsx',
     'packages/chat-ui/src/tools/__tests__/PermissionApproval.test.tsx',
     'packages/chat-ui/src/tools/__tests__/plan-update-row.test.tsx',

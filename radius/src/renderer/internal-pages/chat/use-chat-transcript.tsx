@@ -30,7 +30,7 @@ import type { ChatModelControls } from './use-chat-model-controls'
 import type { ChatComposerState } from './use-chat-composer-state'
 import type { ChatFocus } from './use-chat-focus'
 import type { ChatRecovery } from './use-chat-recovery'
-import { createChatReadingPosition } from './chat-reading-position'
+import { useChatReadingPosition } from './chat-reading-position'
 
 function reviewDiffFilesForCommand(context: ChatFileChangeSummaryActionContext) {
   return context.files.map((file) => ({
@@ -59,7 +59,10 @@ export function useChatTranscript({
   const {
     conversationId, postChatCommand, resolvedChatId, context, transcriptFollowsBottom, newtabGlobalSnapshot, surfaceId,
   } = bridge
-  const readingPosition = React.useMemo(() => createChatReadingPosition(resolvedChatId, surfaceId), [resolvedChatId, surfaceId])
+  const { readingPosition, transcriptKey } = useChatReadingPosition({
+    chatId: resolvedChatId, surfaceId,
+    isStartingChat: bridge.isStartingChat, acceptedStartChatId: bridge.acceptedStartChatId,
+  })
   const {
     projectPath, projectLabel, hasAttachedProject, isWorktreeCreating, projectTriggerLabel,
   } = project
@@ -285,7 +288,7 @@ export function useChatTranscript({
     <AsyncQuestionProvider value={asyncQuestion.controls}>
     <CitationSourceProvider sources={citationSources}>
       <ChatScrollableTranscript<UserMessageEntry>
-        key={readingPosition.key}
+        key={transcriptKey}
         readingPosition={readingPosition}
         userMessageEntries={userMessageEntries}
         agentRunEntries={visibleTranscriptAgentRuns}
