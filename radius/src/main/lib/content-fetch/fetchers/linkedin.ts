@@ -4,7 +4,6 @@
 
 import type { ContentFetchErrorCategory } from './errors.ts'
 import { ContentFetchError, parsingError, validationError } from './errors.ts'
-import { CONTENT_FETCH_FLAGS } from './feature-flags.ts'
 import type { ContentFetcher } from './types.ts'
 import { execInTab, parseTabWebContentsId } from './webcontents-exec.ts'
 
@@ -103,16 +102,6 @@ export const linkedInFetcher: ContentFetcher = {
     return isLinkedInHost && Boolean(descriptor.tabId)
   },
   async fetch(ctx) {
-    if (!CONTENT_FETCH_FLAGS.LINKEDIN_SEARCH) {
-      return {
-        ok: false,
-        error: validationError('LinkedIn integration disabled', {
-          integrationName: linkedInFetcher.name,
-          method: 'dom-linkedin',
-          isBenign: true,
-        }),
-      }
-    }
 
     const tabId = parseTabWebContentsId(ctx.descriptor.tabId)
     if (tabId === undefined) {

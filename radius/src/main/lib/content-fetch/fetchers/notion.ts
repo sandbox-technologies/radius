@@ -12,7 +12,6 @@ import {
   timeoutError,
   validationError,
 } from './errors.ts'
-import { CONTENT_FETCH_FLAGS } from './feature-flags.ts'
 import type { ContentFetcher } from './types.ts'
 import { execInTab, parseTabWebContentsId } from './webcontents-exec.ts'
 
@@ -246,16 +245,6 @@ export const notionFetcher: ContentFetcher = {
     return isNotionUrl(url) && Boolean(descriptor.tabId)
   },
   async fetch(ctx) {
-    if (!CONTENT_FETCH_FLAGS.NOTION_AUTO_TOOLS) {
-      return {
-        ok: false,
-        error: validationError('Notion integration disabled', {
-          integrationName: notionFetcher.name,
-          method: 'dom-xpath',
-          isBenign: true,
-        }),
-      }
-    }
 
     const tabId = parseTabWebContentsId(ctx.descriptor.tabId)
     if (tabId === undefined) {

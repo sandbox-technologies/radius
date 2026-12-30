@@ -10,10 +10,6 @@ import {
   type TelemetryEvent,
 } from '../../../src/main/lib/content-fetch/telemetry.ts'
 import {
-  runFetchWebContent,
-  runFetchWebContentFromMap,
-} from '../../../src/main/lib/chat/agent-tools/fetch-web-content.ts'
-import {
   fetchTabAttachment,
   setRendererTransport,
 } from '../../../src/main/lib/content-fetch/content-fetch-controller.ts'
@@ -43,23 +39,6 @@ test('cache emits cache_hit / cache_miss telemetry events', () => {
   const names = events.map((e) => e.name)
   assert.ok(names.includes('inspector.tab-context.cache_miss'), `events=${names.join(',')}`)
   assert.ok(names.includes('inspector.tab-context.cache_hit'), `events=${names.join(',')}`)
-  resetTelemetrySink()
-})
-
-test('fetch_web_content tool emits allowlist_miss + fetch_web_content events', () => {
-  const events: TelemetryEvent[] = []
-  setTelemetrySink((e) => events.push(e))
-
-  runFetchWebContentFromMap(
-    { urls: ['https://blocked.com/page', 'https://allowed.com/page'] },
-    new Map([['https://allowed.com/page', '<html><body><p>x</p></body></html>']]),
-    { isAllowed: (u) => u.includes('allowed') },
-  )
-
-  const names = events.map((e) => e.name)
-  assert.ok(names.includes('inspector.tab-context.tool.allowlist_miss'), `events=${names.join(',')}`)
-  assert.ok(names.includes('inspector.tab-context.tool.fetch_web_content'), `events=${names.join(',')}`)
-  assert.doesNotMatch(JSON.stringify(events), /blocked\.com|allowed\.com/)
   resetTelemetrySink()
 })
 
@@ -107,36 +86,6 @@ test('fetchTabAttachment telemetry does not name the page on success or failure'
     const failed = events.find((e) => e.name === 'inspector.tab-context.error.tabClosedDuringFetch')
     assert.ok(failed, `events=${events.map((e) => e.name).join(',')}`)
     assert.deepEqual(failed.attributes, { extractor: 'generic' })
-    assert.doesNotMatch(JSON.stringify(events), PRIVATE_PAGE)
-  } finally {
-    setRendererTransport(null)
-    resetTelemetrySink()
-  }
-})
-
-test('fetch_web_content tool telemetry does not name the page on any outcome', async () => {
-  const events: TelemetryEvent[] = []
-  setTelemetrySink((e) => events.push(e))
-  setRendererTransport(pageTransport('private-fail.example'))
-  try {
-    const result = await runFetchWebContent(
-      { urls: [
-        'http://private-blocked.example/account/42?session=abc',
-        'https://private-ok.example/account/42/tool?session=abc',
-        'https://private-fail.example/account/42/tool?session=abc',
-      ] },
-    )
-    // The model still gets the URL and the error text back; only telemetry drops them.
-    assert.deepEqual(result.items.map((item) => item.ok ? 'ok' : item.reason), ['allowlist-miss', 'ok', 'fetch-failed'])
-    assert.match(JSON.stringify(result.items[2]), /private-fail\.example/)
-
-    const names = events.map((e) => e.name)
-    for (const name of [
-      'inspector.tab-context.tool.allowlist_miss',
-      'inspector.tab-context.tool.fetch_web_content',
-      'inspector.tab-context.fetch',
-      'inspector.tab-context.error.tabClosedDuringFetch',
-    ]) assert.ok(names.includes(name as TelemetryEvent['name']), `missing ${name}; events=${names.join(',')}`)
     assert.doesNotMatch(JSON.stringify(events), PRIVATE_PAGE)
   } finally {
     setRendererTransport(null)

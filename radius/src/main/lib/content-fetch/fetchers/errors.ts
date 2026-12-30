@@ -1,12 +1,6 @@
 // Discriminated error type for the ported electron-dev `ContentFetcher`
-// architecture. Lives next to (not replacing) radius's existing
-// `IntegrationError` from integrations/integration-controller.ts.
-//
-// The two are intentionally parallel: radius's older `Integration<T>` code
-// uses IntegrationError + IntegrationErrorCategory; the ported fetchers
-// (github, reddit, linkedin, notion, canvas-lms) use ContentFetchError
-// + ContentFetchErrorCategory. Same idea, different surface — kept
-// separate so we can port without rewriting radius's existing integrations.
+// architecture. The fetchers (github, reddit, linkedin, notion) report
+// failures as ContentFetchError + ContentFetchErrorCategory.
 
 export type ContentFetchErrorCategory =
   | 'VALIDATION'

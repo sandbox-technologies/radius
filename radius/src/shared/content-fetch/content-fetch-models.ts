@@ -12,7 +12,6 @@ export type ContentFetchSource =
   | 'user-attached-tab'
   | 'user-attached-tab-group'
   | 'user-attached-all-tabs'
-  | 'agent-tool-fetch-web-content'
   | 'prefetcher'
   | 'sources-controller-rehydrate'
 
@@ -57,7 +56,7 @@ export interface ContentFetchOptions {
   partition?: string
   /**
    * If set, the controller skips the URL routing pass and always uses
-   * this extractor. Used by the `fetch_web_content` agent tool.
+   * this extractor.
    */
   forceExtractor?: string
 }
