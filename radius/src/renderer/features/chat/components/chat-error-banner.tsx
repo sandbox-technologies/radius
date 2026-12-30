@@ -39,6 +39,8 @@ interface BrowserShellChatErrorBannerProps {
   error: Error | null
   onRetry: () => void
   onDismiss: () => void
+  /** Opens the composer's model picker. Without it, a model-unavailable error has no primary action. */
+  onChooseModel?: () => void
 }
 
 interface BetaHeadersActionState {
@@ -81,6 +83,14 @@ function getCopy(
         title: 'Claude Code Error',
         description: propagatedProviderMessage ?? classified.description,
       }
+    case 'model_unavailable':
+      // Keep the provider's text too: it names the model that was rejected.
+      return {
+        title: classified.title,
+        description: propagatedProviderMessage
+          ? `${classified.description}\n\n${propagatedProviderMessage}`
+          : classified.description,
+      }
     case 'inspector_outage':
     default:
       return {
@@ -94,6 +104,7 @@ export function BrowserShellChatErrorBanner({
   error,
   onRetry,
   onDismiss,
+  onChooseModel,
 }: BrowserShellChatErrorBannerProps) {
   const cleanupRef = React.useRef<(() => void) | null>(null)
   const onRetryRef = React.useRef(onRetry)
@@ -200,7 +211,8 @@ export function BrowserShellChatErrorBanner({
   }, [classified, error])
 
   React.useEffect(() => {
-    if (!error || !classified) return
+    // Resending the same model fails the same way, so the retry shortcut is off.
+    if (!error || !classified || classified.category === 'model_unavailable') return
     const handler = (event: KeyboardEvent) => {
       if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
         event.preventDefault()
@@ -224,6 +236,16 @@ export function BrowserShellChatErrorBanner({
     resetRetryState()
     onDismiss()
   }
+
+  // Close the banner first so it doesn't sit over the picker, which also opens
+  // above the composer.
+  const handleChooseModel = onChooseModel
+    ? () => {
+        handleDismiss()
+        onChooseModel()
+      }
+    : null
+  const isModelUnavailable = classified?.category === 'model_unavailable'
 
   const show = !!(error && classified && copy)
   const actionStateIsCurrent = betaHeadersActionState.error === error
@@ -257,17 +279,25 @@ export function BrowserShellChatErrorBanner({
         >
           Open settings
         </ChatStatusBannerAction>
-        <ChatStatusBannerAction
-          onClick={() => void handlePrimaryAction()}
-          disabled={isTurningOffBetaHeaders}
-          className="disabled:cursor-wait disabled:opacity-70"
-        >
-          Try again
-          <span className="ml-0.5 flex items-center gap-0.5 opacity-60">
-            <Command className="h-3 w-3" />
-            <CornerDownLeft className="h-3 w-3" />
-          </span>
-        </ChatStatusBannerAction>
+        {isModelUnavailable ? (
+          handleChooseModel ? (
+            <ChatStatusBannerAction onClick={handleChooseModel}>
+              Choose model
+            </ChatStatusBannerAction>
+          ) : null
+        ) : (
+          <ChatStatusBannerAction
+            onClick={() => void handlePrimaryAction()}
+            disabled={isTurningOffBetaHeaders}
+            className="disabled:cursor-wait disabled:opacity-70"
+          >
+            Try again
+            <span className="ml-0.5 flex items-center gap-0.5 opacity-60">
+              <Command className="h-3 w-3" />
+              <CornerDownLeft className="h-3 w-3" />
+            </span>
+          </ChatStatusBannerAction>
+        )}
       </div>
     </ChatStatusBanner>
   )

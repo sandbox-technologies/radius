@@ -101,7 +101,9 @@ function ChatInternalPage({ chatId, surfaceId }: { chatId: string | null; surfac
   useChatSession({ composerState, bridge, focus, surfaceId, chatId, selection })
   const history = useChatHistory({ bridge, composerState })
   const project = useChatProject({ bridge, focus, composerState, selection, history })
-  const controls = useChatModelControls({ selection, bridge, history, composerState })
+  // Bumped by the error banner's "Choose model" action to open the model picker.
+  const [modelPickerOpenRequest, setModelPickerOpenRequest] = React.useState(0)
+  const controls = useChatModelControls({ selection, bridge, history, composerState, modelPickerOpenRequest })
   const attachmentState = useChatAttachments({
     bridge, project, selection, history, composerState, focus,
   })
@@ -234,6 +236,7 @@ function ChatInternalPage({ chatId, surfaceId }: { chatId: string | null; surfac
             error={visibleError}
             onRetry={handleErrorRetry}
             onDismiss={() => setDismissedErrorMessage(visibleError?.message ?? null)}
+            onChooseModel={() => setModelPickerOpenRequest((request) => request + 1)}
           />
         ),
         inputShellRef,

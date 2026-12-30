@@ -29,11 +29,13 @@ import type { ChatComposerState } from './use-chat-composer-state'
 
 export type ChatModelControls = ReturnType<typeof useChatModelControls>
 
-export function useChatModelControls({ selection, bridge, history, composerState }: {
+export function useChatModelControls({ selection, bridge, history, composerState, modelPickerOpenRequest = 0 }: {
   selection: ChatRuntimeSelection
   bridge: ChatPageBridge
   history: Pick<ChatHistory, 'shouldUpdateSharedRuntimeDefaults'>
   composerState: Pick<ChatComposerState, 'agentConnectGateRef'>
+  /** Increments to open the composer's model picker (see ChatInputModelsFeature.openRequest). */
+  modelPickerOpenRequest?: number
 }) {
   const {
     runtime, localRuntimeOverride, rememberedChatRuntime, applyOptimisticRuntimePatch,
@@ -261,9 +263,11 @@ export function useChatModelControls({ selection, bridge, history, composerState
       onConnectProvider: (provider: string) => agentConnectGateRef.current?.requestConnect(provider),
       settingsLabel: 'Harnesses',
       openDirection: 'up' as const,
+      openRequest: modelPickerOpenRequest,
     }) : false as const,
     [
       runtimeIdentityReady,
+      modelPickerOpenRequest,
       runtime.provider,
       runtime.model,
       newtabGlobalSnapshot.defaultRuntimeSelection.model,
