@@ -295,19 +295,27 @@ function hasDottedHost(input: string): boolean {
   return segments.length > 1 && tld.length > 1
 }
 
+// Hosts Chromium handles as debug commands (crash, hang, run out of memory, quit)
+// instead of pages: blink's chrome_debug_urls.h plus chrome://quit and
+// chrome://restart. Windows- and Android-only commands are left out.
+const CHROME_DEBUG_COMMAND_HOSTS = new Set([
+  'badcastcrash', 'blink-oom', 'checkcrash', 'crash', 'crashdump', 'delayeduithreadhang',
+  'gpuclean', 'gpucrash', 'gpuhang', 'hang', 'inducebrowsercrashforrealz',
+  'inducebrowserdcheckforrealz', 'kill', 'memory-exhaust', 'memory-pressure-critical',
+  'memory-pressure-moderate', 'quit', 'restart', 'shorthang', 'uithreadhang', 'v8-oom',
+])
+
 function isUnsafeChromeCommandUrl(rawUrl: string): boolean {
-  const value = rawUrl.trim().toLowerCase()
-  const chromeCommand = value.startsWith('radius://')
-    ? `chrome://${value.slice('radius://'.length)}`
-    : value
-  if (!chromeCommand.startsWith('chrome://')) return false
-  return chromeCommand === 'chrome://crash' ||
-    chromeCommand === 'chrome://hang' ||
-    chromeCommand === 'chrome://kill' ||
-    chromeCommand === 'chrome://quit' ||
-    chromeCommand === 'chrome://restart' ||
-    chromeCommand.startsWith('chrome://crash/') ||
-    chromeCommand.startsWith('chrome://hang/')
+  const rest = /^(?:chrome|radius):(.*)$/is.exec(rawUrl.trim())?.[1]
+  if (rest === undefined) return false
+  // Chromium reads chrome: URLs by the same host rules as http:, so `chrome:kill`
+  // and `chrome:///kill` both run the command. JavaScript's URL applies those
+  // rules only to web schemes, so the host is read from an http: copy.
+  try {
+    return CHROME_DEBUG_COMMAND_HOSTS.has(new URL(`http:${rest}`).hostname)
+  } catch {
+    return false
+  }
 }
 
 export function classifyNavigationInput(
