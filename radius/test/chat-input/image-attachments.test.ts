@@ -209,6 +209,21 @@ test('browser-shell long pasted text helper creates a short visible title previe
   assert.equal(createPastedTextAttachmentTitle('\n\n'), 'pasted-text.txt')
 })
 
+test('browser-shell pasted text title never cuts an emoji in half', () => {
+  const hasLoneSurrogate = (value: string) =>
+    /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(value)
+
+  const straddling = createPastedTextAttachmentTitle(`${'a'.repeat(29)}🎉 and the rest of the snippet`)
+  assert.equal(straddling, `${'a'.repeat(29)}🎉...`)
+  assert.equal(hasLoneSurrogate(straddling), false)
+
+  const family = createPastedTextAttachmentTitle(`${'b'.repeat(29)}👨‍👩‍👧‍👦 family photo notes`)
+  assert.equal(family, `${'b'.repeat(29)}👨‍👩‍👧‍👦...`)
+
+  assert.equal(createPastedTextAttachmentTitle('Release notes 🚀'), 'Release notes 🚀')
+  assert.equal(createPastedTextAttachmentTitle('   '), 'pasted-text.txt')
+})
+
 test('send, queue and steer keep the same file and quote order without copying data URLs to the echo', () => {
   const files = [
     { id: 'img', originalName: 'photo.png', mimeType: 'image/png', dataUrl: 'data:image/png;base64,abc' },

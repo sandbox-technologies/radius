@@ -189,7 +189,13 @@ export function createPastedTextAttachmentTitle(text: string): string {
   const normalized = text.replace(/\r\n?/g, '\n').replace(/\s+/g, ' ').trim()
   if (!normalized) return PASTED_TEXT_ATTACHMENT_NAME
   if (normalized.length <= PASTED_TEXT_ATTACHMENT_TITLE_CHARS) return normalized
-  return `${normalized.slice(0, PASTED_TEXT_ATTACHMENT_TITLE_CHARS).trimEnd()}...`
+  // Cut whole characters so an emoji is never split into a broken half.
+  const graphemes = Array.from(
+    new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(normalized),
+    ({ segment }) => segment,
+  )
+  if (graphemes.length <= PASTED_TEXT_ATTACHMENT_TITLE_CHARS) return normalized
+  return `${graphemes.slice(0, PASTED_TEXT_ATTACHMENT_TITLE_CHARS).join('').trimEnd()}...`
 }
 
 export function createImageAttachmentMetadata(
