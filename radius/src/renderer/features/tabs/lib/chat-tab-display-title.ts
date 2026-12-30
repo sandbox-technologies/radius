@@ -11,6 +11,7 @@ import { projectPathFromScopeId } from '../../chat/lib/chat-project-domain.ts'
 
 import {
   CHAT_NOT_FOUND_CHROME_TITLE,
+  conversationTitle,
   DEFAULT_CHAT_CHROME_TITLE,
   normalizeChatChromeTitle,
 } from './browser-tab-title.ts'
@@ -19,6 +20,7 @@ import {
   type ChatTabConversation,
   type ChatTabConversationLookupState,
   type ChatTabConversationMatch,
+  type ChatTabConversationRecoveryEntry,
 } from './chat-tab-conversation-match'
 import type {
   BrowserTabDisplayMetadata,
@@ -40,11 +42,14 @@ export type ChatTabDisplayExtras = {
 
 export type ChatTabDisplayState = ChatTabConversationLookupState & {
   appIcon?: BrandIconName
+  browserTabId?: number | null
   conversationFaviconStatusById?: Record<string, BrowserTabFaviconStatus | null | undefined>
   conversationHoverPreviewTextById?: Record<string, string | null | undefined>
+  conversationRecoveryByTabId?: Record<number, ChatTabConversationRecoveryEntry | undefined>
   diffStatsByTabId?: Record<number, { additions: number; deletions: number } | undefined>
   faviconBadgeColor?: string | null
   faviconTheme?: BrowserTabFaviconTheme | null
+  profileId?: string | null
   projectsById?: Record<string, { id: string; label: string; rootPath: string }>
   tabExtrasById?: Record<number, ChatTabDisplayExtras | undefined>
 }
@@ -190,6 +195,29 @@ function getChatProjectPath(
   return projectPathFromScopeId(match?.scopeId)
 }
 
+function resolveMissingChatTitle(
+  chatId: string,
+  state: ChatTabDisplayState,
+  browserTabId?: number | null,
+): string {
+  const effectiveTabId = browserTabId ?? state.browserTabId ?? null
+  const recovery = effectiveTabId !== null
+    ? state.conversationRecoveryByTabId?.[effectiveTabId]
+    : undefined
+  const profileId = state.profileId ?? null
+  const matchingRecovery = recovery
+    && recovery.conversationId === chatId
+    && recovery.profileId === profileId
+    ? recovery
+    : undefined
+  // Report a missing chat only after an authoritative lookup confirms no match
+  // for this profile, tab, and conversation.
+  if (matchingRecovery?.status === 'not-found') {
+    return CHAT_NOT_FOUND_CHROME_TITLE
+  }
+  return conversationTitle(matchingRecovery?.label) ?? DEFAULT_CHAT_CHROME_TITLE
+}
+
 export function findChatTabConversation(
   chatId: string | null | undefined,
   state: ChatTabDisplayState,
@@ -228,7 +256,7 @@ export function deriveChatTabDisplayMetadata(
   return {
     displayTitle: conversation
       ? normalizeChatChromeTitle(conversation.label)
-      : CHAT_NOT_FOUND_CHROME_TITLE,
+      : resolveMissingChatTitle(chatId, state),
     displayTitleSource: 'chat',
     ...(faviconStatus ? { faviconStatus } : {}),
     ...(hoverPreviewText ? { hoverPreviewText } : {}),
@@ -292,7 +320,7 @@ export function deriveChatAddressBarDisplayMetadata(
     ? DEFAULT_CHAT_CHROME_TITLE
     : match
       ? normalizeChatChromeTitle(match.conversation.label)
-      : CHAT_NOT_FOUND_CHROME_TITLE)
+      : resolveMissingChatTitle(chatId, state, browserTabId))
   const displaySubtitle = getChatProjectFolderLabel(chatId, match, state, browserTabId)
   const projectPath = getChatProjectPath(chatId, match, state, browserTabId)
 

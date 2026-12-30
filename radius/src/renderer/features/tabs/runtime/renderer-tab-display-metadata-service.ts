@@ -217,12 +217,15 @@ export class RendererTabDisplayMetadataService {
         applyTerminalDisplayToTabMetadata(
           deriveChatTabDisplayMetadata(tab.url, {
             appIcon: selection && runtimeModelIconName(selection),
+            browserTabId: tab.tabId,
             conversationsByScopeId: chat.conversationsByScopeId,
             conversationFaviconStatusById: chat.conversationFaviconStatusById,
             conversationHoverPreviewTextById: chat.conversationHoverPreviewTextById,
             conversationHistoryByScopeId: chat.conversationHistoryByScopeId,
+            conversationRecoveryByTabId: chat.conversationRecoveryByTabId,
             faviconBadgeColor,
             faviconTheme: effectiveTheme,
+            profileId: profile?.id ?? null,
             projectsById: chat.projectsById,
           }),
           terminalDisplay,

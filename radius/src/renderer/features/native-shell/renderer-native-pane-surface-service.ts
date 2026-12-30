@@ -5,6 +5,7 @@ import { conversationHasMessageActivity } from '@renderer/features/chat/host/bro
 import type { BrowserShellChatHostState } from '@renderer/features/chat/host/browser-shell-chat-host-state'
 import { rendererChatHostStore } from '@renderer/features/chat/host/renderer-chat-host-store'
 import { rendererPageZoomIndicatorService } from '@renderer/features/navigation/services/renderer-page-zoom-indicator-service'
+import { rendererProfilesStore, type RendererProfilesSnapshot } from '@renderer/features/profiles/state/renderer-profiles-store'
 import {
   browserShellTabExtrasStore,
   type BrowserShellTabExtras,
@@ -61,10 +62,15 @@ interface RendererNativePaneChatSource extends RendererNativePaneSurfaceSource {
   getSnapshot: () => Pick<
     BrowserShellChatHostState,
     | 'activeConversationIdByBrowserTabId'
+    | 'conversationRecoveryByTabId'
     | 'conversationsByScopeId'
     | 'conversationHistoryByScopeId'
     | 'projectsById'
   >
+}
+
+interface RendererNativePaneProfilesSource extends RendererNativePaneSurfaceSource {
+  getSnapshot: () => Pick<RendererProfilesSnapshot, 'currentProfile'>
 }
 
 interface RendererNativePaneTabExtrasSource extends RendererNativePaneSurfaceSource {
@@ -102,6 +108,7 @@ export class RendererNativePaneSurfaceService {
     private readonly tabExtras: RendererNativePaneTabExtrasSource,
     private readonly pageZoom: RendererNativePaneZoomSource,
     private readonly terminalDisplay: RendererNativePaneTerminalDisplaySource,
+    private readonly profiles?: RendererNativePaneProfilesSource,
   ) {}
 
   readonly getSnapshot = (): number => this.revision
@@ -143,13 +150,17 @@ export class RendererNativePaneSurfaceService {
     const url = target.url?.trim() || ''
     const chatState = this.chat.getSnapshot()
     const extras = this.tabExtras.getExtras(tabId)
+    const profileId = extras?.profileId ?? this.profiles?.getSnapshot().currentProfile?.id ?? null
     const internalAddressBar = deriveTerminalAddressBarDisplayMetadata(
       url, this.terminalDisplay.getSnapshot().get(tabId),
     ) ?? deriveChatAddressBarDisplayMetadata(
       url,
       {
+        browserTabId: tabId,
+        conversationRecoveryByTabId: chatState.conversationRecoveryByTabId,
         conversationsByScopeId: chatState.conversationsByScopeId,
         conversationHistoryByScopeId: chatState.conversationHistoryByScopeId,
+        profileId,
         projectsById: chatState.projectsById,
         tabExtrasById: extras ? { [tabId]: extras } : {},
       },
@@ -214,6 +225,7 @@ export class RendererNativePaneSurfaceService {
       this.tabExtras.subscribe(this.handleSourceChange),
       this.pageZoom.subscribe(this.handleSourceChange),
       this.terminalDisplay.subscribe(this.handleSourceChange),
+      ...(this.profiles ? [this.profiles.subscribe(this.handleSourceChange)] : []),
     ]
   }
 
@@ -228,4 +240,5 @@ export const rendererNativePaneSurfaceService = new RendererNativePaneSurfaceSer
   browserShellTabExtrasStore,
   rendererPageZoomIndicatorService,
   terminalTabDisplayStore,
+  rendererProfilesStore,
 )

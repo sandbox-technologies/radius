@@ -111,6 +111,7 @@ export type ChatHostStateSnapshot = BrowserShellChatHostState & {
 export type ChatHostChromeStateSnapshot = Pick<
   BrowserShellChatHostState,
   | 'activeConversationIdByBrowserTabId'
+  | 'conversationRecoveryByTabId'
   | 'conversationsByScopeId'
   | 'conversationHistoryByScopeId'
   | 'projectsById'
@@ -931,6 +932,7 @@ export function BrowserShellChatHostProvider({ children }: { children: React.Rea
   const chromeStateSnapshot = React.useMemo<ChatHostChromeStateSnapshot>(
     () => ({
       activeConversationIdByBrowserTabId: state.activeConversationIdByBrowserTabId,
+      conversationRecoveryByTabId: state.conversationRecoveryByTabId,
       conversationsByScopeId: state.conversationsByScopeId,
       conversationHistoryByScopeId: state.conversationHistoryByScopeId,
       projectsById: state.projectsById,
@@ -938,6 +940,7 @@ export function BrowserShellChatHostProvider({ children }: { children: React.Rea
     [
       state.activeConversationIdByBrowserTabId,
       state.conversationHistoryByScopeId,
+      state.conversationRecoveryByTabId,
       state.conversationsByScopeId,
       state.projectsById,
     ],

@@ -8,6 +8,7 @@ import {
 
 import { useChatHostChromeState } from '../browser-shell-chat-host'
 import { conversationHasMessageActivity } from '../browser-shell-chat-host-selectors'
+import { rendererProfilesStore } from '@renderer/features/profiles/state/renderer-profiles-store'
 import { browserShellTabExtrasStore } from '@renderer/features/tabs/state/tab-extras-store'
 
 export type ChatChromeState = {
@@ -25,10 +26,16 @@ export function useChatChromeState({
   const chatHostState = useChatHostChromeState()
   const {
     activeConversationIdByBrowserTabId,
+    conversationRecoveryByTabId,
     conversationsByScopeId,
     conversationHistoryByScopeId,
     projectsById,
   } = chatHostState
+  const currentProfileId = React.useSyncExternalStore(
+    rendererProfilesStore.subscribe,
+    () => rendererProfilesStore.getSnapshot().currentProfile?.id ?? null,
+    () => rendererProfilesStore.getSnapshot().currentProfile?.id ?? null,
+  )
   const tabExtras = React.useSyncExternalStore(
     browserShellTabExtrasStore.subscribe,
     () => browserTabId === null || browserTabId === undefined
@@ -50,8 +57,11 @@ export function useChatChromeState({
       deriveChatAddressBarDisplayMetadata(
         cellUrl,
         {
+          browserTabId: browserTabId ?? null,
+          conversationRecoveryByTabId,
           conversationsByScopeId,
           conversationHistoryByScopeId,
+          profileId: tabExtras?.profileId ?? currentProfileId,
           projectsById,
           tabExtrasById,
         },
@@ -61,8 +71,11 @@ export function useChatChromeState({
       browserTabId,
       cellUrl,
       conversationHistoryByScopeId,
+      conversationRecoveryByTabId,
       conversationsByScopeId,
+      currentProfileId,
       projectsById,
+      tabExtras?.profileId,
       tabExtrasById,
     ],
   )
