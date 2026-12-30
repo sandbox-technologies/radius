@@ -1,0 +1,53 @@
+name: Architecture Report (Inform-Only)
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  architecture-report:
+    name: Architecture & Rot Diff (Inform-Only)
+    if: >-
+      !(github.event_name == 'pull_request' &&
+        github.event.pull_request.user.login == 'releasekit-cloud[bot]' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        startsWith(github.head_ref, 'release-kit/version/'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Cache arch-audit Rust build
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: tools/arch-audit/target
+          key: arch-audit-${{ runner.os }}-${{ hashFiles('tools/arch-audit/Cargo.toml', 'tools/arch-audit/src/**') }}
+          restore-keys: |
+            arch-audit-${{ runner.os }}-
+
+      - name: Run arch-audit unit tests
+        run: cargo test --manifest-path tools/arch-audit/Cargo.toml
+
+      - name: Generate inform-only architecture diff
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -n "$BASE_SHA" ]; then
+            node tools/arch-audit/run.mjs --diff "$BASE_SHA" --max-commits 1500 --md "$RUNNER_TEMP/arch-summary.md"
+          else
+            node tools/arch-audit/run.mjs --max-commits 1500 --md "$RUNNER_TEMP/arch-summary.md"
+          fi
+          cat "$RUNNER_TEMP/arch-summary.md" >> "$GITHUB_STEP_SUMMARY"
