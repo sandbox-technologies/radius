@@ -49,6 +49,7 @@ import {
 } from '@shared/tabs/tab-session'
 import { WINDOW_CONTROLS_FULLSCREEN_STATE_CHANGED_CHANNEL } from '@shared/window-controls/contracts'
 import { configureInternalHostNotifications } from './internal-host-notification-policy'
+import { createShowAfterReadyGate } from './show-after-ready'
 
 interface CreateBrowserWindowOptions {
   bounds?: Rectangle
@@ -466,56 +467,22 @@ export function createBrowserWindow(options: CreateBrowserWindowOptions = {}): B
   // Never change the content session used by website tabs or native app alerts.
   configureInternalHostNotifications({ hostPartition, hostSession: webContents.session,
     contentSession: partition ? session.fromPartition(partition) : session.defaultSession })
-  let shownAfterReady = false
-  let preparingToShow = false
   // Timestamps of recent auto-reloads after a render-process death, used to
   // stop a crash -> reload -> crash storm (see render-process-recovery).
   let renderProcessRecoveryAttempts: number[] = []
-  const showWindowAfterReady = (reason: string) => {
-    if (!requestedShow) return
-    if (window.isDestroyed()) return
-    if (shownAfterReady || preparingToShow || presentationWindow().isVisible()) {
-      startupDebug('browser-window:show-after-ready-skip', {
-        traceId,
-        windowId,
-        profileId,
-        reason,
-        requestedShow,
-        shownAfterReady,
-        isVisible: window.isVisible(),
-        currentUrl: webContents.getURL(),
-      })
-      return
-    }
-    const present = () => {
-      preparingToShow = false
-      if (window.isDestroyed()) return
-      const host = presentationWindow()
-      if (host.isDestroyed() || host.isVisible()) return
-      shownAfterReady = true
-      startupDebug('browser-window:show-after-ready', {
-        traceId,
-        windowId,
-        profileId,
-        reason,
-        requestedShow,
-        currentUrl: webContents.getURL(),
-      })
-      showWindowRespectingActivationMode(host)
-    }
-    if (beforeShow) {
-      preparingToShow = true
-      recordStartupReadiness('browser-window:before-show:begin', { windowId, reason })
-      void beforeShow(window).then(() => {
-        recordStartupReadiness('browser-window:before-show:ready', { windowId, reason })
-        present()
-      }, error => {
-        recordStartupReadiness('browser-window:before-show:failed', { windowId, reason, errorName: error?.name })
-        preparingToShow = false
-        console.error('[browser-window] Required window state could not be prepared', error)
-      })
-    } else { present() }
-  }
+  const showWindowAfterReady = createShowAfterReadyGate({
+    window,
+    windowId,
+    requestedShow,
+    presentationWindow,
+    beforeShow,
+    show: showWindowRespectingActivationMode,
+    record: recordStartupReadiness,
+    debug: (event, attributes) => startupDebug(event, {
+      traceId, windowId, profileId, requestedShow, ...attributes, currentUrl: webContents.getURL(),
+    }),
+    logError: (message, error) => console.error(message, error),
+  })
   startupDebug('browser-window:constructed', {
     tabSessionWindowId,
     initialTabCount: initialTabSession?.tabs.length ?? 0,
