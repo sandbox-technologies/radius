@@ -10,7 +10,7 @@
 
 <h3><a href="https://radiusbrowser.com/download/latest/darwin/arm64">Download for macOS</a></h3>
 
-<p><a href="https://radiusbrowser.com/docs">Docs</a> &nbsp;&middot;&nbsp; <a href="https://discord.gg/tJ5JAryCWK">Discord</a> &nbsp;&middot;&nbsp; <a href="https://x.com/radius_browser">X</a></p>
+<p><a href="https://radiusbrowser.com/docs">Docs</a> &nbsp;&middot;&nbsp; <a href="https://discord.gg/tJ5JAryCWK">Discord</a> &nbsp;&middot;&nbsp; <a href="https://x.com/radius_computer">X</a></p>
 
 <p>
   <a href="https://github.com/sandbox-technologies/radius/stargazers"><img src="https://img.shields.io/github/stars/sandbox-technologies/radius?style=flat&logo=github" alt="GitHub stars" /></a>
@@ -144,7 +144,7 @@ Bug fixes and focused improvements are welcome — see [CONTRIBUTING.md](./CONTR
 Issues labeled **`maintainer-only`** are reserved for the core team, @mklikushin and @QuentinRomeroLauro. For an open community issue, follow [Claiming an Issue](./CONTRIBUTING.md#claiming-an-issue) and comment `/assign`.
 
 - **Docs:** [radiusbrowser.com/docs](https://radiusbrowser.com/docs)
-- **Community:** [Discord](https://discord.gg/tJ5JAryCWK) · [X (@radius_browser)](https://x.com/radius_browser) · [GitHub Discussions](https://github.com/sandbox-technologies/radius/discussions)
+- **Community:** [Discord](https://discord.gg/tJ5JAryCWK) · [X (@radius_computer)](https://x.com/radius_computer) · [GitHub Discussions](https://github.com/sandbox-technologies/radius/discussions)
 - **Security:** [SECURITY.md](./SECURITY.md)
 
 ## License
