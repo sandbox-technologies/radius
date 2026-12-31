@@ -148,6 +148,11 @@ if (!app.isPackaged && process.env.RADIUS_REMOTE_DEBUG_PORT) {
   app.commandLine.appendSwitch('remote-debugging-port', process.env.RADIUS_REMOTE_DEBUG_PORT)
 }
 app.commandLine.appendSwitch('enable-web-bluetooth')
+try {
+  configureStartupChromiumLanguage(app, getNativeSettingsPreferences().language)
+} catch {
+  configureStartupChromiumLanguage(app, undefined)
+}
 
 const RADIUS_WEBAUTHN_KEYCHAIN_ACCESS_GROUP = 'B4BHNQSDZ5.com.inspector.radiusbrowser.webauthn'
 
@@ -1128,6 +1133,7 @@ import {
 } from '@main/features/appearance/appearance-controller'
 import { watchRadiusSettingsToml } from '@main/features/settings/radius-settings-toml'
 import { getRadiusConfig, openRadiusConfigInTab } from '@main/features/settings/radius-config'
+import { configureStartupChromiumLanguage } from '@main/lib/startup-locale'
 import { getPreferredSystemLocale } from '@main/lib/system-locale'
 import { getRadiusLocale, initRadiusI18n, syncRadiusLanguage } from '@shared/i18n'
 import { applyConfiguredContentBlocking, setConfiguredContentBlocking } from '@main/features/settings/content-blocking-config'

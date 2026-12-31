@@ -5,6 +5,7 @@ export const en = {
       languageEnglish: 'English',
       languageChineseSimplified: '简体中文',
       languageSystem: 'System',
+      languageRelaunchDescription: 'Restart Radius to update DevTools and built-in browser UI.',
     },
   },
   appMenu: {
