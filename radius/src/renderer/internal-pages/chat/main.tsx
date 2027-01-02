@@ -11,6 +11,8 @@ import { buildRadiusCoreTerminalPopoutPageUrl } from '@shared/internal-pages/url
 import { FirstChatSubmitErrorBanner } from './first-chat-submit-error-banner'
 import { InternalPageLoading } from '../shared/internal-page-loading'
 import { registerInternalPageThemeBootstrap } from '@renderer/lib/internal-pages/theme'
+import { initRendererI18n } from '@renderer/shared/i18n/renderer-i18n'
+import { initRadiusReactI18n, useTranslation } from '@shared/i18n/react'
 import { SentryErrorBoundary } from '@renderer/lib/observability/SentryErrorBoundary'
 import { BrowserShortcutsProvider } from '@renderer/lib/shortcuts/browser-shortcuts-provider'
 import { ChatSurfaceCore } from '@renderer/features/chat/components/chat-surface'
@@ -91,9 +93,11 @@ initSentryRenderer({ deferReplay: true })
 flushChatBootShellErrors()
 scheduleChatReplay(startSentryReplay)
 registerInternalPageThemeBootstrap()
+initRadiusReactI18n()
 document.documentElement.dataset.page = 'chat'
 
 function ChatInternalPage({ chatId, surfaceId }: { chatId: string | null; surfaceId: string | null }) {
+  const { t } = useTranslation()
   const focus = useChatFocus({ chatId, surfaceId })
   const bridge = useChatPageBridge({ chatId, surfaceId, focus })
   const composerState = useChatComposerState({ chatId, surfaceId })
@@ -162,7 +166,7 @@ function ChatInternalPage({ chatId, surfaceId }: { chatId: string | null; surfac
   if (state?.exists === false && showMissingChat) {
     return (
       <main className="flex h-full min-h-0 items-center justify-center bg-[var(--chat-canvas,var(--theme-bg-primary,#fff))] text-sm text-neutral-500">
-        Chat not found
+        {t('chat.notFound')}
       </main>
     )
   }
@@ -274,6 +278,7 @@ function ChatInternalPage({ chatId, surfaceId }: { chatId: string | null; surfac
 const SubagentInternalPage = React.lazy(() => import('./subagent-internal-page'))
 
 function ChatPageRoot() {
+  React.useEffect(() => initRendererI18n(), [])
   const [chatId, setChatId] = React.useState(() => parseChatPageUrl(window.location.href))
   const [subagentRoute, setSubagentRoute] = React.useState(() => parseSubagentPageUrl(window.location.href))
   const [surfaceId, setSurfaceId] = React.useState(() => {

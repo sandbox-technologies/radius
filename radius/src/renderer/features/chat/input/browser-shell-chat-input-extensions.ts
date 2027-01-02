@@ -1,4 +1,5 @@
 import { createChatInputExtensions } from '@inspector/chat-ui/composer'
+import { t } from '@shared/i18n'
 
 import { BrowserShellMentionNode } from './browser-shell-mention-node'
 import { type BrowserShellMentionTab } from './browser-shell-mention-tabs'
@@ -13,7 +14,7 @@ import type { BrowserShellMentionWorkspaceRoot } from './workspace-file-mention-
 export const DEFAULT_BROWSER_SHELL_CHAT_PLACEHOLDER = 'Plan, @ for context, / for skills, ...'
 
 export type CreateBrowserShellChatInputExtensionsOptions = {
-  placeholder?: string
+  placeholder?: string | (() => string)
   enableSlashCommands?: boolean
   enableBrowserTabMentions?: boolean
   getMentionTabs?: () => readonly BrowserShellMentionTab[]
@@ -45,7 +46,7 @@ export function createBrowserShellChatInputExtensions(
   options: CreateBrowserShellChatInputExtensionsOptions = {},
 ): ReturnType<typeof createChatInputExtensions> {
   const {
-    placeholder = DEFAULT_BROWSER_SHELL_CHAT_PLACEHOLDER,
+    placeholder = () => t('chat.placeholder'),
     enableSlashCommands = true,
     enableBrowserTabMentions = true,
     getMentionTabs,

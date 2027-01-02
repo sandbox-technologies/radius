@@ -101,6 +101,7 @@ xcrun swiftc -swift-version 5 -parse-as-library -emit-library -module-name Radiu
   "$browser_sources/RadiusNativeOmniboxSubmitButton.swift" "$browser_sources/RadiusNativeOmniboxActionsBadge.swift" \
   "$browser_sources/RadiusNativeOmniboxShortcutLabel.swift" "$browser_sources/RadiusNativeOmniboxFooterView.swift" \
   "$browser_sources/RadiusNativeOmniboxTerminalGlyph.swift" "$browser_sources/RadiusNativeSidebarActionButton.swift" \
+  "$browser_sources/RadiusNativeShellStrings.swift" \
   "$browser_sources/RadiusNativeActionColor.swift" "$browser_sources/RadiusNativeActionIcons.swift" \
   "$browser_sources/RadiusNativeActionIconOptics.swift" "$browser_sources/RadiusNativeFileIcon.swift" \
   "$browser_sources/RadiusNativeFileIconCatalog.generated.swift" \

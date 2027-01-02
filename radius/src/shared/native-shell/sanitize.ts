@@ -1005,6 +1005,16 @@ function sanitizeShellState(value: unknown, rows?: WeakMap<object, ShellTab>): N
           : 'newtab',
       items: sanitizeBookmarkBarItems(bookmarkBar?.items),
     },
+    uiStrings: input.uiStrings && typeof input.uiStrings === 'object' && !Array.isArray(input.uiStrings)
+      ? Object.fromEntries(
+          Object.entries(input.uiStrings)
+            .slice(0, 128)
+            .flatMap(([key, value]) =>
+              typeof key === 'string' && key && key.length <= 64 && typeof value === 'string'
+                ? [[key, value.slice(0, 240)]]
+                : []),
+        )
+      : {},
     tabs: tabs.map(tab => {
       const active = tab.tabId === activeTabId
       if (tab.active === active) return tab

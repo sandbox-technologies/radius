@@ -550,6 +550,7 @@ public struct RadiusNativeBrowserShellState: Codable, Equatable, Sendable {
   public let downloadsPresentation: RadiusNativeDownloadsPresentation
   public let updatePresentation: RadiusNativeUpdatePresentation
   public let bookmarkBar: RadiusNativeBookmarkBarPresentation
+  public let uiStrings: [String: String]
   public let tabs: [RadiusNativeTab]
   public let tabGroups: [RadiusNativeTabGroup]
   public let tabSections: [RadiusNativeTabSection]
@@ -588,6 +589,7 @@ public struct RadiusNativeBrowserShellState: Codable, Equatable, Sendable {
     case downloadsPresentation
     case updatePresentation
     case bookmarkBar
+    case uiStrings
     case tabs
     case tabGroups
     case tabSections
@@ -628,6 +630,7 @@ public struct RadiusNativeBrowserShellState: Codable, Equatable, Sendable {
     downloadsPresentation: RadiusNativeDownloadsPresentation = .init(),
     updatePresentation: RadiusNativeUpdatePresentation = .init(),
     bookmarkBar: RadiusNativeBookmarkBarPresentation = .init(),
+    uiStrings: [String: String] = [:],
     tabs: [RadiusNativeTab] = [],
     tabGroups: [RadiusNativeTabGroup] = [],
     tabSections: [RadiusNativeTabSection] = [],
@@ -667,6 +670,7 @@ public struct RadiusNativeBrowserShellState: Codable, Equatable, Sendable {
     self.downloadsPresentation = downloadsPresentation
     self.updatePresentation = updatePresentation
     self.bookmarkBar = bookmarkBar
+    self.uiStrings = uiStrings
     self.tabs = tabs
     self.tabGroups = tabGroups
     self.tabSections = tabSections
@@ -756,6 +760,7 @@ public struct RadiusNativeBrowserShellState: Codable, Equatable, Sendable {
       RadiusNativeBookmarkBarPresentation.self,
       forKey: .bookmarkBar
     ) ?? .init()
+    uiStrings = try values.decodeIfPresent([String: String].self, forKey: .uiStrings) ?? [:]
     tabs = try values.decodeIfPresent([RadiusNativeTab].self, forKey: .tabs) ?? []
     tabGroups = try values.decodeIfPresent([RadiusNativeTabGroup].self, forKey: .tabGroups) ?? []
     tabSections =
@@ -809,6 +814,9 @@ public struct RadiusNativeBrowserShellState: Codable, Equatable, Sendable {
     try values.encode(downloadsPresentation, forKey: .downloadsPresentation)
     try values.encode(updatePresentation, forKey: .updatePresentation)
     try values.encode(bookmarkBar, forKey: .bookmarkBar)
+    if !uiStrings.isEmpty {
+      try values.encode(uiStrings, forKey: .uiStrings)
+    }
     try values.encode(tabs, forKey: .tabs)
     try values.encode(tabGroups, forKey: .tabGroups)
     try values.encode(tabSections, forKey: .tabSections)

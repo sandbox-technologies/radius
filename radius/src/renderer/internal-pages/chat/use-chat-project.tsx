@@ -4,6 +4,7 @@ import { creationBranchLabel, chatCreationScopeKey } from '@shared/chat/chat-cre
 import { WorktreeCreationFailure } from '../newtab/components/worktree-creation-failure'
 import React from 'react'
 import { ChevronDown, GitBranch, LoaderCircle, Plus } from 'lucide-react'
+import { useTranslation } from '@shared/i18n/react'
 import {
   NEWTAB_ATTACHED_PROJECT_PLACEHOLDER_PATH, type ChatPageSnapshot,
   type NewtabProjectGitRequestMetadata, type NewtabTabSnapshot,
@@ -48,10 +49,6 @@ import type { ChatFocus } from './use-chat-focus'
 import type { ChatComposerState } from './use-chat-composer-state'
 import type { ChatRuntimeSelection } from './use-chat-runtime-selection'
 import type { ChatHistory } from './use-chat-history'
-
-const PROJECT_TRIGGER_LABEL_FALLBACK = 'Work in a project'
-
-const BRANCH_TRIGGER_LABEL_FALLBACK = 'Choose a branch'
 
 const INTERNAL_CHAT_BRANCH_BRIDGE_REQUEST_ID_BASE = 1_000_000
 
@@ -120,6 +117,7 @@ export function useChatProject({ bridge, focus, composerState, selection, histor
   selection: Pick<ChatRuntimeSelection, 'capabilities'>
   history: Pick<ChatHistory, 'shouldRenderStartComposerControls'>
 }) {
+  const { t } = useTranslation()
   const {
     branchDropdownBranchesUpdatedRef, post, context, snapshot, newtabTabSnapshot,
     newtabGlobalSnapshot, projectBranchesUpdatedRef, conversationId, setProjectAttachment,
@@ -350,7 +348,7 @@ export function useChatProject({ bridge, focus, composerState, selection, histor
   const projectPath = composerProjectPath
   const projectLabel = composerProjectLabel ?? (projectPath ? undefined : 'Home')
 
-  const projectTriggerLabel = composerProjectLabel ?? PROJECT_TRIGGER_LABEL_FALLBACK
+  const projectTriggerLabel = composerProjectLabel ?? t('chat.project.workInProject')
   // Git and attachment snapshots arrive independently. A ready Git snapshot
   // cannot retire the creation seed until it belongs to this destination.
   const hasResolvedSurfaceBranch = surfaceGit?.status === 'ready' && (
@@ -372,7 +370,7 @@ export function useChatProject({ bridge, focus, composerState, selection, histor
         : branchError
           ? 'Branch unavailable'
           : composerBranchName ?? (!hasResolvedBranchStatus && !hasResolvedSurfaceBranch && matchesCreationProject
-            ? creationBranchLabel(chatCreationSeed) : null) ?? BRANCH_TRIGGER_LABEL_FALLBACK
+            ? creationBranchLabel(chatCreationSeed) : null) ?? t('chat.project.chooseBranch')
   React.useEffect(() => {
     if (!chatCreationSeed || newtabTabSnapshot.browserTabId === null
       || projectAttachment.projectPath === NEWTAB_ATTACHED_PROJECT_PLACEHOLDER_PATH) return

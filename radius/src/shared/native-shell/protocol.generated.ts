@@ -153,6 +153,7 @@ export const NATIVE_BROWSER_SHELL_MODEL_FIELDS = {
     'downloadsPresentation',
     'updatePresentation',
     'bookmarkBar',
+    'uiStrings',
     'tabs',
     'tabGroups',
     'tabSections',

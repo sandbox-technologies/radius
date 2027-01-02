@@ -5,6 +5,7 @@ import { ChatScrollableTranscript, type ChatFileChangeSummaryActionContext } fro
 import { AsyncQuestionProvider } from '@inspector/chat-ui/tools'
 import type { BackgroundTaskStripEntry } from '@inspector/chat-ui/agent-items'
 import React from 'react'
+import { useTranslation } from '@shared/i18n/react'
 import type { BrowserShellChatBackgroundTaskStopResponse } from '@shared/chat/contracts'
 import { useChatBackgroundTasks } from '@renderer/features/chat/hooks/use-chat-background-tasks'
 import { resolveResubmitAttachments } from './resubmit-attachments'
@@ -56,6 +57,7 @@ export function useChatTranscript({
   focus: Pick<ChatFocus, 'greetingProjectTriggerRef' | 'toggleMenu' | 'activeMenu' | 'editorRef' | 'focusChatInput'>
   recovery: Pick<ChatRecovery, 'activePlanReply'>
 }) {
+  const { t } = useTranslation()
   const {
     conversationId, postChatCommand, resolvedChatId, context, transcriptFollowsBottom, newtabGlobalSnapshot, surfaceId,
   } = bridge
@@ -267,14 +269,14 @@ export function useChatTranscript({
       }
     >
       <div className="internal-chat-start-greeting">
-        <h1>{hasAttachedProject ? <>What should we build in <button
+        <h1>{hasAttachedProject ? <>{t('chat.greetingWithProjectPrefix')}<button
           ref={greetingProjectTriggerRef}
           type="button"
           onClick={() => toggleMenu('greeting-project')}
           aria-expanded={activeMenu === 'greeting-project'}
           aria-haspopup="menu"
           disabled={isWorktreeCreating}
-        >{projectTriggerLabel}</button>?</> : 'What can I help you with?'}</h1>
+        >{projectTriggerLabel}</button>{t('chat.greetingWithProjectSuffix')}</> : t('chat.greetingEmpty')}</h1>
         {!hasAttachedProject && !isStartTransitioning &&
           <SetupPromptCards skills={newtabGlobalSnapshot.skills} onChoose={fillSetupPrompt} onDismiss={focusChatInput} />}
       </div>

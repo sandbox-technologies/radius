@@ -370,7 +370,7 @@ public enum RadiusTabLayoutEngine {
             kind: .pinnedTab,
             tabIds: ids,
             groupId: nil,
-            title: tab.title.isEmpty ? "New Tab" : tab.title,
+            title: RadiusNativeShellStrings.displayTabTitle(tab.title, in: state.uiStrings),
             active: ids.contains(state.activeTabId ?? -1),
             pinned: true,
             collapsed: false,
@@ -469,10 +469,13 @@ public enum RadiusTabLayoutEngine {
       guard let tab = descriptor.tabIds.compactMap({ tabsById[$0] }).first else { return nil }
       let splitTitle: String
       if descriptor.tabIds.count > 1 {
-        let titles = descriptor.tabIds.compactMap { tabsById[$0]?.title }.filter { !$0.isEmpty }
+        let titles = descriptor.tabIds
+          .compactMap { tabsById[$0]?.title }
+          .filter { !$0.isEmpty }
+          .map { RadiusNativeShellStrings.displayTabTitle($0, in: state.uiStrings) }
         splitTitle = titles.isEmpty ? "Split Tab" : titles.joined(separator: "  ·  ")
       } else {
-        splitTitle = tab.title.isEmpty ? "New Tab" : tab.title
+        splitTitle = RadiusNativeShellStrings.displayTabTitle(tab.title, in: state.uiStrings)
       }
       return RadiusTabPresentationItem(
           id: "slot:\(descriptor.slotID)",
@@ -493,7 +496,7 @@ public enum RadiusTabLayoutEngine {
             return RadiusTabSegmentPresentation(
               id: leaf.id,
               tabId: leaf.tabId,
-              title: segmentTab.title.isEmpty ? "New Tab" : segmentTab.title,
+              title: RadiusNativeShellStrings.displayTabTitle(segmentTab.title, in: state.uiStrings),
               active: isActive,
               loading: segmentTab.loading,
               audible: segmentTab.audible,

@@ -3,44 +3,50 @@ import { Hand, Lock, PenLine, ShieldCheck, ShieldOff, ShieldQuestion } from 'luc
 
 import type { ChatInputPermissionOption } from '@inspector/chat-ui'
 import type { BrowserShellRuntimeProvider } from '@shared/chat/contracts'
+import { t } from '@shared/i18n'
 
 import { runtimeCatalogForProvider } from './browser-shell-runtime-provider-data'
+
+function buildBrowserShellChatPermissionOptions(): ReadonlyArray<ChatInputPermissionOption> {
+  return [
+    {
+      id: 'default',
+      label: t('chat.permissions.defaultLabel'),
+      description: t('chat.permissions.defaultDescription'),
+      shortLabel: t('chat.permissions.defaultShort'),
+      icon: <Hand className="size-3.5" strokeWidth={1.8} />,
+    },
+    {
+      id: 'ask',
+      label: t('chat.permissions.askLabel'),
+      description: t('chat.permissions.askDescription'),
+      shortLabel: t('chat.permissions.askShort'),
+      icon: <ShieldQuestion className="size-3.5" strokeWidth={1.8} />,
+    },
+    {
+      id: 'auto-approve',
+      label: t('chat.permissions.autoLabel'),
+      description: t('chat.permissions.autoDescription'),
+      shortLabel: t('chat.permissions.autoShort'),
+      icon: <ShieldCheck className="size-3.5" strokeWidth={1.8} />,
+    },
+    {
+      id: 'bypass',
+      label: t('chat.permissions.bypassLabel'),
+      shortLabel: t('chat.permissions.bypassShort'),
+      description: t('chat.permissions.bypassDescription'),
+      tone: 'warning',
+      icon: <ShieldOff className="size-3.5" strokeWidth={1.8} />,
+    },
+  ]
+}
 
 /**
  * Composer permission-mode options, ids matching `BrowserShellPermissionMode`.
  * Shared by the chat surface and the internal chat page composer.
  */
-export const BROWSER_SHELL_CHAT_PERMISSION_OPTIONS: ReadonlyArray<ChatInputPermissionOption> = [
-  {
-    id: 'default',
-    label: 'Default permissions',
-    description: 'Use the agent’s standard approval policy.',
-    shortLabel: 'Default',
-    icon: <Hand className="size-3.5" strokeWidth={1.8} />,
-  },
-  {
-    id: 'ask',
-    label: 'Ask every time',
-    description: 'Ask before running tools.',
-    shortLabel: 'Ask',
-    icon: <ShieldQuestion className="size-3.5" strokeWidth={1.8} />,
-  },
-  {
-    id: 'auto-approve',
-    label: 'Auto approve',
-    description: 'Automatically approve tool requests.',
-    shortLabel: 'Auto',
-    icon: <ShieldCheck className="size-3.5" strokeWidth={1.8} />,
-  },
-  {
-    id: 'bypass',
-    label: 'Full access',
-    shortLabel: 'Full access',
-    description: 'Skip permission checks for this chat.',
-    tone: 'warning',
-    icon: <ShieldOff className="size-3.5" strokeWidth={1.8} />,
-  },
-]
+export const BROWSER_SHELL_CHAT_PERMISSION_OPTIONS: ReadonlyArray<ChatInputPermissionOption> =
+  buildBrowserShellChatPermissionOptions()
 
 /**
  * Permission options for a specific harness: modes the provider's runtime
@@ -57,28 +63,38 @@ export function permissionOptionsForRuntimeProvider(
   if (provider === 'antigravity') {
     return [
       {
-        id: 'default', label: 'Supervised', description: 'Ask before commands and file changes.',
+        id: 'default',
+        label: t('chat.permissions.supervisedLabel'),
+        description: t('chat.permissions.supervisedDescription'),
         icon: <Lock className="size-3.5" strokeWidth={1.8} />,
       },
       {
-        id: 'auto-accept-edits', label: 'Auto-accept edits', description: 'Approve edits in this workspace and ask before other actions.',
+        id: 'auto-accept-edits',
+        label: t('chat.permissions.autoAcceptEditsLabel'),
+        description: t('chat.permissions.autoAcceptEditsDescription'),
         icon: <PenLine className="size-3.5" strokeWidth={1.8} />,
       },
       ...(catalog && !unsupported.has('auto-approve') ? [{
-        id: 'auto-approve', label: 'Auto', description: 'Antigravity approves routine actions and may still ask.',
+        id: 'auto-approve',
+        label: t('chat.permissions.autoShort'),
+        description: t('chat.permissions.antigravityAutoDescription'),
         icon: <ShieldCheck className="size-3.5" strokeWidth={1.8} />,
       }] : []),
       {
-        id: 'bypass', label: 'Full access', description: 'Allow commands and edits without approval prompts.',
+        id: 'bypass',
+        label: t('chat.permissions.bypassLabel'),
+        description: t('chat.permissions.antigravityBypassDescription'),
         tone: 'warning',
         icon: <ShieldOff className="size-3.5" strokeWidth={1.8} />,
       },
     ]
   }
-  if (unsupported.size === 0) return BROWSER_SHELL_CHAT_PERMISSION_OPTIONS
-  const reason = `${catalog?.label ?? 'This provider'} SDK does not support this mode. `
-    + 'Switch to default permissions or auto approve to get started.'
-  return BROWSER_SHELL_CHAT_PERMISSION_OPTIONS.map((option) =>
+  const baseOptions = buildBrowserShellChatPermissionOptions()
+  if (unsupported.size === 0) return baseOptions
+  const reason = t('chat.permissions.unsupportedReason', {
+    provider: catalog?.label ?? 'This provider',
+  })
+  return baseOptions.map((option) =>
     unsupported.has(option.id)
       ? { ...option, disabled: true, disabledReason: reason }
       : option,

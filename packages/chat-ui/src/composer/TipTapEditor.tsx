@@ -277,6 +277,15 @@ export function TipTapEditor({
     editor.setEditable(!disabled, false)
   }, [disabled, editor])
 
+  const previousPlaceholderRef = React.useRef(placeholder)
+  React.useEffect(() => {
+    if (previousPlaceholderRef.current === placeholder) return
+    previousPlaceholderRef.current = placeholder
+    if (!editor || editor.isDestroyed || !editor.view?.dispatch || !editor.state?.tr) return
+    // Re-evaluate dynamic placeholder decorations when locale/placeholder changes.
+    editor.view.dispatch(editor.state.tr.setMeta('placeholder-refresh', true))
+  }, [editor, placeholder])
+
   React.useLayoutEffect(() => {
     if (!disabled || !editor) return
 

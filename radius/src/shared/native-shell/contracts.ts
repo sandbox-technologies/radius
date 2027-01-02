@@ -279,6 +279,7 @@ export interface NativeBrowserShellState {
   downloadsPresentation: NativeBrowserShellDownloadsPresentation
   updatePresentation: NativeBrowserShellUpdatePresentation
   bookmarkBar: NativeBrowserShellBookmarkBarPresentation
+  uiStrings?: Record<string, string>
   tabs: NativeBrowserShellTab[]
   tabGroups: NativeBrowserShellTabGroup[]
   tabSections: NativeBrowserShellTabSection[]

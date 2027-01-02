@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { createPortal } from 'react-dom'
+import { useTranslation } from '@shared/i18n/react'
 import {
   Archive,
   Check,
@@ -133,6 +134,7 @@ export function ProjectDropdown({
   onClearAttachedProject,
   onDismiss,
 }: ProjectDropdownProps) {
+  const { t } = useTranslation()
   const [archivedExpanded, setArchivedExpanded] = React.useState(false)
   const [detailCard, setDetailCard] = React.useState<DetailCardState | null>(null)
   const inputRef = React.useRef<HTMLInputElement | null>(null)
@@ -252,19 +254,19 @@ export function ProjectDropdown({
     () => [
       {
         id: 'add',
-        label: 'Add new project',
+        label: t('chat.project.addNewProject'),
         icon: FolderPlus,
         onSelect: onPickProject,
       },
       {
         id: 'clear',
-        label: "Don't work in a project",
+        label: t('chat.project.dontWorkInProject'),
         icon: FolderX,
         onSelect: onClearAttachedProject,
         disabled: !hasAttachedProject,
       },
     ],
-    [hasAttachedProject, onClearAttachedProject, onPickProject],
+    [hasAttachedProject, onClearAttachedProject, onPickProject, t],
   )
 
   const enabledFooterActions = footerActions.filter((action) => !action.disabled)
@@ -336,8 +338,8 @@ export function ProjectDropdown({
           value={query}
           onChange={handleQueryChange}
           onKeyDown={handleKeyDown}
-          aria-label="Search projects"
-          placeholder="Search projects"
+          aria-label={t('chat.project.searchProjects')}
+          placeholder={t('chat.project.searchProjects')}
           spellCheck={false}
           autoComplete="off"
         />
@@ -353,7 +355,7 @@ export function ProjectDropdown({
       >
         {filteredProjects.length === 0 && !(query.trim() && filteredArchivedProjects.length > 0) ? (
           <div className="newtab-project-dropdown-empty">
-            {recentProjects.length === 0 ? 'No recent projects' : 'No matching projects'}
+            {recentProjects.length === 0 ? t('chat.project.noRecentProjects') : t('chat.project.noMatchingProjects')}
           </div>
         ) : (
           filteredProjects.map((project, index) => {
@@ -418,8 +420,8 @@ export function ProjectDropdown({
                     type="button"
                     role="menuitem"
                     className="newtab-project-dropdown-archive"
-                    aria-label={`Archive ${project.name}`}
-                    title={`Archive ${project.name}`}
+                    aria-label={t('chat.project.archiveItem', { name: project.name })}
+                    title={t('chat.project.archiveItem', { name: project.name })}
                     onPointerDown={(event) => event.stopPropagation()}
                     onClick={(event) => {
                       event.stopPropagation()
@@ -450,7 +452,7 @@ export function ProjectDropdown({
                 className={showArchivedProjects ? 'is-expanded' : undefined}
               />
               <History size={13} strokeWidth={1.8} aria-hidden="true" />
-              <span>Archived</span>
+              <span>{t('chat.project.archived')}</span>
               <span className="newtab-project-dropdown-archived-count">
                 {archivedProjects.length}
               </span>
@@ -460,7 +462,7 @@ export function ProjectDropdown({
               <div className="newtab-project-dropdown-archived-list">
                 {filteredArchivedProjects.length === 0 ? (
                   <div className="newtab-project-dropdown-archived-empty">
-                    No matching archived worktrees
+                    {t('chat.project.noMatchingArchivedWorktrees')}
                   </div>
                 ) : filteredArchivedProjects.map((project) => (
                   <div
@@ -487,9 +489,9 @@ export function ProjectDropdown({
                       type="button"
                       role="menuitem"
                       className="newtab-project-dropdown-archived-action"
-                      aria-label={`Restore ${project.name}`}
+                      aria-label={t('chat.project.restoreItem', { name: project.name })}
                       aria-describedby={visibleDetailCard?.project.path === project.path ? detailCardId : undefined}
-                      title={`Restore ${project.name}`}
+                      title={t('chat.project.restoreItem', { name: project.name })}
                       onClick={() => onRestoreArchivedProject(project)}
                     >
                       <RotateCcw size={13} strokeWidth={1.8} aria-hidden="true" />
@@ -498,9 +500,9 @@ export function ProjectDropdown({
                       type="button"
                       role="menuitem"
                       className="newtab-project-dropdown-archived-action is-delete"
-                      aria-label={`Permanently delete ${project.name}`}
+                      aria-label={t('chat.project.deleteItem', { name: project.name })}
                       aria-describedby={visibleDetailCard?.project.path === project.path ? detailCardId : undefined}
-                      title={`Permanently delete ${project.name}`}
+                      title={t('chat.project.deleteItem', { name: project.name })}
                       onClick={() => onRequestDeleteArchivedProject(project)}
                     >
                       <Trash2 size={13} strokeWidth={1.8} aria-hidden="true" />

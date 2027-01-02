@@ -261,7 +261,8 @@ final class RadiusNativeAddProjectButton: RadiusNativeSidebarActionButton {
     projectIcon.image = RadiusNativeProjectFolderIcon.image(expanded: false)
     projectIcon.imageScaling = .scaleProportionallyDown
     projectIcon.setAccessibilityElement(false)
-    projectTitle.stringValue = "Add a project"
+    let emptyTitle = RadiusNativeShellStrings.text("addProjectEmpty", fallback: "Add a project")
+    projectTitle.stringValue = emptyTitle
     projectTitle.font = .systemFont(ofSize: CGFloat(RadiusNativeTabAppearance.radiusDefaults.tabTitleFontSize), weight: .medium)
     projectTitle.lineBreakMode = .byTruncatingTail
     projectTitle.setAccessibilityElement(false)
@@ -269,8 +270,8 @@ final class RadiusNativeAddProjectButton: RadiusNativeSidebarActionButton {
     addSubview(projectTitle)
     setAccessibilityElement(true)
     setAccessibilityRole(.button)
-    setAccessibilityLabel("Add a project")
-    setAccessibilityHelp("Choose a folder to add as a project")
+    setAccessibilityLabel(emptyTitle)
+    setAccessibilityHelp(RadiusNativeShellStrings.text("addProjectHelp", fallback: "Choose a folder to add as a project"))
     setAccessibilityIdentifier("radius.native-shell.projects-empty.add-project")
     setAccessibilityChildren([])
     update(dark: false, surface: .placeholder)
@@ -289,6 +290,18 @@ final class RadiusNativeAddProjectButton: RadiusNativeSidebarActionButton {
       CATransaction.commit()
     }
   }
+  func updateLocalizedTitle(_ text: String) {
+    let resolved = text.isEmpty
+      ? RadiusNativeShellStrings.text("addProjectEmpty", fallback: "Add a project")
+      : text
+    if projectTitle.stringValue != resolved {
+      projectTitle.stringValue = resolved
+      needsLayout = true
+    }
+    setAccessibilityLabel(resolved)
+    setAccessibilityHelp(RadiusNativeShellStrings.text("addProjectHelp", fallback: "Choose a folder to add as a project"))
+  }
+
   override func layout() {
     super.layout()
     let iconSize: CGFloat = 28

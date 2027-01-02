@@ -166,7 +166,7 @@ public enum RadiusSidebarSceneBuilder {
           id: "projects-empty",
           kind: .projectsEmpty,
           height: metrics.projectsEmptyRowHeight,
-          title: "Add a project"
+          title: RadiusNativeShellStrings.text("addProjectEmpty", fallback: "Add a project", in: state.uiStrings)
         )
       } else {
         appendRows(pinnedGroupRows)
@@ -181,14 +181,15 @@ public enum RadiusSidebarSceneBuilder {
       id: "tabs-header",
       kind: .tabsHeader,
       height: metrics.tabsHeaderHeight,
-      title: "Tabs",
+      title: RadiusNativeShellStrings.text("tabs", fallback: "Tabs", in: state.uiStrings),
       enabled: !clearTabsPending && hasClearableTabs(in: state)
     )
     y += CGFloat(metrics.rowSpacing)
 
+    let newTabTitle = RadiusNativeShellStrings.text("newTab", fallback: "New Tab", in: state.uiStrings)
     let newTabFirst = style == .sidebarBrowser
     if newTabFirst {
-      appendChrome(id: "new-tab", kind: .newTab, height: metrics.rowHeight, title: "New Tab")
+      appendChrome(id: "new-tab", kind: .newTab, height: metrics.rowHeight, title: newTabTitle)
     }
     let normalListStart = y
     appendRows(normalRows)
@@ -199,7 +200,7 @@ public enum RadiusSidebarSceneBuilder {
       id: "new-tab",
       kind: .newTab,
       height: metrics.rowHeight,
-      title: "New Tab"
+      title: newTabTitle
     ) }
     y += max(0, CGFloat(metrics.sidebarFooterHeight - metrics.rowHeight - metrics.rowSpacing))
 

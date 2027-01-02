@@ -94,6 +94,10 @@ public struct RadiusNativeSidebarPresentationState: Equatable, Sendable {
       addressBarPresentation: state.addressBarPresentation,
       nativeSplitControlEnabled: state.nativeSplitControlEnabled,
       projectsCollapsed: projectsCollapsed,
+      downloadsPresentation: state.downloadsPresentation,
+      updatePresentation: state.updatePresentation,
+      bookmarkBar: state.bookmarkBar,
+      uiStrings: state.uiStrings,
       tabs: state.tabs,
       tabGroups: state.tabGroups,
       tabSections: state.tabSections.map { section in
