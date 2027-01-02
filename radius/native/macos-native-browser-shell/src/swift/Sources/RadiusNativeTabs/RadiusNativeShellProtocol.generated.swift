@@ -41,6 +41,7 @@ public enum RadiusNativeShellProtocol {
       "downloadsPresentation",
       "updatePresentation",
       "bookmarkBar",
+      "uiStrings",
       "tabs",
       "tabGroups",
       "tabSections",

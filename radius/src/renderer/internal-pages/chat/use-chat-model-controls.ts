@@ -2,6 +2,7 @@ import { useComposerKeybindings } from '@renderer/features/chat/runtime/use-comp
 import { useChatModelFavorites } from '@renderer/features/chat/runtime/use-chat-model-favorites'
 import type { ChatInputModelSelection } from '@inspector/chat-ui'
 import React from 'react'
+import { useTranslation } from '@shared/i18n/react'
 import {
   isRuntimeIntelligenceLevel,
   isRuntimeSpeed,
@@ -35,6 +36,8 @@ export function useChatModelControls({ selection, bridge, history, composerState
   history: Pick<ChatHistory, 'shouldUpdateSharedRuntimeDefaults'>
   composerState: Pick<ChatComposerState, 'agentConnectGateRef'>
 }) {
+  const { t, i18n } = useTranslation()
+  const activeLanguage = i18n.language
   const {
     runtime, localRuntimeOverride, rememberedChatRuntime, applyOptimisticRuntimePatch,
     stageNextTabRuntimeDefaults,
@@ -61,14 +64,43 @@ export function useChatModelControls({ selection, bridge, history, composerState
     [runtime.model, runtime.provider, runtimeCatalogsVersion],
   )
   const intelligenceOptions = React.useMemo(
-    () => intelligenceOptionsForRuntimeModel(runtime.model),
+    () => intelligenceOptionsForRuntimeModel(runtime.model).map((option) => {
+      const keyById: Record<string, string> = {
+        off: 'chat.controls.effortOff',
+        minimal: 'chat.controls.effortMinimal',
+        low: 'chat.controls.effortLow',
+        medium: 'chat.controls.effortMedium',
+        high: 'chat.controls.effortHigh',
+        xhigh: 'chat.controls.effortXhigh',
+        max: 'chat.controls.effortMax',
+        ultra: 'chat.controls.effortUltra',
+      }
+      const key = keyById[option.id]
+      return key ? { ...option, label: String(t(key)) } : option
+    }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [runtime.model, runtimeCatalogsVersion],
+    [runtime.model, runtimeCatalogsVersion, activeLanguage, t],
   )
   const speedOptions = React.useMemo(
-    () => speedOptionsForRuntimeModel(runtime.model),
+    () => speedOptionsForRuntimeModel(runtime.model).map((option) => {
+      if (option.id === 'standard') {
+        return {
+          ...option,
+          label: t('chat.controls.speedStandard'),
+          description: t('chat.controls.speedStandardDescription'),
+        }
+      }
+      if (option.id === 'fast') {
+        return {
+          ...option,
+          label: t('chat.controls.speedFast'),
+          description: t('chat.controls.speedFastDescription'),
+        }
+      }
+      return option
+    }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [runtime.model, runtimeCatalogsVersion],
+    [runtime.model, runtimeCatalogsVersion, activeLanguage, t],
   )
   const showIntelligence = shouldShowIntelligenceControlForRuntimeModel(runtime.model)
   const showSpeed = speedOptions.some((option) => option.id === 'fast')
@@ -230,8 +262,15 @@ export function useChatModelControls({ selection, bridge, history, composerState
   }, [applyOptimisticRuntimePatch, mutateConversation, resolvedChatId, runtime.chatMode, runtime.model, runtime.provider])
 
   const chatModeOptions = React.useMemo(
-    () => chatModeOptionsForProvider(runtime.provider),
-    [runtime.provider],
+    () => chatModeOptionsForProvider(runtime.provider).map((option) => ({
+      ...option,
+      label: option.id === 'plan'
+        ? t('chat.controls.modePlan')
+        : option.id === 'agent'
+          ? t('chat.controls.modeAgent')
+          : option.label,
+    })),
+    [runtime.provider, t],
   )
   const modesFeature = React.useMemo(
     () => ({
@@ -239,10 +278,10 @@ export function useChatModelControls({ selection, bridge, history, composerState
       options: chatModeOptions,
       onChange: handleChatModeChange,
       presentation: 'plan-toggle' as const,
-      settingsLabel: 'Chat Settings',
+      settingsLabel: t('chat.controls.chatSettings'),
       openDirection: 'up' as const,
     }),
-    [chatModeOptions, handleChatModeChange, runtime.chatMode],
+    [chatModeOptions, handleChatModeChange, runtime.chatMode, t],
   )
   const composerKeybindings = useComposerKeybindings()
   const modelFavorites = useChatModelFavorites()
@@ -259,7 +298,7 @@ export function useChatModelControls({ selection, bridge, history, composerState
       onOpenSettings: () => window.browserShell.openSettings({ section: 'chat' }),
       // Same sign-in and banner a held message gets, not a trip to Settings.
       onConnectProvider: (provider: string) => agentConnectGateRef.current?.requestConnect(provider),
-      settingsLabel: 'Harnesses',
+      settingsLabel: t('chat.controls.harnesses'),
       openDirection: 'up' as const,
     }) : false as const,
     [
@@ -274,6 +313,7 @@ export function useChatModelControls({ selection, bridge, history, composerState
       modelFavorites,
       composerKeybindings,
       agentConnectGateRef,
+      t,
     ],
   )
   const intelligenceFeature = React.useMemo(
@@ -304,7 +344,7 @@ export function useChatModelControls({ selection, bridge, history, composerState
       shortText: false,
     }) : false as const,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [handlePermissionModeChange, runtime.permissionMode, runtime.provider, runtimeCatalogsVersion, runtimeIdentityReady],
+    [handlePermissionModeChange, runtime.permissionMode, runtime.provider, runtimeCatalogsVersion, runtimeIdentityReady, activeLanguage],
   )
 
   return {

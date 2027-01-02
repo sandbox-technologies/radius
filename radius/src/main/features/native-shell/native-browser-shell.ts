@@ -669,6 +669,7 @@ export function registerNativeBrowserShellHandlers(options: {
   spaceSwipeHaptics?: () => boolean
   sidebarOnRight?: () => boolean
   stackSplitTabFavicons?: () => boolean
+  uiStrings?: () => Record<string, string>
   pageReadinessChanged?: (window: BrowserWindow, ready: boolean) => void
   spaceCreationForSender?: (sender: WebContents) => NativeBrowserShellState['spaceCreation']
   spaceLookForSender?: (sender: WebContents) => SpaceLook | null
@@ -733,6 +734,7 @@ export function registerNativeBrowserShellHandlers(options: {
     state.spaceSwipeHaptics = options.spaceSwipeHaptics?.() ?? true
     state.sidebarOnRight = options.sidebarOnRight?.() ?? false
     state.stackSplitTabFavicons = options.stackSplitTabFavicons?.() ?? false
+    if (options.uiStrings) state.uiStrings = options.uiStrings()
     if (options.spacesForSender) state.spaces = options.spacesForSender(sender)
     if (options.spaceCreationForSender) state.spaceCreation = options.spaceCreationForSender(sender)
     const accent = options.spaceAccentForSender?.(sender)
@@ -1097,6 +1099,7 @@ export function registerNativeBrowserShellHandlers(options: {
         && next.spaceSwipeHaptics === owner.state.spaceSwipeHaptics
         && next.sidebarOnRight === owner.state.sidebarOnRight
         && next.stackSplitTabFavicons === owner.state.stackSplitTabFavicons
+        && JSON.stringify(next.uiStrings) === JSON.stringify(owner.state.uiStrings)
         && JSON.stringify(next.spaceCreation) === JSON.stringify(owner.state.spaceCreation)
         && next.accentColor === owner.state.accentColor && next.dark === owner.state.dark
         && JSON.stringify(next.spaceLook) === JSON.stringify(owner.state.spaceLook)) continue

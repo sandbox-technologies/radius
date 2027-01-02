@@ -116,6 +116,7 @@ struct RadiusNativeShellStateUpdate: Decodable {
       downloadsPresentation: field("downloadsPresentation", \.downloadsPresentation),
       updatePresentation: field("updatePresentation", \.updatePresentation),
       bookmarkBar: field("bookmarkBar", \.bookmarkBar),
+      uiStrings: field("uiStrings", \.uiStrings),
       tabs: tabs,
       tabGroups: field("tabGroups", \.tabGroups),
       tabSections: field("tabSections", \.tabSections),

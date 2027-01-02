@@ -8,7 +8,7 @@ import { ReactNodeViewRenderer } from '@tiptap/react'
 import { shouldAutoLinkComposerUrl } from './pastedLinks'
 
 type ChatInputExtensionsOptions = {
-  placeholder?: string
+  placeholder?: string | (() => string)
   mentionSuggestion?: any
   slashCommandSuggestion?: any
   mentionNodeView?: React.ComponentType<any>

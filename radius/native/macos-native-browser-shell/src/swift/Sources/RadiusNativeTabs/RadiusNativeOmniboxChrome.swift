@@ -121,8 +121,9 @@ struct RadiusNativeOmniboxRestingContent: Equatable, Sendable {
         loadProgress: activeTab?.loading == true ? 0.06 : 1
       )
     let url = effective.url.trimmingCharacters(in: .whitespacesAndNewlines)
+    let searchPlaceholder = RadiusNativeShellStrings.text("searchOrEnterUrl", fallback: "Search or enter URL")
     let accessibilityValue = url.isEmpty || url == "about:blank"
-      ? "Search or enter URL"
+      ? searchPlaceholder
       : url
     let loadingFraction = effective.loading
       ? CGFloat(min(0.94, max(0.06, effective.loadProgress)))
@@ -137,7 +138,8 @@ struct RadiusNativeOmniboxRestingContent: Equatable, Sendable {
       )
     }
 
-    if let title = normalized(effective.displayTitle) {
+    if let rawTitle = normalized(effective.displayTitle) {
+      let title = RadiusNativeShellStrings.displayTabTitle(rawTitle)
       var runs = [RadiusNativeOmniboxRestingRun(text: title, tone: .primary)]
       if let subtitle = normalized(effective.displaySubtitle) {
         runs.append(.init(text: " / ", tone: .disabled))
@@ -153,7 +155,7 @@ struct RadiusNativeOmniboxRestingContent: Equatable, Sendable {
 
     guard !url.isEmpty, url != "about:blank" else {
       return .init(
-        runs: [.init(text: "Search or enter URL", tone: .disabled)],
+        runs: [.init(text: searchPlaceholder, tone: .disabled)],
         accessibilityValue: accessibilityValue,
         loadingFraction: loadingFraction,
         zoomPercent: nil

@@ -16,6 +16,8 @@ export default {
         { find: '@main', replacement: `${root}/radius/src/main` },
         // The hook needs only QuestionPrompt; avoid loading unrelated optional tools.
         { find: '@inspector/chat-ui/tools', replacement: `${root}/packages/chat-ui/src/tools/QuestionPrompt.tsx` },
+        { find: 'react-i18next', replacement: `${root}/radius/node_modules/react-i18next` },
+        { find: 'i18next', replacement: `${root}/radius/node_modules/i18next` },
         { find: 'react-dom', replacement: `${root}/radius/node_modules/react-dom` },
         { find: 'react', replacement: `${root}/radius/node_modules/react` },
         // React 19 provides this hook natively; the CJS compatibility shim would

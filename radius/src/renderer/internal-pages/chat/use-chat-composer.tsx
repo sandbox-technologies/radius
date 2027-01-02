@@ -2,6 +2,7 @@ import type { ChatInputEditorContent } from '@inspector/chat-ui'
 import { PermissionApprovalCard, PlanReplyCard, QuestionPromptCard } from '@inspector/chat-ui/tools'
 import React from 'react'
 import { X } from 'lucide-react'
+import { useTranslation } from '@shared/i18n/react'
 import type { useChatPageDraft } from './use-chat-page-draft'
 import { focusPageEditor } from '../shared/page-editor-focus'
 import { connectPageFocus, pageFocus } from '../shared/page-focus'
@@ -73,6 +74,7 @@ export function useChatComposer({
   gates: Pick<ChatSendGates, 'staleResumeGate' | 'agentConnectGate'>
   recovery: Pick<ChatRecovery, 'activePlanReply'>
 }) {
+  const { t } = useTranslation()
   const {
     editorRef, omnibarFocusLeaseRef, focusChatInputRef, focusChatInput,
     isTerminalOpen, pendingChatInputFocusRef, cancelTerminalFocus, cardRef,
@@ -251,6 +253,7 @@ export function useChatComposer({
       ? <PlanProgressActivity plan={planProgressState.activePlan} />
       : null,
     setInput: updateDraft,
+    placeholder: t('chat.placeholder'),
     isStreaming,
     enterDuringTurn: newtabGlobalSnapshot.enterDuringTurn,
     onStop: isStartingChat && !surfaceTurns.isStreaming ? undefined : () => {
@@ -314,6 +317,7 @@ export function useChatComposer({
     snapshot?.conversation?.browserTabId,
     speedFeature,
     staleResumeGate.notice,
+    t,
     agentConnectGate.banner,
     updateDraft,
   ])
@@ -337,10 +341,10 @@ export function useChatComposer({
           {isStartSurface && (defaultBrowserPromptState === 'visible' || defaultBrowserPromptState === 'pending') &&
           !isTerminalOpen &&
           !isStartTransitioning ? (
-            <section className="newtab-default-browser-prompt" aria-label="Default browser suggestion">
+            <section className="newtab-default-browser-prompt" aria-label={t('chat.defaultBrowser.ariaLabel')}>
               <div className="newtab-default-browser-copy">
-                <span className="newtab-default-browser-copy-full">Radius works best as your default browser</span>
-                <span className="newtab-default-browser-copy-compact">Make Radius your default</span>
+                <span className="newtab-default-browser-copy-full">{t('chat.defaultBrowser.copyFull')}</span>
+                <span className="newtab-default-browser-copy-compact">{t('chat.defaultBrowser.copyCompact')}</span>
               </div>
               <div className="newtab-default-browser-actions">
                 <button
@@ -349,7 +353,7 @@ export function useChatComposer({
                   onClick={handleSetDefaultBrowserClick}
                   disabled={defaultBrowserPromptState === 'pending'}
                 >
-                  Try for 7 days
+                  {t('chat.defaultBrowser.tryFor7Days')}
                 </button>
                 <button
                   type="button"
@@ -357,13 +361,13 @@ export function useChatComposer({
                   onClick={handleSetDefaultBrowserClick}
                   disabled={defaultBrowserPromptState === 'pending'}
                 >
-                  Set default
+                  {t('chat.defaultBrowser.setDefault')}
                 </button>
                 <button
                   type="button"
                   className="newtab-default-browser-dismiss"
                   onClick={() => setDefaultBrowserPromptState('dismissed')}
-                  aria-label="Dismiss default browser suggestion"
+                  aria-label={t('chat.defaultBrowser.dismiss')}
                 >
                   <X size={16} strokeWidth={1.8} />
                 </button>

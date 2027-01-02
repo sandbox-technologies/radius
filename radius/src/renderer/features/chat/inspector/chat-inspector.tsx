@@ -1,5 +1,6 @@
 import { projectFolderIconDataUri } from '@inspector/brand-icons/file-icons'
 import * as React from 'react'
+import { useTranslation } from '@shared/i18n/react'
 import { Layers, ChevronRight, ExternalLink, X, Paperclip, ListChecks, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft } from 'lucide-react'
 import type { SubagentSummary } from '@inspector/chat-core'
 import type { ActivePlanProgress } from '../plan-progress/plan-progress-model'
@@ -162,7 +163,9 @@ export function ChatInspector(props: ChatInspectorProps) {
       <span data-diff="deletion">−{stats.deletions}</span>
     </small>}
   </>
-  const chatTitle = props.chatTitle?.trim() || 'New Chat'
+  const { t } = useTranslation()
+  const rawChatTitle = props.chatTitle?.trim()
+  const chatTitle = !rawChatTitle || rawChatTitle === 'New Chat' ? t('chat.newChat') : rawChatTitle
   const folderName = workspacePath ? projectLabelForRootPath(workspacePath) : null
   const headerTitle = folderName ? `${folderName} / ${chatTitle}` : chatTitle
 
@@ -183,10 +186,10 @@ export function ChatInspector(props: ChatInspectorProps) {
           ref={button}
           type="button"
           className="chat-inspector-toggle"
-          aria-label="Chat details"
+          aria-label={t('chat.inspector.chatDetails')}
           aria-expanded={expanded}
           aria-controls={panelId}
-          title="Summary"
+          title={t('chat.inspector.summary')}
           onClick={() => {
             if (expanded) {
               close(true)
@@ -205,7 +208,7 @@ export function ChatInspector(props: ChatInspectorProps) {
         </button>
       </div>
     </header> : null}
-    <aside ref={panel} className="chat-inspector" data-pane={!showHeader} data-expanded={expanded} aria-label="Chat details">
+    <aside ref={panel} className="chat-inspector" data-pane={!showHeader} data-expanded={expanded} aria-label={t('chat.inspector.chatDetails')}>
     <div ref={panelBody} id={panelId} className="chat-inspector-body">
       {workspace && props.onOpenChanges ? (
         <button
@@ -222,16 +225,16 @@ export function ChatInspector(props: ChatInspectorProps) {
         <div className="chat-inspector-heading" title={workspace?.path}>{branchContent}</div>
       )}
       {actionError || error || snapshot?.error ? <p className="chat-inspector-notice" role="status">{actionError ?? error ?? snapshot?.error}</p> : null}
-      {!snapshot && loading ? <p className="chat-inspector-notice">Loading chat details…</p> : null}
-      <Collection title="Pull requests" size={pullRequests.length + discoveredPullRequests.length}>
+      {!snapshot && loading ? <p className="chat-inspector-notice">{t('chat.inspector.loading')}</p> : null}
+      <Collection title={t('chat.inspector.pullRequests')} size={pullRequests.length + discoveredPullRequests.length}>
         {discoveredPullRequests.map(pr => <div className="chat-inspector-row chat-inspector-row-with-actions chat-inspector-pr-suggestion" key={pr.key}>
           <InspectorPrIcon pr={pr} />
-          <button type="button" className="chat-inspector-attachment-link" title={pullRequestStatusLabel(pr)} onClick={() => openTarget(pr.url, 'url')}>Existing pull request #{pr.number}</button>
-          <button type="button" className="chat-inspector-attach-pr" aria-label={`Attach PR #${pr.number}`} disabled={busy} onClick={() => void perform(() => client.mutate({ action: 'attach', kind: 'pull_request', target: pr.url }))}>Attach</button>
+          <button type="button" className="chat-inspector-attachment-link" title={pullRequestStatusLabel(pr)} onClick={() => openTarget(pr.url, 'url')}>{t('chat.inspector.existingPullRequest', { number: pr.number })}</button>
+          <button type="button" className="chat-inspector-attach-pr" aria-label={t('chat.inspector.attachPr', { number: pr.number })} disabled={busy} onClick={() => void perform(() => client.mutate({ action: 'attach', kind: 'pull_request', target: pr.url }))}>{t('chat.inspector.attach')}</button>
         </div>)}
         {pullRequests.map(renderPullRequest)}
       </Collection>
-      <Collection title="Subagents" size={agents.length}>
+      <Collection title={t('chat.inspector.subagents')} size={agents.length}>
         {agents.map(agent => <button
           type="button"
           key={agent.threadId}
@@ -244,14 +247,14 @@ export function ChatInspector(props: ChatInspectorProps) {
           <ChevronRight size={12} aria-hidden="true" />
         </button>)}
       </Collection>
-      {props.plan ? <Section title="Plan" icon={<ListChecks size={14} />} count={`${props.plan.completedCount}/${props.plan.steps.length}`}><ol className="chat-inspector-plan">{props.plan.steps.map(step => <li key={step.id} data-status={step.status}>{step.content}</li>)}</ol></Section> : null}
-      {props.backgroundTasks ? <Section title="Background tasks" collection>{props.backgroundTasks}</Section> : null}
-      {props.sources?.length ? <Section title="Sources" icon={<ExternalLink size={14} />} count={props.sources.length}>{props.sources.map(source => <button type="button" className="chat-inspector-row" key={source.sourceId} title={source.canonicalUrl} onClick={() => openTarget(source.canonicalUrl, 'url')}><span>{source.title || source.canonicalUrl}</span><ExternalLink size={12} /></button>)}</Section> : null}
-      <Collection title="Attachments" size={attachments.length}>
+      {props.plan ? <Section title={t('chat.inspector.plan')} icon={<ListChecks size={14} />} count={`${props.plan.completedCount}/${props.plan.steps.length}`}><ol className="chat-inspector-plan">{props.plan.steps.map(step => <li key={step.id} data-status={step.status}>{step.content}</li>)}</ol></Section> : null}
+      {props.backgroundTasks ? <Section title={t('chat.inspector.backgroundTasks')} collection>{props.backgroundTasks}</Section> : null}
+      {props.sources?.length ? <Section title={t('chat.inspector.sources')} icon={<ExternalLink size={14} />} count={props.sources.length}>{props.sources.map(source => <button type="button" className="chat-inspector-row" key={source.sourceId} title={source.canonicalUrl} onClick={() => openTarget(source.canonicalUrl, 'url')}><span>{source.title || source.canonicalUrl}</span><ExternalLink size={12} /></button>)}</Section> : null}
+      <Collection title={t('chat.inspector.attachments')} size={attachments.length}>
         {attachments.map(attachment => <div className="chat-inspector-row chat-inspector-row-with-actions" key={`${attachment.kind}:${attachment.key}`}>
           <Paperclip size={14} aria-hidden="true" />
           <button type="button" className="chat-inspector-attachment-link" title={attachment.target} onClick={() => openAttachment(attachment)}>{attachment.label}</button>
-          <button type="button" className="chat-inspector-detach" aria-label={`Detach ${attachment.label}`} title="Detach reference only" disabled={busy} onClick={() => void perform(() => client.mutate({ action: 'detach', kind: attachment.kind, key: attachment.key }))}><X size={12} /></button>
+          <button type="button" className="chat-inspector-detach" aria-label={t('chat.inspector.detachLabel', { label: attachment.label })} title={t('chat.inspector.detachTitle')} disabled={busy} onClick={() => void perform(() => client.mutate({ action: 'detach', kind: attachment.kind, key: attachment.key }))}><X size={12} /></button>
         </div>)}
       </Collection>
     </div>

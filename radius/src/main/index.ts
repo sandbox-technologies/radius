@@ -1130,6 +1130,7 @@ import { watchRadiusSettingsToml } from '@main/features/settings/radius-settings
 import { getRadiusConfig, openRadiusConfigInTab } from '@main/features/settings/radius-config'
 import { getPreferredSystemLocale } from '@main/lib/system-locale'
 import { getRadiusLocale, initRadiusI18n, syncRadiusLanguage } from '@shared/i18n'
+import { buildNativeShellUiStrings } from '@main/features/native-shell/native-shell-ui-strings'
 import { applyConfiguredContentBlocking, setConfiguredContentBlocking } from '@main/features/settings/content-blocking-config'
 import {
   BROWSER_KEYBINDINGS_GET_SNAPSHOT_CHANNEL,
@@ -2770,6 +2771,7 @@ function handleSettingsPreferenceSideEffects(updates: Partial<NativeSettingsPref
     if (syncMainRadiusLanguage()) {
       refreshApplicationMenu()
     }
+    publishNativeProfileSpaces()
     refreshSettingsWindow()
   }
   if ('appIcon' in updates) applySelectedAppIcon()
@@ -8703,6 +8705,7 @@ app.whenReady().then(async () => {
     spaceSwipeHaptics: () => nativeSidebarPreferences().spaceSwipeHaptics,
     sidebarOnRight: () => nativeSidebarPreferences().sidebarOnRight,
     stackSplitTabFavicons: () => nativeSidebarPreferences().stackSplitTabFavicons,
+    uiStrings: () => buildNativeShellUiStrings(),
     spacesForSender: sender => {
       const window = BrowserWindow.fromWebContents(sender)
       const activeId = window ? spaceForWindow(window)?.id ?? null : null

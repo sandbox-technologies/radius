@@ -208,7 +208,7 @@ enum RadiusNativeBrowserProjection {
       splitPaneToolbars: toolbars, addressBarPresentation: addressBar,
       nativeSplitControlEnabled: base.nativeSplitControlEnabled, projectsCollapsed: base.projectsCollapsed,
       downloadsPresentation: base.downloadsPresentation, updatePresentation: base.updatePresentation,
-      bookmarkBar: base.bookmarkBar,
+      bookmarkBar: base.bookmarkBar, uiStrings: base.uiStrings,
       tabs: tabs, tabGroups: groups, tabSections: base.tabSections, splitLayout: projectedLayout)
   }
 }

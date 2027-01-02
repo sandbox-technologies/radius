@@ -420,18 +420,26 @@ private final class RadiusNativeProjectsHeaderView: NSView, RadiusNativeSidebarP
   @objc private func togglePressed() { onToggle?() }
   @objc private func addPressed() { if !addingProject { onAdd?() } }
 
+  func refreshLocalizedStrings() { updatePresentation() }
+
   private func updatePresentation() {
-    toggleButton.title = "Projects"
+    let projectsTitle = RadiusNativeShellStrings.text("projects", fallback: "Projects")
+    let expandTitle = RadiusNativeShellStrings.text("expandProjects", fallback: "Expand projects")
+    let collapseTitle = RadiusNativeShellStrings.text("collapseProjects", fallback: "Collapse projects")
+    let addTitle = RadiusNativeShellStrings.text("addProject", fallback: "Add project")
+    toggleButton.title = projectsTitle
     toggleButton.font = .systemFont(ofSize: CGFloat(visualStyle.headerFontSize), weight: .regular)
     toggleButton.contentTintColor = visualStyle.secondaryText(dark: dark).nsColor
     toggleButton.image =
       hovered || toggleButton.hasKeyboardFocus || alwaysShowsDisclosure
       ? NSImage(
         systemSymbolName: collapsed ? "chevron.right" : "chevron.down",
-        accessibilityDescription: collapsed ? "Expand projects" : "Collapse projects"
+        accessibilityDescription: collapsed ? expandTitle : collapseTitle
       )
       : nil
-    toggleButton.setAccessibilityLabel(collapsed ? "Expand projects" : "Collapse projects")
+    toggleButton.setAccessibilityLabel(collapsed ? expandTitle : collapseTitle)
+    addButton.setAccessibilityLabel(addTitle)
+    RadiusNativeTooltip.install(on: addButton, title: addTitle)
     addButton.contentTintColor = visualStyle.secondaryText(dark: dark).nsColor
     addButton.isHidden = addingProject
     addButton.isEnabled = !addingProject
@@ -660,6 +668,7 @@ private final class RadiusNativeSidebarChromeRowView: RadiusNativeInteractiveVie
     projectButton?.isEnabled = item.enabled && !addingProject
     projectButton?.interactionReducedMotion = reducedMotion
     projectButton?.update(dark: dark, surface: .placeholder)
+    projectButton?.updateLocalizedTitle(item.title)
     actionButton.isHidden = item.kind != .tabsHeader
     actionButton.isEnabled = item.enabled
     actionButton.update(dark: dark)
@@ -672,7 +681,7 @@ private final class RadiusNativeSidebarChromeRowView: RadiusNativeInteractiveVie
     case .tabsHeader:
       titleLabel.font = .systemFont(ofSize: CGFloat(visualStyle.headerFontSize), weight: .regular)
       titleLabel.textColor = visualStyle.secondaryText(dark: dark).nsColor
-      actionButton.title = "Clear"
+      actionButton.title = RadiusNativeShellStrings.text("clear", fallback: "Clear")
       actionButton.image = NSImage(systemSymbolName: "arrow.down", accessibilityDescription: nil)
       actionButton.imagePosition = .imageLeading
       // Match the extra 1pt arrow inset with trailing breathing room. Extend
@@ -684,7 +693,7 @@ private final class RadiusNativeSidebarChromeRowView: RadiusNativeInteractiveVie
       actionButton.contentTintColor = secondary.nsColor.withAlphaComponent(
         CGFloat(secondary.alpha) * CGFloat(item.enabled ? 1 : 0.45)
       )
-      actionButton.setAccessibilityLabel("Clear tabs")
+      actionButton.setAccessibilityLabel(RadiusNativeShellStrings.text("clearTabs", fallback: "Clear tabs"))
       actionButton.setAccessibilityIdentifier("radius.native-shell.clear-tabs")
       setAccessibilityElement(false)
     case .newTab:
@@ -700,7 +709,7 @@ private final class RadiusNativeSidebarChromeRowView: RadiusNativeInteractiveVie
         : visualStyle.mutedText(dark: dark).nsColor
       setAccessibilityElement(true)
       setAccessibilityRole(.button)
-      setAccessibilityLabel("New tab")
+      setAccessibilityLabel(RadiusNativeShellStrings.text("newTab", fallback: "New tab"))
       setAccessibilityIdentifier("radius.native-shell.new-tab")
     }
     needsLayout = true
@@ -1974,7 +1983,7 @@ final class RadiusNativeTabRowView: RadiusNativeInteractiveView, RadiusNativeTab
     reconcileSplitSegments()
     iconView.isHidden = isSpacer || isEmpty
     titleLabel.stringValue = showsFaviconStack
-      ? tab.flatMap { $0.title.isEmpty ? nil : $0.title } ?? "New Tab"
+      ? RadiusNativeShellStrings.displayTabTitle(tab?.title ?? "")
       : item.title
     chatIndicatorsView.apply(isSplit || isHeader || isSpacer || isEmpty || titleLabel.isEditing ? nil : tab?.chatIndicators)
     titleLabel.font = NSFont.systemFont(
@@ -4506,6 +4515,7 @@ final class RadiusNativeBrowserShellController: NSObject {
     rootView.isHidden = state.contentFullscreen || !isSpacePresented
     paneBackingView.isHidden = rootView.isHidden || browserCardChromePlan == nil
     rootView.setAccessibilityHidden(state.contentFullscreen || !isSpacePresented)
+    RadiusNativeShellStrings.update(state.uiStrings)
     updateSpaceOverlayPresentation()
     downloadsControlView.update(
       presentation: state.downloadsPresentation,
@@ -4515,6 +4525,7 @@ final class RadiusNativeBrowserShellController: NSObject {
     projectsHeaderView.addingProject = isCommandPending(.addProject)
     projectsHeaderView.dark = state.dark
     projectsHeaderView.visualStyle = style.appearance
+    projectsHeaderView.refreshLocalizedStrings()
     updateNativeWindowChrome()
     spaceCreationView.update(options: state.spaceCreation, dark: state.dark)
     if state.spaceCreation.requestId > consumedSpaceCreationRequest {
